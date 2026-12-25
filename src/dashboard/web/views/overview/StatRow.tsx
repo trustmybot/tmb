@@ -1,35 +1,17 @@
-import { GitBranchIcon, IssueOpenedIcon, PlayIcon, TasklistIcon, type Icon } from '@primer/octicons-react';
-import type { Summary } from '../../api/index.ts';
-import { pageHref } from '../../shared/index.ts';
-import { CountUp } from '../../ui/index.ts';
+import { GitBranchIcon, IssueOpenedIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
+import type { LiveRun, Summary } from '../../api/index.ts';
+import { pageHref, type Stat, StatTiles } from '../../shared/index.ts';
+import { useMinute } from '../../ui/index.ts';
+import { runningCount } from '../live/index.ts';
 
-type Stat = { label: string; value: number; href: string; icon: Icon; iconClass: string };
-
-export const stats = (s: Summary): Stat[] => [
+const stats = (s: Summary, running: number): Stat[] => [
   { label: 'Open Issues', value: s.issues.open, href: pageHref('issues'), icon: IssueOpenedIcon, iconClass: 'text-(--fgColor-open)' },
   { label: 'Tasks in Progress', value: s.tasks_by_state.find((t) => t.state === 'in_progress')?.count ?? 0, href: pageHref('tasks', { state: 'in_progress' }), icon: TasklistIcon, iconClass: 'text-fg-muted' },
   { label: 'Open Feature Branches', value: s.open_features, href: pageHref('tasks'), icon: GitBranchIcon, iconClass: 'text-(--fgColor-done)' },
-  { label: 'Agents Running', value: s.open_runs, href: pageHref('runs'), icon: PlayIcon, iconClass: 'text-(--fgColor-attention)' },
+  { label: 'Agents Running', value: running, href: pageHref('runs'), icon: PlayIcon, iconClass: 'text-(--fgColor-attention)' },
 ];
 
-export function StatRow({ summary }: { summary: Summary }) {
-  return (
-    <nav aria-label="Totals" className="tmb-card grid grid-cols-2 overflow-hidden md:grid-cols-4">
-      {stats(summary).map(({ label, value, href, icon: StatIcon, iconClass }, i) => (
-        <a
-          key={label}
-          href={href}
-          className={`group flex min-w-0 items-center gap-3 border-(--tmb-line) p-4 tmb-row-hover focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:-outline-offset-2 ${
-            i % 2 === 1 ? 'border-l' : ''
-          } ${i >= 2 ? 'border-t md:border-t-0' : ''} ${i === 2 ? 'md:border-l' : ''}`}
-        >
-          <StatIcon size={24} className={`shrink-0 ${iconClass}`} aria-hidden="true" />
-          <span className="min-w-0">
-            <span className="block text-2xl font-semibold leading-tight text-fg"><CountUp value={value} /></span>
-            <span className="block text-sm text-fg-muted break-words group-hover:text-fg">{label}</span>
-          </span>
-        </a>
-      ))}
-    </nav>
-  );
+/** The Overview's totals; `runs` are the Live page's open runs, counted by its rule. */
+export function StatRow({ summary, runs }: { summary: Summary; runs: readonly LiveRun[] }) {
+  return <StatTiles stats={stats(summary, runningCount(runs, useMinute()))} />;
 }

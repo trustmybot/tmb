@@ -1,8 +1,8 @@
-// The changes to mirrored issues that wait for the remote, as the record keeps them, and the schema step that adds their table to a version-65 record.
+// The changes to mirrored issues that wait for the remote, as the record keeps them, and the schema step that adds their table to a version-66 record.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type NewPendingChange, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { dbPath, downgradePendingChangesToV65, expectRebuildEqual, HUMAN, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { dbPath, downgradePendingChangesToV66, expectRebuildEqual, HUMAN, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -30,7 +30,7 @@ const change = (issueId: string, fields: Partial<NewPendingChange> = {}): NewPen
   ...fields,
 });
 
-test("a v65 record upgraded equals a fresh one, in its rows, its events and its schema, with nothing waiting", () => {
+test("a v66 record upgraded equals a fresh one, in its rows, its events and its schema, with nothing waiting", () => {
   const current = openTestStore();
   mirroredIssue(current);
   current.close();
@@ -39,9 +39,9 @@ test("a v65 record upgraded equals a fresh one, in its rows, its events and its 
   const fresh = peek(read);
   const db = new Database(dbPath);
   try {
-    downgradePendingChangesToV65(db);
+    downgradePendingChangesToV66(db);
     expect(schema(db)).toEqual([]);
-    db.run("PRAGMA user_version = 65");
+    db.run("PRAGMA user_version = 66");
   } finally {
     db.close();
   }

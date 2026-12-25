@@ -1,4 +1,4 @@
-// Schema version 66: a `pending_changes` table, one row per field of a mirrored issue that the Human changed and the remote did not
+// Schema version 67: a `pending_changes` table, one row per field of a mirrored issue that the Human changed and the remote did not
 // take yet, or takes only once the Human answers. The table starts empty: an older tmb refused such a change and kept nothing of it.
 // No row changes, so no event is written. Nothing here reads today's projection code or lists, so a later change to either never
 // changes this step.

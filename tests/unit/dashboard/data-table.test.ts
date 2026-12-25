@@ -93,10 +93,10 @@ describe("DataTable", () => {
     expect(draw(true)).toContain("min-w-[calc(40ch+1.25rem)]");
   });
 
-  test("DataTable gives each row the tone its rowTone names, for the spotlight", async () => {
+  test("DataTable gives each row the tone its rowTone names, for the hover highlight", async () => {
     const { DataTable } = await import(DATA_TABLE);
     const html = renderToStaticMarkup(createElement(DataTable, { rows, columns, rowTone: (r: { count: number }) => (r.count > 1 ? "run" : undefined) }));
-    expect(html.match(/data-spot-tone="([a-z]+)"/g)).toEqual(['data-spot-tone="run"', 'data-spot-tone="run"']);
+    expect(html.match(/data-hover-highlight-tone="([a-z]+)"/g)).toEqual(['data-hover-highlight-tone="run"', 'data-hover-highlight-tone="run"']);
   });
 
   test("DataTable with no rows shows its empty state", async () => {

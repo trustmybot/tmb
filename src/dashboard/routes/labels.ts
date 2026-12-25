@@ -22,6 +22,7 @@ export function labelsInForce(store: Store, projectDir: string, queries: RecordQ
     }),
     graph_areas: graphAreaLabels(store, projectDir),
     open_issues: queries.openIssuesByLabel(),
+    issues: queries.issuesByLabel(repo),
   };
 }
 

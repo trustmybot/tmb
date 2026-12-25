@@ -155,6 +155,10 @@ describe("tokens and amount over time", () => {
     expect(model.panels[1].categories.map((c: { notMeasured: boolean }) => c.notMeasured)).toEqual([true, false]);
   });
 
+  test("the amount's axis may count in parts of one, the tokens' may not", () => {
+    expect(model.panels.map((panel: { fractionalTicks?: boolean }) => panel.fractionalTicks ?? false)).toEqual([false, true]);
+  });
+
   test("their columns start at the same place, though the axis labels differ in width", () => {
     const markup = renderToStaticMarkup(createElement(ColumnPanels, { panels: model.panels }));
     const starts = markup.split("data-column-panel=").slice(1).map((panel) => /<line x1="([\d.]+)"/.exec(panel)?.[1]);

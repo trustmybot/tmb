@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   document.body.appendChild(outside);
   await act(async () =>
     createRoot(root).render(
-      createElement(Fragment, null, createElement(SideNav, { label: "Parts", tabs: TABS, active: "tasks", hrefOf: (key: string) => `#/${key}` }), createElement(PageNav, { tabs: TABS, active: "insights" })),
+      createElement(Fragment, null, createElement(SideNav, { label: "Parts", tabs: TABS, active: "trajectory", hrefOf: (key: string) => `#/${key}` }), createElement(PageNav, { tabs: TABS, active: "insights" })),
     ),
   );
 
@@ -114,7 +114,8 @@ async function main(): Promise<void> {
   const handle = (box: string) => document.querySelector(`${box} .tmb-dock-handle`)!;
   const tiles = (box: string) => document.querySelectorAll(`${box} nav a`);
 
-  record("at rest");
+  record("by default");
+  await run("at rest", () => DOCKS.set("hide"));
   await run("content where the side dock hides", point(SIDE_DOCK.left + SIDE_DOCK.width / 2, HEIGHT / 2), settled);
   await run("content where the page dock hides", point(WIDTH / 2, PAGE_DOCK.top + PAGE_DOCK.height / 2), settled);
   await run("just right of the left strip", point(DOCK_EDGE_STRIP_PX, HEIGHT / 2), settled);

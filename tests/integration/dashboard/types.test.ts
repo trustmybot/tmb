@@ -1,4 +1,4 @@
-// The Types page: the project's issue types in force and the Human's edit of them, saved whole
+// The Types card of the Manage drawer: the project's issue types in force and the Human's edit of them, saved whole
 // through the engine's setting write, and the Type menus that offer them. Issue sync is off before
 // the server starts.
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -72,7 +72,7 @@ const editButtons = (view: LabelsView) => view.buttons.filter((name) => /^(Edit|
 
 describe("the route", () => {
   test("answers that the project has no list, with the open issues of each type in use", async () => {
-    expect(await read()).toEqual({ list: {}, unset: true, own_repos: [], open_issues: { Bug: 2 } });
+    expect(await read()).toEqual({ list: {}, unset: true, own_repos: [], open_issues: { Bug: 2 }, issues: { Bug: { open: 2, closed: 1 } }, in_use: ["Bug"] });
   });
 
   test("saves the whole list through the engine's setting write, as the Human", async () => {
@@ -92,7 +92,7 @@ describe("the route", () => {
     expect(configFile()).toBe(before);
   });
 
-  test("the engine's refusal of a draft names the type the page marks: no name, and no meaning", async () => {
+  test("the engine's refusal of a draft names the type the card marks: no name, and no meaning", async () => {
     const { refusedEntry, startDraft, withEntry, listOf } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "labels", "draft.ts"));
     const start = startDraft({ groups: { "": { labels: OWN } } });
     for (const draft of [withEntry(start, "New feature", { value: " " }), withEntry(start, "New feature", { description: "" })]) {
@@ -103,10 +103,57 @@ describe("the route", () => {
   });
 });
 
-describe("the page", () => {
+describe("the Types card", () => {
+  test("with no saved list shows the types in use, each with its counts linking to the Issues list filtered by it", async () => {
+    inStore((store) => store.updateIssue(HUMAN, store.createIssue(HUMAN, { title: "five", type: "Docs", repoId: store.registerRepo(HUMAN, null) }), { state: "closed" }));
+    const [view] = await page([{ wait: "In use" }]);
+    expect(view!.text).toContain("These come from the issues in the record, most of them mirrored from GitHub. The project has not saved its own list, so an issue takes any type.");
+    expect(Object.keys(view!.rows)).toEqual(["Bug", "Docs"]);
+    expect(view!.rows["Bug"]).toStartWith("Bug2 open issues · 1 closed");
+    expect(view!.rows["Docs"]).toStartWith("Docs0 open issues · 1 closed");
+    expect(view!.links).toMatchObject({ "2 open issues": "#/issues?type=Bug", "1 closed": "#/issues?type=Docs&state=closed" });
+    expect(view!.text).not.toContain("No types in this list");
+    expect(view!.text).toContain("The project has no list of its own.");
+    expect(view!.text).not.toContain("already uses tmb's defaults");
+    expect(view!.buttons).not.toContain("Save");
+  });
+
+  test("with no saved list and no typed issue says so", async () => {
+    inStore((store) => {
+      for (const { id } of store.listIssues({})) store.updateIssue(HUMAN, id, { type: null });
+    });
+    const [view] = await page([{ wait: "No issue has a type." }]);
+    expect(view!.rows).toEqual({});
+    expect(view!.text).not.toContain("In use");
+  });
+
+  test("counts the chosen repo's issues, and starts the project's list from the types of every repo", async () => {
+    for (const name of ["api", "web"]) gitRepo(path.join(dir, name), { "README.md": "one\n" });
+    inStore((store) => {
+      writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, web: { base_branch: "main" } });
+      store.createIssue(HUMAN, { title: "in api", type: "Docs", repoId: store.registerRepo(HUMAN, "api") });
+      store.createIssue(HUMAN, { title: "in web", type: "Docs", repoId: store.registerRepo(HUMAN, "web") });
+    });
+    const views = await page(
+      [
+        { wait: "In use" },
+        { click: "Add a type" },
+        { type: "Name of the new type", text: "Chore" },
+        { type: "Description of the new type", text: "Upkeep." },
+        { click: "Save" },
+        { wait: "Saved to the project's types setting." },
+      ],
+      "#/types?repo=api",
+    );
+    expect(Object.keys(views[0]!.rows)).toEqual(["Docs"]);
+    expect(views[0]!.rows["Docs"]).toStartWith("Docs1 open issue");
+    expect(views[0]!.links["1 open issue"]).toBe("#/issues?type=Docs&repo=api");
+    expect((await read()).list).toEqual({ Bug: "Bug", Docs: "Docs", Chore: "Upkeep." });
+  });
+
   test("adds the project's first types", async () => {
     const views = await page([
-      { wait: "The project has no list of types yet" },
+      { wait: "The project has not saved its own list" },
       { click: "Add a type" },
       { type: "Name of the new type", text: "New feature" },
       { type: "Description of the new type", text: "It is not there yet." },
@@ -114,10 +161,10 @@ describe("the page", () => {
       { click: "Save" },
       { wait: "Saved to the project's types setting." },
     ]);
-    expect(views[0]).toMatchObject({ title: "Types · TMB Dashboard", dock: ["Issues"], rows: {} });
-    expect(views[0]!.links["Issues"]).toBe("#/issues");
+    expect(views[0]).toMatchObject({ title: "Types · TMB Dashboard", dock: ["Issues", "Trajectory"] });
+    expect(views[0]!.links["Issues"]).toBeUndefined();
     expect(views.at(-1)!.text).toContain("This is the project's own list.");
-    expect((await read()).list).toEqual({ "New feature": "It is not there yet." });
+    expect((await read()).list).toEqual({ Bug: "Bug", "New feature": "It is not there yet." });
   });
 
   test("renames one and removes one, says how many open issues have it, and saves after a yes", async () => {
@@ -146,12 +193,14 @@ describe("the page", () => {
     expect((await read()).list).toEqual(OWN);
   });
 
-  test("goes back to tmb's defaults after a yes that names the types, and is off while there is no list", async () => {
-    const reset = "Back to tmb's defaults";
+  test("removes the project's list after a yes that names the types, never naming defaults tmb lacks, and is off while there is no list", async () => {
+    const reset = "Remove the project's list";
     setTypes(OWN);
     const views = await page([{ wait: "It is broken." }, { click: reset }, { click: "Remove the project's own list" }, { wait: "The project's own list of types was removed." }]);
     expect(views[1]!.text).toContain("This removes the project's own list of 2 types from its settings: Bug, New feature.");
-    expect(views.at(-1)!.text).toContain("The project already uses tmb's defaults for its types.");
+    expect(views[1]!.text).not.toContain("next session start");
+    for (const view of views) expect(`${view.text} ${view.buttons.join(" ")}`).not.toContain("tmb's defaults");
+    expect(views.at(-1)!.text).toContain("The project has no list of its own.");
     expect(views.at(-1)!.disabled).toContain(reset);
     expect(await read()).toMatchObject({ list: {}, unset: true });
     expect(configFile()).not.toMatch(/^types/m);
@@ -163,6 +212,7 @@ describe("the page", () => {
     expect(await read()).toMatchObject({ list: {}, unset: true, remote: "unread" });
     const [unread] = await page([{ wait: "follows the remote" }]);
     expect(unread!.text).toContain("This list follows the remote, so it is read only here. No types were read from the remote");
+    expect(unread!.rows["Bug"]).toContain("2 open issues");
     inStore((store) => keepRemoteLists(store, "github.com/o/r", REMOTE_TYPES));
     expect(await read()).toMatchObject({ list: { Epic: "A large piece of work." }, remote: "read" });
     const [followed] = await page([{ wait: "A large piece of work." }]);
@@ -202,9 +252,9 @@ describe("the Type menus", () => {
 
   test("on the issue page set a type no issue has yet, and still show the one the issue holds", async () => {
     setTypes({ "New feature": "It is not there yet." });
-    const actions: NewIssueAction[] = [{ click: "Edit type" }, { wait: "Bug" }, { menu: "Type", pick: "New feature" }, { click: "Save type" }, { wait: "TypeEditNew feature" }];
+    const actions: NewIssueAction[] = [{ menu: "Type", pick: "New feature" }, { wait: "Type saved" }];
     const views = await render<NewIssueView>("new-issue-render.ts", `#/issues/${issueId}`, actions);
-    expect(views[1]!.menus["Type"]).toEqual(["None", "New feature", "Bug"]);
+    expect(views[1]!.menus["Type"]).toEqual(["None", "New feature"]);
     expect(inStore((store) => store.getIssue(issueId)!.type)).toBe("New feature");
   });
 });

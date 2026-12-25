@@ -91,9 +91,9 @@ function render(steps: RenderStep[]): RenderedStep[] {
 }
 
 describe("the switch", () => {
-  const BUTTON = ".tmb-theme-button[data-summary]:has(+ [data-filter-bar])";
-  const TILE = '[data-setting="measure"] .tmb-theme-tile';
-  const CHOICES = '[data-setting="measure"] .tmb-theme-choice';
+  const BUTTON = ".tmb-settings-menu-trigger[data-summary]:has(+ [data-filter-bar])";
+  const TILE = '[data-setting="measure"] .tmb-settings-menu-sub-trigger';
+  const CHOICES = '[data-setting="measure"] .tmb-settings-menu-item';
   const ICONS = `${CHOICES} svg`;
   const COVERAGE = "[data-amount-coverage]";
   const card = (id: string) => `[data-insights-card="${id}"]`;

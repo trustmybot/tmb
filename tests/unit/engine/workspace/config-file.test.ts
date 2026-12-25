@@ -306,7 +306,7 @@ describe("writes go through tmb", () => {
     writeFileSync(configFilePath(tmbDir), '[dashboard]\nfont = "geist"\nbackground = "lava"\n');
     expect(() => readSettings(store)).toThrow(`${configFilePath(tmbDir)}:3: dashboard's background must be static, rain, aurora or stars, got "lava"`);
     writeFileSync(configFilePath(tmbDir), '[dashboard]\ncolour = "red"\n');
-    expect(() => readSettings(store)).toThrow(`${configFilePath(tmbDir)}:2: dashboard takes color_mode, background, font and docks, not colour`);
+    expect(() => readSettings(store)).toThrow(`${configFilePath(tmbDir)}:2: dashboard takes color_mode, background, font, docks and identity, not colour`);
   });
 
   test("a file written whole reads back as the same settings", () => {
@@ -883,7 +883,7 @@ describe("TOML", () => {
       types: { Bug: "Broken." },
       fields: { Priority: ["High", "Low"], "Start date": [] },
       required: { assignees: true, fields: ["Priority"] },
-      dashboard: { color_mode: "dark", background: "aurora", font: "geist", docks: "shown" },
+      dashboard: { color_mode: "dark", background: "aurora", font: "geist", docks: "shown", identity: "hidden" },
     };
     const table = settings as unknown as TomlTable;
     expect(roundTrip(table)).toEqual(table);

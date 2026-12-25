@@ -64,7 +64,7 @@ function ActivityRow({ run }: { run: ActivityRun }) {
 export function LiveActivity({ q }: { q: { data?: ActivityRun[]; error: Error | null } }) {
   const repo = useChosenRepo();
   return (
-    <Box className="min-w-0" role="region" aria-labelledby="live-activity-heading">
+    <Box className="min-w-0" data-tour="live-activity" role="region" aria-labelledby="live-activity-heading">
       <BoxHeader className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-2">
           <PulseIcon size={16} className="text-fg-muted" aria-hidden="true" />

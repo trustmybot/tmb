@@ -1,14 +1,17 @@
-// The Insights page's filters: role, and the shared Model menu's vendor, family, model and effort, each kept
+// The Insights page's filters: role, the shared Model menu's vendor, family, model and effort, and intent, each kept
 // in the address, the reads taking the same parameters, and which cards cannot apply them.
 import { PersonIcon } from '@primer/octicons-react';
-import type { SessionsLeftOut } from '../../api/index.ts';
-import { fieldParams, type FilterChoice, type FilterField, MODEL_FIELDS, readChoice, valueName } from '../../shared/index.ts';
+import type { Intent, SessionsLeftOut } from '../../api/index.ts';
+import { fieldParams, type FilterChoice, type FilterField, intentField, MODEL_FIELDS, readChoice, valueName } from '../../shared/index.ts';
 
 export const ROLE_FIELD: FilterField = { key: 'role', label: 'Role', icon: PersonIcon, values: () => [], multi: true, noneLabel: 'No role' };
 
-export const FILTER_FIELDS: readonly FilterField[] = [ROLE_FIELD, ...MODEL_FIELDS];
+export const FILTER_FIELDS: readonly FilterField[] = [ROLE_FIELD, ...MODEL_FIELDS, intentField()];
 
-export const NO_FILTERS: FilterChoice = { role: [], vendor: [], family: [], model: [], effort: [] };
+/** The same, the Intent filter naming `intents`. */
+export const filterFields = (intents: readonly Intent[] = []): readonly FilterField[] => FILTER_FIELDS.map((f) => (f.key === 'intent' ? intentField(intents) : f));
+
+export const NO_FILTERS: FilterChoice = { role: [], vendor: [], family: [], model: [], effort: [], intent: [] };
 
 /** The filters the address names, each field's values in the order chosen. */
 export const filtersOf = (params: URLSearchParams): FilterChoice => readChoice(params, FILTER_FIELDS);
@@ -16,16 +19,24 @@ export const filtersOf = (params: URLSearchParams): FilterChoice => readChoice(p
 /** The parameters a read takes for the filters, each value repeated under its field's key. */
 export const filterParams = (filters: FilterChoice): Array<[string, string]> => fieldParams(FILTER_FIELDS, filters);
 
+const INTENT_FIELDS = FILTER_FIELDS.filter((f) => f.key === 'intent');
+
+/** The parameters of the Intent filter alone, for a page that takes no other of these filters. */
+export const intentParams = (filters: FilterChoice): Array<[string, string]> => fieldParams(INTENT_FIELDS, filters);
+
+/** The filters every card applies: the intent, as every row Insights counts belongs to an issue or to none. */
+export const intentOnly = (filters: FilterChoice): FilterChoice => ({ ...NO_FILTERS, intent: filters['intent'] ?? [] });
+
 export const activeFilterCount = (filters: FilterChoice) => FILTER_FIELDS.reduce((n, f) => n + (filters[f.key]?.length ?? 0), 0);
 
-/** Each value chosen, in words: "Role: worker". */
-export const filterWords = (filters: FilterChoice): string[] => FILTER_FIELDS.flatMap((f) => (filters[f.key] ?? []).map((v) => `${f.label}: ${valueName(f, v)}`));
+/** Each value chosen, in words: "Role: worker"; an intent by its title among `intents`. */
+export const filterWords = (filters: FilterChoice, intents?: readonly Intent[]): string[] => filterFields(intents).flatMap((f) => (filters[f.key] ?? []).map((v) => `${f.label}: ${valueName(f, v)}`));
 
 /** The address's changes that clear every filter. */
 export const clearFilterChanges = (): Record<string, null> => Object.fromEntries(FILTER_FIELDS.map((f) => [f.key, null]));
 
 /**
- * What a card says when the filters in force do not reach its numbers, decided per read from the
+ * What a card says when the filters in force, other than the intent, which reaches every card, do not reach its numbers, decided per read from the
  * rows it reads: a closed task, a check run, a feature branch and an issue name no agent run, and a
  * gate decision may name none.
  */
@@ -47,6 +58,7 @@ export const IGNORED_FILTERS = {
 const SESSIONS_LEFT_OUT: Record<SessionsLeftOut, string> = {
   repo: "Main sessions are not counted for one repo: a session's own tokens belong to no repo.",
   effort: 'Main sessions are left out while the effort filter is set: a session records no effort.',
+  intent: 'Main sessions are left out while an intent is chosen: a session records no issue.',
 };
 
 /** What a token card says when its read left main sessions out; undefined when they are counted. */

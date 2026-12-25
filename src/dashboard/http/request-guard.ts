@@ -23,7 +23,7 @@ export class RequestGuard {
     const given = Buffer.from(req.headers.get(TOKEN_HEADER) ?? "");
     const expected = Buffer.from(this.token);
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
-      throw new HttpError(403, "forbidden", "a change needs the token this dashboard page was given");
+      throw new HttpError(403, "forbidden", "a change needs the token this dashboard page was given; reload the page and try again");
     }
   }
 }

@@ -11,7 +11,7 @@ export const Meta = ({ children }: { children: ReactNode }) => <span className="
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-3">
-      <h3 className="border-b border-(--borderColor-muted) pb-2 text-base font-semibold text-fg">{title}</h3>
+      <h3 data-tour={`section-${title}`} className="border-b border-(--borderColor-muted) pb-2 text-base font-semibold text-fg">{title}</h3>
       {children}
     </section>
   );

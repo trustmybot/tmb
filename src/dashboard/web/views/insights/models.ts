@@ -2,8 +2,9 @@
 // or family, tokens and time per run by model, their averages per run and per task, and each model's change from the
 // baseline. The read computes every median, quartile, share and change; these only pick and name.
 import type { BasisWords, InsightModels, MeasureChange, MeasureSummary, ModelChange, ModelGroup, RunShare, UsageAmount, WithTally } from '../../api/index.ts';
-import { type BarListItem, type BoxPlotRow, changeWords, type DonutSlice, foldValues, MAX_SLICES } from '../../ui/index.ts';
-import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, seriesOfPeriod } from './compare.ts';
+import { type BarListItem, type BoxPlotRow, changeWords, type ChartLink, type DonutSlice, groupValuesIntoOther, MAX_SLICES } from '../../ui/index.ts';
+import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, seriesOfPeriod, withPeriodColours } from './compare.ts';
+import { type DrillScope, runsLink } from './drill.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { durationWords, exactCount, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW, NOT_MEASURED, NOT_PRICED, RUNS } from './format.ts';
 import { AMOUNT_COLUMNS, amountFigure, coverageWords, DEFAULT_MEASURE, medianAmountTip, medianTokensTip, periodsState, type UsageMeasure, usageView } from './measure.ts';
@@ -82,12 +83,14 @@ export interface SharePart {
   share: number;
   /** What its bar says after its percent. */
   detail?: string;
+  /** The runs the part counts, as a list. */
+  link?: ChartLink;
 }
 
-/** One role's whole, of `total` runs or output tokens, as the ring and the bars beside it draw its parts; `basis` says what it rests on and `folded` names the parts drawn as one. */
-export function roleShare(role: string, of: ShareOf, total: number, parts: readonly SharePart[], basis: string, folded: (count: number) => string): RoleShareModel {
-  const slices = parts.map((part) => ({ series: { key: part.name, label: part.name, slot: part.slot }, value: part.value }));
-  const drawn = foldValues(slices, MAX_SLICES);
+/** One role's whole, of `total` runs or output tokens, as the ring and the bars beside it draw its parts; `basis` says what it rests on and `otherDetail` names the parts drawn as one. */
+export function roleShare(role: string, of: ShareOf, total: number, parts: readonly SharePart[], basis: string, otherDetail: (count: number) => string): RoleShareModel {
+  const slices = parts.map((part) => ({ series: { key: part.name, label: part.name, slot: part.slot }, value: part.value, ...(part.link && { link: part.link }) }));
+  const drawn = groupValuesIntoOther(slices, MAX_SLICES);
   const top = parts[0]!;
   const share = percentWords(top.share);
   return {
@@ -98,27 +101,31 @@ export function roleShare(role: string, of: ShareOf, total: number, parts: reado
     slices,
     items: drawn.map(({ series, value }) => {
       const part = parts.find(({ name }) => name === series.key);
-      const detail = part === undefined ? folded(parts.length - drawn.length + 1) : part.detail;
-      return { key: series.key, label: part?.name ?? 'other', value, basis: [percentWords(value / total), detail].filter(Boolean).join(' · ') };
+      const detail = part === undefined ? otherDetail(parts.length - drawn.length + 1) : part.detail;
+      return { key: series.key, label: part?.name ?? 'other', value, basis: [percentWords(value / total), detail].filter(Boolean).join(' · '), ...(part?.link && { link: part.link }) };
     }),
   };
 }
+
+/** Whether a host chosen on Runs & Gates keeps just the runs counted under it: a run that names no host is listed there under the one that recorded it. */
+export const everyHostNamed = (groups: readonly { host: string | null }[]) => groups.every(({ host }) => host !== null);
 
 const hostsWords = (hosts: RunShare['hosts']) => `on ${hosts.map(hostName).join(' and ')}`;
 
 type RoleOfShares = InsightModels['shares'][number];
 
-function sharedBy({ role, runs, measured, outputTokens, vendors, families }: RoleOfShares, by: ShareBy, of: ShareOf, minSample: number): RoleShareModel[] {
+function sharedBy({ role, runs, measured, outputTokens, vendors, families }: RoleOfShares, by: ShareBy, of: ShareOf, minSample: number, scope?: DrillScope): RoleShareModel[] {
   const groups = by === 'vendor' ? vendors : families;
-  const folded = (count: number) => plural(count, by, by === 'vendor' ? 'vendors' : 'families');
-  if (of === 'runs') return [roleShare(role, of, runs, groups.map((part) => ({ ...part, value: part.runs, detail: hostsWords(part.hosts) })), sampleWords(runs, RUNS, minSample), folded)];
+  const otherDetail = (count: number) => plural(count, by, by === 'vendor' ? 'vendors' : 'families');
+  if (of === 'runs') return [roleShare(role, of, runs, groups.map((part) => ({ ...part, value: part.runs, detail: hostsWords(part.hosts), ...(scope && { link: runsLink(scope, part.runs, { values: { role, [by]: part.name } }) }) })), sampleWords(runs, RUNS, minSample), otherDetail)];
   if (!outputTokens) return [];
   const parts = groups.flatMap((part) => (part.outputTokens ? [{ ...part, value: part.outputTokens, share: part.tokenShare!, detail: hostsWords(part.hosts) }] : []));
-  return [roleShare(role, of, outputTokens, parts.sort((a, b) => b.value - a.value || a.slot - b.slot), sampleWords(measured, MEASURED_RUNS, minSample), folded)];
+  return [roleShare(role, of, outputTokens, parts.sort((a, b) => b.value - a.value || a.slot - b.slot), sampleWords(measured, MEASURED_RUNS, minSample), otherDetail)];
 }
 
-export function modelShares(read: InsightModels, by: ShareBy, of: ShareOf): ShareModel {
-  const roles = read.shares.flatMap((role) => sharedBy(role, by, of, read.minSample));
+/** `scope` is what the card is drawn over, for the links to its runs. */
+export function modelShares(read: InsightModels, by: ShareBy, of: ShareOf, scope?: DrillScope): ShareModel {
+  const roles = read.shares.flatMap((role) => sharedBy(role, by, of, read.minSample, scope));
   const sessions = read.sessionsMeasured + read.sessionsNotMeasured;
   const tokens = of === 'tokens';
   return {
@@ -139,6 +146,7 @@ export function modelShares(read: InsightModels, by: ShareBy, of: ShareOf): Shar
           part.hosts.map(hostName).join(', '),
         ]),
       ),
+      ...(scope && { rowLinks: read.shares.flatMap(({ role, vendors, families }) => (by === 'vendor' ? vendors : families).map((part) => runsLink(scope, part.runs, { values: { role, [by]: part.name } }))) }),
     },
     basis: tokens ? sampleWords(read.runs - read.notMeasured, MEASURED_RUNS, read.minSample) : sampleWords(read.runs, RUNS, read.minSample),
     note: tokens ? notMeasuredNote(read.notMeasured) : undefined,
@@ -249,6 +257,8 @@ export interface AverageRow {
   key: string;
   name: string;
   runs: number;
+  /** Its runs, as a list. */
+  link?: ChartLink;
   tasks: number;
   /** Average and median output tokens, or amount, then average and median time. */
   perRun: AverageCell[];
@@ -269,7 +279,8 @@ const TABLE_MEASURES = [
 const TABLE_FIGURES = ['mean', 'median'] as const;
 const AVERAGE_NAMES = { mean: 'average', median: 'median' };
 
-export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT_MEASURE): AveragesModel {
+/** `scope` is what the card is drawn over, for the links to its runs. */
+export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT_MEASURE, scope?: DrillScope): AveragesModel {
   const { minSample } = read;
   const inTokens = usage === 'tokens';
   const cells = (measures: ModelGroup['perRun']): AverageCell[] => {
@@ -286,14 +297,16 @@ export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT
     ];
   };
   const levels = [
-    { level: 'Model', groups: read.models as ModelGroup[] },
-    { level: 'Family', groups: read.families },
-    { level: 'Vendor', groups: read.vendors },
-  ];
+    { level: 'Model', field: 'model', groups: read.models as ModelGroup[] },
+    { level: 'Family', field: 'family', groups: read.families },
+    { level: 'Vendor', field: 'vendor', groups: read.vendors },
+  ] as const;
+  const hostsNamed = everyHostNamed(read.models);
+  const linkOf = (group: ModelGroup, field: (typeof levels)[number]['field']) => (scope && hostsNamed ? runsLink(scope, group.runs, { values: { role: group.role, host: group.host, [field]: group.name } }) : undefined);
   const withoutTask = read.models.reduce((sum, group) => sum + group.withoutTask, 0);
   const partTasks = read.models.reduce((sum, group) => sum + group.perTask[inTokens ? 'outputTokens' : 'amount'].notMeasured, 0);
   return {
-    sections: sectionsOf(read.models, (group) => ({ key: modelName(group.name), name: modelName(group.name), runs: group.runs, tasks: group.tasks, perRun: cells(group.perRun), perTask: cells(group.perTask) })),
+    sections: sectionsOf(read.models, (group) => ({ key: modelName(group.name), name: modelName(group.name), runs: group.runs, link: linkOf(group, 'model'), tasks: group.tasks, perRun: cells(group.perRun), perTask: cells(group.perTask) })),
     empty: read.runs === 0 && read.sessions.length === 0,
     label: `Average and median ${inTokens ? 'output tokens' : 'amount'} and time by model, per run and per task`,
     table: {
@@ -314,6 +327,7 @@ export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT
           ]),
         ]),
       ),
+      rowLinks: levels.flatMap(({ field, groups }) => groups.map((group) => linkOf(group, field))),
     },
     basis: sampleWords(read.runs, RUNS, minSample),
     ...(inTokens ? {} : { coverage: coverageWords(read.amount) }),
@@ -340,9 +354,6 @@ export interface ModelChangesModel extends CardModel {
 
 const PRICED_RUNS: BasisWords = { one: 'priced run', many: 'priced runs', few: TOO_FEW };
 
-/** A table's cell for a change: its words, or that either period has too few rows for one. */
-export const changeCell = (change: MeasureChange, place?: number) => (change.kind === 'too_few' ? TOO_FEW : changeText(change, place));
-
 /** A model's change in the measure drawn: its two values as their words, their basis, and what else the bar's tooltip says. */
 function changeOf(held: ModelChange, usage: UsageMeasure, place = 1) {
   const { amount } = held;
@@ -354,13 +365,13 @@ function changeOf(held: ModelChange, usage: UsageMeasure, place = 1) {
     : { ...amount, words: PRICED_RUNS, shown: [amountsOf(amount.before), amountsOf(amount.after)], tip: `${covers}, median ${tokensOf(held.before, exactCount)} to ${tokensOf(held.after, exactCount)} output tokens` };
 }
 
-/** The bar of a model's change to the period at `place`, whose number and pattern it takes when `several` periods are set against Period 1. */
+/** The bar of a model's change to the period at `place`, whose number and colour it takes when `several` periods are set against Period 1. */
 function changeItem(held: ModelChange, usage: UsageMeasure, minSample: number, { place, span, several }: { place: number; span: { from: string; to: string }; several: boolean }): BarListItem {
   const { before, after, change, words, shown, tip } = changeOf(held, usage, place);
-  const counts = `${exactCount(before.basis)} and ${plural(after.basis, words.one, words.many)}${Math.min(before.basis, after.basis) < minSample ? `, ${TOO_FEW}` : ''}`;
+  const counts = `${exactCount(before.basis)} and ${plural(after.basis, words.one, words.many)}${change.kind !== 'too_few' && Math.min(before.basis, after.basis) < minSample ? `, ${TOO_FEW}` : ''}`;
   const name = modelName(held.name);
   const item = { ...(several ? { key: `${name}, ${periodLabel(place)}`, label: `${periodLabel(place)}, ${name}`, series: seriesOfPeriod(span, place) } : { key: name, label: name }), value: change.kind === 'change' ? change.amount : 0, tip };
-  if (change.kind === 'too_few') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis: counts };
+  if (change.kind === 'too_few') return { ...item, verdict: TOO_FEW, basis: counts };
   const basis = `median ${shown[0]} to ${shown[1]} · ${counts}`;
   if (change.kind === 'no_clear_difference') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis };
   const { amount, word } = changeLook(change, place);
@@ -390,7 +401,7 @@ export function modelChanges(read: InsightModels, usage: UsageMeasure = DEFAULT_
         : `${sectionTitle(top)}: ${modelName(top.name)} changed most, ${several ? `in ${periodLabel(top.place)}, ` : ''}${inTokens ? `${changeWords(top.by)} output tokens` : `${top.look.amount} ${top.look.word}`} per run than in Period 1.`,
     ...(read.baseline === null ? {} : { subtitle: `Median ${noun} per run in ${after.map((_, i) => periodLabel(i + 1)).join(', ')} against Period 1, ${spanWords(read.baseline.from, read.baseline.to)}` }),
     ...(several ? { legend: after.map((span, i) => ({ series: seriesOfPeriod(span, i + 1) })) } : {}),
-    table: {
+    table: withPeriodColours({
       columns: [
         'Role', 'Host', 'Model',
         ...titles.flatMap((period) => [`${period} median`, `${period} 95% interval`, `${period} measured runs`]), ...changeTitles('Change'),
@@ -401,10 +412,10 @@ export function modelChanges(read: InsightModels, usage: UsageMeasure = DEFAULT_
         const cell = (value: number | null) => (value === null ? NOT_MEASURED : exactCount(value));
         const cells = ({ value, interval, basis }: ModelChange['before']) => [cell(value), interval === null ? NO_INTERVAL : `${exactCount(interval.low)} to ${exactCount(interval.high)}`, basis];
         const amountCells = ({ value, interval, tally }: ModelChange['amount']['before']) => [amountFigure(value, tally), interval === null ? NO_INTERVAL : `${amountFigure(interval.low, tally)} to ${amountFigure(interval.high, tally)}`, coverageWords(tally)];
-        return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...ofPeriods.flatMap(({ after }) => cells(after)), ...ofPeriods.map(({ change }, i) => changeCell(change, i + 1)), ...amountCells(held.amount.before), ...ofPeriods.flatMap(({ amount }) => amountCells(amount.after)), ...ofPeriods.map(({ amount }, i) => changeCell(amount.change, i + 1))];
+        return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...ofPeriods.flatMap(({ after }) => cells(after)), ...ofPeriods.map(({ change }, i) => changeText(change, i + 1)), ...amountCells(held.amount.before), ...ofPeriods.flatMap(({ amount }) => amountCells(amount.after)), ...ofPeriods.map(({ amount }, i) => changeText(amount.change, i + 1))];
       }),
-    },
-    remarks: [`A model with fewer than ${read.minSample} ${inTokens ? 'measured' : 'priced'} runs in ${several ? 'Period 1 or the period compared' : 'either period'}, or whose 95% intervals of the median overlap, shows ${NO_CLEAR_DIFFERENCE}. An interval needs runs of two issues or more. ${inTokens ? 'More or fewer tokens' : 'A larger or smaller amount'} is neither better nor worse.`],
+    }),
+    remarks: [`A model with fewer than ${read.minSample} ${inTokens ? 'measured' : 'priced'} runs in ${several ? 'Period 1 or the period compared' : 'either period'} shows ${TOO_FEW}; one whose 95% intervals of the median overlap shows ${NO_CLEAR_DIFFERENCE}. An interval needs runs of two issues or more. ${inTokens ? 'More or fewer tokens' : 'A larger or smaller amount'} is neither better nor worse.`],
     note: notMeasuredNote(read.notMeasured, 'run of Period 2', 'runs of Period 2'),
     ...(inTokens || read.baseline === null ? {} : periodsState([read.baseline.amount, ...after.map(({ amount }) => amount)])),
   };

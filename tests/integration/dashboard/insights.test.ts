@@ -9,11 +9,11 @@ import path from "node:path";
 import { Database } from "bun:sqlite";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { newId } from "../../../src/engine/platform/index.ts";
-import type { ComparedMeasure, InsightChecks, InsightCompare, InsightOutcomes, InsightPrompts, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, Intent, InsightChecks, InsightCompare, InsightOutcomes, InsightPrompts, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
-import { readApi } from "./api-fixtures.ts";
+import { readApi, renderSteps } from "./api-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -150,7 +150,8 @@ describe("tokens over time, by model", () => {
     expect(on(5)).toEqual([]);
     // The running worker and the reviewer have no cost.
     expect(tokens).toMatchObject({ runs: 3, notMeasured: 2 });
-    expect(tokens.buckets.at(-1)).toMatchObject({ runs: 0, notMeasured: 2, models: [] });
+    expect(tokens.buckets.at(-1)).toMatchObject({ runs: 0, notMeasured: 2, models: [], toolUses: { calls: 2, runs: 1, notMeasured: 1 } });
+    expect(tokens.buckets.at(-2)!.toolUses).toEqual({ calls: 14, runs: 2, notMeasured: 0 });
   });
 
   test("90 days reach the run of 40 days ago; an hour east, the 23:30 run moves to its next day", async () => {
@@ -171,7 +172,7 @@ describe("a series' slot", () => {
   });
 });
 
-describe("week or day", () => {
+describe("week, day or hour", () => {
   const WEEK_DAYS = 7;
   const timed = ["tokens", "throughput", "outcomes"] as const;
   type Buckets = { granularity: string; buckets: Array<{ from: string; to: string; partial: boolean }> };
@@ -206,10 +207,42 @@ describe("week or day", () => {
     expect(total(await read<InsightTokens>("tokens?by=week"))).toBe(total(await read<InsightTokens>("tokens?by=day")));
   });
 
-  test("anything but week or day is refused", async () => {
-    const res = await fetch(new URL("api/insights/tokens?by=hour", dashboard.url));
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: "invalid_input", message: 'by must be one of week, day, got "hour"' });
+  test("anything but week, day or hour is refused, and hours for more than three days, of any period compared", async () => {
+    const refusal = async (route: string) => {
+      const res = await fetch(new URL(`api/insights/${route}`, dashboard.url));
+      return [res.status, ((await res.json()) as { message: string }).message];
+    };
+    expect(await refusal("tokens?by=month")).toEqual([400, 'by must be one of week, day, hour, got "month"']);
+    const tooLong = [400, "by=hour takes a period of 3 days at most"];
+    expect(await refusal("tokens?by=hour")).toEqual(tooLong);
+    expect(await refusal(`summary?by=hour&from=${dayBack(1)}&to=${dayBack(0)}&p1_from=${dayBack(9)}&p1_to=${dayBack(2)}`)).toEqual(tooLong);
+  });
+
+  test("a two-day period by the hour counts each run in the reader's own hour, and as much as by the day", async () => {
+    type Outcomes = { granularity: string; buckets: Array<{ from: string; finished: number; stopped: number }> };
+    const startsOn = (tzOffset: number, by: string) => read<Outcomes>(`outcomes?from=${dayBack(2)}&to=${dayBack(1)}&by=${by}&tz_offset=${tzOffset}`);
+    const at0530 = await read<Outcomes>(`outcomes?from=${dayBack(1)}&to=${dayBack(0)}&by=hour&tz_offset=330`);
+    const inHour = (hour: string) => at0530.buckets.find((b) => b.from === hour);
+    expect(inHour(`${dayBack(1)}T15`)).toMatchObject({ finished: 1, stopped: 0 });
+    expect(inHour(`${dayBack(0)}T05`)).toMatchObject({ finished: 1, stopped: 1 });
+    expect(inHour(`${dayBack(1)}T10`)).toMatchObject({ finished: 0, stopped: 0 });
+    for (const tzOffset of [0, 330, -480]) {
+      const byHour = await startsOn(tzOffset, "hour");
+      const byDay = await startsOn(tzOffset, "day");
+      expect(byHour.granularity).toBe("hour");
+      expect(byHour.buckets).toHaveLength(48);
+      for (const day of byDay.buckets) {
+        const hours = byHour.buckets.filter((b) => b.from.startsWith(day.from));
+        expect(hours).toHaveLength(24);
+        expect([hours.reduce((n, b) => n + b.finished, 0), hours.reduce((n, b) => n + b.stopped, 0)]).toEqual([day.finished, day.stopped]);
+      }
+    }
+  });
+
+  test("every read over time answers by the hour, and compared periods by their hours", async () => {
+    const twoDays = `from=${dayBack(1)}&to=${dayBack(0)}&by=hour`;
+    for (const name of timed) expect((await read<Buckets>(`${name}?${twoDays}`)).buckets).toHaveLength(48);
+    for (const name of ["flow", "summary", `compare`]) expect((await read<Buckets>(`${name}?${twoDays}&p1_from=${dayBack(3)}&p1_to=${dayBack(2)}`)).granularity).toBe("hour");
   });
 });
 
@@ -331,6 +364,52 @@ describe("checks", () => {
   });
 });
 
+describe("the runs and tasks behind a mark", () => {
+  const DRILL = /\. Opens (?:these|this) (\d+) (runs?|tasks?) in (Runs & Gates|Tasks)$/;
+  const ROWS = "tbody tr[data-hover-highlight-row]";
+  const drawn = (steps: Parameters<typeof renderSteps>[1]) => renderSteps(dashboard.url, steps, [], { TZ: "UTC" });
+  const marksOn = (hash: string, card: string) =>
+    drawn([{ hash, texts: [card] }])[0]!.links.flatMap(({ name, href }) => {
+      const count = DRILL.exec(name)?.[1];
+      return count === undefined ? [] : [{ href, count: Number(count) }];
+    });
+  const RUN_ROWS = `section:nth-of-type(1) ${ROWS}`;
+  const listed = (hrefs: string[]) => drawn(hrefs.map((hash) => ({ hash, texts: ["Per Day"], selectors: [RUN_ROWS] }))).map((step) => step.found[RUN_ROWS]!.length);
+
+  test("every column and segment of the outcomes and the stop causes opens as many runs as it counted, by week and by hour", () => {
+    const byWeek = marksOn("#/insights/quality", "Stop causes");
+    const byHour = marksOn(`#/insights/quality?from=${dayBack(1)}&to=${dayBack(0)}&by=hour`, "Stop causes");
+    expect(byWeek.map(({ href }) => new URLSearchParams(href.split("?")[1]).getAll("stop_cause")).flat().sort()).toEqual(["max_turns"]);
+    expect(byHour.map(({ href }) => href).join(" ")).toContain(`started=${dayBack(1)}T23`);
+    for (const marks of [byWeek, byHour]) {
+      expect(marks.length).toBeGreaterThanOrEqual(3);
+      expect(listed(marks.map(({ href }) => href))).toEqual(marks.map(({ count }) => count));
+    }
+  });
+
+  test("a row of the outcomes' table opens every run that ended in its bucket", () => {
+    const [table] = drawn([{ hash: "#/insights/quality?days=7", texts: ["Finished"], press: ['[aria-label="Runs by outcome options"]', '[data-insights-card="run-outcomes"] [role="menuitem"]'] }]);
+    const rows = table!.links.filter(({ name }) => /^\d{4}-\d{2}-\d{2}\. Opens/.test(name));
+    expect(rows.map(({ name }) => name)).toEqual([`${dayBack(2)}. Opens this 1 run in Runs & Gates`, `${dayBack(1)}. Opens these 2 runs in Runs & Gates`, `${dayBack(0)}. Opens this 1 run in Runs & Gates`]);
+    expect(listed(rows.map(({ href }) => href))).toEqual([1, 2, 1]);
+  });
+
+  test("a filtered card hands its filters on, and the period stays with a mark that covers all of it", () => {
+    const marks = marksOn("#/insights/quality?days=7&role=worker", "Stop causes");
+    const cause = marks.find(({ href }) => href.includes("stop_cause=max_turns"))!;
+    expect(cause.href).toBe(`#/runs?kind=run&role=worker&outcome=stopped&stop_cause=max_turns&started=${dayBack(6)}..${dayBack(0)}`);
+    expect(listed([cause.href])).toEqual([1]);
+  });
+
+  test("a column of closed tasks opens the tasks closed that day on Tasks, with a chip that says the day", () => {
+    const marks = marksOn("#/insights/flow?days=7", "Closed tasks");
+    expect(marks.map(({ href, count }) => [href, count])).toEqual([[`#/tasks?closed=${dayBack(3)}`, 1], [`#/tasks?closed=${dayBack(0)}`, 1]]);
+    const [old] = drawn([{ hash: marks[0]!.href, texts: ["Closed under the old name"], selectors: [ROWS] }]);
+    expect(old!.found[ROWS]).toHaveLength(1);
+    expect(old!.labels.join("\n")).toContain("Remove filter Closed: ");
+  });
+});
+
 describe("the period", () => {
   test("from and to name any period, both days inclusive, every read over its days", async () => {
     const period = `from=${dayBack(2)}&to=${dayBack(1)}`;
@@ -405,7 +484,7 @@ describe("the filters", () => {
 
   test("the filters' options: the values the period's runs hold, most first and none last on a tie, counted under the other filters, a chosen value kept", async () => {
     type Options = Record<"role" | "vendor" | "family" | "model" | "effort", Array<{ value: string | null; runs: number; sessions: number }>>;
-    expect(await read<Options & { granularity: string }>("filters")).toEqual({
+    expect(await read<Options & { intent: Options["role"]; intents: Intent[]; granularity: string }>("filters")).toEqual({
       granularity: "week",
       role: [
         { value: "worker", runs: 3, sessions: 0 },
@@ -430,6 +509,8 @@ describe("the filters", () => {
         { value: null, runs: 3, sessions: 0 },
         { value: "high", runs: 2, sessions: 0 },
       ],
+      intent: [{ value: null, runs: 5, sessions: 0 }],
+      intents: [],
     });
     const narrowed = await read<Options>("filters?role=worker&model=gpt");
     expect(narrowed.model).toEqual([
@@ -654,7 +735,7 @@ describe("an empty record", () => {
     const days = [6, 5, 4, 3, 2, 1, 0].map(dayBack);
     const bucket = (day: string) => ({ from: day, to: day, partial: false });
     const byDay = { granularity: "day", minSample: 10 } as const;
-    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [], mainModels: [], roles: [], amount: unpriced() })), amount: unpriced(), roles: [], runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
+    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [], mainModels: [], roles: [], toolUses: { calls: 0, runs: 0, notMeasured: 0 }, amount: unpriced() })), amount: unpriced(), roles: [], runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
     expect(await readEmpty<InsightTime>("time")).toEqual({ minSample: 10, sessionsLeftOut: [], amount: unpriced(), roles: [], notMeasured: 0 });
     expect(await readEmpty<InsightQuality>("quality")).toEqual({
       minSample: 10,
@@ -674,7 +755,7 @@ describe("an empty record", () => {
       gateRefusals: { refusals: { rows: [], more: 0 }, refused: 0, decisions: 0, notMeasured: 0, withoutRepo: 0 },
       intervals: { firstChecks: null, firstPass: null, checkPass: null, reviewsPassed: null },
       rework: { tasks: NO_REWORK, branches: NO_REWORK, causes: [], tasksReopened: 0 },
-      remoteFailures: { passedReview: NO_RATE, escapes: [], endings: [], tasks: { failedAfter: NO_RATE, reviewedAlone: 0, reviewedWithBranch: 0, withoutReview: 0 } },
+      remoteFailures: { branchReviews: { failed: NO_RATE, branches: 0, branchesFailed: 0, failedAfter: NO_RATE, branchesFailedAfter: 0 }, passedReview: NO_RATE, escapes: [], endings: [], tasks: { failedAfter: NO_RATE, reviewedAlone: 0, reviewedWithBranch: 0, withoutReview: 0 } },
       taskRuns: { amount: unpriced(), tasks: [], notMeasured: 0 },
       rerunTasks: { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 0 },
       reviewFailures: { reviews: 0, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0 },

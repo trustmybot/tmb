@@ -1,12 +1,15 @@
 // The dashboard's API, path by path. Pages are read from the read-only connection; the Human's
 // changes to an issue go through the engine's own operations, acting as the Human, so a change to
 // a mirrored issue reaches its remote first, as the planner's does.
+import { hostname } from "node:os";
+import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { type ComparedWith, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
@@ -27,8 +30,18 @@ function tzOffsetOf(req: Request): number {
   return offset;
 }
 
+/** What `parse` reads from a request's parameters, a period or a range of days it refuses answered as invalid input. */
+function refusingPeriods<T>(parse: () => T): T {
+  try {
+    return parse();
+  } catch (error) {
+    if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
+    throw error;
+  }
+}
+
 /** The runs the Runs & Gates reads keep, from the parameters the page's own address names its filters and search by. */
-const runFiltersOf = (req: Request): RunFilters => parseRunFilters(new URL(req.url).searchParams);
+const runFiltersOf = (req: Request): RunFilters => refusingPeriods(() => parseRunFilters(new URL(req.url).searchParams, tzOffsetOf(req)));
 
 /** How many rows of the list the page already shows, 0 when it sends none. */
 function offsetOf(req: Request): number {
@@ -67,6 +80,8 @@ type WriteOptions = { readonly fresh: boolean } | { readonly milestone: true } |
 type Pull = "wait" | "start" | "none";
 
 export class DashboardRoutes {
+  private readonly machine = machineName(hostname());
+
   constructor(
     private readonly store: Store,
     private readonly actor: Actor,
@@ -78,6 +93,8 @@ export class DashboardRoutes {
     private readonly context: OperationContext,
     /** Told before a page's data is read: the command line hands it the syncer's trigger. */
     private readonly onRecordRead?: RecordReadListener,
+    /** Reads the sessions whose tool server runs on this machine: the command line hands it the updater's leases. */
+    private readonly connections?: ConnectionReader,
   ) {}
 
   /** Every route, with `page` served at the root. */
@@ -98,7 +115,7 @@ export class DashboardRoutes {
       "/api/issues": this.read((req) => q.issues(this.repoOf(req))),
       // What the New issue form offers for its repo, and the issue it saves, recorded as the Human's.
       "/api/issues/new": {
-        GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req))),
+        GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req), param(req, "account"))),
         POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
       },
       "/api/issues/:id": this.read(async (req) => {
@@ -126,14 +143,24 @@ export class DashboardRoutes {
         GET: this.read(() => themeInForce(this.store), "none"),
         POST: this.write((_, body) => saveTheme(this.store, this.actor, body), { setting: true }),
       },
+      "/api/identity": this.read((req) => projectIdentity(this.store, this.machine, param(req, "account")), "none"),
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
+      // The pull requests as the syncer mirrors them: read only, whatever they are tied to.
+      "/api/pull-requests": this.read((req) => refreshed(() => q.pullRequests(this.repoOf(req)))),
+      "/api/pull-requests/:id": this.read((req) => refreshed(() => q.pullRequestDetail(req.params.id!))),
+      // Read from the local clone, apart from the page's data, so a slow git never holds up the page; it asks the remote nothing.
+      "/api/pull-requests/:id/commits": this.read((req) => q.pullRequestCommits(this.context.projectDir, req.params.id!), "none"),
       "/api/features": this.read((req) => refreshed(() => q.features(this.repoOf(req)))),
       "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-list": this.read((req) => q.runList({ filters: runFiltersOf(req), sort: parseRunSort(new URL(req.url).searchParams), offset: offsetOf(req) }, this.repoOf(req))),
       "/api/run-totals": this.read((req) => q.runTotals(tzOffsetOf(req), this.repoOf(req), runFiltersOf(req))),
       "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
+      "/api/live": this.read((req) => {
+        const { projectDir, activity } = this.context;
+        return q.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
+      }),
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
@@ -141,6 +168,10 @@ export class DashboardRoutes {
       "/api/insights/quality": this.read((req) => q.insightQuality(this.insightScopeOf(req))),
       "/api/insights/flow": this.read((req) => refreshed(() => q.insightFlow(this.context.projectDir, this.insightScopeOf(req), param(req, "milestone") || undefined))),
       "/api/insights/throughput": this.read((req) => q.insightThroughput(this.insightScopeOf(req))),
+      "/api/insights/task-tokens": this.read((req) => {
+        const scope = this.insightScopeOf(req);
+        return q.insightTaskTokens(scope, this.namedComparedWith(req, scope.tzOffset));
+      }),
       "/api/insights/tools": this.read((req) => q.insightTools(this.insightScopeOf(req))),
       "/api/insights/outcomes": this.read((req) => q.insightOutcomes(this.insightScopeOf(req))),
       "/api/insights/checks": this.read((req) => q.insightChecks(this.insightScopeOf(req))),
@@ -149,6 +180,11 @@ export class DashboardRoutes {
         const scope = this.insightScopeOf(req);
         return q.insightModels(scope, this.namedComparedWith(req, scope.tzOffset));
       }),
+      "/api/insights/explore": this.read((req) => {
+        const scope = this.insightScopeOf(req);
+        return q.insightExplore(scope, this.chosenOf(req, parsePivot), this.namedComparedWith(req, scope.tzOffset));
+      }),
+      "/api/insights/change-impact": this.read((req) => q.insightChangeImpact(this.insightScopeOf(req), this.chosenOf(req, parsePivotMeasure))),
       "/api/insights/hosts": this.read((req) => q.insightHosts(this.insightScopeOf(req))),
       "/api/insights/cost": this.read((req) => q.insightCost(this.insightScopeOf(req))),
       "/api/insights/summary": this.read((req) => {
@@ -206,35 +242,39 @@ export class DashboardRoutes {
   /**
    * An Insights read's period, filters, offset and repo from its parameters: `days` (7, 30, 90 or
    * all) or `from` and `to`, today being today at `tz_offset`; `role`, `vendor`, `family`, `model`
-   * and `effort`, each repeated, `~none` for runs that name none; `by`, week or day, for what a
-   * chart over time draws a column for, by the period's length when left out. What they cannot name is refused, never widened.
+   * and `effort`, each repeated, `~none` for runs that name none, and `intent`, an issue id, `~none` for
+   * what belongs to no intent; `by`, week, day or, for a period
+   * of three days at most, hour, for what a chart over time draws a column for, by the period's length when left out. What they cannot name is refused, never widened.
    */
   private insightScopeOf(req: Request): InsightScope {
     const tzOffset = tzOffsetOf(req);
     const params = new URL(req.url).searchParams;
-    try {
+    return refusingPeriods(() => {
       const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.today(tzOffset));
-      return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity: parseGranularity(params.get("by")) };
-    } catch (error) {
-      if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
-      throw error;
-    }
+      const granularity = parseGranularity(params.get("by"));
+      checkGranularity(granularity, [period]);
+      return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity };
+    });
   }
 
-  /** The runs a read keeps, from `role`, `vendor`, `family`, `model` and `effort`, each repeated, `~none` for runs that name none. */
+  /** The runs a read keeps, from `role`, `vendor`, `family`, `model`, `effort` and `intent`, each repeated, `~none` for runs that name none. */
   private filtersOf(req: Request): InsightFilters {
     const params = new URL(req.url).searchParams;
     return parseFilters((name) => params.getAll(name));
   }
 
+  /** What `parse` reads of the request's parameters, a name it does not allow refused with 400. */
+  private chosenOf<T>(req: Request, parse: (params: URLSearchParams) => T): T {
+    return refusingPeriods(() => parse(new URL(req.url).searchParams));
+  }
+
   /** The periods compared with the read's own, from their parameters: Period 1, the 30 days before the last 30 when none names it, and Periods 3 and on. */
   private comparedWith(req: Request, tzOffset: number): ComparedWith {
-    try {
-      return parseComparedWith(new URL(req.url).searchParams, this.queries.today(tzOffset));
-    } catch (error) {
-      if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
-      throw error;
-    }
+    return this.chosenOf(req, (params) => {
+      const compared = parseComparedWith(params, this.queries.today(tzOffset));
+      checkGranularity(parseGranularity(params.get("by")), [compared.baseline, ...compared.later]);
+      return compared;
+    });
   }
 
   /** The same for a read that compares only when its parameters name a period to compare with. */

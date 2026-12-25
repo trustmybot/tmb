@@ -12,8 +12,9 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, BoxPlot, CalendarStrip, changeWords, ChartCard, ColumnChart, csvCell, Donut, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
-const { foldSeries, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
+const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ChartTableView, ColumnChart, csvCell, Donut, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
+const { groupSeriesIntoOther, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
+const { sortedPlaces } = await import(path.join(WEB, "ui", "charts", "tableSort.ts"));
 const { shiftInside } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
@@ -258,7 +259,7 @@ describe("Donut", () => {
     expect(markup.match(/data-slice=/g)).toHaveLength(MAX_SLICES + 1);
     expect(words(markup)).toContain("other: 16 of 100 runs, 16%");
     const given = [30, 20, 15, 10, 9, 8, 8].map((_, slot) => ({ key: `m${slot}`, slot }));
-    const patterns = seriesLooks(foldSeries(given, MAX_SLICES).series).map((look: { pattern: string }) => look.pattern);
+    const patterns = seriesLooks(groupSeriesIntoOther(given, MAX_SLICES).series).map((look: { pattern: string }) => look.pattern);
     expect(new Set(patterns).size).toBe(patterns.length);
   });
 
@@ -340,6 +341,32 @@ describe("BarList with intervals", () => {
     expect(markup.match(/data-whisker/g)).toHaveLength(2);
     expect(markup).toContain('data-whisker="" d="M159.75 ');
     expect(words(markup)).toContain("reopened: 0%, 0 of 10 tasks");
+  });
+});
+
+describe("ColumnChart's axis ticks", () => {
+  const ticks = (values: Record<string, number>[], of: Record<string, unknown> = {}) => {
+    const series = Object.keys(values[0]!).map((key, slot) => ({ key, label: key, slot }));
+    const markup = html(createElement(ColumnChart, { label: "Values per day", series, categories: values.map((held, i) => ({ key: `d${i}`, label: `Day ${i}`, values: held })), ...of }));
+    return [...markup.matchAll(/data-tick="([^"]+)"/g)].map((m) => Number(m[1]));
+  };
+
+  test("counts get whole-number ticks only, every one up to a small highest value", () => {
+    expect(ticks([{ n: 1 }, { n: 0 }])).toEqual([0, 1]);
+    expect(ticks([{ n: 2 }])).toEqual([0, 1, 2]);
+    expect(ticks([{ n: 3 }])).toEqual([0, 1, 2, 3]);
+    expect(ticks([{ n: 0 }])).toEqual([0, 1]);
+    for (let highest = 1; highest <= 60; highest++) expect(ticks([{ n: highest }]).every(Number.isInteger)).toBe(true);
+  });
+
+  test("the highest value is a stack's total, or a grouped chart's highest column", () => {
+    expect(ticks([{ a: 1, b: 1 }])).toEqual([0, 1, 2]);
+    expect(ticks([{ a: 1, b: 1 }], { grouped: true })).toEqual([0, 1]);
+  });
+
+  test("rates keep fractional ticks, and so do whole amounts of money that ask for them", () => {
+    expect(ticks([{ rate: 0.4 }, { rate: 1 }])).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
+    expect(ticks([{ amount: 1 }], { fractionalTicks: true })).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
   });
 });
 
@@ -494,13 +521,13 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
     expect(tiles.join("")).not.toContain("scale(");
   });
 
-  test("no chart draws two series with one pattern: of two slots a whole turn apart the later folds into other, the first keeping its look", () => {
+  test("no chart draws two series with one pattern: of two slots a whole turn apart the later is grouped into other, the first keeping its look", () => {
     const turn = SERIES_PATTERNS.length - 1;
     const clash = [{ key: "a", label: "a", slot: 2 }, { key: "b", label: "b", slot: 2 + turn }, { key: "c", label: "c", slot: 5 }];
     expect(seriesLook(clash[0]!).pattern).toBe(seriesLook(clash[1]!).pattern);
-    const folded = foldSeries(clash);
-    expect(folded.series.map((s: Series) => s.key)).toEqual(["a", "c", "other"]);
-    expect(["a", "b", "c"].map(folded.drawnKey)).toEqual(["a", "other", "c"]);
+    const grouped = groupSeriesIntoOther(clash);
+    expect(grouped.series.map((s: Series) => s.key)).toEqual(["a", "c", "other"]);
+    expect(["a", "b", "c"].map(grouped.drawnKey)).toEqual(["a", "other", "c"]);
     const patternsOf = (markup: string) => [...markup.matchAll(/data-pattern="([^"]+)"/g)].map((m) => m[1]);
     const chart = patternsOf(html(createElement(ColumnChart, { label: "x", series: clash, categories: [{ key: "d", label: "Dec 1", values: { a: 1, b: 2, c: 3 } }] })));
     expect(chart).toHaveLength(3);
@@ -519,15 +546,15 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
     expect(html(createElement(StackedBar, { label: "x", segments: [{ series: status("pass"), value: 1 }] }))).toContain('<svg role="group"');
   });
 
-  test("past the series a chart names, the first keep their place and the rest fold into one other series", () => {
+  test("past the series a chart names, the first keep their place and the rest are grouped into one other series", () => {
     const many = named(MAX_LEGEND_ENTRIES + 3, "tool");
-    const folded = foldSeries(many);
-    expect(folded.series.map((s: Series) => s.key)).toEqual([...many.slice(0, MAX_NAMED_SERIES).map((s) => s.key), "other"]);
-    expect(folded.series.at(-1)).toEqual({ key: "other", label: "other", other: true });
-    expect(folded.drawnKey("s0")).toBe("s0");
-    expect(folded.drawnKey(`s${MAX_LEGEND_ENTRIES + 2}`)).toBe("other");
-    expect(foldSeries(many.slice(0, MAX_NAMED_SERIES)).series).toEqual(many.slice(0, MAX_NAMED_SERIES));
-    expect(foldSeries(many.slice(0, MAX_NAMED_SERIES + 1)).series.at(-1)).toMatchObject({ other: true });
+    const grouped = groupSeriesIntoOther(many);
+    expect(grouped.series.map((s: Series) => s.key)).toEqual([...many.slice(0, MAX_NAMED_SERIES).map((s) => s.key), "other"]);
+    expect(grouped.series.at(-1)).toEqual({ key: "other", label: "other", other: true });
+    expect(grouped.drawnKey("s0")).toBe("s0");
+    expect(grouped.drawnKey(`s${MAX_LEGEND_ENTRIES + 2}`)).toBe("other");
+    expect(groupSeriesIntoOther(many.slice(0, MAX_NAMED_SERIES)).series).toEqual(many.slice(0, MAX_NAMED_SERIES));
+    expect(groupSeriesIntoOther(many.slice(0, MAX_NAMED_SERIES + 1)).series.at(-1)).toMatchObject({ other: true });
   });
 
   test("a ColumnChart given more series than the legend's limit stacks the rest as one other series", () => {
@@ -599,6 +626,33 @@ describe("the rows as a table and as CSV", () => {
       ["Dec 1", 'opus "big", fast', "1200"],
       ["Dec 2", "line\nbreak", "300"],
     ]);
+  });
+
+  test("a heading sorts the table by its column, up, then down, then back to the chart's order, with aria-sort and an arrow for the direction", () => {
+    expect(report.byTokens).toEqual([
+      { sorts: ["none", "none", "ascending"], arrow: "octicon-arrow-up", first: ["Dec 2", "Dec 1"] },
+      { sorts: ["none", "none", "descending"], arrow: "octicon-arrow-down", first: ["Dec 1", "Dec 2"] },
+      { sorts: ["none", "none", "none"], arrow: "octicon-arrow-both", first: ["Dec 1", "Dec 2"] },
+    ]);
+  });
+
+  test("figures sort by their size however they are written, and words such as not measured stay after them both ways", () => {
+    const order = (cells: (string | number)[], direction = "asc") => sortedPlaces({ columns: ["Value"], rows: cells.map((cell) => [cell]) }, { column: "Value", direction }).map((place: number) => cells[place]!);
+    expect(order(["1,204", 9, "12"])).toEqual([9, "12", "1,204"]);
+    expect(order(["60%", "7%", "+12.5%", "\u22123%"])).toEqual(["\u22123%", "7%", "+12.5%", "60%"]);
+    expect(order(["+3 pp", "\u221210 pp"])).toEqual(["\u221210 pp", "+3 pp"]);
+    expect(order(["USD 12.40", "USD 4.85 to 5", "EUR 90"])).toEqual(["EUR 90", "USD 4.85 to 5", "USD 12.40"]);
+    expect(order(["1 h 5 min", "42 s", "350 ms", "5 min 20 s"])).toEqual(["350 ms", "42 s", "5 min 20 s", "1 h 5 min"]);
+    expect(order(["not measured", 2, 10])).toEqual([2, 10, "not measured"]);
+    expect(order(["not measured", 2, 10], "desc")).toEqual([10, 2, "not measured"]);
+    expect(order(["run 10", "run 9", "Alpha"])).toEqual(["Alpha", "run 9", "run 10"]);
+    expect(sortedPlaces({ columns: ["Value"], rows: [[2], [1]] }, { column: "Gone", direction: "asc" })).toEqual([0, 1]);
+  });
+
+  test("a row with a link gives its first cell the link, named by its words and where it leads", () => {
+    const table = { columns: ["Model", "Runs"], rows: [["opus", 3], ["haiku", 1]], rowLinks: [{ href: "#/runs?model=opus", name: "Opens its runs" }, undefined] };
+    const markup = html(createElement(ChartTableView, { caption: "", table }));
+    expect(markup.match(/<a [^>]*>[^<]*<\/a>/g)).toEqual(['<a href="#/runs?model=opus" aria-label="opus. Opens its runs" class="tmb-link">opus</a>']);
   });
 
   test("a table wider than its card shows a cue on each side that holds more columns, and none when it fits", () => {
@@ -704,9 +758,9 @@ describe("KpiTile", () => {
   });
 });
 
-describe("CalendarStrip", () => {
+describe("CalendarHeatmap", () => {
   const day = (date: string, closed: number | null, step: number | null = null) => ({ day: date, label: date.slice(5), text: closed === null ? null : String(closed), detail: `${date}: ${closed ?? "not measured"}`, step });
-  const strip = (days: unknown[]) => html(createElement(CalendarStrip, { label: "Most on 12-09", days, stepLabels: ["1", null, "2"] }));
+  const strip = (days: unknown[]) => html(createElement(CalendarHeatmap, { label: "Most on 12-09", days, stepLabels: ["1", null, "2"] }));
   const at = (markup: string, date: string) => {
     const [, x, y] = new RegExp(`aria-label="${date}: [^"]*"[^>]*><rect x="([\\d.]+)" y="([\\d.]+)"`).exec(markup)!;
     return [Number(x), Number(y)] as const;

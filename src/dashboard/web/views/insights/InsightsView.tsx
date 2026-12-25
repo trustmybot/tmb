@@ -6,6 +6,7 @@ import { CompareResults } from './ComparePeriods.tsx';
 import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
 import { CostPerMillionCard, PullRequestAmountCard, ReworkAmountCard, RoleAmountCard, TaskAmountCard, TaskTokensAmountCard, UsageOverTimeCard } from './CostCards.tsx';
 import { HostBoxCard, HostPassRateCard, HostShareCard, HostUsageCard } from './HostCards.tsx';
+import { ChangeImpactCard, PivotCard, PivotMenu } from './ExploreCards.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { InsightSectionNav } from './InsightSectionNav.tsx';
 import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
@@ -22,9 +23,10 @@ import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
 import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
 import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection, sectionOfCard, TOKEN_KIND_CARDS } from './sections.ts';
 import { HeadlinesCard } from './SummaryCards.tsx';
+import { TaskTokensCard } from './TaskTokensCard.tsx';
 import { ThroughputCard } from './ThroughputCard.tsx';
 import { RoleMeasureCard, RoleUsageCard, RunDurationCards } from './TimeCards.tsx';
-import { TokensCard } from './TokensCard.tsx';
+import { SwitchedTokensCard, TokensCard } from './TokensCard.tsx';
 import { ToolsCard } from './ToolsCard.tsx';
 import { AreaByTypeCard, LabelTokensCard, RoleTokensCard, TopIssuesCard, TypeTokensCard } from './WorkMixCards.tsx';
 
@@ -43,10 +45,11 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'model-tokens': ModelUsageCard,
   'model-durations': ({ scope }) => <ModelBoxCard scope={scope} measure="durationMs" />,
   'model-averages': ModelAveragesCard,
-  'output-tokens': ({ scope }) => <TokensCard scope={scope} measure="output" />,
+  'output-tokens': SwitchedTokensCard,
   'input-tokens': ({ scope }) => <TokensCard scope={scope} measure="input" />,
   'cache-read-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheRead" />,
   'cache-write-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheWrite" />,
+  'task-tokens': TaskTokensCard,
   'run-duration': RunDurationCards,
   'tool-calls-per-run': ({ scope }) => <RoleMeasureCard scope={scope} measure="toolCalls" />,
   'output-tokens-per-run': RoleUsageCard,
@@ -91,6 +94,8 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'slowest-checks': SlowestChecksCard,
   'lead-time': LeadTimeCard,
   waiting: WaitingCard,
+  pivot: PivotCard,
+  'change-impact': ChangeImpactCard,
 };
 
 /** Brings the linked card into view, and again as the cards above it load and grow, until every read has answered once. An address change can reach `card` a render before the section that holds it opens. */
@@ -116,11 +121,11 @@ export function InsightsView({ section }: { section?: string }) {
       <div className="space-y-3">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
           <PeriodMenu scope={scope} />
-          <MeasureMenu measure={scope.measure} />
+          {open.key !== 'explore' && <MeasureMenu measure={scope.measure} />}
           <InsightFilters scope={scope} />
         </div>
-        <p className="text-sm text-fg-muted" data-period-line="">
-          {scope.compared.length > 0 ? `Summary compares the ${scope.compared.length === 2 ? 'two' : scope.compared.length} periods, and Models each model's ${byMeasure(scope.measure, { tokens: 'tokens', amount: 'amount' })} per run in them; every other chart shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
+        <p className="text-sm text-fg-muted" data-tour="period-line" data-period-line="">
+          {scope.compared.length > 0 ? comparedLine(open.key, scope, period) : period}, days in your time zone and weeks from Monday.
         </p>
       </div>
       <InsightSectionNav current={open.key} />
@@ -129,6 +134,14 @@ export function InsightsView({ section }: { section?: string }) {
       </Section>
     </div>
   );
+}
+
+/** Which cards compare the periods, and which show Period 2 alone. */
+function comparedLine(section: InsightSection['key'], { compared, measure }: InsightScope, period: string): string {
+  const periods = `the ${compared.length === 2 ? 'two' : compared.length} periods`;
+  const second = `Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}`;
+  if (section === 'explore') return `The pivot compares ${periods}; change impact shows ${second}`;
+  return `Summary compares ${periods}, and Models each model's ${byMeasure(measure, { tokens: "tokens per run and each task's tokens", amount: 'amount per run' })} in them; every other chart shows ${second}`;
 }
 
 function SectionBody({ section, scope }: { section: InsightSection; scope: InsightScope }) {
@@ -152,6 +165,7 @@ function SectionBody({ section, scope }: { section: InsightSection; scope: Insig
   const cards = section.cards.filter((card) => (comparing || !COMPARE_CARDS.has(card)) && (scope.measure === 'tokens' || !TOKEN_KIND_CARDS.has(card)));
   return (
     <>
+      {section.key === 'explore' && <PivotMenu />}
       {section.key === 'prompts' && <PromptsIntro scope={scope} />}
       <CardGrid>
         {cards.map((card) => {

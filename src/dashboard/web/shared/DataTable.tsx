@@ -1,6 +1,6 @@
 // Forked from Primer React DataTable (github.com/primer/react, MIT), rebuilt on TanStack Table and Primer tokens without @primer/react.
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, PinFillIcon, PinIcon, TableIcon } from '@primer/octicons-react';
+import { PinFillIcon, PinIcon, TableIcon } from '@primer/octicons-react';
 import {
   columnFilteringFeature,
   columnVisibilityFeature,
@@ -18,7 +18,7 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import type { Row } from '../api/index.ts';
-import { Blankslate, Box, ExpandingSearch, Flash, MoreCues, useOverflow } from '../ui/index.ts';
+import { ARIA_SORT, Blankslate, Box, ColourMark, ExpandingSearch, Flash, MoreCues, SortIcon, useOverflow } from '../ui/index.ts';
 import type { TablePins } from './pins.ts';
 import { inRepo, useChosenRepo } from './repo.ts';
 import type { Tone } from './status.ts';
@@ -32,6 +32,8 @@ export interface Column {
   key: string;
   header: string;
   title?: string;
+  /** The colour of what the header names, such as a period, shown as a mark before it. */
+  colour?: string;
   cell?: (row: Row) => ReactNode;
   truncate?: boolean | 'fill';
   /** The table's main text column: it takes the room left and keeps 40 characters, so the table scrolls inside its card before it squeezes. */
@@ -47,7 +49,7 @@ export interface Column {
   align?: 'end';
 }
 
-// Measured on the card, not the viewport: a section rail, a scrollbar or a narrow pane takes room the viewport still counts.
+// Measured on the card, not the viewport: a scrollspy navigation, a scrollbar or a narrow pane takes room the viewport still counts.
 const HIDE_BELOW = {
   sm: '@max-[40rem]:hidden',
   md: '@max-[48rem]:hidden',
@@ -58,8 +60,9 @@ const HIDE_BELOW = {
   monitor: '@max-[100rem]:hidden',
   '3xl': '@max-[120rem]:hidden',
 } as const;
+/** For what a cell shows only while the columns with `hideBelow: 'md'` are hidden. */
+export const ONLY_BELOW_MD = '@min-[48rem]:hidden';
 const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
-const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 
 // Version 9 bundles no feature, so the table registers the ones it uses. The sort functions are the
 // ones a column's 'auto' sort picks from; global filtering's 'auto' is built in.
@@ -89,19 +92,12 @@ const cellWidth = (col: Column, mainWidth: string) => {
 
 const hideClass = (col?: Column) => col?.hideBelow && HIDE_BELOW[col.hideBelow];
 
-const SORT_ICON = 'size-(--tmb-table-sort-icon) shrink-0';
-
-function SortIcon({ dir }: { dir: false | 'asc' | 'desc' }) {
-  if (dir === 'asc') return <ArrowUpIcon aria-hidden="true" className={SORT_ICON} />;
-  if (dir === 'desc') return <ArrowDownIcon aria-hidden="true" className={SORT_ICON} />;
-  return <ArrowBothIcon aria-hidden="true" className={`${SORT_ICON} rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100`} />;
-}
-
 function PinButton({ row, pinned, pins }: { row: Row; pinned: boolean; pins: TablePins }) {
   const Icon = pinned ? PinFillIcon : PinIcon;
   return (
     <button
       type="button"
+      data-tour="pin"
       data-pin={pinned ? 'pinned' : 'unpinned'}
       aria-label={`${pinned ? 'Unpin' : 'Pin'} ${pins.nameOf(row)}`}
       aria-pressed={pinned}
@@ -142,7 +138,7 @@ export function DataTable({
   onSort?: (next: TableSort | null) => void;
   /** Shown in place of the table's own empty state when no row shows. */
   empty?: ReactNode;
-  /** A row's own tone for its spotlight, which wins over the tones of the status badges in it. */
+  /** A row's own tone for its hover highlight, which wins over the tones of the status badges in it. */
   rowTone?: (row: Row) => Tone | undefined;
   /** Pinned rows drawn above the list whatever its filters and sort, and a pin button on each row. */
   pins?: TablePins;
@@ -203,9 +199,9 @@ export function DataTable({
   const renderRow = (row: Row, key: string, pinned: boolean, afterPins: boolean) => (
     <tr
       key={key}
-      data-spot-row=""
+      data-hover-highlight-row=""
       data-pinned-row={pinned ? '' : undefined}
-      data-spot-tone={rowTone?.(row)}
+      data-hover-highlight-tone={rowTone?.(row)}
       className={cx('group/row', onRowClick && `cursor-pointer ${FOCUS_RING}`)}
       tabIndex={onRowClick ? 0 : undefined}
       onClick={onRowClick ? () => onRowClick(row) : undefined}
@@ -260,6 +256,7 @@ export function DataTable({
                 )}
                 {hg.headers.map((h) => {
                   const dir = h.column.getIsSorted();
+                  const colour = byKey.get(h.column.id)?.colour;
                   return (
                     <th
                       key={h.id}
@@ -282,6 +279,7 @@ export function DataTable({
                         title={byKey.get(h.column.id)?.title}
                         onClick={h.column.getToggleSortingHandler()}
                       >
+                        {colour && <ColourMark colour={colour} />}
                         {flexRender(h.column.columnDef.header, h.getContext())}
                         <SortIcon dir={dir} />
                       </button>

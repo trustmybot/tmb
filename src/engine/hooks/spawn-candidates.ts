@@ -1,22 +1,29 @@
 // The starts a planner may name when its spawn was denied: what the gate would let start now.
-import { featureBriefOf, takesReview, worktreeReady } from "../tools/handlers/index.ts";
+import { featureBriefOf, panelWaitsAt, takesReview, worktreeReady } from "../tools/handlers/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { type Feature, IN_PROGRESS, type Store } from "../record/index.ts";
 
 /** What a start may name: a task for a worker, a feature branch for a reviewer, with the title the record gives it. */
 export type SpawnCandidate = { kind: "task" | "feature"; id: string; title: string };
 
-/** Whether a feature branch waits for a review: it takes one, has work on it, and has no review or waiver at its tip. */
-export function waitsForReview(store: Store, projectDir: string, feature: Feature): boolean {
-  if (!takesReview(feature)) return false;
+/**
+ * The brief of a feature branch that waits for a review, null for one that does not. It waits when it takes a review and
+ * a panel at its tip has no last verdict yet, or a finding a panel reported is not settled (panelWaitsAt), or it has
+ * work on it and no review or waiver at its tip.
+ */
+export function briefToReview(store: Store, projectDir: string, feature: Feature): ReturnType<typeof featureBriefOf> | null {
+  if (!takesReview(feature)) return null;
   const brief = featureBriefOf(store, projectDir, feature);
-  return brief.groups.length > 0 && !brief.covered && !brief.reviews.some((review) => review.commit === brief.tip);
+  const waits = panelWaitsAt(store, feature, brief.tip) || (brief.groups.length > 0 && !brief.covered && !brief.reviews.some((review) => review.commit === brief.tip));
+  return waits ? brief : null;
 }
+
+/** Whether a feature branch waits for a review (briefToReview). */
+export const waitsForReview = (store: Store, projectDir: string, feature: Feature): boolean => briefToReview(store, projectDir, feature) !== null;
 
 /**
  * Up to `limit` starts the gate would allow now, workers first: tasks in progress with a ready worktree
- * and no open worker run, then feature
- * branches with work on them and no review or waiver at their tip. Empty when the record cannot be
+ * and no open worker run, then feature branches that wait for a review. Empty when the record cannot be
  * read. Never throws.
  */
 export function startableSpawns(projectDir: string, limit: number): SpawnCandidate[] {

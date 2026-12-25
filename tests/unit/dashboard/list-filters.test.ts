@@ -67,7 +67,7 @@ describe("the Tasks page", () => {
   const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(TASKS, fields, choice));
 
   test("filters by state, kind, feature branch and issue, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "feature", "issue", "remote_check", "agent_runs"]);
+    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "feature", "issue", "intent", "remote_check", "closed", "agent_runs"]);
     expect(filtered({ state: ["done"] })).toEqual(["t2", "t4"]);
     expect(filtered({ kind: ["docs"] })).toEqual(["t2"]);
     expect(filtered({ feature: ["f1"] })).toEqual(["t1", "t2"]);
@@ -84,7 +84,7 @@ describe("the Tasks page", () => {
 
   test("filters to the tasks a failed remote check may come from and to those that fix one, combined with the other filters", () => {
     const remote = fields.find((f) => f.key === "remote_check")!;
-    expect(facets.facetOptions(TASKS, fields, {}, remote).map((o) => [o.name, o.count])).toEqual([["a failed check may come from it", 2], ["fixes a failed check", 2]]);
+    expect(facets.facetOptions(TASKS, fields, {}, remote).map((o) => [o.name, o.count])).toEqual([["A failed remote check may come from it", 2], ["Fixes a failed remote check", 2]]);
     expect(filtered({ remote_check: ["may_come_from"] })).toEqual(["t1", "t4"]);
     expect(filtered({ remote_check: ["fixes"] })).toEqual(["t3", "t4"]);
     expect(filtered({ remote_check: ["may_come_from"], state: ["done"], issue: ["i2"] })).toEqual(["t4"]);
@@ -119,15 +119,16 @@ describe("the Tasks page", () => {
     test("shows every task, most recently updated first, with menus and no sort control among the filters", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Title")).toEqual(["Delta task", "Alpha task", "Charlie task", "Bravo task"]);
-      expect(Object.keys(loaded.menus)).toEqual(["state", "kind", "feature", "issue", "remote_check"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "intent"]);
+      expect(Object.keys(loaded.pairs)).toEqual(["state+remote_check", "feature+issue"]);
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);
       expect(loaded.headers.every((h) => h.button)).toBe(true);
       expect(loaded.headers.find((h) => h.text === "Updated")!.ariaSort).toBe("descending");
     });
 
-    test("keeps each row's state tone for its spotlight", () => {
-      expect(step("loaded").spotTones).toEqual(["ok", "run", "warn", "ok"]);
+    test("keeps each row's state tone for its hover highlight", () => {
+      expect(step("loaded").highlightTones).toEqual(["ok", "run", "warn", "ok"]);
     });
 
     test("a chosen value shows a check, aria-checked and a named chip, and filters combine in the address", () => {
@@ -289,13 +290,109 @@ const CHECKS: Row[] = [
 ];
 
 const remoteCheck = (id: string, name: string, ending: string | null, ended_at: string | null, url: string | null = `https://ci.example/${id}`): Row => ({
-  id, name, url, ending, ended_at, pull_request_url: "https://github.com/o/r/pull/12", recorded_at: "2026-01-06T00:00:00Z", may_come_from: [], fixed_by: [],
+  id, name, url, ending, ended_at, pull_request_id: "p12", pull_request_url: "https://github.com/o/r/pull/12", recorded_at: "2026-01-06T00:00:00Z", may_come_from: [], fixed_by: [],
 });
 const REMOTE_CHECKS: Row[] = [
   remoteCheck("c1", "test", "fixed", "2026-01-05T10:00:00Z"),
   remoteCheck("c2", "lint", "merged_red", "2026-01-01T09:00:00Z"),
   remoteCheck("c3", "build", null, null, null),
 ];
+
+describe("the Pull Requests page", () => {
+  const pull = (number: number, more: Row): Row => ({ id: `p${number}`, url: `https://github.com/o/r/pull/${number}`, state: "open", draft: false, checks: null, failed_checks: 0, linked_to: "nothing", labels: null, opened_at: `2026-01-0${number}T00:00:00Z`, ...more });
+  const PULLS = [pull(1, { linked_to: "issue" }), pull(2, { state: "merged", checks: "success" }), pull(3, { checks: "failure", failed_checks: 2 })];
+
+  test("lists newest first with its menus, and keeps in its address the choices that narrow it", async () => {
+    const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue only" }]);
+    expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Author", "Checks", "Linked to", "Opened"]);
+    expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
+    expect(Object.keys(loaded!.menus)).toEqual(["author"]);
+    expect(Object.keys(loaded!.pairs)).toEqual(["state+failed_check", "linked_to+intent"]);
+    expect([failed!.hash, cell(failed!, "Title")]).toEqual(["#/pulls?failed_check=yes", ["o/r#3"]]);
+    expect(cleared!.rows).toEqual(loaded!.rows);
+    expect([linked!.hash, cell(linked!, "Title")]).toEqual(["#/pulls?linked_to=issue", ["o/r#1"]]);
+  });
+
+  describe("with the project's account set", () => {
+    const AUTHORED = [pull(1, { author: "Octo-Cat" }), pull(2, { author: "ann" }), pull(3, { author: null })];
+    const list = (hash: string, steps: ListStep[] = [], account = "octo-cat") => render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: AUTHORED, account }, hash, steps);
+
+    test("starts on that account's pull requests, in any case of letters, and those with no author, each a chip, and clearing lists all and keeps that in the address", async () => {
+      const [loaded, cleared] = await list("#/pulls", [{ clear: true }]);
+      expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#1"]);
+      expect(loaded!.chips).toEqual(["Author: Octo-Cat|Remove filter Author: Octo-Cat", "Author: No author|Remove filter Author: No author"]);
+      expect([cleared!.hash, cleared!.chips, cell(cleared!, "Title")]).toEqual(["#/pulls?author=%7Eany", [], ["o/r#3", "o/r#2", "o/r#1"]]);
+      const [reloaded] = await list(cleared!.hash);
+      expect(cell(reloaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
+    });
+
+    test("each chip can be removed, and an author the address names wins", async () => {
+      const [, own, all] = await list("#/pulls", [{ removeChip: 1 }, { removeChip: 0 }]);
+      expect([cell(own!, "Title"), cell(all!, "Title")]).toEqual([["o/r#1"], ["o/r#3", "o/r#2", "o/r#1"]]);
+      const [named] = await list("#/pulls?author=ann");
+      expect(cell(named!, "Title")).toEqual(["o/r#2"]);
+    });
+
+    test("an account that opened none still names itself in a chip", async () => {
+      const [loaded] = await list("#/pulls", [], "bob");
+      expect(loaded!.chips[0]).toStartWith("Author: bob|");
+      expect(cell(loaded!, "Title")).toEqual(["o/r#3"]);
+    });
+
+    test("another selected account starts on its own pull requests alone, unless the address names an author", async () => {
+      const [loaded] = await list("#/pulls", [], "ANN");
+      expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2"]);
+      expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Author: ann", "Author: No author"]);
+      const [named] = await list("#/pulls?author=Octo-Cat", [], "ANN");
+      expect(cell(named!, "Title")).toEqual(["o/r#1"]);
+      const [all] = await list("#/pulls?author=%7Eany", [], "ANN");
+      expect(cell(all!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
+    });
+  });
+});
+
+describe("the Issues list and the selected account", () => {
+  const issue = (number: number, assignees: string[] | null): Row => ({ id: `i${number}`, title: `Issue ${number}`, state: "open", status: "todo", status_category: "unstarted", labels: [], assignees, opened_at: `2026-01-0${number}T00:00:00Z` });
+  const ISSUES = [issue(1, ["Octo-Cat"]), issue(2, ["ann"]), issue(3, null), issue(4, ["ann", "Octo-Cat"])];
+  const list = (hash: string, steps: ListStep[] = [], account: string | null = "octo-cat") => render("views/issues/IssueList.tsx", "IssueList", { rows: ISSUES, account }, hash, steps);
+  const titles = (view: ListView) => cell(view, "Title").map((title) => /Issue \d/.exec(title ?? "")?.[0]);
+
+  test("starts on the issues assigned to that account, in any case of letters, under one removable filter chip", async () => {
+    const [loaded] = await list("#/issues");
+    expect(titles(loaded!)).toEqual(["Issue 4", "Issue 1"]);
+    expect(loaded!.chips).toEqual(["Assignee: Octo-Cat|Remove filter Assignee: Octo-Cat"]);
+  });
+
+  test("removing the chip lists every issue, and a reload of that address stays unfiltered", async () => {
+    const [, removed] = await list("#/issues", [{ removeChip: 0 }]);
+    expect([removed!.hash, removed!.chips, titles(removed!)]).toEqual(["#/issues?assignee=%7Eany", [], ["Issue 4", "Issue 3", "Issue 2", "Issue 1"]]);
+    const [reloaded] = await list(removed!.hash);
+    expect(titles(reloaded!)).toEqual(["Issue 4", "Issue 3", "Issue 2", "Issue 1"]);
+  });
+
+  test("an assignee the address names wins over the starting filter", async () => {
+    const [named] = await list("#/issues?assignee=ann");
+    expect(titles(named!)).toEqual(["Issue 4", "Issue 2"]);
+    expect(named!.chips.map((chip) => chip.split("|")[0])).toEqual(["Assignee: ann"]);
+  });
+
+  test("another selected account starts on its own issues", async () => {
+    const [loaded] = await list("#/issues", [], "ANN");
+    expect(titles(loaded!)).toEqual(["Issue 4", "Issue 2"]);
+    expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Assignee: ann"]);
+  });
+
+  test("an account with no issue assigned says which filter leaves the list empty", async () => {
+    const [loaded] = await list("#/issues", [], "bob");
+    expect(loaded!.rows).toEqual([]);
+    expect([loaded!.empty, loaded!.emptyDescription, loaded!.emptyActions]).toEqual(["No open issues match these filters", "Filters in force: Assignee: bob.", ["Clear filters"]]);
+  });
+
+  test("with no account set the list is unfiltered", async () => {
+    const [loaded] = await list("#/issues", [], null);
+    expect([loaded!.chips, titles(loaded!)]).toEqual([[], ["Issue 4", "Issue 3", "Issue 2", "Issue 1"]]);
+  });
+});
 
 describe("the Runs & Gates page", () => {
   let fields: Field[];
@@ -328,7 +425,7 @@ describe("the Runs & Gates page", () => {
   });
 
   test("filters by kind, role, outcome and host, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host"]);
+    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host", "intent", "stop_cause", "started"]);
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
     expect(filtered({ kind: ["run", "check"] })).toEqual(["run:1", "run:2", "run:3", "check:1"]);
     expect(filtered({ role: ["reviewer"] })).toEqual(["run:2"]);
@@ -424,7 +521,7 @@ describe("the Runs & Gates page", () => {
     expect(kept({ role: ["worker"], ended_as: ["fixed"] })).toEqual([]);
   });
 
-  test("a remote check fills only the columns that say something of it, by its end, with links to the remote", async () => {
+  test("a remote check fills only the columns that say something of it, by its end, with links to the remote, its pull request's page and the tasks it may come from", async () => {
     const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs");
     expect(cell(view!, "Kind")).toEqual(["Remote check", "Check", "Agent run", "Agent run", "Agent run", "Remote check", "Remote check"]);
     const [first] = view!.rows;
@@ -434,10 +531,12 @@ describe("the Runs & Gates page", () => {
     const noTime = view!.rows.at(-1)!;
     expect(noTime.filter((text) => text !== "")).toEqual(["Remote check", "not known yet", "build on #12"]);
     const task = columns.find((c) => c.key === "task_title")!.cell!;
-    const links = (row: Row) => [...renderToStaticMarkup(task(row) as ReactElement).matchAll(/href="([^"]+)" target="_blank"/g)].map((m) => m[1]);
-    const [linked, , unlinked] = runsAndChecks([], [], REMOTE_CHECKS);
-    expect(links(linked!)).toEqual(["https://ci.example/c1", "https://github.com/o/r/pull/12"]);
-    expect(links(unlinked!)).toEqual(["https://github.com/o/r/pull/12"]);
+    const links = (row: Row) => [...renderToStaticMarkup(task(row) as ReactElement).matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    const CANDIDATES = [{ id: "t1", title: "Alpha task" }, { id: "t2", title: "Bravo task" }];
+    const [linked, , unlinked] = runsAndChecks([], [], [{ ...REMOTE_CHECKS[0]!, may_come_from: CANDIDATES }, ...REMOTE_CHECKS.slice(1)]);
+    expect(links(linked!)).toEqual(["https://ci.example/c1", "#/pulls/p12", "#/tasks/t1", "#/tasks/t2"]);
+    expect(links(unlinked!)).toEqual(["#/pulls/p12"]);
+    expect(renderToStaticMarkup(task(linked!) as ReactElement)).toContain("It may come from any of 2 tasks");
     const [searched] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs?q=lint&ended_as=merged_red");
     expect(cell(searched!, "Task")).toEqual(["lint on #12"]);
     expect(searched!.chips).toEqual(["Ended as: Merged while failing|Remove filter Ended as: Merged while failing"]);
@@ -491,7 +590,7 @@ describe("the Runs & Gates page", () => {
     test("a row that two pages hold, as when a run starts between two reads, is listed once", () => {
       const [page] = answers({ checks: checks.slice(0, 2) }, new URLSearchParams());
       const html = renderToStaticMarkup(createElement(RunList, { pages: [page, page] }));
-      expect(html.match(/data-spot-row/g)).toHaveLength(2);
+      expect(html.match(/data-hover-highlight-row/g)).toHaveLength(2);
     });
 
     test("a list its filters leave empty says that none match", async () => {
@@ -538,7 +637,8 @@ describe("the Runs & Gates page", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Kind")).toEqual(["Check", "Agent run", "Agent run", "Agent run"]);
       expect(cell(loaded, "Outcome").map((o) => o!.replace("runningrunning", "running"))).toEqual(["failed1 of 2 failed", "running", "stoppedmax turns", "finished"]);
-      expect(Object.keys(loaded.menus)).toEqual(["kind", "role", "outcome", "ended_as", "host"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "outcome", "ended_as", "intent"]);
+      expect(Object.keys(loaded.pairs)).toEqual(["role+host"]);
       expect(loaded.modelMenu!.text).toBe("Model: All models");
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);
@@ -554,7 +654,7 @@ describe("the Runs & Gates page", () => {
 
     test("a screen reader is told a check run's blank Model, Tokens and Amount do not apply", () => {
       const NOT_APPLICABLE = "not applicable to a check run";
-      expect(cell(step("loaded"), "Model")).toEqual([NOT_APPLICABLE, "gpt", "—", "opus"]);
+      expect(cell(step("loaded"), "Model")).toEqual([NOT_APPLICABLE, "gpt", "—The model was not recorded for this run", "opus"]);
       expect(cell(step("loaded"), "Tokens")).toEqual([NOT_APPLICABLE, "not measured", "not measured", "15"]);
       expect(cell(step("loaded"), "Amount")[0]).toBe(NOT_APPLICABLE);
     });

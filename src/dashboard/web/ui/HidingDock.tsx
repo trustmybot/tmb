@@ -1,6 +1,6 @@
 // The box of a floating dock, which slides the dock out past its window edge while nobody uses it and
 // leaves a handle there, unless the Theme menu's Docks setting keeps the docks shown.
-import { type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DOCKS } from '../theme/index.ts';
 
 /** How thick the strip along a window edge is that opens the dock hidden there: as deep as the dock's handle. */
@@ -10,6 +10,26 @@ export const DOCK_LEAVE_DELAY_MS = 500;
 export const DOCK_SLIDE_MS = 260;
 
 export type DockEdge = 'bottom' | 'left';
+
+const heldOut = new Map<DockEdge, number>();
+const heldListeners = new Set<() => void>();
+
+/** Keeps the dock at `edge` out until the function returned is called. */
+export function holdDockOut(edge: DockEdge): () => void {
+  const add = (by: 1 | -1) => {
+    heldOut.set(edge, (heldOut.get(edge) ?? 0) + by);
+    for (const listener of heldListeners) listener();
+  };
+  add(1);
+  return () => add(-1);
+}
+
+function subscribeHeld(listener: () => void) {
+  heldListeners.add(listener);
+  return () => heldListeners.delete(listener);
+}
+
+const useHeldOut = (edge: DockEdge) => useSyncExternalStore(subscribeHeld, () => (heldOut.get(edge) ?? 0) > 0, () => false);
 
 function isInEdgeStrip(edge: DockEdge, x: number, y: number): boolean {
   if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
@@ -69,7 +89,9 @@ function useReveal(box: RefObject<HTMLElement | null>, edge: DockEdge, hides: bo
 export function HidingDock({ edge, label, className, children }: { edge: DockEdge; label: string; className: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const hides = DOCKS.use() === 'hide';
-  const { shown, hold } = useReveal(box, edge, hides);
+  const { shown: inUse, hold } = useReveal(box, edge, hides);
+  const held = useHeldOut(edge);
+  const shown = inUse || held;
 
   const focusTile = () => (box.current?.querySelector<HTMLElement>('a[aria-current]') ?? box.current?.querySelector<HTMLElement>('a'))?.focus({ preventScroll: true });
   return (

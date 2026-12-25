@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 
 export function Blankslate({ icon: BlankIcon, heading, description, action }: { icon: Icon; heading: ReactNode; description?: ReactNode; action?: ReactNode }) {
   return (
-    <div data-section-rail-skip="" className="flex flex-col items-center gap-2 px-6 py-8 text-center">
+    <div data-scrollspy-skip="" className="flex flex-col items-center gap-2 px-6 py-8 text-center">
       <span className="tmb-control mb-2 grid size-12 place-items-center text-fg-muted">
         <BlankIcon size={24} aria-hidden="true" />
       </span>

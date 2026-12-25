@@ -76,10 +76,10 @@ describe("a table written in Markdown", () => {
     expect(panel).toContain("focus-visible:outline-2");
   });
 
-  test("has no sorting and no spotlight, and keeps the code and link styles in its cells", () => {
+  test("has no sorting and no hover highlight, and keeps the code and link styles in its cells", () => {
     expect(markdown).not.toContain("<button");
     expect(markdown).not.toContain("aria-sort");
-    expect(markdown).not.toContain("data-spot");
+    expect(markdown).not.toContain("data-hover-highlight");
     expect(markdown).toMatch(/<td[^>]*><code class="rounded-chip/);
     expect(markdown).toMatch(/<td[^>]*><a class="tmb-link"/);
   });

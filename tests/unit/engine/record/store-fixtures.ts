@@ -117,15 +117,21 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
-/** Turns a current database back into what version 65 stored: no change waits for the remote, in rows or in events. The caller sets the user_version. */
-export function downgradePendingChangesToV65(db: Database): void {
+/** Turns a current database back into what version 66 stored: no change waits for the remote, in rows or in events. The caller sets the user_version. */
+export function downgradePendingChangesToV66(db: Database): void {
   db.run("DROP TABLE pending_changes");
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'pending_change'"));
 }
 
+/** Turns a current database, whose feature branches have no panel, back into what version 65 stored: none has the column. The caller sets the user_version. */
+export function downgradePanelToV65(db: Database): void {
+  downgradePendingChangesToV66(db);
+  db.run("ALTER TABLE features DROP COLUMN panel");
+}
+
 /** Turns a current database, whose runs and sessions name no billing and no provider, back into what version 64 stored: neither has the columns. The caller sets the user_version. */
 export function downgradeBillingToV64(db: Database): void {
-  downgradePendingChangesToV65(db);
+  downgradePanelToV65(db);
   for (const table of ["runs", "sessions"]) for (const column of ["billing", "provider"]) db.run(`ALTER TABLE ${table} DROP COLUMN ${column}`);
 }
 
@@ -163,7 +169,7 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** What the upgrades to versions 54, 56, 57, 58 and 66 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account and no change that waits. */
+/** What the upgrades to versions 54, 56, 57, 58 and 67 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account and no change that waits. */
 export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [] };
 
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */

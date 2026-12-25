@@ -58,6 +58,16 @@ describe("Needs attention", () => {
     expect(html).toContain("<time");
   });
 
+  test("a decision that waits for the Human is a row that says so in words, links to its issue page and is counted", () => {
+    const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), { ...entry("issue", "decision_waits", "I9"), resolved_by: "the Human's decision" }], error: null } }));
+    const row = html.slice(html.indexOf('data-attention="decision_waits"'));
+    expect(row).toContain('href="#/issues/I9"');
+    expect(textOf(html)).toContain("decision waits for the Human");
+    expect(row).toContain("issue I9");
+    expect(row).toContain("<svg");
+    expect(textOf(html)).toMatch(/Needs Attention\s*2/);
+  });
+
   test("says in words that nothing needs attention, rather than disappearing", () => {
     const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [], error: null } }));
     expect(textOf(html)).toContain("Needs Attention");

@@ -2,7 +2,7 @@
 // and by issue. The read computes every sum, share, median and step; these only pick and name.
 import type { BasisWords, InsightTokens, InsightWorkMix, PerIssue, WorkIssue, WorkName, WorkTally } from '../../api/index.ts';
 import { hrefFor } from '../../shared/index.ts';
-import { foldSeries, foldValues, type HeatmapAxisItem, type HeatmapCell, type TreemapTile } from '../../ui/index.ts';
+import { groupSeriesIntoOther, groupValuesIntoOther, type HeatmapAxisItem, type HeatmapCell, type TreemapTile } from '../../ui/index.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, coverageWords as pricedWords, DEFAULT_MEASURE, grouped, mostFirst, stackedTip, type UsageMeasure, type UsageView, usageView, type Viewed } from './measure.ts';
 import { bucketCell, countWithExact, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, percentWords, plural, sampleWords, TOO_FEW, NOT_MEASURED, NOT_PRICED, RUNS } from './format.ts';
@@ -23,7 +23,7 @@ export const labelGroupName = capitalized;
 export const typeName = (type: string | null) => (type === null ? NO_TYPE : capitalized(type));
 export const labelName = (label: string | null, group: string) => (label === null ? `no ${group}` : label);
 /** A label where its group is already named: "dashboard" for area/dashboard. */
-const markName = (label: string | null, group: string) => (label === null ? `no ${group}` : label.slice(group.length + 1));
+export const markName = (label: string | null, group: string) => (label === null ? `no ${group}` : label.slice(group.length + 1));
 const keyOf = (name: string | null) => name ?? UNNAMED;
 const isAre = (count: number) => (count === 1 ? 'is' : 'are');
 
@@ -282,7 +282,7 @@ export function roleTokens(read: InsightTokens, period: InsightPeriod, measure: 
   const inTokens = measure === 'tokens';
   const roles = mostFirst(view, read.roles).filter((held) => view.valueOf(held) !== null);
   const values = roles.map((held) => ({ series: { key: held.role, label: held.role, slot: held.slot }, value: view.valueOf(held) ?? 0 }));
-  const { series, drawnKey } = foldSeries(values.map((held) => held.series));
+  const { series, drawnKey } = groupSeriesIntoOther(values.map((held) => held.series));
   const shareOf = (key: string) => {
     const held = roles.find(({ role }) => role === key);
     return held === undefined ? null : view.shareOf(held);
@@ -300,7 +300,7 @@ export function roleTokens(read: InsightTokens, period: InsightPeriod, measure: 
         ...columnRests(view, bucket, read.minSample),
       };
     }),
-    legend: foldValues(values).map(({ series, value }) => {
+    legend: groupValuesIntoOther(values).map(({ series, value }) => {
       const share = shareOf(series.key);
       return { series, value: share === null ? view.format(value) : `${view.format(value)}, ${percentWords(share)}` };
     }),

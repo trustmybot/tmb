@@ -6,6 +6,9 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { type FacetOption, type FilterField, valueName } from './facets.ts';
 import { MENU_ITEM } from '../../ui/index.ts';
 
+export const FILTER_TRIGGER =
+  'tmb-control flex h-(--tmb-ctl-h) max-w-[16rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)';
+
 export interface FilterMenuProps {
   field: FilterField;
   options: FacetOption[];
@@ -68,11 +71,11 @@ export function FilterMenu({ field, options, chosen, onChange }: FilterMenuProps
   ];
   const TriggerIcon = field.icon;
   return (
-    <div ref={root} className="relative shrink-0" data-filter-menu={field.key}>
+    <div ref={root} className="relative shrink-0" data-filter-menu={field.key} data-tour={`filter-${field.key}`}>
       <button
         ref={trigger}
         type="button"
-        className="tmb-control flex h-(--tmb-ctl-h) max-w-[16rem] items-center gap-2 px-3 text-[0.8125rem] text-fg transition-colors hover:border-(--tmb-line-strong) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal) aria-expanded:border-(--tmb-line-strong)"
+        className={FILTER_TRIGGER}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}

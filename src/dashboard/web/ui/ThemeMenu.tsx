@@ -1,5 +1,5 @@
-// The header's Theme button: a settings menu of the page's background, font, Day/Night and docks choice,
-// each saved to the project, with a save or a read of them that failed said in words.
+// The header's Theme button: a settings menu of the page's background, font, appearance, docks, and account
+// and machine choice, each saved to the project, with a save or a read of them that failed said in words.
 import {
   DeviceDesktopIcon,
   EyeClosedIcon,
@@ -8,6 +8,7 @@ import {
   ImageIcon,
   MoonIcon,
   PaintbrushIcon,
+  PersonIcon,
   SidebarCollapseIcon,
   SparkleFillIcon,
   SquareIcon,
@@ -15,10 +16,10 @@ import {
   SunIcon,
   TypographyIcon,
 } from '@primer/octicons-react';
-import { BACKGROUND, type Background, chooseTheme, COLOR_MODE, type ColorMode, DOCKS, type Docks, FONT, type Font, revealColorMode, type ThemeFailure, useNight, useThemeFailure } from '../theme/index.ts';
+import { BACKGROUND, type Background, chooseTheme, COLOR_MODE, type ColorMode, DOCKS, type Docks, FONT, type Font, IDENTITY, type IdentityShown, revealColorMode, type ThemeFailure, useNight, useThemeFailure } from '../theme/index.ts';
 import { ChoiceGroup, type MenuSetting, type SettingChoice, SettingsMenu } from './SettingsMenu.tsx';
 
-export type ThemeSetting = 'background' | 'font' | 'colorMode' | 'docks';
+export type ThemeSetting = 'background' | 'font' | 'colorMode' | 'docks' | 'identity';
 
 export const BACKGROUND_CHOICES: readonly SettingChoice<Background>[] = [
   { value: 'static', label: 'Static', icon: SquareIcon },
@@ -32,16 +33,20 @@ export const FONT_CHOICES: readonly SettingChoice<Font>[] = [
   { value: 'system', label: 'System', fontFamily: 'var(--fontStack-sansSerif)' },
 ];
 export const COLOR_MODE_CHOICES: readonly SettingChoice<ColorMode>[] = [
-  { value: 'light', label: 'Day', icon: SunIcon },
-  { value: 'dark', label: 'Night', icon: MoonIcon },
+  { value: 'light', label: 'Light', icon: SunIcon },
+  { value: 'dark', label: 'Dark', icon: MoonIcon },
   { value: 'auto', label: 'System', icon: DeviceDesktopIcon },
 ];
 export const DOCKS_CHOICES: readonly SettingChoice<Docks>[] = [
-  { value: 'hide', label: 'Hide by themselves', icon: EyeClosedIcon },
+  { value: 'hide', label: 'Automatically hide', icon: EyeClosedIcon },
   { value: 'shown', label: 'Always shown', icon: EyeIcon },
 ];
+export const IDENTITY_CHOICES: readonly SettingChoice<IdentityShown>[] = [
+  { value: 'shown', label: 'Shown', icon: EyeIcon },
+  { value: 'hidden', label: 'Hidden', icon: EyeClosedIcon },
+];
 
-const SAVED_AS = { background: 'Background', font: 'Font', color_mode: 'Day/Night', docks: 'Docks' } as const;
+const SAVED_AS = { background: 'Background', font: 'Font', color_mode: 'Appearance', docks: 'Docks', identity: 'Account and machine' } as const;
 
 const problemOf = (failure: ThemeFailure) =>
   failure.kind === 'save'
@@ -57,6 +62,7 @@ export function ThemeMenu() {
   const background = BACKGROUND.use();
   const font = FONT.use();
   const docks = DOCKS.use();
+  const identity = IDENTITY.use();
   const mode = COLOR_MODE.use();
   const failure = useThemeFailure();
   const night = useNight();
@@ -78,12 +84,12 @@ export function ThemeMenu() {
     },
     {
       key: 'colorMode',
-      label: 'Day/Night',
+      label: 'Appearance',
       icon: night ? MoonIcon : SunIcon,
-      current: mode === 'auto' ? `System (${night ? 'night' : 'day'})` : label(COLOR_MODE_CHOICES, mode),
+      current: mode === 'auto' ? `System (${night ? 'dark' : 'light'})` : label(COLOR_MODE_CHOICES, mode),
       choices: (
         <ChoiceGroup
-          label="Day/Night"
+          label="Appearance"
           choices={COLOR_MODE_CHOICES}
           value={mode}
           onPick={(v, e) => revealColorMode(v, centre(e.currentTarget))}
@@ -96,6 +102,13 @@ export function ThemeMenu() {
       icon: SidebarCollapseIcon,
       current: label(DOCKS_CHOICES, docks),
       choices: <ChoiceGroup label="Docks" choices={DOCKS_CHOICES} value={docks} onPick={(v) => chooseTheme('docks', v)} />,
+    },
+    {
+      key: 'identity',
+      label: 'Account and machine',
+      icon: PersonIcon,
+      current: label(IDENTITY_CHOICES, identity),
+      choices: <ChoiceGroup label="Account and machine" choices={IDENTITY_CHOICES} value={identity} onPick={(v) => chooseTheme('identity', v)} />,
     },
   ];
 

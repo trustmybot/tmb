@@ -2,7 +2,7 @@
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, SeriesName, SeriesPatterns, Swatch, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, foldValues, type SeriesValue, seriesLooks, sharePercent, svgId } from './series.ts';
+import { defaultFormat, groupValuesIntoOther, type SeriesValue, seriesLooks, sharePercent, svgId } from './series.ts';
 
 const HEIGHT = 18;
 const SEGMENT_GAP = 2;
@@ -17,7 +17,7 @@ export interface StackedBarProps {
 }
 
 function Plot({ label, segments: givenSegments, format = defaultFormat, width }: StackedBarProps & { width: number }) {
-  const segments = foldValues(givenSegments);
+  const segments = groupValuesIntoOther(givenSegments);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
@@ -54,6 +54,7 @@ function Plot({ label, segments: givenSegments, format = defaultFormat, width }:
                 tip={{ x: left + segmentWidth / 2, y: 0, text }}
                 onShow={show}
                 onHide={hide}
+                link={s.link}
               />
             );
           })}

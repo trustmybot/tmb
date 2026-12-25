@@ -18,13 +18,13 @@ export interface Summary {
 /** The work a Needs attention entry is on, which names the page it links to. */
 export type AttentionWorkKind = 'task' | 'feature' | 'issue';
 
-/** GET /api/needs-attention: one exception the engine's needs-attention derivation holds, in its order. */
+/** GET /api/needs-attention: the exceptions the engine's needs-attention derivation holds, in its order, then the open issues whose decision waits for the Human, newest first. */
 export interface AttentionEntry {
   work_id: string;
   work_name: string;
   work_kind: AttentionWorkKind;
-  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed';
-  /** The commit sha or event id the condition rests on. */
+  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed' | 'decision_waits';
+  /** The commit sha or event id the condition rests on; the label, for a decision that waits. */
   revision: string;
   /** What resolves it: a tool, or an edit of the work. */
   resolved_by: string;
@@ -34,6 +34,50 @@ export interface AttentionEntry {
 
 /** GET /api/live-activity: a run as /api/runs answers it, marked running while the record has no end for it. */
 export type ActivityRun = Row & { running: boolean };
+
+/** GET /api/live: a run with no end; `stalled_at` is when the engine's stale rule would hold it if the record gains nothing more on it. */
+export type LiveRun = {
+  id: string;
+  session_id: string | null;
+  role: string;
+  host: string | null;
+  model: string | null;
+  requested_model: string | null;
+  effort: string | null;
+  task_id: string | null;
+  task_title: string | null;
+  feature_id: string | null;
+  feature_name: string | null;
+  started_at: string;
+  stalled: boolean;
+  stalled_at: string | null;
+  last_event_at: string;
+};
+export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: 'connection' | 'recent_event' | null };
+export type LiveTask = {
+  id: string;
+  title: string;
+  state: string;
+  issue_id: string;
+  issue_title: string;
+  feature_id: string | null;
+  feature_name: string | null;
+  repo: string | null;
+  run_id: string | null;
+  run_role: string | null;
+  run_host: string | null;
+  run_outcome: string | null;
+  run_ended_at: string | null;
+};
+export interface LiveWork {
+  project: string;
+  frozen: { reason: string; at: string } | null;
+  open_features: number;
+  sessions: LiveSession[];
+  runs: LiveRun[];
+  tasks: LiveTask[];
+  last_run_at: string | null;
+}
 
 /** How one issue links to another: the other is its parent, blocks it, or is the issue it duplicates. */
 export type IssueLinkKind = 'parent' | 'blocked_by' | 'duplicate_of';
@@ -73,12 +117,21 @@ export interface PendingChange {
   token?: string;
 }
 
+/** The top-level parent issue: why the issues below it are done. */
+export interface Intent {
+  id: string;
+  title: string;
+  state: string;
+}
+
 export interface IssueDetail {
   issue: Row;
   /** The repo's path in the project, `.` for the project folder; null when the issue names none. */
   repo: string | null;
   /** `links` are the issue's own; `linked` are those other issues hold to it, such as a sub-issue's parent link. */
   relationships: { links: LinkedIssue[]; linked: LinkedIssue[] };
+  /** Null for an issue that has none or is itself one. */
+  intent: Intent | null;
   pull_requests: IssuePullRequest[];
   comments: Row[];
   decision_in_force: string | null;
@@ -90,13 +143,51 @@ export interface IssueDetail {
   changed_on_remote: string[];
 }
 
-/** GET /api/milestones: a milestone with its issues counted; `repo` is null for one of the project folder. */
+/** GET /api/pull-requests/:id: a pull request as the Pull Requests list reads it, its failed checks, the issues it closes and its task or its feature branch's tasks. */
+export interface PullRequestDetail {
+  pull_request: Row;
+  failed_checks: FailedRemoteCheck[];
+  /** `issue` is null when the record holds no issue of that number. */
+  issues: Array<{ number: number; url: string; issue: TitledState | null }>;
+  tasks: TitledState[];
+}
+
+/** GET /api/pull-requests/:id/commits: its commits as the local clone holds them, oldest first and cut to a cap, each with the task the record ties it to; `missing` says why there is no list. */
+export interface PullRequestCommits {
+  commits: Array<{ sha: string; subject: string; author: string; committed_at: string; task_id: string | null; task_title: string | null }>;
+  total: number;
+  /** How many the remote counts; null when not recorded. */
+  stored_count: number | null;
+  missing: 'not_stored' | 'not_in_clone' | null;
+}
+
+/** An issue or a task by its title and state. */
+export interface TitledState {
+  id: string;
+  title: string;
+  state: string;
+}
+
+/** The pull request a task's row shows: its own, or its feature branch's. */
+export interface TaskPullRequest {
+  id: string;
+  url: string;
+  state: string;
+  draft: boolean;
+  of: 'task' | 'feature';
+}
+
+/** GET /api/milestones: a milestone with its issues counted; `due_on` is a day as YYYY-MM-DD, `repo` is null for one of the project folder, and a mirrored one names its `remote`, such as github.com/owner/name. */
 export interface Milestone {
   id: string;
   title: string;
   description: string;
+  due_on: string | null;
   state: 'open' | 'closed';
+  updated_at: string;
   repo: string | null;
+  mirrored: boolean;
+  remote: string | null;
   open_issues: number;
   closed_issues: number;
 }
@@ -124,7 +215,7 @@ export interface ReviewFinding {
   blocking: boolean;
 }
 
-/** A review with the reviewer's run that wrote it; `shared_with` is how many tasks the feature branch of a branch review has, null for a review of the task itself. */
+/** A review, or a panel reviewer's report, whose `verdict` is `panel`, with the reviewer's run that wrote it; `shared_with` is how many tasks the feature branch of a branch review has, null for a review of the task itself. */
 export type TaskReview = Row & { findings: ReviewFinding[]; run: Row | null; shared_with: number | null };
 
 /** A run's measured tokens: each kind its record holds, and their sum. */
@@ -192,7 +283,12 @@ export interface FailedRemoteCheck {
   id: string;
   name: string;
   url: string | null;
+  pull_request_id: string;
   pull_request_url: string;
+  /** The commit it ran on. */
+  head_commit: string;
+  /** The remote's word for its result, such as `failure` or `timed_out`. */
+  conclusion: string;
   ended_at: string | null;
   recorded_at: string;
   ending: 'fixed' | 'rerun' | 'merged_red' | 'closed' | 'open' | null;
@@ -213,7 +309,9 @@ export interface RunListPage {
   matching: number;
   total: number;
   /** What the menus count: how many of the rows the search and the Model menu leave hold these values together. */
-  offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; count: number }>;
+  offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; intents: Intent[]; count: number }>;
+  /** Every intent of the record, for the filter to name. */
+  intents: Intent[];
 }
 
 export interface TaskDetail {
@@ -236,7 +334,7 @@ export interface InsightFilterOption {
 }
 
 /**
- * GET /api/insights/filters: per dimension, the values the period's runs and main sessions hold, most held first.
+ * GET /api/insights/filters: per filter, the values the period's runs and main sessions hold, most held first.
  * Family, model and effort hold only what the choices before them leave, so a chosen value missing from its own list is one they exclude.
  */
 export interface InsightFilterOptions {
@@ -245,6 +343,10 @@ export interface InsightFilterOptions {
   family: InsightFilterOption[];
   model: InsightFilterOption[];
   effort: InsightFilterOption[];
+  /** By issue id, every intent of the repo's issues, those with no run included. */
+  intent: InsightFilterOption[];
+  /** Every intent of the record, for the filter to name. */
+  intents: Intent[];
   /** What the period's charts over time draw a column for when none is chosen. */
   granularity: Granularity;
 }
@@ -267,9 +369,9 @@ export interface Spread {
 }
 
 /** What a chart over time draws one column for. */
-export type Granularity = 'week' | 'day';
+export type Granularity = 'week' | 'day' | 'hour';
 
-/** The days one column covers, both inclusive; `partial` marks a week the period's edge cut short. */
+/** What one column covers, both ends inclusive: days as YYYY-MM-DD, or one hour of a day as YYYY-MM-DDTHH; `partial` marks a week the period's edge cut short. */
 export interface TimeBucket {
   from: string;
   to: string;
@@ -310,8 +412,8 @@ export interface TokenCounts {
   sessionsNotMeasured: number;
 }
 
-/** Why token figures leave main sessions out: a repo or an effort is chosen, and a session has neither. */
-export type SessionsLeftOut = 'repo' | 'effort';
+/** Why token figures leave main sessions out: a repo, an effort or an intent is chosen, and a session has none of them. */
+export type SessionsLeftOut = 'repo' | 'effort' | 'intent';
 
 /** What a read with token figures says of main sessions; empty when they are counted. */
 export interface WithSessions {
@@ -333,8 +435,15 @@ export interface RoleTokens {
 /** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs that used it, and per role and model over the measured main sessions that did; the others are only counted; `roles` are each role's output tokens, most first, in a bucket and over the whole period. A series' slot is its place among every series the record holds. */
 export interface InsightTokens extends Timed, WithSessions, TokenCounts {
   amount: UsageAmount;
-  buckets: Array<TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; slot: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number; amount: UsageAmount }>; roles: RoleTokens[] }>;
+  buckets: Array<TimeBucket & TokenCounts & { amount: UsageAmount; models: Array<ModelTokens & { runs: number; slot: number; amount: UsageAmount }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number; amount: UsageAmount }>; roles: RoleTokens[]; toolUses: ToolUses }>;
   roles: RoleTokens[];
+}
+
+/** The tool calls of a bucket's runs, over those whose calls were counted; a main session's are never recorded. */
+export interface ToolUses {
+  calls: number;
+  runs: number;
+  notMeasured: number;
 }
 
 /** A token measure's spread over runs and main sessions together; `sessions` of its `count` and `sessionsNotMeasured` of its `notMeasured` are sessions. */
@@ -412,6 +521,7 @@ export interface GateRefusal {
 
 /** A pull request our own review had passed when a remote check failed on it, named by its feature branch or task, with those checks. */
 export interface EscapedPullRequest {
+  id: string;
   url: string;
   name: string;
   verdict: 'pass';
@@ -453,8 +563,8 @@ export interface InsightQuality extends Sampled {
   intervals: { firstChecks: Interval | null; firstPass: Interval | null; checkPass: Interval | null; reviewsPassed: Interval | null };
   /** How the period's tasks and feature branches held up over their whole life, and why tasks went back to work in the period, `tasksReopened` of them. */
   rework: { tasks: ReworkRates; branches: ReworkRates; causes: Array<{ cause: string; count: number }>; tasksReopened: number };
-  /** The remote checks that failed in the period, `passedReview` of them after our own review had passed the commit, by how they ended, most first. How many checks ran is not recorded. `tasks.failedAfter` are, of the tasks covered by a review that passed in the period, those that then had a failed remote check that may come from them or were reopened for one; `reviewedAlone` of its total passed a review of their own and `reviewedWithBranch` only one of their feature branch. `tasks.withoutReview` finished in the period with no passing review that covers them and are in none of these. */
-  remoteFailures: { passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }>; tasks: { failedAfter: ReworkRate; reviewedAlone: number; reviewedWithBranch: number; withoutReview: number } };
+  /** The remote checks that failed in the period, `passedReview` of them after our own review had passed the commit, by how they ended, most first. How many checks ran is not recorded. `branchReviews.failed` are, of the feature branch reviews that passed in the period, on `branches` feature branches, those with a failed remote check on the commit they reviewed, on `branchesFailed` of them; `failedAfter` and `branchesFailedAfter` count only a check that failed after our review had passed. `tasks.failedAfter` are, of the tasks covered by a review that passed in the period, those that then had a failed remote check that may come from them or were reopened for one; `reviewedAlone` of its total passed a review of their own and `reviewedWithBranch` only one of their feature branch. `tasks.withoutReview` finished in the period with no passing review that covers them and are in none of these. */
+  remoteFailures: { branchReviews: { failed: RecordedRate; branches: number; branchesFailed: number; failedAfter: RecordedRate; branchesFailedAfter: number }; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }>; tasks: { failedAfter: RecordedRate; reviewedAlone: number; reviewedWithBranch: number; withoutReview: number } };
   /** Each task's runs in the period and their output tokens, most first; `notMeasured` tasks have a run whose tokens were not measured. */
   taskRuns: { amount: UsageAmount; tasks: TaskRunsRow[]; notMeasured: number };
   /** Tasks with more than one worker run in the period, most runs first: `rerun` of the `withRuns` tasks with any. */
@@ -476,8 +586,11 @@ export interface ReworkRate {
   interval: Interval | null;
 }
 
+/** A rate whose `count` is null when the record holds nothing of the kind it counts, so none was measured. */
+export type RecordedRate = Omit<ReworkRate, 'count'> & { count: number | null };
+
 /** Which passed the first time, and were reopened later. */
-export type ReworkRates = Record<'passedFirst' | 'reopened', ReworkRate>;
+export type ReworkRates = { passedFirst: ReworkRate; reopened: RecordedRate };
 
 export type TaskOutcome = 'passed_first' | 'reworked' | 'not_checked';
 
@@ -526,8 +639,8 @@ export interface InsightFlow extends Timed {
   };
   /** What waits now, whatever the period and the filters. */
   waiting: { pullRequests: WaitingGroup<WaitingPullRequest>; tasks: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
-  /** Issues opened and closed, and open at each bucket's end; null in a bucket before the record held issues. `milestones` are those open at each bucket's end by the milestone they hold today, in a fixed order, the issues of none last with no title. */
-  backlog: { buckets: Array<TimeBucket & { opened: number | null; closed: number | null; open: number | null }>; milestones: Array<{ id: string | null; title: string | null; repo: string | null; slot: number; open: Array<number | null> }>; notMeasured: number };
+  /** Issues opened and closed, and open at each bucket's end; null in a bucket before the record held issues. `issues` were opened or closed at least once in the period. `milestones` hold the same counts by the milestone each issue holds today, in a fixed order, the issues of none last with no title. */
+  backlog: { buckets: Array<TimeBucket & { opened: number | null; closed: number | null; open: number | null }>; milestones: Array<{ id: string | null; title: string | null; repo: string | null; slot: number; opened: Array<number | null>; closed: Array<number | null>; open: Array<number | null>; issues: number; notMeasured: number }>; issues: number; notMeasured: number };
   /** Output tokens per issue closed in the period, and the amount per issue: `notMeasured` issues have runs and none measured, or none priced, `withoutRuns` have none. Each bucket holds both measures of its issues' runs. */
   issueTokens: Omit<Spread, 'buckets'> & {
     buckets: Array<HistogramBucket & { amount: UsageAmount }>;
@@ -584,6 +697,24 @@ export interface InsightSummary extends Timed {
   measures: SummaryValue[];
   baseline: { from: string; to: string } | null;
   later: Array<{ from: string; to: string }>;
+}
+
+/** A task that ended in a period: when, and over its runs the filters keep, the tokens of each kind and the tool calls; `tokens` is null when none of them was measured, `toolCalls` when none was counted. */
+export interface TaskTokens {
+  id: string;
+  title: string;
+  endedAt: string;
+  runs: number;
+  notMeasured: number;
+  tokens: Omit<ModelTokens, 'model'> | null;
+  toolCalls: number | null;
+}
+
+/** GET /api/insights/task-tokens: the tasks that ended in the period, or in each period compared, Period 1 first, oldest first, the last `limit` of each period's `ended`; `notMeasured` done tasks have no event that tells when they ended. */
+export interface InsightTaskTokens extends Sampled {
+  limit: number;
+  periods: Array<{ from: string; to: string; ended: number; tasks: TaskTokens[] }>;
+  notMeasured: number;
 }
 
 /** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first, 0 in one with none. */
@@ -878,6 +1009,50 @@ export interface InsightCost extends Sampled, WithSessions {
   roles: { amount: UsageAmount; roles: RoleCost[] };
 }
 
+export type PivotMeasure = 'outputTokens' | 'totalTokens' | 'cacheReadTokens' | 'durationMs' | 'toolCalls' | 'amount' | 'runs';
+export type PivotAggregate = 'sum' | 'average' | 'median' | 'p90' | 'max' | 'count';
+export type PivotDimension = 'role' | 'vendor' | 'family' | 'model' | 'effort' | 'host' | 'repo' | 'feature' | 'type' | 'area' | 'intent' | 'work' | 'week';
+
+/** What Explore's pivot aggregates, how, and the one or two dimensions it groups by. */
+export interface Pivot {
+  measure: PivotMeasure;
+  aggregate: PivotAggregate;
+  group: PivotDimension;
+  split: PivotDimension | null;
+}
+
+/** One group of runs in the period at place `period`: its value over the `measured` of its `runs`, null when none was measured or too few for the percentile. */
+export interface PivotCell {
+  period: number;
+  group: string | null;
+  split: string | null;
+  value: number | null;
+  measured: number;
+  runs: number;
+}
+
+/** GET /api/insights/explore: the pivot over the agent runs of each period. `bars` are what the chart draws, by period when there are several, else by the `splits` named and `other` for the rest; `groups` are in the chart's order. */
+export interface InsightExplore extends Sampled {
+  pivot: Pivot;
+  periods: Array<{ from: string; to: string }>;
+  amount: UsageAmount;
+  severalAreas: number;
+  /** The intents the runs are grouped by; none when no dimension is the intent. */
+  intents: Intent[];
+  groups: Array<string | null>;
+  splits: Array<string | null>;
+  cells: PivotCell[];
+  bars: Array<PivotCell & { other: boolean }>;
+}
+
+/** GET /api/insights/change-impact: the measure's median before each tmb version's first run in the period and from it on, oldest version first; no ratio on too few runs or from a median of zero. */
+export interface InsightChangeImpact extends Sampled {
+  measure: PivotMeasure;
+  runs: number;
+  amount: UsageAmount;
+  versions: Array<{ version: string; firstRunAt: string; before: { median: number | null; runs: number }; after: { median: number | null; runs: number }; ratio: number | null }>;
+}
+
 /** GET /api/insights/checks: per check command, slowest median first; its p90 is null on too few runs for one. */
 export interface InsightChecks extends Sampled {
   commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>;
@@ -1116,15 +1291,33 @@ function writeToken(): Promise<string> {
   return token;
 }
 
-async function postJson(path: string, body: Row): Promise<Row> {
+async function postWith(used: string, path: string, body: Row): Promise<Row> {
   const res = await fetch(`/api/${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-tmb-token': await writeToken() },
+    headers: { 'content-type': 'application/json', 'x-tmb-token': used },
     body: JSON.stringify(body),
   });
   const data = (await res.json().catch(() => ({}))) as Row;
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
+}
+
+/** Whether a change was refused because what it changes moved on since the page read it. */
+export const isStale = (error: unknown) => error instanceof ApiError && error.body['error'] === 'stale';
+
+const tokenRefused = (error: unknown) => error instanceof ApiError && error.status === 403 && error.body['error'] === 'forbidden';
+
+/** Sends a change. The server makes a new token at each start, so a refused token is read again and the change sent once more. */
+async function postJson(path: string, body: Row): Promise<Row> {
+  const held = writeToken();
+  try {
+    return await postWith(await held, path, body);
+  } catch (error) {
+    if (!tokenRefused(error)) throw error;
+    // Another change may have replaced the refused token already.
+    if (token === held) token = null;
+    return postWith(await writeToken(), path, body);
+  }
 }
 
 /** One field of an issue form, as the engine's issue_form_list gives it. */
@@ -1157,9 +1350,10 @@ export interface IssueOptions {
   forms: IssueForm[];
   /** Why the repo's forms could not be read, or null. */
   forms_problem: string | null;
-  milestones: { title: string; state: string }[];
+  /** `on_remote` marks those the repo's remote has, the only ones a mirrored issue takes. */
+  milestones: { title: string; state: string; on_remote: boolean }[];
   types: string[];
-  /** The names the repo's issues are assigned to. */
+  /** The names the repo's issues are assigned to, and the project's `account`. */
   assignees: string[];
   label_groups: { name: string; at_most: number | null; labels: { name: string; description: string }[] }[];
   /** The group that holds the engine's triage mark, or null when the project's labels have none. */
@@ -1181,6 +1375,32 @@ export function useIssueWrite(id: string, action: IssueAction) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: Row) => postJson(`issues/${id}/${action}`, body),
+    onSettled: () => refetchRecordReads(client),
+  });
+}
+
+/** Records a new milestone as the Human; a refusal comes back as the mutation's error. */
+export function useMilestoneCreate() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Row) => postJson('milestones/new', body),
+    onSuccess: () => refetchRecordReads(client),
+  });
+}
+
+/** One change to a milestone, from the `updated_at` the page read; `fields` are those an edit sends. */
+export interface MilestoneChange {
+  id: string;
+  updated_at: string;
+  action: 'edit' | 'close' | 'reopen';
+  fields?: Partial<Pick<Milestone, 'title' | 'description'>> & { due_on?: string };
+}
+
+/** Changes a milestone; a refused change also reads the record again, so a stale page shows what it missed. */
+export function useMilestoneWrite() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, updated_at, action, fields }: MilestoneChange) => postJson(`milestones/${id}/${action}`, { updated_at, ...fields }),
     onSettled: () => refetchRecordReads(client),
   });
 }
@@ -1234,6 +1454,12 @@ export interface LabelList {
   mapping?: Record<string, string>;
 }
 
+/** How many issues are open and how many closed. */
+export interface IssueCount {
+  open: number;
+  closed: number;
+}
+
 /** Whose list a page shows, for the labels and the types alike. */
 export interface ListSource {
   /** Set where the list follows the issue remote, which the page shows read only; `unread` while nothing was read, `each` where each repo follows its own. */
@@ -1249,8 +1475,12 @@ export interface ProjectTypes extends ListSource {
   list: Record<string, string>;
   /** Whether there is no list, so an issue takes any type. */
   unset: boolean;
-  /** How many open issues have each type; one none has is left out. */
+  /** How many open issues have each type, over every repo, as a save touches them all; one none has is left out. */
   open_issues: Record<string, number>;
+  /** The chosen repo's issues that have each type, or every repo's with none chosen; one none has is left out. */
+  issues: Record<string, IssueCount>;
+  /** Every type an issue of any repo has: the project's own list starts from them. */
+  in_use: string[];
 }
 
 /** GET /api/labels: the label list in force, and what the page says beside it. */
@@ -1262,8 +1492,10 @@ export interface ProjectLabels extends ListSource {
   problem: string | null;
   /** The code graph's areas as labels, in force while the list names no area label; `repos` is empty in a project of one repo. */
   graph_areas: { name: string; description: string; repos: string[] }[];
-  /** How many open issues carry each label; one none carries is left out. */
+  /** How many open issues carry each label, over every repo, as a save touches them all; one none carries is left out. */
   open_issues: Record<string, number>;
+  /** The chosen repo's issues that carry each label, or every repo's with none chosen; one none carries is left out. */
+  issues: Record<string, IssueCount>;
 }
 
 /** Saves the whole label list, or with a null `list` removes the project's own; `read` is the list the page read, so a list changed since is refused, never overwritten. */
@@ -1295,3 +1527,6 @@ export async function saveTheme(key: ThemeSettingName, value: string): Promise<v
     throw error instanceof ApiError ? error : new Error('the dashboard server did not answer');
   }
 }
+
+/** GET /api/identity: the choice of account in force, which is the selected login, one of the project's `account` setting, or `all` for every account, where `account` is null as it is when none is set; every login to choose from; and the name of the machine the dashboard runs on. */
+export type Identity = { account: string | null; all: boolean; logins: string[]; machine: string };

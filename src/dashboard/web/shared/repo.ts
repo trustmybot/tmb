@@ -2,7 +2,7 @@
 // link or a reload keeps it and every page reads the same value. The pages' reads name it, and the
 // server narrows them by the record's repo foreign key.
 import { useApi } from '../api/index.ts';
-import { hashPath, hrefWith, REPO_PARAM, useHashParam } from './route.ts';
+import { freshHref, hashPath, hrefWith, readNaming, REPO_PARAM, useHashParam } from './route.ts';
 
 export { REPO_PARAM };
 
@@ -39,10 +39,7 @@ export function useRepoRead<T>(path: string, opts: { keepPrevious?: boolean } = 
 export const useChosenRepo = () => useHashParam(REPO_PARAM);
 
 /** A page's read of `path`, narrowed to `chosen` when it names a repo. */
-export function repoRead(path: string, chosen: string | null): string {
-  if (chosen === null) return path;
-  return `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({ [REPO_PARAM]: chosen })}`;
-}
+export const repoRead = (path: string, chosen: string | null): string => readNaming(path, { [REPO_PARAM]: chosen });
 
 /**
  * The address once `repo` is chosen, null for every repo. The Code Graph opens afresh on that repo's
@@ -50,7 +47,7 @@ export function repoRead(path: string, chosen: string | null): string {
  */
 export function hrefChoosing(repo: string | null, path: string = hashPath()): string {
   const [page = ''] = path.split('/');
-  if (page === 'code') return `#/${path}${repo === null ? '' : `?${new URLSearchParams({ [REPO_PARAM]: repo })}`}`;
+  if (page === 'code') return freshHref(path, { [REPO_PARAM]: repo });
   return hrefWith({ [REPO_PARAM]: repo }, path);
 }
 

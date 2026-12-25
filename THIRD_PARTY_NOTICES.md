@@ -32,7 +32,7 @@ SOFTWARE.
 
 ## Motion Primitives
 
-Five dashboard components adapted from [Motion Primitives](https://github.com/ibelick/motion-primitives), in `src/dashboard/web/ui/`: `Dock.tsx`, `ExpandingSearch.tsx`, `SlidingNumber.tsx`, `Spotlight.tsx` and `TextShimmerWave.tsx`.
+Five dashboard components adapted from [Motion Primitives](https://github.com/ibelick/motion-primitives), in `src/dashboard/web/ui/`: `Dock.tsx`, `ExpandingSearch.tsx`, `HoverHighlight.tsx` (from its Spotlight), `SlidingNumber.tsx` and `TextShimmerWave.tsx`.
 
 ```text
 MIT License

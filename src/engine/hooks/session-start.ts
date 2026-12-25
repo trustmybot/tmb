@@ -5,8 +5,9 @@ import { namingProgram, runningName } from "../platform/index.ts";
 import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
+import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
+import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
 import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, unreadTeamsNote, takeOutsideChanges, takePendingNews, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
@@ -96,16 +97,16 @@ export const UNATTENDED_SECTION = "## Unattended run\n\nNo one can answer in thi
 export const UNATTENDED_VARIABLE = "TMB_UNATTENDED";
 
 /**
- * Open feature branches, and those whose pull request is open, with work on them and no review or
- * waiver at their tip, oldest first within each.
+ * Open feature branches, and those whose pull request is open, that wait for a review (briefToReview),
+ * oldest first within each.
  * A branch whose newest review at the tip failed waits for rework, not for a review.
  */
 function awaitingReview(store: Store, projectDir: string): string {
   const lines: string[] = [];
   // A branch whose pull request is open takes fix tasks, and its new tip waits for a review too (trustmybot/tmb#168).
   for (const feature of [...store.listFeatures("open"), ...store.listFeatures("pr_open"), ...store.listFeatures("approved")]) {
-    const brief = featureBriefOf(store, projectDir, feature);
-    if (brief.groups.length === 0 || brief.covered || brief.reviews.some((review) => review.commit === brief.tip)) continue;
+    const brief = briefToReview(store, projectDir, feature);
+    if (brief === null) continue;
     lines.push(`- ${reviewLine(feature.name)} at ${brief.tip.slice(0, 12)}: ${brief.groups.length} task${brief.groups.length === 1 ? "" : "s"} onto ${brief.baseBranch}`);
   }
   const list = lines.length === 0 ? "No feature branch waits for a review now." : lines.join("\n");

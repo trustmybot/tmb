@@ -50,6 +50,7 @@ export function BuildButton({
         variant={all ? 'primary' : 'default'}
         leadingVisual={rebuild ? SyncIcon : PlayIcon}
         disabled={busy || build.isPending}
+        data-tour={all ? undefined : 'index'}
         data-build-button={all ? '*' : (repo ?? '.')}
         onClick={() => build.mutate(all ? { all: true } : { ...(repo === null ? {} : { repo }), ...(rebuild ? { rebuild: true } : {}) })}
       >

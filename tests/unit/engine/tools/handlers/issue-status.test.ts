@@ -61,8 +61,6 @@ function remote(held: { state?: "open" | "closed"; status: string | null }, take
 /** The category the remote names for a status. */
 const categoryOf = (status: string | null): string | null => (status === null ? null : (CATEGORY_OF_STATUS as Record<string, string>)[status] ?? null);
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
-
 describe("issue_update status", () => {
   test("sets a status on a local issue, and a status that closes closes it", async () => {
     const issue = issueCreate(store, HUMAN, { title: "x" });
@@ -186,8 +184,7 @@ describe("moveIssues", () => {
     expect(statusOf(local.id)).toBe("in_progress");
     move(local.id, "in_progress");
     await update({ id: local.id, status: "in_review" });
-    move(local.id, "in_progress");
-    await settle();
+    await move(local.id, "in_progress");
     expect(statusOf(local.id)).toBe("in_review");
   });
 
@@ -198,8 +195,7 @@ describe("moveIssues", () => {
     expect(statusOf(issue.id)).toBe("in_review");
     const closed = issueCreate(store, HUMAN, { title: "y" });
     await update({ id: closed.id, status: "done" });
-    move(closed.id, "in_review");
-    await settle();
+    await move(closed.id, "in_review");
     expect(issueGet(store, HUMAN, { id: closed.id }).issue).toMatchObject({ state: "closed", status: "done" });
   });
 
@@ -210,12 +206,10 @@ describe("moveIssues", () => {
     expect(statusOf(issue.id)).toBe("in_progress");
     const live = task(issue.id, "in_progress");
     task(issue.id, "abandoned");
-    move(issue.id, "backlog");
-    await settle();
+    await move(issue.id, "backlog");
     expect(statusOf(issue.id)).toBe("in_progress");
     store.updateTask(PLANNER, live, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "x" } });
-    move(issue.id, "backlog");
-    await settle();
+    await move(issue.id, "backlog");
     expect(statusOf(issue.id)).toBe("backlog");
   });
 
@@ -227,8 +221,7 @@ describe("moveIssues", () => {
       edits.push(edit);
       return { ok: false, why: "the remote holds a status outside onlyFrom" };
     };
-    move(id, "in_progress", writer);
-    await settle();
+    await move(id, "in_progress", writer);
     expect(edits.every((edit) => !(edit.onlyFrom ?? []).includes("blocked"))).toBe(true);
     expect(store.mirror.rowOf("issue", id)!.status).toBe("blocked");
   });
@@ -236,8 +229,7 @@ describe("moveIssues", () => {
   test("a mirrored issue is written with onlyFrom and no sync time, and the record takes what the remote holds", async () => {
     const id = mirrored("todo");
     const { writer, edits } = remote({ status: "todo" });
-    move(id, "in_progress", writer);
-    await settle();
+    await move(id, "in_progress", writer);
     expect(edits).toEqual([{ status: "in_progress", onlyFrom: [null, "draft", "backlog", "todo"] }]);
     expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ status: "in_progress", statusCategory: "started", active: true });
   });
@@ -263,13 +255,9 @@ describe("moveIssues", () => {
       throw new Error("boom");
     };
     const id = mirrored("todo");
-    move(id, "in_progress", refusing);
-    move(id, "in_progress", throwing);
-    move(id, "in_progress");
     const gone = mirrored("todo");
     store.mirror.updateMirrored(SYNCER, "issue", gone, { remote_gone_at: "2026-12-01T00:00:00Z" });
-    move(gone, "in_progress", remote({ status: "todo" }).writer);
-    await settle();
+    await Promise.all([move(id, "in_progress", refusing), move(id, "in_progress", throwing), move(id, "in_progress"), move(gone, "in_progress", remote({ status: "todo" }).writer)]);
     expect(statusOf(id)).toBe("todo");
     expect(statusOf(gone)).toBe("todo");
   });
@@ -283,10 +271,9 @@ describe("moveIssues", () => {
       if (edit.onlyFrom?.includes(held) === true && edit.status !== undefined) held = edit.status;
       return { ok: true, issue: { title: "t", body: "", state: "open", stateReason: null, status: held, statusCategory: categoryOf(held), milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } };
     };
-    move(issue, "in_progress", slow);
+    const started = move(issue, "in_progress", slow);
     store.updateTask(PLANNER, tasks, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "x" } });
-    move(issue, "backlog", slow);
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await Promise.all([started, move(issue, "backlog", slow)]);
     expect(held).toBe("backlog");
     expect(statusOf(issue)).toBe("backlog");
   });
@@ -296,16 +283,14 @@ describe("a move that finds the issue closed on the remote", () => {
   test("records nothing, so the syncer folds the close and tells of it", async () => {
     const id = mirrored("todo");
     const closed: RemoteIssueWriter = async () => ({ ok: true, issue: { title: "From the remote", body: "", state: "closed", stateReason: "completed", status: "done", statusCategory: "completed", milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } });
-    moveIssues(store, LIFECYCLE, [id], "in_progress", closed);
-    await settle();
+    await moveIssues(store, LIFECYCLE, [id], "in_progress", closed);
     expect(store.getIssue(id)!.state).toBe("open");
     expect(statusOf(id)).toBe("todo");
   });
 
   test("an open answer is recorded as now", async () => {
     const id = mirrored("todo");
-    moveIssues(store, LIFECYCLE, [id], "in_progress", remote({ status: "todo" }).writer);
-    await settle();
+    await moveIssues(store, LIFECYCLE, [id], "in_progress", remote({ status: "todo" }).writer);
     expect(statusOf(id)).toBe("in_progress");
   });
 });

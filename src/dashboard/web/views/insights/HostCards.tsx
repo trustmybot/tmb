@@ -15,7 +15,7 @@ const useHosts = (scope: InsightScope) => useInsight<InsightHosts>('hosts', scop
 export function HostShareCard({ scope }: { scope: InsightScope }) {
   return (
     <Wide>
-      <InsightCard title="Share of runs by host" subtitle="Which hosts the agent runs were on, each role apart" q={useHosts(scope)} scope={scope} model={hostShares}>
+      <InsightCard title="Share of runs by host" subtitle="Which hosts the agent runs were on, each role apart" q={useHosts(scope)} scope={scope} model={(read) => hostShares(read, scope)}>
         {(m) => <RoleShares roles={m.roles} />}
       </InsightCard>
     </Wide>

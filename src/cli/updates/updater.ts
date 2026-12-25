@@ -11,7 +11,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync
 import path from "node:path";
 import { type KeptBuild, keptBuilds, lateFront, OLDER_FRONT_STAYS } from "./builds.ts";
 import { assetName, CHECK_INTERVAL_MS, checksumOf, compareVersions, fetchBuild, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
-import { IS_WINDOWS, isRunning, type Lease, readdirSafe, readJson, sha256Of, type Staged, takeLock, writeJson } from "./update-state.ts";
+import { type HostSession, IS_WINDOWS, isRunning, type Lease, type ProjectConnections, readdirSafe, readJson, sha256Of, type Staged, takeLock, writeJson } from "./update-state.ts";
 import type { UpdaterOptions } from "./updater-options.ts";
 import { type Channel, channelOf, type Program, runningProgramOf } from "../../engine/index.ts";
 
@@ -210,8 +210,8 @@ export class Updater {
   // --- sessions, projects and kept builds ---------------------------------------------
 
   /** Marks a session as running in `projectDir` on build `version` (this tmb's unless given) until `endSession`, and remembers the project. */
-  startSession(projectDir: string, pid: number = process.pid, info: { build?: string; ancestors?: number[]; codeGraphs?: string[] } = {}): void {
-    const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, front: info.build ?? this.options.version, codeGraph: null, codeGraphs: info.codeGraphs ?? [], title: null, ancestors: info.ancestors ?? [], moveError: null, waitReason: null, frontError: null };
+  startSession(projectDir: string, pid: number = process.pid, info: { build?: string; ancestors?: number[]; codeGraphs?: string[]; hostSession?: HostSession } = {}): void {
+    const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, front: info.build ?? this.options.version, codeGraph: null, codeGraphs: info.codeGraphs ?? [], title: null, ancestors: info.ancestors ?? [], moveError: null, waitReason: null, frontError: null, ...(info.hostSession === undefined ? {} : { hostSession: info.hostSession }) };
     writeJson(path.join(this.leaseDir, `${pid}.json`), lease);
     // One file per project, so sessions starting together never lose one another's project.
     const name = createHash("sha256").update(projectDir).digest("hex").slice(0, 32);
@@ -245,6 +245,16 @@ export class Updater {
       else rmSync(path.join(this.leaseDir, name), { force: true });
     }
     return live;
+  }
+
+  /**
+   * What the running tool servers of `projectDir` say of its sessions, this process's own included; null when this tmb
+   * keeps no lease for a session, so nothing can be told from one.
+   */
+  connections(projectDir: string): ProjectConnections | null {
+    if (!this.tracksSessions) return null;
+    const leases = this.leases(-1).filter((lease) => path.resolve(lease.project) === path.resolve(projectDir));
+    return { sessions: leases.flatMap((lease) => lease.hostSession ?? []), unnamed: leases.some((lease) => lease.hostSession === undefined) };
   }
 
   /** Where the build of `version` is kept while sessions run it, under the program's own name. */

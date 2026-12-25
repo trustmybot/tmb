@@ -1,4 +1,4 @@
-// The Milestones pages' routes, called without a server: make, edit, close and reopen a local
+// The routes of the Milestones card and of a milestone's page, called without a server: make, edit, close and reopen a local
 // milestone as the Human, with the page's token, refused when it moved on since the page read it.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";

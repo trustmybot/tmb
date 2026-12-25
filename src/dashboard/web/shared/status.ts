@@ -1,5 +1,5 @@
 // The one map from a status the dashboard shows to its tone, icon and word. Every status badge, row
-// icon and spotlight reads it, so no page picks a status's colour; colour is never the only signal,
+// icon and hover highlight reads it, so no page picks a status's colour; colour is never the only signal,
 // as each status has its own icon and its word.
 import {
   AlertIcon,
@@ -20,14 +20,19 @@ import {
   GitPullRequestClosedIcon,
   GitPullRequestIcon,
   HistoryIcon,
+  HourglassIcon,
   InboxIcon,
   IssueClosedIcon,
   IssueDraftIcon,
   IssueOpenedIcon,
   IssueTrackedByIcon,
   LawIcon,
+  LockIcon,
   ListUnorderedIcon,
+  NoEntryIcon,
   NoteIcon,
+  PauseIcon,
+  PersonIcon,
   PlayIcon,
   QuestionIcon,
   ShieldCheckIcon,
@@ -83,6 +88,8 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   task_failed: look('bad', XCircleIcon, 'task failed'),
   review_failed: look('bad', CodeReviewIcon, 'review failed'),
 
+  no_event: look('warn', HourglassIcon, 'no event'),
+  frozen: look('warn', PauseIcon, 'frozen'),
   in_review: look('warn', EyeIcon, 'in review'),
   pr_open: look('warn', GitPullRequestIcon, 'pr open'),
   pending: look('warn', ClockIcon, 'pending'),
@@ -91,8 +98,10 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   outcomes_unmet: look('warn', ChecklistIcon, 'outcomes unmet'),
   outcomes_missing: look('warn', TasklistIcon, 'outcomes missing'),
   close_missed: look('warn', IssueTrackedByIcon, 'close missed'),
+  decision_waits: look('warn', PersonIcon, 'decision waits for the Human'),
 
   closed: look('neutral', IssueClosedIcon, 'closed'),
+  pr_closed: look('neutral', GitPullRequestClosedIcon, 'closed'),
   abandoned: look('neutral', TrashIcon, 'abandoned'),
   draft: look('neutral', IssueDraftIcon, 'draft'),
   backlog: look('neutral', InboxIcon, 'backlog'),
@@ -102,6 +111,7 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   skipped: look('neutral', DashIcon, 'skipped'),
   stopped: look('neutral', SquareFillIcon, 'stopped'),
   ended: look('neutral', SquareIcon, 'ended'),
+  locked: look('neutral', LockIcon, 'locked'),
   note: look('neutral', NoteIcon, 'note'),
   decision: look('neutral', LawIcon, 'decision'),
 
@@ -109,7 +119,7 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   check_rerun: look('ok', SyncIcon, 'passed on a rerun'),
   check_merged_red: look('bad', AlertIcon, 'merged while failing'),
   check_open: look('bad', StopIcon, 'still failing'),
-  check_closed: look('neutral', GitPullRequestClosedIcon, 'closed while failing'),
+  check_closed: look('neutral', NoEntryIcon, 'closed while failing'),
   check_not_known: look('neutral', QuestionIcon, 'not known yet'),
 };
 
@@ -120,6 +130,3 @@ export function statusLook(value: unknown): StatusLook {
   const key = value === null || value === undefined || value === '' ? '' : String(value);
   return STATUS[key] ?? look('neutral', UNKNOWN_ICON, key ? key.replace(/_/g, ' ') : '—');
 }
-
-/** Whether a status is work under way, the one kind of status that animates. */
-export const isRunning = (value: unknown) => statusLook(value).tone === 'run';

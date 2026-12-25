@@ -6,6 +6,7 @@
 // a list as another open page would.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { contentOf } from "./manage-card.ts";
 
 export type LabelsAction = { click: string } | { type: string; text: string } | { wait: string } | { savedElsewhere: { list: unknown; read: unknown } };
 export type LabelsView = { title: string; text: string; dock: string[]; alerts: { row: string | null; text: string }[]; rows: Record<string, string>; areas: string[]; buttons: string[]; disabled: string[]; fields: Record<string, string>; links: Record<string, string>; selects: number };
@@ -35,7 +36,8 @@ async function main(): Promise<void> {
   dom.document.body.appendChild(root);
   createRoot(root).render(react.createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, react.createElement(App)));
 
-  const all = (selector: string) => Array.from(root.querySelectorAll(selector));
+  const { page, within } = contentOf(hash, dom.document.body, root);
+  const all = (selector: string) => Array.from(page().querySelectorAll(within(selector)));
   const text = (el: El) => (el.textContent ?? "").trim();
   const nameOf = (el: El) => el.getAttribute("aria-label") ?? text(el);
   const until = async <T>(what: string, find: () => T | undefined | false): Promise<T> => {
@@ -43,7 +45,7 @@ async function main(): Promise<void> {
     for (;;) {
       const found = find();
       if (found) return found;
-      if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows: ${text(root).slice(0, 1500)}`);
+      if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows: ${text(page()).slice(0, 1500)}`);
       await new Promise((resolve) => setTimeout(resolve, 30));
     }
   };
@@ -59,7 +61,7 @@ async function main(): Promise<void> {
       const { token } = (await (await fetch("/api/token")).json()) as { token: string };
       const res = await fetch("/api/labels", { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify(action.savedElsewhere) });
       if (!res.ok) throw new Error(`the other page's save answered ${res.status}`);
-    } else await until(action.wait, () => text(root).includes(action.wait));
+    } else await until(action.wait, () => text(page()).includes(action.wait));
     await new Promise((resolve) => setTimeout(resolve, 60));
   };
 
@@ -68,8 +70,8 @@ async function main(): Promise<void> {
     await act(action);
     views.push({
       title: dom.document.title,
-      text: text(root),
-      dock: all('nav [aria-current="page"]').map(text),
+      text: text(page()),
+      dock: Array.from(root.querySelectorAll('nav [aria-current="page"]')).map(text),
       alerts: all('main [role="alert"]').map((el) => ({ row: el.closest("[data-label-row]")?.getAttribute("data-label-row") ?? null, text: text(el) })),
       rows: Object.fromEntries(all("main [data-label-row]").map((el) => [el.getAttribute("data-label-row"), text(el)])),
       areas: all("main [data-graph-area]").map(text),

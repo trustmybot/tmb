@@ -1,7 +1,7 @@
 // Every dashboard view takes its colours and radii from the skin: no hard-coded colour and no radius
 // outside the family in the views, shared pieces and ui; the graph's colours come from one named
 // palette with a day and a night value, each told apart in words or by shape too; and the skin's
-// running shimmer, spotlight glow and tab bar labels keep their reported defects fixed.
+// running shimmer, hover highlight glow and tab bar labels keep their reported defects fixed.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -200,7 +200,7 @@ const contrast = (a: number[], b: number[]) => {
 };
 
 describe("the charts take every colour and opacity from chart tokens with a day and a night value", () => {
-  const CHARTS = ["BarList.tsx", "BoxPlot.tsx", "CalendarStrip.tsx", "ChartCard.tsx", "ColumnChart.tsx", "Donut.tsx", "Heatmap.tsx", "Histogram.tsx", "KpiTile.tsx", "LineChart.tsx", "parts.tsx", "RateTile.tsx", "ScatterPlot.tsx", "series.ts", "Sparkline.tsx", "squarify.ts", "StackedBar.tsx", "Treemap.tsx"];
+  const CHARTS = ["BarList.tsx", "BoxPlot.tsx", "CalendarHeatmap.tsx", "ChartCard.tsx", "ColumnChart.tsx", "Donut.tsx", "Heatmap.tsx", "Histogram.tsx", "KpiTile.tsx", "LineChart.tsx", "parts.tsx", "RateTile.tsx", "ScatterPlot.tsx", "series.ts", "Sparkline.tsx", "squarify.ts", "StackedBar.tsx", "Treemap.tsx"];
 
   test("the colour and radius scan reads every chart file", () => {
     const names = SCANNED.map((f) => path.relative(WEB, f));
@@ -471,8 +471,10 @@ describe("text outside a card, set directly on the background", async () => {
     expect(SKIN).toContain("--tmb-card-muted: var(--fgColor-muted);");
   });
 
-  test("the issue page and the task page lie on the cards' glass over the night aurora, and only there", () => {
-    for (const file of ["views/issues/IssuePage.tsx", "views/tasks/TaskPage.tsx"]) expect(readFileSync(path.join(WEB, file), "utf8")).toMatch(/return \(\s*<div className="tmb-pane /);
+  test("every page lies once on the cards' glass over the dark aurora, and only there", () => {
+    const users = [...new Bun.Glob("**/*.tsx").scanSync(WEB)].filter((file) => readFileSync(path.join(WEB, file), "utf8").includes("tmb-pane"));
+    expect(users).toEqual(["App.tsx"]);
+    expect(readFileSync(path.join(WEB, "App.tsx"), "utf8")).toMatch(/<main ref=\{main\} className="tmb-pane /);
     expect(/\.tmb-pane::before \{[^}]*\}/.exec(SKIN)?.[0]).toContain("background: var(--tmb-pane-fill);");
     const fills = [...SKIN.matchAll(/([^{}]*)\{[^{}]*--tmb-pane-fill: linear-gradient\(var\(--tmb-surface\), var\(--tmb-surface\)\), var\(--tmb-aurora-veil\);/g)].map((m) => m[1]!.trim());
     expect(fills).toEqual(['[data-color-mode="dark"][data-background="aurora"]', '[data-color-mode="auto"][data-background="aurora"]']);
@@ -512,10 +514,10 @@ describe("the skin's reported defects stay fixed", () => {
     }
   });
 
-  test("text over the spotlight's darkest square keeps 4.5:1 in every tone, by day and by night", () => {
+  test("text over the hover highlight's darkest square keeps 4.5:1 in every tone, by day and by night", () => {
     const t = tokens();
-    const clip = /\.tmb-spot-clip \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
-    const dark = /--tmb-spot-dark: light-dark\(rgb\(from var\(--tone\) r g b \/ (\d+)%\), rgb\(from var\(--tone\) r g b \/ (\d+)%\)\);/.exec(clip);
+    const clip = /\.tmb-hover-highlight-clip \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    const dark = /--tmb-hover-highlight-dark: light-dark\(rgb\(from var\(--tone\) r g b \/ (\d+)%\), rgb\(from var\(--tone\) r g b \/ (\d+)%\)\);/.exec(clip);
     expect(dark).not.toBeNull();
     const alpha = { day: Number(dark![1]) / 100, night: Number(dark![2]) / 100 };
     const primer = readFileSync(path.join(WEB, "theme", "primer-tokens.css"), "utf8");
@@ -538,8 +540,8 @@ describe("the skin's reported defects stay fixed", () => {
     }
   });
 
-  test("the spotlight's levels stay calm: no square stronger than a fifth of its tone", () => {
-    const clip = /\.tmb-spot-clip \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+  test("the hover highlight's levels stay calm: no square stronger than a fifth of its tone", () => {
+    const clip = /\.tmb-hover-highlight-clip \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
     const alphas = [...clip.matchAll(/\/ (\d+)%\)/g)].map((m) => Number(m[1]));
     expect(alphas.length).toBe(8);
     for (const a of alphas) expect(a).toBeLessThanOrEqual(20);
@@ -615,15 +617,18 @@ describe("a glass bar's visible edge is its box, in day and night mode", () => {
   });
 });
 
-describe("the help guide", () => {
-  test("keeps its plain and muted text at 4.5:1 on its panel, by day and by night", () => {
+describe("a word's help and the product tour", () => {
+  test("keep their text at 4.5:1 on their panels, in Light and Dark, whatever the dimmed page behind", () => {
     const panel = readFileSync(path.join(WEB, "shared", "HelpToggletip.tsx"), "utf8");
     expect(panel).toMatch(/const PANEL =\s*'[^']*\bbg-\(--tmb-popover\)/);
-    expect(/\.tmb-guide-steps \{[^}]*\}/.exec(SKIN)?.[0]).toContain("color: var(--fgColor-default);");
-    expect(/\.tmb-guide-name \{[^}]*\}/.exec(SKIN)?.[0]).toContain("color: var(--fgColor-default);");
+    const popover = /\.tmb-tour-popover \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    expect(popover).toContain("background: var(--tmb-calendar-glass);");
+    expect(popover).toContain("color: var(--fgColor-default);");
+    const glass = Number(/--tmb-calendar-glass: rgb\(from var\(--tmb-popover\) r g b \/ (\d+)%\);/.exec(SKIN)![1]) / 100;
     const under = tokens().get("--tmb-popover")!;
     for (const [mode, theme] of [["day", "light"], ["night", "dark"]] as const) {
       for (const name of ["--fgColor-default", "--fgColor-muted"]) expect(contrast(primerText(name, theme), hex(under[mode]))).toBeGreaterThanOrEqual(4.5);
+      for (const behind of [[0, 0, 0], [255, 255, 255]]) expect(contrast(primerText("--fgColor-default", theme), over(hex(under[mode]), glass, behind))).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

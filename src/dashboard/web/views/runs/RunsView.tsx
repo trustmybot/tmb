@@ -1,11 +1,12 @@
-import { ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
+import { CalendarIcon, ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, StopIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
 import { type ReactNode, useMemo } from 'react';
-import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
-import { Button } from '../../ui/index.ts';
+import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Intent, type LinkedTask, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
+import { browserTzOffset, Button } from '../../ui/index.ts';
 import {
   amountColumn,
   Avatar,
   Badge,
+  capitalized,
   type Column,
   DataTable,
   authorCell,
@@ -19,11 +20,16 @@ import {
   type FilterChoice,
   FilteredEmpty,
   type FilterField,
+  type FilterPair,
+  intentField,
   MODEL_FIELDS,
   ModelMenu,
   modelTokensCell,
-  pullRequestName,
+  NO_MODEL_CELL,
+  MayComeFrom,
+  PullRequestLink,
   RemoteLink,
+  readChoice,
   repoRead,
   runAmountCell,
   runDurationCell,
@@ -33,6 +39,7 @@ import {
   statusText,
   type TableSort,
   textValues,
+  timeRangeField,
   time,
   Loading,
   Subhead,
@@ -42,6 +49,7 @@ import {
   type PinShape,
   type TablePins,
   type ListQuery,
+  useListParams,
   useListQuery,
   useRepoFilter,
   useRepoRead,
@@ -128,7 +136,9 @@ export function runsAndChecks(runs: readonly Row[], checks: readonly Row[], remo
       kind: 'remote_check',
       task_title: c.name,
       url: c.url,
+      pull_request_id: c.pull_request_id,
       pull_request_url: c.pull_request_url,
+      may_come_from: c.may_come_from,
       ending: c.ending,
       status: endingStatus(c.ending),
       started_at: c.ended_at,
@@ -136,24 +146,30 @@ export function runsAndChecks(runs: readonly Row[], checks: readonly Row[], remo
   ];
 }
 
-const capitalized = (v: string) => {
-  const words = statusText(v);
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
 const ENDINGS = ['open', 'merged_red', 'closed', 'fixed', 'rerun'];
 
 /** The Model menu's fields, whose choice the runs' read has already applied: a choice here leaves out the checks, which have no model. */
 const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ ...field, filteredByRead: true, appliesTo: (r) => !isCheck(r) && isLocal(r) }));
 
-export const RUN_FILTERS: readonly FilterField[] = [
+const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
   { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), multi: 'any', name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check', 'remote_check'] },
   { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), noneLabel: 'No role', appliesTo: isLocal },
   { key: 'outcome', label: 'Outcome', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal },
   { key: 'ended_as', label: 'Ended as', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck },
   ...RUN_MODEL_FIELDS,
   { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal },
+  { ...intentField(intents), filteredByRead: true },
+  { key: 'stop_cause', label: 'Stop cause', icon: StopIcon, values: textValues('stop_cause'), name: capitalized, chipOnly: true, filteredByRead: true },
+  timeRangeField({ key: 'started', label: 'Started', icon: CalendarIcon, filteredByRead: true }, (r) => (typeof r['started_at'] === 'string' ? r['started_at'] : null)),
 ];
+
+export const RUN_FILTERS = runFilters([]);
+
+/** The filters a reader narrows together: who ran it and where. Outcome and Ended as stay apart, since no row holds both. */
+export const RUN_FILTER_PAIRS: readonly FilterPair[] = [['role', 'host']];
+
+/** The filters whose choice narrows what the Model menu counts. */
+const OPTION_FIELDS = RUN_FILTERS.filter(({ key }) => key === 'role' || key === 'intent' || MODEL_FIELDS.some((field) => field.key === key));
 
 export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
 
@@ -164,7 +180,7 @@ const NOT_APPLICABLE = <span className="sr-only">not applicable to a check run</
 
 const modelCell = (r: Row) => {
   const model = runModelText(r['model'], r['requested_model']);
-  if (model === null) return muted(null);
+  if (model === null) return NO_MODEL_CELL;
   return (
     <span className="block max-w-48 truncate text-fg-muted" title={model}>
       {model}
@@ -207,14 +223,17 @@ const durationMs = (r: Row) => {
   return Number.isNaN(ms) ? undefined : ms;
 };
 
-/** A remote check's name and pull request, each a link to the remote. */
+/** A remote check's name, a link to the remote, its pull request, a link to its page here, and the tasks it may come from. */
 const remoteCheckCell = (r: Row) => (
   <>
     <RemoteLink href={r['url'] as string | null}>{String(r['task_title'])}</RemoteLink>
     <span className="text-fg-muted">
       {' on '}
-      <RemoteLink href={String(r['pull_request_url'])}>{pullRequestName(String(r['pull_request_url']))}</RemoteLink>
+      <PullRequestLink id={String(r['pull_request_id'])} url={String(r['pull_request_url'])} />
     </span>
+    <div className="mt-1 max-w-md text-xs whitespace-normal empty:hidden">
+      <MayComeFrom tasks={r['may_come_from'] as LinkedTask[]} />
+    </div>
   </>
 );
 
@@ -293,18 +312,19 @@ function inOrderOf(rows: readonly Row[], columns: readonly Column[], { desc }: T
  * `modelOptions` is what the Model menu offers.
  */
 export function RunList({ pages, onMore, loadingMore = false, pins, modelOptions }: { pages: readonly RunListPage[]; onMore?: () => void; loadingMore?: boolean; pins?: TablePins; modelOptions?: InsightFilterOptions }) {
-  const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
+  const { matching, total, offered, intents } = pages.at(-1)!;
+  const fields = useMemo(() => runFilters(intents), [intents]);
+  const query = useListQuery(fields, RUN_DEFAULT_SORT);
   const kinds = kindsShown(query.choice);
   const sort = sortInForce(query);
   // A run that starts between two reads moves the later rows down by one, so the next page can begin with a row already shown.
   const rows = useMemo(() => [...new Map(pages.flatMap((page) => page.rows).map((entry) => [`${entry.kind}:${String(entry.row.id)}`, listedRow(entry)])).values()], [pages]);
-  const { matching, total, offered } = pages.at(-1)!;
   const offeredRows = useMemo(() => offered.flatMap(({ count, ...values }) => Array<Row>(count).fill(values)), [offered]);
   const columns = inOrderOf(rows, columnsFor(kinds), sort);
   const modelMenu = <ModelMenu filters={query.choice} options={modelOptions} onChange={query.setValues} disabledReason={noModelReason(kinds)} />;
   return (
     <div className="space-y-4">
-      <FilterBar list={query} rows={offeredRows} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, remote check, pull request, model, role or host" folded={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} />
+      <FilterBar list={query} rows={offeredRows} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, remote check, pull request, model, role or host" overflow={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} pairs={RUN_FILTER_PAIRS} />
       <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
         Showing {rows.length.toLocaleString()} of {matching.toLocaleString()} matching, {total.toLocaleString()} in all
       </p>
@@ -338,19 +358,21 @@ export function RunsView() {
 }
 
 function RunsPage() {
-  const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
-  const filters = query.choice;
-  const chosen = fieldParams(MODEL_FIELDS, filters);
+  const params = useListParams();
+  const filters = useMemo(() => readChoice(params, RUN_FILTERS), [params]);
+  const tzOffset = browserTzOffset();
+  const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, fieldParams(OPTION_FIELDS, filters)), { keepPrevious: true });
+  useDropExcluded(filters, options);
+  const intents = options.data?.intents;
+  const fields = useMemo(() => runFilters(intents ?? []), [intents]);
+  const query = useListQuery(fields, RUN_DEFAULT_SORT);
   const search: Array<[string, string]> = query.needle ? [['q', query.needle]] : [];
   const everyFilter = [...fieldParams(RUN_FILTERS, filters), ...search];
-  // The browser's time zone, as minutes east of UTC.
-  const tzOffset = -new Date().getTimezoneOffset();
-  const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, [...(filters['role'] ?? []).map((role): [string, string] => ['role', role]), ...chosen]), { keepPrevious: true });
-  useDropExcluded(filters, options);
   const { chosen: repo, ready } = useRepoFilter();
   const sort = sortInForce(query);
-  const list = useApiPages<RunListPage>(repoRead(withParams(`run-list?sort=${sort.key}&order=${sort.desc ? 'desc' : 'asc'}`, everyFilter), repo), { enabled: ready });
-  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${MEASURE_LIMIT}`, everyFilter), { keepPrevious: true });
+  const inZone: Array<[string, string]> = [...everyFilter, ['tz_offset', String(tzOffset)]];
+  const list = useApiPages<RunListPage>(repoRead(withParams(`run-list?sort=${sort.key}&order=${sort.desc ? 'desc' : 'asc'}`, inZone), repo), { enabled: ready });
+  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${MEASURE_LIMIT}`, inZone), { keepPrevious: true });
   const days = useRepoRead<Row[]>(withParams(`run-measures/days?tz_offset=${tzOffset}&limit=${MEASURE_LIMIT}`, everyFilter), { keepPrevious: true });
   const guards = useRepoRead<Row[]>(`gate-decisions?limit=${GATE_LIMIT}`);
   const totals = useRepoRead<RunTotals>(withParams(`run-totals?tz_offset=${tzOffset}`, everyFilter), { keepPrevious: true }).data;
@@ -365,7 +387,7 @@ function RunsPage() {
         </Loading>
       </section>
       <section>
-        <Subhead>Per Session</Subhead>
+        <Subhead data-tour="per-session">Per Session</Subhead>
         {totals && <CutNote total={totals.sessions} limit={MEASURE_LIMIT} noun="sessions" filteredFirst />}
         <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={noneMatch(rows, 'sessions')} />}</Loading>
       </section>
@@ -374,7 +396,7 @@ function RunsPage() {
         <Loading q={days}>{(rows) => <DayList rows={rows} total={totals?.days} empty={noneMatch(rows, 'agent runs')} />}</Loading>
       </section>
       <section>
-        <Subhead>Gate Decisions</Subhead>
+        <Subhead data-tour="gate-decisions">Gate Decisions</Subhead>
         {totals && <CutNote total={totals.gateDecisions} limit={GATE_LIMIT} noun="gate decisions" filteredFirst={false} />}
         <Loading q={guards}>{(rows) => <DataTable rows={rows} columns={GATE_DECISION_COLUMNS} />}</Loading>
       </section>

@@ -69,7 +69,7 @@ export function Composer({ id, open, updatedAt }: { id: string; open: boolean; u
         <WriteError error={close.error} />
         <WriteError error={reopen.error} />
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <div className="mr-auto flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-fg-muted">
+          <div data-tour="record-as" className="mr-auto flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-fg-muted">
             <span aria-hidden="true" className="whitespace-nowrap">{KIND_LABEL}</span>
             <SegmentedControl label={KIND_LABEL} segments={KINDS} value={kind} onChange={setKind} />
           </div>

@@ -150,7 +150,7 @@ describe("the rework of the quality read", () => {
     const { rework, remoteFailures, intervals, firstChecks } = await read<InsightQuality>("quality");
     expect(rework.tasks).toMatchObject({ passedFirst: { count: 13, total: 25 }, reopened: { count: 2, total: 25 } });
     expect(remoteFailures).toMatchObject({ passedReview: { count: 0, total: 0, interval: null }, endings: [], tasks: { failedAfter: { count: 0 } } });
-    expect(rework.branches).toMatchObject({ passedFirst: { count: 1, total: 2 }, reopened: { count: 0, total: 2 } });
+    expect(rework.branches).toMatchObject({ passedFirst: { count: 1, total: 2 }, reopened: { count: null, total: 2, interval: null } });
     expect(rework.tasks.passedFirst.interval).toEqual(intervals.firstChecks);
     expect(rework.tasks.passedFirst.count).toBe(firstChecks.passed);
     expect(rework).toMatchObject({ causes: [{ cause: "pull_request_fix", count: 1 }, { cause: "reopened", count: 1 }], tasksReopened: 2 });

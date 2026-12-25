@@ -8,7 +8,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type MotionReport = { firstShow: string[]; grown: string[]; afterNewData: string[][] };
-export type CardReport = { before: { table: boolean; svg: boolean }; menuItems: string[]; after: { table: boolean; svg: boolean; focus: string | null; caption: string | null; rows: string[][] }; cues: { wide: string[]; scrolled: string[]; atEnd: string[]; fits: string[] }; csv: string | null; fileName: string | null };
+export type CardReport = { before: { table: boolean; svg: boolean }; menuItems: string[]; after: { table: boolean; svg: boolean; focus: string | null; caption: string | null; rows: string[][] }; byTokens: { sorts: (string | null)[]; arrow: string; first: (string | null)[] }[]; cues: { wide: string[]; scrolled: string[]; atEnd: string[]; fits: string[] }; csv: string | null; fileName: string | null };
 
 const UI = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "index.ts");
 const mode = process.argv[2] ?? "motion";
@@ -120,12 +120,21 @@ async function card(): Promise<CardReport> {
     caption: document.querySelector("caption")?.textContent ?? null,
     rows: [...document.querySelectorAll("tr")].map((tr) => [...tr.children].map((c) => c.textContent ?? "")),
   };
+  const byTokens = [];
+  for (let press = 0; press < 3; press++) {
+    await act(async () => document.querySelectorAll("[data-sort-target]")[2]!.click());
+    byTokens.push({
+      sorts: [...document.querySelectorAll("th")].map((th) => th.getAttribute("aria-sort")),
+      arrow: document.querySelectorAll("th")[2]!.querySelector("svg")!.getAttribute("class")!.match(/octicon-arrow-\w+/)![0],
+      first: [...document.querySelectorAll("tbody td:first-child")].map((td) => td.textContent),
+    });
+  }
   const cues = await edgeCues();
   await act(async () => document.querySelector("[aria-haspopup=menu]")!.click());
   await act(async () => document.querySelector("[data-action=download-csv]")!.click());
   await pending;
   dom.HTMLAnchorElement.prototype.click = anchorClick;
-  return { before, menuItems, after, cues, csv, fileName };
+  return { before, menuItems, after, byTokens, cues, csv, fileName };
 }
 
 const report = mode === "card" ? await card() : await motion();

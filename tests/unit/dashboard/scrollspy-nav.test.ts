@@ -1,14 +1,14 @@
-// The section rail at the page's right edge: one tick per section heading, the one in view marked by
-// length and aria-current, its name on hover or focus, a jump on click, and no rail where there is
+// The scrollspy navigation at the page's right edge: one tick per section heading, the one in view marked by
+// length and aria-current, its name on hover or focus, a jump on click, and no scrollspy where there is
 // nothing to jump between.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { RailReport } from "./section-rail-render.ts";
+import type { ScrollspyReport } from "./scrollspy-nav-render.ts";
 
 setDefaultTimeout(30_000);
 
-const RENDER = path.join(import.meta.dir, "section-rail-render.ts");
+const RENDER = path.join(import.meta.dir, "scrollspy-nav-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const SKIN = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
 const { currentSection, scrollProgress, scrolls, stopRows } = await import(path.join(WEB, "ui", "index.ts"));
@@ -19,16 +19,16 @@ const rule = (selector: string) => {
 };
 const token = (name: string) => new RegExp(`\\n\\s*${name}:\\s*([^;]+);`).exec(SKIN)?.[1]?.trim();
 
-let report: RailReport;
+let report: ScrollspyReport;
 
 beforeAll(async () => {
   const proc = Bun.spawn(["bun", RENDER], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  if (code !== 0) throw new Error(`section-rail-render.ts exited ${code}: ${err}`);
-  report = JSON.parse(out) as RailReport;
+  if (code !== 0) throw new Error(`scrollspy-nav-render.ts exited ${code}: ${err}`);
+  report = JSON.parse(out) as ScrollspyReport;
 });
 
-describe("the section rail on a page of several sections", () => {
+describe("the scrollspy navigation on a page of several sections", () => {
   test("is a navigation landmark with a label", () => {
     expect(report.scrolled.nav).toBe("Sections of this page");
   });
@@ -39,7 +39,7 @@ describe("the section rail on a page of several sections", () => {
   });
 
   test("marks exactly the section in view with aria-current, following the scroll", () => {
-    const current = (v: RailReport["top"]) => v.ticks.filter((t) => t.current === "location").map((t) => t.name);
+    const current = (v: ScrollspyReport["top"]) => v.ticks.filter((t) => t.current === "location").map((t) => t.name);
     expect(current(report.top)).toEqual(["Needs Attention"]);
     expect(current(report.scrolled)).toEqual(["Live Activity"]);
     expect(current(report.end)).toEqual(["Open Issues"]);
@@ -54,10 +54,10 @@ describe("the section rail on a page of several sections", () => {
   test("carries each section's name in a popover shown on hover or keyboard focus", () => {
     for (const t of report.scrolled.ticks) expect(t.label).toBe(t.name!);
     for (const state of [":hover", ":focus-visible"]) {
-      expect(SKIN).toMatch(new RegExp(`\\.tmb-rail-tick${state} \\.tmb-rail-label[^{]*\\{[^}]*visibility:\\s*visible`));
+      expect(SKIN).toMatch(new RegExp(`\\.tmb-scrollspy-tick${state} \\.tmb-scrollspy-label[^{]*\\{[^}]*visibility:\\s*visible`));
     }
-    expect(rule(".tmb-rail-label")).toMatch(/visibility:\s*hidden/);
-    expect(rule(".tmb-rail-label")).toMatch(/border-radius:\s*var\(--radius-inner\)/);
+    expect(rule(".tmb-scrollspy-label")).toMatch(/visibility:\s*hidden/);
+    expect(rule(".tmb-scrollspy-label")).toMatch(/border-radius:\s*var\(--radius-inner\)/);
   });
 
   test("scrolls to the clicked section, smoothly, or at once under reduced motion", () => {
@@ -69,13 +69,13 @@ describe("the section rail on a page of several sections", () => {
     expect(report.added.ticks.map((t) => t.name)).toEqual(["Needs Attention", "Live Activity", "Open Issues", "Recent Agent Runs"]);
   });
 
-  test("stands in for the scrollbar, which hides only while the rail shows on a wide screen", () => {
+  test("stands in for the scrollbar, which hides only while the scrollspy shows on a wide screen", () => {
     expect(report.scrolled.rootMarked).toBe(true);
-    expect(SKIN).toMatch(/@media \(min-width: 768px\) \{\s*:root\[data-section-rail\] \{\s*scrollbar-width: none;/);
+    expect(SKIN).toMatch(/@media \(min-width: 768px\) \{\s*:root\[data-scrollspy\] \{\s*scrollbar-width: none;/);
   });
 });
 
-describe("the rail on a long list, which has no sections", () => {
+describe("the scrollspy on a long list, which has no sections", () => {
   test("has ticks at even stops down the rows, pinned ones left out, each named for its place", () => {
     expect(report.list.nav).toBe("Places in this list");
     expect(report.list.ticks.map((t) => t.name)).toEqual(["Issue 1 of 30", "Issue 6 of 30", "Issue 11 of 30", "Issue 16 of 30", "Issue 21 of 30", "Issue 26 of 30"]);
@@ -109,15 +109,15 @@ describe("the rail on a long list, which has no sections", () => {
     held.window = { location: { hash: "#/issues" }, addEventListener() {}, removeEventListener() {} };
     try {
       const markup = (list: unknown) => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(list as never, { rows: [{ id: "a", title: "A", state: "open" }] } as never)));
-      expect(markup(IssueList)).toMatch(/^<div[^>]*data-rail-stops="Issue"/);
-      expect(markup(TaskList)).toMatch(/^<div[^>]*data-rail-stops="Task"/);
+      expect(markup(IssueList)).toMatch(/^<div[^>]*data-scrollspy-stops="Issue"/);
+      expect(markup(TaskList)).toMatch(/^<div[^>]*data-scrollspy-stops="Task"/);
     } finally {
       held.window = before;
     }
   });
 });
 
-describe("the section rail where there is nothing to jump between", () => {
+describe("the scrollspy navigation where there is nothing to jump between", () => {
   test("is absent with fewer than two sections, and the scrollbar stays", () => {
     expect(report.oneHeading).toMatchObject({ nav: null, ticks: [], rootMarked: false });
   });
@@ -125,7 +125,7 @@ describe("the section rail where there is nothing to jump between", () => {
   test("takes no tick for an empty state's heading, which names no section", async () => {
     const [{ Blankslate }, { createElement }, { renderToStaticMarkup }] = await Promise.all([import(path.join(WEB, "ui", "index.ts")), import("react"), import("react-dom/server")]);
     const { CheckIcon } = await import("@primer/octicons-react");
-    expect(renderToStaticMarkup(createElement(Blankslate, { icon: CheckIcon, heading: "Nothing here" }))).toMatch(/^<div data-section-rail-skip=""/);
+    expect(renderToStaticMarkup(createElement(Blankslate, { icon: CheckIcon, heading: "Nothing here" }))).toMatch(/^<div data-scrollspy-skip=""/);
   });
 
   test("is absent on a page that does not scroll", () => {
@@ -135,31 +135,31 @@ describe("the section rail where there is nothing to jump between", () => {
 
 describe("the current tick", () => {
   test("is told apart by length and thickness, not colour alone", () => {
-    const current = rule(".tmb-rail-tick[aria-current] .tmb-rail-mark");
-    expect(current).toMatch(/width:\s*var\(--tmb-rail-tick-current\)/);
-    expect(current).toMatch(/height:\s*var\(--tmb-rail-tick-weight-current\)/);
-    expect(rule(".tmb-rail-mark")).toMatch(/width:\s*var\(--tmb-rail-tick\)/);
-    expect(parseFloat(token("--tmb-rail-tick-current")!)).toBeGreaterThan(parseFloat(token("--tmb-rail-tick")!));
-    expect(parseFloat(token("--tmb-rail-tick-weight-current")!)).toBeGreaterThan(parseFloat(token("--tmb-rail-tick-weight")!));
+    const current = rule(".tmb-scrollspy-tick[aria-current] .tmb-scrollspy-mark");
+    expect(current).toMatch(/width:\s*var\(--tmb-scrollspy-tick-current\)/);
+    expect(current).toMatch(/height:\s*var\(--tmb-scrollspy-tick-weight-current\)/);
+    expect(rule(".tmb-scrollspy-mark")).toMatch(/width:\s*var\(--tmb-scrollspy-tick\)/);
+    expect(parseFloat(token("--tmb-scrollspy-tick-current")!)).toBeGreaterThan(parseFloat(token("--tmb-scrollspy-tick")!));
+    expect(parseFloat(token("--tmb-scrollspy-tick-weight-current")!)).toBeGreaterThan(parseFloat(token("--tmb-scrollspy-tick-weight")!));
   });
 });
 
-describe("the rail's place on the page", () => {
+describe("the scrollspy's place on the page", () => {
   test("is fixed at the right edge between the header and the dock, on the skin's tokens", () => {
-    const rail = rule(".tmb-rail");
-    expect(rail).toMatch(/position:\s*fixed/);
-    expect(rail).toMatch(/right:\s*var\(--tmb-rail-edge\)/);
-    expect(rail).toMatch(/top:\s*var\(--tmb-rail-top\)/);
-    expect(rail).toMatch(/bottom:\s*var\(--tmb-rail-bottom\)/);
-    expect(token("--tmb-rail-bottom")).toBe("var(--tmb-dock-clearance)");
+    const nav = rule(".tmb-scrollspy");
+    expect(nav).toMatch(/position:\s*fixed/);
+    expect(nav).toMatch(/right:\s*var\(--tmb-scrollspy-edge\)/);
+    expect(nav).toMatch(/top:\s*var\(--tmb-scrollspy-top\)/);
+    expect(nav).toMatch(/bottom:\s*var\(--tmb-scrollspy-bottom\)/);
+    expect(token("--tmb-scrollspy-bottom")).toBe("var(--tmb-dock-clearance)");
   });
 
   test("hides under 768 wide", () => {
-    expect(SKIN).toMatch(/@media \(max-width: 767\.98px\) \{\s*\.tmb-rail \{\s*display: none;/);
+    expect(SKIN).toMatch(/@media \(max-width: 767\.98px\) \{\s*\.tmb-scrollspy \{\s*display: none;/);
   });
 });
 
-describe("the rail's measures", () => {
+describe("the scrollspy's measures", () => {
   const frame = (scrollY: number, scrollHeight = 3000, viewportHeight = 800) => ({ scrollY, scrollHeight, viewportHeight });
 
   test("a page scrolls only when it is taller than the viewport", () => {

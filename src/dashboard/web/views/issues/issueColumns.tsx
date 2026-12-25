@@ -2,7 +2,7 @@ import { TasklistIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import { type Column, ENTITY_LINK, hrefFor, listValues, statusLook, time, toneClass } from '../../shared/index.ts';
 import { Label, ProgressBar } from '../../ui/index.ts';
-import { RemoteIssue, remoteNumber } from './remote.tsx';
+import { RemoteIssue, remoteNumber, SyncStatus } from './remote.tsx';
 
 export const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
 
@@ -83,13 +83,14 @@ export const ISSUE_COLUMNS: Column[] = [
   },
   {
     key: 'remote_url',
-    header: 'Remote',
-    title: "The issue's number on its remote, such as GitHub; empty for an issue kept only in this record",
+    header: 'Sync',
+    title: "Local for an issue kept only in this record; Synced, with the issue's number on its remote, such as GitHub, for one that is there too",
     sortValue: remoteNumber,
     emptyLast: true,
     hideBelow: 'sm',
     cell: (r) => (
-      <span className="text-fg-muted tabular-nums">
+      <span className="inline-flex items-center gap-2 text-fg-muted tabular-nums">
+        <SyncStatus row={r} />
         <RemoteIssue row={r} />
       </span>
     ),

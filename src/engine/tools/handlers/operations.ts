@@ -68,6 +68,7 @@ import {
 } from "../../workspace/index.ts";
 import { issueLacks } from "../../session/index.ts";
 import { type OperationContext, recordableStatus, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, lacksEntry } from "./common.ts";
+import { requireShownTo } from "./panel-review.ts";
 import { bareIdRefusal, findBareIds } from "../../platform/index.ts";
 import { ConflictError, type FieldConflict, HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
@@ -1117,6 +1118,7 @@ export class IssueService {
 
   history(input: unknown): ShownEvent[] {
     const id = resolveIssueRef(this.store, validateInput<{ id: string }>("issue_history", historySchema, input).id);
+    requireShownTo(this.store, this.actor, id);
     const events = this.store.history(id);
     if (events.length === 0) throw new HandlerError("not_found", `no record ${id}`);
     return new TextWithholder(this.store).events(events);

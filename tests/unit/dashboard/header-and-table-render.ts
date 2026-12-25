@@ -9,7 +9,7 @@ import path from "node:path";
 export type SortCell = { thClass: string; button: { tag: string; className: string; text: string }; arrowClass: string | null; ariaSort: string | null };
 export type HeaderReport = {
   controls: string[];
-  help: { className: string; label: string | null; panelInHeader: boolean } | null;
+  help: { className: string; label: string | null } | null;
   home: { tag: string; href: string | null; name: string | null; tabIndex: number; className: string; heading: string | null; images: number } | null;
   focusable: boolean;
   sort: { before: SortCell; after: SortCell };
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
   const rows = [{ ended: "2026-12-20" }, { ended: "2026-12-21" }];
   await act(async () =>
     createRoot(root).render(
-      createElement("div", null, createElement(AppHeader, { home: "#/overview", help: createElement(PageHelp, { page: "Overview", help: HELP.overview }), filter }), createElement(DataTable, { rows, columns: [{ key: "ended", header: "Ended" }], filter: false })),
+      createElement("div", null, createElement(AppHeader, { home: "#/overview", help: createElement(PageHelp, { steps: HELP.overview }), filter }), createElement(DataTable, { rows, columns: [{ key: "ended", header: "Ended" }], filter: false })),
     ),
   );
 
@@ -67,7 +67,6 @@ async function main(): Promise<void> {
   const help = helpButton && {
     className: helpButton.className,
     label: helpButton.getAttribute("aria-label"),
-    panelInHeader: root.querySelector(`header [id="${helpButton.getAttribute("aria-controls") ?? ""}"]`) !== null,
   };
   const link = root.querySelector("header a");
   link?.focus();

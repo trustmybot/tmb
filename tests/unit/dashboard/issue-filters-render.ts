@@ -1,10 +1,12 @@
 // Renders the Issues page's list in a DOM of its own process, as data-table-render.ts does, at the
 // address given, then clicks through it, and prints what a user would see after each step as JSON.
 //
-// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded]
-// With `loaded` it clicks nothing and prints the first view only.
+// Usage: bun issue-filters-render.ts '<rows as JSON>' '<hash>' [loaded | sync]
+// With `loaded` it clicks nothing and prints the first view only. With `sync` it then chooses Synced
+// in the Sync filter's menu and prints that view too.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { pairViews, pickInPair, type PairView } from "./filter-pair-driver.ts";
 
 export type IssueListView = {
   step: string;
@@ -13,14 +15,16 @@ export type IssueListView = {
   tabs: Array<{ text: string; checked: string | null; bold: boolean; outlined: boolean }>;
   subIssues: Array<{ digits: string; words: string | null; now: string | null; max: string | null }>;
   statuses: string[];
-  spotTones: Array<string | null>;
+  highlightTones: Array<string | null>;
   remotes: Array<{ cell: string; besideTitle: string; href: string | null; tooltip: string | null; target: string | null; leaves: string | null }>;
+  syncStatuses: Array<{ status: string | null; word: string; icons: number }>;
   chips: string[];
   clearFilters: boolean;
   selects: number;
   sortWords: boolean;
   headers: Array<{ text: string; hiddenBelow: string | null; tooltip: string | null; ariaSort: string | null; button: boolean }>;
   menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
+  pairs: Record<string, PairView>;
   empty: string | null;
   emptyDescription: string | null;
   emptyActions: string[];
@@ -32,9 +36,10 @@ type El = {
   querySelector(selector: string): El | null;
   querySelectorAll(selector: string): ArrayLike<El>;
   click(): void;
+  dispatchEvent(event: Event): boolean;
   classList: { contains(name: string): boolean };
 };
-type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string } };
+type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El; activeElement: unknown }; location: { hash: string } };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -67,9 +72,9 @@ async function main(): Promise<void> {
       return { digits: s.querySelector("[aria-hidden=true]")?.textContent ?? "", words: bar.getAttribute("aria-label"), now: bar.getAttribute("aria-valuenow"), max: bar.getAttribute("aria-valuemax") };
     }),
     statuses: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Status")]?.textContent ?? "").filter((t) => t !== ""),
-    spotTones: all(root, "tbody tr[data-spot-row]").map((tr) => tr.getAttribute("data-spot-tone")),
+    highlightTones: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => tr.getAttribute("data-hover-highlight-tone")),
     remotes: all(root, "tbody tr").flatMap((tr) => {
-      const cell = all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Remote")];
+      const cell = all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Sync")];
       if (!cell) return [];
       const link = cell.querySelector("a");
       return [
@@ -83,6 +88,7 @@ async function main(): Promise<void> {
         },
       ];
     }),
+    syncStatuses: all(root, "tbody td [data-sync-status]").map((s) => ({ status: s.getAttribute("data-sync-status"), word: s.textContent ?? "", icons: all(s, "svg[aria-hidden=true]").length })),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     clearFilters: all(bar(), "a").some((a) => a.textContent === "Clear filters"),
     selects: all(bar(), "select").length,
@@ -102,6 +108,7 @@ async function main(): Promise<void> {
         },
       ]),
     ),
+    pairs: pairViews(root, () => dom.document.activeElement),
     empty: root.querySelector("tbody h2")?.textContent ?? null,
     emptyDescription: root.querySelector("tbody p")?.textContent ?? null,
     emptyActions: all(root, "tbody a").map((a) => a.textContent ?? ""),
@@ -111,20 +118,28 @@ async function main(): Promise<void> {
     el.click();
     await settle();
   };
-  const menuItem = (menu: string, name: string) =>
-    all(root, `[data-filter-menu="${menu}"] [role=menu] button`).find((b) => all(b, "span")[0]?.textContent === name);
+  const pick = async (key: string, name: string) => {
+    if (!(await pickInPair(root, key, name, settle))) throw new Error(`no pair holds ${key}`);
+  };
   const header = (text: string) => all(root, "th").find((th) => th.textContent === text)?.querySelector("button");
 
   await settle();
   const out: IssueListView[] = [view("loaded")];
   if (only === "loaded") return void process.stdout.write(JSON.stringify(out));
+  if (only === "sync") {
+    const menu = root.querySelector('[data-filter-menu="sync"]');
+    await click(menu?.querySelector("button"), "Sync filter");
+    await click(all(menu!, "[role=menu] button").find((b) => all(b, "span")[0]?.textContent === "Synced"), "Synced in the Sync filter");
+    out.push(view("sync Synced"));
+    return void process.stdout.write(JSON.stringify(out));
+  }
   await click(header("Status"), "Status header");
   out.push(view("sorted by status"));
   await click(header("Opened"), "Opened header");
   await click(header("Opened"), "Opened header again");
-  await click(menuItem("label", "ui"), "label ui");
+  await pick("label", "ui");
   out.push(view("label ui"));
-  await click(menuItem("priority", "High"), "priority High");
+  await pick("priority", "High");
   out.push(view("priority High"));
   await click(header("Title"), "Title header");
   out.push(view("sorted by title"));
@@ -135,9 +150,9 @@ async function main(): Promise<void> {
   dom.location.hash = clear.getAttribute("href")!;
   await settle();
   out.push(view("cleared"));
-  await click(menuItem("author", "octocat"), "author octocat");
+  await pick("author", "octocat");
   out.push(view("author octocat"));
-  await click(menuItem("assignee", "No one"), "assignee No one");
+  await pick("assignee", "No one");
   out.push(view("assignee No one"));
   const tab = (text: string) => all(root, "[role=radiogroup] button").find((b) => b.textContent?.startsWith(text));
   await click(tab("Closed"), "Closed tab");

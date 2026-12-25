@@ -14,10 +14,12 @@ const row = (id: string, day: number | null, more: Partial<ListedRun> = {}): Lis
   outcome: "finished",
   ending: null,
   host: "codex",
+  stopCause: null,
   startedAt: day === null ? null : new Date(Date.UTC(2026, 0, day)).toISOString(),
   durationMs: null,
   tokens: () => null,
   amount: () => [],
+  intents: [],
   texts: [id],
   ...more,
 });

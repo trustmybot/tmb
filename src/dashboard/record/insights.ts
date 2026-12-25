@@ -1,7 +1,8 @@
 // The numbers the Insights page draws (dashboard-charts-design, "Server"): its period and filters,
 // its day and week buckets, every percentile and histogram, and Compare Periods' measures and their change,
 // computed here and nowhere else.
-import { MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
+import { dayOfPlace, placeAt } from "../../local-times.ts";
+import { MAX_HOURLY_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay, MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "../../engine/index.ts";
 import { type AmountTotal, type HeldAmount, taskAmountOf } from "./amounts.ts";
 import { DAY_MS, MINUTE_MS } from "../../engine/index.ts";
@@ -118,6 +119,8 @@ export const OUTLIER_FENCE = 3;
 export const OUTLIER_LIST_LIMIT = 5;
 /** How many of the tasks with the most worker runs the page lists. */
 export const TOP_RERUN_TASKS = 10;
+/** The most tasks one period's strip of the Tokens per task card holds: the last to end. */
+export const TASK_STRIP_LIMIT = 200;
 /** How many of the newest gate refusals the page lists. */
 export const NEWEST_REFUSALS = 20;
 /**
@@ -143,7 +146,7 @@ export const listed = <T>(rows: readonly T[], limit: number = OUTLIER_LIST_LIMIT
 export const WEEK_DEFAULT_OVER_DAYS = 14;
 
 /** What a chart over time draws one column for. */
-export const GRANULARITIES = ["week", "day"] as const;
+export const GRANULARITIES = ["week", "day", "hour"] as const;
 export type Granularity = (typeof GRANULARITIES)[number];
 
 /** The granularity the `by` parameter names, null when it names none. Throws PeriodError for any other value. */
@@ -154,22 +157,34 @@ export function parseGranularity(by: string | null): Granularity | null {
   return named;
 }
 
+/** Throws PeriodError for a period too long to draw by the hour; All Time, whose length the parameters do not say, always is. */
+export function checkGranularity(granularity: Granularity | null, periods: readonly Period[]): void {
+  if (granularity !== "hour") return;
+  if (periods.some(({ from, to }) => from === null || daysBetween(from, to).length > MAX_HOURLY_DAYS)) throw new PeriodError(`by=hour takes a period of ${MAX_HOURLY_DAYS} days at most`);
+}
+
 /** The granularity a period of `dayCount` days is drawn by when none is named. */
 export const defaultGranularity = (dayCount: number): Granularity => (dayCount > WEEK_DEFAULT_OVER_DAYS ? "week" : "day");
 
-/** The days one column covers, both inclusive; `partial` marks a week the period's edge cut short. */
+/** What one column covers, both ends inclusive: days as YYYY-MM-DD, or one hour of a day as YYYY-MM-DDTHH; `partial` marks a week the period's edge cut short. */
 export type TimeBucket = { from: string; to: string; partial: boolean };
 
+export { dayOfPlace, placeAt };
+
 const DAYS_IN_WEEK = 7;
+const HOURS_IN_DAY = 24;
 
 /** The Monday of the week `day` falls in. */
-function mondayOf(day: string): string {
+export function mondayOf(day: string): string {
   const daysSinceMonday = (new Date(`${day}T00:00:00.000Z`).getUTCDay() + 6) % DAYS_IN_WEEK;
   return addDays(day, -daysSinceMonday);
 }
 
-/** `days`, consecutive and oldest first, as one bucket per day, or per week from Monday. */
+/** `days`, consecutive and oldest first, as one bucket per day, per hour of each, or per week from Monday. */
 export function timeBuckets(days: readonly string[], granularity: Granularity): TimeBucket[] {
+  if (granularity === "hour") {
+    return days.flatMap((day) => Array.from({ length: HOURS_IN_DAY }, (_, hour) => `${day}T${String(hour).padStart(2, "0")}`)).map((hour) => ({ from: hour, to: hour, partial: false }));
+  }
   if (granularity === "day") return days.map((day) => ({ from: day, to: day, partial: false }));
   const weeks = new Map<string, string[]>();
   for (const day of days) {
@@ -181,7 +196,7 @@ export function timeBuckets(days: readonly string[], granularity: Granularity): 
   return [...weeks.values()].map((week) => ({ from: week[0]!, to: week[week.length - 1]!, partial: week.length < DAYS_IN_WEEK }));
 }
 
-/** An issue's changes of state, oldest first, each on its local day: the first is its opening, and any later opening is a reopening. */
+/** An issue's changes of state, oldest first, each on its local day, or its local hour where the buckets are hours: the first is its opening, and any later opening is a reopening. */
 export type IssueTimeline = ReadonlyArray<{ day: string; state: "open" | "closed" }>;
 
 /** One bucket of the backlog: issues opened, reopened ones included, issues closed, and those open at its end; all null for a bucket that ended before the record held issues. */
@@ -203,6 +218,14 @@ export function backlogOf(timelines: readonly IssueTimeline[], buckets: readonly
   });
 }
 
+/** How many issues were opened or closed at least once over the buckets `backlogOf` measures. */
+export function issuesChangedIn(timelines: readonly IssueTimeline[], buckets: readonly TimeBucket[], heldFrom: string | null): number {
+  const measured = buckets.filter((bucket) => heldFrom !== null && bucket.to >= heldFrom);
+  const from = measured[0]?.from;
+  const to = measured.at(-1)?.to;
+  return from === undefined || to === undefined ? 0 : timelines.filter((timeline) => timeline.some(({ day }) => day >= from && day <= to)).length;
+}
+
 /** One bucket of a burn-up: the issues of the milestone opened by its end, and those of them closed then; null for a bucket that ended before the record held issues. */
 export type BurnUpBucket = TimeBucket & ({ total: number; closed: number } | { total: null; closed: null });
 
@@ -217,7 +240,6 @@ export function burnUpOf(timelines: readonly IssueTimeline[], buckets: readonly 
 
 /** How many hours one block of the weekday by hour chart covers. */
 export const HOUR_BLOCK = 3;
-const HOURS_IN_DAY = 24;
 
 /** One weekday, Monday 0, and block of hours, from 0, with the runs started in it and the strength they are drawn in, null for none. */
 export type HourCell = { weekday: number; block: number; runs: number; step: number | null };
@@ -439,7 +461,8 @@ export function bootstrapInterval(values: readonly IssueValue[], estimate: Estim
 /** A value with the interval around it, null where too little tells one. */
 export type IntervalValue = ComparedValue & { interval: Interval | null };
 
-export const rateValue = (count: number, total: number): IntervalValue => ({ value: total === 0 ? null : count / total, basis: total, interval: wilsonInterval(count, total) });
+/** A rate, null when `recorded` says that the record holds no event of the kind it counts: such a rate was never measured, so it is no zero. */
+export const rateValue = (count: number, total: number, recorded = true): IntervalValue => (recorded ? { value: total === 0 ? null : count / total, basis: total, interval: wilsonInterval(count, total) } : { value: null, basis: total, interval: null });
 export const medianValue = (values: readonly IssueValue[]): IntervalValue => ({ value: percentile(values.map((v) => v.value), 50), basis: values.length, interval: bootstrapInterval(values, "median") });
 export function meanValue(values: readonly IssueValue[]): IntervalValue {
   const weights = values.reduce((sum, v) => sum + (v.weight ?? 1), 0);
@@ -465,7 +488,8 @@ const overlap = (a: Interval, b: Interval) => a.low <= b.high && b.low <= a.high
 /** The change of `measure` between two groups, called only when both rest on MIN_SAMPLE rows or more and their intervals stand apart. */
 export function clearChange(measure: Pick<CompareMeasure, "unit" | "better">, before: IntervalValue, after: IntervalValue): MeasureChange {
   if (before.basis < MIN_SAMPLE || after.basis < MIN_SAMPLE) return { kind: "too_few", before: before.basis, after: after.basis };
-  if (before.interval === null || after.interval === null || overlap(before.interval, after.interval)) return { kind: "no_clear_difference" };
+  const measured = before.value !== null && after.value !== null;
+  if (measured && (before.interval === null || after.interval === null || overlap(before.interval, after.interval))) return { kind: "no_clear_difference" };
   return measureChange(measure, before.value, after.value);
 }
 
@@ -527,21 +551,26 @@ export type InsightDimension = (typeof INSIGHT_DIMENSIONS)[number];
 /** The filter value for runs that name no value in a dimension, such as a run with no effort. */
 export const FILTER_NONE = "~none";
 
-/** The values chosen per dimension, null for "names none"; an empty list keeps every run. */
-export type InsightFilters = Record<InsightDimension, Array<string | null>>;
+/** The filter by what a row's issue is for, which reaches rows that are no run too. */
+const INTENT_FILTER = "intent";
+const FILTER_NAMES = [...INSIGHT_DIMENSIONS, INTENT_FILTER] as const;
+export type FilterName = (typeof FILTER_NAMES)[number];
 
-export const NO_FILTERS: InsightFilters = { role: [], vendor: [], family: [], model: [], effort: [] };
+/** The values chosen per filter, null for "names none"; an empty list keeps every run. */
+export type InsightFilters = Record<FilterName, Array<string | null>>;
 
-/** Whether any dimension has a value chosen. */
-export const hasFilters = (filters: InsightFilters): boolean => INSIGHT_DIMENSIONS.some((d) => filters[d].length > 0);
+export const NO_FILTERS: InsightFilters = { role: [], vendor: [], family: [], model: [], effort: [], intent: [] };
+
+/** Whether any filter has a value chosen. */
+export const hasFilters = (filters: InsightFilters): boolean => FILTER_NAMES.some((name) => filters[name].length > 0);
 
 /** The values one repeated parameter names, null for FILTER_NONE. */
 export const parseChosen = (values: readonly string[]): Array<string | null> => [...new Set(values.filter((v) => v !== ""))].map((v) => (v === FILTER_NONE ? null : v));
 
-/** The filters the parameters name: each dimension's values, repeated, FILTER_NONE for none. */
-export function parseFilters(valuesOf: (name: InsightDimension) => readonly string[]): InsightFilters {
-  const chosen = (name: InsightDimension) => parseChosen(valuesOf(name));
-  return { role: chosen("role"), vendor: chosen("vendor"), family: chosen("family"), model: chosen("model"), effort: chosen("effort") };
+/** The filters the parameters name: each one's values, repeated, FILTER_NONE for none. */
+export function parseFilters(valuesOf: (name: FilterName) => readonly string[]): InsightFilters {
+  const chosen = (name: FilterName) => parseChosen(valuesOf(name));
+  return { role: chosen("role"), vendor: chosen("vendor"), family: chosen("family"), model: chosen("model"), effort: chosen("effort"), intent: chosen("intent") };
 }
 
 /** A run's values in the filters' dimensions. */
@@ -550,17 +579,20 @@ export type DimensionValues = Record<InsightDimension, string | null>;
 /** The filter values of a run whose columns hold `run`. */
 export const dimensionValuesOf = (run: Record<RunDimension, string | null>): DimensionValues => ({ ...run, ...vendorAndFamilyOf(run.model) });
 
-/** Whether a run's values are among those chosen in every dimension but `except`. */
-export function passesFilters(values: DimensionValues, filters: InsightFilters, except?: InsightDimension): boolean {
+/** Whether a run's values are among those chosen in every dimension but `except`; its intent is told apart, by keepsIntents. */
+export function passesFilters(values: DimensionValues, filters: InsightFilters, except?: FilterName): boolean {
   return INSIGHT_DIMENSIONS.every((d) => d === except || filters[d].length === 0 || filters[d].includes(values[d]));
 }
 
-/** Why a read leaves main sessions out: a session's own cost is in no repo, and a session has no effort. */
-export type SessionsLeftOut = "repo" | "effort";
+/** Why a read leaves main sessions out: a session's own cost is in no repo, and a session has no effort and no intent. */
+export type SessionsLeftOut = "repo" | "effort" | "intent";
+
+/** Whether the intents chosen keep main sessions, which work on no one issue: only "No intent" does. */
+const intentKeepsSessions = ({ intent }: InsightFilters) => intent.length === 0 || intent.includes(null);
 
 /** What in the scope leaves main sessions out of its token figures; empty when they are counted. */
 export function sessionsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): SessionsLeftOut[] {
-  return [...(scope.repo === undefined ? [] : ["repo" as const]), ...(scope.filters.effort.length === 0 ? [] : ["effort" as const])];
+  return [...(scope.repo === undefined ? [] : ["repo" as const]), ...(scope.filters.effort.length === 0 ? [] : ["effort" as const]), ...(intentKeepsSessions(scope.filters) ? [] : ["intent" as const])];
 }
 
 /** A session's values in the filters' dimensions: its role, and every model its cost names. */
@@ -569,9 +601,11 @@ export type SessionValues = { role: string; models: readonly string[] };
 /** A session's filter values, one set per model its cost names, or one that names none. */
 export const sessionDimensionValues = ({ role, models }: SessionValues): DimensionValues[] => (models.length === 0 ? [null] : models).map((model) => dimensionValuesOf({ role, model, effort: null }));
 
-/** Whether the filters, but `except`'s, keep a session: by its role and any one of its models; an effort filter keeps no session. */
-export function sessionPassesFilters(session: SessionValues, filters: InsightFilters, except?: InsightDimension): boolean {
+/** Whether the filters, but `except`'s, keep a session: by its role and any one of its models; an effort filter, or an intent, keeps no session, and a choice of model, or of none recorded, keeps none that used no tokens. */
+export function sessionPassesFilters(session: SessionValues, filters: InsightFilters, except?: FilterName): boolean {
+  if (except !== "intent" && !intentKeepsSessions(filters)) return false;
   if (except !== "effort" && filters.effort.length > 0) return false;
+  if (session.models.length === 0 && MODEL_DIMENSIONS.some((d) => d !== except && filters[d].length > 0)) return false;
   return sessionDimensionValues(session).some((values) => passesFilters(values, { ...filters, effort: [] }, except));
 }
 

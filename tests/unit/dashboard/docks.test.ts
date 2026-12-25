@@ -1,5 +1,5 @@
-// The two floating docks hide by themselves: each leaves a handle at its edge, returns to a pointer
-// at that edge and to keyboard focus, and leaves after a delay, unless the Docks setting keeps them shown.
+// The two floating docks stay shown unless the Docks setting hides them: each then leaves a handle at
+// its edge, returns to a pointer at that edge and to keyboard focus, and leaves after a delay.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -22,12 +22,16 @@ beforeAll(async () => {
 const step = (name: string) => stepNamed(report.steps, name);
 
 describe("a dock not in use", () => {
-  test("is away by default, behind a named handle, with its links still in the page", () => {
+  test("is shown by default, with no handle", () => {
+    expect(step("by default")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 10 });
+  });
+
+  test("is away once hiding is chosen, behind a named handle, with its links still in the page", () => {
     expect(step("at rest")).toMatchObject({
       pageAway: true,
       sideAway: true,
       handles: [{ name: "Parts dock", expanded: "false" }, { name: "Pages dock", expanded: "false" }],
-      links: 12,
+      links: 10,
     });
   });
 
@@ -60,7 +64,7 @@ describe("a dock not in use", () => {
 
   test("returns to keyboard focus on its handle or a tile and stays while focus is in it", () => {
     expect(step("keyboard on the side handle")).toMatchObject({ sideAway: false, pageAway: true, focus: "Parts dock" });
-    expect(step("press the side handle")).toMatchObject({ sideAway: false, focus: "Tasks" });
+    expect(step("press the side handle")).toMatchObject({ sideAway: false, focus: "Trajectory" });
     expect(step("keyboard on a page tile")).toMatchObject({ sideAway: true, pageAway: false });
     expect(step("keyboard leaves")).toMatchObject({ sideAway: true, pageAway: true });
   });
@@ -81,7 +85,7 @@ describe("the Docks setting", () => {
   });
 
   test("a narrow or touch screen hides nothing, whatever the setting", () => {
-    expect(step("narrow")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 12 });
+    expect(step("narrow")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 10 });
   });
 });
 

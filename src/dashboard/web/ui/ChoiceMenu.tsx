@@ -1,7 +1,7 @@
 // A form field's menu, in the Repo menu's look: a glass control naming what is chosen in words, and
 // a list where each chosen value is marked by a check and aria-checked, never by colour alone.
 import { CheckIcon, ChevronDownIcon } from '@primer/octicons-react';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 const ITEM =
   'flex w-full items-start gap-2 rounded-inner px-2.5 py-1.5 text-left text-[0.8125rem] text-fg hover:bg-(--tmb-surface-hover) focus-visible:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
@@ -11,6 +11,8 @@ export interface Choice {
   name: string;
   /** Said under the name, such as a label's meaning. */
   hint?: string;
+  /** The name as the pages draw it, such as a label's chip; the plain name when left out. */
+  look?: ReactNode;
 }
 
 export interface ChoiceMenuProps {
@@ -18,16 +20,20 @@ export interface ChoiceMenuProps {
   label: string;
   /** Said while nothing is chosen, and in a single choice the entry that chooses nothing; left out when one value is always chosen. */
   none?: string;
+  /** Said on the control in place of what is chosen, where the page shows that beside it. */
+  prompt?: string;
   options: readonly Choice[];
   chosen: readonly string[];
   /** Several values can be chosen, and the menu stays open. */
   multi?: boolean;
+  /** A choice is being saved, so none can be made until it is. */
+  busy?: boolean;
   /** Open from the start, as when the menu appears because the person asked to edit. */
   defaultOpen?: boolean;
   onChange: (values: string[]) => void;
 }
 
-export function ChoiceMenu({ label, none, options, chosen, multi = false, defaultOpen = false, onChange }: ChoiceMenuProps) {
+export function ChoiceMenu({ label, none, prompt, options, chosen, multi = false, busy = false, defaultOpen = false, onChange }: ChoiceMenuProps) {
   const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -71,6 +77,7 @@ export function ChoiceMenu({ label, none, options, chosen, multi = false, defaul
     }
   };
   const pick = (value: string | null) => () => {
+    if (busy) return;
     if (multi && value !== null) {
       onChange(chosen.includes(value) ? chosen.filter((v) => v !== value) : [...chosen, value]);
       return;
@@ -79,9 +86,9 @@ export function ChoiceMenu({ label, none, options, chosen, multi = false, defaul
     onChange(value === null ? [] : [value]);
   };
   const nameOf = (value: string) => options.find((o) => o.value === value)?.name ?? value;
-  const entries: { key: string; name: string; hint?: string; value: string | null; checked: boolean }[] = [
+  const entries: { key: string; name: string; hint?: string; look?: ReactNode; value: string | null; checked: boolean }[] = [
     ...(multi || none === undefined ? [] : [{ key: '', name: none, value: null, checked: chosen.length === 0 }]),
-    ...options.map((o) => ({ key: `=${o.value}`, name: o.name, hint: o.hint, value: o.value, checked: chosen.includes(o.value) })),
+    ...options.map((o) => ({ key: `=${o.value}`, name: o.name, hint: o.hint, look: o.look, value: o.value, checked: chosen.includes(o.value) })),
   ];
   return (
     <div ref={root} className="relative font-normal" data-choice-menu={label}>
@@ -96,7 +103,7 @@ export function ChoiceMenu({ label, none, options, chosen, multi = false, defaul
         onKeyDown={onTriggerKey}
       >
         <span className="sr-only">{label}: </span>
-        <span className={`min-w-0 flex-1 truncate text-left ${chosen.length === 0 ? 'text-fg-muted' : ''}`}>{chosen.length === 0 ? none : chosen.map(nameOf).join(', ')}</span>
+        <span className={`min-w-0 flex-1 truncate text-left ${prompt === undefined && chosen.length === 0 ? 'text-fg-muted' : ''}`}>{prompt ?? (chosen.length === 0 ? none : chosen.map(nameOf).join(', '))}</span>
         <ChevronDownIcon size={14} aria-hidden="true" className={`shrink-0 text-fg-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
       </button>
       <div
@@ -110,10 +117,10 @@ export function ChoiceMenu({ label, none, options, chosen, multi = false, defaul
       >
         {entries.length === 0 && <p className="px-2.5 py-1.5 text-[0.8125rem] text-fg-muted">No values yet</p>}
         {entries.map((e) => (
-          <button key={e.key} type="button" role={role} aria-checked={e.checked} tabIndex={-1} className={`${ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
+          <button key={e.key} type="button" role={role} aria-checked={e.checked} aria-disabled={busy || undefined} tabIndex={-1} className={`${ITEM} ${e.checked ? 'font-semibold' : ''}`} onClick={pick(e.value)}>
             <CheckIcon size={14} aria-hidden="true" className={`mt-0.5 shrink-0 ${e.checked ? '' : 'invisible'}`} />
             <span className="min-w-0 flex-1 break-words">
-              {e.name}
+              {e.look ?? e.name}
               {e.hint && <span className="block text-xs font-normal text-fg-muted">{e.hint}</span>}
             </span>
           </button>

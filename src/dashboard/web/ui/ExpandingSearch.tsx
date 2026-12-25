@@ -66,7 +66,7 @@ export function ExpandingSearch({ label, value, onValueChange, placeholder, open
   };
 
   return (
-    <div ref={box} role="search" data-open={open} className={`tmb-search-slot ${className ?? ''}`}>
+    <div ref={box} role="search" data-tour={`search-${label}`} data-open={open} className={`tmb-search-slot ${className ?? ''}`}>
       <motion.div className="tmb-search" initial={false} animate={{ width: open ? openWidth : 'auto' }} transition={calm ? STILL : SPRING}>
         {open ? (
           <>

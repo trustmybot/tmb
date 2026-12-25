@@ -1,4 +1,4 @@
-// The filters on a run's model, folded into one button that says the current choice in words and opens
+// The filters on a run's model, collapsed into one button that says the current choice in words and opens
 // one setting at a time: Vendor, Family, Model and Effort, each listing the values the read offers under
 // the choices above it, with how many runs and main sessions hold each.
 import { CpuIcon } from '@primer/octicons-react';

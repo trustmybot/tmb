@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { HandlerError, type HostProcess, type HostStartPlan, hostStartPlan, messageOf, openProjectStore, projectRootOf, recordHostRun, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables } from "../../engine/index.ts";
+import { beginHostStart, HandlerError, type HostProcess, type HostStartPlan, messageOf, openProjectStore, projectRootOf, recordHostRun, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -81,7 +81,7 @@ export class RoleStarter {
       return null;
     }
     try {
-      return hostStartPlan(opened.store, projectDir, request);
+      return beginHostStart(opened.store, projectDir, request);
     } catch (error) {
       if (!(error instanceof HandlerError)) throw error;
       this.error(error.message);

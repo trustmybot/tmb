@@ -1,25 +1,24 @@
-// The dashboard's one date-range picker: fixed ranges, two months side by side, and a numbered list of the
-// periods picked. Nothing is applied before Save. A period is told by its number and its pattern, on the
-// calendar and in the list, its colour only repeating them. Pointing changes the days' attributes, never the elements themselves.
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, XIcon } from '@primer/octicons-react';
-import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+// The dashboard's one date-range picker: four groups of ready-made ranges, two months side by side, and a numbered
+// list of the periods picked. Nothing is applied before Save. A period is told by its number, on its first day and
+// in the list, and by its colour, a plain fill on its days. Pointing changes the days' attributes, never the elements themselves.
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from '@primer/octicons-react';
+import { type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from './Button.tsx';
-import { Swatch } from './charts/parts.tsx';
-import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
-import { MonthYearRoll } from './MonthYearRoll.tsx';
-import { addPeriod, type DayPart, type FixedRange, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickFixed, type Picking, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
+import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, quarterSpan, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
+import { ListWheelPicker, MonthYearWheelPicker, QuarterWheelPicker } from './MonthYearWheelPicker.tsx';
+import { type DayPart, type PresetRange, presetGroupPick, paintDay, partOn, periodColour, type PickedPeriod, pickDay, pickPreset, type Picking, QUARTER_PRESET_GROUP, PRESET_GROUPS, type PresetGroup, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
 
 export interface RangeCalendarProps {
   /** The last day that can be picked, as YYYY-MM-DD. */
   today: string;
-  /** The record's first day, whose year is the first the year roll offers; null while it is not known. */
+  /** The record's first day, whose year is the first the year wheel picker offers; null while it is not known. */
   firstDay: string | null;
-  fixed: readonly FixedRange[];
+  presets: readonly PresetRange[];
   /** The periods in force, in their order. */
   periods: readonly PickedPeriod[];
-  /** The most periods that can be picked; with one, no "Add a period" is shown. */
+  /** The most periods that can be picked; at that many, a click outside them changes nothing. */
   max: number;
-  /** Said once `max` periods are picked: why no other can be added. */
+  /** Said once a click is refused because `max` periods are picked: why no other can be added. */
   fullReason: string;
   onSave: (periods: PickedPeriod[]) => void;
 }
@@ -51,26 +50,23 @@ const dayMoves = (day: string): Record<string, string> => ({
 
 const dayUnder = (target: EventTarget) => (target as Element).closest<HTMLButtonElement>('[data-day]:not(:disabled)')?.dataset['day'] ?? null;
 
-function noteOn({ slots, active, pivot }: Picking, max: number, fullReason: string): string | null {
-  if (pivot !== null) return `Pick the other end of ${periodName(active)} to save it, or ${dayWords(pivot)} again to cancel.`;
-  if (slots.every((slot) => slot === null)) return 'Pick a first day, or one of the fixed ranges.';
-  if (slots[active] === null) return `${periodName(active)} has no days yet: pick them, or save without it.`;
-  return max > 1 && slots.length >= max ? fullReason : null;
-}
+/** The skin's band colours of a day or a row: its period's, and below it that of a second period on the same day. */
+const bandColours = (slot: number, below = slot) => ({ '--period': periodColour(slot), '--period-below': periodColour(below) }) as CSSProperties;
 
-export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason, onSave }: RangeCalendarProps) {
+export function RangeCalendar({ today, firstDay, presets, periods, max, fullReason, onSave }: RangeCalendarProps) {
   const [picking, setPicking] = useState<Picking>(() => startPicking(periods));
+  const [refused, setRefused] = useState(false);
   const [pointed, setPointed] = useState<Pointed>(null);
   const { slots, active, pivot } = picking;
-  const spans = slots.map((slot) => slot && spanOf(slot, fixed));
+  const spans = slots.map((slot) => slot && spanOf(slot, presets));
   const thisMonth = monthOf(today);
   const latestLeft = addMonths(thisMonth, -1);
   const [left, setLeft] = useState(() => addMonths(monthOf(spans[active]?.to ?? today), -1));
   const [cursor, setCursor] = useState(today);
-  const [rollAt, setRollAt] = useState<number | null>(null);
+  const [wheelPickerAt, setWheelPickerAt] = useState<number | PresetGroup | null>(null);
+  const calendar = useRef<HTMLDivElement>(null);
   const months = useRef<HTMLDivElement>(null);
   const cursorTakesFocus = useRef(false);
-  const noteId = useId();
 
   const shown = [left, addMonths(left, 1)];
   const earliest = [firstDay, ...spans.map((span) => span?.from), firstOfMonth(left)].reduce<string>((min, day) => (day && day < min ? day : min), today);
@@ -94,16 +90,21 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
 
   const pick = (day: string) => {
     setCursor(day);
-    setPicking(pickDay(picking, day, fixed));
+    const next = pickDay(picking, day, presets, max);
+    setRefused(next === picking);
+    setPicking(next);
   };
-  const chooseFixed = (range: FixedRange) => {
-    setPicking(pickFixed(picking, range.key));
-    const last = monthOf(range.span.to);
+  const choose = (preset: PickedPeriod) => {
+    closeWheelPicker(true);
+    setRefused(false);
+    setPicking(pickPreset(picking, preset));
+    const last = monthOf(spanOf(preset, presets).to);
     if (!shown.includes(last)) showLeft(addMonths(last, -1));
   };
   const remove = (slot: number) => {
     cursorTakesFocus.current = true;
     setPointed(null);
+    setRefused(false);
     setPicking(removePeriod(picking, slot));
   };
 
@@ -128,19 +129,18 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
     if (day !== null && e.target.matches(':focus-visible')) setPointed({ day });
   };
   const unpoint = () => setPointed(null);
-  const closeRoll = useCallback((returnFocus: boolean) => {
-    if (returnFocus) months.current?.querySelector<HTMLElement>('[data-month-button][aria-expanded="true"]')?.focus();
-    setRollAt(null);
+  const closeWheelPicker = useCallback((returnFocus: boolean) => {
+    if (returnFocus) calendar.current?.querySelector<HTMLElement>('[aria-haspopup="dialog"][aria-expanded="true"]')?.focus();
+    setWheelPickerAt(null);
   }, []);
 
-  const note = noteOn(picking, max, fullReason);
   const whole = wholePeriods(picking);
   const cannotSave = pivot !== null || whole.length === 0;
-  const cannotAdd = pivot !== null || slots[active] === null || slots.length >= max;
 
   const dayButton = (day: string) => {
     const paint = paintDay(day, painted, highlighted);
     const [first, second = first] = paint;
+    const part = first && (first.part === second!.part ? first.part : 'single');
     const opening = day === firstOfMonth(shown[0]!);
     const numbered = painted.flatMap((span, slot) => {
       const part = span && partOn(day, span);
@@ -159,10 +159,9 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         tabIndex={day === tabStop ? 0 : -1}
         aria-label={[dayWords(day), ...said].join(', ')}
         aria-current={day === today ? 'date' : undefined}
-        data-part={first && (first.part === second!.part ? first.part : 'single')}
-        data-top={first && periodColour(first.slot)}
-        data-bottom={second && periodColour(second.slot)}
+        data-part={part}
         data-faded={first?.faded || undefined}
+        style={first && bandColours(first.slot, second!.slot)}
         data-preview={(preview && partOn(day, preview)) ?? undefined}
         onClick={() => pick(day)}
       >
@@ -170,9 +169,6 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         <span className="tmb-day-period" aria-hidden="true">
           {numbered.join(' ')}
         </span>
-        {paint.map(({ slot }) => (
-          <span key={slot} className="tmb-day-pattern" data-pattern={periodLook(slot).pattern} data-pattern-colour={periodColour(slot)} aria-hidden="true" />
-        ))}
       </button>
     );
   };
@@ -183,17 +179,27 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
     </button>
   );
 
+  const picked = presetGroupPick(slots[active], presets, today);
+  const activePeriod = slots[active];
+  const activePreset = activePeriod && 'preset' in activePeriod ? activePeriod.preset : null;
+  const presetGroupWheelPicker = (group: PresetGroup) => {
+    if (group === QUARTER_PRESET_GROUP) return <QuarterWheelPicker today={today} firstYear={firstYear} onPick={(year, quarter) => choose({ ...quarterSpan(year, quarter, today), quarter: true })} onClose={closeWheelPicker} />;
+    const ranges = presets.filter((range) => range.group === group);
+    const at = picked?.group === group ? ranges.findIndex(({ label }) => label === picked.label) : 0;
+    return <ListWheelPicker label={group} items={ranges.map(({ label }) => label)} opensAt={at} onPick={(i) => choose({ preset: ranges[i]!.key })} onClose={closeWheelPicker} />;
+  };
+
   return (
-    <div className="tmb-calendar" data-calendar="" onKeyDown={(e) => e.key.startsWith('Arrow') && e.stopPropagation()}>
-      <div role="group" aria-label={slots.length > 1 ? `Fixed ranges for ${periodName(active)}` : 'Fixed ranges'} className="tmb-calendar-fixed">
-        {fixed.map((range) => {
-          const chosen = slots[active];
-          return (
-            <Button key={range.key} size="small" aria-pressed={Boolean(chosen && 'fixed' in chosen && chosen.fixed === range.key)} data-fixed-range={range.key} onClick={() => chooseFixed(range)}>
-              {range.label}
+    <div ref={calendar} className="tmb-calendar" data-calendar="" onKeyDown={(e) => e.key.startsWith('Arrow') && e.stopPropagation()}>
+      <div role="group" aria-label={slots.length > 1 ? `Preset ranges for ${periodName(active)}` : 'Preset ranges'} className="tmb-calendar-preset">
+        {PRESET_GROUPS.map((group) => (
+          <div key={group} className="tmb-calendar-preset-group">
+            <Button size="small" aria-pressed={picked?.group === group} aria-haspopup="dialog" aria-expanded={wheelPickerAt === group} data-preset-group={group} onClick={() => setWheelPickerAt(wheelPickerAt === group ? null : group)}>
+              {picked?.group === group ? `${group}: ${picked.label}` : group}
             </Button>
-          );
-        })}
+            {wheelPickerAt === group && presetGroupWheelPicker(group)}
+          </div>
+        ))}
       </div>
       <div ref={months} className="tmb-calendar-months" data-picking={pivot === null ? undefined : ''} onPointerOver={onDayOver} onPointerLeave={unpoint} onFocus={onDayFocus} onBlur={unpoint} onKeyDown={onDayKey}>
         {shown.map((month, at) => (
@@ -201,11 +207,11 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
             <div className="tmb-calendar-head">
               {at === 0 && step(-1, atStart)}
               <div className="tmb-calendar-name">
-                <button type="button" className="tmb-calendar-month-button" data-month-button={at} aria-haspopup="dialog" aria-expanded={rollAt === at} onClick={() => setRollAt(rollAt === at ? null : at)}>
+                <button type="button" className="tmb-calendar-month-button" data-month-button={at} aria-haspopup="dialog" aria-expanded={wheelPickerAt === at} onClick={() => setWheelPickerAt(wheelPickerAt === at ? null : at)}>
                   {monthWords(month)}
                   <ChevronDownIcon size={14} aria-hidden="true" />
                 </button>
-                {rollAt === at && <MonthYearRoll month={month} today={today} firstYear={firstYear} onChoose={(chosen) => showLeft(addMonths(chosen, -at))} onClose={closeRoll} />}
+                {wheelPickerAt === at && <MonthYearWheelPicker month={month} today={today} firstYear={firstYear} onChoose={(chosen) => showLeft(addMonths(chosen, -at))} onClose={closeWheelPicker} />}
               </div>
               {at === 1 && step(1, atEnd)}
             </div>
@@ -239,7 +245,7 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
               key={slot}
               className="tmb-calendar-period"
               data-period-row={slot + 1}
-              data-top={periodColour(slot)}
+              style={bandColours(slot)}
               data-faded={(highlighted !== null && highlighted !== slot) || undefined}
               onPointerEnter={() => setPointed({ slot })}
               onPointerLeave={unpoint}
@@ -249,7 +255,6 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
               <span className="tmb-period-swatch" aria-hidden="true">
                 {slot + 1}
               </span>
-              <Swatch look={periodLook(slot)} />
               <span className="tmb-period-name">{periodName(slot)}</span>
               <span className="tmb-period-dates">{half ? `${dayWords(pivot)} to …` : span ? datesWords(span) : 'No days yet'}</span>
               <span className="tmb-period-count">{span && !half ? countWords(span) : ''}</span>
@@ -261,15 +266,17 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         })}
       </ul>
       <div className="tmb-calendar-foot">
-        {max > 1 && (
-          <Button size="small" leadingVisual={PlusIcon} aria-disabled={cannotAdd || undefined} aria-describedby={noteId} data-add-period="" onClick={() => !cannotAdd && setPicking(addPeriod(picking))}>
-            Add a period
-          </Button>
-        )}
-        <p id={noteId} role="status" className="tmb-calendar-note" data-calendar-note="">
-          {note}
+        {presets
+          .filter(({ group }) => group === null)
+          .map(({ key, label }) => (
+            <Button key={key} size="small" aria-pressed={activePreset === key} data-preset-range={key} onClick={() => choose({ preset: key })}>
+              {label}
+            </Button>
+          ))}
+        <p role="status" className="tmb-calendar-note" data-calendar-note="">
+          {refused && fullReason}
         </p>
-        <Button size="small" variant="primary" aria-disabled={cannotSave || undefined} aria-describedby={noteId} data-calendar-save="" onClick={() => !cannotSave && onSave(whole)}>
+        <Button size="small" variant="primary" aria-disabled={cannotSave || undefined} data-calendar-save="" onClick={() => !cannotSave && onSave(whole)}>
           Save
         </Button>
       </div>

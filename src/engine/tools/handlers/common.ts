@@ -288,6 +288,8 @@ export const lacksEntry = (lacks: string[]): { lacks?: string[] } => (lacks.leng
 /** How a change is reviewed, as the planner picks it, in order of strictness: a later one wins over an earlier. */
 export const REVIEW_STRATEGIES = ["standard", "deep"] as const;
 export type ReviewStrategy = (typeof REVIEW_STRATEGIES)[number];
+/** What feature_brief's and `tmb role start`'s `review` name a panel review with; never a task's pick, as it needs the Human's yes at one tip. */
+export const PANEL_REVIEW = "panel";
 
 /** A task's picked review, one of REVIEW_STRATEGIES, as its stored spec holds it. */
 export type ReviewPick = { value: string; reason: string };

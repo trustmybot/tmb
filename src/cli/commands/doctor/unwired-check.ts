@@ -2,7 +2,7 @@
 // and is a warning at most.
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { hostsSetUp, repoDirOf, reviewWorktreePath, runGit, type Settings, shellWord, type Store } from "../../../engine/index.ts";
+import { hostsSetUp, repoDirOf, reviewWorktreesOf, runGit, type Settings, shellWord, type Store } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural, reposOf } from "./use.ts";
 
@@ -46,7 +46,7 @@ export function unwiredWorktreesCheck(env: DoctorEnv, projectDir: string, store:
   // A task's worktree and a feature branch's review worktree are tmb's own: tmb made them for its agents.
   const tasks = new Set([
     ...store.listTasks().flatMap((task) => (task.worktree === null ? [] : [realPath(task.worktree)])),
-    ...store.listFeatures().map((feature) => realPath(reviewWorktreePath(projectDir, feature))),
+    ...store.listFeatures().flatMap((feature) => reviewWorktreesOf(projectDir, feature).map(realPath)),
   ]);
   const unwired: string[] = [];
   for (const repo of reposOf(projectDir, settings)) {

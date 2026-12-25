@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import type { TaskDetail } from '../../api/index.ts';
-import { Badge, actorText, ENTITY_LINK, hrefFor, Sha, statusText } from '../../shared/index.ts';
+import type { TaskDetail, TaskPullRequest } from '../../api/index.ts';
+import { Badge, actorText, ENTITY_LINK, hrefFor, PullRequestLink, pullRequestStatus, Sha, statusText } from '../../shared/index.ts';
 import { DescriptionList, RelativeTime } from '../../ui/index.ts';
 
 const DASH = <span className="text-fg-muted">—</span>;
@@ -8,7 +8,11 @@ const DASH = <span className="text-fg-muted">—</span>;
 const text = (v: unknown): ReactNode => (v === null || v === undefined || v === '' ? DASH : statusText(v));
 const mono = (v: unknown): ReactNode => (v === null || v === undefined || v === '' ? DASH : <code className="font-mono break-all">{String(v)}</code>);
 
+/** Whose pull request a task shows, in words. */
+export const PULL_REQUEST_OF = { task: 'Task pull request', feature: 'Feature branch pull request' } as const;
+
 export function TaskSidebar({ task }: { task: TaskDetail['task'] }) {
+  const pullRequest = task['pull_request'] as TaskPullRequest | null | undefined;
   return (
     <aside aria-label="Task details" className="min-w-0 space-y-4 md:order-last">
       <DescriptionList
@@ -29,6 +33,19 @@ export function TaskSidebar({ task }: { task: TaskDetail['task'] }) {
             ),
           },
           { term: 'Branch', detail: mono(task['branch']) },
+          ...(pullRequest
+            ? [
+                {
+                  term: PULL_REQUEST_OF[pullRequest.of],
+                  detail: (
+                    <span className="inline-flex flex-wrap items-center gap-1.5" data-task-pull-request={pullRequest.of}>
+                      <PullRequestLink id={pullRequest.id} url={pullRequest.url} />
+                      <Badge value={pullRequestStatus(pullRequest)} />
+                    </span>
+                  ),
+                },
+              ]
+            : []),
           { term: 'Worktree', detail: mono(task['worktree']) },
           { term: 'Base Commit', detail: <Sha sha={task['base_commit']} /> },
           { term: 'Commit', detail: <Sha sha={task['commit_sha']} /> },

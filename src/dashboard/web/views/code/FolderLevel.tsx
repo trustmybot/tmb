@@ -43,7 +43,7 @@ export function FolderLevel({ data, repo }: { data: TreeData; repo: string | nul
           <FolderTree repo={repo} current={data.path} expanded={expanded} onToggle={toggle} />
         </nav>
         <div className="space-y-4">
-          <SegmentedControl label="Folder view" segments={LAYOUTS} value={layout} onChange={setLayout} />
+          <SegmentedControl data-tour="folder-view" label="Folder view" segments={LAYOUTS} value={layout} onChange={setLayout} />
           {layout === 'treemap' ? <FolderTreemap data={data} repo={repo} /> : <FolderListing data={data} repo={repo} />}
         </div>
       </div>

@@ -3,9 +3,9 @@
 // word; these only write them.
 import type { ComparedMeasure, ComparedPeriod, ComparedValue, Granularity, InsightCompare, MeasureChange, MeasureUnit, UsageAmount } from '../../api/index.ts';
 import { type FilterChoice, repoRead } from '../../shared/index.ts';
-import { type ColumnCategory, daysIn, type LegendEntry, type OrdinarySeries, type Series } from '../../ui/index.ts';
+import { type ChartTable, type ColumnCategory, daysIn, type LegendEntry, type OrdinarySeries, periodColour, type Series } from '../../ui/index.ts';
 import { filterParams, sessionsLeftOutWords } from './filters.ts';
-import { bucketCell, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, measuredWords, plural, sampleWords, shortCount } from './format.ts';
+import { bucketCell, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, measuredWords, plural, sampleWords, shortCount, TOO_FEW } from './format.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, periodsState, type UsageMeasure, usageView, type Viewed } from './measure.ts';
 import type { CardModel } from './mappings.ts';
 import { baselineName, comparedParams, type InsightPeriod, periodName, periodParams, spanWords } from './period.ts';
@@ -15,17 +15,26 @@ import { granularityParams } from './reads.ts';
 const SUMMARY_NAMES_LENGTH = 64;
 const LIST = new Intl.ListFormat('en-GB');
 
-function comparedNames([first, ...others]: readonly InsightPeriod[], today: string): string {
-  if (others.length === 1) return `${periodName(others[0]!)} with ${baselineName(first!, others[0]!, today)}`;
-  const names = `${LIST.format(others.map(periodName))} with ${periodName(first!)}`;
-  return names.length <= SUMMARY_NAMES_LENGTH ? names : `${others.length} periods with ${periodName(first!)}`;
+/** A stretch of the period button's words; one that names a period compared has its place, none when the periods are only counted. */
+export type SummaryPart = { words: string; place?: number };
+
+const wordsOf = (parts: readonly SummaryPart[]) => parts.map(({ words }) => words).join('');
+
+function comparedNames([first, ...others]: readonly InsightPeriod[], today: string): SummaryPart[] {
+  const baseline = (words: string): SummaryPart[] => [{ words: ' with ' }, { words, place: 0 }];
+  if (others.length === 1) return [{ words: periodName(others[0]!), place: 1 }, ...baseline(baselineName(first!, others[0]!, today))];
+  let place = 0;
+  const names = [...LIST.formatToParts(others.map(periodName)).map(({ type, value }): SummaryPart => (type === 'element' ? { words: value, place: ++place } : { words: value })), ...baseline(periodName(first!))];
+  return wordsOf(names).length <= SUMMARY_NAMES_LENGTH ? names : [{ words: `${others.length} periods with ${periodName(first!)}` }];
 }
 
-/** What the period button says while folded: "Last 30 days · by week", "Compare: last 30 days with the 30 before · by week"; more than two periods are counted once their names are too long; no "by" until the granularity is known. */
-export function periodSummary(period: InsightPeriod, compared: readonly InsightPeriod[], today: string, by: Granularity | undefined): string {
-  const chosen = compared.length === 0 ? periodName(period).replace(/^\w/, (c) => c.toUpperCase()) : `Compare: ${comparedNames(compared, today)}`;
-  return by === undefined ? chosen : `${chosen} · by ${by}`;
+/** What the period button says while collapsed: "Last 30 days · by week", "Compare: last 30 days with the 30 before · by week"; more than two periods are counted once their names are too long; no "by" until the granularity is known. */
+export function periodSummaryParts(period: InsightPeriod, compared: readonly InsightPeriod[], today: string, by: Granularity | undefined): SummaryPart[] {
+  const chosen = compared.length === 0 ? [{ words: periodName(period).replace(/^\w/, (c) => c.toUpperCase()) }] : [{ words: 'Compare: ' }, ...comparedNames(compared, today)];
+  return by === undefined ? chosen : [...chosen, { words: ` · by ${by}` }];
 }
+
+export const periodSummary = (...chosen: Parameters<typeof periodSummaryParts>): string => wordsOf(periodSummaryParts(...chosen));
 
 /** The path of the compare read: every period, the time zone offset, the filters, the granularity chosen and the repo. */
 export const compareRead = (compared: readonly InsightPeriod[], filters: FilterChoice, tzOffset: number, repo: string | null, by: Granularity | null = null) =>
@@ -35,6 +44,15 @@ export const compareRead = (compared: readonly InsightPeriod[], filters: FilterC
 export const periodLabel = (place: number) => `Period ${place + 1}`;
 /** The same, saying which one is the baseline. */
 export const periodTitle = (place: number) => (place === 0 ? `${periodLabel(place)} (baseline)` : periodLabel(place));
+
+/** The table with the colour of the period each column's header names; a header that names none has none. */
+export const withPeriodColours = (table: ChartTable): ChartTable => ({
+  ...table,
+  columnColours: table.columns.map((column) => {
+    const number = /\bPeriod (\d+)\b/.exec(column)?.[1];
+    return number === undefined ? undefined : periodColour(Number(number) - 1);
+  }),
+});
 
 const MINUS = '\u2212';
 
@@ -71,22 +89,12 @@ export function valueBasis(value: ComparedValue, basis: ComparedMeasure['basis']
   return (value.value === null ? measuredWords : sampleWords)(value.basis, basis, minSample);
 }
 
-const RUNS_AND_SESSIONS = 'runs and main sessions';
-
-/** Period 1's and the period at `place`'s counts behind a change too few to compare: "too few: 4 and 1 measured runs", naming main sessions when either count holds some; null for any other change. */
-export function tooFewWords({ basis, periods }: Pick<ComparedMeasure, 'basis' | 'periods'>, place: number): string | null {
-  const [first, compared] = [periods[0]!, periods[place]!];
-  const { change } = compared;
-  if (change?.kind !== 'too_few') return null;
-  const withSessions = (first.sessions ?? 0) + (compared.sessions ?? 0) > 0;
-  return `too few: ${exactCount(change.before)} and ${withSessions ? `${exactCount(change.after)} ${first.tally ? 'priced' : 'measured'} ${RUNS_AND_SESSIONS}` : plural(change.after, basis.one, basis.many)}`;
-}
-
 /** `place` is that of the period the change leads to. */
 export function changeLook(change: MeasureChange, place = 1): ChangeLook {
   if (change.kind === 'no_baseline') return { amount: '', word: 'no baseline', arrow: 'none' };
   if (change.kind === 'no_data') return { amount: '', word: `no data in ${periodLabel(place)}`, arrow: 'none' };
-  if (change.kind === 'too_few' || change.kind === 'no_clear_difference') return { amount: '', word: NO_CLEAR_DIFFERENCE, arrow: 'none' };
+  if (change.kind === 'too_few') return { amount: '', word: TOO_FEW, arrow: 'none' };
+  if (change.kind === 'no_clear_difference') return { amount: '', word: NO_CLEAR_DIFFERENCE, arrow: 'none' };
   if (change.kind === 'currencies_differ') return { amount: '', word: 'not in one currency', arrow: 'none' };
   return { amount: signedAmount(change.amount, change.scale), word: change.word, arrow: change.direction };
 }
@@ -145,8 +153,8 @@ export function compareRows(read: InsightCompare, measure: UsageMeasure = DEFAUL
 type Periods = Pick<InsightCompare, 'periods' | 'measures' | 'granularity' | 'minSample'>;
 type ComparedBucket = ComparedPeriod['buckets'][number];
 
-/** The series of the period at `place`, named with its days, in the pattern its place has on the calendar too. */
-export const seriesOfPeriod = ({ from, to }: { from: string; to: string }, place: number): OrdinarySeries => ({ key: periodKey(place), label: `${periodTitle(place)}, ${spanWords(from, to)}`, slot: place });
+/** The series of the period at `place`, named with its days, in the colour its place has on the calendar too. */
+export const seriesOfPeriod = ({ from, to }: { from: string; to: string }, place: number): OrdinarySeries => ({ key: periodKey(place), label: `${periodTitle(place)}, ${spanWords(from, to)}`, slot: place, colour: periodColour(place) });
 
 export const periodSeries = ({ periods }: Pick<Periods, 'periods'>): OrdinarySeries[] => periods.map(seriesOfPeriod);
 
@@ -207,15 +215,15 @@ export function alignedBuckets(read: Periods, measure: UsageMeasure = DEFAULT_ME
 }
 
 /** The chart's rows for its table and CSV: each day or week number with each period's days, output tokens, measured runs, measured main sessions, and amount with what it covers; and last each whole period, with its changes from Period 1. */
-export function alignedTable(read: Periods) {
+export function alignedTable(read: Periods): ChartTable {
   const name = GRANULARITY_NAME[read.granularity];
   const headers = (place: number) => [name.toLowerCase(), 'output tokens', 'measured runs', 'measured main sessions', ...AMOUNT_COLUMNS.map((column) => column.toLowerCase()), ...(place === 0 ? [] : ['change in output tokens', 'change in amount'])].map((column) => `${periodLabel(place)} ${column}`);
   const cells = (b: ComparedBucket | undefined, place: number) => (b === undefined ? headers(place).map(() => '') : [bucketCell(b), b.outputTokens ?? 'not measured', b.runs, b.sessions, ...amountCells(b.amount), ...(place === 0 ? [] : ['', ''])]);
   const whole = (period: ComparedPeriod, place: number) => [spanWords(period.from, period.to), anyMeasured(period) ? outputTotal(period) : 'not measured', period.runs, period.sessions, ...amountCells(period.amount), ...(place === 0 ? [] : [wholeChange(read, 'tokens', place) ?? '', wholeChange(read, 'amount', place) ?? ''])];
-  return {
+  return withPeriodColours({
     columns: [name, ...read.periods.flatMap((_, place) => headers(place))],
     rows: [...alignedRows(read).map((buckets, i) => [i + 1, ...buckets.flatMap(cells)]), ['Whole period', ...read.periods.flatMap(whole)]],
-  };
+  });
 }
 
 /** The chart's finding in words, for its image label. */

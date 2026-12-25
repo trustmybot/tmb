@@ -8,7 +8,7 @@ setDefaultTimeout(30_000);
 
 const INSIDE = "2026-03-10T12:00:00.000Z";
 const OUTSIDE = "2026-01-10T12:00:00.000Z";
-const NO_FILTERS = { role: [], vendor: [], family: [], model: [], effort: [] };
+const NO_FILTERS = { role: [], vendor: [], family: [], model: [], effort: [], intent: [] };
 const scopeOf = (from: string, to: string) => ({ period: { from, to }, tzOffset: 0, filters: NO_FILTERS });
 const MARCH = scopeOf("2026-03-01", "2026-03-31");
 

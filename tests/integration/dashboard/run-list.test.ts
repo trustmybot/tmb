@@ -86,7 +86,7 @@ describe("the read", () => {
 });
 
 describe("the page", () => {
-  const LIST = "section:nth-of-type(1) tbody tr[data-spot-row]";
+  const LIST = "section:nth-of-type(1) tbody tr[data-hover-highlight-row]";
   const [COUNT, MORE] = ["[data-list-count]", "[data-show-more]"];
 
   test("Show more reaches the oldest check run, and the line counts what shows", () => {

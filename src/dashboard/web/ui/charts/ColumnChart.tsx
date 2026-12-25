@@ -4,8 +4,9 @@
 import { Group } from '@visx/group';
 import { scaleBand, scaleLinear } from '@visx/scale';
 import { useId } from 'react';
-import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, foldSeries, type Series, seriesLooks, svgId, Y_TICKS } from './series.ts';
+import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
+import type { ChartLink } from './csv.ts';
+import { defaultFormat, groupSeriesIntoOther, ownColour, type Series, seriesLooks, svgId, Y_TICKS } from './series.ts';
 
 const HEIGHT = 200;
 const MARGIN = { top: 8, right: 8, bottom: 22 };
@@ -26,6 +27,8 @@ export interface ColumnCategory {
   basis?: string;
   /** What else a series' tooltip says, after `basis`, by the key of its series. */
   tips?: Readonly<Record<string, string>>;
+  /** The list each series' part of the column leads to, by the key of its series. */
+  links?: Readonly<Record<string, ChartLink>>;
 }
 
 export interface ColumnChartProps {
@@ -41,15 +44,21 @@ export interface ColumnChartProps {
   grouped?: boolean;
   /** The whole chart's height, without the line `axis.note` adds. */
   height?: number;
+  /** The least value the top of the value axis reaches, so that charts one above another share a scale; the columns' own highest when left out. */
+  max?: number;
   /** The least room left of the columns, so that charts over the same categories line up; the axis's own labels when left out. */
   axisRoom?: number;
+  /** Lets the axis count in parts of one though every value is whole, as for money or a rate; otherwise whole values get whole-number ticks. */
+  fractionalTicks?: boolean;
+  /** Cuts a label under a column in the middle to the room it has, for names as long as a branch's; the tooltips keep it whole. */
+  fitLabels?: boolean;
 }
 
 /** Every `step`-th category's label, so labels keep their spacing at any width. */
 export const labelStep = (count: number, innerWidth: number) => Math.max(1, Math.ceil(count / Math.max(1, Math.floor(innerWidth / MIN_TICK_SPACING))));
 
-function foldCategories(given: readonly Series[], givenCategories: readonly ColumnCategory[]) {
-  const { series, drawnKey } = foldSeries(given);
+function groupCategoriesIntoOther(given: readonly Series[], givenCategories: readonly ColumnCategory[]) {
+  const { series, drawnKey } = groupSeriesIntoOther(given);
   if (series.length === given.length) return { series, categories: givenCategories };
   const categories = givenCategories.map((c) => {
     const values: Record<string, number> = {};
@@ -62,26 +71,31 @@ function foldCategories(given: readonly Series[], givenCategories: readonly Colu
 const totalsOf = (series: readonly Series[], categories: readonly ColumnCategory[], grouped: boolean) =>
   categories.map((c) => (c.notMeasured ? 0 : grouped ? Math.max(0, ...series.map((s) => c.values[s.key] ?? 0)) : series.reduce((sum, s) => sum + (c.values[s.key] ?? 0), 0)));
 
-function yAxisOf(totals: readonly number[], height: number, format: (value: number) => string) {
-  const y = scaleLinear<number>({ domain: [0, Math.max(0, ...totals) || 1], range: [height - MARGIN.bottom, MARGIN.top], nice: Y_TICKS });
-  const ticks = y.ticks(Y_TICKS);
+const allWhole = (series: readonly Series[], categories: readonly ColumnCategory[]) => categories.every((c) => c.notMeasured || series.every((s) => Number.isInteger(c.values[s.key] ?? 0)));
+
+function yAxisOf(totals: readonly number[], height: number, format: (value: number) => string, wholeTicks: boolean, max = 0) {
+  const highest = Math.max(0, max, ...totals) || 1;
+  const tickCount = wholeTicks ? Math.min(Y_TICKS, highest) : Y_TICKS;
+  const y = scaleLinear<number>({ domain: [0, highest], range: [height - MARGIN.bottom, MARGIN.top], nice: tickCount });
+  const ticks = y.ticks(tickCount);
   return { y, ticks, room: Math.max(...ticks.map((t) => textWidth(format(t)))) + TICK_GAP };
 }
 
 /** The room a chart's own axis labels take left of its columns. */
-export const axisRoomOf = ({ series, categories, format = defaultFormat, grouped = false, height = HEIGHT }: ColumnChartProps) => yAxisOf(totalsOf(series, categories, grouped), height, format).room;
+export const axisRoomOf = ({ series, categories, format = defaultFormat, grouped = false, height = HEIGHT, fractionalTicks = false, max }: ColumnChartProps) => yAxisOf(totalsOf(series, categories, grouped), height, format, !fractionalTicks && allWhole(series, categories), max).room;
 
-function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, width }: ColumnChartProps & { width: number }) {
-  const { series, categories } = foldCategories(givenSeries, givenCategories);
+function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, max, fractionalTicks = false, fitLabels = false, width }: ColumnChartProps & { width: number }) {
+  const { series, categories } = groupCategoriesIntoOther(givenSeries, givenCategories);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
   const looks = seriesLooks(series);
   const totals = totalsOf(series, categories, grouped);
-  const { y, ticks, room } = yAxisOf(totals, plotHeight, format);
+  const { y, ticks, room } = yAxisOf(totals, plotHeight, format, !fractionalTicks && allWhole(series, categories), max);
   const left = Math.max(room, axisRoom);
   const x = scaleBand<string>({ domain: categories.map((c) => c.key), range: [left, width - MARGIN.right], padding: BAND_PADDING });
   const step = labelStep(categories.length, width - left - MARGIN.right);
+  const axisText = ({ axis, label: name }: ColumnCategory) => (fitLabels ? fitText(axis?.text ?? name, step * x.step() - TICK_GAP) : (axis?.text ?? name));
   const stacked = series.length > 1;
   const inner = scaleBand<string>({ domain: series.map((s) => s.key), range: [0, x.bandwidth()], padding: grouped ? 0.1 : 0 });
   const height = plotHeight + (categories.some((c) => c.axis?.note) ? NOTE_LINE : 0);
@@ -92,7 +106,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
       <ChartSvg label={label} width={width} height={height} focusable={totals.some((total) => total > 0)}>
         <SeriesPatterns prefix={prefix} looks={looks} />
         {ticks.map((t) => (
-          <Group key={t} top={y(t)}>
+          <Group key={t} top={y(t)} data-tick={t}>
             <line x1={left} x2={width - MARGIN.right} className={t === 0 ? 'stroke-(--tmb-chart-axis)' : 'stroke-(--tmb-chart-grid)'} />
             <text x={left - 6} dy="0.32em" textAnchor="end" className={LABEL_CLASS}>
               {format(t)}
@@ -129,15 +143,16 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
                       order={order++}
                       style={barStyle(prefix, si, looks[si]!)}
                       label={text}
-                      tip={{ x: barX + barWidth / 2, y: base, text }}
+                      tip={{ x: barX + barWidth / 2, y: base, text, colour: ownColour(s) }}
                       onShow={show}
                       onHide={hide}
+                      link={c.links?.[s.key]}
                     />
                   );
                 })}
               {i % step === 0 && (
                 <text x={bx + x.bandwidth() / 2} y={plotHeight - 6} textAnchor="middle" className={LABEL_CLASS}>
-                  {c.axis?.text ?? c.label}
+                  {axisText(c)}
                 </text>
               )}
               {c.axis?.note && (

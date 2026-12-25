@@ -1,7 +1,7 @@
-// The Milestones page and a milestone's own page, over a workspace of two repos: each milestone in the
+// The Milestones card of the Manage drawer and a milestone's own page, over a workspace of two repos: each milestone in the
 // record with its open and closed issues and its percent complete, narrowed by the header's repo filter,
-// and one milestone's issues, open ones first. Neither page changes a milestone. Issue sync is off
-// before the server starts.
+// and one milestone's issues, open ones first; and the Manage drawer that shows Milestones, Labels and Types over the Issues page. Issue sync is
+// off before the server starts.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,9 +17,13 @@ setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
-const NOTE = "Milestones are made when an issue names a new one.";
+const NOTE = "To put an issue in one, edit the issue.";
 const CARD = "[data-milestone]";
-const CONTROLS = "main button, main input, main textarea, main select, main form";
+const TONED = (tone: string) => `main tbody tr[data-hover-highlight-tone="${tone}"]`;
+const MANAGE = "Manage";
+const DRAWER = '[role="dialog"][aria-modal="true"]';
+const IN_MILESTONES = '[data-manage-card="milestones"]';
+const DOCK = 'nav[aria-label="Trajectory pages"]';
 
 let scratch: string;
 let dashboard: RunningDashboard;
@@ -124,46 +128,194 @@ describe("the reads", () => {
   });
 });
 
-describe("the pages", () => {
+describe("the Milestones card and a milestone's page", () => {
   test("list open milestones by default and closed ones by the address, with counts and progress in words", async () => {
-    const selectors = [CARD, 'main [role="radio"]', 'main [aria-checked="true"]', '[role="progressbar"]', `${CARD} h3 a`, 'nav [aria-current="page"]', CONTROLS];
+    const selectors = [CARD, `${IN_MILESTONES} [role="radio"]`, `${IN_MILESTONES} [aria-checked="true"]`, '[role="progressbar"]', `${CARD} h3 a`, 'nav [aria-current="page"]', `${CARD} button`, `${CARD} a[href^="https:"]`, `${IN_MILESTONES} a[href="#/milestones/${milestoneIds.beta}"]`];
     const [open, closed, narrowed] = await render([
       { hash: "#/milestones", texts: [NOTE, "Alpha"], selectors },
       { hash: "#/milestones?state=closed", texts: [NOTE, "Done"], selectors },
       { hash: "#/milestones?repo=api", texts: [NOTE, "Alpha"], selectors },
     ]);
-    expect(open!.found['main [role="radio"]']).toEqual(["Open 3", "Closed 1"]);
-    expect(open!.found['main [aria-checked="true"]']).toEqual(["Open 3"]);
-    expect(open!.found[CARD]).toEqual(["Alphaapi0% complete1 open0 closed", "betashop66% complete1 open2 closed", "EmptyshopShip **nothing** yet.No issues"]);
+    expect(open!.found[`${IN_MILESTONES} [role="radio"]`]).toEqual(["Open 3", "Closed 1"]);
+    // An address from before the card had its own parameter moves to it, and leaves the Issues list its Open tab.
+    expect(closed!.hash).toBe("#/milestones?milestone_state=closed");
+    expect(open!.found[`${IN_MILESTONES} [aria-checked="true"]`]).toEqual(["Open 3"]);
+    expect(open!.found[CARD]).toEqual(["AlphaapiNo due date0% complete1 open0 closedEditClose", "betashopNo due date66% complete1 open2 closedEditClose", "EmptyshopNo due dateShip **nothing** yet.No issuesChange it on GitHub"]);
     expect(open!.labels).toEqual(expect.arrayContaining(["0 of 1 issues closed", "2 of 3 issues closed", "No issues"]));
-    // The dock keeps its six entries, with Issues marked as the page these belong to.
-    expect(open!.found['nav [aria-current="page"]']).toEqual(["Issues"]);
-    // Nothing on the page but the two tabs can be pressed or typed in.
-    expect(open!.found[CONTROLS]).toEqual(["Open 3", "Closed 1"]);
+    // The side navigation marks Issues and the bottom navigation Trajectory, the pages these belong to.
+    expect(open!.found['nav [aria-current="page"]']).toEqual(["Issues", "Trajectory"]);
+    // The mirrored one has no button, only its link to the remote.
+    expect(open!.found[`${CARD} button`]).toEqual(["Edit", "Close", "Edit", "Close"]);
+    expect(open!.found[`${CARD} a[href^="https:"]`]).toEqual(["Change it on GitHub"]);
+    // A milestone's row links its own page, which stays a page.
+    expect(open!.found[`${IN_MILESTONES} a[href="#/milestones/${milestoneIds.beta}"]`]).toEqual(["beta"]);
 
-    expect(closed!.found['main [aria-checked="true"]']).toEqual(["Closed 1"]);
-    expect(closed!.found[CARD]).toEqual(["Doneshop100% complete0 open1 closed"]);
+    expect(closed!.found[`${IN_MILESTONES} [aria-checked="true"]`]).toEqual(["Closed 1"]);
+    expect(closed!.found[CARD]).toEqual(["DoneshopNo due date100% complete0 open1 closedChange it on GitHub"]);
 
-    expect(narrowed!.found['main [role="radio"]']).toEqual(["Open 1", "Closed 0"]);
-    expect(narrowed!.found[CARD]).toEqual(["Alpha0% complete1 open0 closed"]);
+    expect(narrowed!.found[`${IN_MILESTONES} [role="radio"]`]).toEqual(["Open 1", "Closed 0"]);
+    expect(narrowed!.found[CARD]).toEqual(["AlphaNo due date0% complete1 open0 closedEditClose"]);
   });
 
   test("a milestone's page shows its state, progress and issues, a way back, and not found for an unknown id", async () => {
     const [beta, empty, missing] = await render([
-      { hash: `#/milestones/${milestoneIds.beta}`, texts: ["66% complete", "beta open 1"], selectors: ["main h2", "main tbody tr", "main th", 'main a[href="#/milestones"]', "main button:not([data-sort-target])"] },
+      { hash: `#/milestones/${milestoneIds.beta}`, texts: ["66% complete", "beta open 1"], selectors: ["main h2", "main tbody tr", "main th", 'main a[href="#/milestones"]', "main button:not([data-sort-target], .tmb-dock-handle)", TONED("neutral"), TONED("ok"), DRAWER] },
       { hash: `#/milestones/${milestoneIds.Empty}`, texts: ["No Issues in This Milestone"], selectors: ["main h2"] },
       { hash: "#/milestones/missing", texts: ["no such record"], selectors: ['main a[href="#/milestones"]'] },
     ]);
     expect(beta!.found["main h2"]).toEqual(["beta"]);
+    expect(beta!.found[DRAWER]).toEqual([]);
+    expect(beta!.links).toContainEqual({ name: "Back to Milestones", href: "#/milestones" });
     const rows = beta!.found["main tbody tr"]!;
     expect(rows).toHaveLength(3);
     expect(rows[0]).toContain("Backlogbeta open 1");
     expect(rows[1]).toContain("Donebeta closed 3");
     expect(rows[2]).toContain("Donebeta closed 2");
-    expect(beta!.found["main th"]).toEqual(["Priority", "Status", "Title", "Remote", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
-    expect(beta!.found['main a[href="#/milestones"]']).toEqual(["All milestones"]);
-    expect(beta!.found["main button:not([data-sort-target])"]).toEqual([]);
+    expect(beta!.found[TONED("neutral")]).toEqual([rows[0]!]);
+    expect(beta!.found[TONED("ok")]).toEqual(rows.slice(1));
+    expect(beta!.found["main th"]).toEqual(["Priority", "Status", "Title", "Sync", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
+    expect(beta!.found['main a[href="#/milestones"]']).toEqual(["Milestones"]);
+    expect(beta!.found["main button:not([data-sort-target], .tmb-dock-handle)"]).toEqual([]);
     expect(empty!.text).toContain("Ship **nothing** yet.No issues");
-    expect(missing!.found['main a[href="#/milestones"]']).toEqual(["All milestones"]);
+    expect(missing!.found['main a[href="#/milestones"]']).toEqual(["Milestones"]);
+  });
+
+  test("the Issues list, Milestones, a milestone, Labels and Types show the side navigation of the four Trajectory pages only, Issues marked, and none named Pinned or Recent activity", async () => {
+    const current = `${DOCK} [aria-current="page"]`;
+    const pages: [string, string][] = [
+      ["#/issues", "New issue"],
+      ["#/issues?sort=updated_at&order=desc", "New issue"],
+      ["#/milestones", NOTE],
+      [`#/milestones/${milestoneIds.beta}`, "beta open 1"],
+      ["#/labels", "Labels"],
+      ["#/types", "Types"],
+    ];
+    const shown = await render(pages.map(([hash, text]) => ({ hash, texts: [text], selectors: [`${DOCK} a`, current] })));
+    for (const step of shown) {
+      expect(step.found[`${DOCK} a`]).toEqual(["Issues", "Pull Requests", "Tasks", "Runs & Gates"]);
+      expect(step.found[current]).toEqual(["Issues"]);
+    }
+  });
+
+  test("Pull Requests, Tasks and Runs & Gates show the same side navigation, and the Trajectory entry opens Issues first and then the page last used", async () => {
+    const current = `${DOCK} [aria-current="page"]`;
+    const entry = 'nav[aria-label="Pages"] [aria-current="page"]';
+    const opening = (hash: string) => `nav[aria-label="Pages"] a[href="${hash}"]`;
+    const pages: [string, string][] = [["#/pulls", "Pull Requests"], ["#/tasks", "Tasks"], ["#/runs", "Runs & Gates"]];
+    const selectors = [`${DOCK} a`, current, entry, 'nav[aria-label="Pages"] a', opening("#/issues"), ...pages.map(([hash]) => opening(hash))];
+    const [first, ...rest] = await render([{ hash: "#/overview", texts: [], selectors }, ...pages.map(([hash]) => ({ hash, texts: [], selectors })), { hash: "#/code", texts: [], selectors }]);
+    const shown = rest.slice(0, pages.length);
+    expect(first!.found['nav[aria-label="Pages"] a']).toEqual(["Overview", "Live", "Insights", "Trajectory", "Code Graph"]);
+    expect(first!.found[opening("#/issues")]).toEqual(["Trajectory"]);
+    expect(first!.found[`${DOCK} a`]).toEqual([]);
+    for (const step of shown) expect(step.found[`${DOCK} a`]).toEqual(["Issues", "Pull Requests", "Tasks", "Runs & Gates"]);
+    expect(shown.map((step) => step.found[current])).toEqual(pages.map(([, name]) => [name]));
+    expect(shown.map((step) => step.found[entry])).toEqual(pages.map(() => ["Trajectory"]));
+    expect(shown.map((step, i) => step.found[opening(pages[i]![0])])).toEqual(pages.map(() => ["Trajectory"]));
+    expect(rest.at(-1)!.found[opening("#/runs")]).toEqual(["Trajectory"]);
+  });
+
+  test("the Issues list has an icon-only Manage button directly after New issue that opens the Manage drawer, with no menu and no link to Milestones, Labels or Types, and an issue's own page has no such button", async () => {
+    const managed = 'main a[href="#/milestones"], main a[href="#/labels"], main a[href="#/types"], [data-filter-menu] a, [role="search"] a';
+    const menu = `[role="menu"][aria-label="${MANAGE}"]`;
+    const button = `main button[data-tour="manage-issues"][aria-haspopup="dialog"]`;
+    const named = `${button}[aria-label="${MANAGE}"][title="${MANAGE}"]`;
+    const lastAfterNewIssue = `main button:first-child + button:last-child[data-tour="manage-issues"]`;
+    const [list, opened, issue] = await render([
+      { hash: "#/issues", texts: ["New issue", "In no milestone"], selectors: [managed, menu, button, named, lastAfterNewIssue, `${button}[aria-expanded="false"]`, DRAWER] },
+      { hash: "#/issues?q=milestone&state=closed", texts: ["New issue"], press: [button], selectors: [`${button}[aria-expanded="true"]`, DRAWER, menu] },
+      { hash: "#/issues/missing", texts: ["no such record"], selectors: [DOCK, button, DRAWER] },
+    ]);
+    expect(list!.found[button]).toEqual([""]);
+    expect(list!.found[named]).toHaveLength(1);
+    expect(list!.found[lastAfterNewIssue]).toHaveLength(1);
+    expect(list!.found[`${button}[aria-expanded="false"]`]).toHaveLength(1);
+    expect(list!.found[managed]).toEqual([]);
+    expect(list!.found[menu]).toEqual([]);
+    expect(list!.found[DRAWER]).toEqual([]);
+    expect(opened!.hash).toBe("#/milestones?q=milestone&state=closed&milestone_state=open");
+    expect(opened!.found[`${button}[aria-expanded="true"]`]).toHaveLength(1);
+    expect(opened!.found[DRAWER]).toHaveLength(1);
+    expect(opened!.found[menu]).toEqual([]);
+    expect(issue!.found[DOCK]).toEqual([]);
+    expect(issue!.found[button]).toEqual([]);
+    expect(issue!.found[DRAWER]).toEqual([]);
+  });
+
+  test("the addresses of Milestones, Labels and Types each open the Issues page with the Manage drawer over it, three cards side by side, the address's card scrolled into view", async () => {
+    const cards = `${DRAWER} section[data-manage-card]`;
+    const headings = `${cards} > h3`;
+    const iconed = `${cards} > h3 > svg[aria-hidden="true"]`;
+    const name = `${DRAWER} > div > h2`;
+    const behind = "main tbody tr";
+    const pageTitles = "main h2";
+    const backLinks = 'a[aria-label^="Back to"]';
+    const selectors = [DRAWER, name, headings, iconed, behind, pageTitles, backLinks, "[data-drawer-backdrop]", `${DRAWER} button[aria-label="Close ${MANAGE}"]`, `${IN_MILESTONES} button`];
+    const shown = await render(["#/milestones", "#/labels", "#/types"].map((hash) => ({ hash, texts: [NOTE, "In no milestone", "Alpha"], selectors })));
+    for (const [at, step] of shown.entries()) {
+      const card = ["Milestones", "Labels", "Types"][at]!;
+      expect(step.found[DRAWER]).toHaveLength(1);
+      expect(step.found[name]).toEqual([MANAGE]);
+      expect(step.found[headings]).toEqual(["Milestones", "Labels", "Types"]);
+      expect(step.found[iconed]).toHaveLength(3);
+      expect(step.found["[data-drawer-backdrop]"]).toHaveLength(1);
+      expect(step.found[`${DRAWER} button[aria-label="Close ${MANAGE}"]`]).toHaveLength(1);
+      // The Issues list stays behind the drawer, and no page title or Back button of the old pages is left.
+      expect(step.found[behind]!.some((row) => row.includes("In no milestone"))).toBe(true);
+      expect(step.found[pageTitles]).toEqual([]);
+      expect(step.found[backLinks]).toEqual([]);
+      expect(step.found[`${IN_MILESTONES} button`]).toContain("New milestone");
+      expect(step.scrolledTo.filter((text) => text.startsWith(card))).toHaveLength(1);
+      expect(step.hash).toBe(["#/milestones", "#/labels", "#/types"][at]!);
+    }
+  });
+
+  test("opening and closing the drawer leaves the Issues list its tab and search, also after the Milestones card changed its own tab", async () => {
+    const gear = 'main button[data-tour="manage-issues"]';
+    const close = `${DRAWER} button[aria-label="Close ${MANAGE}"]`;
+    const issuesTab = 'main [role="radio"][aria-checked="true"]';
+    const cardTab = `${IN_MILESTONES} [role="radio"][aria-checked="true"]`;
+    const closedCardTab = `${IN_MILESTONES} [role="radio"][aria-checked="false"]`;
+    const [before, opened, switched, after] = await render([
+      { hash: "#/issues?q=beta&state=closed", texts: ["New issue"], selectors: [issuesTab] },
+      { hash: "#/issues?q=beta&state=closed", texts: ["New issue", NOTE], press: [gear], selectors: [issuesTab, cardTab] },
+      { hash: "#/milestones?q=beta&state=closed&milestone_state=open", texts: ["New issue", "Done"], press: [closedCardTab], selectors: [issuesTab, cardTab] },
+      { hash: "#/milestones?q=beta&state=closed&milestone_state=closed", texts: ["New issue"], press: [close], selectors: [issuesTab, DRAWER] },
+    ]);
+    expect(before!.found[issuesTab]).toHaveLength(1);
+    expect(before!.found[issuesTab]![0]).toMatch(/^Closed /);
+    expect(opened!.found[issuesTab]).toEqual(before!.found[issuesTab]!);
+    expect(opened!.found[cardTab]).toEqual(["Open 3"]);
+    expect(switched!.hash).toBe("#/milestones?q=beta&state=closed&milestone_state=closed");
+    expect(switched!.found[cardTab]).toEqual(["Closed 1"]);
+    expect(switched!.found[issuesTab]).toEqual(before!.found[issuesTab]!);
+    expect(after).toMatchObject({ hash: "#/issues?q=beta&state=closed", found: { [issuesTab]: before!.found[issuesTab]!, [DRAWER]: [] } });
+  });
+
+  test("the close button and a press on the backdrop close the drawer to the Issues list, keeping the list's search", async () => {
+    const [byButton, byBackdrop] = await render([
+      { hash: "#/labels", texts: ["New issue"], press: [`${DRAWER} button[aria-label="Close ${MANAGE}"]`], selectors: [DRAWER, "[data-drawer-backdrop]"] },
+      { hash: "#/milestones?state=closed&q=beta", texts: ["New issue"], press: ["[data-drawer-backdrop]"], selectors: [DRAWER, "[data-drawer-backdrop]"] },
+    ]);
+    expect(byButton).toMatchObject({ hash: "#/issues", found: { [DRAWER]: [], "[data-drawer-backdrop]": [] } });
+    expect(byBackdrop).toMatchObject({ hash: "#/issues?q=beta", found: { [DRAWER]: [], "[data-drawer-backdrop]": [] } });
+  });
+
+  test("the Issues page has no Pinned view, and a pinned issue is marked Pinned in the list", async () => {
+    const issues = (await (await request("issues")).json()) as { id: string; title: string }[];
+    const { token } = (await (await request("token")).json()) as { token: string };
+    const pinned = issues.find((issue) => issue.title === "beta closed 2")!;
+    const pin = (to: string) => request(`pins/issues/${to}`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ kind: "issue", id: pinned.id }) });
+    expect((await pin("pin")).status).toBe(200);
+    const marked = "main tr[data-pinned-row]";
+    const unpin = 'main tr[data-pinned-row] button[aria-label="Unpin beta closed 2"][aria-pressed="true"]';
+    const [list] = await render([{ hash: "#/issues?view=pinned", texts: ["New issue", "In no milestone"], selectors: [marked, unpin, "main h2"] }]);
+    expect(list!.found[marked]).toHaveLength(1);
+    expect(list!.found[marked]![0]).toContain("Pinned");
+    expect(list!.found[marked]![0]).toContain("beta closed 2");
+    expect(list!.found[unpin]).toHaveLength(1);
+    expect(list!.found["main h2"]).not.toContain("Pinned issues");
+    expect(list!.text).not.toContain("Recent activity");
+    expect((await pin("unpin")).status).toBe(200);
   });
 });

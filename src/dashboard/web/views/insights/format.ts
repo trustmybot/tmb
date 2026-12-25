@@ -1,9 +1,9 @@
 // How the Insights page writes its numbers: durations in hours, minutes and seconds, token counts
-// short with the exact count beside them, days and weeks by their dates, shares as
+// short with the exact count beside them, days and weeks by their dates, hours by the clock, shares as
 // percents, and what a figure rests on.
 import type { BasisWords, Granularity, Interval, TimeBucket } from '../../api/index.ts';
 import { exactCount, shortCount } from '../../shared/index.ts';
-import { HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
+import { clockHour, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
 
 export { exactCount, shortCount };
 
@@ -46,6 +46,14 @@ export const intervalWords = (interval: Interval, format: (value: number) => str
 /** A calendar day, YYYY-MM-DD, as "Dec 21". */
 export const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
+const INSTANT_DAY = { month: 'short', day: 'numeric' } as const;
+
+/** The day of an instant in the browser's time zone, as "Dec 21". */
+export const instantDay = (instant: string) => new Date(instant).toLocaleDateString('en-US', INSTANT_DAY);
+
+/** An instant in the browser's time zone, as "Dec 21, 14:05". */
+export const instantWords = (instant: string) => new Date(instant).toLocaleString('en-US', { ...INSTANT_DAY, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
 /** A word for a count, singular for one: plural(3, 'run') is "3 runs". */
 export const plural = (count: number, noun: string, many = `${noun}s`) => `${exactCount(count)} ${count === 1 ? noun : many}`;
 
@@ -80,17 +88,36 @@ export const measuredUnitWords = (counts: UnitCounts, minSample: number) => {
 
 const partialSuffix = (bucket: TimeBucket) => (bucket.partial ? ' (partial)' : '');
 
-/** A column's days: "Dec 21", or for a week "Dec 14 to Dec 20", one the period cut short marked partial. */
-export const bucketName = (bucket: TimeBucket) => `${dayLabel(bucket.from)}${bucket.from === bucket.to ? '' : ` to ${dayLabel(bucket.to)}`}${partialSuffix(bucket)}`;
+/** The day of an hour bucket's place and its clock hour, YYYY-MM-DDTHH; no hour for a day's. */
+const placeParts = (place: string): { day: string; hour?: number } => {
+  const [day, hour] = place.split('T');
+  return { day: day!, ...(hour !== undefined && { hour: Number(hour) }) };
+};
 
-/** A column's days as a table and a CSV write them: "2026-12-14 to 2026-12-20". */
-export const bucketCell = (bucket: TimeBucket) => `${bucket.from}${bucket.from === bucket.to ? '' : ` to ${bucket.to}`}${partialSuffix(bucket)}`;
+/** A column's days: "Dec 21", or for a week "Dec 14 to Dec 20", one the period cut short marked partial; an hour with its day, "Dec 21, 09:00 to 10:00". */
+export function bucketName(bucket: TimeBucket): string {
+  const { day, hour } = placeParts(bucket.from);
+  if (hour !== undefined) return `${dayLabel(day)}, ${clockHour(hour)} to ${clockHour(hour + 1)}`;
+  return `${dayLabel(bucket.from)}${bucket.from === bucket.to ? '' : ` to ${dayLabel(bucket.to)}`}${partialSuffix(bucket)}`;
+}
 
-/** A column's place in a finding: "on Dec 21", "in the week Dec 14 to Dec 20". */
-export const bucketPhrase = (bucket: TimeBucket, granularity: Granularity) => `${granularity === 'day' ? 'on' : 'in the week'} ${bucketName(bucket)}`;
+/** The words under a column, short: "Dec 21", or an hour's clock hour, with its day on a line of its own at the first hour of each. */
+export function bucketAxis(bucket: TimeBucket): { text: string; note?: string } {
+  const { day, hour } = placeParts(bucket.from);
+  if (hour !== undefined) return { text: clockHour(hour), ...(hour === 0 ? { note: dayLabel(day) } : {}) };
+  return { text: dayLabel(day), ...(bucket.partial ? { note: 'partial' } : {}) };
+}
+
+/** A column's days as a table and a CSV write them: "2026-12-14 to 2026-12-20", an hour as "2026-12-14 09:00". */
+export const bucketCell = (bucket: TimeBucket) => `${bucket.from.replace(/T(\d{2})$/, ' $1:00')}${bucket.from === bucket.to ? '' : ` to ${bucket.to}`}${partialSuffix(bucket)}`;
+
+const BUCKET_PREPOSITION: Record<Granularity, string> = { week: 'in the week', day: 'on', hour: 'on' };
+
+/** A column's place in a finding: "on Dec 21", "in the week Dec 14 to Dec 20", "on Dec 21, 09:00 to 10:00". */
+export const bucketPhrase = (bucket: TimeBucket, granularity: Granularity) => `${BUCKET_PREPOSITION[granularity]} ${bucketName(bucket)}`;
 
 /** What a column covers, as a header names it. */
-export const GRANULARITY_NAME: Record<Granularity, string> = { week: 'Week', day: 'Day' };
+export const GRANULARITY_NAME: Record<Granularity, string> = { week: 'Week', day: 'Day', hour: 'Hour' };
 
 /** A title as the start of a tooltip, which puts a colon after it. */
 export const withoutFullStop = (title: string) => title.replace(/[.:]+$/, '');
