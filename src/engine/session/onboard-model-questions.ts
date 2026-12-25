@@ -4,7 +4,7 @@ import type { Question, QuestionOption } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { inOrder } from "./onboard-options.ts";
 import { type FoundLocalServer, isSessionModel, type ModelAdvice, SESSION_MODEL, sameLocalServer, sameRoleModel, SUBAGENT_ROLES } from "../team/index.ts";
-import { hostNameOf, hostTakesServer, type RoleModel, roleModelText, type RoleModels } from "../workspace/index.ts";
+import { hostNameOf, hostTakesServer, LOCAL_MODEL_FORM, type RoleModel, roleModelText, type RoleModels } from "../workspace/index.ts";
 
 /** The card's topic for each subagent role tmb ships; a role not here is named alone. */
 const ROLE_TOPIC: Readonly<Record<string, string>> = { worker: "Worker model", reviewer: "Review model" };
@@ -20,6 +20,10 @@ const MAX_OVERFLOW_NAMED = 5;
 
 /** Maximum number of local models left out that `found` lists by name with the reason, before counting the rest. */
 export const MAX_EXCLUDED_NAMED = 5;
+
+/** What a typed answer to a model question is, and what it is on a host that also takes a local server. */
+const TYPED_MODEL = "a model, or model:effort";
+const TYPED_MODEL_OR_LOCAL = `${TYPED_MODEL}; for a local model, ${LOCAL_MODEL_FORM} (effort optional)`;
 
 type FlatLocalModel = {
   readonly pair: RoleModel;
@@ -160,7 +164,7 @@ function roleModelQuestion(
     kind: "pick_one",
     options: inOrder(options),
     found: [...local.found],
-    other: "a model, or model:effort",
+    other: host !== undefined && hostTakesServer(host) ? TYPED_MODEL_OR_LOCAL : TYPED_MODEL,
     humanOnly: true,
     asked: "everywhere",
   };

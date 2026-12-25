@@ -124,6 +124,30 @@ describe("a label that is read back as its answer", () => {
   });
 });
 
+describe("labels that differ only in case", () => {
+  const read = (options: QuestionOption[], given: string) => askUserQuestion.readAnswers({ name: "test", questions: [question("model", { other: "a model", options })] }, { model: given }).model;
+
+  test("each answer as picked, on one card and across a split question's parts", () => {
+    const named = (value: string) => option(value, { label: value });
+    for (const options of [[named("Qwen3"), named("qwen3")], ["Qwen3", "b", "c", "d", "qwen3"].map(named)]) {
+      expect(read(options, "Qwen3")).toBe("Qwen3");
+      expect(read(options, "qwen3")).toBe("qwen3");
+      expect(["Qwen3", "qwen3"]).toContain(read(options, "QWEN3") as string);
+    }
+  });
+
+  test("a value or an unmarked label that matches exactly wins over a label in another case", () => {
+    const options = [option("claude-opus", { label: "Opus" }), option("opus", { label: "opus", stored: true })];
+    expect(read(options, "opus")).toBe("opus");
+    expect(read(options, "OPUS")).toBe("claude-opus");
+  });
+
+  test("a label read back without its option is never taken for one in another case", () => {
+    const stored = option("Qwen3 at s", { label: "Qwen3 at s", whole: true, stored: true });
+    expect(read([stored, option("b")], "qwen3 at s (stored now)")).toBe("qwen3 at s");
+  });
+});
+
 describe("reading AskUserQuestion's answers", () => {
   test("gives each answer by question id, a label as its option's value", () => {
     const answers = askUserQuestion.readAnswers(LONG, {

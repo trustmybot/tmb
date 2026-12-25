@@ -114,6 +114,19 @@ describe("a local model picked on Claude Code's cards", () => {
     });
   }
 
+  test("two models whose names differ only in case are each stored as picked, by label and by value, whichever is stored", async () => {
+    models = ["Qwen3:8b", "qwen3:8b"];
+    const server = `http://127.0.0.1:${port}`;
+    for (const by of ["label", "value"]) {
+      for (const model of [...models, ...models]) {
+        const cards = await workerCards();
+        const { card, label } = labelOf(cards, model);
+        await answered("claude-code", by === "label" ? { [card.question]: label } : { "role_model:worker": `${model} at ${server}` });
+        expect(readSettings(store).role_models?.["claude-code"]?.worker).toEqual({ model, server });
+      }
+    }
+  });
+
   test("answers to every part of the split question are read as one", async () => {
     const cards = await workerCards();
     const { card, label } = labelOf(cards, "qwen3:8b");

@@ -19,7 +19,7 @@ export type QuestionOption = {
   reason?: string;
   /** The value stored now, on a second run. */
   stored?: true;
-  /** The label is read back as the answer without the option it came from, so a question UI shows it whole, never cut. */
+  /** The label is read back as the answer without the option it came from, so a question UI shows it whole, never cut, and only the same text, case included, names it: another case may be an option no longer here. */
   whole?: true;
   /** In a pick-several question: the option that means none of the others, picked alone. */
   clears?: true;
@@ -82,9 +82,17 @@ export function foundSentence(question: Question): string {
   return question.found.length === 0 ? "" : `tmb found: ${question.found.join("; ")}.`;
 }
 
-function optionOf(question: Question, text: string): QuestionOption | undefined {
-  const wanted = text.trim().toLowerCase();
-  return question.options.find((option) => option.value.toLowerCase() === wanted) ?? question.options.find((option) => option.label.toLowerCase() === wanted);
+/** The option a text names, by its value or its label: the one it matches exactly, else one it matches in another case. */
+function optionOf({ options }: Question, text: string): QuestionOption | undefined {
+  const given = text.trim();
+  const wanted = given.toLowerCase();
+  const inAnyCase = options.filter((option) => !option.whole);
+  return (
+    options.find((option) => option.value === given) ??
+    options.find((option) => option.label === given) ??
+    inAnyCase.find((option) => option.value.toLowerCase() === wanted) ??
+    inAnyCase.find((option) => option.label.toLowerCase() === wanted)
+  );
 }
 
 /**

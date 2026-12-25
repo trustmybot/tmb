@@ -149,6 +149,27 @@ describe("local models in onboardQuestionnaire", () => {
   });
 });
 
+describe("the model question's hint for a typed answer", () => {
+  const hintOn = (host: string) => onboardQuestionnaire(project, readSettings(store), { models: ADVICE, host }).questions.find((question) => question.id === "role_model:worker")!.other!;
+
+  test("gives the local form on a host that takes a local server, which typed as shown stores the model, effort and server", () => {
+    registerHostModels("host-local", { takesServer: true });
+    try {
+      const form = /<model>.*<server>/.exec(hintOn("host-local"))![0];
+      const server = "http://127.0.0.1:11434";
+      const typed = form.replace("<model>", "phi3:medium").replace("<effort>", "high").replace("<server>", server);
+      onboardAnswer(store, PLANNER, { answers: { "role_model:worker": typed } }, { ...context(), host: "host-local", modelAdvice: ADVICE });
+      expect(readSettings(store).role_models?.["host-local"]?.worker).toEqual({ model: "phi3:medium", effort: "high", server });
+    } finally {
+      registerHostModels("host-local", {});
+    }
+  });
+
+  test("stays as it was on a host that takes none", () => {
+    expect(hintOn("host-a")).toBe("a model, or model:effort");
+  });
+});
+
 describe("settings_questions and settings_answer with local servers", () => {
   test("unattended runs search no local server", async () => {
     registerHostModels("host-a", { takesServer: true });

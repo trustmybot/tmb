@@ -67,4 +67,19 @@ describe("a role's model as typed", () => {
     expect(() => parseRoleModel(", high effort at http://127.0.0.1:11434")).toThrow(/a model on a server is given as/);
     expect(() => parseRoleModel("gpt-oss:20b:")).toThrow(/a model is given as/);
   });
+
+  test("a refused text that names a server is told the local form, and one that names none is not", () => {
+    const refusalOf = (text: string): string => {
+      try {
+        parseRoleModel(text);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      throw new Error(`${text} was not refused`);
+    };
+    for (const text of ["qwen3:8b at localhost:", "qwen3:8b at http://", ", high effort at http://127.0.0.1:11434"]) {
+      expect(refusalOf(text)).toContain("<model> at <server> or <model>, <effort> effort at <server>");
+    }
+    for (const text of ["", "qwen3:"]) expect(refusalOf(text)).not.toContain("<server>");
+  });
 });
