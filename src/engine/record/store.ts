@@ -13,8 +13,6 @@ import {
   type GateDecision,
   type ImportEntry,
   type NewFeedbackReport,
-  type NewGateDecision,
-  type NewImport,
   type NewRoleChange,
   type NewProjectRole,
   type NewSettingChange,
@@ -25,7 +23,6 @@ import {
   type SettingChange,
   SettingChangeRepository,
 } from "./audit.ts";
-import { type CostAmounts, costAmounts, type CostPeriod } from "./cost-amounts.ts";
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
@@ -53,7 +50,7 @@ import {
 import { LabelRepository } from "./labels.ts";
 import { MilestoneRepository } from "./milestones.ts";
 import { MirrorRepository } from "./mirror.ts";
-import { type ExchangeDay, PriceRepository } from "./prices.ts";
+import { PriceRepository } from "./prices.ts";
 import { type PullRequest, pullRequestById, pullRequestsOfIssue, type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
 import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests, repoNameById } from "./required-reads.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
@@ -64,7 +61,6 @@ import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type R
 import type { UsualDuration } from "./run-durations.ts";
 import type { HostProcess, HostRunReading } from "./host-report.ts";
 import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
-import { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import type { ModelUsage } from "./usage.ts";
 import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
@@ -73,7 +69,6 @@ import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskR
 export type { EntryDetail } from "./event-log.ts";
 export * from "./accounts.ts";
 export * from "./audit.ts";
-export * from "./cost-amounts.ts";
 export * from "./docs.ts";
 export * from "./extensions.ts";
 export * from "./failed-checks.ts";
@@ -123,7 +118,7 @@ export class Store {
   readonly mirror: MirrorRepository;
   /** The failed checks of pull requests (trustmybot/tmb#864): the syncer adds them. */
   readonly failedChecks: FailedCheckRepository;
-  /** The passed checks of pull requests linked to local work, and the checks of a commit in order: the syncer adds them. */
+  /** The passed checks of pull requests linked to local work: the syncer adds them. */
   readonly passedChecks: PassedCheckRepository;
   /** The reviews of pull requests on the remote; tmb's own reviewer's are elsewhere. */
   readonly pullRequestReviews: PullRequestReviewRepository;
@@ -185,14 +180,6 @@ export class Store {
   /** The folder that holds the record's file, where the project's config file sits beside it. */
   get folder(): string {
     return path.dirname(this.db.filename);
-  }
-
-  /** The tmb that wrote the record's current shape; null for a record from before it was signed. */
-  shapeWriter(): ShapeWriter | null {
-    const row = this.db.query("SELECT value FROM meta WHERE key = ?").get(SHAPE_WRITER_KEY) as { value: string } | null;
-    if (!row) return null;
-    const { version, program } = JSON.parse(row.value) as ShapeWriter;
-    return { version, program };
   }
 
   /** The id of the newest event the planner was told of; null before it was first told. */
@@ -417,12 +404,6 @@ export class Store {
   listCheckRuns(taskId: string): CheckRun[] { return this.runs.listCheckRuns(taskId); }
   unendedCheckRuns(): CheckRun[] { return this.runs.unendedCheckRuns(); }
 
-  // --- what runs and sessions cost ------------------------------------------------------
-
-  /** Every priced line and every gap of the period: a sum over lines is only whole when no gap falls in it, and mixes sources unless they are kept apart (cost-amounts.ts). */
-  costAmounts(filter: CostPeriod = {}): CostAmounts { return costAmounts(this.log, this.prices, filter); }
-  exchangeRatesOn(day: string): ExchangeDay | null { return this.prices.exchangeRatesOn(day); }
-
   // --- reviews, waivers and review marks ------------------------------------------------
 
   appendReview(actor: Actor, review: NewReview): string { return this.reviews.appendReview(actor, review); }
@@ -455,13 +436,10 @@ export class Store {
   activeFreeze(): ActiveFreeze | null { return this.audit.activeFreeze(); }
   recordFeedbackReport(actor: Actor, report: NewFeedbackReport): string { return this.audit.recordFeedbackReport(actor, report); }
   listFeedbackReports(): FeedbackReport[] { return this.audit.listFeedbackReports(); }
-  recordImport(actor: Actor, entry: NewImport): string { return this.audit.recordImport(actor, entry); }
   listImports(source: string): ImportEntry[] { return this.audit.listImports(source); }
-  appendGateDecision(actor: Actor, guard: NewGateDecision): string { return this.audit.appendGateDecision(actor, guard); }
   askGateDecision(actor: Actor, event: string): string { return this.audit.askGateDecision(actor, event); }
   answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null): void { this.audit.answerGateDecision(actor, id, decision, reason, runId); }
   unansweredGateDecisions(askedBefore: string): GateDecision[] { return this.audit.unansweredGateDecisions(askedBefore); }
   hasSessionDecision(sessionId: string, type: string): boolean { return this.audit.hasSessionDecision(sessionId, type); }
-  listGateDecisions(): GateDecision[] { return this.audit.listGateDecisions(); }
   gateDenialsNaming(taskId: string): GateDecision[] { return this.audit.gateDenialsNaming(taskId); }
 }

@@ -14,7 +14,6 @@ export {
   type FeedbackReport,
   type ImportEntry,
   type NewFeedbackReport,
-  type NewImport,
   type NewReviewMark,
   type NewProjectRole,
   type NewRoleChange,
@@ -34,11 +33,6 @@ export {
   type MirroredRow,
   type HeldPullRequest,
   type SyncRow,
-  type CostAmounts,
-  type CostGap,
-  type CostLine,
-  type CostPeriod,
-  type CostSource,
   type ExchangeDay,
   type PriceCopyState,
   type PricesAdded,
@@ -86,7 +80,6 @@ export {
   type NewCheckRun,
   type NewDoc,
   type NewComment,
-  type NewGateDecision,
   type NewIssue,
   type NewReview,
   type Review,
@@ -136,7 +129,7 @@ export { type PullRequest, pullRequestRefOf, type UngatedPullRequest } from "./p
 export type { EvidenceMatch, LinkEvidence } from "./pull-request-links.ts";
 export type { LinkedTask } from "./pull-request-tasks.ts";
 export type { PullRequestLinkSource } from "./values.ts";
-export type { CommitCheck, NewPassedCheck } from "./passed-checks.ts";
+export type { NewPassedCheck } from "./passed-checks.ts";
 export { changeField, changeLabel, type FieldValue, isReplaced, isSending, type NewPendingChange, type PendingChange, type PendingChangeUpdate, REPLACED, type StateWithStatus } from "./pending-changes.ts";
 export type { RemoteGuard } from "./remote-guards.ts";
 export { LIVE_PENDING_CHANGE_STATES, PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts";

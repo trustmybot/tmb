@@ -231,12 +231,11 @@ flowchart LR
 - **What counts.** A check run that ended as `success`, `neutral` or `skipped`, and a commit status that is a success. A canceled run is not read, and tmb's own `tmb/review` does not count.
 - **Which pull requests.** One linked to a task in [`pull_request_tasks`](#pull_request_tasks), however the link was made, or one that is a feature branch's own. The passes of any other are read and dropped. One linked later gets its passes at its next read.
 - **When.** Whenever its failed checks are read, the past ones included, with no switch of its own: it follows `sync.pull_requests`. It is one query for each pull request, as before. A suite with more than 20 finished runs costs a further query for each 100 more, as a suite with that many failures did.
-- **The order of a commit's checks.** The record reads a commit's checks, failed and passed, in the order they ended. A pass is a rerun of a failure when a failed check of the same commit, workflow and name ended before it. This is worked out on each read and not stored. The order is tmb's own and can differ from GitHub's attempt number: canceled runs are not read, and a copied job has no row. `suite_attempt` keeps GitHub's number for the whole workflow run, the newest when the check was read, and not that of the one check.
+- **`suite_attempt` is GitHub's number for the whole workflow run**, the newest when the check was read, and not that of the one check.
 - **The planner is told nothing** of a pass.
 
-- **Example.** `test` of the workflow `CI` fails on a commit, is run again and passes. There is one `failed_checks` row and one `passed_checks` row, and the pass reads as a rerun of a failure.
-- **Edge case 1.** A failure recorded before schema version 57 has no workflow, nor has a failed commit status. It is matched by name alone, so when two workflows share a check name, a pass of one can read as a rerun of the other's failure.
-- **Edge case 2.** GitHub gives only the latest state of a commit status, so a status that failed and then passed between two reads leaves only its pass.
+- **Example.** `test` of the workflow `CI` fails on a commit, is run again and passes. There is one `failed_checks` row and one `passed_checks` row.
+- **Edge case.** GitHub gives only the latest state of a commit status, so a status that failed and then passed between two reads leaves only its pass.
 
 ### What failed inside a failed check
 
@@ -816,11 +815,10 @@ What holds for tmb's own figure, whichever its source:
   - **A whole transcript fits** when its totals are exactly the same for every model that used a token, and all its usage lies between the start and the end, give or take two minutes. It goes first.
   - **A stretch of a resumed agent's transcript fits** a run when the requests between the run's start and end have exactly its totals. Runs share a transcript only when their stretches share no request.
   - **Each is looked for once per number of the search.** The number is a constant in the code, raised when a host's reader can find more. A record whose [`meta`](#meta) holds a lower one looks once more for all that says `not_split`, then stores the new number.
-- **One query reads them.** `costAmounts` on the store gives the lines of runs and sessions for a period of UTC days, and every gap with its reason. A sum of lines is whole only when the period has no gap. Each line is of one run or session and names its `source`, `computed` or `estimate`, so a sum over both says so or keeps them apart; the host's own figure is in no line. Lines keep the vendor's currency; `exchangeRatesOn` gives the rates of a day, or of the last day before it.
+- **`run_list` reads them, per run.** It gives each run's `amount` with its lines and its gaps, and `amountSource`, `computed` or `estimate`. A sum of lines is whole only when no gap falls in it. Lines keep the vendor's currency.
 
 | A gap's reason | Means |
 |---|---|
-| `not_measured` | The run or session ended with no cost |
 | `not_split` | The model's usage has no `parts`, so its days and conditions are not known |
 | `before_first_price` | The usage is from before the model's first known price. It is never priced at a later one |
 | `no_price` | No known price fits the model's usage that day |
@@ -829,9 +827,8 @@ What holds for tmb's own figure, whichever its source:
 - **Example of an older run.** A run ended on December 10 with 30 input tokens and no `parts`. One transcript of its session holds two requests of 10 and 20 input tokens in that hour. The next copy gives the run one part of 30 tokens on December 10, and its amount. Had the agent been resumed the day after, its later requests would be another run's stretch.
 - **Edge case 1.** A price changes at noon. A part of that day's usage first used in the morning keeps the morning's price, its afternoon tokens included. A part first used after noon, such as another service tier, region or prompt range, takes the new price that same day.
 - **Edge case 2.** One count of a model's day has no price. The whole model and day is a gap, not a smaller line.
-- **Edge case 3.** The prices cannot be read when a run stops. The cost is written with no amount, and `costAmounts` computes it when it is read.
-- **Edge case 4.** A gap with no day of its own, `not_measured` or `not_split`, falls in the period that holds the day its run or session started.
-- **Edge case 5.** Two transcripts fit one older run and split its tokens differently, or two runs fit one transcript or share a request of it. Nothing says which is right, so none of those runs gets a split, and each says `not_split`.
+- **Edge case 3.** The prices cannot be read when a run stops. The cost is written with no amount. When its usage has `parts`, it stays so until a [price copy](#prices-are-copied-once-a-day) adds a row for one of its models.
+- **Edge case 4.** Two transcripts fit one older run and split its tokens differently, or two runs fit one transcript or share a request of it. Nothing says which is right, so none of those runs gets a split, and each says `not_split`.
 
 ## 6. A check run is one execution of a task's checks on one commit
 
@@ -969,7 +966,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 | Why did the close fail? | The task's newest check run: each command and its result |
 | Why did the gate let this push through? | The gate decision: covered by a pass or waiver, or an exempt repo. With no record in the project nothing is recorded, and the hook says so in one line |
 | Who waived this review? | The waiver, with its reason and its commit |
-| What did this task cost? | Its runs: `cost` in tokens per model, and `costAmounts` for [the amount at list prices](#an-amount-is-at-list-prices-not-the-bill), each line `computed` or `estimate`. `run_list` gives both per run, with the cost the host itself reported |
+| What did this task cost? | Its runs: `cost` in tokens per model, and `amount`, [what they come to at list prices](#an-amount-is-at-list-prices-not-the-bill), with its source, `computed` or `estimate`. `run_list` gives both per run, with the cost the host itself reported |
 | Why three re-runs of this task? | The task's trail: its events in order, with its check runs, runs and reviews ([3_TASKS.md](../flows/3_TASKS.md#task-lifecycle)) |
 | Will this check pass before the task starts? | A dry run of the checks on the branch tip the task will be cut from |
 | Why does this session never end? | Its `sessions` row: a start and no `ended_at`, as the host never reported its end. `tmb doctor` names it |
@@ -1518,7 +1515,7 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 
 #### `passed_checks`
 
-One row per check that passed on a pull request linked to local work (trustmybot/tmb#1005), written by the syncer and never changed or removed. Record kind `passed_check`. [How they are read and put in order](#passed-checks-are-kept-for-the-pull-requests-of-local-work).
+One row per check that passed on a pull request linked to local work (trustmybot/tmb#1005), written by the syncer and never changed or removed. Record kind `passed_check`. [How they are read](#passed-checks-are-kept-for-the-pull-requests-of-local-work).
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|

@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
 import { PROJECTION_TABLES } from "../../../../src/engine/record/schema.ts";
 import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { writeGateDecision, writeImport } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -65,7 +66,7 @@ describe("events", () => {
       verdict: "pass",
       findings: [{ id: "F1", severity: "nit" }],
     });
-    s.appendGateDecision(PLANNER, { event: "push", decision: "deny", reason: "no review" });
+    writeGateDecision(s, PLANNER, { event: "push", decision: "deny", reason: "no review" });
     const waiverId = s.recordWaiver(HUMAN, { taskId, commitSha: "def5678", reason: "skip a check once" });
     s.recordWaiver(PLANNER, { taskId, commitSha: "fed8765", reason: "skip a check once", carriedFrom: waiverId, detail: { from: "def5678", to: "fed8765" } });
     const reviewed = s.appendReview(PLANNER, { taskId, verdict: "pass", commitSha: "def5678" });
@@ -77,7 +78,7 @@ describe("events", () => {
     const freeze = s.recordFreeze(HUMAN, { reason: "stop the agents" });
     s.liftFreeze(HUMAN, freeze, "2026-11-18T00:00:02.000Z");
     s.recordFeedbackReport(PLANNER, { route: "issue", url: "https://github.com/trustmybot/tmb/issues/1", detail: { title: "t" } });
-    s.recordImport(HUMAN, { source: "plugin", repo: "web", detail: { repo: "web", ids: {} } });
+    writeImport(s, HUMAN, { source: "plugin", repo: "web", detail: { repo: "web", ids: {} } });
     s.recordRoleChange(HUMAN, { role: "worker", permission: "task.abandon", change: "grant" });
     const designer = s.createRole(PLANNER, { name: "designer", purpose: "Draws the screens", prompt: "You draw screens." });
     s.createRole(PLANNER, { name: "tester", purpose: "Tests", prompt: "You test." });

@@ -186,13 +186,14 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
   test("the engine refuses a value that is not on its list, and stores nothing", () => {
     const s = open();
     const issueId = s.createIssue(HUMAN, { title: "goal" });
+    const pending = s.askGateDecision(PLANNER, "{}");
     const events = () => peek((db) => db.query("SELECT count(*) AS n FROM events").get());
     const before = events();
     expect(() => s.updateIssue(HUMAN, issueId, { state: "triaged" as never })).toThrow(ValueError);
     expect(() => s.appendComment(HUMAN, { issueId, kind: "comment" as never, body: "b" })).toThrow(ValueError);
     expect(() => s.appendRun(PLANNER, { role: "architect" as never })).toThrow(ValueError);
     expect(() => s.appendReview(PLANNER, { verdict: "pass", commitSha: "abc1234" })).toThrow(ValueError);
-    expect(() => s.appendGateDecision(PLANNER, { event: "{}", decision: "ask" as never, reason: "r" })).toThrow(ValueError);
+    expect(() => s.answerGateDecision(PLANNER, pending, "ask" as never, "r")).toThrow(ValueError);
     expect(() => s.createIssue({ kind: "agent", role: "Architect", host: "h" } as unknown as Actor, { title: "t" })).toThrow(ActorError);
     expect(events()).toEqual(before);
   });

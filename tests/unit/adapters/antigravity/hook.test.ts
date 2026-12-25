@@ -12,6 +12,7 @@ import type { Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
+import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
 /** The engine's headings these tests look for, and the outcome of a run that ran to its end. */
 const OPEN_WORK_HEADING = "## Open work in the record";
@@ -90,7 +91,7 @@ function boundWorker(): { id: string; worktree: string } {
 
 const boundRun = () => withStore((store) => store.boundAgentRun("worker", "antigravity", SUBAGENT));
 
-const decisions = () => withStore((store) => store.listGateDecisions());
+const decisions = () => withStore((store) => gateDecisionsOf(store));
 const lastEvent = () => JSON.parse(decisions().at(-1)!.event) as Record<string, unknown>;
 
 describe("the session start", () => {

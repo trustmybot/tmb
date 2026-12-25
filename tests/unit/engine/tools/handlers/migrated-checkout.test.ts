@@ -10,6 +10,7 @@ import { checkoutLeftAlone, tasksToCleanUp } from "../../../../../src/engine/too
 import { PLUGIN_IMPORT, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { writeImport } from "../../../../lib/record-rows.ts";
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -29,7 +30,7 @@ beforeEach(() => {
   const issueId = store.createIssue(HUMAN, { title: "Old work" });
   migrated = store.appendTask(PLANNER, { issueId, title: "From the plugin", repo: REPO, branch: "tmb/old", worktree: path.join(project, "old") });
   unmigrated = store.appendTask(PLANNER, { issueId, title: "Made by tmb", repo: REPO, branch: "tmb/new", worktree: path.join(project, "new") });
-  store.recordImport(HUMAN, { source: PLUGIN_IMPORT, repo: REPO, detail: { repo: REPO, into: null, ids: { tasks: { "7": migrated } } } });
+  writeImport(store, HUMAN, { source: PLUGIN_IMPORT, repo: REPO, detail: { repo: REPO, into: null, ids: { tasks: { "7": migrated } } } });
 });
 
 afterEach(() => {

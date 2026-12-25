@@ -15,6 +15,7 @@ import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -302,7 +303,7 @@ describe("a host's events open, use and end the session (trustmybot/tmb#63)", ()
     reviewerStart("cc-1");
     const session = withStore((s) => {
       const id = s.sessionOf(HOST_ID, "cc-1")!.id;
-      expect(s.listGateDecisions().map((guard) => guard.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
+      expect(gateDecisionsOf(s).map((guard) => guard.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
       return id;
     });
     expect(query("SELECT session_id FROM runs")).toEqual([{ session_id: session }]);

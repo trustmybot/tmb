@@ -7,6 +7,7 @@ import path from "node:path";
 import type { GateDecision } from "../../../../src/engine/record/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { openRecord } from "../../../lib/record.ts";
+import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
 export let project: string;
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
@@ -46,7 +47,7 @@ export function subfolder(): string {
 export function gateDecisions(): GateDecision[] {
   const opened = openRecord({}, project);
   try {
-    return opened.store.listGateDecisions();
+    return gateDecisionsOf(opened.store);
   } finally {
     opened.store.close();
   }

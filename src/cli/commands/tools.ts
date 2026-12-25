@@ -1,6 +1,6 @@
 // `tmb tools`: list each language's tool and whose copy the code graph would use, or install one.
 import { installsTool, installTool, type InstallOptions, lackingRuntime, languageList, languageNamed, machinePlaces, missingTools, openProjectStore, projectRootOf, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { listed, type Output, ParsedCommand, parseWithJson, UsageError, writeUsageError } from "../program/index.ts";
+import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import { graphLanguages, projectLanguages } from "./code-languages.ts";
 import type { ProjectContext } from "./config.ts";
 import { cannotOpenLine } from "./record.ts";
@@ -174,16 +174,4 @@ function toolLines(rows: readonly ToolRow[]): string[] {
 /** Whether a note of missingTools ("<language>, <language>: ...") speaks only of languages whose own toolchain is missing. */
 function aboutToolchains(note: string): boolean {
   return note.slice(0, note.indexOf(":")).split(", ").every((language) => languageNamed(language) !== null && !installsTool(language));
-}
-
-/** Runs `tmb tools` in `projectDir`, a usage error written as the command line writes it; resolves to the exit code. */
-export async function runToolsCommand(args: string[], projectDir: string, output: Output, install?: InstallOptions): Promise<number> {
-  const command = new ToolsCommand({ output, cwd: () => projectDir }, install);
-  try {
-    return await command.run(args);
-  } catch (error) {
-    if (!(error instanceof UsageError)) throw error;
-    writeUsageError(command, error, output);
-    return 2;
-  }
 }

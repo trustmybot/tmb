@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { writeGateDecision } from "../../lib/record-rows.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { readApi } from "./api-fixtures.ts";
 import { DECISION_WAITS, NEEDS_HUMAN_LABEL } from "../../../src/dashboard/record/index.ts";
@@ -47,7 +48,7 @@ function seedRepo(store: Store, repo: RepoName, sessionActor: Actor): RepoRows {
   store.updateTask(PLANNER, failedTask, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "broke" } });
   const run = store.appendRun(sessionActor, { taskId: task, role: "worker", startedAt: "2026-01-01T10:00:00.000Z" });
   const check = store.appendCheckRun(WORKER, { taskId: task, commitSha: COMMIT, startedAt: "2026-01-01T10:04:00.000Z" });
-  const gate = store.appendGateDecision(WORKER, { event: "PreToolUse", decision: "deny", reason: `denied in ${repo}`, runId: run });
+  const gate = writeGateDecision(store, WORKER, { event: "PreToolUse", decision: "deny", reason: `denied in ${repo}`, runId: run });
   // What the Insights reads count, in range: a measured run, a check run with a timed command and a review.
   const recentRun = store.appendRun(sessionActor, { taskId: task, role: "worker", startedAt: recently(1) });
   store.endRun(sessionActor, recentRun, {
@@ -74,7 +75,7 @@ beforeAll(async () => {
     for (const repo of REPOS) made[repo] = seedRepo(store, repo, { ...WORKER, session: sessionId });
     unattributed.folderIssue = store.createIssue(PLANNER, { title: "Issue of the project folder", repoId: store.registerRepo(HUMAN, null) });
     unattributed.plannerRun = store.appendRun(PLANNER, { role: "planner", startedAt: "2026-01-02T09:00:00.000Z" });
-    unattributed.gate = store.appendGateDecision(WORKER, { event: "PreToolUse", decision: "allow", reason: "no run", runId: null });
+    unattributed.gate = writeGateDecision(store, WORKER, { event: "PreToolUse", decision: "allow", reason: "no run", runId: null });
   } finally {
     store.close();
   }

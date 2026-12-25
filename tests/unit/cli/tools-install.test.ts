@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { runToolsCommand } from "../../../src/cli/commands/tools.ts";
+import { ToolsCommand } from "../../../src/cli/commands/tools.ts";
+import { UsageError } from "../../../src/cli/program/index.ts";
 import type { CopyPlaces, InstallOptions } from "../../../src/engine/graph/index.ts";
 import { restoreEnv, setEnv } from "../../lib/env.ts";
 
@@ -42,11 +43,14 @@ function output() {
   return { lines, sink: { out: (line: string) => lines.out.push(line), err: (line: string) => lines.err.push(line) } };
 }
 
+/** `tmb tools` in the scratch folder, writing to `sink`. */
+const tools = (sink: ReturnType<typeof output>["sink"]) => new ToolsCommand({ output: sink, cwd: () => scratch }, options());
+
 describe("tmb tools install", () => {
   test("a language's toolchain is refused, and nothing is installed", async () => {
     for (const language of ["go", "java"]) {
       const { lines, sink } = output();
-      expect(await runToolsCommand(["install", language], scratch, sink, options())).toBe(1);
+      expect(await tools(sink).run(["install", language])).toBe(1);
       expect(lines.err.join("\n")).toContain("never a language");
     }
     expect(toolsHeld()).toEqual([]);
@@ -60,7 +64,7 @@ describe("tmb tools install", () => {
       setEnv("CARGO_HOME", path.join(scratch, "cargo"));
       writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
       const { lines, sink } = output();
-      expect(await runToolsCommand(["install", language], scratch, sink, options())).toBe(1);
+      expect(await tools(sink).run(["install", language])).toBe(1);
       const said = [...lines.out, ...lines.err].join("\n");
       expect(said).not.toContain("never a language");
       expect(said).toContain("installs are off");
@@ -70,6 +74,6 @@ describe("tmb tools install", () => {
 
   test("a language that is not one tmb reads is a usage error", async () => {
     const { sink } = output();
-    expect(await runToolsCommand(["install", "cobol"], scratch, sink, options())).toBe(2);
+    await expect(tools(sink).run(["install", "cobol"])).rejects.toThrow(new UsageError("cobol is not a language tmb reads"));
   });
 });

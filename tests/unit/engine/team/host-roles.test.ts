@@ -25,6 +25,7 @@ import { git } from "../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { allDone, reviewTicks } from "../../../lib/checklist.ts";
+import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -101,7 +102,7 @@ describe("host roles", () => {
     const named = (host: string) => decide({ type: "worker-in-folder", projectDir: project, host, role: MAIN_AGENT, action: project });
     expect(named(REVIEWER_HOST)).toMatchObject({ decision: "allow" });
     expect(named("host-a")).toMatchObject({ decision: "allow" });
-    const roles = store.listGateDecisions().map((decision) => decision.createdBy);
+    const roles = gateDecisionsOf(store).map((decision) => decision.createdBy);
     expect(roles).toEqual([
       { kind: "agent", role: "reviewer", host: REVIEWER_HOST },
       { kind: "agent", role: "planner", host: "host-a" },
