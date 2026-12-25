@@ -4,5 +4,5 @@ import { IssuePage } from './IssuePage.tsx';
 
 export function IssueView({ id }: { id: string }) {
   const q = useApi<IssueDetail>(`issues/${id}`);
-  return <Loading q={q}>{(d) => <IssuePage id={id} detail={d} />}</Loading>;
+  return <Loading q={q}>{(d) => <IssuePage key={id} id={id} detail={d} />}</Loading>;
 }
