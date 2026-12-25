@@ -9,7 +9,7 @@ import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_N
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
 import { readTranscript } from "./transcript.ts";
-import { CALL_TOOLS_NOTE, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MODEL_FAMILY, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
+import { CALL_TOOLS_NOTE, connectingNote, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MODEL_FAMILY, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
 /**
  * The tmb events agy's hooks raise: the session start, a subagent's start and stop, and the calls of tmb's
@@ -112,6 +112,12 @@ function parsed(stdinText: string): JsonObject {
   return isObject(input) ? input : {};
 }
 
+/** What the planner is told of Antigravity's tools. A run no one attends, or one tmb started, is headless: agy waits for its tool servers there, so it needs no timer. */
+function hostNoteOf(run: HookRun): string {
+  const attended = !run.unattended && run.start === undefined;
+  return [...(attended ? [connectingNote()] : []), CALL_TOOLS_NOTE, START_SUBAGENT_NOTE].join("\n\n");
+}
+
 /** Translates each agy hook tmb wires; one instance per adapter, with the record of which role each subagent runs. */
 export class AntigravityHookTranslator {
   private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string>> = {
@@ -164,7 +170,7 @@ export class AntigravityHookTranslator {
       refreshed,
       doctor: run.doctor,
       activity: run.activity,
-      texts: { withRole: true, hostNote: `${CALL_TOOLS_NOTE}\n\n${START_SUBAGENT_NOTE}`, hostFamily: MODEL_FAMILY, model: stringField(input, "modelName") },
+      texts: { withRole: true, hostNote: hostNoteOf(run), hostFamily: MODEL_FAMILY, model: stringField(input, "modelName") },
       hostSessionId: hostSessionIdOf(input),
       folder: agentFolderOf(input),
       prompt: stringField(input, "lastUserInput"),

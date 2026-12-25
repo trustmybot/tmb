@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { startedConversationId } from "../../../../src/adapters/antigravity/hook.ts";
 import { adapter } from "../../../../src/adapters/antigravity/index.ts";
+import type { HookRun } from "../../../../src/adapters/host-adapter.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
@@ -129,12 +130,47 @@ describe("the session start", () => {
     });
   });
 
+  const mainText = (run: HookRun = RUN) =>
+    (JSON.parse(adapter.answerHook("session-start", payload("sessionStartMain"), run)) as { injectSteps: { systemMessage: { systemMessage: string } }[] }).injectSteps[0]!.systemMessage.systemMessage;
+
   test("of the main agent says how to call tmb's tools, before how to start a subagent, and to call one before saying tmb is not connected", () => {
-    const answer = JSON.parse(adapter.answerHook("session-start", payload("sessionStartMain"), RUN)) as { injectSteps: { systemMessage: { systemMessage: string } }[] };
-    const text = answer.injectSteps[0]!.systemMessage.systemMessage;
-    expect(text).toContain("Call each one with the call_mcp_tool tool: `ServerName` set to `tmb`, `ToolName` to the tool's name, such as `issue_get`, and `Arguments`");
-    expect(text).toContain("Never say tmb is not connected before such a call has failed");
-    expect(text.indexOf("call_mcp_tool")).toBeLessThan(text.indexOf("call the invoke_subagent tool"));
+    const text = mainText();
+    expect(text).toContain("tmb's own tool names, such as `issue_get`, are never in your tool list, even when tmb is connected.");
+    expect(text).toContain("Call each one with the call_mcp_tool tool: `ServerName` set to `tmb`, `ToolName` to the tool's name, and `Arguments`");
+    expect(text).toContain("With `call_mcp_tool` in your list, never say tmb is not connected before such a call has failed");
+    expect(text.indexOf("Call each one with the call_mcp_tool tool")).toBeLessThan(text.indexOf("call the invoke_subagent tool"));
+  });
+
+  test("of the main agent says, before how to call tmb's tools, to set one short timer and end the turn when call_mcp_tool is missing, and to go on in the next", () => {
+    const text = mainText();
+    const steps = [
+      "call `schedule` once, with `DurationSeconds` 3 and a `Prompt` that says to go on with the user's request with tmb's tools",
+      "and end the turn.",
+      "In the turn the timer starts, go on with the user's request.",
+      "Call each one with the call_mcp_tool tool",
+    ].map((step) => text.indexOf(step));
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(text.split("`schedule`")).toHaveLength(2);
+  });
+
+  test("of the main agent says no setting is wrong, sets no timer when the tool is there, and stops after a second try", () => {
+    const text = mainText();
+    expect(text).toContain("First look for `call_mcp_tool` in your tool list. When it is there, set no timer.");
+    expect(text).toContain("nothing is wrong and no setting needs a change");
+    expect(text).toContain("If `call_mcp_tool` is still missing, do step 1 once more, with 10 seconds.");
+    expect(text).toContain("If it is missing after that too, set no more timers: tell the user that tmb's server did not start");
+    expect(text).toMatch(/look at MCP Servers in the app or run `tmb\S* doctor`/);
+  });
+
+  test.each<[string, HookRun]>([
+    ["no one attends", { unattended: true }],
+    ["tmb started for a role", { unattended: false, start: { line: "task_id=1", id: "1" } }],
+  ])("of a run %s says how to call tmb's tools and nothing of a timer", (_name, run) => {
+    const text = mainText(run);
+    expect(text).toContain("Call each one with the call_mcp_tool tool");
+    expect(text).not.toContain("`schedule`");
+    expect(text).not.toContain("timer");
   });
 
   test("of a subagent answers {} and opens no session of its own", () => {
