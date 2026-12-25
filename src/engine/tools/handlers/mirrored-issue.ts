@@ -113,7 +113,7 @@ export const sentUntil = (store: Store, { issueId, field, state, sendingUntil }:
  * A change merged with the value the remote holds; null where it cannot be. The one rule for the base: a change is merged from the value it was
  * made over (`replacedBy`), and what the user's own older sends made of the remote's value since is no change of somebody else's, so it is
  * taken out of `held` first, the newest send first: `from` is what is left. Where the value is not guarded, no such send is in doubt. Only sends
- * older than `before` count. Where the lines of a send cannot be told from somebody else's, the text it replaced stands there, and the user is asked.
+ * older than `before` count. Where taking one out is in conflict, the text it replaced stands there, and the user is asked.
  */
 export function mergeOnto(store: Store, change: PendingChange, held: FieldValue, { isGuarded, before = change.id }: { isGuarded: boolean; before?: string }): (Merged & { from: FieldValue }) | null {
   const { field, value } = change;
@@ -125,7 +125,7 @@ export function mergeOnto(store: Store, change: PendingChange, held: FieldValue,
     const replaced = replacedBy(older);
     const without = replaced === undefined ? null : mergeValue(field, older.value, theirs, replaced);
     if (without === null) return null;
-    isInDoubt ||= without.withTheirBlocks !== undefined;
+    isInDoubt ||= without.isConflict;
     theirs = without.withTheirBlocks ?? without.value;
   }
   const merged = mergeValue(field, base, value, theirs);

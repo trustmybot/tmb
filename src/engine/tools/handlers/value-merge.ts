@@ -1,7 +1,7 @@
 // The three-way merge of a value of a mirrored issue that has parts: a list by its names, a body by its lines
 // (docs/architecture/TRAJECTORY.md, "Both sides' changes are merged"). It reads and writes nothing of the record.
 import { mergeFile } from "../../platform/index.ts";
-import { type FieldValue, readAttribution, writeAttribution } from "../../record/index.ts";
+import { type FieldValue, readAttribution, unticked, writeAttribution } from "../../record/index.ts";
 import { namesKey } from "./common.ts";
 
 /** The fields whose value is merged; any other is one value, which only one side can set. */
@@ -10,9 +10,8 @@ export type MergedField = (typeof MERGED_FIELDS)[number];
 export const isMergedField = (field: string): field is MergedField => (MERGED_FIELDS as readonly string[]).includes(field);
 
 /**
- * A merged value. In conflict it holds the user's version of what both sides changed differently, and the remote's changes everywhere else.
- * Where such a block of a body could not be told apart line by line, all of it is the user's, and `withTheirBlocks` is the same value with the
- * remote's text in each such block.
+ * A merged value. In conflict it holds the user's text in each block of a body both sides changed differently, and the remote's changes
+ * everywhere else; `withTheirBlocks` is then the same value with the remote's text in each such block.
  */
 export type Merged = { value: FieldValue; isConflict: boolean; withTheirBlocks?: FieldValue };
 
@@ -75,33 +74,29 @@ function mergeLines(base: string, mine: string, theirs: string, merge: typeof me
   const withTheirBlocks: string[] = [];
   let block: Block | null = null;
   let side: keyof Block = "mine";
-  let [blocks, isConflict, isBlockWhole] = [0, false, false];
+  let [blocks, isConflict] = [0, false];
   for (const line of merged.text.split("\n")) {
     if (line === marks.mine) [block, side] = [{ mine: [], base: [], theirs: [] }, "mine"];
     else if (block === null) [lines, withTheirBlocks].forEach((each) => each.push(line));
     else if (line === marks.base) side = "base";
     else if (line === marks.theirs) side = "theirs";
     else if (line === marks.end) {
-      const settled = settleBlock(block);
-      lines.push(...settled.lines);
-      withTheirBlocks.push(...(settled.isWhole ? block.theirs : settled.lines));
-      isConflict ||= settled.isConflict;
-      isBlockWhole ||= settled.isWhole;
+      const ticked = mergeTicks(block);
+      lines.push(...(ticked ?? block.mine));
+      withTheirBlocks.push(...(ticked ?? block.theirs));
+      isConflict ||= ticked === null;
       [block, blocks] = [null, blocks + 1];
     } else block[side].push(line);
   }
   // A program that is not git, or an answer cut short, is no merge.
   if (block !== null || (blocks === 0) !== merged.isClean) return null;
-  return { value: normalBody(lines.join("\n")), isConflict, ...(isBlockWhole ? { withTheirBlocks: normalBody(withTheirBlocks.join("\n")) } : {}) };
+  return { value: normalBody(lines.join("\n")), isConflict, ...(isConflict ? { withTheirBlocks: normalBody(withTheirBlocks.join("\n")) } : {}) };
 }
 
-/** Git reports edits of neighbouring lines as one conflict. Where all three versions have as many lines, each line is settled by itself; else the user's stand. */
-function settleBlock({ mine, base, theirs }: Block): { lines: string[]; isConflict: boolean; isWhole: boolean } {
-  if (mine.length !== base.length || theirs.length !== base.length) return { lines: mine, isConflict: true, isWhole: true };
-  const isTheirs = (at: number) => mine[at] === base[at];
-  return {
-    lines: mine.map((line, at) => (isTheirs(at) ? theirs[at]! : line)),
-    isConflict: mine.some((line, at) => !isTheirs(at) && theirs[at] !== base[at] && theirs[at] !== line),
-    isWhole: false,
-  };
+/** Git reports edits of neighbouring lines as one conflict. Where each side only ticked or unticked items there, both sides' ticks stand; else null. */
+function mergeTicks({ mine, base, theirs }: Block): string[] | null {
+  const isTicksAlone = (side: string[]) => side.length === base.length && side.every((line, at) => unticked(line) === unticked(base[at]!));
+  if (!isTicksAlone(mine) || !isTicksAlone(theirs)) return null;
+  const isTicked = (line: string) => line !== unticked(line);
+  return mine.map((line, at) => (isTicked(line) === isTicked(base[at]!) ? theirs[at]! : line));
 }
