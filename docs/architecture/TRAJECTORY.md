@@ -1605,7 +1605,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
-- **Example.** In a workspace with a repo `shop`, a planner launched at the workspace folder has `launch_folder` `.`, and one launched in the repo has `shop`, or `shop/src` from a folder of it.
+- **Example.** In a workspace with a repo `shop`, a planner launched at the workspace folder has `launch_folder` `.`, and one launched in the repo has `shop`, or `shop/src` from a folder of it. The dashboard's Live page shows it on the session's card, as "Whole workspace" or "Folder shop/src"; in a project of one repo it says nothing for `.`.
 - **Edge case.** `launch_folder` is NULL on a session from before version 63, when the host gave no folder, or one that is not absolute, no longer exists or lies outside the project root, such as a linked worktree elsewhere. So no home folder path enters the record. Folders are compared by their real paths, as macOS gives `/tmp` and `/private/tmp` for one folder.
 - **Edge case.** A row that a tool call or a later event opened keeps `launch_folder` NULL, since the session may have moved by then. A resume or a compaction in another folder leaves the value; a session tmb first sees on a resume holds the folder it was resumed in.
 - **Edge case.** A planner starts another planner. The second row names the first in `parent_id` when its host says so.

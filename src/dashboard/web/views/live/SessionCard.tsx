@@ -6,12 +6,22 @@ import { hostWords, runState } from './runState.ts';
 
 const MODEL_NOT_RECORDED = 'model not recorded';
 const NO_REPO_LABEL = 'No repo';
+const PROJECT_ROOT = '.';
+const ROOT_FOLDER_LABEL = 'Whole workspace';
 const CONNECTED_LABEL = 'Connected';
 const RECENT_EVENT_LABEL = 'Recent event';
 const LIVE_SIGNALS = {
   connection: { label: CONNECTED_LABEL, title: 'Its connection to tmb is open on this machine' },
   recent_event: { label: RECENT_EVENT_LABEL, title: 'No connection can be told for it; the record has a recent event of it' },
 } as const;
+
+/** Where the session works: its launch folder, then its repos. A project of one repo is no workspace and its root is the usual place, so the root goes unsaid there. */
+function placeWords({ launch_folder: folder, repos }: LiveSession, inWorkspace: boolean): string[] {
+  const worked = repos.length > 0 ? [repos.join(', ')] : [];
+  if (folder === null) return worked.length > 0 ? worked : [NO_REPO_LABEL];
+  if (folder === PROJECT_ROOT) return inWorkspace ? [ROOT_FOLDER_LABEL, ...worked] : worked;
+  return [`Folder ${folder}`, ...worked];
+}
 
 function RunRow({ run, now }: { run: LiveRun; now: number }) {
   const { status, words } = runState(run, now);
@@ -69,7 +79,7 @@ function RunCard({ heading, note, runs, now }: { heading: ReactNode; note: React
   );
 }
 
-export function SessionCard({ session, runs, now }: { session: LiveSession; runs: readonly LiveRun[]; now: number }) {
+export function SessionCard({ session, runs, now, inWorkspace }: { session: LiveSession; runs: readonly LiveRun[]; now: number; inWorkspace: boolean }) {
   const at = new Date(now);
   const signal = session.live_by === null ? null : LIVE_SIGNALS[session.live_by];
   return (
@@ -88,7 +98,7 @@ export function SessionCard({ session, runs, now }: { session: LiveSession; runs
       }
       note={
         <>
-          {capitalized(session.role)} · {session.repos.join(', ') || NO_REPO_LABEL} · started <RelativeTime value={session.started_at} now={at} /> · last event <RelativeTime value={session.last_event_at} now={at} />
+          {[capitalized(session.role), ...placeWords(session, inWorkspace)].join(' · ')} · started <RelativeTime value={session.started_at} now={at} /> · last event <RelativeTime value={session.last_event_at} now={at} />
         </>
       }
       runs={runs}
