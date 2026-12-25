@@ -135,8 +135,7 @@ function changeLines(change: ListedPendingChange, waits: string, issue: PendingI
   const when = theirsChangedAt === undefined ? ", as last synced" : `, changed ${theirsChangedBy ? `at ${theirsChangedAt} by ${theirsChangedBy}` : `at ${theirsChangedAt} or before`}`;
   return [
     `  ${changeLabel(change)}, since ${askedAt}: ${waits}`,
-    ...valueLines("yours", value),
-    ...(withheld ? [`    GitHub's: ${leftOut("text", issue, null)}`] : valueLines(`GitHub's${when}`, theirsChangedAt === undefined ? (held ?? null) : (theirs ?? null))),
+    ...(withheld ? ["    yours: (text left out: it may repeat GitHub's)", `    GitHub's: ${leftOut("text", issue, null)}`] : [...valueLines("yours", value ?? null), ...valueLines(`GitHub's${when}`, theirsChangedAt === undefined ? (held ?? null) : (theirs ?? null))]),
     ...(reason === undefined ? [] : [`    why: ${printable(reason)}`]),
   ];
 }

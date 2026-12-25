@@ -35,9 +35,14 @@ const WORDS = {
   // The names of a check and of the tests that failed in it come from the pull request's own code.
   failed_check: ["name", "workflow", "failures"],
   passed_check: ["name", "workflow"],
-  // What a waiting change would replace: the issue's own text, or a value set on the remote.
+  // What a change would replace: the issue's own text, or a value set on the remote. Of a title or a body its value too (`wordsIn`).
   pending_change: ["base", "theirs"],
 } as const;
+
+/** Whether a change of this field is of the issue's own text: the value the Human asks for is then an edit of it, so it may repeat its writer's words. */
+const isOfText = (field: unknown): boolean => field === "title" || field === "body";
+/** The fields that hold the writer's words in the events of one record, of which `first` is the first. */
+const wordsIn = (kind: keyof typeof WORDS, first: StoredEvent): readonly string[] => (kind === "pending_change" && isOfText(first.data.field) ? [...WORDS[kind], "value"] : WORDS[kind]);
 
 /** Leaves strangers' words out of the answers of one call. */
 export class TextWithholder {
@@ -63,12 +68,12 @@ export class TextWithholder {
     return { ...facts, title: "", body: "", ...markOf(stranger) };
   }
 
-  /** A stranger's issue's pending changes, without the title and body they would replace; the value asked for is the Human's own. */
+  /** A stranger's issue's pending changes: one of its title or body says only that it waits and how, with neither the text asked for nor the one it would replace. */
   pending<T extends ShownPendingChange & { held?: unknown }>(issueId: string, changes: readonly T[]): T[] {
     if (changes.length === 0 || strangerOf(this.store, "issue", issueId, this.logins) === null) return [...changes];
     return changes.map((change) => {
-      if (change.field !== "title" && change.field !== "body") return change;
-      const { base: _base, theirs: _theirs, held: _held, ...facts } = change;
+      if (!isOfText(change.field)) return change;
+      const { value: _value, base: _base, theirs: _theirs, held: _held, ...facts } = change;
       return facts as unknown as T;
     });
   }
@@ -148,7 +153,7 @@ export class TextWithholder {
     const kind = first.recordKind as keyof typeof WORDS;
     const stranger = this.eventsWriter(kind, first.recordId, events);
     if (stranger === null) return [...events];
-    const words: readonly string[] = WORDS[kind];
+    const words = wordsIn(kind, first);
     return events.map((event) => {
       const withheld = Object.keys(event.data).filter((field) => words.includes(field));
       if (withheld.length === 0) return event;

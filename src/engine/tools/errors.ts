@@ -13,7 +13,8 @@ export type FieldConflict = { field: string; mine: FieldValue; theirs: FieldValu
 export type ShownPendingChange = {
   id: string;
   field: string;
-  value: PendingChange["value"];
+  /** Left out, as `base` and `theirs` are, of a change to the title or the body of an issue whose text is withheld. */
+  value?: PendingChange["value"];
   /** What the record held when it was asked for; left out when it had never read it. */
   base?: PendingChange["value"];
   state: PendingChange["state"];

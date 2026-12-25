@@ -88,8 +88,8 @@ const theirsColumns = (theirs: Theirs | null): Record<string, string | null> => 
 /** The field a change of `name` is kept, sent, guarded and answered under: an issue's state and its status are one value, `state`. */
 export const changeField = (name: string): string => (name === "status" ? "state" : name);
 
-/** What a change is called to a person: its field, or which of the state and the status it names. */
-export const changeLabel = ({ field, value }: { field: string; value: FieldValue }): string => (field === "state" ? Object.keys(value as StateWithStatus).join(", ") : field);
+/** What a change is called to a person: its field, or which of the state and the status it names. Only a text may lack its value. */
+export const changeLabel = ({ field, value }: { field: string; value?: FieldValue }): string => (field === "state" ? Object.keys(value as StateWithStatus).join(", ") : field);
 
 /** Whether some run is sending the change at `now`. */
 export const isSending = ({ sendingUntil }: PendingChange, now: number): boolean => sendingUntil !== null && Date.parse(sendingUntil) > now;
