@@ -7,7 +7,7 @@
 // and each change once: the record keeps the newest event it was told of.
 import { ABANDONED, type Actor, type FailedCheck, type RecordKind, type StoredEvent, type Store, CHECKS_PASSED } from "../record/index.ts";
 import { accountTeams, DEFAULT_PR_MERGER, type PrMerger, type LoginsByRepo, loginsByRepo, readSettings, reposByValue, type Settings, settingsByRepo } from "../workspace/index.ts";
-import { textSize, type TextUnit } from "./fit.ts";
+import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
 import { LINK_MAX, linkTo, person, quoted, reviewWriterOf, strangerOf, type Writer, writerOf } from "./post-author.ts";
 
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
@@ -356,15 +356,17 @@ function failedCheckLine(store: Store, event: StoredEvent): string {
   return `- ${pullRequestNamed(store, check.pullRequestId)}: ${failedCheckNamed(check)} on commit ${quoted(check.headCommit)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}${passed}, read by tmb's syncer at ${event.at}`;
 }
 
-/** The failed checks the record holds on the event's head commit, which its line names or counts. */
-function failedOnHead(store: Store, event: StoredEvent): FailedCheck[] {
+/** The failed checks the record holds on the event's head commit, which its line names or counts; `excluded` skips checks whose own event is still after a cut. */
+function failedOnHead(store: Store, event: StoredEvent, excluded?: ReadonlySet<string>): FailedCheck[] {
   const head = headCommitAt(store, event);
-  return head === null ? [] : store.listFailedChecks(event.recordId, head);
+  if (head === null) return [];
+  const checks = store.listFailedChecks(event.recordId, head);
+  return excluded === undefined || excluded.size === 0 ? checks : checks.filter((check) => !excluded.has(check.id));
 }
 
 /** The failed checks on the event's head commit, each with its record id, name, conclusion and link; empty when none is read yet. */
-function failedChecksNamed(store: Store, event: StoredEvent): string {
-  const failed = failedOnHead(store, event);
+function failedChecksNamed(store: Store, event: StoredEvent, excluded?: ReadonlySet<string>): string {
+  const failed = failedOnHead(store, event, excluded);
   if (failed.length === 0) return "";
   const named = failed.slice(-FAILED_CHECKS_MAX).map((check) => `${failedCheckNamed(check)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}`);
   if (failed.length > named.length) named.push(`and ${failed.length - named.length} earlier`);
@@ -372,7 +374,7 @@ function failedChecksNamed(store: Store, event: StoredEvent): string {
 }
 
 /** A pull request's change as a line: the pull request, its feature branch, what changed, who opened it and when; its finished checks end the line, passed or failed with the remote's word, each failed check, when, and how to list what failed: the line can be told before the failed checks are read. */
-function pullRequestLine(store: Store, { event, words }: Change, logins: LoginsByRepo): string {
+function pullRequestLine(store: Store, { event, words }: Change, logins: LoginsByRepo, excludedChecks?: ReadonlySet<string>): string {
   const found = eventWriter(store, event, logins);
   // What happens to the planner's own pull request may be someone else's doing; a review request and checks still name its author.
   const asReview = words.some((word) => word.startsWith("review requested from "));
@@ -384,7 +386,7 @@ function pullRequestLine(store: Store, { event, words }: Change, logins: LoginsB
     const by = writer === null ? `by ${who(event.actor)}` : `${opened[0]} on the remote, through tmb's syncer`;
     return `- ${pullRequestNamed(store, event.recordId)}: ${told.join(", ")}, ${by} at ${event.at}`;
   }
-  const result = event.data.checks === CHECKS_PASSED ? "checks passed" : `checks failed: ${quoted(event.data.checks)}${failedChecksNamed(store, event)}`;
+  const result = event.data.checks === CHECKS_PASSED ? "checks passed" : `checks failed: ${quoted(event.data.checks)}${failedChecksNamed(store, event, excludedChecks)}`;
   const url = String(store.mirror.rowOf("pull_request", event.recordId)?.url ?? "");
   const howToList = event.data.checks === CHECKS_PASSED ? "" : `; failed_check_list with pull_request ${quoted(pullRequestNumber(url) ?? url, LINK_MAX)} lists every failure read so far, with the tasks and runs each may come from`;
   return `- ${pullRequestNamed(store, event.recordId)}: ${[...told, result, ...opened].join(", ")}, read by tmb's syncer at ${event.at}${howToList}`;
@@ -394,9 +396,9 @@ function pullRequestLine(store: Store, { event, words }: Change, logins: LoginsB
  * One change as a line: the issue, or the pull request a comment or a review is on, what changed, who and when.
  * A post by a writer outside the project (`PostRow` 4 in post-author.ts) is told without its text.
  */
-function changeLine(store: Store, change: Change, logins: LoginsByRepo): string {
+function changeLine(store: Store, change: Change, logins: LoginsByRepo, excludedChecks?: ReadonlySet<string>): string {
   const { event, data, words } = change;
-  if (event.recordKind === "pull_request") return pullRequestLine(store, change, logins);
+  if (event.recordKind === "pull_request") return pullRequestLine(store, change, logins, excludedChecks);
   if (event.recordKind === "failed_check") return failedCheckLine(store, event);
   if (event.recordKind === "pull_request_review") return reviewLine(store, change, logins);
   // An edit of a mirrored comment carries only what changed, so its issue is read from its row.
@@ -457,10 +459,36 @@ function whoMerges(settings: Settings): string {
   return [...(human.length === 0 ? [] : [`the user in ${human.join(", ")}`]), ...(planner.length === 0 ? [] : [`you in ${planner.join(", ")}`])].join("; ");
 }
 
+/** Which tool shows the rest of a shortened outside-change line. */
+function toolForShortened(store: Store, event: StoredEvent): string {
+  if (event.recordKind === "failed_check" || (event.recordKind === "pull_request" && finishedChecks(store, event))) return "failed_check_list";
+  if (event.recordKind === "pull_request" || event.recordKind === "pull_request_review") return "feature_brief";
+  if (event.recordKind === "comment") {
+    const pullRequestId = event.data.pull_request_id ?? store.mirror.rowOf("comment", event.recordId)?.pull_request_id ?? null;
+    if (typeof pullRequestId === "string") return "feature_brief";
+  }
+  return "issue_get";
+}
+
+/** Shortens one line to fit within `limit` in `unit`, keeping its start (reference, link and what changed) and naming the tool that shows the rest; null when there is no room. */
+function shortenItemLine(store: Store, event: StoredEvent, line: string, limit: number, unit: TextUnit): string | null {
+  const suffix = `… (cut to fit; ${toolForShortened(store, event)} shows the rest)`;
+  const prefixLimit = limit - textSize(suffix, unit);
+  if (prefixLimit <= 2) return null;
+  const prefix = sliceToSize(line, prefixLimit, unit).trimEnd();
+  if (prefix === "" || prefix === "-") return null;
+  return `${prefix}${suffix}`;
+}
+
 /** One read of outside changes, fitted to any budget without marking them told yet. */
 export type OutsideChangesPlan = {
-  /** The section whose items fit whole in `budget` (unlimited when omitted), and the event id to mark told; `through` is null when nothing should be marked. */
-  fit(budget?: number, unit?: TextUnit): { text: string; through: string | null };
+  /**
+   * The section whose items fit in `budget` (unlimited when omitted), and the event id to mark told;
+   * `through` is null when nothing should be marked. With `shorten` true (an empty turn's whole
+   * budget), a first item longer than the remaining room is told shortened with the tool that shows
+   * the rest so news always moves on.
+   */
+  fit(budget?: number, unit?: TextUnit, shorten?: boolean): { text: string; through: string | null };
 };
 
 /** Marks outside changes up to `through` as told, never moving the cursor backwards. */
@@ -472,7 +500,9 @@ export function markOutsideChangesTold(store: Store, through: string | null): vo
 
 /**
  * Reads what changed outside the planner's chat since it was last told, without marking it told yet,
- * so a caller with a budget can fit whole items and mark only what the text sent holds.
+ * so a caller with a budget can fit whole items and mark only what the text sent holds. Reading and
+ * marking in two transactions (as a session start does) means two starts at the same moment may
+ * tell an item twice and never lose one.
  */
 export function readOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_MAX): OutsideChangesPlan {
   const told = store.plannerToldThrough();
@@ -488,8 +518,8 @@ export function readOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
     return accountTeams(store, inForce(row?.repo_id), String(row?.remote ?? ""));
   };
   const checked = (event: StoredEvent): boolean => event.recordKind === "pull_request" && finishedChecks(store, event);
-  const changed = store
-    .outsideEvents(told, TOLD_KINDS)
+  const rawEvents = store.outsideEvents(told, TOLD_KINDS);
+  const changed = rawEvents
     .map((event) => changeOf(store, event, threads, logins, teamsOf))
     .filter((change) => !isOwnPost(store, change, logins))
     // A pull request new to the record is told only for its finished checks, a mention of the account or its team, or a review asked of its team, and a review only for its verdict.
@@ -512,26 +542,68 @@ export function readOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
     "A comment that would change an issue's intent or scope goes to the user. " +
     `Checks that passed leave the pull request ready for whoever merges it: ${whoMerges(settings)}, once every check passed, at the reviewed commit. ` +
     "Checks that failed are yours to sort into fix tasks on that branch.\n\n";
-  const items = events.slice(0, max).map((change) => ({ id: change.event.id, line: changeLine(store, change, logins) }));
+  const items = events.slice(0, max).map((change) => ({ id: change.event.id, change, line: changeLine(store, change, logins) }));
   const moreLine = events.length > max ? `- …and ${events.length - max} more changes; issue_get shows the issues.` : null;
   const oldLine = old.length > 0 ? oldItemsLine(old) : null;
   const fullLines = [...items.map((item) => item.line), ...(moreLine === null ? [] : [moreLine]), ...(oldLine === null ? [] : [oldLine])];
   const fullText = `${header}${fullLines.join("\n")}`;
 
+  /** Advances `through` past quiet or suppressed events (such as named failed checks or sibling resolved-thread comments) strictly before the next untold event. */
+  const throughAfter = (keptCount: number, lastKeptId: string): string => {
+    const nextEvent = keptCount < events.length ? events[keptCount]!.event.id : null;
+    const nextOld = old.find(({ event }) => event.id > lastKeptId)?.event.id ?? null;
+    const nextUntold = nextEvent === null ? nextOld : nextOld === null ? nextEvent : nextEvent < nextOld ? nextEvent : nextOld;
+    if (nextUntold === null) return newest;
+    let through = lastKeptId;
+    for (const event of rawEvents) {
+      if (event.id >= nextUntold) break;
+      if (event.id > through) through = event.id;
+    }
+    return through;
+  };
+  const oldUpTo = (id: string): Change[] => old.filter(({ event }) => event.id <= id);
+  const futureFailedChecks = (through: string): Set<string> =>
+    new Set(rawEvents.filter((event) => event.id > through && event.recordKind === "failed_check" && event.type === "created").map((event) => event.recordId));
+
   return {
-    fit(budget?: number, unit: TextUnit = "characters") {
+    fit(budget?: number, unit: TextUnit = "characters", shorten: boolean = false) {
       if (budget === undefined || textSize(fullText, unit) <= budget) return { text: fullText, through: newest };
-      let size = textSize(header, unit);
-      if (size > budget) return { text: "", through: null };
+      if (textSize(header, unit) > budget) return { text: "", through: null };
+
       const kept: typeof items = [];
       for (const item of items) {
-        const added = (kept.length === 0 ? 0 : 1) + textSize(item.line, unit);
-        if (size + added > budget) break;
+        const cutOld = oldUpTo(item.id);
+        const lines = [...(cutOld.length > 0 ? [oldItemsLine(cutOld)] : []), ...kept.map((each) => each.line), item.line];
+        if (textSize(`${header}${lines.join("\n")}`, unit) > budget) break;
         kept.push(item);
-        size += added;
       }
-      if (kept.length > 0) return { text: `${header}${kept.map((item) => item.line).join("\n")}`, through: kept.at(-1)!.id };
-      if (items.length === 0 && oldLine !== null && textSize(`${header}${oldLine}`, unit) <= budget) return { text: `${header}${oldLine}`, through: newest };
+      if (kept.length > 0) {
+        const through = throughAfter(kept.length, kept.at(-1)!.id);
+        const cutOld = oldUpTo(through);
+        const excluded = futureFailedChecks(through);
+        const keptLines = kept.map((item) => (excluded.size > 0 && checked(item.change.event) ? changeLine(store, item.change, logins, excluded) : item.line));
+        const lines = [...(cutOld.length > 0 ? [oldItemsLine(cutOld)] : []), ...keptLines];
+        return { text: `${header}${lines.join("\n")}`, through };
+      }
+
+      const oldBeforeFirst = items.length === 0 ? old : old.filter(({ event }) => event.id < items[0]!.id);
+      if (oldBeforeFirst.length > 0) {
+        const text = `${header}${oldItemsLine(oldBeforeFirst)}`;
+        if (textSize(text, unit) <= budget) return { text, through: throughAfter(0, oldBeforeFirst.at(-1)!.event.id) };
+        return { text: "", through: null };
+      }
+
+      if (shorten && items.length > 0) {
+        const first = items[0]!;
+        const through = throughAfter(1, first.id);
+        const cutOld = oldUpTo(through);
+        const prefix = cutOld.length > 0 ? `${oldItemsLine(cutOld)}\n` : "";
+        const remaining = budget - textSize(`${header}${prefix}`, unit);
+        const excluded = futureFailedChecks(through);
+        const baseLine = excluded.size > 0 && checked(first.change.event) ? changeLine(store, first.change, logins, excluded) : first.line;
+        const short = shortenItemLine(store, first.change.event, baseLine, remaining, unit);
+        if (short !== null) return { text: `${header}${prefix}${short}`, through };
+      }
       return { text: "", through: null };
     },
   };
@@ -540,12 +612,15 @@ export function readOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
 /**
  * The section telling the planner what changed outside its chat since it was last told, and marks
  * those changes told; empty when nothing is new. The first time, nothing is listed: the planner
- * starts from what the record holds. The read and the mark are one transaction, so two hooks at
- * once tell each change once. With `budget`, only whole items that fit are returned and marked told.
+ * starts from what the record holds. The read and the mark are one transaction, so two turns at
+ * once tell each change once (two session starts at the same moment read and mark separately, so
+ * they may tell an item twice and never lose one). With `budget`, whole items that fit are returned
+ * and marked told; with `shorten` true (an empty turn's whole budget), a first item longer than the
+ * budget is told shortened with the tool that shows the rest.
  */
-export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_MAX, budget?: number, unit: TextUnit = "characters"): string {
+export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_MAX, budget?: number, unit: TextUnit = "characters", shorten: boolean = true): string {
   return store.transaction(() => {
-    const { text, through } = readOutsideChanges(store, max).fit(budget, unit);
+    const { text, through } = readOutsideChanges(store, max).fit(budget, unit, shorten);
     markOutsideChangesTold(store, through);
     return text;
   });

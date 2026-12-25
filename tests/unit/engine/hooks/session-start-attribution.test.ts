@@ -81,8 +81,8 @@ describe("the attribution lines", () => {
     withStore((store) => {
       for (let n = 0; n < 40; n += 1) store.createIssue({ kind: "agent", role: "planner", host: "test" }, { title: `an issue with a long title number ${n}` });
     });
-    const context = start({ hostFamily: "Claude", budget: 600 });
-    expect(context.length).toBeLessThanOrEqual(600);
+    const context = start({ hostFamily: "Claude", budget: 540 });
+    expect(context.length).toBeLessThanOrEqual(540);
     expect(context).toContain("cut to fit");
     expect(read(context)).toEqual(lines("Claude"));
   });

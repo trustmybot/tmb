@@ -137,3 +137,21 @@ test("with a budget, cuts only between items and leaves the rest for the next tu
   ]);
   expect(takePendingNews(store, false, 1_000, "bytes")).toBe("");
 });
+
+test("an item longer than an empty turn's whole budget is told shortened within it and moves on", () => {
+  const longId = mirrored({ title: "长".repeat(80), remote_url: `https://github.com/o/r/issues/long-${"a".repeat(200)}` });
+  const nextId = mirrored({ title: "Short" });
+  supersede(keep(longId, "title"), keep(nextId, "labels"));
+
+  // Budget smaller than heading + gaveWay intro + full longId line + "and 1 more", but large enough for a shortened line.
+  const budget = 360;
+  const first = takePendingNews(store, false, budget, "bytes");
+  expect(Buffer.byteLength(first, "utf8")).toBeLessThanOrEqual(budget);
+  expect(first).toContain(`- title of ${longId}`);
+  expect(first).toContain("cut to fit");
+  expect(first).toContain("issue_get");
+
+  const second = takePendingNews(store, false, 1_000, "bytes");
+  expect(listed(second)).toEqual([`- labels of ${nextId} "Short", "https://github.com/o/r/issues/2"`]);
+  expect(takePendingNews(store, false, 1_000, "bytes")).toBe("");
+});

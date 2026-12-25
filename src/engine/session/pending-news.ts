@@ -3,7 +3,7 @@
 import { changeLabel, type PendingChange, type Store } from "../record/index.ts";
 import { runningName } from "../platform/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";
-import { textSize, type TextUnit } from "./fit.ts";
+import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
 import { BEFORE_ANY_EVENT } from "./outside-changes.ts";
 import { hasWithheldTitle, linkTo, quoted, strangerOf, titleOf, TITLES_WITHHELD_LINE } from "./post-author.ts";
 
@@ -13,8 +13,13 @@ export const PENDING_NEWS_MAX = 10;
 
 /** One read of pending news, fitted to any budget without marking items told yet. */
 export type PendingNewsPlan = {
-  /** The section whose items fit whole in `budget` (unlimited when omitted), and the event id to mark told; `through` is null when nothing should be marked. */
-  fit(budget?: number, unit?: TextUnit): { text: string; through: string | null };
+  /**
+   * The section whose items fit in `budget` (unlimited when omitted), and the event id to mark told;
+   * `through` is null when nothing should be marked. With `shorten` true (an empty turn's whole
+   * budget), a first item longer than the remaining room is told shortened with the tool that shows
+   * the rest so news always moves on.
+   */
+  fit(budget?: number, unit?: TextUnit, shorten?: boolean): { text: string; through: string | null };
 };
 
 /** Marks pending news up to `through` as told, never moving the cursor backwards. */
@@ -26,7 +31,9 @@ export function markPendingNewsTold(store: Store, through: string | null): void 
 
 /**
  * Reads what the planner should be told of pending changes without marking them told yet, so a
- * caller with a budget can fit whole items and mark only what the text sent holds.
+ * caller with a budget can fit whole items and mark only what the text sent holds. Reading and
+ * marking in two transactions (as a session start does) means two starts at the same moment may
+ * tell an item twice and never lose one.
  */
 export function readPendingNews(store: Store, atStart: boolean): PendingNewsPlan {
   const told = store.pendingToldThrough() ?? BEFORE_ANY_EVENT;
@@ -42,10 +49,11 @@ export function readPendingNews(store: Store, atStart: boolean): PendingNewsPlan
   const logins = loginsByRepo(store);
   const lines = named.map((change) => gaveWayLine(store, change, logins));
 
-  const render = (count: number): string => {
-    const parts = [...(waiting === "" ? [] : [waiting]), ...(count === 0 ? [] : [gaveWayPart(lines.slice(0, count), changes.length - count)])];
+  const renderLines = (keptLines: readonly string[], left: number, includeWaiting: boolean = true): string => {
+    const parts = [...(includeWaiting && waiting !== "" ? [waiting] : []), ...(keptLines.length === 0 ? [] : [gaveWayPart(keptLines, left)])];
     return parts.length === 0 ? "" : `${PENDING_NEWS_HEADING}\n\n${parts.join("\n\n")}`;
   };
+  const render = (count: number): string => renderLines(lines.slice(0, count), changes.length - count);
   const throughFor = (count: number): string | null => {
     // With some left for the next time, told only up to the last one named.
     const through = gaveWay.length > count ? (count === 0 ? null : gaveWay[count - 1]!.id) : newest;
@@ -53,11 +61,30 @@ export function readPendingNews(store: Store, atStart: boolean): PendingNewsPlan
   };
 
   return {
-    fit(budget?: number, unit: TextUnit = "characters") {
+    fit(budget?: number, unit: TextUnit = "characters", shorten: boolean = false) {
       if (budget === undefined) return { text: render(named.length), through: throughFor(named.length) };
       for (let count = named.length; count >= 1; count -= 1) {
         const text = render(count);
         if (textSize(text, unit) <= budget) return { text, through: throughFor(count) };
+      }
+      if (shorten && named.length > 0) {
+        const suffix = "… (cut to fit; issue_get shows the rest)";
+        const suffixSize = textSize(suffix, unit);
+        const first = named[0]!;
+        const issue = store.getIssue(first.issueId)!;
+        const link = strangerOf(store, "issue", first.issueId, logins) === null ? linkTo(issue.remoteUrl) : "";
+        const compact = `- ${changeLabel(first)} of ${first.issueId}${link}`;
+        const withheldExtra = hasWithheldTitle(lines[0]!) ? `\n\n${TITLES_WITHHELD_LINE}` : "";
+        for (const includeWaiting of waiting === "" ? [false] : [true, false]) {
+          const shell = renderLines([""], changes.length - 1, includeWaiting);
+          const limit = budget - textSize(shell, unit) - textSize(withheldExtra, unit);
+          if (limit - suffixSize <= 2) continue;
+          const source = link !== "" && textSize(compact, unit) + suffixSize <= limit ? compact : lines[0]!;
+          const prefix = sliceToSize(source, limit - suffixSize, unit).trimEnd();
+          if (prefix === "" || prefix === "-") continue;
+          const text = renderLines([`${prefix}${suffix}`], changes.length - 1, includeWaiting);
+          if (textSize(text, unit) <= budget) return { text, through: throughFor(1) };
+        }
       }
       if (waiting !== "") {
         const text = render(0);
@@ -72,12 +99,14 @@ export function readPendingNews(store: Store, atStart: boolean): PendingNewsPlan
 /**
  * The section, and marks what it says as told; empty when there is nothing to say. `atStart` counts what waits whenever anything
  * does; else it is counted only when one began to wait since the planner was last told. The read and the mark are one
- * transaction, so two sessions name each change that was not applied once. A record never told of any names them all.
- * With `budget`, only whole items that fit are returned and marked told.
+ * transaction, so two turns at once name each change that was not applied once (two session starts at the same moment read
+ * and mark separately, so they may tell an item twice and never lose one). A record never told of any names them all.
+ * With `budget`, whole items that fit are returned and marked told; with `shorten` true (an empty turn's whole budget), a
+ * first item longer than the budget is told shortened with the tool that shows the rest.
  */
-export function takePendingNews(store: Store, atStart: boolean, budget?: number, unit: TextUnit = "characters"): string {
+export function takePendingNews(store: Store, atStart: boolean, budget?: number, unit: TextUnit = "characters", shorten: boolean = true): string {
   return store.transaction(() => {
-    const { text, through } = readPendingNews(store, atStart).fit(budget, unit);
+    const { text, through } = readPendingNews(store, atStart).fit(budget, unit, shorten);
     markPendingNewsTold(store, through);
     return text;
   });

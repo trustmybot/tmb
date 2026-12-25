@@ -383,6 +383,186 @@ describe("the session start", () => {
       }
     }
   });
+
+  test("an oversized outside change (10 failed checks with 3 long Chinese failure names each) and a user's note after it are both told within two turns, each at most 10,000 bytes", () => {
+    const human = { kind: "human" } as const;
+    const syncer = { kind: "tmb", source: "syncer" } as const;
+    const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
+    const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
+
+    let issueId = "";
+    let prId = "";
+    withStore((store) => {
+      issueId = store.createIssue(human, { title: "Ship feature" });
+      const feature = store.createFeature(PLANNER, { name: "feat/ci", baseBranch: "main", baseCommit: "abc1234" });
+      prId = store.mirror.createMirrored(syncer, "pull_request", {
+        repo_id: store.mirror.repoId(syncer, "."),
+        url: "https://github.com/o/r/pull/26",
+        state: "open",
+        checks: "pending",
+        remote: "github.com/o/r",
+        remote_id: "P26",
+        feature_id: feature,
+        link_source: "tmb",
+      });
+    });
+
+    // Establish plannerToldThrough.
+    adapter.answerHook("session-start", startInput, RUN);
+
+    const noteBody = "Please prioritize fixing the flaky check first";
+    withStore((store) => {
+      store.mirror.updateMirrored(syncer, "pull_request", prId, { head_commit: "aaa1111", checks: "failure" });
+      store.recordFailedChecks(
+        syncer,
+        prId,
+        Array.from({ length: 10 }, (_, n) => ({
+          remoteId: `CR${n}`,
+          name: `ci-job-${n}`,
+          headCommit: "aaa1111",
+          conclusion: "failure",
+          endedAt: null,
+          url: `https://ci.example/runs/${n}`,
+          failures: Array.from({ length: 3 }, (_, k) => `测试失败详情_${n}_${k}_${"测".repeat(70)}`),
+        })),
+      );
+      store.appendComment(human, { issueId, kind: "note", body: noteBody });
+    });
+
+    const firstTurn = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+    const secondTurn = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+    const thirdTurn = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+
+    expect(Buffer.byteLength(firstTurn, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+    expect(Buffer.byteLength(secondTurn, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+    expect(firstTurn).toContain("pull request #26 https://github.com/o/r/pull/26");
+    expect(firstTurn).toContain('checks failed: "failure"');
+    expect(firstTurn).toContain("failed_check_list");
+    expect(firstTurn).toContain("cut to fit");
+    const both = [firstTurn, secondTurn];
+    expect(both.filter((text) => text.includes(noteBody))).toHaveLength(1);
+    expect(thirdTurn).toBe("");
+  });
+
+  test("with 90 old issues and 19 new ones with long titles, one start and the turns after it tell each new one once and the count of the old ones once", () => {
+    const syncer = { kind: "tmb", source: "syncer" } as const;
+    const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
+    const resumeInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "resume" });
+    const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
+
+    // Establish plannerToldThrough.
+    adapter.answerHook("session-start", startInput, RUN);
+
+    const newIssueIds: string[] = [];
+    withStore((store) => {
+      for (let i = 1; i <= 90; i++) {
+        store.mirror.createMirrored(syncer, "issue", {
+          title: `Old issue ${i}`,
+          state: "open",
+          remote: "github.com/o/r",
+          remote_id: `OLD${i}`,
+          remote_url: `https://github.com/o/r/issues/old-${i}`,
+          past: true,
+        });
+      }
+      for (let i = 1; i <= 19; i++) {
+        const id = store.mirror.createMirrored(syncer, "issue", {
+          title: `新问题_${i}_${"长标题内容".repeat(20)}`,
+          state: "open",
+          remote: "github.com/o/r",
+          remote_id: `NEW${i}`,
+          remote_url: `https://github.com/o/r/issues/new-${i}-${"a".repeat(240)}`,
+          remote_author: "mia",
+          author_association: "MEMBER",
+        });
+        newIssueIds.push(id);
+      }
+    });
+
+    const texts: string[] = [];
+    const resumed = adapter.answerHook("session-start", resumeInput, RUN) as string;
+    expect(Buffer.byteLength(resumed, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+    texts.push(resumed);
+
+    for (let step = 0; step < 20; step++) {
+      const turnText = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+      expect(Buffer.byteLength(turnText, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+      if (turnText === "") break;
+      texts.push(turnText);
+    }
+
+    const oldCount = texts.reduce((sum, text) => sum + (text.split("A whole read of the remote brought in 90 issues").length - 1), 0);
+    expect(oldCount).toBe(1);
+    for (const id of newIssueIds) {
+      const count = texts.reduce((sum, text) => sum + (text.split(`- ${id} `).length - 1), 0);
+      expect(count).toBe(1);
+    }
+    expect(adapter.answerHook("user-prompt-submit", promptInput, RUN)).toBe("");
+  });
+
+  test("hosted and local, with a freeze, refreshed files, doctor and 10 edits that gave way to GitHub, holds the freeze line and the planner's attribution lines within 10,000 bytes with the whole role", () => {
+    const human = { kind: "human" } as const;
+    const syncer = { kind: "tmb", source: "syncer" } as const;
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-role-")));
+    const wholeRole = (() => {
+      try {
+        return (adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: emptyDir }), RUN) as string).trim();
+      } finally {
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })();
+
+    for (const mode of ["hosted", "local"] as const) {
+      const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `tmb-codex-freeze-attr-${mode}-`)));
+      try {
+        const opened = openRecord({}, dir);
+        try {
+          opened.store.recordFreeze(human, { reason: "release freeze" });
+          for (let i = 1; i <= 10; i++) {
+            const issueId = opened.store.mirror.createMirrored(syncer, "issue", {
+              title: `Mirrored issue ${i} with a descriptive title`,
+              state: "open",
+              remote: "github.com/o/r",
+              remote_id: `I${i}`,
+              remote_url: `https://github.com/o/r/issues/${i}`,
+            });
+            const change = opened.store.pendingChanges.keep(human, {
+              issueId,
+              field: "title",
+              value: `Mine ${i}`,
+              base: `Old ${i}`,
+              baseUpdatedAt: null,
+              askedAt: new Date().toISOString(),
+              state: "waiting",
+              why: null,
+              theirs: null,
+            });
+            opened.store.pendingChanges.update(syncer, change.id, { state: "superseded", why: "GitHub's change is newer" });
+          }
+        } finally {
+          opened.store.close();
+        }
+
+        const runBase = {
+          unattended: false,
+          refresh: () => "Refreshed Codex host files after tmb update.",
+          doctor: () => "2 things need a look; run tmb doctor.",
+          ...(mode === "local" ? { localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } } : {}),
+        };
+        const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: dir, source: "startup" });
+        const text = adapter.answerHook("session-start", startInput, runBase) as string;
+
+        expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+        expect(text).toContain(wholeRole);
+        expect(text).toContain("release freeze");
+        expect(text).toContain("## Attribution lines");
+        expect(text).toContain("Powered by [Trust My Bot]");
+        expect(text).toContain(mode === "local" ? "Posted by gpt-oss via [Trust My Bot]" : "Posted by Codex via [Trust My Bot]");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
 });
 
 describe("a tool call", () => {

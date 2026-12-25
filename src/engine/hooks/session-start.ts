@@ -43,10 +43,10 @@ function unansweredQuestionLines(store: Store, projectDir: string): string[] {
  * found in the project. Facts only; what the planner does with them is the onboarding skill's. When
  * all are set, only the lines of the questions the Human has not answered, else empty.
  */
-function emptySettingsSection(store: Store, projectDir: string): string {
+function emptySettingsSection(store: Store, projectDir: string, includeQuestions: boolean = true): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
-  const unanswered = unansweredQuestionLines(store, projectDir);
+  const unanswered = includeQuestions ? unansweredQuestionLines(store, projectDir) : [];
   if (empty.length === 0) return unanswered.map((line) => `\n\n${line}`).join("");
   const sync = syncAnswered(settings.sync) ? [] : [issueSyncUnansweredLine(settings.sync)];
   const detected = detectedSettings(projectDir);
@@ -405,6 +405,8 @@ type RecordStates = {
     outside: OutsideChangesPlan;
     pendingFull: { text: string; through: string | null };
     outsideFull: { text: string; through: string | null };
+    frozen: string;
+    attribution: string;
     questions: string;
     shortestRest: string;
   };
@@ -440,11 +442,13 @@ class SessionStart {
 
   /**
    * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
-   * the normal order; when not even the shortest fits, the host's note, refreshed files, doctor,
-   * unanswered questions, then whole pending news and outside changes that fit come first, and the
-   * shortest version's lists take what is left. Each step with an effect runs once, and one-time
-   * news is marked told only when sent whole. Never throws: a missing record gives no state, a bad
-   * one a line naming the problem.
+   * the normal order; when not even the shortest fits, the host's note, freeze line, attribution
+   * lines, refreshed files, doctor, unanswered questions, then whole pending news and outside
+   * changes that fit come first, and the shortest version's lists take what is left (without
+   * repeating the questions in the settings section). Each step with an effect runs once, and
+   * one-time news is marked told only after fitting, in a second transaction, so two starts at the
+   * same moment may tell an item twice and never lose one. Never throws: a missing record gives no
+   * state, a bad one a line naming the problem.
    */
   private plannerState(budget: number | undefined, texts: SessionStartTexts, unit: TextUnit): string {
     const { hostNote } = texts;
@@ -478,14 +482,14 @@ class SessionStart {
         sent = fitState(candidates, budget, texts.budget, unit);
       } else {
         const contentLimit = budget - noteSize;
-        const priority = joined([hostNoteSection(hostNote), ...findings, record.news.questions]).trimEnd();
+        const priority = joined([hostNoteSection(hostNote), record.news.frozen, record.news.attribution, ...findings, record.news.questions]).trimEnd();
         const parts: string[] = priority === "" ? [] : [priority];
         let used = priority === "" ? 0 : textSize(priority, unit);
         const roomForNext = () => (parts.length === 0 ? contentLimit : contentLimit - used - 2);
 
         const pendingRoom = roomForNext();
         if (pendingRoom > 0) {
-          const fittedPending = record.news.pending.fit(pendingRoom, unit);
+          const fittedPending = record.news.pending.fit(pendingRoom, unit, false);
           if (fittedPending.text !== "") {
             used += (parts.length === 0 ? 0 : 2) + textSize(fittedPending.text, unit);
             parts.push(fittedPending.text);
@@ -495,7 +499,7 @@ class SessionStart {
 
         const outsideRoom = roomForNext();
         if (outsideRoom > 0) {
-          const fittedOutside = record.news.outside.fit(outsideRoom, unit);
+          const fittedOutside = record.news.outside.fit(outsideRoom, unit, false);
           if (fittedOutside.text !== "") {
             used += (parts.length === 0 ? 0 : 2) + textSize(fittedOutside.text, unit);
             parts.push(fittedOutside.text);
@@ -565,7 +569,7 @@ class SessionStart {
       const changed = drift === "" ? "" : `\n\n${drift}`;
       const settings = emptySettingsSection(opened.store, projectDir);
       const questions = unansweredQuestionLines(opened.store, projectDir).join("\n\n");
-      const unsetSettings = emptySettings(readSettings(opened.store)).length > 0 ? settings : "";
+      const unsetSettings = emptySettingsSection(opened.store, projectDir, false);
       const notes = [newRemoteNames(opened.store, projectDir), unreadTeamsNote(opened.store, projectDir)].filter(({ text }) => text !== "");
       this.markRemoteNotes = notes.length === 0 ? null : (open, sent) => notes.forEach((note) => note.mark(open, sent));
       const fromRemote = notes.map(({ text }) => `\n\n${text}`).join("");
@@ -600,11 +604,11 @@ class SessionStart {
       const rendered = sizes.map(renderWork);
       const states = rendered.map(({ work, withheld, map }) => `${head}${withheld}${work}${settings}${fromRemote}${backfills}${map}${told}`);
       const shortest = rendered.at(-1)!;
-      const shortestHead = [frozen, attribution, gaps].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
+      const shortestHead = gaps === "" ? "" : `${gaps}\n\n`;
       const shortestRest = `${shortestHead}${shortest.withheld}${shortest.work}${unsetSettings}${fromRemote}${backfills}${shortest.map}`;
       return {
         states,
-        news: { pending, outside, pendingFull, outsideFull, questions, shortestRest },
+        news: { pending, outside, pendingFull, outsideFull, frozen, attribution, questions, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };

@@ -37,12 +37,12 @@ export function plannerTurnOn(store: Store, host?: string, budget?: number, unit
   const parts: string[] = [];
   let remaining = budget;
   for (const take of [
-    (limit: number | undefined) => takePendingNews(store, false, limit, unit),
-    (limit: number | undefined) => takeOutsideChanges(store, OUTSIDE_CHANGES_MAX, limit, unit),
+    (limit: number | undefined, shorten: boolean) => takePendingNews(store, false, limit, unit, shorten),
+    (limit: number | undefined, shorten: boolean) => takeOutsideChanges(store, OUTSIDE_CHANGES_MAX, limit, unit, shorten),
   ]) {
     const partBudget = remaining === undefined ? undefined : parts.length === 0 ? remaining : Math.max(0, remaining - 2);
     if (partBudget !== undefined && partBudget <= 0) break;
-    const text = orNothing(() => take(partBudget));
+    const text = orNothing(() => take(partBudget, parts.length === 0));
     if (text === "") continue;
     parts.push(text);
     if (remaining !== undefined) remaining = Math.max(0, partBudget! - textSize(text, unit));
