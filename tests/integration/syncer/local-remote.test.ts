@@ -79,16 +79,16 @@ describe("the syncer against a local remote", () => {
     for (const line of lists) expect(line).toContain("If-None-Match: W/");
   });
 
-  test("the batched ask goes to the remote only for what changed: a GraphQL POST for the new pull request and one for its failed checks, then one a poll while no check is known to have passed on it", async () => {
+  test("the batched ask goes to the remote only for what changed: a GraphQL POST for the new items and one for the failed checks, then one a poll while no check is known to have passed; one more each poll reads the open issue's fields", async () => {
     github.openIssue("Open");
     const pullRequest = github.openPullRequest("Mirror", "mirror");
     await poll();
     const asks = () => github.log().split("\n").filter((line) => line.includes("--method POST") && line.endsWith(" graphql"));
-    expect(asks()).toHaveLength(2);
-    expect(withStore((store) => store.mirror.findMirrored("pull_request", `PR_${pullRequest}`))).toMatchObject({ closes: "[]", review_decision: null, checks: null });
-    // Nothing changed, but a check that starts or finishes would not say so: its result alone is asked for again.
-    await poll();
     expect(asks()).toHaveLength(3);
+    expect(withStore((store) => store.mirror.findMirrored("pull_request", `PR_${pullRequest}`))).toMatchObject({ closes: "[]", review_decision: null, checks: null });
+    // Nothing changed, but a check that starts or finishes would not say so: its result is asked for again, and so are the issue's fields.
+    await poll();
+    expect(asks()).toHaveLength(5);
   });
 
   test("an issue closed on the remote and a new comment come in at the next forced poll", async () => {

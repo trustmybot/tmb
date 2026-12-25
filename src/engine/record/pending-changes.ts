@@ -9,8 +9,8 @@ import { LIVE_PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts
 /** A field's value: a text, a list of names, or null for none. */
 type FieldValue = string | readonly string[] | null;
 
-/** The remote's value a change is in conflict with, gave way to, or, while it waits, is to replace as the Human answered. */
-type Theirs = { value: FieldValue; changedAt: string; changedBy: string | null; token: string | null };
+/** The remote's value a change is in conflict with, gave way to, or, while it waits, is to replace as the Human answered; `changedAt` is null when the remote does not say. */
+type Theirs = { value: FieldValue; changedAt: string | null; changedBy: string | null; token: string | null };
 
 export type PendingChange = {
   id: string;
@@ -32,7 +32,7 @@ export type PendingChange = {
   shownToken: string | null;
   /** Until when a send of it that has started may still reach the remote; null when none has. */
   sendingUntil: string | null;
-  /** The remote's update time of the issue right before a send that may have reached it unheard; null when no send is in doubt. */
+  /** The remote's update time of the issue right before a send that may have reached it unheard, or for the priority, which does not move that time, the remote's own clock then; null when no send is in doubt. */
   sentAfter: string | null;
 };
 
@@ -71,7 +71,7 @@ const toPendingChange = (row: PendingChangeRow): PendingChange => ({
   askedAt: row.asked_at,
   state: row.state,
   why: row.why,
-  theirs: row.theirs === null ? null : { value: JSON.parse(row.theirs) as FieldValue, changedAt: row.theirs_changed_at!, changedBy: row.theirs_changed_by, token: row.token },
+  theirs: row.theirs === null ? null : { value: JSON.parse(row.theirs) as FieldValue, changedAt: row.theirs_changed_at, changedBy: row.theirs_changed_by, token: row.token },
   shownToken: row.shown_token,
   sendingUntil: row.sending_until,
   sentAfter: row.sent_after,

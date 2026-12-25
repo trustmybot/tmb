@@ -177,7 +177,7 @@ On an issue, a comment or a pull request written by the [`account`](CONFIG.md#ac
 | Everything else worth a search | See [the label groups](#the-label-groups) | Labels | Labels |
 
 - **Example 1.** The planner files a bug it rates high. The issue's type is bug and its priority is high. It carries no label for either.
-- **Example 2.** The Human changes the issue's `Priority` field on GitHub. The next sync brings it into the record ([TRAJECTORY.md](TRAJECTORY.md#the-priority-follows-githubs-field)).
+- **Example 2.** The Human changes the issue's `Priority` field on GitHub. The next sync brings it into the record while the issue is open; a closed issue's comes in when the issue next changes ([TRAJECTORY.md](TRAJECTORY.md#a-field-change-does-not-move-an-issues-updated_at)).
 - **Edge case 1.** The remote has no such field, such as a repo with no issue types. The record still keeps the type and the priority, and a search through tmb still uses them. tmb makes no label to stand in for the field, and no field `Priority` or option of it: the Human's change to a mirrored issue's priority is then refused, naming what is missing.
 - **Edge case 2.** The remote's field has a value outside tmb's four priorities. The record keeps it as it is and orders it last.
 

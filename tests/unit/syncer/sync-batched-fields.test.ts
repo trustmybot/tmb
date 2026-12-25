@@ -287,8 +287,8 @@ describe("the labels of a repo", () => {
     expect(issue.labels).toBe('["bug","theme/x"]');
     withStore((store) => store.rebuildProjections());
     expect(labels()).toEqual(held);
-    // The five lists and the one batched ask, which does not ask for labels.
-    expect(asked.map((one) => /^graphql query\(\$ids|(?<=\/tmb\/)[a-z/]+(?=\?)/.exec(one)?.[0])).toEqual(["issues", "issues/comments", "pulls/comments", "pulls", "milestones", "graphql query($ids"]);
+    // The five lists, the one batched ask, which does not ask for labels, and the ask for the issue fields.
+    expect(asked.map((one) => /^graphql query\(\$ids|(?<=\/tmb\/)[a-z/]+(?=\?)/.exec(one)?.[0])).toEqual(["issues", "issues/comments", "pulls/comments", "pulls", "milestones", "graphql query($ids", "graphql query($ids"]);
     expect(asked.at(-1)).not.toContain("labels");
   });
 

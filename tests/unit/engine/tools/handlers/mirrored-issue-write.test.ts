@@ -99,7 +99,7 @@ describe("a change to a mirrored issue's priority", () => {
   const WHY = "GitHub's issue field Priority of o has no option \"low\", and tmb makes none: its options are High";
   /** A remote that took the call's other fields and not its priority. */
   const leaving = (left: { why: string; temporary?: true }, held: Partial<RemoteIssueState> = {}): RemoteIssueWriter => async (target, edit, beforeSend) => {
-    beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" });
+    beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "", readAt: target.remoteUpdatedAt ?? "" });
     const answer = await taking({ fields: { Effort: "5", Priority: "High" }, ...held }).writer(target, edit);
     return { ...(answer as Extract<typeof answer, { ok: true }>), left: { field: "priority", ...left } };
   };

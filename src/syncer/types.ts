@@ -203,8 +203,8 @@ export type ReviewThread = {
   comments: { remoteId: string; minimized: boolean | null; minimizedReason: string | null }[];
 };
 
-/** One change on an item's timeline: what it did, in the remote's words such as closed or renamed_title, the login that did it, null when the remote names none, and when; `field` names the issue field a change of one was made to. */
-export type TimelineItem = { kind: string; account: string | null; at: string; field?: string };
+/** One change on an item's timeline: what it did, in the remote's words such as closed or renamed_title, the login that did it, null when the remote names none, and when; `field` names the issue field a change of one was made to, and `value` what it set, null for none, left out when the remote does not say. */
+export type TimelineItem = { kind: string; account: string | null; at: string; field?: string; value?: string | null };
 
 /**
  * What a list gives of an issue or a pull request, read by the batched ask instead, for a row held from before the
@@ -248,6 +248,8 @@ export type RemoteDetails = {
   /** A pull request's newest reviews and review threads; `cut` when it has more than were read. */
   reviews?: { items: RemoteReview[]; cut: boolean };
   threads?: { items: ReviewThread[]; cut: boolean };
+  /** An issue's: its issue fields now, by name, each value as text; `whole` is false when some value could not be read. Only an ask for them gives them. */
+  issueFields?: { values: Record<string, string>; whole: boolean };
   /** An issue's: the remote id of its parent issue, or null when it has none. */
   parent?: string | null;
   /** An issue's: the remote ids of the issues it is blocked by. */
@@ -277,6 +279,8 @@ export type DetailsAnswer = {
   requests: number;
   failure: { cannot: Cannot; why: string; waitUntil: string | null } | null;
   rejected: { id: string; why: string }[];
+  /** The remote's server knows no issue fields in GraphQL, so an ask for them found nothing. */
+  lacksIssueFields?: true;
   /** Whether the sign-in lacks the scope a Project needs; left out when no answer told. */
   lacksProjectScope?: boolean;
 };

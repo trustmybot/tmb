@@ -342,8 +342,12 @@ const ISSUE_FIELD_EVENTS = ["IssueFieldAddedEvent", "IssueFieldChangedEvent", "I
 const PULL_REQUEST_EVENTS = [...SHARED_EVENTS, "MergedEvent", "ConvertToDraftEvent", "ReadyForReviewEvent", "ReviewRequestedEvent", "ReviewRequestRemovedEvent"];
 /** An event type as `itemTypes` names it: `RenamedTitleEvent` is RENAMED_TITLE_EVENT. */
 const itemType = (type: string): string => type.replace(/(?<=[a-z])(?=[A-Z])/g, "_").toUpperCase();
-const askTimeline = (types: readonly string[], alias = "timeline", more = ""): string =>
-  `${alias}: timelineItems(itemTypes: [${types.map(itemType).join(", ")}], last: ${TIMELINE_PAGE}) { nodes { __typename ${types.map((type) => `... on ${type} { createdAt actor { login }${more} }`).join(" ")} } }`;
+const askTimeline = (types: readonly string[], alias = "timeline", more: (type: string) => string = () => ""): string =>
+  `${alias}: timelineItems(itemTypes: [${types.map(itemType).join(", ")}], last: ${TIMELINE_PAGE}) { nodes { __typename ${types.map((type) => `... on ${type} { createdAt actor { login }${more(type)} }`).join(" ")} } }`;
+/** What a change of an issue field says beside when and who: the field, and the value it set; a removal sets none. */
+const FIELD_NAME = "{ ... on IssueFieldCommon { name } }";
+const SET_VALUE: Readonly<Record<string, string>> = { IssueFieldAddedEvent: " value", IssueFieldChangedEvent: " newValue" };
+const fieldEvent = (type: string): string => ` issueField ${FIELD_NAME}${SET_VALUE[type] ?? ""}`;
 
 /**
  * The fields a GitHub Enterprise Server may not have, in groups: a group is asked for or left out whole. A server
@@ -369,7 +373,7 @@ const FIELD_GROUPS = {
     fields: [],
     types: [...ISSUE_FIELD_EVENTS, "IssueFieldCommon"],
     argument: "itemTypes",
-    ask: () => askTimeline(ISSUE_FIELD_EVENTS, "fieldTimeline", " issueField { ... on IssueFieldCommon { name } }"),
+    ask: () => askTimeline(ISSUE_FIELD_EVENTS, "fieldTimeline", fieldEvent),
   },
   pullRequestTimeline: { on: "PullRequest", fields: [], types: PULL_REQUEST_EVENTS, argument: "itemTypes", ask: () => askTimeline(PULL_REQUEST_EVENTS) },
   size: { on: "PullRequest", fields: ["additions", "deletions", "changedFiles"], ask: () => "additions deletions changedFiles" },
@@ -410,10 +414,26 @@ const LIST_FIELD_GROUPS = {
   autoMerge: { on: "PullRequest", fields: ["autoMergeRequest"], types: ["AutoMergeRequest"], ask: () => "autoMergeRequest { mergeMethod }" },
 } satisfies Record<string, FieldGroup>;
 
-export type FieldGroupName = keyof typeof FIELD_GROUPS | keyof typeof LIST_FIELD_GROUPS;
+/** How many issue field values one ask reads of an issue; one with more is left as it is held. */
+const FIELD_VALUES_PAGE = 100;
+/** The kinds of an issue field that hold one value, each with what asks for it: `value` is text in one and a number in another, so each has a name of its own. */
+const FIELD_VALUES = { SingleSelect: "name", Text: "text: value", Number: "number: value", Date: "date: value" };
+/** An issue's issue fields as they are now, a group only `issueFieldsQuery` asks for: a list gives them, but only of an issue it shows as changed. */
+const VALUE_GROUPS = {
+  issueFieldValues: {
+    on: "Issue",
+    fields: ["issueFieldValues"],
+    types: [...Object.keys(FIELD_VALUES).map((kind) => `IssueField${kind}Value`), "IssueFieldCommon"],
+    ask: () =>
+      `issueFieldValues(first: ${FIELD_VALUES_PAGE}) { nodes { __typename ${Object.entries(FIELD_VALUES).map(([kind, value]) => `... on IssueField${kind}Value { ${value} field ${FIELD_NAME} }`).join(" ")} } pageInfo { hasNextPage } }`,
+  },
+} satisfies Record<string, FieldGroup>;
+
+export type FieldGroupName = keyof typeof FIELD_GROUPS | keyof typeof LIST_FIELD_GROUPS | keyof typeof VALUE_GROUPS;
 const GROUPS = Object.entries(FIELD_GROUPS) as [FieldGroupName, FieldGroup][];
 const TIMELINES: readonly FieldGroupName[] = ["issueTimeline", "issueFieldTimeline", "pullRequestTimeline"];
 const LIST_GROUPS = Object.entries(LIST_FIELD_GROUPS) as [FieldGroupName, FieldGroup][];
+const ALL_GROUPS = [...GROUPS, ...LIST_GROUPS, ...(Object.entries(VALUE_GROUPS) as [FieldGroupName, FieldGroup][])];
 /** Every group but the timelines, for an ask that wants only who made each change. */
 export const ALL_BUT_TIMELINE: ReadonlySet<FieldGroupName> = new Set(GROUPS.map(([name]) => name).filter((name) => !TIMELINES.includes(name)));
 /** Every group a poll's ask reads, for an ask that wants only the list's fields. */
@@ -453,6 +473,22 @@ export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupN
 }`;
 }
 
+/**
+ * The issue fields of up to DETAILS_BATCH issues, and their newest changes, which say who set each and when: GitHub leaves an issue's
+ * `updated_at` as it was when only a field changes, so no list shows it. Two lists an issue, so by GitHub's rules 2 points and at most 13,000
+ * nodes for 100 issues. The changes come in the same ask, so a value and the event that set it are of one moment.
+ */
+export function issueFieldsQuery(without: ReadonlySet<FieldGroupName> = new Set()): string {
+  const groups = ALL_GROUPS.filter(([name]) => (name === "issueFieldValues" || name === "issueFieldTimeline") && !without.has(name));
+  return `query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on Issue {
+      id${groups.map(([, group]) => `\n      ${group.ask("")}`).join("")}
+    }
+  }
+}`;
+}
+
 /** Whether a GraphQL answer's errors say the sign-in lacks the scope a Project needs; one such error comes for each refused field. */
 export const refusesProjectScope = (errors: readonly unknown[]): boolean =>
   errors.some((error) => (error as Json | null)?.type === "INSUFFICIENT_SCOPES" && text((error as Json).message).includes(PROJECT_SCOPE));
@@ -480,7 +516,7 @@ export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
     return said === null ? [] : [{ type: said[2]!, field: said[1]! }];
   });
   const outOfScope = refusesProjectScope(errors);
-  return [...GROUPS, ...LIST_GROUPS].filter(([name, group]) => (name === "projects" && outOfScope) || lacked.some(({ type = "", field = "", argument, ofIssueFields }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true || (argument !== undefined && group.argument === argument && (!ofIssueFields || name === "issueFieldTimeline")))).map(([name]) => name);
+  return ALL_GROUPS.filter(([name, group]) => (name === "projects" && outOfScope) || lacked.some(({ type = "", field = "", argument, ofIssueFields }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true || (argument !== undefined && group.argument === argument && (!ofIssueFields || name === "issueFieldTimeline")))).map(([name]) => name);
 }
 
 /** The remote's enum words as the record keeps the remote's words elsewhere: lowercase, as `state_reason`. */
@@ -554,9 +590,26 @@ function timelineOf(raw: Json): Pick<RemoteDetails, "timeline" | "fieldTimeline"
   if (read.length === 0) return {};
   const items = read.flat().map((one): TimelineItem => {
     const field = textOrNull(one?.issueField?.name);
-    return { kind: itemType(text(one?.__typename)).toLowerCase().replace(/_event$/, ""), account: login(one?.actor), at: text(one?.createdAt), ...(field === null ? {} : { field }) };
+    const set = one?.__typename === "IssueFieldRemovedEvent" ? null : (textOrNull(one?.newValue) ?? textOrNull(one?.value) ?? undefined);
+    return { kind: itemType(text(one?.__typename)).toLowerCase().replace(/_event$/, ""), account: login(one?.actor), at: text(one?.createdAt), ...(field === null ? {} : { field, ...(set === undefined ? {} : { value: set }) }) };
   });
   return { timeline: items.filter(({ kind, at }) => kind !== "" && at !== "").sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), ...(Array.isArray(raw.fieldTimeline?.nodes) ? { fieldTimeline: true } : {}) };
+}
+
+/**
+ * An issue node's issue fields by name, each value as text, as `fieldValues` reads a list's. Nothing when the answer has no such list, or one
+ * cut short: not read, not none. `whole` is false when it holds a value of a kind that is not read, whose field is then not known.
+ */
+function issueFieldsOf(raw: Json): Pick<RemoteDetails, "issueFields"> {
+  const nodes = raw.issueFieldValues?.nodes;
+  if (!Array.isArray(nodes) || raw.issueFieldValues.pageInfo?.hasNextPage !== false) return {};
+  const read = (nodes as (Json | null)[]).map((node): [string, string] | null => {
+    const name = text(node?.field?.name);
+    const value = [node?.name, node?.text, node?.number, node?.date].find((each) => each !== null && each !== undefined);
+    return name === "" || value === undefined ? null : [name, String(value)];
+  });
+  const values = read.filter((entry) => entry !== null);
+  return { issueFields: { values: Object.fromEntries(values.filter(([, value]) => value.trim() !== "").sort(byName)), whole: values.length === nodes.length } };
 }
 
 /** GraphQL's name for a reaction as the REST lists give it, which the record keeps: `+1` for THUMBS_UP, `heart` for HEART. */
@@ -665,7 +718,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
     const { listed } = listFieldsOf(raw);
     // An issue's reactions come with its list, so they are a field of it; a pull request's come only from this ask.
     const reactions = listed === undefined ? null : reactionGroupsOf(raw);
-    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...timelineOf(raw), ...issueLinks(raw), ...issueMarks(raw), ...given("projects", projectsOf(raw)), ...(listed === undefined ? {} : { listed: { ...listed, ...given("reactions", reactions) } }) };
+    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...timelineOf(raw), ...issueFieldsOf(raw), ...issueLinks(raw), ...issueMarks(raw), ...given("projects", projectsOf(raw)), ...(listed === undefined ? {} : { listed: { ...listed, ...given("reactions", reactions) } }) };
   }
   const closedBy = raw.state === "MERGED" ? login(raw.mergedBy) : raw.state === "CLOSED" ? lastCloser(raw) : null;
   const references = raw.closingIssuesReferences?.nodes;

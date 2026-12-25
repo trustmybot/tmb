@@ -7,7 +7,7 @@ export { HandlerError, type HandlerErrorCode } from "../platform/index.ts";
  * One field of a change that would replace a value on the remote the person was not shown: the value asked for, the remote's, when it was
  * set and by which login, null when the remote names none, and the token that replaces that value.
  */
-export type FieldConflict = { field: string; mine: string | readonly string[] | null; theirs: string | readonly string[] | null; changedAt: string; changedBy: string | null; token: string };
+export type FieldConflict = { field: string; mine: string | readonly string[] | null; theirs: string | readonly string[] | null; changedAt: string | null; changedBy: string | null; token: string };
 
 /** A change that waits for the remote or for the Human, as an answer gives it: a milestone by its title, and `token` to replace `theirs` with. */
 export type ShownPendingChange = {
@@ -20,7 +20,7 @@ export type ShownPendingChange = {
   why?: string;
   askedAt: string;
   theirs?: PendingChange["value"];
-  theirsChangedAt?: string;
+  theirsChangedAt?: string | null;
   theirsChangedBy?: string | null;
   token?: string;
 };

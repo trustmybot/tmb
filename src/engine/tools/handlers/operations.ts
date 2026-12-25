@@ -102,7 +102,7 @@ function shownValue(value: FieldConflict["mine"]): string {
 /** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again, and `pending` is the change as it is kept, `waiting` its other fields, with what becomes of them. `outcomes` says what else became of the call, each as a sentence. */
 function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], given: Readonly<Record<string, unknown>>, pending: readonly ShownPendingChange[], waiting: ReturnType<typeof outlooks>, outcomes: readonly string[]): ConflictError {
   const lines = conflicts.map(({ field, mine, theirs, changedAt, changedBy }) => {
-    const when = changedBy === null ? `changed at ${changedAt} or before, GitHub does not say by whom` : `changed at ${changedAt} by ${changedBy}`;
+    const when = changedAt === null ? "GitHub does not say when it changed" : changedBy === null ? `changed at ${changedAt} or before, GitHub does not say by whom` : `changed at ${changedAt} by ${changedBy}`;
     return `- ${field}: yours is ${shownValue(mine)}; GitHub's is ${shownValue(theirs)}, ${when}.`;
   });
   const tokens = JSON.stringify({ ...given, ...Object.fromEntries(conflicts.map(({ field, token }) => [field, token])) });

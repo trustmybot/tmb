@@ -3,7 +3,7 @@
 // through its tool. The answer is what the remote holds afterwards, or why it did not take the
 // change, in plain words. No note or decision is sent from here.
 import { type BeforeSend, PRIORITY_FIELD, priorityIn, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type UnheardSend } from "../engine/index.ts";
-import { newestChange } from "./change-accounts.ts";
+import { fieldChange, newestChange } from "./change-accounts.ts";
 import { numberInUrl } from "./fold.ts";
 import { ALL_BUT_TIMELINE, githubStatusName, type Repo, remoteName, TIMELINE_PAGE, toIssue } from "./github.ts";
 import { readDetails } from "./reader.ts";
@@ -132,7 +132,7 @@ async function priorityWrite(ask: Ask, repo: Repo, raw: Record<string, any>, wan
 /**
  * Sets or takes off the one value of the issue at `path`, with every other field left as it is: GitHub adds a value with POST and removes
  * one with DELETE, while its PUT, or the list "Update an issue" takes, would replace them all. Null once GitHub holds the value. `after` is
- * the issue's update time right before it, given back with an answer that does not say whether GitHub took it.
+ * GitHub's own time right before it, given back with an answer that does not say whether GitHub took it.
  */
 async function sendPriority(options: { ask: Ask; send: Send }, repo: Repo, path: string, { fieldId, option }: PriorityWrite, after: string, now: Date): Promise<Refused | null> {
   const unheard: UnheardSend = { fields: ["priority"], after };
@@ -195,7 +195,15 @@ function withPriority(state: RemoteIssueState, before: Readonly<Record<string, s
 /** A field in conflict, or in doubt, before the timeline says who changed it and when: `value` is the remote's as `edit` words it. */
 type Unseen = Pick<RemoteIssueConflict, "field" | "theirs" | "token"> & { value: FieldValue };
 /** The outcome of comparing an edit: the fields to write, those in conflict, and those to write unless an earlier send of them was already undone. */
-type Compared = { write: Set<RemoteIssueField>; unseen: Unseen[]; doubted: (Unseen & { after: string })[] };
+type Compared = { write: Set<RemoteIssueField>; unseen: Unseen[]; doubted: (Unseen & { wanted: FieldValue; after: string })[] };
+
+/** Stands for a time of GitHub's that its answer did not give: no event is known to be before or after it, so a send since is in doubt. */
+const UNKNOWN_TIME = "unknown";
+/** GitHub's own time as it gave this answer, never this machine's. */
+function timeOf({ headers }: Sent): string {
+  const at = Date.parse(headers.date ?? "");
+  return Number.isNaN(at) ? UNKNOWN_TIME : new Date(at).toISOString();
+}
 
 /**
  * Compares each edited field with what the remote holds now. The one rule: a field is written only over the value the person was last
@@ -235,8 +243,8 @@ function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: R
     const unseen: Unseen = { field, theirs: field === "milestone" && value !== null ? (milestoneTitle ?? String(value)) : stored, token, value };
     const after = target.sentAfter?.[field];
     if (!wasShown) compared.unseen.push(unseen);
-    // An issue GitHub did not update since that send took nothing of it.
-    else if (after !== undefined && !(Date.parse(held.remoteUpdatedAt) <= Date.parse(after))) compared.doubted.push({ ...unseen, after });
+    // An issue GitHub did not update since that send took nothing of it, but for a priority, which does not move the issue's time.
+    else if (after !== undefined && (field === "priority" || !(Date.parse(held.remoteUpdatedAt) <= Date.parse(after)))) compared.doubted.push({ ...unseen, wanted, after });
     else compared.write.add(field);
   }
   return compared;
@@ -248,33 +256,62 @@ async function timelineFor(ask: Ask, repo: Repo, held: RemoteIssue, fields: read
   return (await readDetails({ repo, ask, ids: [held.remoteId], now, without: ALL_BUT_TIMELINE })).found.get(held.remoteId);
 }
 
-/** When each field in conflict was changed on the remote, and by whom, from the issue's timeline; the issue's update time where that does not say or cannot be read. */
+/** When each field in conflict was changed on the remote, and by whom, from the issue's timeline; the issue's update time where that does not say or cannot be read, but no time for a priority, which does not move it. */
 function datedConflicts(target: RemoteIssueTarget, held: RemoteIssue, unseen: readonly Unseen[], details: RemoteDetails | undefined): RemoteIssueConflict[] {
   return unseen.map(({ value, ...conflict }) => {
+    if (conflict.field === "priority") return { ...conflict, ...madeBy(value, details) };
     const column = COLUMN_OF[conflict.field];
     const change = column === undefined ? null : newestChange({ [column]: value }, details?.timeline, target.remoteUpdatedAt, held.remoteUpdatedAt);
     return { ...conflict, changedAt: change?.at ?? held.remoteUpdatedAt, changedBy: change?.account ?? null };
   });
 }
 
+/** When and by whom the priority GitHub holds was set, by its field's own events; nulls where they do not say. */
+function madeBy(value: FieldValue, details: RemoteDetails | undefined): Pick<RemoteIssueConflict, "changedAt" | "changedBy"> {
+  const change = fieldChange(PRIORITY_FIELD, value as string | null, details?.timeline);
+  return { changedAt: change?.at ?? null, changedBy: change?.account ?? null };
+}
+
 /** Whether the timeline holds every change of this field since `after`: it was read, and its newest page reaches back that far. */
 function reachesBack(details: RemoteDetails | undefined, field: RemoteIssueField, after: string): boolean {
-  if (details?.timeline === undefined || COLUMN_OF[field] === undefined || (field === "priority" && details.fieldTimeline !== true)) return false;
+  if (details?.timeline === undefined || COLUMN_OF[field] === undefined || Number.isNaN(Date.parse(after)) || (field === "priority" && details.fieldTimeline !== true)) return false;
   const page = details.timeline.filter(({ kind }) => kind.startsWith("issue_field_") === (field === "priority"));
-  return page.length < TIMELINE_PAGE || Date.parse(page[0]!.at) <= Date.parse(after);
+  return page.length < TIMELINE_PAGE || Date.parse(page[0]!.at) < Date.parse(after);
+}
+
+/**
+ * What GitHub's events of the priority's field say of a send started at `after`: the newest since then set the value asked for, so it `arrived`;
+ * or another value, a newer change; or there is none, so it never arrived. Events that cannot be read, or do not reach back that far, leave it
+ * in doubt. GitHub's times have whole seconds, so an event of the start's own second counts as since.
+ */
+function judgePriority({ value, wanted, after, ...conflict }: Compared["doubted"][number], details: RemoteDetails | undefined): { arrived: string | null } | "write" | RemoteIssueConflict {
+  const newest = details?.timeline?.findLast(({ field, at }) => field === PRIORITY_FIELD && Date.parse(at) >= Math.floor(Date.parse(after) / 1000) * 1000);
+  if (newest === undefined) return reachesBack(details, "priority", after) ? "write" : { ...conflict, ...madeBy(value, details), inDoubt: true };
+  if (newest.value !== undefined && keyOf("priority", newest.value) === keyOf("priority", wanted)) return { arrived: newest.value };
+  return { ...conflict, changedAt: newest.at, changedBy: newest.account };
 }
 
 /**
  * Judges the fields whose earlier send may have reached the remote, though it holds the value from before it. A change of the field since
  * then means it was set back, or changed twice, so the write would undo a newer change: a conflict, dated by that change. No change
  * since means the send never arrived: the field is `write`n. A field the timeline does not tell of is a conflict in doubt; but a status,
- * always sent with its state, never arrived where the state did not.
+ * always sent with its state, never arrived where the state did not. A priority goes by its own events (judgePriority); one that `arrived` is
+ * neither written nor in conflict, and comes back in `arrived` as GitHub words it.
  */
-function settleDoubts(held: RemoteIssue, doubted: Compared["doubted"], details: RemoteDetails | undefined): { write: RemoteIssueField[]; conflicts: RemoteIssueConflict[] } {
+function settleDoubts(held: RemoteIssue, doubted: Compared["doubted"], details: RemoteDetails | undefined): { write: RemoteIssueField[]; conflicts: RemoteIssueConflict[]; arrived?: string | null } {
   const write = new Set<RemoteIssueField>();
   const conflicts: RemoteIssueConflict[] = [];
-  for (const { value, after, ...conflict } of doubted) {
+  let arrived: string | null | undefined;
+  for (const doubt of doubted) {
+    const { value, after, wanted: _wanted, ...conflict } = doubt;
     const { field } = conflict;
+    if (field === "priority") {
+      const judged = judgePriority(doubt, details);
+      if (judged === "write") write.add(field);
+      else if ("arrived" in judged) arrived = judged.arrived;
+      else conflicts.push(judged);
+      continue;
+    }
     const column = COLUMN_OF[field];
     const change = column === undefined ? null : newestChange({ [column]: value }, details?.timeline, after, held.remoteUpdatedAt);
     if (change !== null) conflicts.push({ ...conflict, changedAt: change.at, changedBy: change.account });
@@ -282,7 +319,7 @@ function settleDoubts(held: RemoteIssue, doubted: Compared["doubted"], details: 
     else if (reachesBack(details, field, after) || (field === "status" && write.has("state"))) write.add(field);
     else conflicts.push({ ...conflict, changedAt: held.remoteUpdatedAt, changedBy: null, inDoubt: true });
   }
-  return { write: [...write], conflicts };
+  return { write: [...write], conflicts, arrived };
 }
 
 /** Whether a write that got this answer may have reached the remote all the same: it is no answer, or an error of the remote's own. */
@@ -325,7 +362,11 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   const unsaid = (["labels", "assignees"] as const).filter((list) => edit[list] !== undefined && !Array.isArray(raw[list]));
   if (unsaid.length > 0) return { ok: false, why: `GitHub's answer leaves out its ${unsaid.join(" and ")}, so tmb cannot tell what the change would replace; try again`, temporary: true };
   if (edit.priority !== undefined && held.fields === null) return { ok: false, why: `GitHub's answer gives no issue fields for it, so its priority has no field ${PRIORITY_FIELD} to be written to: the repository has none, or its server is too old` };
+  const readAt = timeOf(current as Sent);
   let write: ReadonlySet<RemoteIssueField> | null = null;
+  // The priority an earlier send proved to have set, null for none, though the issue's answer was read before it.
+  let arrived: string | null | undefined;
+  const holding = (issue: RemoteIssueState): RemoteIssueState => (arrived === undefined ? issue : withPriority(issue, held.fields!, arrived));
   let remoteUpdatedAtBeforeWrite: RemoteIssueState["remoteUpdatedAt"] | undefined;
   if (edit.onlyFrom !== undefined) {
     remoteUpdatedAtBeforeWrite = held.remoteUpdatedAt;
@@ -342,7 +383,8 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
       return { ok: false, why: `its ${conflicts.map(({ field }) => field).join(", ")} on GitHub is not what the record last read`, conflicts };
     }
     for (const field of settled.write) compared.write.add(field);
-    if (compared.write.size === 0) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite };
+    arrived = settled.arrived;
+    if (compared.write.size === 0) return { ok: true, issue: holding(stateOf(held)), remoteUpdatedAtBeforeWrite };
     write = compared.write;
   } else if (target.remoteUpdatedAt !== null && raw.updated_at !== target.remoteUpdatedAt) {
     return { ok: false, why: "the issue changed on GitHub since the last sync; reload after the next sync, then make the change again" };
@@ -364,7 +406,7 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     if ("why" in found) return found;
     priority = found;
   }
-  if (options.beforeSend?.({ remote: held.remote, updatedAt: held.remoteUpdatedAt }) === false) return { ok: false, why: "the change was called off before it was sent", stopped: true };
+  if (options.beforeSend?.({ remote: held.remote, updatedAt: held.remoteUpdatedAt, readAt }) === false) return { ok: false, why: "the change was called off before it was sent", stopped: true };
   let issue = stateOf(held);
   if (priority === null || Object.keys(fields).length > 0) {
     const unheard: UnheardSend = { fields: Object.keys(fields) as RemoteIssueField[], after: held.remoteUpdatedAt };
@@ -382,8 +424,8 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
       return { ok: false, why: "GitHub's answer could not be read; the change may have reached GitHub, and the next sync brings in what it holds", temporary: true, unheard };
     }
   }
-  if (priority === null) return { ok: true, issue, remoteUpdatedAtBeforeWrite };
-  const untaken = await sendPriority(options, repo, path, priority, issue.remoteUpdatedAt, now);
+  if (priority === null) return { ok: true, issue: holding(issue), remoteUpdatedAtBeforeWrite };
+  const untaken = await sendPriority(options, repo, path, priority, readAt, now);
   if (untaken === null) return { ok: true, issue: withPriority(issue, held.fields!, priority.option), remoteUpdatedAtBeforeWrite };
   // With nothing else asked for, the whole change was not taken.
   if (Object.entries(edit).every(([field, value]) => value === undefined || field === "priority")) return untaken;

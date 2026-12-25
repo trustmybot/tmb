@@ -479,11 +479,12 @@ describe("a refusal says whether its cause can pass", () => {
 });
 
 describe("the question right before the write", () => {
-  test("is asked after the issue was read, with the repository it is in and its update time; no sends nothing", async () => {
+  test("is asked after the issue was read, with the repository it is in, its update time and GitHub's own; no sends nothing", async () => {
     const remote = takingRemote();
     const asked: unknown[] = [];
-    const answer = await writeIssue({ target: TARGET, edit: { title: "Mine" }, ask: remote.ask, send: remote.send, beforeSend: (held) => (asked.push(held), false) });
-    expect(asked).toEqual([{ remote: REMOTE, updatedAt: "2026-11-26T00:00:00Z" }]);
+    const dated: Ask = async (request) => ({ ...(await remote.ask(request)), headers: { date: "Fri, 27 Nov 2026 10:00:00 GMT" } }) as Answer;
+    const answer = await writeIssue({ target: TARGET, edit: { title: "Mine" }, ask: dated, send: remote.send, beforeSend: (held) => (asked.push(held), false) });
+    expect(asked).toEqual([{ remote: REMOTE, updatedAt: "2026-11-26T00:00:00Z", readAt: "2026-11-27T10:00:00.000Z" }]);
     expect(answer).toMatchObject({ ok: false, stopped: true });
     expect(remote.sent).toEqual([]);
   });
@@ -603,6 +604,41 @@ describe("the priority, GitHub's issue field Priority", () => {
     const { token } = (first as { conflicts: readonly RemoteIssueConflict[] }).conflicts[0]!;
     expect(await remote.write({ priority: "urgent" }, { base: base("high"), shown: { priority: token } })).toMatchObject({ ok: true });
     expect(remote.sent.map(({ method }) => method)).toEqual(["POST"]);
+  });
+
+  test("no event tells of has no time, never the issue's update time", async () => {
+    const remote = github("Low", { issue: { updated_at: "2026-11-27T12:00:00Z" } });
+    expect(await remote.write({ priority: "urgent" }, { base: base("high") })).toMatchObject({ conflicts: [{ theirs: "low", changedAt: null, changedBy: null }] });
+  });
+
+  describe("after an earlier send whose answer was lost, the issue's updated_at as it was", () => {
+    const START = "2026-11-27T10:00:00.000Z";
+    const set = (value: string, at: string) => ({ ...field("IssueFieldChangedEvent", "Priority", at, "ann"), newValue: value });
+    const again = async (events: Record<string, unknown>[], after = START) => {
+      const remote = github("High", { events, issue: { updated_at: "2026-11-26T00:00:00Z" } });
+      return { answer: await remote.write({ priority: "low" }, { sentAfter: { priority: after } }), sent: remote.sent.length };
+    };
+
+    test("no event since the start: it is sent; so with one from before it", async () => {
+      expect(await again([])).toMatchObject({ answer: { ok: true }, sent: 1 });
+      expect(await again([set("High", "2026-11-27T09:59:59Z")])).toMatchObject({ answer: { ok: true }, sent: 1 });
+    });
+
+    test("the newest event since set the value asked for: it arrived, and is not sent again", async () => {
+      expect(await again([set("Low", "2026-11-27T10:00:00Z")])).toMatchObject({ answer: { ok: true, issue: { fields: { Priority: "Low" } } }, sent: 0 });
+    });
+
+    test("a later change stands, dated by its own event", async () => {
+      const { answer, sent } = await again([set("Low", "2026-11-27T10:00:01Z"), set("High", "2026-11-27T10:05:00Z")]);
+      expect(answer).toMatchObject({ ok: false, conflicts: [{ field: "priority", theirs: "high", changedAt: "2026-11-27T10:05:00Z", changedBy: "ann" }] });
+      expect(sent).toBe(0);
+    });
+
+    test("a start GitHub gave no time for, or a page of events that ends after it, is a doubt for the Human", async () => {
+      expect(await again([], "unknown")).toMatchObject({ answer: { conflicts: [{ inDoubt: true, changedAt: null }] }, sent: 0 });
+      const others = Array.from({ length: 30 }, () => field("IssueFieldChangedEvent", "Effort", "2026-11-27T10:05:00Z", "eve"));
+      expect(await again(others)).toMatchObject({ answer: { conflicts: [{ inDoubt: true, changedAt: null }] }, sent: 0 });
+    });
   });
 
   test("removed on GitHub is a conflict with a new one, dated by the removal; a value off tmb's list is shown as GitHub words it", async () => {

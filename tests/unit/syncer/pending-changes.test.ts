@@ -21,31 +21,54 @@ const offline: Answer = { sent: false, why: "no_network", said: "no route" };
 /** A value of the issue field Priority as an issue's answer gives it. */
 const priorityValue = (name: string) => ({ issue_field_id: 7, issue_field_name: "Priority", data_type: "single_select", single_select_option: { name } });
 
-/** GitHub with one issue, the changes it was sent, every request it was asked, and the answers a test puts in the way. */
+/**
+ * GitHub with one issue, the changes it was sent, every request it was asked, and the answers a test puts in the way. As measured on
+ * 2026-12-24, a change of an issue field adds a timeline event and leaves the issue's `updated_at`, and so its list, as they were.
+ */
 function github() {
   let issue: Record<string, any> = {
     node_id: "I1", number: 1, html_url: `https://${REMOTE}/issues/1`, title: "Old", body: "", state: "open", state_reason: null, labels: [{ name: "a" }],
     assignees: [], milestone: null, user: { login: "ann" }, author_association: "OWNER", created_at: READ, updated_at: READ,
   };
-  const timeline: { __typename: string; createdAt: string; actor: { login: string }; issueField?: { name: string } }[] = [];
+  const timeline: { __typename: string; createdAt: string; actor: { login: string }; issueField?: { name: string }; value?: string; newValue?: string }[] = [];
   const sent: Record<string, unknown>[] = [];
   const asked: Request[] = [];
   /** `read` answers the read of the issue in its place, `write` the write; `writing` runs once the write is on its way. */
-  const inTheWay: { read?: () => Answer | undefined; write?: (fields: Record<string, unknown>) => Answer | undefined; writing?: (fields: Record<string, unknown>) => void | Promise<void>; timeline?: () => Answer | undefined } = {};
-  const change = (fields: Record<string, unknown>, at: string, event?: string) => {
-    issue = { ...issue, ...fields, updated_at: at };
-    if (event !== undefined) timeline.push({ __typename: event, createdAt: at, actor: { login: "bo" }, ...(event.startsWith("IssueField") ? { issueField: { name: "Priority" } } : {}) });
+  const inTheWay: { read?: () => Answer | undefined; write?: (fields: Record<string, unknown>) => Answer | undefined; writing?: (fields: Record<string, unknown>) => void | Promise<void>; timeline?: () => Answer | undefined; values?: () => Answer; clock?: () => Record<string, string> } = {};
+  const heldPriority = (): string | undefined => issue.issue_field_values?.[0]?.single_select_option.name;
+  const change = (fields: Record<string, unknown>, at: string, event?: string, login = "bo") => {
+    const before = heldPriority();
+    const { issue_field_values: values, ...others } = fields;
+    const fieldAlone = values !== undefined && Object.keys(others).length === 0;
+    issue = { ...issue, ...fields, ...(fieldAlone ? {} : { updated_at: at }) };
+    const now = heldPriority();
+    if (values !== undefined && now !== before) {
+      const made = now === undefined ? { __typename: "IssueFieldRemovedEvent" } : before === undefined ? { __typename: "IssueFieldAddedEvent", value: now } : { __typename: "IssueFieldChangedEvent", newValue: now };
+      timeline.push({ ...made, createdAt: at, actor: { login }, issueField: { name: "Priority" } });
+    }
+    if (event !== undefined && !event.startsWith("IssueField")) timeline.push({ __typename: event, createdAt: at, actor: { login } });
   };
   const isFieldEvent = ({ issueField }: (typeof timeline)[number]) => issueField !== undefined;
-  const ask: Ask = async (request) => {
+  const answer = async (request: Request): Promise<Answer> => {
     asked.push(request);
     if (request.graphql !== undefined) {
-      const nodes = [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: timeline.filter((event) => !isFieldEvent(event)).slice(-30) }, fieldTimeline: { nodes: timeline.filter(isFieldEvent).slice(-30) } }];
+      const values = heldPriority() === undefined ? [] : [{ __typename: "IssueFieldSingleSelectValue", name: heldPriority(), field: { name: "Priority" } }];
+      const asksValues = request.graphql.query.includes("issueFieldValues");
+      if (asksValues && inTheWay.values !== undefined) return inTheWay.values();
+      const nodes = [{ id: "I1", ...(asksValues ? { issueFieldValues: { nodes: values, pageInfo: { hasNextPage: false } } } : {}), state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: timeline.filter((event) => !isFieldEvent(event)).slice(-30) }, fieldTimeline: { nodes: timeline.filter(isFieldEvent).slice(-30) } }];
       return inTheWay.timeline?.() ?? ok({ data: { nodes } });
     }
     if (request.path.startsWith("orgs/")) return ok([{ id: 7, name: "Priority", options: [{ name: "High" }, { name: "Low" }] }]);
     if (/\/issues\/1$/.test(request.path)) return inTheWay.read?.() ?? ok(issue);
-    return ok(request.path.includes("/issues?") ? [issue] : []);
+    if (!request.path.includes("/issues?")) return ok([]);
+    if (request.tag === issue.updated_at) return { sent: true, status: 304, headers: {}, body: "" };
+    return { sent: true, status: 200, headers: { etag: issue.updated_at }, body: JSON.stringify([issue]) };
+  };
+  /** Every answer names GitHub's own time. */
+  const ask: Ask = async (request) => {
+    const given = await answer(request);
+    const clock = inTheWay.clock ?? (() => ({ date: new Date().toUTCString() }));
+    return given.sent ? { ...given, headers: { ...clock(), ...given.headers } } : given;
   };
   const writer: RemoteIssueWriter = (target, edit, beforeSend) =>
     writeIssue({
@@ -58,7 +81,7 @@ function github() {
         if (refused !== undefined) return refused;
         sent.push(fields);
         if (method === "POST") {
-          change({ issue_field_values: [priorityValue((fields.issue_field_values as { value: string }[])[0]!.value)] }, new Date().toISOString().replace(/\.\d+Z$/, "Z"));
+          change({ issue_field_values: [priorityValue((fields.issue_field_values as { value: string }[])[0]!.value)] }, new Date().toISOString().replace(/\.\d+Z$/, "Z"), undefined, "me");
           await inTheWay.writing?.(fields);
           return ok(issue.issue_field_values);
         }
@@ -494,6 +517,17 @@ describe("a waiting priority, which is a write of its own", () => {
     expect(only()).toMatchObject({ value: "low", state: "conflict", theirs: { value: "Someday" } });
   });
 
+  test("whose change on GitHub no event dates goes to the Human, and the refusal of an edit says so", async () => {
+    const remote = await prioritized();
+    keep("priority", "low", "high");
+    remote.change({ issue_field_values: [priorityValue("Urgent")] }, later(60));
+    remote.inTheWay.timeline = () => status(500);
+    await poll(remote);
+    expect(remote.sent).toEqual([]);
+    expect(only()).toMatchObject({ state: "conflict", why: expect.stringContaining("does not say when"), theirs: { value: "urgent", changedAt: null } });
+    expect((await refusal(edit(remote.writer, { priority: "low" }))).message).toContain("GitHub does not say when it changed");
+  });
+
   test("waits while the settings do not send fields", async () => {
     const remote = await prioritized();
     keep("priority", "low", "high");
@@ -656,7 +690,7 @@ describe("a send whose answer was lost", () => {
     keep("title", "New", "Old");
     // The process ends right after the mark, so nothing of it runs on.
     const killed: RemoteIssueWriter = async (target, change, beforeSend) => {
-      expect(beforeSend!({ remote: target.remote, updatedAt: remote.issue().updated_at })).toBe(true);
+      expect(beforeSend!({ remote: target.remote, updatedAt: remote.issue().updated_at, readAt: later(0) })).toBe(true);
       if (arrived) remote.change({ title: "New" }, later(0), "RenamedTitleEvent");
       throw new Error("killed");
     };
@@ -692,7 +726,7 @@ describe("a send whose answer was lost", () => {
     const remote = await synced();
     keep("title", "New", "Old");
     const killed: RemoteIssueWriter = async (target, change, beforeSend) => {
-      beforeSend!({ remote: target.remote, updatedAt: remote.issue().updated_at });
+      beforeSend!({ remote: target.remote, updatedAt: remote.issue().updated_at, readAt: later(0) });
       remote.change({ title: change.title }, later(0), "RenamedTitleEvent");
       throw new Error("killed");
     };
@@ -762,6 +796,23 @@ describe("a send whose answer was lost", () => {
     expect(only()).toMatchObject({ state: "conflict", theirs: { value: "Old" } });
   });
 
+  test.each<[string, (remote: GitHub) => void]>([
+    ["events that cannot be read", (remote) => (remote.inTheWay.timeline = () => status(500))],
+    ["a start GitHub's answer gave no time for", (remote) => (remote.inTheWay.clock = () => ({}))],
+  ])("of a priority, with %s, is a conflict for the Human and no second send", async (_what, change) => {
+    const remote = await ready();
+    keep("priority", "low", "high");
+    lost(remote, "before");
+    change(remote);
+    await poll(remote);
+    back(remote);
+    await poll(remote);
+    await poll(remote);
+    expect(remote.sent).toEqual([]);
+    expect(only()).toMatchObject({ state: "conflict", why: expect.stringContaining("may have reached GitHub"), theirs: { value: "high" } });
+    expect(remote.issue().updated_at).toBe("2026-11-27T00:00:00Z");
+  });
+
   test("a refusal GitHub gave for sure is no lost answer: the next sync sends it, whatever else changed", async () => {
     const remote = await synced();
     keep("body", "Mine", "");
@@ -801,7 +852,7 @@ describe("a send whose answer was lost", () => {
       keep("title", "New", "Old");
       keep("priority", "low", "high");
       const killed: RemoteIssueWriter = async (target, _change, beforeSend) => {
-        beforeSend!({ remote: target.remote, updatedAt: remote.issue().updated_at });
+        beforeSend!({ remote: target.remote, updatedAt: remote.issue().updated_at, readAt: later(0) });
         remote.change({ title: "New" }, later(0), "RenamedTitleEvent");
         throw new Error("killed");
       };

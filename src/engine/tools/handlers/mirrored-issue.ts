@@ -44,6 +44,7 @@ export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, field
   // A status always goes with its category, in one event.
   if (data.status !== undefined) data.status_category = after.status_category;
   // The remote's time moves only when the record missed nothing before the write, so the next sync still takes the issue as changed (issue-status.ts).
+  // It says nothing of a priority changed there, which does not move it: every whole poll reads that by itself (syncer/issue-fields.ts).
   const nothingUnread = answer.remoteUpdatedAtBeforeWrite !== undefined && answer.remoteUpdatedAtBeforeWrite === now.remote_updated_at;
   if (Object.keys(data).length > 0) store.mirror.updateMirrored(actor, "issue", row.id, { ...data, ...(nothingUnread ? { remote_updated_at: held.remoteUpdatedAt } : {}) });
 }

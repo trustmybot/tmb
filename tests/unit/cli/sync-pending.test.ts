@@ -57,7 +57,7 @@ function github(...answers: Awaited<ReturnType<RemoteIssueWriter>>[]) {
     asked.push({ edit: Object.fromEntries(Object.entries(edit).filter(([, value]) => value !== undefined)), shown: target.shown });
     const answer = answers.shift();
     if (answer !== undefined) return answer;
-    beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" });
+    beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "", readAt: target.remoteUpdatedAt ?? "" });
     return { ok: true, issue: { title: edit.title ?? "Old", body: edit.body ?? "", state: edit.state ?? "open", stateReason: null, status: edit.status ?? null, statusCategory: null, milestoneRemoteId: null, labels: ["a"], remoteUpdatedAt: "2026-12-25T00:00:00Z" } };
   };
   return { asked, writer };
