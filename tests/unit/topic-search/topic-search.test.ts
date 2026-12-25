@@ -1,7 +1,7 @@
 // The topic matcher over tmb's own concepts and areas: the rule it ranks by, one part at a time, and the
 // share of 305 kept queries that find the entry they want, which may not fall below its floor.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { areaTopic, conceptTopic, rankByTopic } from "../../../src/topic-search.ts";
+import { areaTopic, conceptTopic, rankByTopic, topicWords } from "../../../src/topic-search.ts";
 import kept from "./fixtures/topic-queries.json";
 
 setDefaultTimeout(30_000);
@@ -35,6 +35,39 @@ describe("the words of a topic", () => {
   test("a name in camel case is its words, in an entry and in a query", () => {
     expect(found("gh", [{ name: "Reader", code: "askThroughGh" }])).toEqual(["Reader"]);
     expect(found("askThroughGh", [{ name: "Reader" }, { name: "Through" }])).toEqual(["Through"]);
+  });
+
+  test("a mixed-case name is found however it is typed, in an entry and in a query", () => {
+    const entries = [{ name: "Reader", code: "askThroughGh" }, { name: "Mirror", about: "an issue on GitHub" }, { name: "Review" }];
+    for (const query of ["github", "GitHub", "GITHUB", "git", "hub"]) expect(found(query, entries)).toEqual(["Mirror"]);
+    for (const query of ["askthroughgh", "askThroughGh", "through"]) expect(found(query, entries)).toEqual(["Reader"]);
+    expect(found("GitHub", [{ name: "github" }])).toEqual(["github"]);
+    expect(found("howTo merge", [{ name: "Howto" }])).toEqual(["Howto"]);
+  });
+
+  test("a mixed-case word counts once at one place, as a plain one does, and lengthens no field", () => {
+    expect(found("github", [{ name: "a", about: "github two" }, { name: "b", about: "GitHub" }, { name: "c", about: "github two" }])).toEqual(["a", "b", "c"]);
+    expect(found("github", [{ name: "a", about: "GitHub" }, { name: "b", about: "github github" }])).toEqual(["b", "a"]);
+    expect(found("GitHub", [{ name: "a", about: "GitHub two three four" }, { name: "b", about: "GitHub GitHub" }])).toEqual(["b", "a"]);
+  });
+
+  test("a mixed-case word of the query weighs no more than a plain one", () => {
+    expect(found("merge failedCheck", [{ name: "Merge" }, { name: "Failed check" }])).toEqual(["Merge", "Failed check"]);
+  });
+
+  test("a possessive ending is dropped, in an entry and in a query", () => {
+    const entries = [{ name: "Agent" }, { name: "Worker's s" }, { name: "Host’s" }];
+    for (const query of ["agent", "agent's", "agent’s", "AGENT'S", "“agent's”"]) expect(found(query, entries)).toEqual(["Agent"]);
+    for (const query of ["host", "host's"]) expect(found(query, entries)).toEqual(["Host’s"]);
+    expect(found("s", [{ name: "Agent's" }, { name: "`gh`'s" }])).toEqual([]);
+    expect(topicWords("the agent's agent")).toEqual(["agent"]);
+  });
+
+  test("a one-letter word is not searched unless the query holds nothing else", () => {
+    const entries = [{ name: "Plan b" }, { name: "Merge" }];
+    expect(found("b merge", entries)).toEqual(["Merge"]);
+    expect(found("b-merge", entries)).toEqual(["Merge"]);
+    expect(found("b", entries)).toEqual(["Plan b"]);
   });
 
   test("letters of any script are words", () => {
@@ -85,6 +118,24 @@ function placeOf({ set, query, want }: (typeof kept.queries)[number]): number {
   const ranked: { name: string }[] = set.startsWith("areas") ? rankByTopic(query, kept.areas, areaTopic) : rankByTopic(query, kept.concepts, conceptTopic);
   return ranked.findIndex(({ name }) => name === want);
 }
+
+describe("the kept concepts", () => {
+  const namesFor = (query: string) => rankByTopic(query, kept.concepts, conceptTopic).map(({ name }) => name);
+
+  test("are found by a mixed-case name typed in lower case", () => {
+    const holders = kept.concepts.filter((concept) => /github/i.test(JSON.stringify(concept))).map(({ name }) => name);
+    expect(holders).toHaveLength(3);
+    expect(namesFor("github").sort()).toEqual(holders.sort());
+    expect(namesFor("GitHub")).toEqual(expect.arrayContaining(holders));
+    expect(namesFor("askthroughgh")).toEqual(["Remote sync"]);
+    expect(namesFor("askThroughGh")[0]).toBe("Remote sync");
+  });
+
+  test("match a possessive as they match the word", () => {
+    expect(namesFor("agent's")).toEqual(namesFor("agent"));
+    expect(namesFor("agent’s")).toEqual(namesFor("agent"));
+  });
+});
 
 describe("the kept queries' match rate", () => {
   test("every query is in a set with a floor and wants an entry that exists", () => {
