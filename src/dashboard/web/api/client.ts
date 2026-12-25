@@ -135,6 +135,16 @@ export interface PendingChange {
   inDoubt?: true;
 }
 
+/** One field of a refused edit that would replace a value on GitHub the person was not shown; `token` replaces `theirs` when sent back as `replace_remote`. */
+export interface FieldConflict {
+  field: string;
+  mine: PendingValue;
+  theirs: PendingValue;
+  changedAt?: string;
+  changedBy?: string | null;
+  token: string;
+}
+
 /** The top-level parent issue: why the issues below it are done. */
 export interface Intent {
   id: string;
@@ -1384,6 +1394,14 @@ async function postWith(used: string, path: string, body: Row): Promise<Row> {
 /** Whether a change was refused because what it changes moved on since the page read it. */
 export const isStale = (error: unknown) => error instanceof ApiError && error.body['error'] === 'stale';
 
+const listIn = <T>(error: unknown, key: string): T[] => (error instanceof ApiError && Array.isArray(error.body[key]) ? (error.body[key] as T[]) : []);
+
+/** The fields of a refused edit whose value on GitHub the person has to be asked about; none for any other error. */
+export const conflictsIn = (error: unknown) => listIn<FieldConflict>(error, 'conflicts');
+
+/** The changes a refused edit left waiting for GitHub or for the person; none when it was not kept. */
+export const keptIn = (error: unknown) => listIn<PendingChange>(error, 'pending');
+
 const tokenRefused = (error: unknown) => error instanceof ApiError && error.status === 403 && error.body['error'] === 'forbidden';
 
 /** Sends a change. The server makes a new token at each start, so a refused token is read again and the change sent once more. */
@@ -1450,11 +1468,15 @@ export function useIssueCreate() {
 
 export type IssueAction = 'edit' | 'comment' | 'close' | 'reopen';
 
-export function useIssueWrite(id: string, action: IssueAction) {
+/** Changes an issue. `onRefused` is told of each refused change once the page has read the record again, also when a later change was sent meanwhile. */
+export function useIssueWrite(id: string, action: IssueAction, onRefused?: (error: Error) => void) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: Row) => postJson(`issues/${id}/${action}`, body),
-    onSettled: () => refetchRecordReads(client),
+    onSettled: async (_answer, error) => {
+      await refetchRecordReads(client);
+      if (error) onRefused?.(error);
+    },
   });
 }
 

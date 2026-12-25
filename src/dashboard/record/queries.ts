@@ -1202,7 +1202,16 @@ export class RecordQueries {
   }
 
   issues(repo?: string): Row[] {
-    return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r, { labels: [], assignees: [] })).map(this.withIntents((issue) => ({ issue: issue.id })));
+    return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r, { labels: [], assignees: [] })).map(this.withPendingChange()).map(this.withIntents((issue) => ({ issue: issue.id })));
+  }
+
+  /** Gives an issue's row its `pending_change`: `conflict` when one of its changes waits for the Human, else `waiting` when one waits for GitHub, else null. One read, however many rows. */
+  private withPendingChange(): (row: Row) => Row {
+    const states = new Map<string, string>();
+    for (const { issueId, state } of this.store.pendingChanges.outstanding(null)) {
+      if (state === "conflict" || !states.has(issueId)) states.set(issueId, state);
+    }
+    return (row) => ({ ...row, pending_change: states.get(String(row.id)) ?? null });
   }
 
   /** Gives a list's row its `intents`, those of the work `refOf` reads from it. */
@@ -1256,7 +1265,7 @@ export class RecordQueries {
     const milestone = this.db.query(`${MILESTONE_SQL} WHERE m.id = ? AND ${MILESTONE_PRESENT}`).get(id) as Row | null;
     if (!milestone) return null;
     const issues = this.all(`${ISSUE_LIST_SQL} WHERE i.milestone_id = ? ORDER BY i.state = 'open' DESC, opened_at DESC, i.id DESC`, id);
-    return { milestone: milestoneRow(milestone), issues: issues.map((r) => shape(r, { labels: [], assignees: [] })) };
+    return { milestone: milestoneRow(milestone), issues: issues.map((r) => shape(r, { labels: [], assignees: [] })).map(this.withPendingChange()) };
   }
 
   issueDetail(id: string): Row | null {
@@ -1265,7 +1274,7 @@ export class RecordQueries {
     const comments = this.all(`${COMMENT_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(r));
     const decision = [...comments].reverse().find((d) => d.kind === "decision") ?? null;
     return {
-      issue: shape(issue, { labels: [], assignees: [], linked_branches: [] }),
+      issue: this.withPendingChange()(shape(issue, { labels: [], assignees: [], linked_branches: [] })),
       pending: shownPending(this.store, id),
       repo: (this.db.query("SELECT path FROM repos WHERE id = ?").get(issue.repo_id as string | null) as { path: string } | null)?.path ?? null,
       relationships: this.relationships(id),
@@ -3509,7 +3518,7 @@ export class RecordQueries {
     const found = this.all(sql, JSON.stringify(ids)).map(row);
     const completed: Record<PagePinKind, () => Row[]> = {
       task: () => this.listedTasks(found, failedRemoteChecks(this.store), this.closingsOf(found)).map(this.withIntents((task) => ({ issue: task.issue_id }))),
-      issue: () => found.map(this.withIntents((issue) => ({ issue: issue.id }))),
+      issue: () => found.map(this.withPendingChange()).map(this.withIntents((issue) => ({ issue: issue.id }))),
       run: () => this.withDeliveries(this.withAmounts(found)),
       check: () => found,
     };

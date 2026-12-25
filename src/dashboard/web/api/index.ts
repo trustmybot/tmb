@@ -4,6 +4,7 @@ export type { LiveRun, LiveSession, LiveTask, LiveWork } from './client.ts';
 export { type ActiveBuild, ApiError, buildActive, endedBuilds, retryRead, type GraphBuild, useGraphBuild, useGraphBuilds } from './client.ts';
 export { type ListPins, type PinList, type PinRef, usePinWrite } from './client.ts';
 export { type IssueForm, type IssueFormField, type IssueLinkKind, type IssueOptions, type IssuePullRequest, type BoundPullRequest, type IssueTaskShare, type TaskGroup, type PullRequestTask, type PullRequestDetail, type TitledState, type LinkedIssue, useIssueCreate, useIssueLinkWrite } from './client.ts';
+export { conflictsIn, type FieldConflict, keptIn, type PendingChange, type PendingValue } from './client.ts';
 export { isStale, type Milestone, type MilestoneChange, type MilestoneDetail, useMilestoneCreate, useMilestoneWrite } from './client.ts';
 export { type IssueCount, type LabelList, type ListSource, type ProjectLabels, type ProjectTypes, useLabelsSave, useTypesSave } from './client.ts';
 export { readTheme, saveTheme } from './client.ts';

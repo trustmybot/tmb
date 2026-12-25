@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { isStale, type Row, type useIssueWrite } from '../../api/index.ts';
+import { isStale, keptIn, type PendingChange, type Row, type useIssueWrite } from '../../api/index.ts';
 import { type Choice, ChoiceMenu, Flash } from '../../ui/index.ts';
 import { ChangedOnGitHub } from './remote.tsx';
 import { None, Section } from './Section.tsx';
+import { KeptEdit } from './WaitingChanges.tsx';
 
 type Field = 'assignees' | 'labels' | 'type' | 'priority' | 'milestone';
 
@@ -14,6 +15,8 @@ export interface ChoiceFieldProps {
   changedOnRemote: readonly string[];
   /** The one change under way in the sidebar: each starts from the issue as the one before it left it, never from an older read. */
   write: ReturnType<typeof useIssueWrite>;
+  /** The issue's changes GitHub has not taken yet; the field shows GitHub's value and names its own beside it. */
+  pending: readonly PendingChange[];
   /** The repo's own values; undefined until they are read. */
   choices: readonly Choice[] | undefined;
   /** Several values can be chosen; else one, or none. */
@@ -31,11 +34,11 @@ function valuesOf(issue: Row, field: Field): string[] {
 const sameValues = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value) => b.includes(value));
 
 /** A sidebar section whose menu saves each choice as it is made, and says beside itself why one was not saved. */
-export function ChoiceField({ title, field, issue, changedOnRemote, write, choices, multi = false, children }: ChoiceFieldProps) {
+export function ChoiceField({ title, field, issue, changedOnRemote, write, pending, choices, multi = false, children }: ChoiceFieldProps) {
   const saved = valuesOf(issue, field);
   const sent = write.variables !== undefined && field in write.variables ? valuesOf(write.variables, field) : null;
   const stale = isStale(write.error);
-  const refused = sent !== null && !stale ? write.error : null;
+  const refused = sent !== null && !stale && keptIn(write.error).length === 0 ? write.error : null;
   const saving = sent !== null && write.isPending;
   const shown = saving ? sent : saved;
   // A refused list stays in the menu, so it can be put right one value at a time.
@@ -53,10 +56,12 @@ export function ChoiceField({ title, field, issue, changedOnRemote, write, choic
   const options = [...(choices ?? []), ...held];
   const value = shown.length === 0 ? <None /> : children ? children(shown) : <span className="break-words text-fg">{named(shown)}</span>;
   const onRemote = changedOnRemote.includes(field);
+  const kept = pending.find((change) => change.field === field);
   if (onRemote || choices === undefined) {
     return (
       <Section title={title}>
         {value}
+        {kept && <KeptEdit change={kept} />}
         {onRemote && <ChangedOnGitHub row={issue} />}
       </Section>
     );
@@ -83,6 +88,7 @@ export function ChoiceField({ title, field, issue, changedOnRemote, write, choic
       )}
       {/* Under the messages: an open menu would cover them. */}
       <ChoiceMenu label={title} none="None" prompt={children && `Choose ${title.toLowerCase()}`} multi={multi} busy={write.isPending} options={children ? options.map((choice) => ({ ...choice, look: children([choice.value]) })) : options} chosen={chosen} onChange={choose} />
+      {kept && <KeptEdit change={kept} />}
     </Section>
   );
 }

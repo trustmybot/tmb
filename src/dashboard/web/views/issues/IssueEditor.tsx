@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useIssueWrite, type IssueDetail, type Row } from '../../api/index.ts';
+import { keptIn, useIssueWrite, type IssueDetail, type Row } from '../../api/index.ts';
 import { FIELD } from '../../shared/index.ts';
 import { Button, Flash } from '../../ui/index.ts';
 import { WriteError } from './WriteError.tsx';
 
-export function IssueEditor({ id, detail, onDone }: { id: string; detail: IssueDetail; onDone: () => void }) {
+export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; detail: IssueDetail; onRefused: (error: Error) => void; onDone: () => void }) {
   const [base] = useState(() => detail.issue);
   const changedElsewhere = detail.issue['updated_at'] !== base['updated_at'];
   const title0 = String(base['title'] ?? '');
@@ -13,7 +13,7 @@ export function IssueEditor({ id, detail, onDone }: { id: string; detail: IssueD
   const [title, setTitle] = useState(title0);
   const [body, setBody] = useState(body0);
   const [milestone, setMilestone] = useState(milestone0);
-  const write = useIssueWrite(id, 'edit');
+  const write = useIssueWrite(id, 'edit', onRefused);
 
   const save = () => {
     const change: Row = { updated_at: base['updated_at'] };
@@ -21,7 +21,8 @@ export function IssueEditor({ id, detail, onDone }: { id: string; detail: IssueD
     if (body !== body0) change['body'] = body;
     if (milestone !== milestone0) change['milestone'] = milestone;
     if (Object.keys(change).length === 1) return onDone();
-    write.mutate(change, { onSuccess: onDone });
+    // A kept edit waits on the issue, so the form has nothing left to hold; any other refusal leaves it as typed.
+    write.mutate(change, { onSuccess: onDone, onError: (error) => keptIn(error).length > 0 && onDone() });
   };
 
   return (

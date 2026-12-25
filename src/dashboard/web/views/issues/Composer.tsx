@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { IssueClosedIcon, IssueReopenedIcon } from '@primer/octicons-react';
-import { useIssueWrite } from '../../api/index.ts';
+import { type PendingChange, useIssueWrite } from '../../api/index.ts';
 import { Markdown, Button } from '../../ui/index.ts';
 import { FIELD } from '../../shared/index.ts';
 import { SegmentedControl } from '../code/index.ts';
+import { KeptEdit } from './WaitingChanges.tsx';
 import { WriteError } from './WriteError.tsx';
 
 type Tab = 'write' | 'preview';
@@ -32,13 +33,23 @@ function ComposerTab({ tab, current, onSelect }: { tab: Tab; current: Tab; onSel
   );
 }
 
-export function Composer({ id, open, updatedAt }: { id: string; open: boolean; updatedAt: string }) {
+interface ComposerProps {
+  id: string;
+  open: boolean;
+  updatedAt: string;
+  /** The close or reopen GitHub has not taken yet. */
+  kept?: PendingChange;
+  /** Told of a close or a reopen that was refused. */
+  onRefused?: (error: Error) => void;
+}
+
+export function Composer({ id, open, updatedAt, kept, onRefused }: ComposerProps) {
   const [text, setText] = useState('');
   const [tab, setTab] = useState<Tab>('write');
   const [kind, setKind] = useState<Kind>('note');
   const comment = useIssueWrite(id, 'comment');
-  const close = useIssueWrite(id, 'close');
-  const reopen = useIssueWrite(id, 'reopen');
+  const close = useIssueWrite(id, 'close', onRefused);
+  const reopen = useIssueWrite(id, 'reopen', onRefused);
   return (
     <form
       className="tmb-card overflow-hidden sm:ml-14"
@@ -68,6 +79,7 @@ export function Composer({ id, open, updatedAt }: { id: string; open: boolean; u
         <WriteError error={comment.error} />
         <WriteError error={close.error} />
         <WriteError error={reopen.error} />
+        {kept && <KeptEdit change={kept} />}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <div data-tour="record-as" className="mr-auto flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-fg-muted">
             <span aria-hidden="true" className="whitespace-nowrap">{KIND_LABEL}</span>
@@ -76,6 +88,7 @@ export function Composer({ id, open, updatedAt }: { id: string; open: boolean; u
           {open && (
             <Button
               leadingVisual={IssueClosedIcon}
+              data-close-issue=""
               disabled={close.isPending}
               onClick={() => {
                 if (window.confirm(`Close issue ${id}?`)) close.mutate({ updated_at: updatedAt });

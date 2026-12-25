@@ -35,13 +35,13 @@ function Names({ names }: { names: string[] }) {
   );
 }
 
-export function Sidebar({ detail }: { detail: IssueDetail }) {
+export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused: (error: Error) => void }) {
   const { issue, comments, tasks } = detail;
   const { repos, ready } = useRepoFilter();
   const repo = chosenRepo(detail.repo, repos);
   const { data: options, error: optionsError } = useAccountRead<IssueOptions>(repoRead('issues/new', repo), { enabled: ready });
-  const write = useIssueWrite(String(issue['id']), 'edit');
-  const choice = { issue, changedOnRemote: detail.changed_on_remote, write };
+  const write = useIssueWrite(String(issue['id']), 'edit', onRefused);
+  const choice = { issue, changedOnRemote: detail.changed_on_remote, write, pending: detail.pending };
   const milestones = issue['remote_url'] ? options?.milestones.filter((m) => m.on_remote) : options?.milestones;
   const participants = [...new Set([issue, ...comments].map((row) => String(row['author'] ?? '')).filter((name) => name !== ''))];
   return (
