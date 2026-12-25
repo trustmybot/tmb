@@ -6,7 +6,7 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
-import { type Actor, PANEL_REPORT, type Store } from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { foldTask } from "./record-fixtures.ts";
@@ -326,7 +326,7 @@ describe("the reviews a task's read answers", () => {
   test("keep every panel report of the branch, on a task the verdict review at its commit did not cover too", () => {
     const branch = feature("feat/panel");
     const first = folded(branch, "panel-a");
-    const report = store.backdated(at("09:00"), () => store.appendReview(REVIEWER, { featureId: branch, commitSha: "panel-a", verdict: PANEL_REPORT, findings: [], runId: store.appendRun(REVIEWER, { role: "reviewer", startedAt: at("08:50") }) }));
+    const report = store.backdated(at("09:00"), () => store.appendReview(REVIEWER, { featureId: branch, commitSha: "panel-a", verdict: "panel", findings: [], runId: store.appendRun(REVIEWER, { role: "reviewer", startedAt: at("08:50") }) }));
     const verdict = reviewed("09:30", { featureId: branch }, null, "panel-a");
     const later = folded(branch, "panel-b");
     expect(reviewsOf(first).map((r) => [r.id, r.shared_with])).toEqual([[report, 2], [verdict, 1]]);
