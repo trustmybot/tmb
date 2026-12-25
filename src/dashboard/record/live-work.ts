@@ -1,6 +1,7 @@
 // The Live page's read as its parts: each open run judged by the engine's one rule for a run that may have
 // stalled, and the shapes the page shows.
 import { type ActivitySource, type ModelUsage, QUIET_AFTER_MS, runCostOf, sessionActive, stalledRuns, type Store } from "../../engine/index.ts";
+import type { BoundPullRequest } from "./pull-request-reads.ts";
 
 /** An open run's signs of life: `stalled` by the engine's rule now, else `stalled_at`, when it will be if the record gains nothing more on it. */
 export type RunSigns = { stalled: boolean; stalled_at: string | null; last_event_at: string };
@@ -16,8 +17,8 @@ export type LiveRun = RunSigns & {
   effort: string | null;
   task_id: string | null;
   task_title: string | null;
-  feature_id: string | null;
-  feature_name: string | null;
+  issue_id: string | null;
+  issue_title: string | null;
   started_at: string;
 };
 
@@ -46,8 +47,7 @@ export type LiveTask = {
   state: string;
   issue_id: string;
   issue_title: string;
-  feature_id: string | null;
-  feature_name: string | null;
+  pull_request: BoundPullRequest | null;
   repo: string | null;
   run_id: string | null;
   run_role: string | null;
@@ -60,7 +60,8 @@ export type LiveTask = {
 export type LiveWork = {
   project: string;
   frozen: { reason: string; at: string } | null;
-  open_features: number;
+  /** The tasks bound to no pull request, the abandoned left out. */
+  tasks_in_no_pull_request: number;
   sessions: LiveSession[];
   runs: LiveRun[];
   tasks: LiveTask[];

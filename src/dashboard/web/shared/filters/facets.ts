@@ -22,6 +22,8 @@ export interface FilterField {
   appliesTo?: (row: Row) => boolean;
   /** The page's read already keeps only the rows that hold a chosen value, so here a choice leaves out only the rows the field does not apply to. */
   filteredByRead?: boolean;
+  /** Every value the menu offers, for a field the read filters by: with one chosen the rows hold no other, so the others show no count. */
+  offered?: readonly string[];
   /** Set only by a link or the address, such as a stretch of days: no menu offers it, and a chip says and removes it. */
   chipOnly?: boolean;
   /** Whether a row holds a chosen value, where that is not one of its `values`, such as a day in a stretch of days. */
@@ -77,7 +79,8 @@ export type FilterChoice = Record<string, string[]>;
 export interface FacetOption {
   value: string;
   name: string;
-  count: number;
+  /** Left out when the rows read cannot tell. */
+  count?: number;
   /** What the count is of, in words, where the name alone does not say it. */
   title?: string;
 }
@@ -152,7 +155,8 @@ export const byOptionName = (a: FacetOption, b: FacetOption) => Number(a.value =
  */
 export function facetOptions(rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, field: FilterField): FacetOption[] {
   const scoped = applyFilters(rows, fields, choice, field.key);
-  const counts = new Map<string, number>();
+  const chosen = choice[field.key] ?? [];
+  const counts = new Map<string, number | undefined>();
   const note = (row: Row, n: number) => {
     if (!applies(field, row)) return;
     const values = field.values(row);
@@ -160,16 +164,17 @@ export function facetOptions(rows: readonly Row[], fields: readonly ListField[],
   };
   for (const row of rows) note(row, 0);
   for (const row of scoped) note(row, 1);
-  for (const v of choice[field.key] ?? []) if (!counts.has(v)) counts.set(v, 0);
+  for (const v of chosen) if (!counts.has(v)) counts.set(v, 0);
+  for (const v of field.offered ?? []) if (!counts.has(v)) counts.set(v, chosen.length > 0 ? undefined : 0);
   const rank = (v: string) => (v === NO_VALUE ? Number.MAX_SAFE_INTEGER : field.order?.includes(v) ? field.order.indexOf(v) : (field.order?.length ?? 0));
   return [...counts]
     .map(([value, count]) => ({ value, name: valueName(field, value), count }))
-    .sort((a, b) => rank(a.value) - rank(b.value) || (field.order ? 0 : b.count - a.count) || a.name.localeCompare(b.name));
+    .sort((a, b) => rank(a.value) - rank(b.value) || (field.order ? 0 : (b.count ?? 0) - (a.count ?? 0)) || a.name.localeCompare(b.name));
 }
 
 /** The values a dependent filter offers: those of `field` that occur in a row under the other fields' filters, and any chosen. */
 export const occurringOptions = (rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, field: FilterField): FacetOption[] =>
-  facetOptions(rows, fields, choice, field).filter((o) => o.count > 0 || (choice[field.key] ?? []).includes(o.value));
+  facetOptions(rows, fields, choice, field).filter((o) => (o.count ?? 0) > 0 || (choice[field.key] ?? []).includes(o.value));
 
 /** Two filters a reader narrows together, by their keys: they share one button in the filter bar, which opens a wheel picker for each. */
 export type FilterPair = readonly [string, string];

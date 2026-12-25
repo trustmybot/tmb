@@ -547,33 +547,35 @@ describe("the tasks a failed check may come from", () => {
 describe("a task's pull request", () => {
   const sidebar = (id: string) => renderToStaticMarkup(createElement(TaskSidebar, { task: queries.taskDetail(id)!.task }));
 
-  test("is its own when it has one, else its feature branch's, labelled so on the list and on its page", () => {
-    for (const [task, label, other, pull] of [
-      [ids.ownTask, "Task pull request", "Feature branch pull request", ids.task],
-      [ids.branchTask, "Feature branch pull request", "Task pull request", ids.branch],
-    ] as const) {
-      const inList = renderToStaticMarkup(TASK_COLUMNS.find((c: { key: string }) => c.key === "title").cell(taskRow(task)));
+  test("is the one it is bound to, by number and state, the same on the list, its page and the pull request's page", () => {
+    for (const task of [ids.ownTask, ids.branchTask]) {
+      expect(queries.pullRequestDetail(ids.branch)!.tasks.map(({ id }) => id)).toContain(task);
+      const inList = renderToStaticMarkup(TASK_COLUMNS.find((c: { key: string }) => c.key === "pull_request").cell(taskRow(task)));
       for (const markup of [inList, sidebar(task)]) {
-        expect(markup).toContain(label);
-        expect(markup).not.toContain(other);
-        expect(markup).toContain(`href="#/pulls/${pull}"`);
+        expect(markup).toContain(`href="#/pulls/${ids.branch}"`);
+        expect(textOf(markup, "|")).toMatch(/#12\|+draft\|/i);
+        expect(markup).not.toContain("feat/charts");
       }
     }
   });
 
-  test("is never one linked by its commit or branch name alone, whose merge is not the feature branch's", () => {
+  test("is one linked by its commit alone too, as on that pull request's page", () => {
     const byCommit = pullRequest(18, { task_id: ids.plainTask, link_source: "commit" });
-    const byName = pullRequest(19, { feature_id: ids.feature, link_source: "branch_name" });
-    store.updateFeature(PLANNER, ids.feature, { state: "merged" });
-    expect(taskRow(ids.plainTask).pull_request).toBeNull();
-    expect(taskRow(ids.branchTask).pull_request).toMatchObject({ id: ids.branch, state: "merged" });
-    const rowOf = (id: string) => queries.pullRequests().find((row) => row.id === id)!;
-    expect(rowOf(byCommit)).toMatchObject({ linked_to: "task", state: "open" });
-    expect(rowOf(byName)).toMatchObject({ linked_to: "feature", state: "open" });
+    expect(taskRow(ids.plainTask).pull_request).toMatchObject({ id: byCommit, state: "open" });
+    expect(queries.pullRequestDetail(byCommit)!.tasks.map(({ id }) => id)).toEqual([ids.plainTask]);
   });
 
-  test("is not shown on a task that has none", () => {
+  test("is said to be none yet on a task bound to none", () => {
     expect(taskRow(ids.plainTask).pull_request).toBeNull();
-    expect(sidebar(ids.plainTask)).not.toContain("pull request");
+    expect(textOf(sidebar(ids.plainTask))).toContain("Not in a pull request yet");
+  });
+
+  test("its sidebar has no Feature or Branch row, and a push that did not work does not name the branch", () => {
+    write("UPDATE tasks SET branch = 'tmb/own', push_result = 'failed', push_detail = 'could not push feat/charts to origin' WHERE id = ?", ids.ownTask);
+    const shown = textOf(sidebar(ids.ownTask), "|");
+    for (const gone of ["|Feature|", "|Branch|", "feat/charts", "tmb/own"]) expect(shown).not.toContain(gone);
+    expect(shown).toContain("could not push its branch to origin");
+    write("UPDATE tasks SET push_result = 'pushed', push_detail = 'pushed feat/charts to origin' WHERE id = ?", ids.ownTask);
+    expect(textOf(sidebar(ids.ownTask))).not.toContain("to origin");
   });
 });

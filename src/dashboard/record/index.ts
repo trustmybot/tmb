@@ -75,4 +75,5 @@ export { type ChangeImpact, parsePivot, parsePivotMeasure, PIVOT_AGGREGATES, PIV
 export { parseRunFilters, parseRunSort, type RunFilters } from "./run-filters.ts";
 export { type ListPins, PAGE_PIN_LISTS, type PagePinList, type PinnedRow } from "./queries.ts";
 export { pullRequestOfTask } from "./pull-request-reads.ts";
-export type { BindableTask, BoundPullRequest, IssueTaskShare, PullRequestDetail, PullRequestRow, PullRequestTask, TaskGroup, TaskPullRequest } from "./pull-request-reads.ts";
+export type { BindableTask, BoundPullRequest, IssueTaskShare, PullRequestDetail, PullRequestRow, PullRequestTask, TaskGroup } from "./pull-request-reads.ts";
+export { parseDeliveries } from "./deliveries.ts";

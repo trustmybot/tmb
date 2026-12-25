@@ -16,10 +16,10 @@ function WorkLink({ run }: { run: ActivityRun }) {
       </a>
     );
   }
-  if (text(run['feature_id'])) {
+  if (text(run['issue_id'])) {
     return (
-      <a href={hrefFor('feature', run['feature_id'])} className={`${ENTITY_LINK} block truncate font-mono`}>
-        {text(run['feature_name']) ?? String(run['feature_id'])}
+      <a href={hrefFor('issue', run['issue_id'])} className={`${ENTITY_LINK} block truncate`}>
+        {text(run['issue_title']) ?? String(run['issue_id'])}
       </a>
     );
   }

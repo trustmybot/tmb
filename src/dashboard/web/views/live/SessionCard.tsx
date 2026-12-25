@@ -40,9 +40,9 @@ function RunRow({ run, now }: { run: LiveRun; now: number }) {
           )}
         </span>
         <span className="block break-words text-xs text-fg-muted">{ranOn}</span>
-        {run.feature_id !== null && (
-          <a href={hrefFor('feature', run.feature_id)} className={`${ENTITY_LINK} block truncate font-mono text-xs`} title="Feature branch">
-            {run.feature_name ?? run.feature_id}
+        {run.issue_id !== null && (
+          <a href={hrefFor('issue', run.issue_id)} className={`${ENTITY_LINK} block truncate text-xs`} title="Issue">
+            {run.issue_title || run.issue_id}
           </a>
         )}
       </span>

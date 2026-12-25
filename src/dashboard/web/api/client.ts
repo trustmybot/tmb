@@ -10,7 +10,8 @@ export type Actor = { kind: 'human' } | { kind: 'agent'; role: string; host: str
 export interface Summary {
   issues: { open: number; closed: number };
   tasks_by_state: Array<{ state: string; count: number }>;
-  open_features: number;
+  /** The tasks bound to no pull request, the abandoned left out. */
+  tasks_in_no_pull_request: number;
   open_runs: number;
   recent_runs: Row[];
 }
@@ -46,8 +47,8 @@ export type LiveRun = {
   effort: string | null;
   task_id: string | null;
   task_title: string | null;
-  feature_id: string | null;
-  feature_name: string | null;
+  issue_id: string | null;
+  issue_title: string | null;
   started_at: string;
   stalled: boolean;
   stalled_at: string | null;
@@ -60,8 +61,7 @@ export type LiveTask = {
   state: string;
   issue_id: string;
   issue_title: string;
-  feature_id: string | null;
-  feature_name: string | null;
+  pull_request: BoundPullRequest | null;
   repo: string | null;
   run_id: string | null;
   run_role: string | null;
@@ -72,7 +72,8 @@ export type LiveTask = {
 export interface LiveWork {
   project: string;
   frozen: { reason: string; at: string } | null;
-  open_features: number;
+  /** The tasks bound to no pull request, the abandoned left out. */
+  tasks_in_no_pull_request: number;
   sessions: LiveSession[];
   runs: LiveRun[];
   tasks: LiveTask[];
@@ -191,15 +192,6 @@ export interface TitledState {
   id: string;
   title: string;
   state: string;
-}
-
-/** The pull request a task's row shows: its own, or its feature branch's. */
-export interface TaskPullRequest {
-  id: string;
-  url: string;
-  state: string;
-  draft: boolean;
-  of: 'task' | 'feature';
 }
 
 /** GET /api/milestones: a milestone with its issues counted; `due_on` is a day as YYYY-MM-DD, `repo` is null for one of the project folder, and a mirrored one names its `remote`, such as github.com/owner/name. */

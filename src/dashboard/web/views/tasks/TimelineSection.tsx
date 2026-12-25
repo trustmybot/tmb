@@ -94,7 +94,7 @@ function drawnReview(number: number | null, review: TaskReview, usageIn: string 
       <>
         <span className="font-semibold">{number === null ? PANEL_REPORT_NAME : `Review ${number}`}</span>
         {number === null ? null : <Badge value={VERDICT_STATUS[verdict] ?? verdict} />}
-        {review.shared_with === null ? null : <span>branch review, shared with {review.shared_with} {review.shared_with === 1 ? 'task' : 'tasks'}</span>}
+        {review.shared_with === null ? null : <span>review covering {counted(review.shared_with, 'task')}</span>}
       </>
     ),
     facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, ...(review.run ? hostAndModel(review.run) : []), usageIn && `same run as ${usageIn}, its tokens counted there`],

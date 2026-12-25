@@ -42,7 +42,7 @@ describe("which filters pair on each page", () => {
   const PAGES: Array<{ page: string; file: string; pairs: string; fields: (mod: Record<string, unknown>) => readonly Field[]; expected: Pair[]; alone: string[] }> = [
     { page: "Issues", file: "views/issues/IssueList.tsx", pairs: "ISSUE_FILTER_PAIRS", fields: (m) => m["ISSUE_FILTERS"] as Field[], expected: [["type", "label"], ["author", "assignee"], ["status", "priority"], ["milestone", "intent"]], alone: ["sync"] },
     { page: "Pull Requests", file: "views/pulls/PullRequestsView.tsx", pairs: "PULL_REQUEST_FILTER_PAIRS", fields: (m) => m["PULL_REQUEST_FILTERS"] as Field[], expected: [["state", "failed_check"], ["linked_to", "intent"]], alone: ["author"] },
-    { page: "Tasks", file: "views/tasks/TasksView.tsx", pairs: "TASK_FILTER_PAIRS", fields: (m) => (m["taskFilters"] as (rows: Row[]) => Field[])([]), expected: [["state", "remote_check"], ["feature", "issue"]], alone: ["kind", "intent", "agent_runs"] },
+    { page: "Tasks", file: "views/tasks/TasksView.tsx", pairs: "TASK_FILTER_PAIRS", fields: (m) => (m["taskFilters"] as (rows: Row[]) => Field[])([]), expected: [["state", "remote_check"]], alone: ["kind", "delivery", "issue", "intent", "agent_runs"] },
     { page: "Runs & Gates", file: "views/runs/RunsView.tsx", pairs: "RUN_FILTER_PAIRS", fields: (m) => m["RUN_FILTERS"] as Field[], expected: [["role", "host"]], alone: ["kind", "outcome", "ended_as", "vendor", "family", "model", "effort", "intent"] },
   ];
 

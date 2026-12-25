@@ -178,7 +178,7 @@ describe("every page shows its data", () => {
   }
 
   test("overview", async () => {
-    await show("#/overview", "Open Issues", "Open Feature Branches", "Add a dark mode switch", "Recent Agent Runs", SEED.taskTitle);
+    await show("#/overview", "Open Issues", "Tasks not in a pull request yet", "Add a dark mode switch", "Recent Agent Runs", SEED.taskTitle);
   });
 
   test("issues, open and closed", async () => {
@@ -186,8 +186,9 @@ describe("every page shows its data", () => {
     await show("#/issues?state=closed", SEED.closedIssueTitle);
   });
 
-  test("one issue: body, notes, the newest decision, tasks and feature branch", async () => {
-    await show(`#/issues/${ids.issueId}`, "Add a dark mode switch", "dark mode", SEED.note, SEED.oldDecision, "Earlier decision", "Newest decision", SEED.taskTitle, SEED.featureName, "0 / 1");
+  test("one issue: body, notes, the newest decision, and tasks", async () => {
+    await show(`#/issues/${ids.issueId}`, "Add a dark mode switch", "dark mode", SEED.note, SEED.oldDecision, "Earlier decision", "Newest decision", SEED.taskTitle, "0 / 1");
+    expect(root.textContent).not.toContain(SEED.featureName);
   });
 
   test("one mirrored issue: the remote's author, address and opened time, and its comment's", async () => {
@@ -197,12 +198,13 @@ describe("every page shows its data", () => {
   });
 
   test("tasks", async () => {
-    await show("#/tasks", SEED.taskTitle, SEED.branch, SEED.featureName);
+    await show("#/tasks", SEED.taskTitle, SEED.branch, "Not in a pull request yet");
+    expect(root.textContent).not.toContain(SEED.featureName);
   });
 
-  test("one task: spec, and a timeline of its worker run and its check commands with their output, without the branch review that did not cover it", async () => {
-    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Timeline", "Work 1", "stopped", SEED.branch);
-    expect(root.textContent).not.toContain("branch review");
+  test("one task: spec, and a timeline of its worker run and its check commands with their output, without the review that did not cover it", async () => {
+    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Timeline", "Work 1", "stopped", "Not in a pull request yet");
+    for (const gone of [SEED.featureName, SEED.branch, "review covering"]) expect(root.textContent).not.toContain(gone);
   });
 
   test("one task whose spec is stored as a JSON object: the API sends an object and the page shows labelled fields", async () => {
@@ -259,7 +261,7 @@ describe("every page shows its data", () => {
 
   test.each(["#/audit", "#/audit?kind=waiver&sort=what&order=asc", "#/audit/1"])("%s, an address of the page that is gone, shows Overview", async (hash) => {
     await show("#/issues", SEED.milestone);
-    await show(hash, "Open Issues", "Open Feature Branches", "Recent Agent Runs");
+    await show(hash, "Open Issues", "Tasks not in a pull request yet", "Recent Agent Runs");
     expect(root.textContent).not.toContain("Audit");
     expect(dom().document.title).toStartWith("Overview");
   });

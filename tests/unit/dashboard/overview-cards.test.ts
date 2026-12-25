@@ -116,6 +116,13 @@ describe("Live activity", () => {
     expect(textOf(html)).toContain("no task");
   });
 
+  test("a run on no task that judged one names that task's issue, and no row names a feature branch", () => {
+    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("e", true, { task_id: null, task_title: null, issue_id: "I1", issue_title: "The issue", feature_id: "F1", feature_name: "feat/x" })], error: null } }));
+    expect(html).toContain('href="#/issues/I1"');
+    expect(textOf(html)).toContain("The issue");
+    expect(html).not.toContain("feat/x");
+  });
+
   test("says in words when the record has no run", () => {
     expect(textOf(renderToStaticMarkup(createElement(LiveActivity, { q: { data: [], error: null } })))).toContain("No Agent Runs Yet");
   });

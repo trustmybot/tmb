@@ -193,6 +193,34 @@ describe("a pull request's page reads how each issue shares its tasks", () => {
   });
 });
 
+describe("the Tasks page's Delivery filter", () => {
+  const titles = (...deliveries: Array<"none" | "open" | "merged" | "closed">) => queries.tasks(undefined, deliveries).map((task) => task.title);
+  beforeEach(() => {
+    doneTask("Shipped", "c1");
+    merged(21);
+    openTask("Loose", { featureId: null });
+    openTask("Given up", { featureId: null, state: "abandoned" });
+    const dropped = openTask("Dropped", { featureId: null });
+    store.updateTask(PLANNER, dropped, { commitSha: "c9" });
+    pullRequest(22, { task_id: dropped, state: "closed", head_commit: "c9" });
+    pullRequest(23, { task_id: openTask("Running", { featureId: null }) });
+  });
+
+  test("keeps the tasks whose one pull request is in the chosen state, any of several, and every task when none is chosen", () => {
+    expect(titles("none")).toEqual(["Loose"]);
+    expect(titles("open")).toEqual(["Running"]);
+    expect(titles("merged")).toEqual(["Shipped"]);
+    expect(titles("closed")).toEqual(["Dropped"]);
+    expect(titles("open", "merged")).toEqual(["Shipped", "Running"]);
+    expect(titles()).toHaveLength(5);
+  });
+
+  test("the Live and Overview tiles count the tasks its first choice lists", () => {
+    expect(queries.summary().tasks_in_no_pull_request).toBe(1);
+    expect(queries.liveWork("shop").tasks_in_no_pull_request).toBe(1);
+  });
+});
+
 describe("an issue's page reads its tasks grouped by pull request", () => {
   test("one group for each pull request, oldest opened first, each task in the shape the pull request's page lists, and a last group for the tasks in none", () => {
     const loose = openTask("On no branch", { featureId: null });
@@ -221,7 +249,7 @@ describe("an issue's page reads its tasks grouped by pull request", () => {
 });
 
 describe("the binding costs the same number of reads whatever the number of tasks", () => {
-  test("a pull request's page and an issue's page run as many statements for twenty tasks as for two", () => {
+  test("a pull request's page and an issue's page, the Tasks list and the Live page run as many statements for twenty tasks as for two", () => {
     const statements = (read: (counted: RecordQueries) => unknown) => {
       const counted = new Database(record.path, { readonly: true });
       let count = 0;
@@ -233,7 +261,7 @@ describe("the binding costs the same number of reads whatever the number of task
     };
     for (const n of [1, 2]) doneTask(`Task ${n}`, `c${n}`);
     const open = pullRequest(21, { feature_id: feature });
-    const both = () => [statements((counted) => counted.pullRequestDetail(open)), statements((counted) => counted.issueDetail(issue))];
+    const both = () => [statements((counted) => counted.pullRequestDetail(open)), statements((counted) => counted.issueDetail(issue)), statements((counted) => counted.tasks()), statements((counted) => counted.liveWork("shop"))];
     const few = both();
     for (let n = 3; n <= 20; n += 1) doneTask(`Task ${n}`, `c${n}`);
     expect(tasksOf(open)).toHaveLength(20);

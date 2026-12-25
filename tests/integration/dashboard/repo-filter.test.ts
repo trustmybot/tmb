@@ -128,7 +128,7 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
 
   test("Overview: its counts, its needs attention and its live activity", async () => {
     const summary = await read<Row>("summary", repo);
-    expect(summary).toMatchObject({ issues: { open: 1, closed: 1 }, open_features: 1, open_runs: 1 });
+    expect(summary).toMatchObject({ issues: { open: 1, closed: 1 }, tasks_in_no_pull_request: 3, open_runs: 1 });
     expect(summary["tasks_by_state"]).toEqual([
       { state: "done", count: 1 },
       { state: "failed", count: 1 },
@@ -167,7 +167,7 @@ describe("without a repo", () => {
     expect(ids(await read<Row[]>("checks?limit=50"))).toEqual(sorted([...all("check"), ...all("recentCheck")]));
     expect(ids(await read<Row[]>("gate-decisions?limit=50"))).toEqual(sorted([...all("gate"), unattributed.gate]));
     expect(await read<Row>("run-totals")).toMatchObject({ runs: 5, checks: 4, failedChecks: 0, gateDecisions: 3 });
-    expect(await read<Row>("summary")).toMatchObject({ issues: { open: 3, closed: 2 }, open_features: 2, open_runs: 3 });
+    expect(await read<Row>("summary")).toMatchObject({ issues: { open: 3, closed: 2 }, tasks_in_no_pull_request: 6, open_runs: 3 });
     expect((await read<Array<{ work_id: string }>>("needs-attention")).map((e) => e.work_id).sort()).toEqual(sorted(all("failedTask")));
     expect(await read<Row[]>("live-activity")).toHaveLength(5);
     expect((await read<{ tools: Array<{ tool: string }> }>("insights/tools")).tools.map((t) => t.tool)).toEqual(REPOS.map((repo) => `tool-of-${repo}`));

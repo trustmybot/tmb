@@ -84,7 +84,7 @@ describe("the API reads the record", () => {
     const s = await api<Summary>("summary");
     expect(s.issues).toEqual({ open: 2, closed: 1 });
     expect(s.tasks_by_state).toEqual([{ state: "open", count: 1 }]);
-    expect(s.open_features).toBe(1);
+    expect(s.tasks_in_no_pull_request).toBe(1);
     expect(s.open_runs).toBe(1);
     expect(s.recent_runs).toHaveLength(3);
   });
@@ -125,6 +125,14 @@ describe("the API reads the record", () => {
     expect(detail.runs).toHaveLength(1);
     expect(detail.runs[0]).toMatchObject({ role: "worker", outcome: "stopped" });
     expect((await realFetch(new URL("api/tasks/missing", base))).status).toBe(404);
+  });
+
+  test("tasks narrowed by delivery, an unknown one refused, and an old address's feature parameter ignored", async () => {
+    const listed = async (params: string) => (await api<Row[]>(`tasks?${params}`)).map((t) => t.id);
+    expect(await listed("delivery=none")).toEqual([ids.taskId]);
+    expect(await listed("delivery=merged")).toEqual([]);
+    expect(await listed("feature=gone")).toEqual([ids.taskId]);
+    expect((await realFetch(new URL("api/tasks?delivery=shipped", base))).status).toBe(400);
   });
 
   test("features, runs, checks and gate decisions, and no audit feed", async () => {

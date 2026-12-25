@@ -191,15 +191,3 @@ export function taskBindings(db: Database, tasks: readonly BindableTask[]): Map<
     }),
   );
 }
-
-/** The pull request a task shows: its own, else its feature branch's, the newest tmb linked of each; one linked by evidence only traces to the work. */
-export type TaskPullRequest = { id: string; url: string; state: string; draft: boolean; of: "task" | "feature" };
-
-/** The tasks given, each with the pull request it shows; null when neither it nor its feature branch has one. */
-export function withPullRequests<T extends { id?: unknown; feature_id?: unknown }>(db: Database, tasks: readonly T[]): Array<T & { pull_request: TaskPullRequest | null }> {
-  const linked = db
-    .query(`SELECT p.id, p.url, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.task_id, p.feature_id FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id WHERE p.link_source = 'tmb' ORDER BY p.id`)
-    .all() as Array<{ id: string; url: string; state: string; draft: number; task_id: string | null; feature_id: string | null }>;
-  const newest = new Map(linked.map(({ task_id, feature_id, draft, ...row }): [string, TaskPullRequest] => [(task_id ?? feature_id)!, { ...row, draft: draft === 1, of: task_id === null ? "feature" : "task" }]));
-  return tasks.map((task) => ({ ...task, pull_request: newest.get(String(task.id)) ?? newest.get(String(task.feature_id)) ?? null }));
-}

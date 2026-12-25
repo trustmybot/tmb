@@ -9,13 +9,12 @@ setDefaultTimeout(30_000);
 const COLUMNS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "columns.tsx");
 
 describe("the agent runs table", () => {
-  test("puts Outcome second, right after Role, and keeps all 13 columns in their order otherwise", async () => {
+  test("puts Outcome second, right after Role, and keeps all 12 columns in their order otherwise", async () => {
     const { RUN_COLUMNS } = (await import(COLUMNS)) as { RUN_COLUMNS: Array<{ key: string; header: string }> };
     expect(RUN_COLUMNS.map((c) => c.header)).toEqual([
       "Role",
       "Outcome",
       "Task",
-      "Feature",
       "Host",
       "Started",
       "Ended",

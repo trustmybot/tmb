@@ -42,7 +42,7 @@ const trajectoryStep = (page: TrajectoryPage): HelpStep => ({
   )}. When it is hidden, move the pointer to the left edge of the window to bring it out.`,
 });
 
-const TASK_USE = 'the work on a task, its reviews and the reviews of its feature branch that covered it. A branch review is counted in each task it covered, so the tasks of a branch add up to more than the branch used.';
+const TASK_USE = 'the work on a task and every review that covered it. A review covering several tasks is counted in each of them, so their totals add up to more than was used.';
 
 /** The pages with no product tour of their own: the lists the Manage drawer shows over the Issues page, and one milestone's page. */
 type UntouredPage = 'milestones' | 'labels' | 'types';
@@ -56,7 +56,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
       text: 'This dock opens the other pages. When it is hidden, move the pointer to the bottom edge of the window to bring it out, or open the Theme menu and set [Docks] to [Always shown].',
     },
     { target: 'needs-attention', title: 'What needs you', text: '[Needs Attention] says what went wrong and who can resolve it.' },
-    { target: 'live-activity', title: 'Who is working', text: '[Live Activity] lists the agents, those still running first. Press the name beside an agent to open the task or the feature branch it works on.' },
+    { target: 'live-activity', title: 'Who is working', text: '[Live Activity] lists the agents, those still running first. Press the name beside an agent to open the task or the issue it works on.' },
   ],
   live: [
     { target: 'live-sessions', title: 'Work in progress now', text: '[Sessions] shows each live session with its host and the agents running under it: live means its connection to tmb is open on this machine, marked [Connected], or, for a host that cannot tell that, an event in the record lately, marked [Recent event]; a session with no end in the record that is neither is under [Not live]. An agent past its usual time that has gone quiet reads "No event for" and the minutes, not "Running".' },

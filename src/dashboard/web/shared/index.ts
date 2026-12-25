@@ -27,6 +27,7 @@ export { loginAsSpelled, useAccountRead, useSelectedAccount } from './account.ts
 export { ICON_BUTTON, PageHelp } from './PageHelp.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';
 export { type Stat, StatTiles } from './StatTiles.tsx';
+export { NOT_IN_PULL_REQUEST, PULL_REQUEST_COLUMN, TaskPullRequest } from './taskPullRequest.tsx';
 export { Subhead } from './Subhead.tsx';
 export { STATUS, statusLook, type StatusLook, type Tone, TONES, toneClass } from './status.ts';
 export { capitalized, statusText, taskState } from './taskState.ts';

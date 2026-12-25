@@ -1,4 +1,4 @@
-import { GitBranchIcon, IssueOpenedIcon } from '@primer/octicons-react';
+import { IssueOpenedIcon } from '@primer/octicons-react';
 import type { TaskAmountTotal, TaskDetail } from '../../api/index.ts';
 import { Badge, hasRuns, hrefFor, TaskAmount, TaskTokens } from '../../shared/index.ts';
 import { TaskSidebar } from './TaskSidebar.tsx';
@@ -15,12 +15,6 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
         <h2 className="text-2xl leading-tight break-words text-fg md:text-[32px]">{String(task['title'] ?? '')}</h2>
         <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
           <Badge value={task['state']} />
-          {task['branch'] ? (
-            <span className="inline-flex items-center gap-1 font-mono text-xs">
-              <GitBranchIcon size={16} aria-hidden="true" />
-              {String(task['branch'])}
-            </span>
-          ) : null}
           <a href={hrefFor('issue', issueId)} className="inline-flex min-w-0 items-center gap-1 tmb-link">
             <IssueOpenedIcon size={16} aria-hidden="true" />
             <span className="break-words">{String(task['issue_title'] ?? issueId)}</span>
