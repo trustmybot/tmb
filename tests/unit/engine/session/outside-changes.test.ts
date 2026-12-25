@@ -219,12 +219,43 @@ describe("what the planner is told", () => {
     expect(takeOutsideChanges(store, 3)).toBe("");
   });
 
+  describe("old items a whole read brought in, which the syncer marks past", () => {
+    const REMOTE = { remote: "github.com/o/r" };
+    const add = (kind: "issue" | "pull_request", n: number, more: Record<string, unknown> = {}) =>
+      store.mirror.createMirrored(SYNCER, kind, { ...REMOTE, remote_id: `${kind}${n}`, title: `Item ${n}`, ...(kind === "issue" ? { remote_url: `https://github.com/o/r/issues/${n}` } : { url: `https://github.com/o/r/pull/${n}`, state: "open", repo_id: store.mirror.repoId(SYNCER, ".") }), ...more });
+    const lines = () => takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+    const line = (what: string) => `- A whole read of the remote brought in ${what} that the record lacked, unchanged there since before the last poll, so none is news; issue_list and issue_get show them.`;
+
+    test("are one counted line, once, and take no place of the news beside them", () => {
+      takeOutsideChanges(store);
+      const id = add("issue", 1, { past: true });
+      for (let n = 2; n <= 90; n += 1) add("issue", n, { past: true });
+      add("pull_request", 91, { past: true, mentioned: true });
+      add("pull_request", 92, { past: true });
+      store.mirror.createMirrored(SYNCER, "comment", { ...REMOTE, issue_id: id, kind: "comment", body: "old words", remote_id: "C1", past: true });
+      for (let n = 100; n < 120; n += 1) add("issue", n);
+      const told = lines();
+      expect(told).toHaveLength(21);
+      expect(told.slice(0, 20).every((each) => each.includes(": recorded, "))).toBe(true);
+      expect(told[20]).toBe(line("90 issues, 1 pull request and 1 comment"));
+      expect(lines()).toEqual([]);
+    });
+
+    test("alone are that line, and a later change of one is told by itself", () => {
+      takeOutsideChanges(store);
+      const id = add("issue", 1, { past: true });
+      expect(lines()).toEqual([line("1 issue")]);
+      store.mirror.updateMirrored(SYNCER, "issue", id, { state: "closed" });
+      expect(lines()).toEqual([expect.stringContaining("closed")]);
+    });
+  });
+
   test("the section holds facts alone: what to do with a changed issue is the planner role's", () => {
     const id = store.createIssue(PLANNER, { title: "Facts" });
     takeOutsideChanges(store);
     store.appendComment(HUMAN, { issueId: id, kind: "note", body: "a note" });
     const told = takeOutsideChanges(store);
-    expect(told).toContain("These issues, pull requests, comments and finished checks on pull requests changed outside this chat since you were last told, so what you read of them earlier may be out of date.");
+    expect(told).toContain("These issues, comments, pull requests, pull request reviews and finished checks changed outside this chat since you were last told, so what you read of them earlier may be out of date.");
     expect(told).not.toContain("before you act");
     expect(plannerRole).toContain("Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.");
   });
@@ -1057,10 +1088,19 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       review(pr, 1, MEMBER, { state: "changes_requested" });
       const lines = told();
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toMatch(new RegExp(`^- pull request #2 ${pullUrl(2).replaceAll(".", "\\.")} \\(feature branch feat/reviewed\\): review changes requested: "REVIEW words", written by "mia" \\(MEMBER\\) on the remote, through tmb's syncer, "${reviewUrl(1).replaceAll(".", "\\.")}" at \\d{4}-.* \\(review ${reviewId(pr)}; pull request ${pr}\\)$`));
+      expect(lines[0]).toMatch(new RegExp(`^- pull request #2 ${pullUrl(2).replaceAll(".", "\\.")} \\(feature branch feat/reviewed\\): review changes requested: "REVIEW words", written by "mia" \\(MEMBER\\) on the remote, through tmb's syncer, "${reviewUrl(1).replaceAll(".", "\\.")}" at 2026-12-01T00:00:00Z \\(review ${reviewId(pr)}; pull request ${pr}\\)$`));
       // Read again unchanged, it writes nothing and tells nothing.
       review(pr, 1, MEMBER, { state: "changes_requested" });
       expect(takeOutsideChanges(store)).toBe("");
+    });
+
+    test("first stored long after it was submitted is told at the time it was submitted, and at the time it was read when the remote gives none", () => {
+      const pr = ours();
+      takeOutsideChanges(store);
+      review(pr, 1, MEMBER, { submittedAt: "2024-03-04T05:06:07Z" });
+      review(pr, 2, MEMBER, { submittedAt: null });
+      const readAt = store.history(store.pullRequestReviews.list(pr)[1]!.id)[0]!.at;
+      expect(told()).toEqual([expect.stringContaining(`"${reviewUrl(1)}" at 2024-03-04T05:06:07Z (review `), expect.stringContaining(`"${reviewUrl(2)}" at ${readAt} (review `)]);
     });
 
     test("with no text is told without one", () => {
@@ -1127,7 +1167,7 @@ describe("who wrote a post decides what the planner is told of it (issue 978)", 
       review(pr, 1, MEMBER, { body: "EDITED words" });
       expect(takeOutsideChanges(store)).toBe("");
       review(pr, 1, MEMBER, { state: "dismissed", body: "EDITED words" });
-      expect(told()).toEqual([expect.stringContaining(`: review now dismissed: "EDITED words", written by "mia" (MEMBER) on the remote, through tmb's syncer, "${reviewUrl(1)}" at `)]);
+      expect(told()).toEqual([expect.stringContaining(`: review now dismissed: "EDITED words", written by "mia" (MEMBER) on the remote, through tmb's syncer, "${reviewUrl(1)}" at ${store.history(reviewId(pr)).at(-1)!.at}, submitted at 2026-12-01T00:00:00Z (review `)]);
       expect(takeOutsideChanges(store)).toBe("");
     });
 
