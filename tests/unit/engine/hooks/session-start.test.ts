@@ -70,16 +70,26 @@ describe("session start", () => {
     expect(context()).toBe(plannerRole);
   });
 
-  test("cuts a state that no shorter list fits at its budget, keeping hostNote whole and saying which tools show the rest", () => {
-    withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
-    const budget = 2_000;
+  test("cuts a state that no shorter list fits at its budget, keeping hostNote, refreshed and doctor first and saying which tools show the rest", () => {
+    withStore((store) => {
+      for (let i = 1; i <= 40; i++) store.createIssue({ kind: "human" }, { title: `Resume me ${i} ${"detail ".repeat(10)}` });
+    });
+    const budget = 700;
     const hostNote = "Keep this host instruction intact even when the state is cut.";
-    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => "finding ".repeat(1_000), texts: { withRole: false, budget, hostNote } }).context;
+    const text = handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: false,
+      refreshed: "Refreshed host files.",
+      doctor: () => "1 finding to check",
+      texts: { withRole: false, budget, hostNote },
+    }).context;
     expect(text.length).toBeLessThanOrEqual(budget);
     expect(text).not.toContain("# You are bro");
     expect(text).toStartWith(`${HOST_NOTE_HEADING}\n\n${hostNote}`);
-    expect(text).toContain("Resume me");
-    expect(text).toContain("issue_list, task_list, settings_get and code_graph_map show the rest");
+    expect(text).toContain("Refreshed host files.");
+    expect(text).toContain("1 finding to check");
+    expect(text).toContain("issue_list, feature_list, task_list, settings_get and code_graph_map show the rest");
   });
 
   test("places texts.opening before unattended, role and state, counts it against budget, and leaves output unchanged when omitted or blank", () => {
@@ -106,6 +116,54 @@ describe("session start", () => {
     }).context;
     expect(fitted).toStartWith(`${opening}\n\n`);
     expect(fitted.length).toBeLessThanOrEqual(budget);
+  });
+
+  test("measures opening, head, role and state in UTF-8 bytes when budgetUnit is bytes", () => {
+    withStore((store) => {
+      for (let i = 1; i <= 30; i++) store.createIssue({ kind: "human" }, { title: `中文任务 ${i} 🚀 ${"详细说明".repeat(20)}` });
+    });
+    const opening = "启动提示 🚀 中文说明";
+    const budget = 2_000;
+    const text = handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: true,
+      texts: { withRole: false, budget, budgetUnit: "bytes", opening, hostNote: "Host line." },
+    }).context;
+    expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(budget);
+    expect(text).toStartWith(`${opening}\n\n## Unattended run`);
+    expect(text).toContain(`${HOST_NOTE_HEADING}\n\nHost line.`);
+    expect(text.isWellFormed()).toBe(true);
+  });
+
+  test("when opening and role alone are over the budget, keeps opening, head and role whole and still includes the state's cut line", () => {
+    withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
+    const opening = "Local planner instruction that must never be dropped.";
+    const budget = 5_000;
+    const text = handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: true,
+      texts: { withRole: true, budget, budgetUnit: "bytes", opening },
+    }).context;
+    expect(text).toStartWith(`${opening}\n\n## Unattended run`);
+    expect(text).toContain(namingProgram(plannerRole));
+    expect(text).toContain(`…cut to fit tmb's budget of ${budget} bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest.`);
+  });
+
+  test("when the text before the state leaves less room than the cut line needs, still gives the cut line", () => {
+    withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
+    const roleBytes = Buffer.byteLength(namingProgram(plannerRole), "utf8");
+    // Leave 50 bytes after the role — positive, but smaller than the cut line.
+    const budget = roleBytes + 50;
+    const text = handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: false,
+      texts: { withRole: true, budget, budgetUnit: "bytes" },
+    }).context;
+    expect(text).toContain(namingProgram(plannerRole));
+    expect(text).toContain(`…cut to fit tmb's budget of ${budget} bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest.`);
   });
 
   // trustmybot/tmb#268: the doctor heading names the program that runs, as the line under it does.

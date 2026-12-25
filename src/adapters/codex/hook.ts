@@ -6,7 +6,7 @@ import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_N
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
-import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
+import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, LOCAL_RUN, MODEL_FAMILY, SESSION_TEXT_BUDGET_BYTES, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -107,10 +107,11 @@ export class CodexHookTranslator {
 
   /**
    * The role and the project's state in one text, opening the record's session under Codex's
-   * session_id. Codex gives SessionStart's stdout to the model as plain text. Measured on
-   * codex-cli 0.179.0, Codex passes the model about 5,000 characters of the head and 5,000 of
-   * the tail of SessionStart's stdout and cuts the middle; tmb names no budget, and in a local
-   * session puts the planner's instruction first as `opening` so Codex never cuts it.
+   * session_id. Codex gives SessionStart's stdout to the model as plain text, up to 2,500 tokens
+   * counted as UTF-8 bytes / 4 rounded up (10,000 bytes; codex-rs/hooks/src/output_spill.rs at
+   * rust-v0.179.0), keeping the two ends and cutting the middle over it. tmb fits the text to its
+   * byte budget below that cap so Codex never cuts it, keeping the opening, head, role and host
+   * note whole and shortening the state's lists with a note naming the tools for the rest.
    */
   private sessionStart(input: JsonObject, run: HookRun): string {
     const projectDir = projectDirOf(input);
@@ -127,6 +128,8 @@ export class CodexHookTranslator {
       activity: run.activity,
       texts: {
         withRole: true,
+        budget: SESSION_TEXT_BUDGET_BYTES,
+        budgetUnit: "bytes",
         ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote) } : { hostNote: START_SUBAGENT_NOTE }),
         hostFamily: MODEL_FAMILY,
         model: stringField(input, "model"),
@@ -255,12 +258,19 @@ export class CodexHookTranslator {
     return "";
   }
 
-  /** Before the main agent's turn: what changed outside its chat since it was last told, as plain text; nothing when nothing is new. A session's first prompt that opens with a start line answers with the role it claimed. */
+  /** Before the main agent's turn: what changed outside its chat since it was last told, as plain text fitted to Codex's byte budget; nothing when nothing is new. A session's first prompt that opens with a start line answers with the role it claimed. */
   private userPromptSubmit(input: JsonObject, run: HookRun): string {
     const main = hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
     const session = hostSessionIdOf(input);
     const { usage: cost, provider } = readRollout(main && session !== undefined ? stringField(input, "transcript_path") : null);
-    return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost, provider, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, updateNotice: run.updateNotice } : {}) }).context;
+    return handleEvent({
+      type: "planner-turn",
+      projectDir: projectDirOf(input),
+      host: HOST_ID,
+      budget: SESSION_TEXT_BUDGET_BYTES,
+      budgetUnit: "bytes",
+      ...(main ? { hostSessionId: session, cost, provider, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, updateNotice: run.updateNotice } : {}),
+    }).context;
   }
 
   /** The end of the main agent's turn, which ends the run its session claimed. Codex takes no answer. */
