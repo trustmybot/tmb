@@ -6,7 +6,7 @@ import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openGraphDb, openProjectStore } from "../../../src/engine/index.ts";
+import { openGraphDb, openProjectStore, searchCode } from "../../../src/engine/index.ts";
 import { upsertArea, upsertConcept } from "../../../src/engine/graph/index.ts";
 import { gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 import { renderSteps } from "./api-fixtures.ts";
@@ -191,4 +191,23 @@ test("the search answers with one request, and an unknown area with a 404 that n
   const unknown = await fetch(new URL("api/graph/search?q=charge&area=paymens", base));
   expect(unknown.status).toBe(404);
   expect(await unknown.json()).toMatchObject({ error: "not_found", areas: ["payments"] });
+});
+
+test("the search gives the same concepts, areas and code as tmb's own, in the same order, in the project and in an area", async () => {
+  const db = openGraphDb(scratch);
+  try {
+    for (const words of ["charge", "how does the card work", "ledger shop", "chec"]) {
+      for (const area of [undefined, "shop", "payments"]) {
+        const params = new URLSearchParams({ q: words, ...(area === undefined ? {} : { area }) });
+        const answer = (await (await fetch(new URL(`api/graph/search?${params}`, base))).json()) as Record<"concepts" | "areas", { first: { name: string }[] }> & { hits: { path: string; qualifiedName: string }[] };
+        const topics = (type: "concept" | "area") => searchCode(db, "base", { words, area, types: [type], limit: 5 }).topics!.map(({ name }) => name);
+        const code = searchCode(db, "base", { words, area, types: ["code"], limit: 30, symbolsOnly: true, productFirst: true }).code!;
+        expect(answer.concepts.first.map(({ name }) => name)).toEqual(topics("concept"));
+        expect(answer.areas.first.map(({ name }) => name)).toEqual(topics("area"));
+        expect(answer.hits.map(({ path, qualifiedName }) => [path, qualifiedName])).toEqual(code.map((hit) => (hit.kind === "symbol" ? [hit.path, hit.qualifiedName] : [])));
+      }
+    }
+  } finally {
+    db.close();
+  }
 });

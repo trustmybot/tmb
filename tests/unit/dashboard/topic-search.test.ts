@@ -6,7 +6,6 @@ import path from "node:path";
 import { upsertArea, upsertConcept } from "@trustmybot/code-graph";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { searchCode } from "../../../src/engine/index.ts";
 import { CodeGraphView } from "../../../src/dashboard/graph/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -194,27 +193,16 @@ describe("the page's search", () => {
     expect(search("feature project remote").hits.map((hit) => hit.qualifiedName)).toEqual(["syncProjectFeature", "syncProject", "readRemote", "remoteIssueWriter"]);
   });
 
-  test("a query of question words alone searches for them, and one of no word finds nothing", () => {
-    expect(namesOf(search("when").concepts.first)).toContain("Pull request end settles the work");
-    for (const query of ["", "  ", "?", "zzz"]) expect(search(query)).toEqual({ concepts: { first: [], mayHaveMore: false }, areas: { first: [], mayHaveMore: false }, hits: [] });
-  });
-});
-
-describe("the page's search and tmb's own", () => {
-  const engine = (words: string, type: "concept" | "area", area?: string) => namesOf(searchCode(db, LAYER, { words, area, types: [type], limit: 5 }).topics!);
-
-  test.each(["sync", "how does sync work", "sync syncer issue check", "merg", "record", "askThroughGh"])('"%s" gives the same concepts and areas in the same order', (words) => {
-    for (const area of [undefined, "engine", "syncer"]) {
-      const { concepts, areas } = search(words, area);
-      expect([namesOf(concepts.first), namesOf(areas.first)]).toEqual([engine(words, "concept", area), engine(words, "area", area)]);
-    }
-  });
-
   test("a half-typed word finds what it starts in every group", () => {
     const { concepts, areas, hits } = search("sy");
     expect(namesOf(concepts.first)).toContain("Remote sync");
     expect(namesOf(areas.first)).toContain("syncer");
     expect(namesOf(hits)).toContain("syncProject");
+  });
+
+  test("a query of question words alone searches for them, and one of no word finds nothing", () => {
+    expect(namesOf(search("when").concepts.first)).toContain("Pull request end settles the work");
+    for (const query of ["", "  ", "?", "zzz"]) expect(search(query)).toEqual({ concepts: { first: [], mayHaveMore: false }, areas: { first: [], mayHaveMore: false }, hits: [] });
   });
 });
 
