@@ -85,6 +85,8 @@ const concept = {
 };
 
 /** A lookup's tool name before schema 16: the same name without the code_ prefix. */
+/** The lookups whose former names a graph from before schema 16 holds; code_search came later. */
+const RENAMED_LOOKUPS = GRAPH_LOOKUPS.filter((lookup) => lookup.startsWith("code_graph_"));
 const nameBefore16 = (lookup: string): string => lookup.replace(/^code_/, "");
 
 const lookups = (db: Database): string[] => (db.query("SELECT lookup FROM misses ORDER BY id").all() as { lookup: string }[]).map((row) => row.lookup);
@@ -528,16 +530,16 @@ describe("a graph an older tmb wrote is upgraded", () => {
 
   test("a miss stored under an old tool name reads under the new one, and still counts", () => {
     const before = openGraphDb(project, null);
-    for (const lookup of GRAPH_LOOKUPS) recordMiss(before, WORKER, nameBefore16(lookup), "q");
+    for (const lookup of RENAMED_LOOKUPS) recordMiss(before, WORKER, nameBefore16(lookup), "q");
     before.run("PRAGMA user_version = 15");
-    expect(lookups(before)).not.toContain(GRAPH_LOOKUPS[0]);
+    expect(lookups(before)).not.toContain(RENAMED_LOOKUPS[0]);
     before.close();
 
     const db = openGraphDb(project, null);
     try {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
-      expect(lookups(db)).toEqual([...GRAPH_LOOKUPS]);
-      expect(countMisses(db)).toBe(GRAPH_LOOKUPS.length);
+      expect(lookups(db)).toEqual([...RENAMED_LOOKUPS]);
+      expect(countMisses(db)).toBe(RENAMED_LOOKUPS.length);
     } finally {
       db.close();
     }

@@ -220,6 +220,12 @@ describe("code_search", () => {
     ]);
   });
 
+  test("a wrong answer of it can be reported with code_graph_feedback", async () => {
+    await codeSearch({ query: "discount" });
+    await runTool("code_graph_feedback", store, PLANNER, { lookup: "code_search", query: "tax", detail: "the pricing area holds it" }, context());
+    expect(misses()).toEqual([{ lookup: "code_search", query: "tax", detail: "the pricing area holds it" }]);
+  });
+
   test("a caller without code_graph.read is refused", async () => {
     expect((await refusal(() => codeSearch({ query: "discount" }, { kind: "tmb", source: "lifecycle" }))).message).toContain("code_graph.read");
   });

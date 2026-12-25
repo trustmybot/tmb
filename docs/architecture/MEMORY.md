@@ -88,6 +88,7 @@ The roles are in [ROLES.md](ROLES.md).
 | An agent asks about | It uses | Details |
 |---|---|---|
 | The work: issues, notes, decisions | Ranked word search over the record | [TRAJECTORY.md](TRAJECTORY.md#search) |
+| How something works, or which part does it | `code_search`, the same search as `tmb search`: the concepts and areas about the topic, ranked as one list, and apart from them the code | [Areas and concepts](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
 | The code | The code graph: find by name, path or words, then follow callers and tests | [CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
 
 - **Any word.** A record entry matches any word of the query, and the ones matching more come first. One call takes several phrasings of the question and returns one list.
