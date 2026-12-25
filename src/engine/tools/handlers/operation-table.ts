@@ -418,7 +418,7 @@ const DEFINITIONS = {
     group: "planning",
     permission: "code_graph.read",
     description:
-      "Search the code graph by topic: up to ten concepts (flows and rules) and ten areas about it, best match first, the kind with an entry named as the query leading, three of each whole and the rest by name in also, and apart from them the files and symbols found. Use it when you have a topic or a question, such as \"how does sync work\"; for a known symbol name or path use code_graph_find, and for issues and decisions issue_search. With area, both lists stay in it and the areas nested in it; when no concept or area there matches, outside names up to three of each from elsewhere.",
+      "Search the code graph by topic. Use it when you have a topic or a question, such as \"how does sync work\"; for a known symbol name or path use code_graph_find, and for issues and decisions issue_search. Give the question in queries in two or three different wordings, such as what it does, the symptom, the everyday name: one alone misses more. Answers up to ten concepts (flows and rules) and ten areas, best first, three of each whole, the rest by name in also, and the code found. With area, all stay in it and areas nested in it; when no topic there matches, outside names some from elsewhere.",
     inputSchema: codeSearch.codeSearchSchema,
     run: codeSearch.codeSearch,
     annotations: { readOnlyHint: true, openWorldHint: false },
