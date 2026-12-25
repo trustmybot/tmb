@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { effortOfTranscript, firstPromptOfTranscript, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { effortOfTranscript, firstPromptOfTranscript, providerOfTranscript, providerOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 
 setDefaultTimeout(30_000);
 
@@ -157,6 +157,74 @@ describe("effortOfTranscript", () => {
   });
 });
 
+describe("the provider in a main session's transcript (trustmybot/tmb#838)", () => {
+  const route = (provider: unknown) => JSON.stringify({ type: "api-request-route", provider, credential: "login", sessionId: "s" });
+
+  test("is the last route line's that names one, word for word", () => {
+    expect(providerOfTranscript([route("bedrock"), route("anthropic"), ""].join("\n"))).toBe("anthropic");
+    expect(providerOfTranscript([route("anthropic"), route("unrecorded"), route(""), route(7), route(undefined)].join("\n"))).toBe("anthropic");
+  });
+
+  test("is null when no route line names one", () => {
+    expect(providerOfTranscript("")).toBeNull();
+    expect(providerOfTranscript(route("unrecorded"))).toBeNull();
+    expect(providerOfTranscript('{"type":"api-request-route","provider":"anth')).toBeNull();
+    // Text that quotes a route line is no route line.
+    expect(providerOfTranscript(JSON.stringify({ type: "user", provider: "anthropic", message: { role: "user", content: "api-request-route" } }))).toBeNull();
+    expect(providerOfTranscript(JSON.stringify({ type: "user", provider: "anthropic", kind: "api-request-route" }))).toBeNull();
+  });
+
+  test("comes with the tokens from one file, and is null with them when the file cannot be read", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-route-"));
+    try {
+      const file = path.join(dir, "main.jsonl");
+      const text = [route("anthropic"), JSON.stringify({ type: "assistant", message: { id: "m1", model: "m", usage: { input_tokens: 1, output_tokens: 2 } } })].join("\n");
+      writeFileSync(file, text);
+      expect(sessionTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), provider: "anthropic" });
+      expect(providerOfTranscriptFile(file)).toBe("anthropic");
+      for (const missing of [undefined, path.join(dir, "missing.jsonl")]) {
+        expect(sessionTranscriptFile(missing)).toEqual({ usage: null, provider: null });
+        expect(providerOfTranscriptFile(missing)).toBeNull();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("providerOfTranscriptFile on a transcript longer than one read of 1 MiB", () => {
+  const route = (provider: string) => JSON.stringify({ type: "api-request-route", provider, sessionId: "s" });
+  const filler = (bytes: number) => JSON.stringify({ type: "user", message: { role: "user", content: "é".repeat(Math.ceil(bytes / 2)) } });
+  const MIB = 1_048_576;
+
+  function providerIn(text: string): string | null {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-tail-"));
+    try {
+      const file = path.join(dir, "main.jsonl");
+      writeFileSync(file, text);
+      return providerOfTranscriptFile(file);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("finds the last route line that names one, however far from the end, past a line longer than a read", () => {
+    expect(providerIn([route("bedrock"), route("anthropic"), filler(2.5 * MIB), route("unrecorded"), filler(10), ""].join("\n"))).toBe("anthropic");
+    expect(providerIn([filler(3 * MIB), route("bedrock"), route("anthropic")].join("\n"))).toBe("anthropic");
+    expect(providerIn([filler(10), filler(2.5 * MIB), route("unrecorded")].join("\n"))).toBeNull();
+    expect(providerIn("")).toBeNull();
+  });
+
+  test("reads a route line that lies across two reads, wherever it is cut", () => {
+    const line = route("anthropic");
+    // The bytes after the line put the start of the last read before, inside and after it.
+    for (const inside of [-1, 0, 1, 20, line.length - 1, line.length, line.length + 1, line.length + 2]) {
+      const after = "x".repeat(MIB - inside - 1);
+      expect(providerIn(`${route("bedrock")}\n${line}\n${after}`)).toBe("anthropic");
+    }
+  });
+});
+
 describe("subagentTranscriptFile", () => {
   const user = (content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content } });
   const toolCall = JSON.stringify({ type: "assistant", effort: "medium", message: { id: "m1", model: "claude-opus-5-5", content: [{ type: "tool_use", id: "t1", name: "Read" }], usage: { input_tokens: 5, output_tokens: 6 } } });
@@ -168,10 +236,11 @@ describe("subagentTranscriptFile", () => {
       const text = [user("task_id=A"), toolCall, toolResult, "not json", ""].join("\n");
       const file = path.join(dir, "agent.jsonl");
       writeFileSync(file, text);
-      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), effort: effortOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
+      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), effort: effortOfTranscript(text), provider: null, tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
       expect(subagentTranscriptFile(file)).toEqual({
         usage: [{ model: "claude-opus-5-5", inputTokens: 5, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0 }],
         effort: "medium",
+        provider: null,
         tools: { toolCalls: 1, tools: { Read: { calls: 1, resultChars: 4 } } },
         prompt: "task_id=A",
       });
@@ -181,7 +250,7 @@ describe("subagentTranscriptFile", () => {
   });
 
   test("gives none of them for no file, a missing file or an empty one", () => {
-    const none = { usage: null, effort: null, tools: null, prompt: null };
+    const none = { usage: null, effort: null, provider: null, tools: null, prompt: null };
     expect(subagentTranscriptFile(undefined)).toEqual(none);
     expect(subagentTranscriptFile("/no/such/transcript.jsonl")).toEqual(none);
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-stop-"));
