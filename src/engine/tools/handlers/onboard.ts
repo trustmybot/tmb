@@ -26,11 +26,13 @@ import {
   sessionQuestions,
   signedInLogins,
 } from "../../session/index.ts";
-import { mergedRoleModels, sameRoleModel } from "../../team/index.ts";
+import { type FoundLocalServer, isSessionModel, mergedRoleModels, sameRoleModel } from "../../team/index.ts";
 import {
   ACCOUNT_PATTERN,
   changedSync,
   type HostRoleModels,
+  hostNameOf,
+  hostTakesServer,
   keepRemoteLists,
   KEY_BELONGS,
   keyShapeRefusal,
@@ -42,6 +44,7 @@ import {
   type RemoteListsReader,
   readSettings,
   reposWithNoLabels,
+  roleModelText,
   SettingError,
   type Settings,
   settingsOf,
@@ -85,14 +88,15 @@ function proposedLogins(store: Store, projectDir: string, settings: Settings): s
   return [...new Set(known)].filter((login) => login !== undefined).filter((login) => new RegExp(ACCOUNT_PATTERN).test(login));
 }
 
-/** The Human's questions as `settings` holds them, with the host's advice on models and the lists kept for the repos with none. */
-function wholeQuestionnaire(store: Store, settings: Settings, context: OperationContext): Questionnaire {
+/** The Human's questions as `settings` holds them, with the host's advice on models, local models found and the lists kept for the repos with none. */
+function wholeQuestionnaire(store: Store, settings: Settings, context: OperationContext, more: { localModels?: readonly FoundLocalServer[]; answering?: boolean }): Questionnaire {
   return onboardQuestionnaire(context.projectDir, settings, {
     models: context.modelAdvice,
     host: context.host,
     lists: listsReads(store, context.projectDir, settings),
     accountBelongs: accountBelongs(store, context.projectDir, settings),
     logins: proposedLogins(store, context.projectDir, settings),
+    ...more,
   });
 }
 
@@ -179,11 +183,15 @@ function noQuestionText(empty: readonly ProjectSetting[], lists: boolean): strin
 export async function onboardQuestions(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<OnboardQuestionsResult> {
   validateInput("settings_questions", onboardQuestionsSchema, input);
   const settings = readSettings(store);
-  // With no one to ask, nothing is read from the remote and no list is offered.
+  // With no one to ask, nothing is read from the remote or local model servers and no list is offered.
   const attended = context.unattended !== true;
-  const unread = attended && context.remoteLists !== undefined ? await readLists(store, actor, settings, context, context.remoteLists) : [];
+  const takesServer = context.host !== undefined && hostTakesServer(context.host);
+  const [unread, localModels] = await Promise.all([
+    attended && context.remoteLists !== undefined ? readLists(store, actor, settings, context, context.remoteLists) : Promise.resolve([]),
+    attended && takesServer && context.localModels !== undefined ? context.localModels(settings.role_models) : Promise.resolve([]),
+  ]);
   const reads = attended ? listsReads(store, context.projectDir, settings) : [];
-  const whole = wholeQuestionnaire(store, settings, context);
+  const whole = wholeQuestionnaire(store, settings, context, { localModels });
   const session = sessionQuestions(whole);
   const empty = emptySettings(settings);
   const lists = recommendedLists(settings, reads);
@@ -292,7 +300,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     );
   }
   const settings = readSettings(store);
-  const questionnaire = sessionQuestions(wholeQuestionnaire(store, settings, context));
+  const questionnaire = sessionQuestions(wholeQuestionnaire(store, settings, context, { answering: true }));
   const reads = listsReads(store, context.projectDir, settings);
   const byId = new Map<string, Question>(questionnaire.questions.map((question) => [question.id, question]));
   const checked: Answers = {};
@@ -329,7 +337,9 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
       const roles = Object.keys(answers.role_models);
       if (roles.length > 0 && context.host === undefined) throw new HandlerError("invalid_input", "a model is recorded under the host that offered it, and this call names no host. Nothing was stored.");
       const host = context.host ?? "";
-      if (roles.length > 0) writeSetting(store, actor, "role_models", mergedRoleModels(before, host, answers.role_models));
+      // The host's default for a role with no pair changes nothing, so it writes nothing.
+      const changes = Object.fromEntries(Object.entries(answers.role_models).filter(([role, pair]) => pair !== null || before?.[host]?.[role] !== undefined));
+      if (Object.keys(changes).length > 0) writeSetting(store, actor, "role_models", mergedRoleModels(before, host, changes));
       const after = readSettings(store).role_models;
       // Before the preset, which may need it.
       const accountStored = answers.account !== undefined && answers.account.length > 0 && writeSetting(store, actor, "account", answers.account);
@@ -337,9 +347,10 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
       if (Object.keys(answers.host_billing).length > 0) writeSetting(store, actor, "host_billing", { ...readSettings(store).host_billing, ...answers.host_billing });
       const listsChanged = answers.lists === undefined ? false : writeLists(store, actor, listsGiven(settings, reads, answers.lists));
       const roleChanged = (role: string) => {
+        if (!(role in answers.role_models)) return false;
         const was = before?.[host]?.[role];
         const now = after?.[host]?.[role];
-        return before === null || (was === undefined ? now !== undefined : now === undefined || !sameRoleModel(was, now));
+        return was === undefined ? now !== undefined : now === undefined || !sameRoleModel(was, now);
       };
       for (const id of Object.keys(checked)) {
         const question = onboardQuestionOf(id)!;
@@ -360,5 +371,24 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     throw error;
   }
   const askMentions = context.unattended !== true && answers.issue_sync === "participating" && readSettings(store).sync?.mentions_from === undefined;
-  return { stored, unchanged, ...(askMentions ? { next: "Call settings_questions again: it now also asks whose mentions count." } : {}) };
+  const next = [
+    ...(askMentions ? ["Call settings_questions again: it now also asks whose mentions count."] : []),
+    ...unservedModelLines(answers, context, (role) => stored.includes(byId.get(onboardQuestionId("role_model", role))!.topic)),
+  ];
+  return { stored, unchanged, ...(next.length === 0 ? {} : { next: next.join(" ") }) };
+}
+
+/**
+ * A line for each model newly stored with no server that nothing shows the host to have, on a host that also takes
+ * local ones: it may be a local model's name, which would start on a model the host lacks.
+ */
+function unservedModelLines(answers: OnboardAnswers, context: OperationContext, isNew: (role: string) => boolean): string[] {
+  const { host } = context;
+  // A host that lists its models has already refused one it lacks.
+  if (host === undefined || !hostTakesServer(host) || knownModelsOf(host) !== null) return [];
+  return Object.entries(answers.role_models).flatMap(([role, pair]) => {
+    if (pair === null || pair.server !== undefined || isSessionModel(pair) || !isNew(role)) return [];
+    if (context.modelAdvice?.choices(role).some((choice) => choice.model === pair.model)) return [];
+    return [`The ${role}'s model is stored as ${roleModelText(pair)} with no server, so ${hostNameOf(host)} itself must have it. Tell the user; if it is a model of a local server, answer again with <model> at <server>, such as qwen3:8b at http://127.0.0.1:11434.`];
+  });
 }
