@@ -1058,13 +1058,13 @@ process.exit(42);
       hasStartModel: false,
     });
     const args = seen.args as string[];
-    expect(args[0]).toBe("plan this");
+    expect(args.slice(-2)).toEqual(["--", "plan this"]);
     expect(args).not.toContain("-p");
     expect(args).not.toContain("--agent");
     expect(args).not.toContain("--output-format");
     expect(args).not.toContain("--disable-slash-commands");
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("manual");
-    const allowed = args.slice(args.indexOf("--allowedTools") + 1);
+    const allowed = args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--"));
     expect(allowed[0]).toBe("mcp__tmb");
     const allowedPrefix = /^Bash\((.+) \*\)$/.exec(allowed[1] ?? "")?.[1];
     expect(allowedPrefix).toBeDefined();
@@ -1326,6 +1326,8 @@ process.exit(37);
     expect(helpStatus).toBe(0);
     expect(helpOut).toContain("Codex");
     expect(helpOut).toContain('approval_policy="on-request"');
+    expect(helpOut).toContain("tmb's tools");
+    expect(helpOut).toContain("unless\n                            its own role_models pair names another local server");
     expect(helpOut).not.toMatch(/not built/i);
 
     const serverDown = await runPlanner(["--host", "claude-code", "--server", "http://127.0.0.1:1", "--model", "qwen3:8b"]);
@@ -1410,5 +1412,142 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
       const [run] = store.listTaskRuns(task);
       expect(run).toMatchObject({ role: "worker", host: "claude-code", requestedModel: "qwen3:8b", model: "qwen3:8b", effort: "low", provider: "local", amountSource: null });
     });
+  });
+
+  test.skipIf(!POSIX)("a local planner and a local role on Claude Code strip every listed variable and unknown ANTHROPIC_* from the child env and blank apiKeyHelper and every listed variable in --settings, while a hosted role keeps them unchanged", async () => {
+    const task = withStore((store) => {
+      writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
+      writeSetting(store, HUMAN, "role_hosts", { worker: "claude-code" });
+      return appendOpenTask(store, project, PLANNER);
+    });
+    adapterById("claude-code").setup(project, [process.execPath, CLI_ENTRY]);
+
+    const LISTED_SCRUBBED = [
+      "CLAUDE_CODE_ENTRYPOINT",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      "CLAUDE_CODE_USE_BEDROCK",
+      "CLAUDE_CODE_USE_VERTEX",
+      "CLAUDE_CODE_USE_FOUNDRY",
+      "CLAUDE_CODE_USE_MANTLE",
+      "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+      "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+      "CLAUDE_CODE_USE_GATEWAY",
+      "ANTHROPIC_CUSTOM_HEADERS",
+      "ANTHROPIC_UNIX_SOCKET",
+      "ANTHROPIC_PROFILE",
+      "ANTHROPIC_IDENTITY_TOKEN",
+      "ANTHROPIC_IDENTITY_TOKEN_FILE",
+      "ANTHROPIC_FEDERATION_RULE_ID",
+      "ANTHROPIC_AWS_API_KEY",
+      "ANTHROPIC_FOUNDRY_API_KEY",
+      "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+      "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+      "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+      "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+      "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+      "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
+      "CLAUDE_CODE_HOST_CREDS_FILE",
+      "CLAUDE_CODE_HOST_GATEWAY_KEY_HELPER",
+      "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
+      "ANTHROPIC_MODEL",
+      "ANTHROPIC_DEFAULT_MODEL",
+      "ANTHROPIC_DEFAULT_OPUS_MODEL",
+      "ANTHROPIC_DEFAULT_SONNET_MODEL",
+      "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+      "ANTHROPIC_DEFAULT_FABLE_MODEL",
+      "ANTHROPIC_CUSTOM_MODEL_OPTION",
+      "CLAUDE_CODE_SUBAGENT_MODEL",
+      "CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
+    ] as const;
+    const UNKNOWN_ANTHROPIC = "ANTHROPIC_FUTURE_UNKNOWN_CREDENTIAL";
+
+    const binDir = path.join(project, "scrub-claude-bin");
+    mkdirSync(binDir, { recursive: true });
+    const runnerScript = path.join(binDir, "stand-in.ts");
+    const outputFile = hostRunFile("claude-code");
+    writeFileSync(
+      runnerScript,
+      `
+import { readFileSync, writeFileSync } from "node:fs";
+writeFileSync(process.env.TMB_TEST_CAPTURE!, JSON.stringify({ args: process.argv.slice(2), env: process.env }));
+if (process.argv.includes("-p")) process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
+`,
+    );
+    const claudeBin = path.join(binDir, "claude");
+    writeFileSync(claudeBin, `#!/bin/sh\nexec '${process.execPath}' '${runnerScript}' "$@"\n`);
+    chmodSync(claudeBin, 0o755);
+
+    const leakedEnv: Record<string, string> = {
+      ...Object.fromEntries(LISTED_SCRUBBED.map((name) => [name, `leaked-${name}`])),
+      [UNKNOWN_ANTHROPIC]: "leaked-future-secret",
+      ANTHROPIC_API_KEY: "sk-ant-user-secret",
+    };
+
+    const runWithCapture = async (args: string[], extraEnv: Record<string, string> = {}) => {
+      const captureFile = path.join(project, `capture-${Math.random().toString(16).slice(2)}.json`);
+      const child = Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", ...args], {
+        cwd: project,
+        env: withParentClimb({
+          ...process.env,
+          ...leakedEnv,
+          ...extraEnv,
+          TMB_TEST_CAPTURE: captureFile,
+          PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+        }) as Record<string, string>,
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const status = await child.exited;
+      return { status, captured: JSON.parse(readFileSync(captureFile, "utf8")) as { args: string[]; env: Record<string, string> } };
+    };
+
+    // Local planner and local worker: every listed name and unknown ANTHROPIC_* are absent from child env and blank in --settings.
+    for (const args of [
+      ["planner", "--host", "claude-code", "--server", serverUrl(), "--model", "qwen3:8b"],
+      ["worker", `task_id=${task}`, "--host", "claude-code", "--server", serverUrl(), "--model", "qwen3:8b"],
+    ]) {
+      const { status, captured } = await runWithCapture(args);
+      expect(status).toBe(0);
+      expect(Object.hasOwn(captured.env, UNKNOWN_ANTHROPIC)).toBe(false);
+      expect(captured.env.ANTHROPIC_BASE_URL).toBe(serverUrl());
+      expect(captured.env.ANTHROPIC_AUTH_TOKEN).toBe("tmb-local");
+      expect(captured.env.ANTHROPIC_API_KEY).toBe("");
+      const settingsIdx = captured.args.indexOf("--settings");
+      expect(settingsIdx).toBeGreaterThan(-1);
+      const settings = JSON.parse(captured.args[settingsIdx + 1]!) as { apiKeyHelper?: unknown; customHeadersHelper?: unknown; env: Record<string, unknown> };
+      expect(settings.apiKeyHelper).toBe("");
+      expect(settings.customHeadersHelper).toBe("");
+      for (const name of LISTED_SCRUBBED) {
+        expect(Object.hasOwn(captured.env, name)).toBe(false);
+        expect(settings.env[name]).toBe("");
+      }
+    }
+
+    // Hosted worker: command and inherited environment stay unchanged (workspace --settings carries hooks alone, no credential blanking or model override).
+    const hosted = await runWithCapture(["worker", `task_id=${task}`, "--host", "claude-code"]);
+    expect(hosted.status).toBe(0);
+    expect(hosted.captured.args[hosted.captured.args.indexOf("--model") + 1]).toBe("opus");
+    expect(hosted.captured.args).not.toContain("--strict-mcp-config");
+    const hostedSettingsIdx = hosted.captured.args.indexOf("--settings");
+    if (hostedSettingsIdx !== -1) {
+      const hostedSettings = JSON.parse(hosted.captured.args[hostedSettingsIdx + 1]!) as Record<string, unknown>;
+      expect(Object.keys(hostedSettings)).toEqual(["hooks"]);
+    }
+    expect(hosted.captured.env[UNKNOWN_ANTHROPIC]).toBe("leaked-future-secret");
+    expect(hosted.captured.env.ANTHROPIC_API_KEY).toBe("sk-ant-user-secret");
+    for (const name of LISTED_SCRUBBED) {
+      expect(hosted.captured.env[name]).toBe(`leaked-${name}`);
+    }
+
+    // Nested local planner started without --effort keeps no TMB_LOCAL_* of the outer local session.
+    const nested = await runWithCapture(
+      ["planner", "--host", "claude-code", "--server", serverUrl(), "--model", "qwen3:8b"],
+      localSessionEnvironment({ server: "http://127.0.0.1:19999", model: "outer-model", effort: "high" }),
+    );
+    expect(nested.status).toBe(0);
+    expect(nested.captured.env.TMB_LOCAL_SERVER).toBe(serverUrl());
+    expect(nested.captured.env.TMB_LOCAL_MODEL).toBe("qwen3:8b");
+    expect(Object.hasOwn(nested.captured.env, "TMB_LOCAL_EFFORT")).toBe(false);
   });
 });

@@ -202,6 +202,7 @@ function localSetup(
   const inlineSettings: Record<string, unknown> = {
     ...(hooks === null ? {} : { hooks }),
     ...(role.model === undefined ? {} : { modelOverrides: { [LOCAL_RUN.model]: role.model } }),
+    apiKeyHelper: "",
     customHeadersHelper: "",
     env: {
       ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, ""])),
@@ -253,7 +254,7 @@ function localRoleCommand(
     ...ROLE_RUN.output,
     ...ROLE_RUN.permissions,
   ];
-  return { argv, env };
+  return { argv, env, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
 }
 
 /**
@@ -284,10 +285,10 @@ export function interactiveCommand(
   const wired = projectDir === undefined ? null : toolServer.wiredCommand(projectDir);
   const allowedTools = [...LOCAL_RUN.plannerAllowedTools, `Bash(${startOnCommandPrefix(wired ?? undefined)} *)`];
   // List flags (--mcp-config, --tools, --disallowedTools, --allowedTools) are separated by non-list
-  // flags, with the prompt before all of them and --allowedTools last so none consumes the prompt.
+  // flags, with --allowedTools last before `-- <prompt>` so the prompt is never read as an option,
+  // a subcommand, or an allowed tool.
   const argv = [
     HOST_COMMAND,
-    ...(prompt.trim() === "" ? [] : [prompt]),
     ROLE_RUN.model,
     LOCAL_RUN.model,
     ...(role.effort === undefined ? [] : [ROLE_RUN.effort, role.effort]),
@@ -304,8 +305,9 @@ export function interactiveCommand(
     LOCAL_RUN.plannerPermissionMode,
     ROLE_RUN.allowedTools,
     ...allowedTools,
+    ...(prompt.trim() === "" ? [] : ["--", prompt]),
   ];
-  return { argv, env };
+  return { argv, env, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
 }
 
 /**

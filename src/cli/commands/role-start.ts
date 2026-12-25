@@ -126,9 +126,20 @@ export class RoleStarter {
     }
   }
 
-  /** Builds the child's environment from `baseEnv`, `variables` and `commandEnv` (undefined values delete keys). */
-  private childEnv(baseEnv: NodeJS.ProcessEnv, variables: Record<string, string>, commandEnv: HostStartPlan["env"]): NodeJS.ProcessEnv {
-    const env: NodeJS.ProcessEnv = { ...baseEnv, ...variables };
+  /** Builds the child's environment from `baseEnv`, `unsetEnvPrefixes`, `variables` and `commandEnv` (undefined values delete keys). */
+  private childEnv(
+    baseEnv: NodeJS.ProcessEnv,
+    variables: Record<string, string>,
+    commandEnv: HostStartPlan["env"],
+    unsetEnvPrefixes: HostStartPlan["unsetEnvPrefixes"],
+  ): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = { ...baseEnv };
+    if (unsetEnvPrefixes !== undefined && unsetEnvPrefixes.length > 0) {
+      for (const key of Object.keys(env)) {
+        if (unsetEnvPrefixes.some((prefix) => key.startsWith(prefix))) delete env[key];
+      }
+    }
+    Object.assign(env, variables);
     for (const [key, value] of Object.entries(commandEnv ?? {})) {
       if (value === undefined) delete env[key];
       else env[key] = value;
@@ -137,9 +148,10 @@ export class RoleStarter {
   }
 
   /** Runs an interactive host session with inherited stdio; SIGINT goes to the host and tmb does not end on it. */
-  private async runInteractive({ argv, folder, env: commandEnv }: HostStartPlan, variables: Record<string, string>): Promise<{ exitCode: number } | { problem: string }> {
+  private async runInteractive({ argv, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>): Promise<{ exitCode: number } | { problem: string }> {
     const [program, ...args] = argv;
-    const env = this.childEnv(withoutHandOverVariables(this.ports.env), variables, commandEnv);
+    // A nested local planner keeps no TMB_LOCAL_* of an outer local session; its own `variables` set what this start asked for.
+    const env = this.childEnv(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env)), variables, commandEnv, unsetEnvPrefixes);
     const child = spawn(program!, args, { cwd: folder, env, stdio: "inherit" });
     const on = this.ports.on ?? ((signal, listener) => void process.on(signal, listener));
     const off = this.ports.off ?? ((signal, listener) => void process.off(signal, listener));
@@ -159,11 +171,11 @@ export class RoleStarter {
   }
 
   /** The host's process from its start to its end, with each line it writes on stdout read as it comes. */
-  private async run({ argv, stdin, folder, env: commandEnv }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
+  private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
     const began = Date.now();
     const [program, ...args] = argv;
     // A started role gets TMB_START_* and never the local planner's TMB_LOCAL_* variables.
-    const env = this.childEnv(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env)), variables, commandEnv);
+    const env = this.childEnv(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env)), variables, commandEnv, unsetEnvPrefixes);
     const child = spawn(program!, args, { cwd: folder, env, stdio: ["pipe", "pipe", "inherit"] });
     // A host that ends before it read its prompt closes the pipe; its exit says why.
     child.stdin.on("error", () => {});

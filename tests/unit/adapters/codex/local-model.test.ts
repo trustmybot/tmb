@@ -227,7 +227,7 @@ describe("a role on a local model server on Codex", () => {
     expect(argv[0]).toBe("codex");
     expect(argv).not.toContain("exec");
     expect(argv).not.toContain("--json");
-    expect(argv.at(-1)).toBe("fix the login bug");
+    expect(argv.slice(-2)).toEqual(["--", "fix the login bug"]);
     expect(argv[argv.indexOf("-m") + 1]).toBe("gpt-oss:20b");
     expect(argv[argv.indexOf("-s") + 1]).toBe("workspace-write");
 
@@ -289,11 +289,51 @@ describe("a role on a local model server on Codex", () => {
     expect(parsed.developer_instructions).toStartWith("Always speak plainly.\n\n");
     expect(parsed.developer_instructions).toContain('pass role "planner"');
 
-    // Dash-prefixed opening prompt is preceded by `--` so Codex cannot parse it as a flag.
-    const dashed = adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, "--help me plan", project, project);
-    expect(dashed.argv.slice(-2)).toEqual(["--", "--help me plan"]);
+    // Opening prompts that look like options or subcommands stay last after `--`.
+    for (const tricky of ["--help me plan", "- list issues", "mcp", "features"]) {
+      const cmd = adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, tricky, project, project);
+      expect(cmd.argv.slice(-2)).toEqual(["--", tricky]);
+    }
 
     // Without a server, interactiveCommand throws.
     expect(() => adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b" }, "", project, project)).toThrow(/local server/i);
+  });
+
+  test("interactiveCommand joins developer_instructions after a trusted project's own when it has one, else the user's", () => {
+    const projectConfigFile = path.join(project, ".codex", "config.toml");
+    mkdirSync(path.dirname(projectConfigFile), { recursive: true });
+    writeFileSync(projectConfigFile, 'developer_instructions = "Project rule."\n');
+
+    const instructionsOf = () => {
+      const overrides = configOverrides(
+        adapter.interactiveCommand!({ name: "planner", model: "gpt-oss:20b", server: SERVER }, "", project, project).argv,
+      );
+      return (Bun.TOML.parse(overrides.find((o) => o.startsWith("developer_instructions="))!) as { developer_instructions: string }).developer_instructions;
+    };
+
+    // Untrusted project with user instructions: ignores project's, keeps user's.
+    writeFileSync(adapter.parts.userWide.config.file, 'developer_instructions = "User rule."\n');
+    expect(instructionsOf()).toStartWith("User rule.\n\n");
+    expect(instructionsOf()).not.toContain("Project rule.");
+
+    // Explicitly untrusted project: ignores project's, keeps user's.
+    writeFileSync(
+      adapter.parts.userWide.config.file,
+      `developer_instructions = "User rule."\n\n[projects.${JSON.stringify(project)}]\ntrust_level = "untrusted"\n`,
+    );
+    expect(instructionsOf()).toStartWith("User rule.\n\n");
+    expect(instructionsOf()).not.toContain("Project rule.");
+
+    // Trusted project with its own developer_instructions: keeps project's, not user's.
+    writeFileSync(
+      adapter.parts.userWide.config.file,
+      `developer_instructions = "User rule."\n\n[projects.${JSON.stringify(project)}]\ntrust_level = "trusted"\n`,
+    );
+    expect(instructionsOf()).toStartWith("Project rule.\n\n");
+    expect(instructionsOf()).not.toContain("User rule.");
+
+    // Trusted project whose config sets no developer_instructions: falls back to user's.
+    writeFileSync(projectConfigFile, 'model = "gpt-6.2-sol"\n');
+    expect(instructionsOf()).toStartWith("User rule.\n\n");
   });
 });

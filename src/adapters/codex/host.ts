@@ -209,6 +209,13 @@ export const LOCAL_RUN = {
 export const LOCAL_WORKER_EDIT_NOTE =
   "Write a file with a short shell command, a few lines at a time, and do not use apply_patch.";
 
+/** Keys in Codex's user config.toml that record whether a project folder is trusted to load its own .codex config. */
+export const PROJECT_TRUST = {
+  table: "projects",
+  levelKey: "trust_level",
+  trusted: "trusted",
+} as const;
+
 /**
  * An agent file's keys (Codex docs, agent-configuration/subagents): `name`, `description` and
  * `developer_instructions` are required; `model` and `model_reasoning_effort` are optional. An agent file
