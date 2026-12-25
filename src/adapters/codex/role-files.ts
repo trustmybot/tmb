@@ -11,7 +11,7 @@ import { CodexConfigFile, type ConfigTable, tomlString } from "./config-toml.ts"
 import { foldersRead, outsideProjectWarning, projectRootOverride } from "./project-hooks.ts";
 import { commitRootsOverride } from "./sandbox.ts";
 import { UserWideWiring } from "./user-wide.ts";
-import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE } from "./host.ts";
+import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_PROMPT, LOCAL_RUN, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -88,10 +88,22 @@ function localOverrides(
   return overrides.flatMap((override) => [ROLE_RUN.config, override]);
 }
 
+/** The prompt on stdin for a role on a local server: the given prompt, a blank line, then its role's instruction. */
+function localPrompt(roleName: string, prompt: string): string {
+  const instruction =
+    roleName === "worker"
+      ? LOCAL_PROMPT.worker
+      : roleName === "reviewer"
+        ? LOCAL_PROMPT.reviewer
+        : LOCAL_PROMPT.created;
+  return `${prompt}\n\n${instruction}`;
+}
+
 /**
  * `codex exec` as the role in `folder`, telling its run as JSON lines, on the model and effort its agent file names; with no
  * model Codex knows, on the user's own. When `role.server` is set, `-c` overrides point Codex at that local server on the
- * server's model with a short prompt and no sign-in, without writing any config file. A role that writes may also commit
+ * server's model with a short prompt and no sign-in, without writing any config file, and the role's local instruction
+ * follows the prompt after a blank line on stdin. A role that writes may also commit
  * there, and write where the user's own config lets it. In a worktree under `projectDir`, the project folder tmb resolved
  * for the start, Codex also loads that folder's own config and hooks; in a folder outside it Codex loads neither, and the
  * command carries a warning that says so.
@@ -121,7 +133,7 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
     ...(projectRoot === null ? [] : [ROLE_RUN.config, projectRoot]),
     ROLE_RUN.prompt,
   ];
-  return { argv, stdin: prompt, ...(warning === null ? {} : { warning }) };
+  return { argv, stdin: local ? localPrompt(role.name, prompt) : prompt, ...(warning === null ? {} : { warning }) };
 }
 
 /** tmb's agent files in the project's .codex/agents. */

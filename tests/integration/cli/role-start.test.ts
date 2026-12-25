@@ -844,7 +844,9 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
     expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
 
     const seen = JSON.parse(readFileSync(seenFile, "utf8")) as { args: string[]; stdin: string };
-    expect(seen.stdin).toBe(`task_id=${task}`);
+    expect(seen.stdin).toBe(
+      `task_id=${task}\n\nDo the whole task now, without asking anything. You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
+    );
     expect(seen.args[seen.args.indexOf("-m") + 1]).toBe("qwen3:8b");
     const overrides: string[] = [];
     for (let i = 0; i < seen.args.length - 1; i++) if (seen.args[i] === "-c") overrides.push(seen.args[i + 1]!);

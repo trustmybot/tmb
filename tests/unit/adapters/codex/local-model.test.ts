@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { LOCAL_RUN } from "../../../../src/adapters/codex/host.ts";
+import { LOCAL_PROMPT, LOCAL_RUN } from "../../../../src/adapters/codex/host.ts";
 import { agentModel, commandPair } from "../../../../src/adapters/codex/role-files.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { git } from "../../../lib/git.ts";
@@ -55,7 +55,8 @@ describe("a role on a local model server on Codex", () => {
       worktree,
       project,
     );
-    expect(stdin).toBe(LINE);
+    expect(stdin).toBe(`${LINE}\n\n${LOCAL_PROMPT.worker}`);
+    expect(stdin?.split("\n")[0]).toBe(LINE);
     expect(env).toBeUndefined();
     expect(argv[argv.indexOf("-m") + 1]).toBe("gpt-oss:20b");
     expect(argv[argv.indexOf("-s") + 1]).toBe("workspace-write");
@@ -79,12 +80,14 @@ describe("a role on a local model server on Codex", () => {
 
   test("for a reviewer with a server and no effort, omits effort, uses read-only sandbox and reviewer tools, and keeps the model name as given", () => {
     adapter.parts.userWide.config.put(TMB_CMD);
-    const { argv } = adapter.roleCommand(
+    const { argv, stdin } = adapter.roleCommand(
       { name: "reviewer", model: "opus", server: SERVER },
       REVIEW,
       worktree,
       project,
     );
+    expect(stdin).toBe(`${REVIEW}\n\n${LOCAL_PROMPT.reviewer}`);
+    expect(stdin?.split("\n")[0]).toBe(REVIEW);
     // Does not substitute Codex's counterpart when a local server serves the model.
     expect(argv[argv.indexOf("-m") + 1]).toBe("opus");
     expect(argv[argv.indexOf("-s") + 1]).toBe("read-only");
@@ -97,12 +100,14 @@ describe("a role on a local model server on Codex", () => {
 
   test("for a created role not in LOCAL_ROLE_TOOLS, omits enabled_tools even when tmb's server is registered", () => {
     adapter.parts.userWide.config.put(TMB_CMD);
-    const { argv } = adapter.roleCommand(
+    const { argv, stdin } = adapter.roleCommand(
       { name: "designer", model: "qwen3:8b", effort: "medium", server: SERVER },
-      "agent=designer",
+      "agent=designer\nDraw it.",
       project,
       project,
     );
+    expect(stdin).toBe(`agent=designer\nDraw it.\n\n${LOCAL_PROMPT.created}`);
+    expect(stdin?.split("\n")[0]).toBe("agent=designer");
     const overrides = configOverrides(argv);
     expect(overrides).toContain("model_reasoning_effort=medium");
     expect(overrides.some((o) => o.startsWith("mcp_servers.tmb.enabled_tools="))).toBe(false);
@@ -137,7 +142,10 @@ describe("a role on a local model server on Codex", () => {
     expect(commandPair({ name: "worker", model: "opus", effort: "medium" })).toEqual({ model: "gpt-6.2-sol", effort: "medium" });
 
     adapter.parts.userWide.config.put(TMB_CMD);
-    const { argv } = adapter.roleCommand({ name: "reviewer", model: "opus", effort: "high" }, REVIEW, project, project);
+    const { argv, stdin } = adapter.roleCommand({ name: "reviewer", model: "opus", effort: "high" }, REVIEW, project, project);
+    expect(stdin).toBe(REVIEW);
+    expect(adapter.roleCommand({ name: "worker", model: "opus" }, LINE, worktree, project).stdin).toBe(LINE);
+    expect(adapter.roleCommand({ name: "designer" }, "agent=designer\nDraw it.", project, project).stdin).toBe("agent=designer\nDraw it.");
     expect(argv).toEqual([
       "codex",
       "exec",
