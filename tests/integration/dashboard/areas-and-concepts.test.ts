@@ -43,6 +43,9 @@ beforeAll(async () => {
       { repoDir: scratch, commit },
     );
     upsertConcept(db, planner, { name: "One charge", kind: "rule", body: "A card is charged once.", anchors: [{ path: "src/pay/card.ts", qualifiedName: "" }] }, { repoDir: scratch, commit });
+    for (const nth of [1, 2, 3, 4, 5, 6]) {
+      upsertConcept(db, planner, { name: `Ledger ${nth}`, kind: "rule", body: "Kept in the ledger.", anchors: [{ path: "docs/shop.md", qualifiedName: "" }] }, { repoDir: scratch, commit });
+    }
   } finally {
     db.close();
   }
@@ -74,13 +77,13 @@ test("an area opens on a press, which its address then names, and closes on the 
 
 test("a concept opens by its address, its step opens the function, and its design page the file", () => {
   const [concept, step, page] = renderSteps(base, [
-    { hash: "#/code/concepts?concept=Checkout", texts: ["The cart charges the card."], selectors: [`[data-concept="Checkout"] ${OPEN}`, `[data-concept="One charge"] ${OPEN}`, "[data-step-marker]"] },
+    { hash: "#/code/concepts?concept=Checkout", texts: ["The cart charges the card."], selectors: [`[data-concept="Checkout"] ${OPEN}`, `[data-concept="One charge"] ${OPEN}`, '[data-concept="Checkout"] [data-step-marker]'] },
     { hash: "#/code/concepts?concept=Checkout", texts: ["charge"], press: ['[data-concept="Checkout"] li[data-step]:nth-child(2) a'], selectors: ['[data-focus="true"]'] },
     { hash: "#/code/concepts?concept=Checkout", texts: ["shop.md"], press: ["[data-design-page] a"] },
   ]);
   expect(concept!.found[`[data-concept="Checkout"] ${OPEN}`]).toHaveLength(1);
   expect(concept!.found[`[data-concept="One charge"] ${OPEN}`]).toHaveLength(0);
-  expect(concept!.found["[data-step-marker]"]).toEqual(["1", "2", ""]);
+  expect(concept!.found['[data-concept="Checkout"] [data-step-marker]']).toEqual(["1", "2"]);
   expect(step!.hash).toBe("#/code?file=src%2Fpay%2Fcard.ts&fn=charge");
   expect(step!.found['[data-focus="true"]']![0]).toContain("charge");
   expect(page!.hash).toBe("#/code?file=docs%2Fshop.md");
@@ -110,18 +113,18 @@ test("the page's search groups what a topic finds, and the arrow keys and Enter 
     { hash: "#/code", texts: ["One charge"], keys: { selector: GRAPH_SEARCH, pressed: ["ArrowUp"] }, selectors: [CHOSEN] },
     { hash: "#/code", texts: ["Takes the money."], fill: [{ selector: GRAPH_SEARCH, value: "money" }], selectors: [OPTIONS] },
     { hash: "#/code", texts: ["Takes the money."], keys: { selector: GRAPH_SEARCH, pressed: ["ArrowDown", "Enter"] }, selectors: [`[data-area="payments"] ${OPEN}`] },
-    { hash: "#/code", texts: ["Show all 2 in Concepts"], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "charge" }] },
-    { hash: "#/code", texts: ["One charge"], keys: { selector: GRAPH_SEARCH, pressed: ["ArrowDown", "ArrowDown", "ArrowDown", "Enter"] } },
+    { hash: "#/code", texts: ["Show all 6 in Concepts"], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "ledger" }] },
+    { hash: "#/code", texts: ["Ledger 1"], keys: { selector: GRAPH_SEARCH, pressed: [...Array(6).fill("ArrowDown"), "Enter"] } },
     { hash: "#/code", texts: ["Nothing matches “zzz”. The search looks in concepts, areas, and functions and types."], press: [OPEN_GRAPH_SEARCH], fill: [{ selector: GRAPH_SEARCH, value: "zzz" }], selectors: [OPTIONS] },
   ]);
   expect(found!.found["[data-search-group]"]!.map((group) => group.match(/^(Concepts|Areas|Functions and types)/)?.[0])).toEqual(["Concepts", "Functions and types"]);
-  expect(found!.found[OPTIONS]).toEqual(["RuleOne chargeA card is charged once.", "FlowCheckoutThe cart charges the card.", "Show all 2 in Concepts", "chargesrc/pay/card.ts:1"]);
+  expect(found!.found[OPTIONS]).toEqual(["RuleOne chargeA card is charged once.", "FlowCheckoutThe cart charges the card.", "chargesrc/pay/card.ts:1"]);
   expect(found!.found[CHOSEN]).toEqual([]);
   expect(concept!.hash).toBe("#/code/concepts?concept=One+charge");
   expect(concept!.found[`[data-concept="One charge"] ${OPEN}`]).toHaveLength(1);
   expect(wrapped!.found[CHOSEN]).toEqual(["chargesrc/pay/card.ts:1"]);
   expect(area!.hash).toBe("#/code/areas?area=payments");
   expect(area!.found[`[data-area="payments"] ${OPEN}`]).toHaveLength(1);
-  expect(all!.hash).toBe("#/code/concepts?q=charge");
+  expect(all!.hash).toBe("#/code/concepts?q=ledger");
   expect(none!.found[OPTIONS]).toEqual([]);
 });

@@ -2,6 +2,7 @@
 // functions and types named by it, so a person who knows no function's name still finds the code.
 import { CodeIcon, type Icon, StackIcon } from '@primer/octicons-react';
 import { type KeyboardEvent, useEffect, useId, useState } from 'react';
+import { splitAskedAs } from '../../../../topic-search.ts';
 import { useApi } from '../../api/index.ts';
 import { EntryKind } from '../../shared/index.ts';
 import { ExpandingSearch } from '../../ui/index.ts';
@@ -15,17 +16,21 @@ type Entry = { key: string; href: string; icon: Icon; kind?: string; name: strin
 /** A group of results; `first` is its first entry's place among all that the arrow keys move through. */
 type Group = { label: string; first: number; entries: Entry[]; all?: { href: string; text: string } };
 
-function groupsOf({ concepts, areas, hits }: SearchData, query: string): Group[] {
+/** The link to a view that holds more matches than the results list. */
+const allIn = (view: string, path: string, query: string, { first, total }: { first: unknown[]; total: number }): Group['all'] =>
+  total > first.length ? { href: searchHref(path, query), text: `Show all ${total} in ${view}` } : undefined;
+
+export function groupsOf({ concepts, areas, hits }: SearchData, query: string): Group[] {
   const groups: Omit<Group, 'first'>[] = [
     {
       label: 'Concepts',
-      entries: concepts.first.map(({ name, kind, body }) => ({ key: name, href: conceptHref(name), icon: CONCEPT_KINDS[kind].icon, kind: CONCEPT_KINDS[kind].word, name, detail: body })),
-      all: { href: searchHref(CONCEPTS_PATH, query), text: `Show all ${concepts.total} in Concepts` },
+      entries: concepts.first.map(({ name, kind, body }) => ({ key: name, href: conceptHref(name), icon: CONCEPT_KINDS[kind].icon, kind: CONCEPT_KINDS[kind].word, name, detail: splitAskedAs(body).shown })),
+      all: allIn('Concepts', CONCEPTS_PATH, query, concepts),
     },
     {
       label: 'Areas',
       entries: areas.first.map(({ name, purpose }) => ({ key: name, href: areaHref(name), icon: StackIcon, name, detail: purpose })),
-      all: { href: searchHref(AREAS_PATH, query), text: `Show all ${areas.total} in Areas` },
+      all: allIn('Areas', AREAS_PATH, query, areas),
     },
     {
       label: 'Functions and types',

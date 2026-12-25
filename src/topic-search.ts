@@ -29,6 +29,22 @@ export const conceptTopic = ({ name, body, designPage, steps, areas }: ConceptTe
 
 export const areaTopic = ({ name, purpose, include }: AreaText): Topic => ({ name, about: [purpose], code: include.map(({ pattern }) => pattern) });
 
+const ASKED_AS = /^also asked as:/i;
+const SENTENCE_END = /[.!?]["'”’)\]`]*\s+|\n\s*\n\s*/g;
+
+/**
+ * A concept's text as a person reads it, and the everyday words its last sentence lists after "Also asked
+ * as:" for the search alone. A text whose last sentence starts any other way is shown whole.
+ */
+export function splitAskedAs(body: string): { shown: string; askedAs: string } {
+  const text = body.trimEnd();
+  const lastEnd = [...text.matchAll(SENTENCE_END)].at(-1);
+  const start = lastEnd === undefined ? 0 : lastEnd.index + lastEnd[0].length;
+  const last = text.slice(start);
+  if (!ASKED_AS.test(last)) return { shown: body, askedAs: "" };
+  return { shown: text.slice(0, start).trimEnd(), askedAs: last.replace(ASKED_AS, "").trim() };
+}
+
 /** The words of a query that name its topic, in lower case, each once. */
 export function topicWords(query: string): string[] {
   const words = [...new Set(query.toLowerCase().split(/\s+/).map((word) => word.replace(PUNCTUATION_AROUND, "")))].filter((word) => word !== "");

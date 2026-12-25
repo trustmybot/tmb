@@ -17,6 +17,7 @@ setDefaultTimeout(30_000);
 const CODE = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code");
 const { Areas } = await import(path.join(CODE, "AreasView.tsx"));
 const { Concepts } = await import(path.join(CODE, "ConceptsView.tsx"));
+const { groupsOf } = await import(path.join(CODE, "GraphSearch.tsx"));
 
 const PLANNER = { kind: "agent", role: "planner", host: "h" } as never;
 const ts = (...names: string[]) => ({ lang: "typescript", symbols: names.map((name) => ({ name })) });
@@ -208,5 +209,45 @@ describe("the views' own search boxes", () => {
     expect(shown("concept", "")).toHaveLength(CONCEPTS.length);
     expect(textOf(page("concepts", "zzz"), " ")).toContain("The search looks in names, texts, design pages");
     expect(textOf(page("areas", "zzz"), " ")).toContain("The search looks in names, purposes and patterns.");
+  });
+});
+
+describe("the words a concept is also asked as", () => {
+  test("find a concept in the search and in the Concepts view, and neither draws them", () => {
+    const own = openRecord({ base_branch: "main" });
+    const commit = gitRepo(own.dir, { "src/a.ts": "x\n" });
+    own.builtAt(commit);
+    const graph = own.openGraph();
+    try {
+      insertGraph(graph, { files: { "src/a.ts": ts("poll") } });
+      const body = "It polls. Also asked as: How do GitHub tickets get refreshed?";
+      const written = upsertConcept(graph, PLANNER, { name: "Remote sync", kind: "flow", body, anchors: [{ path: "src/a.ts", qualifiedName: "poll" }] }, { repoDir: own.dir, commit });
+      expect(written.concept).not.toBeNull();
+      const view = new CodeGraphView(graph, LAYER);
+      expect(groupsOf(view.search("tickets"), "tickets")).toMatchObject([{ label: "Concepts", entries: [{ name: "Remote sync", detail: "It polls." }] }]);
+
+      global.window = { location: { hash: "#/code/concepts?q=tickets" }, addEventListener() {}, removeEventListener() {} };
+      const html = renderToStaticMarkup(createElement(Concepts, { data: { ...view.concepts(), commit, baseBranch: "main" } }));
+      expect(html).toMatch(/<p data-concept-text[^>]*>It polls\.<\/p>/);
+      expect(html).not.toMatch(/also asked as/i);
+    } finally {
+      graph.close();
+      own.close();
+    }
+  });
+});
+
+describe("the link to every match of a group", () => {
+  const found = (listed: number, total: number) => ({
+    concepts: { first: Array.from({ length: listed }, (_, i) => ({ name: `c${i}`, kind: "flow", body: "It polls." })), total },
+    areas: { first: Array.from({ length: listed }, (_, i) => ({ name: `a${i}`, purpose: "It polls." })), total },
+    hits: [{ id: 1, name: "poll", qualifiedName: "poll", kind: "function", path: "src/a.ts", line: 1, unnamed: false }],
+  });
+  const linksOf = (listed: number, total: number) => groupsOf(found(listed, total), "poll").map((group: { first: number; all?: { text: string } }) => [group.first, group.all?.text]);
+
+  test("shows only when the view holds more than are listed, and takes a place among the results only then", () => {
+    expect(linksOf(1, 1)).toEqual([[0, undefined], [1, undefined], [2, undefined]]);
+    expect(linksOf(5, 5)).toEqual([[0, undefined], [5, undefined], [10, undefined]]);
+    expect(linksOf(5, 6)).toEqual([[0, "Show all 6 in Concepts"], [6, "Show all 6 in Areas"], [12, undefined]]);
   });
 });
