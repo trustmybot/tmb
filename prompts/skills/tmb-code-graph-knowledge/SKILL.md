@@ -48,7 +48,7 @@ Parameters:
 - design_page, when a doc describes it.
 - search_terms and questions (below).
 Wait for: the concept as written. A concept that already says it is written again under its own name, with what is missing.
-An answer with `replaced` shows the entry that had this name. When it told something else, another writer's work is gone: write yours under a new name, then the entry in `replaced` again under the old one.
+An answer with `replaced` shows the entry that had this name. When it told something else, another writer's work is gone: write yours under a new name, then the entry in `replaced` again under the old one, with every field given: its `searchTerms` split into search_terms and questions, and design_page empty when it had none. A field left out keeps yours.
 
 **search_terms**, for areas and concepts: at most 25 words, words and short phrases with commas between them, the likeliest first. Take everyday verbs for what it does, everyday nouns for what it handles, the short forms people type (PR, DB), the symptom when it goes wrong, and the change someone would be asked to make. Add what the name and the text lack, leave out what would fit most other entries, and claim nothing the code does not do. When the 25 words are full, a new one takes the place of the word that says least beyond the name, the text and the questions.
 
@@ -56,7 +56,7 @@ An answer with `replaced` shows the entry that had this name. When it told somet
 
 ### Step 4: Check that nothing is missed
 Call MCP tool: `code_graph_concept_list`
-Parameters: path (the folder), gaps `files`, skip_areas `["tests"]` when the folder holds product code
+Parameters: path (the folder), gaps `files`, skip_areas `["tests"]` for product code; for a folder of tests or test helpers, a second call without it
 Wait for: the files no concept is anchored in. Each that Step 2 does not leave out gets its concept (Step 3).
 A file leaves this list with its first concept, whatever else it does. So for each file of more than about 300 lines, compare its concepts (`code_graph_concept_list` with its path) with what you wrote down in Step 2.
 Call MCP tool: `code_search`
@@ -69,9 +69,9 @@ In one project 244 of 962 concepts had to be corrected here, though their writer
 - the concepts' names, or the folder their first anchors are in;
 - read the code at the anchors, and the branches and callers each claim speaks of; look first at "all", "each", "every", "only", "never" and "always";
 - for each concept: true, or the wrong claim with the file and line that shows it, and the smallest change to the text that makes it true; the same for a search word or a question that claims what the code does not do;
-- two concepts whose first anchor is the same, or that would be changed together for one request: name the pair. A command and the rule behind it, or a page and the read that fills it, are two when each can be changed alone;
+- two concepts that tell the same thing: name the pair. They do when one request to change the code would change both texts. Compare those with the same first anchor, though several things done in one file or function are not a pair, nor are a command and the rule behind it, or a page and the read that fills it, when each can be changed alone;
 - for more than a few corrections: a file with one row each, the name and the whole corrected fields, ready to write.
-Then write the corrections (Step 3). Of each pair keep the one anchored where the work is done, add what only the other says, its anchors included, and remove the other. After that run the first call of Step 4 again: a file may have lost its only concept.
+Then write the corrections (Step 3). Of each pair keep the one anchored where the work is done, or else the one that says more. Add what only the other says, and its anchors up to six, those where the work is done first; then remove the other. After that run the first call of Step 4 again: a file may have lost its only concept.
 Only when it is one concept or two, read the code at their anchors once more yourself instead.
 
 ### Step 6: Keep them current
