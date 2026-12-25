@@ -26,10 +26,12 @@ async function start(...flags: string[]): Promise<{ code: number; err: string }>
   return { code: await command.run(["start", "reviewer", "feature=feat/x", ...flags]), err: err.join("\n") };
 }
 
-test("--host is taken with --review panel only, and names a host set up in the project", async () => {
-  expect(await start("--review", "panel", "--host", "host-gone")).toEqual({ code: 1, err: expect.stringMatching(/--host: .*got "host-gone"/u) });
+test("--host names a host set up in the project for any start, and --review panel requires it", async () => {
+  expect(await start("--review", "panel", "--host", "host-gone")).toEqual({ code: 1, err: expect.stringMatching(/--host: .*host-a or host-b.*got "host-gone"/u) });
   expect(await start("--review", "panel")).toEqual({ code: 1, err: expect.stringContaining("--review panel needs --host <id>") });
-  expect(await start("--review", "deep", "--host", "host-a")).toEqual({ code: 1, err: expect.stringContaining("--host goes only with --review panel") });
+  expect(await start("--review", "deep", "--host", "host-gone")).toEqual({ code: 1, err: expect.stringMatching(/--host: .*host-a or host-b.*got "host-gone"/u) });
+  expect(await start("--review", "deep", "--host", "host-a")).toEqual({ code: 1, err: expect.stringContaining('--host: tmb has no adapter for "host-a"') });
+  expect(new RoleCommand({ output: { out: () => {}, err: () => {} }, cwd: () => record.dir }).usage()).toMatch(/--host <id>.*Human's word/su);
 });
 
 test("a review of no such name is a usage error that names panel too", async () => {

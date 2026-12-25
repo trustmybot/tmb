@@ -102,7 +102,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly roleCommand = roleCommand;
   readonly runReader = () => new ClaudeRunReader();
 
-  /** Runs `claude --version`, with no shell, from PATH or from `searchPath` when given. */
+  /** Runs `claude --version`, with no shell except `cmd.exe` for a Windows batch file, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {
     return detectProgram(HOST_COMMAND, searchPath);
   }
