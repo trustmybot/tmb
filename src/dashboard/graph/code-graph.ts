@@ -22,8 +22,9 @@ import {
   UnknownDatabaseError,
   unplacedFiles,
 } from "../../engine/index.ts";
+import { areaTopic, conceptTopic, rankByTopic, topicWords } from "../../topic-search.ts";
 import { HttpError } from "../http/index.ts";
-import type { AreasResult, ConceptsResult, DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, FunctionResult, GraphPlace, NodeRef, PassingConcept, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
+import type { AreasResult, ConceptsResult, DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, FunctionResult, GraphPlace, NodeRef, PassingConcept, SearchHit, SearchResult, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
 
 // Functions, not constants: a tmb whose code-graph did not load still loads this file, so it reads none of code-graph's values before a call.
 const kindList = (): string[] => [...FUNCTION_KINDS];
@@ -35,6 +36,8 @@ const edgeKinds = (): string[] => [...callKinds(), "imports"];
 const drawnKinds = (): string[] => [...kindList(), NODE_LABELS.type];
 
 export const SEARCH_MAX = 30;
+/** The most concepts, and the most areas, a search lists before its link to them all. */
+const TOPIC_MAX = 5;
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
@@ -339,19 +342,34 @@ export class CodeGraphView {
     };
   }
 
-  /** Functions and classes whose name holds `query`, named ones first. */
-  search(query: string): SearchHit[] {
+  /** What `query`, a topic or a name, finds: the concepts and the areas about it, and the functions and types named by it. */
+  search(query: string): SearchResult {
+    const words = topicWords(query);
+    if (words.length === 0) return { concepts: { first: [], total: 0 }, areas: { first: [], total: 0 }, hits: [] };
+    const concepts = rankByTopic(query, this.concepts().concepts, conceptTopic);
+    const areas = rankByTopic(query, listAreas(this.db), ({ name, purpose, include }) => areaTopic({ name, purpose, include: include.map((pattern) => ({ pattern })) }));
+    return {
+      concepts: { first: concepts.slice(0, TOPIC_MAX).map(({ name, kind, body }) => ({ name, kind, body })), total: concepts.length },
+      areas: { first: areas.slice(0, TOPIC_MAX).map(({ name, purpose }) => ({ name, purpose })), total: areas.length },
+      hits: this.namedBy(words),
+    };
+  }
+
+  /** Functions and types whose name holds any of `words`: product code first, then those that hold the most words, named ones first. */
+  private namedBy(words: readonly string[]): SearchHit[] {
     const { db, layer } = this;
-    const q = query.trim();
-    if (q === "") return [];
-    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const patterns = words.map((word) => `%${word.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     const rows = db
       .query(
-        `SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.kind IN (${drawnKinds().map(() => "?").join(", ")})
-            AND (s.qualified_name LIKE ? ESCAPE '\\' OR s.name LIKE ? ESCAPE '\\')
-          ORDER BY s.unnamed, s.name = ? COLLATE NOCASE DESC, length(s.qualified_name), s.path LIMIT ?`,
+        `SELECT * FROM (
+           SELECT ${SYMBOL_COLUMNS}, f.lane = 'test' AS is_test,
+                  (SELECT count(*) FROM json_each(?) w WHERE s.qualified_name LIKE w.value ESCAPE '\\' OR s.name LIKE w.value ESCAPE '\\') AS words
+             FROM symbols s JOIN files f ON f.layer = s.layer AND f.path = s.path
+            WHERE s.layer = ? AND s.kind IN (${drawnKinds().map(() => "?").join(", ")}))
+          WHERE words > 0
+          ORDER BY is_test, words DESC, unnamed, name COLLATE NOCASE IN (SELECT value FROM json_each(?)) DESC, length(qualified_name), path LIMIT ?`,
       )
-      .all(layer, ...drawnKinds(), like, like, q, SEARCH_MAX) as SymbolRow[];
+      .all(JSON.stringify(patterns), layer, ...drawnKinds(), JSON.stringify(words), SEARCH_MAX) as SymbolRow[];
     return rows.map((r) => ({
       id: r.id,
       name: r.unnamed === 1 ? r.qualified_name : r.name,

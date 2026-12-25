@@ -3,6 +3,7 @@
 // recording a concept is the planner's tool call.
 import { WorkflowIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
+import { conceptTopic, rankByTopic } from '../../../../topic-search.ts';
 import { useApi } from '../../api/index.ts';
 import { Badge, EntryKind, FoldEntry, joinedFacts, MarkerTile, RailEntry } from '../../shared/index.ts';
 import { Blankslate } from '../../ui/index.ts';
@@ -17,9 +18,9 @@ export function ConceptsView({ repo }: { repo: string | null }) {
 }
 
 export function Concepts({ data }: { data: ConceptsData }) {
-  const { search, matches } = usePartSearch();
+  const search = usePartSearch();
   const foldOf = useOpenEntries('concept');
-  const shown = data.concepts.filter((concept) => matches(concept.name, concept.body));
+  const shown = rankByTopic(search, data.concepts, conceptTopic);
   return (
     <>
       {data.concepts.length === 0 ? (

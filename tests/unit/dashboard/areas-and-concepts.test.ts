@@ -399,11 +399,11 @@ describe("the Concepts view", () => {
     expect(hrefsIn(entryOf(conceptsPage("#/code/concepts?repo=shop&concept=Checkout&q=check"), "Checkout"))[0]).toBe("#/code?repo=shop&file=src/api/routes.ts&fn=checkout");
   });
 
-  test("a search finds a concept by its name or its text", () => {
+  test("a search finds a concept by any word of its name, its text or its steps", () => {
     seed();
     const shown = (q: string) => Array.from(conceptsPage(`#/code/concepts?q=${q}`).matchAll(/data-concept="([^"]+)"/g), (m) => m[1]);
     expect(shown("checkout+works")).toEqual(["Checkout"]);
-    expect(shown("one+TOTAL")).toEqual(["One total"]);
+    expect(shown("one+TOTAL")).toEqual(["Checkout", "One total"]);
     expect(words(conceptsPage("#/code/concepts?q=zzz"))).toContain("No concepts match “zzz”");
   });
 

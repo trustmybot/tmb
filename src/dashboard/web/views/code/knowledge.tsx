@@ -2,7 +2,7 @@
 // that filters both, and a function or file the planner named, with its link.
 import { CodeIcon, FileCodeIcon, type Icon, LawIcon, SearchIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useEffect, useRef, useState } from 'react';
-import { Badge, freshHref, hrefWith, matchesSearch, replaceHash, useListParams } from '../../shared/index.ts';
+import { Badge, freshHref, hrefWith, replaceHash, useListParams } from '../../shared/index.ts';
 import { Blankslate, ExpandingSearch } from '../../ui/index.ts';
 import { LINK, placeParams, type Place } from './navigation.tsx';
 import type { CodeAnchor, Concept } from './types.ts';
@@ -25,19 +25,24 @@ export const BROKEN = 'broken';
 
 const SEARCH_PARAM = 'q';
 
+/** The link to a part's list, searched by `query`. */
+export const searchHref = (path: string, query: string) => freshHref(path, { [SEARCH_PARAM]: query });
+
 export function PartSearch({ label }: { label: string }) {
   const search = useListParams().get(SEARCH_PARAM) ?? '';
   return <ExpandingSearch label={label} placeholder={label} value={search} onValueChange={(text) => replaceHash(hrefWith({ [SEARCH_PARAM]: text }))} />;
 }
 
-/** The search in the address, and whether a name or a text holds it. */
-export function usePartSearch() {
-  const search = (useListParams().get(SEARCH_PARAM) ?? '').trim();
-  return { search, matches: (...texts: string[]) => matchesSearch(search.toLowerCase(), texts) };
-}
+/** The search in the address. */
+export const usePartSearch = () => (useListParams().get(SEARCH_PARAM) ?? '').trim();
 
-export const NothingFound = ({ noun, search }: { noun: string; search: string }) => (
-  <Blankslate icon={SearchIcon} heading={`No ${noun} match “${search}”`} description="The search looks in names and texts." />
+const SEARCHED_IN = {
+  areas: 'The search looks in names, purposes and patterns.',
+  concepts: 'The search looks in names, texts, design pages, and the code and areas each concept touches.',
+};
+
+export const NothingFound = ({ noun, search }: { noun: keyof typeof SEARCHED_IN; search: string }) => (
+  <Blankslate icon={SearchIcon} heading={`No ${noun} match “${search}”`} description={SEARCHED_IN[noun]} />
 );
 
 export type EntryParam = 'area' | 'concept';

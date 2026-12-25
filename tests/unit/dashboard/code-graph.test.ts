@@ -223,11 +223,11 @@ describe("a small project", () => {
   });
 
   test("search finds a function by part of its name, named ones first", () => {
-    expect(new CodeGraphView(db, layer).search("applyDisc").map((h) => h.qualifiedName)).toEqual(["applyDiscount"]);
-    expect(new CodeGraphView(db, layer).search("cart").map((h) => h.qualifiedName)).toEqual(["Cart", "makeCart", "Cart.total", "callback of `test` 'a cart'"]);
-    expect(new CodeGraphView(db, layer).search("callback").every((h) => h.unnamed)).toBe(true);
-    expect(new CodeGraphView(db, layer).search("%")).toEqual([]);
-    expect(new CodeGraphView(db, layer).search("  ")).toEqual([]);
+    expect(new CodeGraphView(db, layer).search("applyDisc").hits.map((h) => h.qualifiedName)).toEqual(["applyDiscount"]);
+    expect(new CodeGraphView(db, layer).search("cart").hits.map((h) => h.qualifiedName)).toEqual(["Cart", "makeCart", "Cart.total", "callback of `test` 'a cart'"]);
+    expect(new CodeGraphView(db, layer).search("callback").hits.every((h) => h.unnamed)).toBe(true);
+    expect(new CodeGraphView(db, layer).search("%").hits).toEqual([]);
+    expect(new CodeGraphView(db, layer).search("  ").hits).toEqual([]);
   });
 
   test("a folder, file or function the graph does not hold is no answer", () => {

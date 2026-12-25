@@ -95,6 +95,16 @@ export type FunctionResult = {
 
 export type SearchHit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };
 
+/** What a topic finds of one kind: the first few, the best match first, and how many there are. */
+export type Found<T> = { first: T[]; total: number };
+
+/** What a topic finds: the concepts and the areas about it, and the functions and types whose name holds one of its words. */
+export type SearchResult = {
+  concepts: Found<Pick<ConceptEntry, "name" | "kind" | "body">>;
+  areas: Found<Pick<AreaEntry, "name" | "purpose">>;
+  hits: SearchHit[];
+};
+
 /** One database's diagram as the page reads it: the database asked for (null for the tables in none), its tables and links, and its Mermaid erDiagram text. */
 export type DiagramResult = { database: string | null; diagram: DatabaseDiagram; mermaid: string };
 

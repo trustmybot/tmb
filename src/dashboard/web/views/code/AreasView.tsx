@@ -3,6 +3,7 @@
 // reads: writing an area is the planner's tool call.
 import { StackIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
+import { areaTopic, rankByTopic } from '../../../../topic-search.ts';
 import { useApi } from '../../api/index.ts';
 import { Badge, FoldCard, TITLE_LINE } from '../../shared/index.ts';
 import { Blankslate, ProgressBar } from '../../ui/index.ts';
@@ -37,9 +38,10 @@ export function AreasView({ repo }: { repo: string | null }) {
 }
 
 export function Areas({ data }: { data: AreasData }) {
-  const { search, matches } = usePartSearch();
+  const search = usePartSearch();
   const foldOf = useOpenEntries('area');
-  const tree = areaTree(data.areas, (area) => matches(area.name, area.purpose));
+  const found = new Set(rankByTopic(search, data.areas, areaTopic));
+  const tree = areaTree(data.areas, (area) => found.has(area));
   return (
     <>
       {data.areas.every((area) => area.builtin) ? (

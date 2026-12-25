@@ -10,8 +10,9 @@ import { FolderLevel } from './FolderLevel.tsx';
 import { TOP } from './folders.ts';
 import { FunctionLevel } from './FunctionLevel.tsx';
 import { BuildFailure, buildOf, BuildState, GraphLoading, PartBuild } from './GraphBuild.tsx';
+import { GraphSearch } from './GraphSearch.tsx';
 import { AREAS_PATH, CONCEPTS_PATH, PartSearch } from './knowledge.tsx';
-import { functionAddress, functionRead, GraphFooter, graphQuery, Search } from './navigation.tsx';
+import { functionAddress, functionRead, GraphFooter, graphQuery } from './navigation.tsx';
 import { RebuildBadge } from './RebuildBadge.tsx';
 import { RepoCards } from './RepoCards.tsx';
 import type { FileData, FunctionData, TreeData } from './types.ts';
@@ -56,7 +57,7 @@ export function CodeView({ part: partName }: { part?: string }) {
                 <PartNav repo={repo} />
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <Subhead>Code Graph</Subhead>
-                  <Search key={repo} repo={repo} />
+                  <GraphSearch key={repo} repo={repo} />
                 </div>
                 <GraphPart repo={repo}>
                   {fn !== null ? (

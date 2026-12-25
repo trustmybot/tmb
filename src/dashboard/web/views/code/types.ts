@@ -89,6 +89,11 @@ export type FunctionData = Base & {
 
 export type Hit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };
 
+/** What a topic finds of one kind: the first few, the best match first, and how many there are. */
+export type Found<T> = { first: T[]; total: number };
+/** GET /api/graph/search: the concepts and the areas about a topic, and the functions and types named by it. */
+export type SearchData = Base & { concepts: Found<Pick<Concept, 'name' | 'kind' | 'body'>>; areas: Found<Pick<Area, 'name' | 'purpose'>>; hits: Hit[] };
+
 /** A database the planner named: its purpose, how many tables its statements create, and whether its patterns hold no creating statement. */
 export type DatabaseSummary = { id: string; name: string; purpose: string; include: string[]; exclude: string[]; tables: number; noCreatingStatement: boolean };
 export type DatabasesData = Base & { databases: DatabaseSummary[]; tablesInNoDatabase: number };
