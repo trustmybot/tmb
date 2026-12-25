@@ -1,10 +1,11 @@
 // openStore: creating, reopening and upgrading a database, and the files it refuses.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { BEFORE_UPGRADE_COPY } from "../../../../src/engine/record/open.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { SRC } from "../../../lib/paths.ts";
 import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
@@ -24,6 +25,22 @@ function open(): Store {
   store = result.store;
   return store;
 }
+
+const copyPath = (): string => path.join(dir, BEFORE_UPGRADE_COPY);
+
+/** The copy's file and anything a copy left beside it. */
+const copyFiles = (): string[] => readdirSync(dir).filter((name) => name.startsWith(BEFORE_UPGRADE_COPY));
+
+function readCopy<T>(read: (db: Database) => T): T {
+  const db = new Database(copyPath(), { readonly: true });
+  try {
+    return read(db);
+  } finally {
+    db.close();
+  }
+}
+
+const copyHeader = (): object => readCopy((db) => ({ ...(db.query("PRAGMA user_version").get() as object), ...(db.query("PRAGMA quick_check").get() as object) }));
 
 describe("openStore", () => {
   test("creates a database at the current schema version with WAL and foreign keys", () => {
@@ -122,6 +139,65 @@ describe("openStore", () => {
     });
   });
 
+  /** Every row of every table, with its rowid where it has one, and the schema. */
+  function contents(db: Database): object {
+    const schema = db.query("SELECT type, name, sql FROM sqlite_master ORDER BY name").all() as { type: string; name: string; sql: string | null }[];
+    const rows = schema
+      .filter((entry) => entry.type === "table")
+      .map(({ name, sql }) => [name, db.query(`SELECT ${/WITHOUT ROWID/i.test(sql ?? "") ? "" : "rowid AS row_number, "}* FROM "${name}"`).all()]);
+    return { version: db.query("PRAGMA user_version").get(), schema, rows };
+  }
+
+  function openOnce(): void {
+    const result = openStore(dbPath, { create: true });
+    if (!result.ok) throw result.error;
+    result.store.close();
+  }
+
+  test("an upgrade leaves a copy of the record as it was, and the next one replaces it", () => {
+    oldDatabase(9);
+    const first = peek(contents);
+    // What a copy cut short leaves.
+    writeFileSync(`${copyPath()}.part`, "half a copy");
+    writeFileSync(`${copyPath()}.part-journal`, "its journal");
+    openOnce();
+    expect(readCopy(contents)).toEqual(first);
+    expect(copyFiles()).toEqual([BEFORE_UPGRADE_COPY]);
+
+    for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) rmSync(file, { force: true });
+    oldDatabase(10);
+    const second = peek(contents);
+    openOnce();
+    expect(readCopy(contents)).toEqual(second);
+    expect(copyFiles()).toEqual([BEFORE_UPGRADE_COPY]);
+  });
+
+  test("a new record and a current one get no copy", () => {
+    openOnce();
+    openOnce();
+    expect(copyFiles()).toEqual([]);
+  });
+
+  test("refuses to upgrade a record it cannot copy, leaving it and the older copy as they were", () => {
+    oldDatabase(9);
+    const before = peek(contents);
+    writeFileSync(copyPath(), "the older copy");
+    // A folder in the way of the temporary file stops the copy, as a full disk does.
+    mkdirSync(`${copyPath()}.part`);
+    const refused = openStore(dbPath, { create: false });
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.error.failure).toBe("unwritable");
+    expect(refused.error.message).toStartWith(`tmb could not copy ${dbPath} to ${copyPath()} before upgrading it (`);
+    expect(refused.error.message).toEndWith(`so the record is not upgraded and is unchanged. To fix it, free space on its disk and make sure tmb can write in ${dir}, then try again`);
+    expect(peek(contents)).toEqual(before);
+    expect(readFileSync(copyPath(), "utf8")).toBe("the older copy");
+
+    rmSync(`${copyPath()}.part`, { recursive: true });
+    openOnce();
+    expect(readCopy(contents)).toEqual(before);
+  });
+
   test("upgrades a version-1 database once when several processes open it at the same moment", async () => {
     const opener = path.join(dir, "open-once.ts");
     const openModule = path.join(SRC, "engine/record/open.ts");
@@ -152,6 +228,9 @@ result.store.close();
       const db = new Database(roundPath, { readonly: true });
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       db.close();
+      // The one process that upgraded copied the record first; the others found it current.
+      expect(copyHeader()).toEqual({ user_version: 1, quick_check: "ok" });
+      expect(copyFiles()).toEqual([BEFORE_UPGRADE_COPY]);
     }
   }, 60_000);
 

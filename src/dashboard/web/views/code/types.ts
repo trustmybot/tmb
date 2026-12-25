@@ -76,6 +76,8 @@ export type FunctionData = Base & {
     symbol: { kind: string; qualifiedName: string; path: string; startLine: number | null; endLine: number | null; signature: string; doc: string };
     calls: CallCounts;
     callsNote?: string;
+    /** Its areas, its main one first. */
+    areas?: string[];
   };
   concepts: PassingConcept[];
   /** The concepts that pass through its file. */
@@ -87,12 +89,15 @@ export type FunctionData = Base & {
   unresolved: number;
 };
 
-export type Hit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };
+export type Hit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null };
 
-/** What a topic finds of one kind: the first few, the best match first, and how many there are. */
-export type Found<T> = { first: T[]; total: number };
-/** GET /api/graph/search: the concepts and the areas about a topic, and the functions and types named by it. */
-export type SearchData = Base & { concepts: Found<Pick<Concept, 'name' | 'kind' | 'body'>>; areas: Found<Pick<Area, 'name' | 'purpose'>>; hits: Hit[] };
+/** What a topic finds of one kind: the first few, the best match first; `mayHaveMore` when they are as many as the search lists. */
+export type Found<T> = { first: T[]; mayHaveMore: boolean };
+/**
+ * GET /api/graph/search: the concepts and the areas about a topic, and its code; `note` says that no
+ * concept or area in the area searched matches, and `outside` names the closest outside it.
+ */
+export type SearchData = Base & { concepts: Found<Pick<Concept, 'name' | 'kind' | 'body'>>; areas: Found<Pick<Area, 'name' | 'purpose'>>; hits: Hit[]; note?: string; outside?: { kind: 'concept' | 'area'; name: string }[] };
 
 /** A database the planner named: its purpose, how many tables its statements create, and whether its patterns hold no creating statement. */
 export type DatabaseSummary = { id: string; name: string; purpose: string; include: string[]; exclude: string[]; tables: number; noCreatingStatement: boolean };
@@ -117,6 +122,8 @@ export type CodeAnchor = { path: string; qualifiedName: string; present: boolean
 export type Area = {
   name: string;
   purpose: string;
+  /** The everyday words it is searched by, never shown. */
+  askedAs: string;
   parent: string | null;
   include: { pattern: string; place: GraphPlace | null }[];
   exclude: string[];

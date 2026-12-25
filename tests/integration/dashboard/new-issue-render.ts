@@ -3,13 +3,14 @@
 //
 // Usage: bun new-issue-render.ts <base url> <hash> '<actions as JSON>'
 // An action clicks the control of that name (its label, or its text), picks a menu's entry, types into the field of that
-// caption, ticks a box, waits for a text, edits a milestone or an issue as another open page would, or holds the page's own changes on their way
-// to the server and lets the oldest one through; each is followed by a view of the page.
+// caption, ticks a box, waits for a text, edits a milestone or an issue as another open page would, holds the page's own changes on their way
+// to the server and lets the oldest one through, waits until it has sent so many, or holds or refuses its reads of one path from the
+// first on; each is followed by a view of the page.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { contentOf } from "./manage-card.ts";
 
-export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string> } | { holdWrites: true } | { release: "oldest" };
+export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string> } | { holdWrites: true } | { release: "oldest" } | { waitForWrites: number } | { holdReads: string } | { releaseReads: true } | { refuseReads: string; why: string };
 /** `writes` are the changes the page has sent so far, those held included; `running` how many of them have no answer yet; `warnsOnLeave` whether closing the page would ask first. */
 export type NewIssueView = { writes: { path: string; body: Record<string, unknown> }[]; running: number; warnsOnLeave: boolean; hash: string; text: string; alerts: string[]; statuses: string[]; buttons: string[]; milestones: Record<string, string>; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string>; links: Record<string, string> };
 
@@ -33,10 +34,11 @@ async function main(): Promise<void> {
   const writes: NewIssueView["writes"] = [];
   const held: (() => void)[] = [];
   let holds = false;
+  let reads: { path: string; answer: Promise<Response | null>; release: () => void } | null = null;
   let running = 0;
   const serverFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    if (init?.method !== "POST") return serverFetch(input, init);
+    if (init?.method !== "POST") return (reads !== null && String(input) === `/api/${reads.path}` ? await reads.answer : null)?.clone() ?? serverFetch(input, init);
     writes.push({ path: String(input), body: JSON.parse(String(init.body)) as Record<string, unknown> });
     running += 1;
     if (holds) await new Promise<void>((resolve) => held.push(resolve));
@@ -96,6 +98,12 @@ async function main(): Promise<void> {
       const res = await serverFetch(`${at}/edit`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: held[kind].updated_at, ...action.fields }) });
       if (!res.ok) throw new Error(`the other page's edit answered ${res.status}`);
     } else if ("holdWrites" in action) holds = true;
+    else if ("holdReads" in action) {
+      const { promise, resolve } = Promise.withResolvers<null>();
+      reads = { path: action.holdReads, answer: promise, release: () => resolve(null) };
+    } else if ("releaseReads" in action) reads!.release();
+    else if ("refuseReads" in action) reads = { path: action.refuseReads, answer: Promise.resolve(Response.json({ error: "refused", message: action.why }, { status: 400 })), release: () => {} };
+    else if ("waitForWrites" in action) await until(`${action.waitForWrites} changes sent`, () => writes.length >= action.waitForWrites);
     else if ("release" in action) (await until("a change held on its way", () => held.shift()))();
     else await until(action.wait, () => text(page()).includes(action.wait));
     await new Promise((resolve) => setTimeout(resolve, 60));

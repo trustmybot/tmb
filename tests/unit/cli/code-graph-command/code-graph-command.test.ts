@@ -73,7 +73,7 @@ describe.skipIf(process.platform === "win32")("on macOS and Linux", () => {
       await place(install("tmb"), built(from));
       await place(install("tmb"), built(to));
       expect(run()).toBe(`${to} x`);
-      expect(readdirSync(path.join(root, "state", "tmb", "code-graph")).sort()).toEqual([from, to, "in-use.json", "last-look.json"].sort());
+      expect(readdirSync(path.join(root, "state", "tmb", "code-graph")).sort()).toEqual([from, to, "in-use.json"].sort());
       expect(readdirSync(bin)).toEqual(["code-graph"]);
     });
 

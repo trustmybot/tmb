@@ -1,14 +1,14 @@
 // `tmb mcp`: serve the record's tools over stdio to a host. In a build that tracks its sessions it
 // runs as a front: the session's own engine serves the tools, the installed build may take over,
-// and the session's end may apply an update.
+// has the installed build look for updates while the session is open, and may apply one at its end.
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS, roleFilesFailures, writeRoleFiles } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueReader, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { bringGraphTools, codeGraphInUse, type GraphToolsOptions, hasProject, loadedCodeGraph, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type Store, withoutHandOverVariables } from "../../engine/index.ts";
-import { type CodeGraphPorts, codeGraphState, isLookDue } from "../code-graph-command/index.ts";
+import { type CodeGraphPorts, codeGraphState } from "../code-graph-command/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, replacementBy, runFront, startPlacing, startPlacingAlone, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
+import { followUpdates, type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, readUpdateMode, replacementBy, runFront, startPlacing, startPlacingAlone, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
 const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";
@@ -29,20 +29,18 @@ const RELOAD_TOOLS_FALLBACK = "A new session";
  * server takes over its claim.
  */
 const INSTALL_GRACE_MS = 1500;
+/** How often at most a front marks that it heard from the host: to within this, its session is known to be in use. */
+const HEARD_MARK_MS = 60_000;
 /** The host that runs the server, the project it serves, whether this is the engine behind a front, and the file of the session it goes on with in place of another front, or null. */
 type McpOptions = { readonly host: string; readonly projectDir: string; readonly engine: boolean; readonly takeOver: string | null };
-/** A session start's look for an update: in the background, with no progress hook, so it stays silent. */
-export function checkAtSessionStart(updater: Updater, signal: AbortSignal): Promise<unknown> {
-  return updater.active ? updater.check({ signal }) : Promise.resolve();
-}
-
 /** The host's log line for a code-graph command that could not be put in place. */
 function codeGraphFailure(problem: string, program: string): string {
   return `tmb: the code-graph command was not put in place: ${problem}. Run \`${program} update\` to try again`;
 }
 
-/** A session end's update: applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept. The program just installed brings the newest code-graph it takes on its own time: a host waits a few seconds at most for its server to end. */
+/** A session end's update, in mode `auto`: a build kept and not installed yet, as by `tmb update --check`, is applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept. The program just installed brings the newest code-graph it takes on its own time: a host waits a few seconds at most for its server to end. */
 export function applyAtSessionEnd(updater: Updater, env: NodeJS.ProcessEnv, err: (line: string) => void): void {
+  if (readUpdateMode(updater.options.stateDir).mode !== "auto") return;
   const applied = updater.apply();
   if (applied.outcome === "applied") {
     err(`tmb: updated to ${applied.version}; the next session runs it`);
@@ -144,7 +142,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
 
   /**
    * At a session start, has the installed program put its code-graph in place when it is not, as after
-   * an update from a build that knew nothing of it; else has it look for a newer one when that is due.
+   * an update from a build that knew nothing of it. A newer one comes with the look for updates.
    * Only file sizes and small files are read here; the download runs in a process of its own, so
    * neither the server's start nor its answers wait for it.
    */
@@ -155,7 +153,6 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     try {
       const { state } = codeGraphState(updater.options, { ...runtime.codeGraphPorts(), ...this.codeGraph });
       if (state === "missing" || state === "damaged" || state === "unusable") startPlacing(target!, runtime.env, (problem) => problem !== null && failed(problem));
-      else if (updater.active && isLookDue(updater.options)) startPlacingAlone(target!, runtime.env, { newest: true });
     } catch (error) {
       failed(error instanceof Error ? error.message : String(error));
     }
@@ -231,9 +228,9 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
   }
 
   /**
-   * A session's front: its engine serves the tools; a session start looks for an update in the background,
-   * and the session's end may apply it. With `takeOver` the session started in another build's front, in
-   * this same process: its entry stays, and it had its look for an update.
+   * A session's front: its engine serves the tools; while it runs, the installed program is started to look
+   * for updates, and the session's end may apply one. With `takeOver` the session started in another build's
+   * front, in this same process: its entry stays.
    */
   private async front({ host, projectDir }: McpOptions, updater: Updater, takeOver?: HandOver): Promise<number> {
     const { runtime } = this;
@@ -256,18 +253,25 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
             if (updater.addHostSession(pid, { host, id })) writtenSessions.add(id);
           }
         : undefined;
-    const abort = new AbortController();
-    const checking = takeOver === undefined ? checkAtSessionStart(updater, abort.signal) : Promise.resolve();
+    let heardAt = Date.now();
+    const onHostMessage = () => {
+      if (Date.now() - heardAt < HEARD_MARK_MS) return;
+      heardAt = Date.now();
+      updater.heardFromHost(pid);
+    };
+    const stopLooking = followUpdates(updater, runtime.env, activityProbeOf(HOST_ADAPTERS));
     let ended = false;
-    const end = async () => {
+    const end = () => {
       if (ended) return;
       ended = true;
-      abort.abort();
-      await checking;
+      stopLooking();
       updater.endSession();
       applyAtSessionEnd(updater, runtime.env, runtime.err);
     };
-    const onSignal = () => void end().finally(() => runtime.ports.exit(0));
+    const onSignal = () => {
+      end();
+      runtime.ports.exit(0);
+    };
     for (const signal of END_SIGNALS) runtime.ports.once(signal, onSignal);
     const engineArgs = [this.name, ENGINE_FLAG, "--host", host, PROJECT_FLAG, projectDir];
     const installed = updater.options.target!;
@@ -289,6 +293,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
         onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),
         onMoveFailed: (reason) => updater.updateSession(pid, { moveError: reason }),
         onToolCallMeta,
+        onHostMessage,
         restartHost: adapter?.restartHost ?? RESTART_HOST_FALLBACK,
         reloadTools: adapter?.reloadTools ?? RELOAD_TOOLS_FALLBACK,
         program: updater.program.name,
@@ -298,12 +303,11 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
           args: [this.name, "--host", host, PROJECT_FLAG, projectDir],
           env,
           handOverFile: updater.handOverFile(pid),
-          ready: checking,
           onStays: (reason) => updater.updateSession(pid, { frontError: reason }),
         }),
       });
     } finally {
-      await end();
+      end();
     }
   }
 

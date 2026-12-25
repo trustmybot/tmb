@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { cleanMessageOf, keepLastError, projectDbPath, projectRootOf, readSettings, runningName, SCHEMA_VERSION, Store, unnamedRepos } from "../../../engine/index.ts";
 import { asksHelp, type Command, listed, type Runtime } from "../../program/index.ts";
 import { refusedCodeGraphLine } from "./code-graph-command-check.ts";
+import { failingUpdatesLine } from "./update-checks.ts";
 export { otherCommandLines } from "./code-graph-command-check.ts";
 import { MACHINE_CHECKS } from "./machine.ts";
 import { projectFindings, runEach, UNFINISHED_CHECK } from "./project.ts";
@@ -163,7 +164,7 @@ export async function runDoctorCommand(args: string[], env: DoctorEnv, io: Docto
 
 /**
  * The line a planner's session start shows: at most one, "N things need a look", so its context
- * stays small; a push gate that is off, and a newer code-graph this tmb refused, are said in words first. GitHub is not asked: the quick
+ * stays small; a push gate that is off, updates that failed for a day, and a newer code-graph this tmb refused, are said in words first. GitHub is not asked: the quick
  * checks use git alone (trustmybot/tmb#257). `startingSession` is the record's id of the session
  * that is starting, which unfinished work leaves out (trustmybot/tmb#644), as it does the slow runs,
  * which are alive. Null when there is
@@ -181,7 +182,8 @@ export function sessionStartLine(env: DoctorEnv, startingSession: string | null 
     const unnamed = fromRecord(env, 0, (store) => unnamedRepos(projectRootOf(env.cwd), readSettings(store).repos).length);
     // The gate being off is said in words, not only counted: the Human may think the project is guarded (trustmybot/tmb#258).
     const gate = unnamed > 0 ? `the push gate is off: the record names none of the ${unnamed === 1 ? "repo" : `${unnamed} repos`} in this folder; ` : "";
-    return `${gate}${refused === null ? "" : `${refused}; `}${things === 1 ? "1 thing needs" : `${things} things need`} a look: \`${env.program.name} doctor\``;
+    const failing = failingUpdatesLine(env);
+    return `${gate}${failing === null ? "" : `${failing}; `}${refused === null ? "" : `${refused}; `}${things === 1 ? "1 thing needs" : `${things} things need`} a look: \`${env.program.name} doctor\``;
   } catch {
     return null;
   }

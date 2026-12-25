@@ -1,11 +1,13 @@
 // The area tools: write, remove and list the project's areas, the named parts that files, and
 // functions and classes placed by name, belong to (CODE_GRAPH.md, "Areas").
 import { type Area, listAreas, removeArea, TESTS_AREA, unplacedFiles, upsertArea } from "../../graph/index.ts";
+import { holdsAskedAs } from "../../../topic-search.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import { type GraphAnswer, graphActor, REPO, withView } from "./graph-view.ts";
+import { ASKED_AS_WORDS_MAX, requireWordsWithin, withSearchWords } from "./search-words.ts";
 
 // --- code_graph_area_set --------------------------------------------------------------------
 
@@ -14,6 +16,7 @@ export const graphAreaUpsertSchema: InputSchema = {
   properties: {
     name: { type: "string", description: `The area's name; an existing one is replaced. "${TESTS_AREA}"'s patterns add to and take from the test rule.`, pattern: NOT_BLANK },
     purpose: { type: "string", description: "What this part does, in one line.", pattern: NOT_BLANK },
+    asked_as: { type: "string", description: `The everyday words, separated by commas, that someone who does not know the code would search it by, at most ${ASKED_AS_WORDS_MAX} words; found, never shown in its purpose. Left out, an existing area keeps its words; empty removes them.` },
     include: {
       type: "array",
       description: "Path patterns: a folder (src/billing) or glob; ** crosses folders, * stays in one. Needed unless placements are given.",
@@ -44,19 +47,24 @@ export async function graphAreaUpsert(store: Store, actor: Actor, input: unknown
   const {
     name,
     purpose,
+    asked_as: askedAs,
     include = [],
     exclude = [],
     placements = [],
     parent,
     repo,
-  } = validateInput<{ name: string; purpose: string; include?: string[]; exclude?: string[]; placements?: { path: string; name: string }[]; parent?: string; repo?: string }>(
+  } = validateInput<{ name: string; purpose: string; asked_as?: string; include?: string[]; exclude?: string[]; placements?: { path: string; name: string }[]; parent?: string; repo?: string }>(
     "code_graph_area_set",
     graphAreaUpsertSchema,
     input,
   );
+  if (holdsAskedAs(purpose)) throw new HandlerError("invalid_input", 'the purpose holds "Also asked as:"; give those words in asked_as, which keeps them out of the purpose');
+  if (askedAs !== undefined) requireWordsWithin("asked_as", askedAs, ASKED_AS_WORDS_MAX);
+  const given = askedAs === undefined ? undefined : withSearchWords(purpose, askedAs);
   const placed = placements.map((p) => ({ path: p.path.trim().replace(/^\.\//, ""), qualifiedName: p.name.trim() }));
   return withView(store, actor, context, { repo }, (view) => {
-    const result = upsertArea(view.db, graphActor(actor), { name: name.trim(), purpose, include, exclude, parent, placements: placed }, view.freshness.commit);
+    const stored = given ?? withSearchWords(purpose, listAreas(view.db).find((area) => area.name === name.trim() || area.id === name.trim())?.askedAs ?? "");
+    const result = upsertArea(view.db, graphActor(actor), { name: name.trim(), purpose: stored, include, exclude, parent, placements: placed }, view.freshness.commit);
     if ("reason" in result) {
       const next = result.reason.startsWith(NO_SYMBOL_REFUSAL) ? "; look each name up with code_graph_find and pass the path and qualified name it prints" : "";
       throw new HandlerError("refused", `${result.reason}${next}`);

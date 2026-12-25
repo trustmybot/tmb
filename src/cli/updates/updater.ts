@@ -1,30 +1,58 @@
 // Pushed updates: a program follows its own channel (program.ts), looks for a newer build
-// there when a session starts, keeps a verified copy next to it, and swaps it in at once
+// there while a session is open, keeps a verified copy next to it, and swaps it in at once
 // (trustmybot/tmb#159). A running session keeps its tool server on the build it started with only
 // until its next tool call, when it moves to the installed one whatever tasks are open; the
-// replaced build is kept under its version for the sessions still on it.
+// replaced build is kept under its version until an install finds no session on it.
 // This file is over 300 lines because of one class alone, Updater, whose methods share its
 // state folder and lock; the rest of updating lives beside it in updates/.
 
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type KeptBuild, keptBuilds, lateFront, OLDER_FRONT_STAYS } from "./builds.ts";
-import { assetName, CHECK_INTERVAL_MS, checksumOf, compareVersions, fetchBuild, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
+import { deletableBuilds, type KeptBuild, keptBuilds, lateFront, OLDER_FRONT_STAYS } from "./builds.ts";
+import { assetName, checksumOf, compareVersions, fetchBuild, fetchText, isLookIntervalOver, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
 import { type HostSession, IS_WINDOWS, isRunning, type Lease, type ProjectConnections, readdirSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
-import type { UpdaterOptions } from "./updater-options.ts";
-import { type Channel, channelOf, cleanMessageOf, type Program, runningProgramOf, takeLock } from "../../engine/index.ts";
+import { readUpdateMode } from "./update-mode.ts";
+import { stampOf, type UpdaterOptions } from "./updater-options.ts";
+import { LISTENER_LEASE_MS } from "../../adapters/index.ts";
+import { type ActivityProbe, type Channel, channelOf, cleanMessageOf, DAY_MS, isLocked, type Program, runningProgramOf, takeLock } from "../../engine/index.ts";
 
 /** What ends the name of a hand-over's file, beside the session's entry. */
 const HAND_OVER_SUFFIX = ".hand-over";
+/** Longer than any look takes: a lock older than this was left by an ended process, whoever has its process id now. */
+const LOOK_LIMIT_MS = 30 * 60 * 1000;
+
+/** What a look for an update came to. `codeGraphError` says why no newer code-graph was brought beside it. */
+export type LookOutcome = { outcome: "off" | "current" | "staged" | "installed" | "failed"; version?: string; error?: string; codeGraphError?: string };
+/** The kept outcome; `failingSince` is when the first of the failures in a row was. */
+export type LastLook = LookOutcome & { at: string; failingSince?: string };
+
+/** The host sessions a lease names. */
+function sessionsOf(lease: Lease): HostSession[] {
+  return [...(lease.hostSession === undefined || lease.hostSession === null ? [] : [lease.hostSession]), ...(Array.isArray(lease.hostSessions) ? lease.hostSessions : [])];
+}
+
+/** What differs in a test of the swap on Windows. */
+export type SwapPorts = { isWindows?: boolean; remove?: (file: string) => void };
 
 export class Updater {
   readonly program: Program;
   /** The kept build this process downloaded and verified itself, which `apply({ trustVerified: true })` need not hash again. */
   private verifiedHere: { file: string; sha256: string } | null = null;
+  /** What tells the installed file apart as this process found it: once another tmb installed one, this process replaces nothing. */
+  private readonly foundInstalled: string | null;
 
-  constructor(readonly options: UpdaterOptions) {
+  constructor(
+    readonly options: UpdaterOptions,
+    private readonly swapPorts: SwapPorts = {},
+  ) {
+    this.foundInstalled = options.target === null ? null : stampOf(options.target);
     this.program = options.program ?? runningProgramOf(options.target, options.version);
+  }
+
+  /** Whether another tmb installed a build since this process started. */
+  get installedByAnother(): boolean {
+    return this.options.target !== null && stampOf(this.options.target) !== this.foundInstalled;
   }
 
   /** The channel this program updates from; a pinned one, or tmb-local, reports its version's, and never updates. */
@@ -61,10 +89,10 @@ export class Updater {
   }
 
   /** The newest build on this install's channel. dev and stable are plain downloads; rc's newest tag is read from the public releases API. */
-  async latest(signal?: AbortSignal): Promise<Release> {
+  async latest(): Promise<Release> {
     const { releasesUrl, releasesApi } = this.options;
     if (this.channel === "rc") {
-      const releases = JSON.parse(await fetchText(`${releasesApi}/releases?per_page=100`, signal)) as { tag_name: string; draft: boolean }[];
+      const releases = JSON.parse(await fetchText(`${releasesApi}/releases?per_page=100`)) as { tag_name: string; draft: boolean }[];
       let newest: string | null = null;
       for (const release of releases) {
         const match = RC_TAG.exec(release.tag_name);
@@ -74,7 +102,7 @@ export class Updater {
       return { version: newest, base: `${releasesUrl}/releases/download/v${newest}` };
     }
     const base = this.channel === "dev" ? `${releasesUrl}/releases/download/dev` : `${releasesUrl}/releases/latest/download`;
-    const version = (await fetchText(`${base}/VERSION`, signal)).trim();
+    const version = (await fetchText(`${base}/VERSION`)).trim();
     if (!parseVersion(version)) throw new Error(`the ${this.channel} channel names no version: ${JSON.stringify(version.slice(0, 80))}`);
     return { version, base };
   }
@@ -117,46 +145,134 @@ export class Updater {
     }
   }
 
+  /** Whether an open session may have a look started at `now`: the mode lets tmb look by itself, the last look started an interval ago or more, and none is under way. Reads three small files. */
+  lookDue(now: number = Date.now()): boolean {
+    if (!this.active || readUpdateMode(this.options.stateDir).mode === "off" || !this.intervalOver(now)) return false;
+    const lock = this.file("check.lock");
+    return !isLocked(lock) || this.isLeftLook(lock);
+  }
+
+  private intervalOver(now: number): boolean {
+    return isLookIntervalOver(Date.parse(readJson<{ at: string }>(this.file("check.json"))?.at ?? ""), now, this.channel);
+  }
+
+  /** Whether the state folder can be written. Where it cannot, no look claims its interval, so a look would stay due for ever. */
+  canClaimLook(): boolean {
+    // Named as `writeJson` names the claim's own, so doctor finds one a crash left.
+    const trial = this.file(`check.json.${process.pid}.tmp`);
+    try {
+      mkdirSync(this.options.stateDir, { recursive: true });
+      writeFileSync(trial, "{}\n");
+      rmSync(trial, { force: true });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private isLeftLook(lock: string): boolean {
+    const madeAt = statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
+    return madeAt !== undefined && Date.now() - madeAt >= LOOK_LIMIT_MS;
+  }
+
+  /**
+   * Claims the machine's one look of this interval when it is due, for as long as it runs: returns what ends
+   * it, or null when the look is not due or is another process's. It counts from its start, so one that fails
+   * waits for the next interval.
+   */
+  claimLook(now: number = Date.now()): (() => void) | null {
+    if (!this.lookDue(now)) return null;
+    const lock = this.file("check.lock");
+    if (this.isLeftLook(lock)) rmSync(lock, { force: true });
+    const release = takeLock(lock);
+    if (release === null) return null;
+    try {
+      // Another process may have made its whole look since `lookDue`.
+      if (this.intervalOver(now)) {
+        writeJson(this.file("check.json"), { at: new Date(now).toISOString(), channel: this.channel });
+        return release;
+      }
+    } catch (error) {
+      release();
+      throw error;
+    }
+    release();
+    return null;
+  }
+
+  /** Whether a session open on this machine, in any project, was active in the time the session listener's lease lasts: its front heard from the host, or the host says so, as `probe` answers. */
+  inUse(probe: ActivityProbe, now: number = Date.now()): boolean {
+    const isRecent = (at: number | undefined) => at !== undefined && now - at < LISTENER_LEASE_MS;
+    const toldBy = (lease: Lease) => ({ host, id }: HostSession) => {
+      try {
+        return isRecent(probe(host, { projectDir: lease.project, hostSessionId: id, hostAgentId: null })?.getTime());
+      } catch {
+        return false;
+      }
+    };
+    return this.leases(-1).some((lease) => isRecent(statSync(this.leaseFile(lease.pid), { throwIfNoEntry: false })?.mtimeMs) || sessionsOf(lease).some(toldBy(lease)));
+  }
+
+  /** Marks that the front of session `pid` heard from its host: the time of its entry's file, whose content stays. */
+  heardFromHost(pid: number): void {
+    const now = new Date();
+    try {
+      utimesSync(this.leaseFile(pid), now, now);
+    } catch {
+      // The entry is gone, so there is no session to mark.
+    }
+  }
+
+  /** Whether the Human was not told yet that the build of `version` is kept; marks it told. */
+  firstNoticeOf(version: string): boolean {
+    return (
+      this.withLock(() => {
+        if (readJson<{ version: string }>(this.file("notified.json"))?.version === version) return false;
+        writeJson(this.file("notified.json"), { version });
+        return true;
+      }) ?? false
+    );
+  }
+
   /**
    * Looks for a newer build on the channel and, when there is one, downloads it, checks it
-   * against the release's checksums and keeps it for the next swap. Unless `force`, does
-   * nothing when the last look was less than an hour ago. Never throws: with no network,
+   * against the release's checksums and keeps it for the next swap. Never throws: with no network,
    * tmb runs the version it has. `onProgress` hears each stage as it starts and the bytes as
    * they arrive.
    */
-  async check(options: { force?: boolean; signal?: AbortSignal; onProgress?: OnUpdateProgress } = {}): Promise<{ outcome: "off" | "skipped" | "current" | "staged" | "failed"; version?: string; error?: string }> {
+  async check(options: { onProgress?: OnUpdateProgress } = {}): Promise<LookOutcome> {
     if (!this.active) return { outcome: "off" };
-    const last = readJson<{ at: string }>(this.file("check.json"));
-    if (!options.force && last && Date.now() - Date.parse(last.at) < CHECK_INTERVAL_MS) return { outcome: "skipped" };
-    const result = await this.look(options.signal, options.onProgress);
-    // The outcome of the last look, for `tmb update` and for anyone finding out why nothing was kept.
+    return this.look(options.onProgress);
+  }
+
+  /**
+   * Keeps what the last look came to, its install included, for `tmb doctor`. A failure joins the one before it
+   * unless a day passed between them, as when no session was in use. Null, when another tmb did the install, keeps that one's.
+   */
+  keepOutcome(result: LookOutcome | null, now: number = Date.now()): void {
+    if (result === null) return;
     try {
-      writeJson(this.file("last-check.json"), { at: new Date().toISOString(), version: this.options.version, ...result });
+      const at = new Date(now).toISOString();
+      const last = readJson<LastLook>(this.file("last-check.json"));
+      const goesOn = last?.outcome === "failed" && now - Date.parse(last.at) < DAY_MS;
+      writeJson(this.file("last-check.json"), { at, version: this.options.version, ...result, ...(result.outcome === "failed" ? { failingSince: (goesOn ? last.failingSince : undefined) ?? at } : {}) });
     } catch {
       // Best effort: a state folder that cannot be written fails the next step anyway.
     }
-    return result;
   }
 
-  private async look(signal?: AbortSignal, onProgress?: OnUpdateProgress): Promise<{ outcome: "current" | "staged" | "failed"; version?: string; error?: string }> {
+  private async look(onProgress?: OnUpdateProgress): Promise<LookOutcome> {
     try {
       onProgress?.({ stage: "checking", channel: this.channel });
-      const release = await this.latest(signal);
+      const release = await this.latest();
       const kept = this.staged();
-      let outcome: { outcome: "current" | "staged"; version: string };
       if (!this.replaces(release.version)) {
         // Nothing on the channel replaces this tmb, so no kept build should either.
         this.withLock(() => this.discardStaged());
-        outcome = { outcome: "current", version: release.version };
-      } else if (kept && kept.version === release.version && this.keptStillMatches(kept, onProgress)) {
-        outcome = { outcome: "staged", version: kept.version };
-      } else {
-        await this.download(release, signal, onProgress);
-        outcome = { outcome: "staged", version: release.version };
+        return { outcome: "current", version: release.version };
       }
-      // Only a finished look counts toward the hour: one cut short by a session's end is tried again.
-      writeJson(this.file("check.json"), { at: new Date().toISOString(), channel: this.channel });
-      return outcome;
+      if (!(kept && kept.version === release.version && this.keptStillMatches(kept, onProgress))) await this.download(release, onProgress);
+      return { outcome: "staged", version: release.version };
     } catch (error) {
       return { outcome: "failed", error: cleanMessageOf(error) };
     }
@@ -169,13 +285,13 @@ export class Updater {
     return sha256Of(kept.file) === kept.sha256;
   }
 
-  private async download(release: Release, signal?: AbortSignal, onProgress?: OnUpdateProgress): Promise<void> {
+  private async download(release: Release, onProgress?: OnUpdateProgress): Promise<void> {
     const asset = assetName();
-    const sums = await fetchText(`${release.base}/SHA256SUMS`, signal);
+    const sums = await fetchText(`${release.base}/SHA256SUMS`);
     // The raw build's line is the trust anchor, also for the decompressed .gz copy.
     const expected = checksumOf(sums, asset);
     if (!expected) throw new Error(`no checksum for ${asset} in ${release.base}/SHA256SUMS`);
-    const { response, gzip } = await fetchBuild(release.base, asset, checksumOf(sums, `${asset}.gz`) !== null, signal);
+    const { response, gzip } = await fetchBuild(release.base, asset, checksumOf(sums, `${asset}.gz`) !== null);
     // With the .gz copy, the bar counts its compressed bytes against its own length.
     const length = Number.parseInt(response.headers.get("content-length") ?? "", 10);
     const totalBytes = Number.isInteger(length) && length >= 0 ? length : null;
@@ -209,10 +325,14 @@ export class Updater {
 
   // --- sessions, projects and kept builds ---------------------------------------------
 
+  private leaseFile(pid: number): string {
+    return path.join(this.leaseDir, `${pid}.json`);
+  }
+
   /** Marks a session as running in `projectDir` on build `version` (this tmb's unless given) until `endSession`, and remembers the project. */
   startSession(projectDir: string, pid: number = process.pid, info: { build?: string; ancestors?: number[]; codeGraphs?: string[]; hostSession?: HostSession } = {}): void {
     const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, front: info.build ?? this.options.version, codeGraph: null, codeGraphs: info.codeGraphs ?? [], title: null, ancestors: info.ancestors ?? [], moveError: null, waitReason: null, frontError: null, ...(info.hostSession === undefined ? {} : { hostSession: info.hostSession }) };
-    writeJson(path.join(this.leaseDir, `${pid}.json`), lease);
+    writeJson(this.leaseFile(pid), lease);
     // One file per project, so sessions starting together never lose one another's project.
     const name = createHash("sha256").update(projectDir).digest("hex").slice(0, 32);
     writeJson(path.join(this.file("projects"), `${name}.json`), { project: projectDir });
@@ -220,14 +340,14 @@ export class Updater {
 
   /** Changes a running session's lease: the build it moved to, its front's, its title, why a move failed. */
   updateSession(pid: number, change: Partial<Omit<Lease, "pid" | "project" | "startedAt">>): void {
-    const file = path.join(this.leaseDir, `${pid}.json`);
+    const file = this.leaseFile(pid);
     const lease = readJson<Lease>(file);
     if (lease) writeJson(file, { ...lease, ...change });
   }
 
   /** Adds a host session named by a tool call to a running server's lease, once, keeping every other field and any sessions already on disk. Returns whether the lease now holds the session. */
   addHostSession(pid: number, session: HostSession): boolean {
-    const file = path.join(this.leaseDir, `${pid}.json`);
+    const file = this.leaseFile(pid);
     const lease = readJson<Lease>(file);
     if (!lease) return false;
     if (lease.hostSession?.host === session.host && lease.hostSession.id === session.id) return true;
@@ -238,7 +358,7 @@ export class Updater {
   }
 
   endSession(pid: number = process.pid): void {
-    rmSync(path.join(this.leaseDir, `${pid}.json`), { force: true });
+    rmSync(this.leaseFile(pid), { force: true });
   }
 
   /** The tmb sessions still running, other than the one of process `except`. Leases of ended processes are cleared. */
@@ -266,10 +386,6 @@ export class Updater {
   connections(projectDir: string): ProjectConnections | null {
     if (!this.tracksSessions) return null;
     const leases = this.leases(-1).filter((lease) => path.resolve(lease.project) === path.resolve(projectDir));
-    const sessionsOf = (lease: Lease): HostSession[] => [
-      ...(lease.hostSession === undefined || lease.hostSession === null ? [] : [lease.hostSession]),
-      ...(Array.isArray(lease.hostSessions) ? lease.hostSessions : []),
-    ];
     const seen = new Set<string>();
     const sessions: HostSession[] = [];
     let unnamed = false;
@@ -333,8 +449,8 @@ export class Updater {
    * running this build keeps it: the installed file is first copied aside under its version, and
    * the swap is a rename, so a process still running the old file keeps it until it ends. The copy
    * is hashed before the swap, unless `trustVerified` and this process just downloaded and verified
-   * it: only `tmb update`, which checks and installs in one go, passes it. A session checks at its
-   * start and installs at its end, hours later, so its copy is always hashed again.
+   * it: only a run that checks and installs in one go passes it. A session's end installs what was
+   * kept earlier, so that copy is always hashed again. Then the old builds no running session uses go.
    */
   apply(options: { except?: number; onProgress?: OnUpdateProgress; trustVerified?: boolean } = {}): { outcome: "off" | "none" | "waiting" | "applied" | "failed"; version?: string; reason?: string } {
     if (!this.active) return { outcome: "off" };
@@ -344,6 +460,11 @@ export class Updater {
     const except = options.except ?? process.pid;
     const verified = options.trustVerified === true && this.verifiedHere !== null && this.verifiedHere.file === staged.file && this.verifiedHere.sha256 === staged.sha256;
     const swapped = this.withLock(() => {
+      if (this.installedByAnother) {
+        // The installed file is no longer this build's, so what this build kept replaces nothing: it could take the newer one back.
+        if (this.staged() !== null) this.discardStaged();
+        return { outcome: "waiting" as const, version: staged.version, reason: "another tmb installed a build meanwhile" };
+      }
       // Said only once the lock is held, so a tmb that waits for another never says it installs.
       options.onProgress?.({ stage: "installing", version: staged.version });
       // Copied next to the target first, under a name of this process's own, and checked there
@@ -357,22 +478,19 @@ export class Updater {
         }
         if (!IS_WINDOWS) chmodSync(next, 0o755);
         // A session still on this build keeps running it, from the kept copy.
-        if (this.leases(except).some((lease) => (lease.build ?? this.options.version) === this.options.version)) this.keepInstalled(this.options.version);
-        const old = `${target}.old`;
-        const movedAside = IS_WINDOWS && existsSync(target);
-        if (movedAside) {
-          // A running .exe cannot be replaced on Windows, but it can be renamed out of the way.
-          rmSync(old, { force: true });
-          renameSync(target, old);
-        }
+        if (this.leases(except).some((lease) => lease.build === this.options.version)) this.keepInstalled(this.options.version);
+        // A running .exe cannot be replaced on Windows, but it can be renamed out of the way.
+        const old = (this.swapPorts.isWindows ?? IS_WINDOWS) && existsSync(target) ? this.freeAsideName(target) : null;
+        if (old !== null) renameSync(target, old);
         try {
           renameSync(next, target);
         } catch (error) {
-          if (movedAside) renameSync(old, target);
+          if (old !== null) renameSync(old, target);
           throw error;
         }
         this.discardStaged();
         this.verifiedHere = null;
+        this.deleteOldBuilds();
         return { outcome: "applied" as const, version: staged.version };
       } catch (error) {
         return { outcome: "failed" as const, version: staged.version, reason: cleanMessageOf(error) };
@@ -383,18 +501,49 @@ export class Updater {
     return swapped ?? { outcome: "waiting", version: staged.version, reason: "another tmb is updating" };
   }
 
-  /** Removes what an earlier swap left: the old Windows executable once it no longer runs, and copies of ended swaps. */
+  /** Deletes the kept builds no running session uses. Called holding the lock, so none is being kept; the sessions' entries are read here, right before. */
+  private deleteOldBuilds(): void {
+    for (const { dir } of deletableBuilds(this.options.stateDir, isRunning)) {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // One Windows holds open stays, for the next install or `tmb doctor --fix`.
+      }
+    }
+  }
+
+  private removeFile(file: string): void {
+    (this.swapPorts.remove ?? ((leftover) => rmSync(leftover, { force: true })))(file);
+  }
+
+  /** Where the installed file is moved aside: `<target>.old`, or `<target>.<n>.old` while sessions still run from the ones before. */
+  private freeAsideName(target: string): string {
+    for (let n = 0; ; n++) {
+      const name = n === 0 ? `${target}.old` : `${target}.${n}.old`;
+      if (!existsSync(name)) return name;
+      try {
+        this.removeFile(name);
+        return name;
+      } catch {
+        // A session still runs from it.
+      }
+    }
+  }
+
+  /** Removes what an earlier swap left: each old Windows executable once it no longer runs, and copies of ended swaps. */
   tidy(): void {
     const target = this.options.target;
     if (!target) return;
     const base = path.basename(target);
-    const copies = (readdirSafe(path.dirname(target)))
+    const siblings = readdirSafe(path.dirname(target));
+    const movedAside = siblings.filter((entry) => entry.startsWith(base) && /^(\.\d+)?\.old$/.test(entry.slice(base.length)));
+    const copies = siblings
       .map((entry) => ({ entry, pid: entry.startsWith(`${base}.`) && entry.endsWith(".new") ? Number(entry.slice(base.length + 1, -4)) : NaN }))
       .filter(({ pid }) => Number.isInteger(pid) && pid !== process.pid && !isRunning(pid))
-      .map(({ entry }) => path.join(path.dirname(target), entry));
-    for (const leftover of [`${target}.old`, ...copies]) {
+      .map(({ entry }) => entry);
+    for (const leftover of [...movedAside, ...copies]) {
       try {
-        if (statSync(leftover, { throwIfNoEntry: false })) rmSync(leftover, { force: true });
+        this.removeFile(path.join(path.dirname(target), leftover));
       } catch {
         // Still running on Windows: removed after a later start.
       }

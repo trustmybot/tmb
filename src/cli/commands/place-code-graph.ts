@@ -27,7 +27,7 @@ export class PlaceCodeGraphCommand extends ParsedCommand<PlaceOptions> {
     return `  tmb place-code-graph [--newest]
                             Download the newest code-graph this program takes when it has none
                             it can use, and put its command beside the program. With --newest,
-                            look for a newer one too (an update and a session start run this)`;
+                            look for a newer one too (an update runs this)`;
   }
 
   protected parse(args: readonly string[]): PlaceOptions {

@@ -5,7 +5,7 @@
 // stands in place of the old, and an entry is gone once its condition stops holding: that is its
 // resolution. A run that never ended is no cause here: whether it stalled is a judgment that rests on no
 // commit or event, so the session start tells it apart (stalled-runs.ts).
-import { APPROVED, type Feature, OPEN, OPEN_FEATURE_STATES, type Store, type Task, outcomeState, reopenedBy, tasksMergedAt } from "../record/index.ts";
+import { APPROVED, type Feature, OPEN, OPEN_FEATURE_STATES, type Store, type Task, outcomeState, panelOpenAt, reopenedBy, tasksMergedAt } from "../record/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";
 import { titleOf } from "./post-author.ts";
 
@@ -150,7 +150,12 @@ function featureReviews(store: Store, tips: FeatureTips): PendingException[] {
     if (tip === null || waived.has(`${feature.id}\u0000${tip}`)) return [];
     const reviews = store.listFeatureReviews(feature.id);
     const atTip = reviews.filter((review) => review.commitSha === tip).at(-1);
-    if (atTip !== undefined) return atTip.verdict === "pass" ? [] : [entry(feature.id, feature.name, "review_failed", tip)];
+    if (atTip !== undefined) {
+      if (atTip.verdict === "pass") return [];
+      const failed = entry(feature.id, feature.name, "review_failed", tip);
+      // A fix task would move the tip and end a panel opened there after the fail.
+      return [panelOpenAt(store, feature, tip) ? { ...failed, resolvedBy: "the planner's ruling on the panel review open at this tip" } : failed];
+    }
     return !historical && reviews.some((review) => review.verdict === "pass") ? [entry(feature.id, feature.name, "review_stale", tip)] : [];
   });
 }

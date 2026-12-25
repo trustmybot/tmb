@@ -93,16 +93,21 @@ export type FunctionResult = {
   unresolved: number;
 };
 
-export type SearchHit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null; unnamed: boolean };
+export type SearchHit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null };
 
-/** What a topic finds of one kind: the first few, the best match first, and how many there are. */
-export type Found<T> = { first: T[]; total: number };
+/** What a topic finds of one kind: the first few, the best match first; the search counts no more, so `mayHaveMore` is set when the few are as many as it lists. */
+export type Found<T> = { first: T[]; mayHaveMore: boolean };
 
-/** What a topic finds: the concepts and the areas about it, and the functions and types whose name holds one of its words. */
+/**
+ * What a topic finds: the concepts and the areas about it, and its code. When no concept or area in the area
+ * searched matches, `note` says so and `outside` names the closest topics outside it.
+ */
 export type SearchResult = {
   concepts: Found<Pick<ConceptEntry, "name" | "kind" | "body">>;
   areas: Found<Pick<AreaEntry, "name" | "purpose">>;
   hits: SearchHit[];
+  note?: string;
+  outside?: { kind: "concept" | "area"; name: string }[];
 };
 
 /** One database's diagram as the page reads it: the database asked for (null for the tables in none), its tables and links, and its Mermaid erDiagram text. */
@@ -118,6 +123,8 @@ export type CodeAnchor = { path: string; qualifiedName: string; present: boolean
 export type AreaEntry = {
   name: string;
   purpose: string;
+  /** The everyday words it is searched by, "" when it has none; never shown. */
+  askedAs: string;
   parent: string | null;
   include: { pattern: string; place: GraphPlace | null }[];
   exclude: string[];

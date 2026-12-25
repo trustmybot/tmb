@@ -4,8 +4,8 @@
 // are separate: a branch keeps its place whatever its reasons. It reads only: nothing is queued, merged
 // or written, and no remote check or branch protection is read.
 import { type FeatureDependency, type FeaturePrerequisites, featurePrerequisites, OPEN_FEATURE_STATES, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
-import type { Feature } from "./features.ts";
-import type { Store } from "./store.ts";
+import { type Feature, type Panel, panelAt } from "./features.ts";
+import type { Review, Store } from "./store.ts";
 import { UNCERTAIN_STAGE } from "./values.ts";
 
 /** One open feature branch in its group's order, 1-based; ready, cleared on the record's evidence, only with no reason against it. */
@@ -128,9 +128,26 @@ function orderComponents(components: Feature[][], dependencies: Map<string, Feat
 /** Why the record does not let the branch's tip through: a pass or a Human waiver on that exact commit is needed. */
 function coverageReasons(store: Store, feature: Feature, tip: string | null, baseHeldBy: BaseHeldBy | undefined): string[] {
   if (tip === null) return ["its tip cannot be read"];
-  const held = baseHeldBy?.(feature, tip);
-  const base = held === false ? ["base moved since the review: merge it into the branch"] : held === null ? ["its base could not be read"] : [];
-  return [...reviewReasons(store, feature, tip), ...base];
+  const base = baseReason(store, feature, tip, baseHeldBy?.(feature, tip));
+  return [...reviewReasons(store, feature, tip), ...(base === null ? [] : [base])];
+}
+
+/** The planner's ruling: the pass or fail recorded at the panel's commit since it opened; null while it has none. */
+export function rulingOf(store: Store, feature: Feature, panel: Panel): Review | null {
+  return store.listFeatureReviews(feature.id).findLast((review) => review.commitSha === panel.commit && review.createdAt >= panel.at) ?? null;
+}
+
+/** Whether a panel at `tip` still waits for its ruling, so that a new tip would end it with nothing decided. */
+export function panelOpenAt(store: Store, feature: Feature, tip: string): boolean {
+  const panel = panelAt(feature, tip);
+  return panel !== null && rulingOf(store, feature, panel) === null;
+}
+
+/** What a tip that does not hold its base's head asks, or that the base could not be read, from what BaseHeldBy gave for it; null when neither. A merge would end a panel open there, so its ruling comes first. */
+export function baseReason(store: Store, feature: Feature, tip: string, held: boolean | null | undefined): string | null {
+  if (held === null) return "its base could not be read";
+  if (held !== false) return null;
+  return panelOpenAt(store, feature, tip) ? "base moved: finish the panel review open at this tip first, then merge the base into the branch" : "base moved since the review: merge it into the branch";
 }
 
 function reviewReasons(store: Store, feature: Feature, tip: string): string[] {

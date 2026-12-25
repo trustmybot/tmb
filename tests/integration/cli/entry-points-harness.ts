@@ -60,6 +60,7 @@ export const TOOLS = [
   "code_graph_scope",
   "code_search",
   "code_graph_concept_set",
+  "code_graph_concept_remove",
   "code_graph_concept_list",
   "code_graph_area_set",
   "code_graph_area_remove",

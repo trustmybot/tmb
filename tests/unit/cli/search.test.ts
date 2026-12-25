@@ -79,7 +79,7 @@ describe("tmb search in a project with a code graph", () => {
     gitRepo(dir, { ".gitignore": ".tmb/\n", "src/pricing/discount.sh": "applyDiscount() {\n  echo \"$1\"\n}\n", "src/mail.sh": "postLetter() {\n  echo sent\n}\n" }, "main", OWN_IDENTITY);
     record.set("base_branch", "main");
     const planner = (tool: string, input: Record<string, unknown>) => runTool(tool, store, PLANNER, input, { projectDir: dir });
-    await planner("code_graph_area_set", { name: "pricing", purpose: "Prices and discounts.", include: ["src/pricing/**"] });
+    await planner("code_graph_area_set", { name: "pricing", purpose: "Prices and discounts.", asked_as: "bargain, coupon", include: ["src/pricing/**"] });
     await planner("code_graph_area_set", { name: "mail", purpose: "Messages.", include: ["src/mail.sh"] });
     await planner("code_graph_concept_set", { name: "Discount rule", kind: "rule", body: "It is never negative.", anchors: ["src/pricing/discount.sh#applyDiscount"] });
     issue = store.createIssue(HUMAN, { title: "The discount is wrong" });
@@ -93,6 +93,11 @@ describe("tmb search in a project with a code graph", () => {
     expect(out).toContain("area     pricing\n  Prices and discounts.");
     expect(out).toContain("function  applyDiscount  src/pricing/discount.sh:1");
     expect(out).toContain(`${issue}  open    The discount is wrong`);
+  });
+
+  test("finds an area by its search words, and shows only its purpose", async () => {
+    const { out } = await search("coupon");
+    expect(out).toBe("Areas and concepts:\narea     pricing\n  Prices and discounts.");
   });
 
   test("leaves out an empty group, and says when all are", async () => {
@@ -121,10 +126,21 @@ describe("tmb search in a project with a code graph", () => {
     expect(await search("discount", "--area", "pricnig")).toEqual({ code: 1, out: "", err: 'tmb search: no area "pricnig" in the code graph; the closest is pricing' });
   });
 
-  test("--limit is the most of each group", async () => {
+  test("--limit is the most of each group, of concepts and areas each", async () => {
     const found = JSON.parse((await search("discount", "--limit", "1", "--json")).out) as Record<string, unknown[]>;
-    expect(Object.entries(found).map(([group, hits]) => [group, hits.length])).toEqual([["topics", 1], ["code", 1], ["issues", 1]]);
+    expect(Object.entries(found).map(([group, hits]) => [group, hits.length])).toEqual([["topics", 2], ["code", 1], ["issues", 1]]);
     expect((await search("discount", "--limit", "0")).code).toBe(1);
+  });
+
+  test("shows three of each kind, and with a higher --limit every one whole", async () => {
+    for (const n of [1, 2, 3, 4, 5]) {
+      const input = { name: `Parcel rule ${n}`, kind: "rule", body: `Parcels go ${n}.`, anchors: ["src/mail.sh"] };
+      await runTool("code_graph_concept_set", record.store, PLANNER, input, { projectDir: record.dir });
+    }
+    const shown = async (...args: string[]) => (await search("parcel", "--type", "concept", ...args)).out.match(/ {2}Parcels go \d\./g);
+    expect(await shown()).toHaveLength(3);
+    expect(await shown("--limit", "5")).toHaveLength(5);
+    expect(Object.keys(JSON.parse((await search("parcel", "--type", "concept", "--json")).out) as object)).toEqual(["topics"]);
   });
 
   test("--json gives what code_search answers, and leaves out what was not searched", async () => {
@@ -162,6 +178,7 @@ function inGraphFile(change: (db: Database) => void): void {
 
 describe("tmb search and what the code graph says of itself", () => {
   const UPDATING = "Bringing the code graph of this project up to date first, which can take a while.";
+  const NEWER_READER = "A newer tmb or code-graph wrote the code graph of this project. This tmb leaves it as it is, so its answers may be behind; update tmb to settle it.";
   let issue: string;
 
   beforeEach(async () => {
@@ -186,10 +203,31 @@ describe("tmb search and what the code graph says of itself", () => {
     expect(JSON.parse(json.out)).toMatchObject({ warning: freshness.warning, issues: [{ id: issue }] });
   });
 
+  test("a graph a newer reader wrote: a notice that it may be behind, on stderr or in --json, and no word of an update", async () => {
+    inGraphFile((db) => db.run("UPDATE layers SET extractor = extractor + 1"));
+    commitFiles(record.dir, { "src/seal.sh": "seal() {\n  echo\n}\n" });
+
+    expect(await search("seal", "--type", "code")).toEqual({ code: 0, out: "No matches.", err: NEWER_READER });
+    const json = await search("seal", "--type", "code", "--json");
+    expect(json).toMatchObject({ code: 0, err: "" });
+    expect(JSON.parse(json.out)).toEqual({ newerReader: NEWER_READER, code: [] });
+  });
+
+  test("an incomplete graph a newer reader wrote: the warning and the notice are both given", async () => {
+    const note = JSON.stringify(["bash: the type checker of bash cannot run (its tool is missing), so name-based resolution"]);
+    inGraphFile((db) => db.run("UPDATE layers SET extractor = extractor + 1, strategy_note = ?, actionable_note = ? WHERE layer = 'base'", [note, note]));
+
+    const { warning, newerReader } = JSON.parse((await search("walrus", "--json")).out) as Record<string, string>;
+    expect(warning).toStartWith("WARNING, the code graph is incomplete. ");
+    expect(newerReader).toBe(NEWER_READER);
+    expect((await search("walrus")).err).toBe(`${warning}\n${NEWER_READER}`);
+  });
+
   test("a complete graph at the newest commit: no warning and no word of an update", async () => {
     const { err, out } = await search("walrus", "--json");
     expect(err).toBe("");
     expect(JSON.parse(out)).not.toHaveProperty("warning");
+    expect(JSON.parse(out)).not.toHaveProperty("newerReader");
   });
 
   test("a graph at an older commit: stderr says it is brought up to date, before the wait, and only that once", async () => {

@@ -8,7 +8,7 @@ export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projecti
 export { SCHEMA_VERSION } from "./schema.ts";
 export { type FeatureDependency, featureDependencies, type FeaturePrerequisites, featurePrerequisites, OPEN_FEATURE_STATES, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
 export { type BranchReviewTasks, type CandidateTask, type FailedCheckPage, type FailedCheckWork, failedChecksOfTask, pageFailedCheckWork, tasksOfBranchReviews } from "./failed-check-work.ts";
-export { type BaseHeldBy, type IntegrationEntry, type IntegrationGroup, integrationOrder, type TipOf } from "./integration-order.ts";
+export { type BaseHeldBy, type IntegrationEntry, type IntegrationGroup, baseReason, integrationOrder, panelOpenAt, rulingOf, type TipOf } from "./integration-order.ts";
 export {
   type EntryDetail,
   type FeedbackReport,

@@ -1,11 +1,13 @@
-// The concept tools: record a flow or a rule anchored to the code, and list or read them.
-import { CONCEPT_KINDS, type Concept, type ConceptKind, type ConceptName, conceptPage, type ConceptPaging, getConcept, parseAnchor, UnknownAreaError, upsertConcept } from "../../graph/index.ts";
+// The concept tools: record a flow or a rule anchored to the code, remove one, and list or read them.
+import { CONCEPT_KINDS, type Concept, type ConceptKind, type ConceptName, conceptPage, type ConceptPaging, getConcept, parseAnchor, removeConcept, UnknownAreaError, upsertConcept } from "../../graph/index.ts";
+import { asOneSentence, holdsAskedAs, splitAskedAs } from "../../../topic-search.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type GraphView, resolveRepo } from "../../workspace/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import { type GraphAnswer, graphActor, REPO, withView } from "./graph-view.ts";
+import { ASKED_AS_WORDS_MAX, QUESTION_WORDS_MAX, QUESTIONS_MAX, requireWordsWithin, withSearchWords } from "./search-words.ts";
 
 // --- code_graph_concept_set -----------------------------------------------------------------
 
@@ -15,6 +17,18 @@ export const graphConceptUpsertSchema: InputSchema = {
     name: { type: "string", description: "Its name; an existing one is replaced.", pattern: NOT_BLANK },
     kind: { type: "string", description: "flow: how something moves through the code; rule: what must always hold.", enum: CONCEPT_KINDS },
     body: { type: "string", description: "The flow or rule in a few sentences.", pattern: NOT_BLANK },
+    asked_as: {
+      type: "string",
+      description: `The everyday words, separated by commas, that someone who does not know the code would search it by, at most ${ASKED_AS_WORDS_MAX} words; found, never shown in its body. Goes with questions; with both left out, an existing concept keeps its own.`,
+      pattern: NOT_BLANK,
+    },
+    questions: {
+      type: "array",
+      description: `One or two whole questions such a person would ask, each at most ${QUESTION_WORDS_MAX} words. Goes with asked_as.`,
+      items: { type: "string", pattern: NOT_BLANK },
+      minItems: 1,
+      maxItems: QUESTIONS_MAX,
+    },
     anchors: {
       type: "array",
       description: "Files (path) and symbols (path#QualifiedName) carrying it out, in order.",
@@ -32,15 +46,35 @@ export const graphConceptUpsertSchema: InputSchema = {
   additionalProperties: false,
 };
 
-export async function graphConceptUpsert(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ concept: Concept }>> {
-  const { name, kind, body, anchors, design_page, repo } = validateInput<{ name: string; kind: ConceptKind; body: string; anchors: string[]; design_page?: string; repo?: string }>(
-    "code_graph_concept_set",
-    graphConceptUpsertSchema,
-    input,
-  );
+type ConceptInput = { name: string; kind: ConceptKind; body: string; asked_as?: string; questions?: string[]; anchors: string[]; design_page?: string; repo?: string };
+
+/** A concept as the concept tools answer it: its body as a person reads it, and apart from it the words and questions it is searched by, "" when it has none. */
+export type ConceptAnswer = Concept & { askedAs: string };
+
+function conceptAnswer(concept: Concept): ConceptAnswer {
+  const { shown, askedAs } = splitAskedAs(concept.body);
+  return { ...concept, body: shown, askedAs };
+}
+
+/** The search words and questions given, as one sentence; undefined when neither is. */
+function searchWordsOf({ asked_as: askedAs, questions }: ConceptInput): string | undefined {
+  if (askedAs === undefined && questions === undefined) return undefined;
+  if (askedAs === undefined || questions === undefined) throw new HandlerError("invalid_input", "asked_as and questions go together: give both, or neither to keep those the concept has");
+  requireWordsWithin("asked_as", askedAs, ASKED_AS_WORDS_MAX);
+  questions.forEach((question, i) => requireWordsWithin(`questions[${i}]`, question, QUESTION_WORDS_MAX));
+  if ([askedAs, ...questions].some(holdsAskedAs)) throw new HandlerError("invalid_input", 'asked_as and questions hold the words alone, without "Also asked as:"');
+  return asOneSentence([askedAs, ...questions]);
+}
+
+export async function graphConceptUpsert(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ concept: ConceptAnswer }>> {
+  const given = validateInput<ConceptInput>("code_graph_concept_set", graphConceptUpsertSchema, input);
+  const { name, kind, body, anchors, design_page, repo } = given;
+  if (holdsAskedAs(body)) throw new HandlerError("invalid_input", 'the body holds "Also asked as:"; give those words in asked_as and questions, which keep them out of the body');
+  const words = searchWordsOf(given);
   const repoDir = resolveRepo(store, context.projectDir, repo).dir;
   return withView(store, actor, context, { repo }, (view) => {
-    const result = upsertConcept(view.db, graphActor(actor), { name, kind, body, anchors: anchors.map(parseAnchor), designPage: design_page }, { repoDir, commit: view.freshness.commit });
+    const kept = () => splitAskedAs(getConcept(view.db, name)?.body ?? "").askedAs;
+    const result = upsertConcept(view.db, graphActor(actor), { name, kind, body: withSearchWords(body, words ?? kept()), anchors: anchors.map(parseAnchor), designPage: design_page }, { repoDir, commit: view.freshness.commit });
     if (result.concept === null) {
       const reasons = [
         ...(result.missing.length > 0 ? [`a concept is anchored only to code in the graph, and these are not in the base branch: ${result.missing.join(", ")}`] : []),
@@ -48,7 +82,28 @@ export async function graphConceptUpsert(store: Store, actor: Actor, input: unkn
       ];
       throw new HandlerError("refused", reasons.join("; "));
     }
-    return { concept: result.concept };
+    return { concept: conceptAnswer(result.concept) };
+  }, true);
+}
+
+// --- code_graph_concept_remove -----------------------------------------------------------------
+
+export const graphConceptRemoveSchema: InputSchema = {
+  type: "object",
+  properties: {
+    name: { type: "string", description: "The concept's name or id.", pattern: NOT_BLANK },
+    repo: REPO,
+  },
+  required: ["name"],
+  additionalProperties: false,
+};
+
+export async function graphConceptRemove(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<{ removed: string }>> {
+  const { name, repo } = validateInput<{ name: string; repo?: string }>("code_graph_concept_remove", graphConceptRemoveSchema, input);
+  return withView(store, actor, context, { repo }, (view) => {
+    const result = removeConcept(view.db, name.trim());
+    if ("reason" in result) throw new HandlerError(result.reason.startsWith("no concept") ? "not_found" : "refused", result.reason);
+    return result;
   }, true);
 }
 
@@ -74,7 +129,7 @@ export const graphConceptsSchema: InputSchema = {
 type ConceptsInput = { name?: string; query?: string; path?: string; area?: string; names_only?: boolean; gaps?: "files"; limit?: number; offset?: number; repo?: string };
 
 /** One concept by name; else a page of them, whole or by name alone, or of the files none is anchored in. */
-export type ConceptList = { concepts: Concept[] } | (ConceptPaging & ({ concepts: Concept[] } | { concepts: ConceptName[] } | { files: string[] }));
+export type ConceptList = { concepts: ConceptAnswer[] } | (ConceptPaging & ({ concepts: ConceptAnswer[] } | { concepts: ConceptName[] } | { files: string[] }));
 
 export async function graphConcepts(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<GraphAnswer<ConceptList>> {
   const { name, repo, ...filters } = validateInput<ConceptsInput>("code_graph_concept_list", graphConceptsSchema, input);
@@ -86,14 +141,19 @@ export async function graphConcepts(store: Store, actor: Actor, input: unknown, 
     if (name === undefined) return listPage(view, filters);
     const concept = getConcept(view.db, name);
     if (concept === null) throw new HandlerError("not_found", `no concept ${JSON.stringify(name)} in the code graph`);
-    return { concepts: [concept] };
+    return { concepts: [conceptAnswer(concept)] };
   });
 }
 
-function listPage(view: GraphView, { names_only, ...filters }: Omit<ConceptsInput, "name" | "repo">): ConceptList {
-  const options = { ...filters, namesOnly: names_only };
+function listPage(view: GraphView, { names_only, gaps, ...filters }: Omit<ConceptsInput, "name" | "repo">): ConceptList {
   try {
-    return conceptPage(view.db, view.layer, options);
+    if (gaps !== undefined) {
+      const options = { ...filters, gaps, namesOnly: names_only };
+      return conceptPage(view.db, view.layer, options);
+    }
+    if (names_only === true) return conceptPage(view.db, view.layer, { ...filters, namesOnly: true });
+    const page = conceptPage(view.db, view.layer, filters);
+    return { ...page, concepts: page.concepts.map(conceptAnswer) };
   } catch (error) {
     if (error instanceof UnknownAreaError) throw new HandlerError("not_found", error.message);
     if (isBadArgument(error)) throw new HandlerError("invalid_input", error.message);

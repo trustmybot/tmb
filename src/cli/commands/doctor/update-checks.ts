@@ -3,7 +3,7 @@
 // (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { formatBytes, keptBuilds, sessionEntries } from "../../updates/index.ts";
+import { formatBytes, keptBuilds, type LastLook, readUpdateMode, sessionEntries, updateModeText } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { cleanMessageOf, DAY_MS, takeLock } from "../../../engine/index.ts";
@@ -86,8 +86,25 @@ export function oldBuildChecks(env: DoctorEnv): Finding[] {
 }
 
 type Staged = { version?: unknown; from?: unknown; file?: unknown };
-type LastCheck = { at?: unknown; outcome?: unknown; error?: unknown };
+type LastCheck = { [key in keyof LastLook]?: unknown };
 
+const lastCheckOf = (env: DoctorEnv) => readJson<LastCheck>(path.join(env.stateDir, "last-check.json"));
+
+/** That looks for an update, or their installs, failed for a day in which sessions were in use, and why; else null: one lost network needs nothing done. */
+export function failingUpdatesLine(env: DoctorEnv): string | null {
+  const last = lastCheckOf(env);
+  if (env.installed === null || env.program.channel === null || readUpdateMode(env.stateDir).mode === "off") return null;
+  if (last?.outcome !== "failed" || !(Date.parse(String(last.at)) - Date.parse(String(last.failingSince)) >= DAY_MS)) return null;
+  return `updates have failed since ${String(last.failingSince)}: ${String(last.error)}`;
+}
+
+/** What the last look for an update came to, in a few words; one that failed has a finding of its own. */
+function lastLookText(last: LastCheck | null): string {
+  if (typeof last?.outcome !== "string") return "no look for an update was made yet";
+  const did: Record<string, string> = { current: "found nothing newer", staged: `kept ${String(last.version)}`, installed: `installed ${String(last.version)}`, failed: "failed" };
+  const codeGraph = typeof last.codeGraphError === "string" ? `; it brought no newer code-graph: ${last.codeGraphError}` : "";
+  return `the last look, at ${String(last.at)}, ${did[last.outcome] ?? last.outcome}${codeGraph}`;
+}
 
 /** A build's number on its channel: the N of 0.1.0-dev.N, with the version before it. */
 function buildNumber(version: string): { line: string; n: number } | null {
@@ -129,26 +146,27 @@ export function updateCheck(env: DoctorEnv): Finding[] {
         fix: { say: `\`${name} update\` looks again and keeps the right one` },
       }));
     } else {
-      const others = sessionEntries(env.stateDir).filter((entry) => entry.pid !== process.pid && env.isRunning(entry.pid));
-      const why = others.length > 0 ? `${sessionsNamed(others.map((entry) => entry.project))} is running` : "no session has ended since it was downloaded";
+      // In the other modes it waits as the Human chose, and was told of.
+      const { mode } = readUpdateMode(env.stateDir);
+      const why = mode === "auto" ? "an open session's next look, or a session's end, installs it" : `the update mode is ${mode}, so it waits for \`${name} update\``;
       const behind = howFarBehind(env.version, staged.version, env.installed, file);
       findings.push(finding("update", {
-        status: "warn",
+        status: "ok",
         summary: `${name} ${staged.version} is downloaded and not applied yet${behind === null ? "" : `; the installed ${env.version} is ${behind}`}: ${why}`,
-        ...(others.length > 0 ? { details: others.map((entry) => `held by process ${entry.pid}, in ${entry.project}${entry.startedAt ? `, started ${entry.startedAt}` : ""}`) } : {}),
         fix: { say: `\`${name} update\`` },
       }));
     }
   }
-  const last = readJson<LastCheck>(path.join(env.stateDir, "last-check.json"));
+  const last = lastCheckOf(env);
   if (last?.outcome === "failed") {
     findings.push(finding("update", {
-      status: "warn",
-      summary: `the last look for an update${typeof last.at === "string" ? `, at ${last.at},` : ""} failed: ${typeof last.error === "string" ? last.error : "no reason kept"}`,
+      status: failingUpdatesLine(env) === null ? "ok" : "warn",
+      summary: `the last look for an update${typeof last.at === "string" ? `, at ${last.at},` : ""} failed: ${typeof last.error === "string" ? last.error : "no reason kept"}${typeof last.failingSince === "string" ? `; failing since ${last.failingSince}` : ""}`,
       fix: { say: `\`${name} update\` looks again now` },
     }));
   }
-  if (findings.length === 0) findings.push(finding("update", { status: "ok", summary: "no downloaded update is waiting" }));
+  const waiting = findings.length === 0 ? "no downloaded update is waiting; " : "";
+  findings.push(finding("update", { status: "ok", summary: `${waiting}the update mode is ${updateModeText(env.stateDir)}; ${lastLookText(last)}` }));
   return findings;
 }
 
