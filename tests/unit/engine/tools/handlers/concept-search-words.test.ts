@@ -110,6 +110,27 @@ describe("code_graph_concept_set's search_terms and questions", () => {
   });
 });
 
+describe("code_graph_concept_set under a name in use", () => {
+  test("answers the concept it replaced as the tools answer one, and a first write has no such field", async () => {
+    const page = "docs/retry.md";
+    const first = await call("code_graph_concept_set", { ...RETRY, ...WORDS, design_page: page });
+    expect(first).not.toHaveProperty("replaced");
+    const [earlier] = await listed({ name: RETRY.name });
+    const second = { ...RETRY, kind: "flow", body: "Tried twice.", anchors: ["src/retry.ts"], search_terms: "bounced", questions: ["Will you charge me again?"], design_page: "" };
+    const answer = (await call("code_graph_concept_set", second)) as { concept: ConceptAnswer; replaced: ConceptAnswer };
+    expect(answer.replaced).toEqual(earlier!);
+    expect(answer.replaced).toMatchObject({ kind: "rule", body: RETRY.body, searchTerms: KEPT, designPage: page, anchors: [{ path: "src/retry.ts", qualifiedName: "nextTry" }] });
+    expect(answer.concept).toMatchObject({ kind: "flow", body: "Tried twice.", searchTerms: "bounced, Will you charge me again?", designPage: null });
+  });
+
+  test("does not call a concept replaced that is only found by the id given as the name", async () => {
+    const { id } = await set(RETRY);
+    expect(await call("code_graph_concept_set", { ...RETRY, name: id })).not.toHaveProperty("replaced");
+    expect(await listed()).toHaveLength(2);
+    await call("code_graph_concept_remove", { name: RETRY.name });
+  });
+});
+
 describe("code_graph_concept_set's design_page", () => {
   const PAGE = "docs/retry.md";
 
