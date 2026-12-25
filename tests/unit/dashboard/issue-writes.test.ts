@@ -1,11 +1,11 @@
-// The line an issue page's writes wait in: one at a time and in order, the waiting choices of a field as one, and each `updated_at` brought
-// forward over the page's own writes alone.
+// The line an issue page's writes wait in: one at a time and in order, the waiting choices of a field as one, and which
+// values the page's own writes left, so one changed elsewhere is told apart.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type ChoiceFieldName, IssueWrites } from "../../../src/dashboard/web/api/issueWrites.ts";
+import { type Choice, type ChoiceFieldName, IssueWrites, valuesToSend } from "../../../src/dashboard/web/api/issueWrites.ts";
 
 setDefaultTimeout(30_000);
 
-type Sent = { field: string; values: string[]; over: readonly string[]; answer: (error?: Error) => Promise<void> };
+type Sent = { field: string; values: string[]; choice: Choice; answer: (error?: Error) => Promise<void> };
 
 /** A line whose choices are answered by the test, with what was sent so far. */
 function line() {
@@ -15,11 +15,11 @@ function line() {
   const choose = (field: ChoiceFieldName, values: string[], saved: string[] = [], isList = true) => {
     writes.choose(field, {
       values,
-      saved,
+      over: { updated_at: "t1", [field]: saved },
       isList,
       send: (choice) =>
         new Promise<void>((resolve, reject) => {
-          sent.push({ field, values: choice.values, over: choice.over, answer: (error) => (error ? reject(error) : resolve(), settle()) });
+          sent.push({ field, values: choice.values, choice, answer: (error) => (error ? reject(error) : resolve(), settle()) });
         }),
     });
     return settle();
@@ -79,22 +79,67 @@ describe("the choices of an issue's fields", () => {
     expect(sent.map(({ field, values }) => [field, ...values])).toEqual([["type", "bug"], ["type"]]);
   });
 
-  test("a waiting list keeps what a write of the page before it added, and takes that as what the field held", async () => {
-    const { writes, sent, choose } = line();
-    await choose("labels", ["one"]);
-    await choose("labels", ["two"]);
-    writes.landed("t1", { labels: [] }, { labels: ["one", "mark"], updatedAt: "t2" });
+  test("a list sends what the person added and removed over what the field holds by then", async () => {
+    const { sent, choose } = line();
+    const sends = (held: string[]) => valuesToSend(sent[1]!.choice, "labels", held);
+    await choose("labels", ["kept", "one"], ["kept", "gone"]);
+    await choose("labels", ["one", "two"], ["kept", "gone"]);
     await sent[0]!.answer();
-    expect(sent[1]).toMatchObject({ values: ["mark", "two"], over: ["one", "mark"] });
+    expect(sends(["kept", "one", "mark"])).toEqual(["one", "mark", "two"]);
   });
 
-  test("a waiting choice is still over what it was made over when the record had moved on elsewhere", async () => {
-    const { writes, sent, choose } = line();
-    await choose("type", ["bug"], [], false);
-    await choose("labels", ["one"]);
-    writes.landed("t1", { labels: ["elsewhere"] }, { labels: ["elsewhere"], updatedAt: "t2" });
-    await sent[0]!.answer();
-    expect(sent[1]).toMatchObject({ values: ["one"], over: [] });
+  test("a list sends both of two picks when the first was not saved, and an entry taken off and put back", async () => {
+    const both = line();
+    await both.choose("labels", ["one"]);
+    await both.choose("labels", ["one", "two"]);
+    await both.sent[0]!.answer(new Error("a conflict"));
+    expect(valuesToSend(both.sent[1]!.choice, "labels", [])).toEqual(["one", "two"]);
+
+    const again = line();
+    await again.choose("labels", [], ["one"]);
+    await again.choose("labels", ["one"], ["one"]);
+    await again.sent[0]!.answer();
+    expect(valuesToSend(again.sent[1]!.choice, "labels", [])).toEqual(["one"]);
+  });
+});
+
+describe("a value changed elsewhere", () => {
+  const LOCAL = { updated_at: "t1", title: "Old", body: "", type: "bug", priority: "low", labels: ["mark"], state: "open", status: "backlog" };
+  const MIRRORED = { ...LOCAL, remote_id: "I1" };
+  const FIELDS = ["title", "body", "type", "priority", "labels", "state"] as const;
+  /** The fields changed elsewhere once a write of `change` over `shown` was answered with `answer`, as the page reads the issue then. */
+  const changedAfter = (shown: typeof LOCAL, change: Record<string, unknown>, answer: Record<string, unknown>) => {
+    const { writes } = line();
+    writes.landed(shown, change, { ...shown, ...answer, updatedAt: "t2" });
+    return writes.changedElsewhere(FIELDS, shown, { ...shown, ...answer, updated_at: "t2" });
+  };
+
+  test("is told in the answer to a write of another field, which carries only its own forward", () => {
+    expect(changedAfter(MIRRORED, { type: "feature" }, { type: "feature", priority: "urgent" })).toEqual(["priority"]);
+    expect(changedAfter(MIRRORED, { assignees: ["zax"] }, { assignees: ["zax"], title: "Ann's title", body: "Ann's" })).toEqual(["title", "body"]);
+  });
+
+  test("is not what the server changes with a write: a status with the state, and a local issue's triage mark with its type", () => {
+    expect(changedAfter(LOCAL, { state: "close" }, { state: "closed", status: "done" })).toEqual([]);
+    expect(changedAfter(LOCAL, { type: "feature" }, { type: "feature", labels: [] })).toEqual([]);
+    expect(changedAfter(MIRRORED, { type: "feature" }, { type: "feature", labels: [] })).toEqual(["labels"]);
+  });
+
+  test("is told when the answer holds another value than the write set, but not for another spelling of it or a text left out", () => {
+    expect(changedAfter(MIRRORED, { title: "Mine" }, { title: "Ann's title" })).toEqual(["title"]);
+    expect(changedAfter(MIRRORED, { type: "Feature " }, { type: "feature" })).toEqual([]);
+    const { writes } = line();
+    writes.landed(MIRRORED, { title: "Mine" }, { ...MIRRORED, title: "", updatedAt: "t2" });
+    expect(writes.changedElsewhere(["title"], MIRRORED, { ...MIRRORED, title: "Mine", updated_at: "t2" })).toEqual([]);
+  });
+
+  test("is not one of the page's own, also when the issue was read again while that was on its way, but is one made before it", () => {
+    const { writes } = line();
+    writes.landed(LOCAL, { type: "feature" }, { ...LOCAL, type: "feature", updatedAt: "t3" });
+    const now = { ...LOCAL, type: "feature", updated_at: "t3" };
+    expect(writes.changedElsewhere(["type"], { ...LOCAL, updated_at: "t2" }, now)).toEqual([]);
+    expect(writes.changedElsewhere(["type"], { ...LOCAL, type: "docs", updated_at: "t0" }, now)).toEqual(["type"]);
+    expect(writes.changedElsewhere(["type"], LOCAL, LOCAL)).toEqual([]);
   });
 });
 
@@ -116,9 +161,9 @@ test("any other write waits for the choices before it, and holds those after it,
 
 test("an updated_at is brought forward over each write of the page, and no other", () => {
   const { writes } = line();
-  writes.landed("t1", undefined, { updatedAt: "t2" });
-  writes.landed("t2", undefined, { updatedAt: "t2" });
-  writes.landed("t2", undefined, { updatedAt: "t3" });
+  writes.landed({ updated_at: "t1" }, {}, { updatedAt: "t2" });
+  writes.landed({ updated_at: "t2" }, {}, { updatedAt: "t2" });
+  writes.landed({ updated_at: "t2" }, {}, { updatedAt: "t3" });
   expect(["t1", "t2", "t3", "elsewhere"].map((at) => writes.current(at))).toEqual(["t3", "t3", "t3", "elsewhere"]);
 });
 

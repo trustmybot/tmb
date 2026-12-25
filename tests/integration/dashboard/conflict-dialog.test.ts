@@ -243,6 +243,117 @@ describe("an edit GitHub has not taken", () => {
   });
 });
 
+describe("a value changed elsewhere while another field is being saved", () => {
+  const pickAssignee: ConflictStep[] = [{ press: "[data-choice-menu=Assignees] button" }, { press: "[data-choice-menu=Assignees] [role=menuitemcheckbox]" }];
+  /** Ann changes the issue on GitHub and the sync brings it in, both while the page's first write is on its way there. */
+  const annChanges = (fields: Record<string, unknown>, columns = fields): RemoteIssueWriter => {
+    let isFirst = true;
+    return async (...asked) => {
+      if (isFirst) {
+        isFirst = false;
+        await Bun.sleep(500);
+        remote.change(fields);
+        onRecord((store) => store.mirror.updateMirrored(SYNCER, "issue", issueId, columns));
+      }
+      return remote.writer(...asked);
+    };
+  };
+  const sentFields = (posts: ConflictRun["posts"]) => posts.map(({ path: at, body: { updated_at: _, ...fields } }) => [at.split("/").at(-1), Object.keys(fields)]);
+
+  beforeEach(() => onRecord((store) => writeSetting(store, HUMAN, "account", "mona")));
+
+  for (const [field, typed, theirs] of [["title", { title: "Mine" }, "Ann's title"], ["body", { body: "Mine" }, "Ann's body"]] as const) {
+    test(`a ${field} typed in the editor is not sent over it: the page says so and keeps what was typed`, async () => {
+      const [open, type, save] = edit(typed);
+      const { last, posts } = await onPage([open!, type!, ...pickAssignee, save!, { shows: "form [role=alert]", text: field }], annChanges({ [field]: theirs }));
+      expect(sentFields(posts)).toEqual([["edit", ["assignees"]]]);
+      expect(last.form).toContain("Mine");
+      expect(last.alerts.join()).toContain(`Changed elsewhere since you were shown it (${field}), so nothing was sent.`);
+      expect(remote.issue()[field]).toBe(theirs);
+      expect(onRecord((store) => store.getIssue(issueId)![field])).toBe(theirs);
+    });
+  }
+
+  test("a title typed in the editor goes out over a change of another field, with nothing said", async () => {
+    const [open, type, save] = edit({ title: "Mine" });
+    const { last, posts } = await onPage([open!, type!, ...pickAssignee, save!, { gone: "form textarea.h-40" }], annChanges({ body: "Ann's body" }));
+    expect(sentFields(posts)).toEqual([["edit", ["assignees"]], ["edit", ["title"]]]);
+    expect(last).toMatchObject({ title: "Mine", alerts: [] });
+    expect(remote.issue()).toMatchObject({ title: "Mine", body: "Ann's body" });
+  });
+
+  test("a label picked in the sidebar is not sent, and its field says so and shows the new labels", async () => {
+    const pickLabel: ConflictStep[] = [{ press: "[data-choice-menu=Labels] button" }, { press: "[data-choice-menu=Labels] [role=menuitemcheckbox]", text: "area/tests" }];
+    const { last, posts } = await onPage([...pickAssignee, ...pickLabel, { shows: "[data-sidebar-section=Labels]", text: "changed elsewhere" }], annChanges({ labels: [{ name: "theirs" }] }, { labels: ["theirs"] }));
+    expect(sentFields(posts)).toEqual([["edit", ["assignees"]]]);
+    expect(last.sections["Labels"]).toContain("your choice was not saved: area/tests");
+    expect(last.sections["Labels"]).toStartWith("Labelstheirs");
+  });
+
+  test("a priority picked in the sidebar is not sent, and its field says so", async () => {
+    const pickPriority: ConflictStep[] = [{ press: "[data-choice-menu=Priority] button" }, { press: "[data-choice-menu=Priority] [role^=menuitem]", text: "High" }];
+    const { last, posts } = await onPage([...pickAssignee, ...pickPriority, { shows: "[data-sidebar-section=Priority]", text: "changed elsewhere" }], annChanges({}, { priority: "urgent" }));
+    expect(sentFields(posts)).toEqual([["edit", ["assignees"]]]);
+    expect(last.sections["Priority"]).toContain("Priority: Urgent");
+  });
+
+  test("Close Issue is not sent over a status changed there, and a comment, which replaces nothing, is", async () => {
+    const { last, posts } = await onPage(
+      [...pickAssignee, { press: "[data-close-issue]" }, { type: "form textarea.min-h-24", text: "Seen" }, { press: "form.tmb-card button[type=submit]" }, { shows: "[role=alert]", text: "status" }, { shows: "main", text: "1 entry" }],
+      annChanges({}, { status: "in_progress", status_category: "started" }),
+    );
+    expect(sentFields(posts)).toEqual([["edit", ["assignees"]], ["comment", ["body", "kind"]]]);
+    expect(last.alerts.join()).toContain("Changed elsewhere since you were shown it (status)");
+    expect(onRecord((store) => store.getIssue(issueId)!.state)).toBe("open");
+  });
+});
+
+describe("a newer edit of the field the dialog asks about", () => {
+  const pickLabel = (label: string): ConflictStep => ({ press: "[data-choice-menu=Labels] [role=menuitemcheckbox]", text: label });
+  const NEWER = { shows: "[data-conflict]", text: "Your edit changed" };
+  const slowly: RemoteIssueWriter = async (...asked) => (await Bun.sleep(300), remote.writer(...asked));
+
+  test("a second quick pick of a list is shown with the first, and Keep mine sends both", async () => {
+    remote.change({ labels: [{ name: "theirs" }] }, "LabeledEvent");
+    const { views, posts } = await onPage([{ press: "[data-choice-menu=Labels] button" }, pickLabel("decision/needs-human"), pickLabel("area/tests"), { shows: DIALOG }, NEWER, keep("mine", "labels"), { gone: DIALOG }], slowly);
+    const both = ["decision/needs-human", "area/tests"];
+    for (const label of both) expect(views[4]!.dialog!.fields["labels"]!.mine).toContain(label);
+    expect(posts.at(-1)!.body["labels"]).toEqual(both);
+    expect(remote.sent).toEqual([{ labels: both }]);
+    expect(changesLeft()).toEqual([]);
+  });
+
+  test("one from a second tab is shown before Keep mine sends it, and a choice made on another field stays", async () => {
+    remote.change({ title: "Theirs", body: "Their body" }, "RenamedTitleEvent");
+    const { last, posts } = await onPage([...edit({ title: "Older", body: "My body" }), { shows: DIALOG }, { otherTabEdits: { title: "Newer" } }, NEWER, { press: "[data-keep-all=mine]" }, { gone: DIALOG }]);
+    expect(posts.at(-1)!.body).toMatchObject({ title: "Newer", body: "My body" });
+    expect(remote.sent).toEqual([{ title: "Newer", body: "My body" }]);
+    expect(last.title).toBe("Newer");
+  });
+
+  for (const side of ["mine", "theirs"] as const) {
+    test(`one the page has not read yet is asked about when ${side === "mine" ? "Keep mine" : "Keep GitHub's"} is pressed, and nothing is sent`, async () => {
+      retitledOnGitHub("Theirs");
+      const { views, posts } = await onPage([...edit({ title: "Older" }), { shows: DIALOG }, { otherTabEdits: { title: "Newer" }, unseen: true }, keep(side, "title"), NEWER, keep(side, "title"), { gone: DIALOG }]);
+      expect(views[4]!.dialog!.fields["title"]!.mine).toContain("Older");
+      expect(views[6]!.dialog!.fields["title"]!.mine).toContain("Newer");
+      expect(views[6]!.focus).toBe("Keep GitHub's: Title");
+      expect(views[6]!.alerts.join()).toContain("Your edit changed while this dialog was open, so nothing was sent.");
+      expect(posts).toHaveLength(2);
+      expect(posts[1]!.body).toMatchObject(side === "mine" ? { title: "Newer" } : { take_remote: ["title"] });
+      expect(remote.sent).toEqual(side === "mine" ? [{ title: "Newer" }] : []);
+      expect(changesLeft()).toEqual([]);
+    });
+  }
+
+  test("Take back drops only the edit it shows", async () => {
+    const { posts, last } = await onPage([...edit({ title: "Older" }), { otherTabEdits: { title: "Newer" }, unseen: true }, { press: "[data-waiting-change=title] button" }, { shows: "[data-waiting-change=title]", text: "Newer" }], OUT_OF_REACH);
+    expect(posts).toHaveLength(1);
+    expect(last.alerts.join()).toContain("Your edit changed elsewhere (title), so nothing was sent.");
+    expect(changesLeft().map(({ value }) => value)).toEqual(["Newer"]);
+  });
+});
+
 test("each read that lists issues gives an issue's waiting state, a conflict before a wait", async () => {
   onRecord((store) => {
     const kept = { issueId, value: "x", base: "y", baseUpdatedAt: null, askedAt: "2026-12-25T00:00:00Z", why: null, theirs: null };

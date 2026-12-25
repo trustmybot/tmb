@@ -61,7 +61,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
           />
           <LinkedPullRequests groups={detail.task_groups} />
           <Timeline comments={comments} inForce={inForce} />
-          <Composer id={id} open={open} updatedAt={String(issue['updated_at'])} kept={detail.pending.find((change) => change.field === 'state')} onRefused={onRefused} />
+          <Composer id={id} open={open} issue={issue} kept={detail.pending.find((change) => change.field === 'state')} onRefused={onRefused} />
         </div>
         <Sidebar key={id} detail={detail} onRefused={onRefused} />
       </div>

@@ -9,7 +9,7 @@ import { openRecord } from "../../lib/record.ts";
 setDefaultTimeout(30_000);
 
 const ISSUES = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues");
-const { answer, askAgain, askedBy, askedOf } = await import(path.join(ISSUES, "conflicts.ts"));
+const { answer, askAgain, askedBy, askedNow, askedOf } = await import(path.join(ISSUES, "conflicts.ts"));
 const { diffLines } = await import(path.join(ISSUES, "lineDiff.ts"));
 const { ApiError } = await import(path.join(ISSUES, "..", "..", "api", "index.ts"));
 
@@ -23,28 +23,67 @@ describe("an answer to a conflict", () => {
   const asked = askedBy(refusal([conflict("title", "t1"), conflict("body", "b1")], beside));
 
   test("keeping mine sends that field with its token and what waited beside it, and never a field still open", () => {
-    expect(answer(asked, ["title"], "mine", ISSUE, beside).body).toEqual({ updated_at: "now", title: "my title", milestone: "v2", replace_remote: { title: "t1" } });
+    expect(answer(asked, ["title"], "mine", ISSUE, beside).change).toEqual({ title: "my title", milestone: "v2", replace_remote: { title: "t1" } });
   });
 
   test("keeping GitHub's sends take_remote alone, so nothing else goes out with it", () => {
-    expect(answer(asked, ["title", "body"], "theirs", ISSUE, beside).body).toEqual({ updated_at: "now", take_remote: ["title", "body"] });
+    expect(answer(asked, ["title", "body"], "theirs", ISSUE, beside).change).toEqual({ take_remote: ["title", "body"] });
   });
 
   test("a change that waited beside it is not sent once the record holds another value than the one it was made over", () => {
-    expect(answer(asked, ["title"], "mine", { ...ISSUE, milestone: "v3" }, beside).body).toEqual({ updated_at: "now", title: "my title", replace_remote: { title: "t1" } });
-    expect(answer(asked, ["title"], "mine", ISSUE, []).body).not.toHaveProperty("milestone");
+    expect(answer(asked, ["title"], "mine", { ...ISSUE, milestone: "v3" }, beside).change).toEqual({ title: "my title", replace_remote: { title: "t1" } });
+    expect(answer(asked, ["title"], "mine", ISSUE, []).change).not.toHaveProperty("milestone");
   });
 
   test("a conflict of a new field is asked beside the choices already made, which keep their tokens", () => {
     const { chosen } = answer(asked, ["title", "body"], "mine", ISSUE, beside);
     const next = askAgain(chosen, asked.beside, refusal([conflict("milestone", "m1")]));
     expect(next.questions.map(({ field, token, keepsMine, asksAgain }: Record<string, unknown>) => [field, token, keepsMine, asksAgain])).toEqual([["title", "t1", true, false], ["body", "b1", true, false], ["milestone", "m1", false, true]]);
-    expect(answer(next, ["milestone"], "theirs", ISSUE, []).body).toEqual({ updated_at: "now", title: "my title", body: "my body", replace_remote: { title: "t1", body: "b1" }, take_remote: ["milestone"] });
+    expect(answer(next, ["milestone"], "theirs", ISSUE, []).change).toEqual({ title: "my title", body: "my body", replace_remote: { title: "t1", body: "b1" }, take_remote: ["milestone"] });
   });
 
   test("a state goes out with its status, and no value as an empty text", () => {
     const state = askedBy(refusal([{ ...conflict("state", "s1"), mine: { state: "closed", status: "not_planned" } }, { ...conflict("milestone", "m1"), mine: null }]));
-    expect(answer(state, ["state", "milestone"], "mine", ISSUE, []).body).toEqual({ updated_at: "now", state: "closed", status: "not_planned", milestone: "", replace_remote: { state: "s1", milestone: "m1" } });
+    expect(answer(state, ["state", "milestone"], "mine", ISSUE, []).change).toEqual({ state: "closed", status: "not_planned", milestone: "", replace_remote: { state: "s1", milestone: "m1" } });
+  });
+
+  test("names each kept change it answers or sends again, over the issue as shown", () => {
+    const kept = [waiting("title", "my title", "Old"), ...beside];
+    const { over, answers } = answer(askedBy(refusal([conflict("title", "t1")], kept)), ["title"], "mine", ISSUE, kept);
+    expect(over).toEqual(ISSUE);
+    expect(answers.map(({ id }: { id: string }) => id)).toEqual(["title", "milestone"]);
+  });
+
+  test("a choice that stays after another conflict is about the change that answer was kept as", () => {
+    const first = askedBy(refusal([conflict("title", "t1"), conflict("body", "b1")], [{ ...waiting("title", "my title", "Old"), id: "1" }, { ...waiting("body", "my body", "Old"), id: "2" }]));
+    const { chosen } = answer(first, ["title", "body"], "mine", ISSUE, []);
+    const next = askAgain(chosen, [], refusal([conflict("body", "b2")], [{ ...waiting("title", "my title", "Old"), id: "3" }, { ...waiting("body", "my body", "Old"), id: "4" }]));
+    expect(next.questions.map(({ changeId, keepsMine }: Record<string, unknown>) => [changeId, keepsMine])).toEqual([["3", true], ["4", false]]);
+  });
+
+  describe("while newer edits come in", () => {
+    const inConflict = (id: string, value: string, token = "t1") => ({ ...waiting("title", value, "Old"), id, state: "conflict", theirs: "their title", token });
+    const { questions } = askedOf(inConflict("2", "Older"));
+    const shown = (pending: unknown[], isNewer = true) => askedNow(questions, pending, isNewer).map(({ changeId, mine, mineChanged, asksAgain }: Record<string, unknown>) => [changeId, mine, mineChanged, asksAgain]);
+
+    test("the question is about the newest, and says whether the edit or GitHub's value changed", () => {
+      expect(shown([inConflict("3", "Newer")])).toEqual([["3", "Newer", true, false]]);
+      expect(shown([inConflict("3", "Newer", "t2")])).toEqual([["3", "Newer", true, true]]);
+      expect(shown([inConflict("3", "Older")])).toEqual([["3", "Older", false, false]]);
+    });
+
+    test("a choice already made on another field stays", () => {
+      const body = { ...askedOf({ ...inConflict("1", "My body"), field: "body" }).questions[0], keepsMine: true };
+      const now = askedNow([body, ...questions], [{ ...inConflict("1", "My body"), field: "body" }, inConflict("3", "Newer")], true);
+      expect(now.map(({ field, keepsMine, mine }: Record<string, unknown>) => [field, keepsMine, mine])).toEqual([["body", true, "My body"], ["title", false, "Newer"]]);
+    });
+
+    test("an older read ends no question, and a change settled elsewhere or replaced by one with nothing to choose does", () => {
+      expect(shown([inConflict("1", "Oldest")])).toEqual([["2", "Older", false, false]]);
+      expect(shown([], false)).toHaveLength(1);
+      expect(shown([])).toEqual([]);
+      expect(shown([{ ...waiting("title", "Newer", "Old"), id: "3" }])).toEqual([]);
+    });
   });
 
   test("an error with no conflict, and a waiting conflict with no value of GitHub's, ask nothing", () => {

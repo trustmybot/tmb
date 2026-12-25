@@ -2,11 +2,12 @@
 // process of its own, as render-page.ts does, and prints what the page showed after each step and what it sent as JSON.
 //
 // Usage: bun conflict-render.ts <base url> <hash> '<steps as JSON>'
-// A step presses the first element of a selector, types into one, presses a key where the focus is, or waits for a selector to show or to be gone.
+// A step presses the first element of a selector, or the first with a text, types into one, presses a key where the focus is, waits for a selector to show or to be gone,
+// or edits the issue as another tab would; `unseen`, the page's poll for a changed record never answers again, so only what it asks for shows it that edit.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type ConflictStep = { press: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string };
+export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { otherTabEdits: Record<string, unknown>; unseen?: true };
 export type ConflictView = {
   /** The dialog's fields, with each side's text; null while no dialog is open. */
   dialog: { name: string; fields: Record<string, { text: string; mine: string; theirs: string }>; keepAll: string[]; only: string[]; images: number } | null;
@@ -40,9 +41,10 @@ async function main(): Promise<void> {
   GlobalRegistrator.register({ url: base });
   const posts: ConflictRun["posts"] = [];
   const pageFetch = globalThis.fetch;
+  let isPollSilent = false;
   globalThis.fetch = ((input: string, init?: RequestInit) => {
     if (init?.method === "POST") posts.push({ path: String(input), body: JSON.parse(String(init.body)) as Record<string, unknown> });
-    return pageFetch(input, init);
+    return isPollSilent && String(input).endsWith("/api/version") ? new Promise<Response>(() => {}) : pageFetch(input, init);
   }) as typeof fetch;
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
   const app = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "App.tsx");
@@ -69,14 +71,19 @@ async function main(): Promise<void> {
     }
   };
   const act = async (step: ConflictStep): Promise<void> => {
-    if ("press" in step) (await until(step.press, () => all(step.press).find((el) => !el.disabled))).click();
+    if ("press" in step) (await until(step.press, () => all(step.press).find((el) => !el.disabled && text(el).includes(step.text ?? "")))).click();
     else if ("type" in step) {
       const field = await until(step.type, () => body.querySelector(step.type));
       // React ignores a value set through the element's own setter, which it tracks.
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, step.text);
       field.dispatchEvent(new Event("input", { bubbles: true }));
     } else if ("key" in step) (dom.document.activeElement ?? body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: step.key, bubbles: true, cancelable: true }));
-    else if ("shows" in step) await until(`${step.shows} with ${step.text ?? "any text"}`, () => all(step.shows).some((el) => text(el).includes(step.text ?? "")));
+    else if ("otherTabEdits" in step) {
+      if (step.unseen) isPollSilent = true;
+      const at = `/api/issues/${hash.split("/").at(-1)}`;
+      const [{ token }, { issue }] = (await Promise.all(["/api/token", at].map(async (url) => (await pageFetch(url)).json()))) as [{ token: string }, { issue: { updated_at: string } }];
+      await pageFetch(`${at}/edit`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: issue.updated_at, ...step.otherTabEdits }) });
+    } else if ("shows" in step) await until(`${step.shows} with ${step.text ?? "any text"}`, () => all(step.shows).some((el) => text(el).includes(step.text ?? "")));
     else await until(`the end of ${step.gone}`, () => body.querySelector(step.gone) === null);
     await new Promise((resolve) => setTimeout(resolve, 60));
   };

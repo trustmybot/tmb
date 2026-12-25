@@ -55,9 +55,9 @@ export function WaitingChanges({ id, detail, onChoose }: { id: string; detail: I
   const { pending } = detail;
   // What the server says of a change taken back in doubt, which GitHub may hold, outlasts the change itself.
   const [dropped, setDropped] = useState<string | null>(null);
-  const takeBack = ({ field, inDoubt }: PendingChange) => {
+  const takeBack = (change: PendingChange) => {
     setDropped(null);
-    write.mutate({ updated_at: detail.issue['updated_at'], take_remote: [field] }, { onSuccess: (said) => inDoubt && setDropped(String(said['dropped'])) });
+    write.mutate({ over: detail.issue, change: { take_remote: [change.field] }, answers: [change] }, { onSuccess: (said) => change.inDoubt && setDropped(String(said['dropped'])) });
   };
   if (pending.length === 0 && dropped === null) return null;
   return (

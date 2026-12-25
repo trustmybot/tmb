@@ -2,11 +2,11 @@
 // token of the value shown, "Keep GitHub's" the wish to take the edit back. Every value is drawn as text.
 import { AlertIcon, CheckIcon } from '@primer/octicons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { conflictsIn, isStale, type IssueDetail, keptIn, type PendingValue, useIssueWrite } from '../../api/index.ts';
+import { conflictsIn, isEditChanged, isStale, type IssueDetail, keptIn, type PendingValue, useIssueWrite } from '../../api/index.ts';
 import { Dialog } from '../../shared/index.ts';
 import { Button, Flash, Label, RelativeTime } from '../../ui/index.ts';
 import { fieldName, itemsOf, valueWords } from './changeWords.ts';
-import { answer, type Asked, askAgain, type Question } from './conflicts.ts';
+import { answer, type Asked, askAgain, askedNow, type Question } from './conflicts.ts';
 import { diffLines, type DiffLine } from './lineDiff.ts';
 
 type Side = 'mine' | 'theirs';
@@ -90,7 +90,7 @@ function useValues({ field, mine, theirs, base }: Question) {
 }
 
 function QuestionBlock({ question, busy, onKeep }: { question: Question; busy: boolean; onKeep: (side: Side) => void }) {
-  const { field, changedAt, changedBy, keepsMine, asksAgain } = question;
+  const { field, changedAt, changedBy, keepsMine, asksAgain, mineChanged } = question;
   const values = useValues(question);
   const name = fieldName(field);
   return (
@@ -106,6 +106,12 @@ function QuestionBlock({ question, busy, onKeep }: { question: Question; busy: b
         )}
         {changedBy && ` by ${changedBy}`}
       </p>
+      {mineChanged && (
+        <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold">
+          <AlertIcon size={16} aria-hidden="true" className="shrink-0" />
+          Your edit changed
+        </p>
+      )}
       {asksAgain && (
         <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold">
           <AlertIcon size={16} aria-hidden="true" className="shrink-0" />
@@ -153,7 +159,8 @@ export function ConflictDialog({ id, detail, asked: first, onClose, returnFocus 
   const dismissed = useRef(false);
   const busy = write.isPending;
   // While an answer is on its way its change does not wait, so what waits says nothing then.
-  const questions = busy || detail === readAtOpen ? asked.questions : asked.questions.filter(({ field }) => detail.pending.some((change) => change.field === field));
+  const questions = busy ? asked.questions : askedNow(asked.questions, detail.pending, detail !== readAtOpen);
+  const shownChanges = questions.map(({ changeId }) => changeId).join();
   const isOver = questions.length === 0;
   const firstChoice = () => content.current?.querySelector<HTMLElement>(FIRST_CHOICE) ?? null;
 
@@ -163,15 +170,17 @@ export function ConflictDialog({ id, detail, asked: first, onClose, returnFocus 
   // An answer that asks again leaves the focus on the button that changes nothing on GitHub, never on the one pressed.
   useEffect(() => {
     if (!busy) firstChoice()?.focus({ preventScroll: true });
-  }, [busy, asked]);
+  }, [busy, asked, shownChanges]);
 
   if (isOver) return null;
 
   const keep = (fields: readonly string[], side: Side) => {
     if (busy) return;
-    const { body, chosen, left } = answer({ ...asked, questions }, fields, side, detail.issue, detail.pending);
+    const { chosen, left, ...sent } = answer({ ...asked, questions }, fields, side, detail.issue, detail.pending);
     const goOn = () => (left.length === 0 ? onClose() : setAsked({ ...asked, questions: left }));
-    write.mutate(body, {
+    // While the answer is on its way the dialog shows what it answers.
+    setAsked({ ...asked, questions });
+    write.mutate(sent, {
       onSuccess: goOn,
       onError: (error) => {
         if (conflictsIn(error).length > 0) setAsked(askAgain(chosen, asked.beside, error));
@@ -180,7 +189,10 @@ export function ConflictDialog({ id, detail, asked: first, onClose, returnFocus 
     });
   };
   const all = questions.map(({ field }) => field);
-  const again = questions.filter(({ asksAgain }) => asksAgain).map(({ field }) => fieldName(field));
+  const namesOf = (isNamed: (question: Question) => boolean) => questions.filter(isNamed).map(({ field }) => fieldName(field)).join(', ');
+  const again = namesOf(({ asksAgain }) => asksAgain);
+  const replaced = namesOf(({ mineChanged }) => mineChanged);
+  const news = [replaced && `Your edit changed: ${replaced}`, again && `Asked again, as GitHub's value changed: ${again}`].filter(Boolean).join('. ');
   const problem = write.error && conflictsIn(write.error).length === 0 && keptIn(write.error).length === 0 ? write.error : null;
   return (
     <Dialog
@@ -206,12 +218,12 @@ export function ConflictDialog({ id, detail, asked: first, onClose, returnFocus 
       <div ref={content}>
         <p className="mb-4 text-sm text-fg-muted">GitHub holds another value than the one you asked for. Closing this dialog sends nothing: your edit stays waiting on the issue.</p>
         <p role="status" className="sr-only">
-          {busy ? 'Sending your choice' : again.length > 0 ? `Asked again, as GitHub's value changed: ${again.join(', ')}` : ''}
+          {busy ? 'Sending your choice' : news}
         </p>
         {problem && (
           <div className="mb-4">
             <Flash variant="danger">
-              <span className="whitespace-pre-line">{isStale(problem) ? 'The issue changed while this dialog was open, so nothing was sent. Choose again.' : problem.message}</span>
+              <span className="whitespace-pre-line">{isStale(problem) ? 'The issue changed while this dialog was open, so nothing was sent. Choose again.' : isEditChanged(problem) ? 'Your edit changed while this dialog was open, so nothing was sent. Choose again.' : problem.message}</span>
             </Flash>
           </div>
         )}

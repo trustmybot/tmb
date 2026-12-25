@@ -15,15 +15,16 @@ export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; det
   const write = useIssueWrite(id, 'edit', onRefused);
 
   const save = () => {
-    const change: Row = { updated_at: base['updated_at'] };
+    const change: Row = {};
     if (title !== title0) change['title'] = title;
     if (body !== body0) change['body'] = body;
     if (milestone !== milestone0) change['milestone'] = milestone;
-    if (Object.keys(change).length === 1) return onDone();
+    if (Object.keys(change).length === 0) return onDone();
     // A kept edit waits on the issue, so the form has nothing left to hold; any other refusal leaves it as typed.
-    write.mutate(change, { onSuccess: onDone, onError: (error) => keptIn(error).length > 0 && onDone() });
+    write.mutate({ over: base, change }, { onSuccess: onDone, onError: (error) => keptIn(error).length > 0 && onDone() });
   };
 
+  const changed = changedElsewhere(['title', 'body', 'milestone'], base, detail.issue);
   return (
     <form
       className="space-y-3 border-b border-(--borderColor-default) pb-4"
@@ -32,9 +33,9 @@ export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; det
         save();
       }}
     >
-      {changedElsewhere(base, detail.issue) && (
+      {changed.length > 0 && (
         <div role="status">
-          <Flash variant="warning">This issue changed since you started editing. Cancel and reopen the editor to see it; saving now is refused as stale.</Flash>
+          <Flash variant="warning">This issue changed since you started editing ({changed.join(', ')}). Cancel and reopen the editor to see it; a change you make to it here is not saved.</Flash>
         </div>
       )}
       <label className="block space-y-1 text-sm font-semibold">
