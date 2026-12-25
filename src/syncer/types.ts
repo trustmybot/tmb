@@ -41,6 +41,8 @@ export type RemoteIssue = RemoteItem & Lock & {
   stateReason: string | null;
   /** Its status, in the record's word for GitHub's name; a name the record does not list as GitHub wrote it; null when it shows none. */
   status: string | null;
+  /** Set where the answer does not name the status at all: `status` is then null and is no word on it. */
+  statusLeftOut?: true;
   /** The category the remote puts that status in, by its key; null when it shows no status, or names no category for one the record does not list. */
   statusCategory: string | null;
   /** The kind of work, in the remote's words. */

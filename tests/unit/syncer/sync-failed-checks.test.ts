@@ -4,7 +4,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Actor, FailedCheck } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type FetchGit, foldPullRequest, keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
-import { FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
+import { CHECK_FIELDS_ROW, FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
 import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, openedStore, pullRequestNode, recorded, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 import { passedChecksOf } from "../../lib/record-rows.ts";
@@ -227,6 +227,98 @@ describe("a poll records the passed checks of linked pull requests", () => {
     for (const query of queries) expect(query).toContain("conclusions: [FAILURE, TIMED_OUT, STARTUP_FAILURE, ACTION_REQUIRED, SUCCESS, NEUTRAL, SKIPPED]");
     for (const query of queries) expect(query).toContain("startedAt");
     expect(queries[0]).toContain("app { name } workflowRun { runAttempt workflow { name } }");
+  });
+});
+
+describe("a server that lacks a field of a check", () => {
+  /** Hand-made, not saved from a server: the refusal in the form GitHub's GraphQL gives for an unknown field. */
+  const handMadeRefusal = (lacked: readonly string[], extensions = true): Answer =>
+    json({
+      errors: lacked.map((one) => {
+        const [typeName, fieldName] = one.split(".");
+        return { path: ["query", "node", fieldName], locations: [{ line: 7, column: 7 }], message: `Field '${fieldName}' doesn't exist on type '${typeName}'`, ...(extensions ? { extensions: { code: "undefinedField", typeName, fieldName } } : {}) };
+      }),
+    });
+  /** How a query asks for each field. */
+  const ASKS: Record<string, RegExp> = { "CheckRun.startedAt": /startedAt/, "WorkflowRun.runAttempt": /runAttempt/, "WorkflowRun.workflow": /workflow \{/, "Workflow.name": /workflow \{ name/, "CheckSuite.workflowRun": /workflowRun/ };
+  /** The remote without `lacking`: it refuses a query that asks for one, and gives of a check only what a query asks for. */
+  function server(lacking: readonly string[], extensions = true) {
+    const queries: string[] = [];
+    const stand = remote([pull(2)], (request) => {
+      const { query } = request.graphql!;
+      queries.push(query);
+      const refused = lacking.filter((one) => ASKS[one]!.test(query));
+      if (refused.length > 0) return handMadeRefusal(refused, extensions);
+      const has = (one: string): boolean => ASKS[one]!.test(query);
+      const start = has("CheckRun.startedAt") ? { startedAt: "2026-12-21T10:50:00Z" } : {};
+      const workflowRun = has("CheckSuite.workflowRun") ? { workflowRun: { ...(has("WorkflowRun.runAttempt") ? { runAttempt: 2 } : {}), ...(has("WorkflowRun.workflow") ? { workflow: { name: "CI" } } : {}) } } : {};
+      return failedChecksAnswer([
+        commit("aaa1111", [
+          { id: "S1", app: { name: "GitHub Actions" }, ...workflowRun, checkRuns: page([run({ id: "CR1" }), { ...run({ id: "CR2", conclusion: "SUCCESS", completedAt: "2026-12-21T11:00:00Z" }), ...start }]) },
+          { id: "S2", app: { name: "Scanner" }, workflowRun: null, checkRuns: page([run({ id: "CR3", name: "scan" })]) },
+        ]),
+      ]);
+    }, "FAILURE");
+    return { ...stand, queries };
+  }
+  const whole = { workflow: "CI", suiteAttempt: 2, startedAt: "2026-12-21T10:50:00Z" };
+
+  for (const [name, lacking, empty, extensions] of [
+    ["the start of a check run", ["CheckRun.startedAt"], { startedAt: null }, true],
+    ["the attempt number, by the error's message alone", ["WorkflowRun.runAttempt"], { suiteAttempt: null }, false],
+    ["the workflow", ["WorkflowRun.workflow"], { workflow: null }, true],
+    ["the workflow's name", ["Workflow.name"], { workflow: null }, true],
+    ["the workflow and the attempt number", ["WorkflowRun.workflow", "WorkflowRun.runAttempt"], { workflow: null, suiteAttempt: null }, true],
+    ["the workflow run, so the app stands for the workflow", ["CheckSuite.workflowRun"], { workflow: "GitHub Actions", suiteAttempt: null }, true],
+  ] as const) {
+    test(`${name}: the failed checks are read, only what depends on it is empty, and the next poll does not ask for it`, async () => {
+      opened(2);
+      const first = server(lacking, extensions);
+      expect(await poll(first.ask)).toMatchObject({ ok: true });
+      expect(first.queries).toHaveLength(2);
+      const expected = { ...whole, ...empty };
+      expect(rows()).toMatchObject([{ remoteId: "CR1", conclusion: "failure", workflow: expected.workflow, endedAt: "2026-12-21T10:00:00Z" }, { remoteId: "CR3", workflow: "Scanner" }]);
+      expect(withStore((store) => passedChecksOf(store, "aaa1111"))).toMatchObject([{ remoteId: "CR2", conclusion: "success", ...expected }]);
+      expect(syncRow()).toMatchObject({ resume: null, lastError: null });
+
+      const next = server(lacking, extensions);
+      await poll(next.ask, new Date("2026-12-22T00:05:00Z"));
+      expect(next.queries).toEqual([first.queries.at(-1)!]);
+    });
+  }
+
+  test("fields refused one after another are each left out, and all are remembered for this remote alone", async () => {
+    opened(2);
+    // Like a server that names only the first field it lacks.
+    const lacking = ["CheckRun.startedAt", "WorkflowRun.runAttempt"];
+    const queries: string[] = [];
+    const { ask } = remote([pull(2)], (request) => {
+      queries.push(request.graphql!.query);
+      const refused = lacking.find((one) => ASKS[one]!.test(request.graphql!.query));
+      return refused === undefined ? failedChecksAnswer([commit("aaa1111", [suite("S1", [{ id: "CR1" }])])]) : handMadeRefusal([refused]);
+    });
+    await poll(ask);
+    expect(queries).toHaveLength(3);
+    expect(rows()).toHaveLength(1);
+    const kept = withStore((store) => store.mirror.syncRows().filter((row) => row.list === CHECK_FIELDS_ROW));
+    expect(kept).toMatchObject([{ remote: REMOTE, resume: '["startedAt","runAttempt"]', lastError: null, waitUntil: null }]);
+  });
+
+  test("a server that refuses the query without the field too is not asked a third time, and the pull request waits", async () => {
+    opened(2);
+    const { ask, askedFor } = remote([pull(2)], () => handMadeRefusal(["CheckRun.startedAt"]));
+    expect(await poll(ask)).toMatchObject({ ok: true });
+    expect(askedFor()).toHaveLength(2);
+    expect(stillToAsk()).toEqual(["P2"]);
+  });
+
+  test("a server that has every field is asked once, with all of them, and nothing is kept", async () => {
+    opened(2);
+    const { ask, queries } = server([]);
+    await poll(ask);
+    expect(queries).toHaveLength(1);
+    expect(withStore((store) => passedChecksOf(store, "aaa1111"))).toMatchObject([whole]);
+    expect(withStore((store) => store.mirror.syncRows(REMOTE).some((row) => row.list === CHECK_FIELDS_ROW))).toBe(false);
   });
 });
 
