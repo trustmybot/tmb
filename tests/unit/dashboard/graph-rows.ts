@@ -40,7 +40,7 @@ const parentDir = (dir: string) => (dir.includes("/") ? dir.slice(0, dir.lastInd
 
 /** Replaces the layer's rows by `graph`, numbering symbols from `firstId`; answers each symbol's id by its `from` form. */
 export function insertGraph(db: Database, graph: HandGraph, firstId = 1): (at: string) => number {
-  for (const table of ["dirs", "files", "symbols", "edges"]) db.run(`DELETE FROM ${table} WHERE layer = '${LAYER}'`);
+  for (const table of ["dirs", "files", "symbols", "symbols_fts", "edges"]) db.run(`DELETE FROM ${table} WHERE layer = '${LAYER}'`);
   const ids = new Map<string, number>();
   const unnamed = new Set<number>();
   const namedAround = new Map<number, number>();
@@ -58,6 +58,7 @@ export function insertGraph(db: Database, graph: HandGraph, firstId = 1): (at: s
   }
 
   const symbol = db.query("INSERT INTO symbols (id, layer, path, kind, qualified_name, name, start_line, end_line, parent_id, unnamed, named_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const words = db.query("INSERT INTO symbols_fts (symbol_id, layer, terms, doc, signature) VALUES (?, ?, ?, '', '')");
   for (const [path, file] of Object.entries(graph.files)) {
     db.query("INSERT INTO files (layer, path, dir, lang, blob, size, lane, parse_error, language) VALUES (?, ?, ?, ?, 'blob', 1, ?, ?, ?)").run(
       LAYER,
@@ -85,6 +86,7 @@ export function insertGraph(db: Database, graph: HandGraph, firstId = 1): (at: s
       ids.set(`${path}:${s.name}`, id);
       line++;
       symbol.run(id, LAYER, path, s.kind ?? "function", s.name, anonymous ? s.name : s.name.slice(s.name.lastIndexOf(".") + 1), line, line, parent, anonymous ? 1 : 0, anonymous ? around : null);
+      if (!anonymous) words.run(id, LAYER, s.name.split(/(?<=[a-z])(?=[A-Z])|\W+/).join(" ").toLowerCase());
     }
   }
 
