@@ -1,7 +1,7 @@
 // A field of an issue as the remote holds it: when two values say the same, the token that stands for one, and the kept conflicts that
 // follow it. The writer compares by these and the fold keeps a conflict's value by them, so a token means one thing wherever it was made.
 import { createHash } from "node:crypto";
-import { type FieldValue, type MirroredRow, namesKey, priorityIn, readOwnAttribution, type RemoteIssueConflict, type RemoteIssueField, type StateWithStatus, type Store } from "../engine/index.ts";
+import { type FieldValue, followBody, type MirroredRow, namesKey, priorityIn, readOwnAttribution, type RemoteIssueConflict, type RemoteIssueField, type StateWithStatus, type Store } from "../engine/index.ts";
 import { changeTime, newestChange } from "./change-accounts.ts";
 import type { RemoteIssue, TimelineItem } from "./types.ts";
 
@@ -81,7 +81,9 @@ export function followRead(store: Store, row: MirroredRow, before: MirroredRow, 
     store.pendingChanges.update(syncer, change.id, { theirs: { value, ...theirs } });
     if (guard === null || guard.sent) store.remoteGuards.set(row.id, field, { setAt: began ?? new Date().toISOString(), sent: false, read: false });
   }
-  if (began !== null) store.remoteGuards.readSince(row.id, began, ...leftOut);
+  if (began === null) return;
+  store.remoteGuards.readSince(row.id, began, ...leftOut);
+  followBody(store, syncer, row.id, held.body, began);
 }
 
 const milestoneTitle = (store: Store, remoteId: string | null): string | null => (remoteId === null ? null : ((store.mirror.findMirrored("milestone", remoteId)?.title as string | undefined) ?? null));

@@ -596,6 +596,14 @@ describe("the syncer's send of what waits", () => {
         expect(await read(id, TICKED, "2026-12-04T00:00:00Z")).toBe("open");
       });
 
+      test("a clock that was put back does not hold a change that waits after a lost answer: it can be taken back", async () => {
+        const id = merged("open");
+        await calls(id, { input: TICKED, by: unanswered });
+        setSystemTime(new Date("2026-12-02T23:00:00Z"));
+        await run("issue_update", HUMAN, { id, take_remote: ["body"] }, down);
+        expect(rows(id)).toEqual([["body", TICKED.body, "discarded"]]);
+      });
+
       test("a tick whose call was killed before it sent anything settled nothing: the issue is closed", async () => {
         const id = merged("open");
         setSystemTime(new Date("2026-12-02T00:00:00Z"));

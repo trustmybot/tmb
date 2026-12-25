@@ -7,7 +7,7 @@
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { accountTeams, attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { accountTeams, attributionColumns, closeIssuesIfDone, issuesNoLongerKeptOpen, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
 import { type Noted, OldItems } from "./old-items.ts";
@@ -257,7 +257,7 @@ export class Folder {
     this.issuesToReview.clear();
     // Moved first and waited for, so a close that follows sees what the move wrote.
     await moveIssues(this.store, { kind: "tmb", source: "syncer" }, reviewing, "in_review", writer);
-    const issues = [...this.issuesToClose];
+    const issues = [...this.issuesToClose, ...issuesNoLongerKeptOpen(this.store)];
     this.issuesToClose.clear();
     return closeIssuesIfDone(this.store, { kind: "tmb", source: "syncer" }, issues, writer);
   }
@@ -893,8 +893,8 @@ export class Folder {
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
     if (before !== null) followRead(this.store, held, before, issue, this.logins, details?.timeline, this.began());
-    // The edit that settles the last outcome closes the issue; one that settles nothing leaves a reopened issue open.
-    const settled = before !== null && outcomeState(String(before.body)).state !== "settled" && outcomeState(String(held.body)).state === "settled";
+    // The edit that settles the last outcome closes the issue, and so does a reopening from before it that is read only now; one that settles nothing leaves a reopened issue open.
+    const settled = before !== null && (outcomeState(String(before.body)).state !== "settled" || before.state === "closed") && outcomeState(String(held.body)).state === "settled";
     if (settled || pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
   }
 

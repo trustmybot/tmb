@@ -20,19 +20,16 @@
 // `IssueWrite.check` alone decides by it, for an edit, an answer and a sync, and sets it for the send. What settles, replaces or takes
 // back a pending change never touches it.
 import { dirname } from "node:path";
-import { GH_TIMEOUT_MS, messageOf } from "../../platform/index.ts";
-import { type Actor, changeField, changeLabel, HUMAN, isSending, mayBecome, type MirroredRow, outcomeState, type PendingChange, type PendingChangeUpdate, priorityIn, type RemoteGuard, REPLACED, type StateWithStatus, type Store, SYNCER } from "../../record/index.ts";
+import { messageOf } from "../../platform/index.ts";
+import { type Actor, changeField, changeLabel, HUMAN, isSending, isUnderWay, mayBecome, mayHaveLanded, type MirroredRow, outcomeState, type PendingChange, type PendingChangeUpdate, priorityIn, type RemoteGuard, REPLACED, SENDING_MS, type StateWithStatus, type Store, SYNCER } from "../../record/index.ts";
 import { loginsOf, readSettings, settingsOf, syncOf } from "../../workspace/index.ts";
 import { HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type BeforeSend, type HumanEditTarget, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, type SendCheck, wantedState } from "./common.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, isCloseOutstanding } from "./issue-close.ts";
-import { accountOf, followOwnWrite, hasMoved, isTakenInPart, notTaken, type NotTaken, recordAnswer, sentBody, type TakenAnswer } from "./mirrored-issue.ts";
+import { accountOf, followBody, followOwnWrite, hasMoved, isTakenInPart, notTaken, type NotTaken, recordAnswer, sentBody, type TakenAnswer } from "./mirrored-issue.ts";
 
 type Value = PendingChange["value"];
-
-/** How long a send that has started may still reach the remote: the time limit of the three requests it makes at most, the priority's being apart, and one more. */
-export const SENDING_MS = 4 * GH_TIMEOUT_MS;
 
 const list = (fields: readonly string[]): string => fields.join(", ");
 const labels = (changes: readonly PendingChange[]): string => list([...new Set(changes.map(changeLabel))]);
@@ -67,6 +64,8 @@ class IssueWrite {
   started = false;
   /** Why the last check called it off, in plain words; null when it did not. */
   calledOff: string | null = null;
+  /** Whether the remote held the body asked for when it was read, so that this write sends none. */
+  private isBodyHeld = false;
   /** The changes this write marked anew, right before it was sent or as it ended, each with that mark. */
   private readonly marked = new Map<string, string | null>();
   private readonly guards = new Map<string, { setAt: string; before: RemoteGuard | null }>();
@@ -80,6 +79,11 @@ class IssueWrite {
     private readonly clock: () => Date = () => new Date(),
   ) {
     this.made = { at: clock().getTime(), ticks: performance.now() };
+  }
+
+  /** When this write was made, before it read anything of the remote. */
+  get began(): string {
+    return new Date(this.made.at).toISOString();
   }
 
   /** The time a guard is set from: now, and never earlier than a time the clock showed since this write was made, as it may have been put back. */
@@ -125,13 +129,15 @@ class IssueWrite {
    * the send is given runs out: a run that is killed says no other end, and no read before that ends the guard. A token counts for one
    * send: after one that was lost, the value is shown again, though it reads as the one the token stands for.
    */
-  check(changes: readonly PendingChange[], { differing, sending }: SendCheck): readonly RemoteIssueField[] | false {
+  check(changes: readonly PendingChange[], { differing, sending, body }: SendCheck): readonly RemoteIssueField[] | false {
+    this.isBodyHeld = !differing.some(({ field }) => field === "body");
     return this.store.transaction(() => {
+      if (body !== undefined) followBody(this.store, this.actor, this.issueId, body, this.began);
       const sent = changes.filter(({ field }) => sending.length === 0 || (sending as readonly string[]).includes(field));
-      const now = this.clock().toISOString();
+      const now = this.clock().getTime();
       const isBehind = differing.some(({ field }) => {
         const guard = this.store.remoteGuards.get(this.issueId, field);
-        return guard !== null && guard.sent && guard.setAt > now && guard.setAt !== this.guards.get(field)?.setAt;
+        return guard !== null && guard.sent && isUnderWay(guard.setAt, now) && guard.setAt !== this.guards.get(field)?.setAt;
       });
       if (!sent.every((change) => this.holds(change) && this.isNewest(change))) this.calledOff = "it was called off before it was sent";
       else if (isBehind) this.calledOff = UNDER_WAY;
@@ -166,7 +172,8 @@ class IssueWrite {
       const over = new Date(this.guardTime()).toISOString();
       for (const change of changes) {
         if (this.store.pendingChanges.get(change.id)!.sendingUntil !== this.markOf(change)) continue;
-        const mayHoldIt = this.guards.has(change.field) && ["named", "nothing"].includes(heard(change.field));
+        // A body the remote held already is there as it is after a send that landed.
+        const mayHoldIt = ["named", "nothing"].includes(heard(change.field)) && (this.guards.has(change.field) || (change.field === "body" && this.isBodyHeld));
         const sendingUntil = mayHoldIt ? this.clock().toISOString() : change.state === "sending" ? null : change.sendingUntil;
         this.store.pendingChanges.update(this.actor, change.id, { sendingUntil });
         this.marked.set(change.id, sendingUntil);
@@ -198,7 +205,7 @@ class IssueWrite {
 function guardShown(store: Store, issueId: string, field: string, at: Date): void {
   const guard = store.remoteGuards.get(issueId, field);
   const setAt = at.toISOString();
-  if (guard?.sent && guard.setAt > setAt) return;
+  if (guard?.sent && isUnderWay(guard.setAt, at.getTime())) return;
   store.remoteGuards.set(issueId, field, { setAt, sent: false, read: false });
 }
 /** Whether the answer to a send of this value never came, and nobody was shown what GitHub holds since. */
@@ -207,7 +214,7 @@ const isUnheard = (store: Store, issueId: string, field: string): boolean => sto
 /** Whether a write of this value may still reach the remote at `now`, whatever became of the change that asked for it. */
 function isSendUnderWay(store: Store, issueId: string, field: string, now: number): boolean {
   const guard = store.remoteGuards.get(issueId, field);
-  return guard !== null && guard.sent && Date.parse(guard.setAt) > now;
+  return guard !== null && guard.sent && isUnderWay(guard.setAt, now);
 }
 
 /** The mark of a change that no run is sending any more. One whose run was killed before it sent anything has none: a send guards the value with the same mark. */
@@ -239,8 +246,8 @@ const addressOf = (store: Store, row: MirroredRow) => ({ remote: String(row.remo
 export type HumanEdit = { row: MirroredRow; edit: RemoteIssueEdit; target: HumanEditTarget; actor: Actor; write: IssueWrite; changes: readonly PendingChange[] };
 
 /**
- * Keeps the state with its status a call names though the issue shows it already, as one that was made: while a new body of the Human's is
- * not settled, the outcomes are settled or a close of tmb's own is outstanding, it is their word on the state, by which that close is
+ * Keeps the state with its status a call names though the issue shows it already, as one that was made: while the remote may hold a body of the
+ * Human's the record has not read, the outcomes are settled or a close of tmb's own is outstanding, it is their word on the state, by which that close is
  * judged (`isKeptOpen`). Else writes nothing.
  *
  * `askedAt` here and below is the time of the call, read once in it: all that one call keeps has that time, which says that it is one act.
@@ -250,7 +257,7 @@ export function nameShownState(store: Store, actor: Actor, row: MirroredRow, nam
   const live = store.pendingChanges.live(row.id);
   // Set back while a send is under way, it is kept as a change already.
   if (live.some(({ field, value }) => field === "state" && sameValue(value, named))) return;
-  if (!live.some(({ field }) => field === "body") && !isCloseOutstanding(store, row.id) && outcomeState(String(row.body ?? "")).state !== "settled") return;
+  if (!store.pendingChanges.list(row.id).some((change) => change.field === "body" && mayHaveLanded(change)) && !isCloseOutstanding(store, row.id) && outcomeState(String(row.body ?? "")).state !== "settled") return;
   store.pendingChanges.keep(actor, { issueId: row.id, field: "state", value: named, base: recordBase(store, row, ["state"]).state, baseUpdatedAt: readAt(row), askedAt, state: "applied", why: "the issue showed it already", theirs: null });
 }
 
@@ -389,7 +396,7 @@ export function settleEdit(store: Store, asked: HumanEdit, untaken: readonly Not
     over.push(...ended);
     return ended.length > 0 || (written !== undefined && hasMoved(written)) ? { state: "applied_in_part", why: inPartOf(refused.names) } : { state: "refused", why: refusalOf(refused.names) };
   });
-  followOwnWrite(store, asked.actor, asked.row.id, answer, asked.changes);
+  followOwnWrite(store, asked.actor, asked.row.id, answer, asked.changes, asked.write.began);
   return over;
 }
 
@@ -651,7 +658,7 @@ class IssueSend {
         // The value the Human answered to replace, and its token, are GitHub's from before this write.
         else this.note([change], { state: "conflict", why: refusalOf(refused.names), theirs: null });
       }
-      followOwnWrite(this.store, SYNCER, this.issueId, answer, changes);
+      followOwnWrite(this.store, SYNCER, this.issueId, answer, changes, this.write.began);
     });
     const settled = (body: string): boolean => outcomeState(body).state === "settled";
     const after = this.store.getIssue(this.issueId)!;

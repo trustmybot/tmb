@@ -54,6 +54,7 @@ export * from "./withhold.ts";
 export * from "./dry-run.ts";
 export { oldTasksInReview, ownsBranch } from "./old-tasks.ts";
 
-export { closeIssuesIfDone, pendingIssueClose } from "./issue-close.ts";
+export { closeIssuesIfDone, issuesNoLongerKeptOpen, pendingIssueClose } from "./issue-close.ts";
+export { followBody } from "./mirrored-issue.ts";
 export { sendPendingChanges, shownPending } from "./pending-changes.ts";
 export { type ListedPendingChange, listPending, type PendingItem } from "./pending-list.ts";

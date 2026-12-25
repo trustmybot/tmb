@@ -323,12 +323,12 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   let remoteUpdatedAtBeforeWrite: RemoteIssueState["remoteUpdatedAt"] | undefined;
   if (edit.onlyFrom !== undefined) {
     remoteUpdatedAtBeforeWrite = held.remoteUpdatedAt;
-    if (held.state === "closed" || held.statusLeftOut || !edit.onlyFrom.includes(held.status)) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite };
+    if (held.state === "closed" || held.statusLeftOut || !edit.onlyFrom.includes(held.status)) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite, wrote: [] };
   }
   if (target.base !== undefined || (target.remoteUpdatedAt === null && edit.onlyFrom === undefined)) {
     remoteUpdatedAtBeforeWrite = held.remoteUpdatedAt;
     differing = compareFields(target, edit, held);
-    if (differing.length === 0) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite };
+    if (differing.length === 0) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite, wrote: [] };
   } else if (target.remoteUpdatedAt !== null && raw.updated_at !== target.remoteUpdatedAt) {
     return { ok: false, why: "the issue changed on GitHub since the last sync; reload after the next sync, then make the change again" };
   } else if (edit.state === held.state && Object.keys(edit).length === 1) {
@@ -338,7 +338,7 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   /** Asks whether these fields may be sent now: null when they may, else why nothing is sent. */
   const check = async (sending: RemoteIssueField[]): Promise<Refused | null> => {
     const asked = (differing ?? sending.map((field): Differing => ({ field, over: "base" }))).filter(({ field }) => sending.length === 0 || sending.includes(field));
-    const inConflict = options.beforeSend === undefined ? asked.filter(({ over }) => over === null).map(({ field }) => field) : options.beforeSend({ remote: held.remote, differing: asked, sending });
+    const inConflict = options.beforeSend === undefined ? asked.filter(({ over }) => over === null).map(({ field }) => field) : options.beforeSend({ remote: held.remote, differing: asked, sending, body: held.body });
     if (inConflict === false) return { ok: false, why: "the change was called off before it was sent", stopped: true };
     if (inConflict.length === 0) return null;
     const timeline = await timelineFor(ask, repo, held, inConflict, now);

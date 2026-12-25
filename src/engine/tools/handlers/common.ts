@@ -202,7 +202,7 @@ export type WrittenValue = { field: RemoteIssueField; before: { value: FieldValu
  * off right before it was sent. The priority is a write of its own, after the other fields: with `left` the remote took those, or held
  * them already, and not the priority, for `why`; `temporary` and `waitUntil` say of it what they say of a whole change. `unheard`: the
  * write may have reached the remote though no answer said so; without it the remote took none of it. `named`: the answer to a refused priority names the value the remote holds instead.
- * `wrote`: the values this write set on the remote, each with the one it replaced; absent or empty when nothing was sent.
+ * `wrote`: the values this write set on the remote, each with the one it replaced; empty when nothing was sent.
  * `unsent`: the remote held the state of tmb's own move already, so somebody else set it.
  */
 export type RemoteIssueAnswer =
@@ -211,9 +211,10 @@ export type RemoteIssueAnswer =
 /**
  * What a write is about to do, as asked right before it: the remote repository the issue was just read from; each edited field whose
  * value there is not the one asked for, with what the write would replace it `over`, the token given for it, the record's value, or
- * neither; and the fields it sends now, none while it only asks.
+ * neither; the fields it sends now, none while it only asks; and the body
+ * the issue holds.
  */
-export type SendCheck = { remote: string; differing: readonly { field: RemoteIssueField; over: "token" | "base" | null }[]; sending: readonly RemoteIssueField[] };
+export type SendCheck = { remote: string; differing: readonly { field: RemoteIssueField; over: "token" | "base" | null }[]; sending: readonly RemoteIssueField[]; body?: string };
 /** Answers the fields in conflict, for which nothing is sent; false calls the write off. */
 export type BeforeSend = (check: SendCheck) => readonly RemoteIssueField[] | false;
 

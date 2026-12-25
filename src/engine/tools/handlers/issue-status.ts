@@ -71,10 +71,11 @@ function moveOne(store: Store, actor: TmbActor, issueId: string, to: IssueMove, 
 
 /** Writes the move to the mirrored issue's remote, then records what the remote holds. Never rejects. */
 async function moveOnRemote(store: Store, actor: TmbActor, row: MirroredRow, to: IssueMove, remoteIssues: RemoteIssueWriter): Promise<void> {
+  const began = new Date().toISOString();
   try {
     const answer = await remoteIssues({ remote: String(row.remote), url: String(row.remote_url ?? ""), remoteUpdatedAt: null }, { status: to, onlyFrom: MOVES_FROM[to] });
     if (!answer.ok) return;
-    followOwnWrite(store, actor, row.id, answer, []);
+    followOwnWrite(store, actor, row.id, answer, [], began);
     // Read again after the wait: a poll may have brought the same change in meanwhile.
     const now = store.mirror.rowOf("issue", row.id) ?? row;
     // An issue closed on the remote since the last poll, or closed in the record by one, is left to the syncer, so the planner is told.

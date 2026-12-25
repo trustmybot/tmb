@@ -41,8 +41,9 @@ function settledBy(store: Store, issueId: string, history: readonly StoredEvent[
   }
   if (settling === null) return null;
   const { id, data } = settling;
-  // One that was over before the outcomes were last unsettled settled them another time, though its text is the same.
-  const asked = store.pendingChanges.list(issueId).findLast((change) => change.field === "body" && mayHaveLanded(change) && isSameBody(change.value as string, String(data.body)) && askedBy(store, change.id) < id && store.history(change.id).at(-1)!.id > unsettled) ?? null;
+  // A tick GitHub took before the outcomes were last unsettled settled them another time, though its text is the same.
+  const isTaken = ({ id: changeId }: PendingChange) => store.history(changeId).some((event) => event.data.state === "applied" && event.id > unsettled);
+  const asked = store.pendingChanges.list(issueId).findLast((change) => change.field === "body" && (mayHaveLanded(change) || isTaken(change)) && isSameBody(change.value as string, String(data.body)) && askedBy(store, change.id) < id) ?? null;
   return { order: asked === null ? id : askedBy(store, asked.id), asked };
 }
 
@@ -64,7 +65,11 @@ export function isKeptOpen(store: Store, issueId: string): boolean {
   if (reopened !== null && reopened.actor.kind === (isMirrored ? "tmb" : "human") && reopened.id >= settled.order) {
     // A reopening read from the remote was made by the issue's update time at the latest, which may be before the Human settled the outcomes here.
     const by = reopened.data.remote_updated_at;
-    if (settled.asked === null || typeof by !== "string" || Date.parse(by) >= Math.floor(Date.parse(settled.asked.askedAt) / 1000) * 1000) return true;
+    /** Whether it may be the later one; the remote's times have whole seconds. */
+    const isAfter = ({ askedAt }: PendingChange): boolean => typeof by !== "string" || Date.parse(by) >= Math.floor(Date.parse(askedAt) / 1000) * 1000;
+    // A wish to close asked for after it ends it, though the reopening is read only later.
+    const isEnded = store.pendingChanges.list(issueId).some((change) => change.field === "state" && isCloseWish(change) && !isAfter(change));
+    if ((settled.asked === null || isAfter(settled.asked)) && !isEnded) return true;
   }
   if (!isMirrored) {
     const named = history.findLast(({ type, actor, data }) => type === "updated" && actor.kind === "human" && (typeof data.status === "string" || typeof data.state === "string"));
@@ -90,6 +95,9 @@ export function isKeptOpen(store: Store, issueId: string): boolean {
   }
   return isWished || isReplacedWished;
 }
+
+/** Whether a change asks to close the issue, and the Human did not take it back nor did it give way. */
+const isCloseWish = ({ state, value }: PendingChange): boolean => (value as StateWithStatus).state === "closed" && state !== "superseded" && state !== "discarded";
 
 const CLOSE_INTENT = "tmb automatic issue close pending: ";
 const CLOSE_FINISHED = "tmb automatic issue close intent cleared";
@@ -145,6 +153,17 @@ export function pendingIssueClose(store: Store, issueId: string): boolean {
   }
   const row = store.mirror.rowOf("issue", issueId);
   return row !== null && typeof row.remote_updated_at === "string" && row.remote_updated_at.trim() !== "" && row.remote_updated_at !== recorded?.remoteUpdatedAt;
+}
+
+/**
+ * The mirrored issues a change of the Human's to the state may have kept open, and does no more: taken back, given way to the remote's newer change,
+ * followed by a wish to close that was refused, or on its way when tmb's own close was called off for it. Their close is due (`closeIssuesIfDone`) and no edit or merge would try it. Not one whose close was tried (`pendingIssueClose`).
+ */
+export function issuesNoLongerKeptOpen(store: Store): string[] {
+  return store.pendingChanges.issuesWithStates().filter((issueId) => {
+    const issue = store.getIssue(issueId);
+    return issue !== null && issueWorkDone(store, issueId) && unsettledLine(issue) === null && !isCloseOutstanding(store, issueId) && !isKeptOpen(store, issueId);
+  });
 }
 
 /**
@@ -238,18 +257,22 @@ async function readBeforeClose(store: Store, row: MirroredRow, remoteIssues: Rem
 /** Closes the mirrored issue `row` on its remote where it was last updated at `updatedAt`, then records what the remote holds. Never rejects. */
 async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, updatedAt: string, remoteIssues: RemoteIssueWriter): Promise<string> {
   const remote = String(row.remote);
+  const began = new Date().toISOString();
   try {
     // Asked once the issue is read, right before the close is sent: what the Human did meanwhile counts. A state of theirs on its way, a close
-    // too, is let through, with the reason they gave; and one that closed the issue leaves nothing to close.
+    // too, is let through, with the reason they gave; one that closed the issue leaves nothing to close, and one that unticked an outcome no reason to.
     const beforeSend: BeforeSend = () => {
       const isTheirsUnderWay = store.pendingChanges.live(row.id).some((change) => change.field === "state" && isSending(change, Date.now()));
-      return isTheirsUnderWay || store.getIssue(row.id)?.state !== "open" || isKeptOpen(store, row.id) ? false : [];
+      const now = store.getIssue(row.id);
+      return isTheirsUnderWay || now?.state !== "open" || unsettledLine(now) !== null || isKeptOpen(store, row.id) ? false : [];
     };
     const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: updatedAt }, { state: "closed" }, beforeSend);
+    // One called off was not tried, so it is due again once what called it off is over (`issuesNoLongerKeptOpen`).
+    if (!answer.ok && answer.stopped) clearCloseIntent(store, actor, row.id);
     if (!answer.ok) return `issue ${row.id} stays open: its work is all on the base branch, but ${remote} did not close it: ${answer.why}`;
     // Closed by somebody else: the next sync reads by whom, with their reason.
     if (answer.unsent) return `issue ${row.id} is closed on ${remote} already, so tmb leaves it as it was closed`;
-    followOwnWrite(store, actor, row.id, answer, []);
+    followOwnWrite(store, actor, row.id, answer, [], began);
     if (answer.issue.state !== "closed") return `issue ${row.id} stays open: ${remote} did not close it`;
     // Read again after the wait: a poll may have brought the close in meanwhile.
     const now = store.mirror.rowOf("issue", row.id) ?? row;

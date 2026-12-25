@@ -8,7 +8,7 @@
 // The engine and the syncer decide what becomes of a row (tools/handlers/pending-changes.ts); this file only finds and writes the rows.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
-import { newId } from "../platform/index.ts";
+import { GH_TIMEOUT_MS, newId } from "../platform/index.ts";
 import { LIVE_PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts";
 
 /** An issue's state with its status, which say one thing and so are one value; a part a change does not name is left out, and the remote sets it. */
@@ -39,8 +39,8 @@ export type PendingChange = {
   theirs: Theirs | null;
   /**
    * Until when a send of it may reach, or have reached, the remote, whatever became of the row since: the mark by which the run that sends it
-   * knows the row as its own, and once that send is over the time it ended. Null when none was made, or the remote named another value or took nothing. A row
-   * just asked for has one too, until its call has read the issue.
+   * knows the row as its own, and once that send is over the time it ended. Null when none was made, the remote named another value or took nothing, or, of a
+   * body, a read that began after that time showed another. A body the remote held already has the time that was read, and a row just asked for a mark until its call has read the issue.
    */
   sendingUntil: string | null;
 };
@@ -95,11 +95,20 @@ export const changeField = (name: string): string => (name === "status" ? "state
 /** What a change is called to a person: its field, or which of the state and the status it names. Only a text may lack its value. */
 export const changeLabel = ({ field, value }: { field: string; value?: FieldValue }): string => (field === "state" ? Object.keys(value as StateWithStatus).join(", ") : field);
 
-/** Whether some run is sending the change at `now`. */
-export const isSending = ({ sendingUntil }: PendingChange, now: number): boolean => sendingUntil !== null && Date.parse(sendingUntil) > now;
+/** How long a send that has started may still reach the remote: the time limit of the three requests it makes at most, the priority's being apart, and one more. */
+export const SENDING_MS = 4 * GH_TIMEOUT_MS;
 
-/** Whether the remote may hold the change's value as the Human asked for it: they still do, the remote took or held it, or a send of it may have reached the remote. Not one given up, replaced or refused before that. */
-export const mayHaveLanded = ({ state, sendingUntil }: PendingChange): boolean => isLive({ state }) || LANDED.includes(state) || sendingUntil !== null;
+/** Whether a send that can last until `until` may still be under way at `now`. One further off than a send can last was set before the clock was put back, so it is over. */
+export function isUnderWay(until: string, now: number): boolean {
+  const left = Date.parse(until) - now;
+  return left > 0 && left <= SENDING_MS;
+}
+
+/** Whether some run is sending the change at `now`. */
+export const isSending = ({ sendingUntil }: PendingChange, now: number): boolean => sendingUntil !== null && isUnderWay(sendingUntil, now);
+
+/** Whether the remote may hold the change's value as the Human asked for it: they still do, or the remote took or held it, or a send of it may have reached the remote, and no read since then showed another. Not one given up, replaced or refused before that. */
+export const mayHaveLanded = ({ state, sendingUntil }: PendingChange): boolean => isLive({ state }) || sendingUntil !== null;
 
 /** Why a change was settled that the Human asked for another value after. */
 export const REPLACED = "the Human asked for another value later";
@@ -210,6 +219,14 @@ export class PendingChangeRepository {
   /** Every change of the issue, settled ones too, oldest first. */
   list(issueId: string): PendingChange[] {
     return (this.log.db.query("SELECT * FROM pending_changes WHERE issue_id = ? ORDER BY id").all(issueId) as PendingChangeRow[]).map(toPendingChange);
+  }
+
+  /** The open issues whose state the Human changed or named. */
+  issuesWithStates(): string[] {
+    const rows = this.log.db
+      .query("SELECT DISTINCT issue_id AS id FROM pending_changes JOIN issues ON issues.id = issue_id WHERE field = 'state' AND issues.state = 'open'")
+      .all() as { id: string }[];
+    return rows.map((row) => row.id);
   }
 
   /** The issues now mirrored from `remote`, as host/owner/name, that have a change to be sent, the oldest change first. */
