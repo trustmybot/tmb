@@ -90,10 +90,15 @@ const earlierGroups = (earlier: Answered | null, area: string | null, repo: stri
 export function GraphSearch({ repo }: { repo: string | null }) {
   const area = useHashParam(SEARCH_AREA_PARAM) || null;
   const [text, setText] = useState('');
-  /** The key of the result the person moved to, which holds while the results around it change. */
+  /** The key of the result the person moved to, which holds while the results around it change, in one repo and area: each repo's graph has ids of its own. */
   const [movedTo, setMovedTo] = useState<string | null>(null);
+  const [movedIn, setMovedIn] = useState({ repo, area });
+  if (movedIn.repo !== repo || movedIn.area !== area) {
+    setMovedIn({ repo, area });
+    setMovedTo(null);
+  }
   const [earlier, setEarlier] = useState<Answered | null>(null);
-  /** Whether an empty box shows what its area holds: while the search is in use, until a result is opened. */
+  /** Whether an empty box shows what its area holds: while the search is in use, until a result is opened or the search is closed. */
   const [isBrowsing, setIsBrowsing] = useState(false);
   const listId = useId();
   const query = text.trim();
@@ -151,10 +156,7 @@ export function GraphSearch({ repo }: { repo: string | null }) {
     e.preventDefault();
   };
   const optionProps = (index: number) => ({ id: optionId(index), role: 'option', 'aria-selected': index === at, href: results[index]!.href, onClick: leave });
-  const searchAllAreas = () => {
-    setMovedTo(null);
-    replaceHash(hrefWith({ [SEARCH_AREA_PARAM]: null }));
-  };
+  const searchAllAreas = () => replaceHash(hrefWith({ [SEARCH_AREA_PARAM]: null }));
 
   return (
     <ExpandingSearch
@@ -166,6 +168,7 @@ export function GraphSearch({ repo }: { repo: string | null }) {
       className="relative min-w-0"
       scope={area === null ? undefined : { label: `in ${area}`, onRemove: searchAllAreas }}
       onLeave={() => setIsBrowsing(false)}
+      onClose={leave}
       inputProps={{ role: 'combobox', autoComplete: 'off', 'aria-autocomplete': 'list', 'aria-expanded': groups !== null && groups.length > 0, 'aria-controls': listId, 'aria-activedescendant': activeId, onKeyDown, onFocus: browse, onClick: browse }}
     >
       {groups === null && closest === null && failure === null && !isSearching ? null : (

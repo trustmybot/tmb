@@ -35,7 +35,19 @@ export type GraphSearchReport = Record<
   | "failed"
   | "afterFailure"
   | "areaLoading"
-  | "areaFailed",
+  | "areaFailed"
+  | "chosenInRepo"
+  | "enterInOtherRepo"
+  | "backInRepo"
+  | "chosenInProject"
+  | "enterInArea"
+  | "backInProject"
+  | "chosenInArea"
+  | "enterAfterLabel"
+  | "afterEscape"
+  | "sameWordsAfterEscape"
+  | "afterCloseButton"
+  | "afterClearingAndEscape",
   ListState
 >;
 
@@ -96,6 +108,10 @@ async function main(): Promise<void> {
   };
   const press = async (key: string) => {
     await act(async () => void field().dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true })));
+    await settle();
+  };
+  const clickOn = async (label: string) => {
+    await act(async () => page.querySelector(`button[aria-label="${label}"]`)!.click());
     await settle();
   };
   const goTo = async (hash: string) => {
@@ -183,6 +199,55 @@ async function main(): Promise<void> {
   report.areaLoading = state();
   await fail();
   report.areaFailed = state();
+
+  await goTo("#/code");
+  await inRepo("web");
+  await type("zz");
+  await answer(code(hit(5, "zz")));
+  await press("ArrowDown");
+  report.chosenInRepo = state();
+  await inRepo("docs");
+  await answer(code(hit(5, "other")));
+  await press("Enter");
+  report.enterInOtherRepo = state();
+  await inRepo("web");
+  report.backInRepo = state();
+
+  await goTo("#/code");
+  await type("zz");
+  await press("ArrowDown");
+  report.chosenInProject = state();
+  await goTo("#/code?area=shop");
+  await answer(code(hit(5, "zz")));
+  await press("Enter");
+  report.enterInArea = state();
+  await goTo("#/code");
+  report.backInProject = state();
+  await type("zz");
+  await goTo("#/code?area=shop");
+  await press("ArrowDown");
+  report.chosenInArea = state();
+  await clickOn("Remove “in shop” from the search");
+  await press("Enter");
+  report.enterAfterLabel = state();
+
+  await goTo("#/code");
+  await type("zz");
+  await press("ArrowDown");
+  await press("Escape");
+  await type("zzz");
+  report.afterEscape = state();
+  await answer(code(hit(6, "zzz")));
+  await type("zz");
+  report.sameWordsAfterEscape = state();
+  await clickOn("Close search");
+  await type("zzzz");
+  report.afterCloseButton = state();
+  await answer(code(hit(7, "zzzz")));
+  await type("");
+  await press("Escape");
+  await type("zzzzz");
+  report.afterClearingAndEscape = state();
 
   process.stdout.write(JSON.stringify(report));
   process.exit(0);

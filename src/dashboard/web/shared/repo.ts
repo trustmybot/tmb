@@ -9,8 +9,8 @@ export { REPO_PARAM };
 /** GET /api/graph/repos: the workspace's working repos, none in a project of one repo. */
 export type RepoList = { repos: string[] };
 
-/** The filter as a page reads it: the repos to choose from, the chosen one (null for every repo), and whether the list has come. */
-export type RepoChoice = { repos: string[]; chosen: string | null; ready: boolean };
+/** The filter as a page reads it: the repos to choose from, the chosen one (null for every repo), whether the list has come or failed, and why it failed. */
+export type RepoChoice = { repos: string[]; chosen: string | null; ready: boolean; error: Error | null };
 
 /** The repo the address names, when the workspace has it; anything else reads as every repo. */
 export const chosenRepo = (named: string | null, repos: readonly string[]): string | null => (named !== null && repos.includes(named) ? named : null);
@@ -23,7 +23,7 @@ export function useRepoFilter(): RepoChoice {
   const list = useApi<RepoList>('graph/repos');
   const ready = list.data !== undefined || list.isError;
   const repos = list.data?.repos ?? [];
-  return { repos, chosen: ready ? chosenRepo(named, repos) : null, ready };
+  return { repos, chosen: ready ? chosenRepo(named, repos) : null, ready, error: list.data === undefined ? list.error : null };
 }
 
 /** A page's read of `path` for the chosen repo, made once the repo list says which repo that is. */
