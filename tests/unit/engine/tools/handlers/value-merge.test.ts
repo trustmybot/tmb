@@ -39,7 +39,7 @@ describe("a body", () => {
 
   test("with another number of lines in the block both changed is in conflict there alone", () => {
     const theirs = LIST.replace("Intro", "Their intro").replace("- [ ] three", "- [ ] three, theirs");
-    expect(body(LIST, LIST.replace("- [ ] three", "- [ ] three\n- [ ] four"), theirs)).toEqual({ value: LIST.replace("Intro", "Their intro").replace("- [ ] three", "- [ ] three\n- [ ] four"), isConflict: true, isBlockWhole: true });
+    expect(body(LIST, LIST.replace("- [ ] three", "- [ ] three\n- [ ] four"), theirs)).toEqual({ value: LIST.replace("Intro", "Their intro").replace("- [ ] three", "- [ ] three\n- [ ] four"), isConflict: true, withTheirBlocks: theirs });
   });
 
   test.each([
@@ -56,7 +56,7 @@ describe("a body", () => {
   });
 
   test("from none, written on both sides, is in conflict with the user's text kept", () => {
-    expect(body("", "Mine", "Theirs")).toEqual({ value: "Mine", isConflict: true, isBlockWhole: true });
+    expect(body("", "Mine", "Theirs")).toEqual({ value: "Mine", isConflict: true, withTheirBlocks: "Theirs" });
   });
 
   test("keeps the white space its first line begins with", () => {

@@ -11,9 +11,10 @@ export const isMergedField = (field: string): field is MergedField => (MERGED_FI
 
 /**
  * A merged value. In conflict it holds the user's version of what both sides changed differently, and the remote's changes everywhere else.
- * `isBlockWhole` where one such block of a body could not be told apart line by line, so all of it is the user's.
+ * Where such a block of a body could not be told apart line by line, all of it is the user's, and `withTheirBlocks` is the same value with the
+ * remote's text in each such block.
  */
-export type Merged = { value: FieldValue; isConflict: boolean; isBlockWhole?: true };
+export type Merged = { value: FieldValue; isConflict: boolean; withTheirBlocks?: FieldValue };
 
 const isNames = (value: FieldValue | undefined): value is readonly string[] => Array.isArray(value);
 
@@ -51,7 +52,9 @@ function mergeBody(base: string, mine: string, theirs: string, merge: typeof mer
   const [from, ours, held] = [isLineText ? base : bare(base), own?.text ?? mine, theirs].map(normalBody) as [string, string, string];
   if (from === held || ours === held) return { value: mine, isConflict: false };
   const merged = ours === from ? { value: held, isConflict: false } : mergeLines(from, ours, held, merge);
-  return merged === null || own === null ? merged : { ...merged, value: writeAttribution(merged.value, own) };
+  if (merged === null || own === null) return merged;
+  const { value, withTheirBlocks } = merged;
+  return { ...merged, value: writeAttribution(value, own), ...(withTheirBlocks === undefined ? {} : { withTheirBlocks: writeAttribution(withTheirBlocks, own) }) };
 }
 
 type Block = { mine: string[]; base: string[]; theirs: string[] };
@@ -59,7 +62,7 @@ type Block = { mine: string[]; base: string[]; theirs: string[] };
 /** The fewest characters git writes a conflict's marker with. */
 const MARKER_MIN = 7;
 
-function mergeLines(base: string, mine: string, theirs: string, merge: typeof mergeFile): (Merged & { value: string }) | null {
+function mergeLines(base: string, mine: string, theirs: string, merge: typeof mergeFile): (Merged & { value: string; withTheirBlocks?: string }) | null {
   const files = { base, mine, theirs };
   for (const side of ["base", "mine", "theirs"] as const) if (files[side] !== "") files[side] += "\n";
   // Longer than any run in the texts, so no line of theirs reads as a marker.
@@ -69,17 +72,19 @@ function mergeLines(base: string, mine: string, theirs: string, merge: typeof me
   if (merged === null) return null;
   const marks = { mine: `${"<".repeat(size)} mine`, base: `${"|".repeat(size)} base`, theirs: "=".repeat(size), end: `${">".repeat(size)} theirs` };
   const lines: string[] = [];
+  const withTheirBlocks: string[] = [];
   let block: Block | null = null;
   let side: keyof Block = "mine";
   let [blocks, isConflict, isBlockWhole] = [0, false, false];
   for (const line of merged.text.split("\n")) {
     if (line === marks.mine) [block, side] = [{ mine: [], base: [], theirs: [] }, "mine"];
-    else if (block === null) lines.push(line);
+    else if (block === null) [lines, withTheirBlocks].forEach((each) => each.push(line));
     else if (line === marks.base) side = "base";
     else if (line === marks.theirs) side = "theirs";
     else if (line === marks.end) {
       const settled = settleBlock(block);
       lines.push(...settled.lines);
+      withTheirBlocks.push(...(settled.isWhole ? block.theirs : settled.lines));
       isConflict ||= settled.isConflict;
       isBlockWhole ||= settled.isWhole;
       [block, blocks] = [null, blocks + 1];
@@ -87,7 +92,7 @@ function mergeLines(base: string, mine: string, theirs: string, merge: typeof me
   }
   // A program that is not git, or an answer cut short, is no merge.
   if (block !== null || (blocks === 0) !== merged.isClean) return null;
-  return { value: normalBody(lines.join("\n")), isConflict, ...(isBlockWhole ? { isBlockWhole } : {}) };
+  return { value: normalBody(lines.join("\n")), isConflict, ...(isBlockWhole ? { withTheirBlocks: normalBody(withTheirBlocks.join("\n")) } : {}) };
 }
 
 /** Git reports edits of neighbouring lines as one conflict. Where all three versions have as many lines, each line is settled by itself; else the user's stand. */

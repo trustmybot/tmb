@@ -113,27 +113,23 @@ export const sentUntil = (store: Store, { issueId, field, state, sendingUntil }:
  * A change merged with the value the remote holds; null where it cannot be. The one rule for the base: a change is merged from the value it was
  * made over (`replacedBy`), and what the user's own older sends made of the remote's value since is no change of somebody else's, so it is
  * taken out of `held` first, the newest send first: `from` is what is left. Where the value is not guarded, no such send is in doubt. Only sends
- * older than `before` count.
+ * older than `before` count. Where the lines of a send cannot be told from somebody else's, the text it replaced stands there, and the user is asked.
  */
 export function mergeOnto(store: Store, change: PendingChange, held: FieldValue, { isGuarded, before = change.id }: { isGuarded: boolean; before?: string }): (Merged & { from: FieldValue }) | null {
   const { field, value } = change;
   if (!isMergedField(field)) return null;
   const base = replacedBy(change);
   let theirs = held;
+  let isInDoubt = false;
   for (const older of isGuarded ? unseenSends(store, change, before) : []) {
     const replaced = replacedBy(older);
     const without = replaced === undefined ? null : mergeValue(field, older.value, theirs, replaced);
     if (without === null) return null;
-    if (without.isBlockWhole) {
-      // Its lines cannot be told from somebody else's there, so the user is asked, with their newest text for that block.
-      const over = mergeValue(field, base, value, replaced!);
-      const asked = over && mergeValue(field, older.value, over.value, theirs);
-      return asked && { ...asked, isConflict: true, from: held };
-    }
-    theirs = without.value;
+    isInDoubt ||= without.withTheirBlocks !== undefined;
+    theirs = without.withTheirBlocks ?? without.value;
   }
   const merged = mergeValue(field, base, value, theirs);
-  return merged && { ...merged, from: theirs };
+  return merged && { ...merged, isConflict: merged.isConflict || isInDoubt, from: theirs };
 }
 
 /** The user's older sends of the value that the remote may hold and the value `change` was made over does not show, the newest first. */
