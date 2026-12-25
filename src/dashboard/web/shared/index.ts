@@ -2,7 +2,7 @@
 export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
 export { Avatar } from './Avatar.tsx';
 export { BackButton } from './BackButton.tsx';
-export { EntryRow, hostAndModel, MARKER, MarkerTile } from './EntryRow.tsx';
+export { EntryRow, hostAndModel, MARKER, MarkerTile, RailEntry } from './EntryRow.tsx';
 export { HOST_NOT_RECORDED, hostWords } from './hosts.ts';
 export { SmallTaskRow, TaskRow } from './TaskRow.tsx';
 export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide, drawerWidth } from './Drawer.tsx';

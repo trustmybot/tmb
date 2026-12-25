@@ -1,5 +1,5 @@
 // One entry of a list of work: a marker tile, then a disclosure whose summary names the entry and whose body
-// holds its details. The Task page's Timeline joins its entries by a rail; a list of tasks draws none.
+// holds its details. A timeline joins its entries by a rail.
 import type { Icon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { Actor } from '../api/index.ts';
@@ -22,28 +22,38 @@ export function hostAndModel(run: { host?: unknown; model?: unknown; requested_m
   return [host ? hostName(String(host)) : null, runModelText(run.model, run.requested_model)];
 }
 
-type EntryRowProps = {
+type RailEntryProps = {
   marker: ReactNode;
-  summary: ReactNode;
   /** Draws the line to the next entry and leaves room for it. */
   rail?: boolean;
-  /** Keeps the summary on one line; what does not fit is cut by the parts that truncate. */
-  oneLine?: boolean;
   children: ReactNode;
 } & Omit<ComponentProps<'li'>, 'children' | 'className'>;
 
-export function EntryRow({ marker, summary, rail = false, oneLine = false, children, ...item }: EntryRowProps) {
+/** An entry's place on the rail: its marker, the line to the next entry, and beside them whatever the entry holds. */
+export function RailEntry({ marker, rail = false, children, ...item }: RailEntryProps) {
   return (
     <li className="flex gap-3" {...item}>
       <div className="flex w-10 shrink-0 flex-col items-center">
         {marker}
         {rail ? <span aria-hidden="true" className="w-0.5 flex-1 bg-(--tmb-line)" /> : null}
       </div>
-      <div className={`min-w-0 flex-1 ${rail ? 'pb-3' : ''}`}>
-        <Disclosure summary={summary} oneLine={oneLine}>
-          {children}
-        </Disclosure>
-      </div>
+      <div className={`min-w-0 flex-1 ${rail ? 'pb-3' : ''}`}>{children}</div>
     </li>
+  );
+}
+
+type EntryRowProps = {
+  summary: ReactNode;
+  /** Keeps the summary on one line; what does not fit is cut by the parts that truncate. */
+  oneLine?: boolean;
+} & RailEntryProps;
+
+export function EntryRow({ summary, oneLine = false, children, ...entry }: EntryRowProps) {
+  return (
+    <RailEntry {...entry}>
+      <Disclosure summary={summary} oneLine={oneLine}>
+        {children}
+      </Disclosure>
+    </RailEntry>
   );
 }

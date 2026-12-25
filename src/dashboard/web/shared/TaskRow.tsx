@@ -1,5 +1,5 @@
-// A task on one line, wherever a page lists tasks: its title, its state as icon and word, then the agent facts
-// the record holds. Medium is an entry that opens to the full intent; small is the title and state alone.
+// A task on one line, wherever a page lists tasks: the word Task, its title, its state as icon and word, then the
+// agent facts the record holds; the title is cut before the worker's host and model are. Medium is an entry that opens to the full intent; small is the title and state alone.
 import { FileIcon } from '@primer/octicons-react';
 import { Fragment, type ReactNode } from 'react';
 import type { LinkedTask, PullRequestTask } from '../api/index.ts';
@@ -28,32 +28,43 @@ function TaskHead({ task }: { task: LinkedTask }) {
   );
 }
 
-/** The facts the record holds of a task, in the order the row shows them; one it lacks is left out. */
-function taskFacts(task: PullRequestTask): ReactNode[] {
-  return [
-    ...hostAndModel(task, hostWords),
+const present = (facts: ReactNode[]) => facts.filter((fact) => fact !== null);
+
+/** The facts the record holds of a task after its worker, in the order the row shows them; one it lacks is left out. */
+function laterFacts(task: PullRequestTask): ReactNode[] {
+  return present([
     task.closed_at ? <>closed <RelativeTime value={task.closed_at} /></> : null,
     task.work_ms === null ? null : `took ${durationText(task.work_ms)}`,
     task.agent_runs > 0 ? `${task.agent_runs} ${task.agent_runs === 1 ? 'run' : 'runs'}` : null,
     task.tokens.total === null ? null : <TaskTokens tokens={task.tokens} named />,
     task.amount.totals.length > 0 ? <TaskAmount amount={task.amount} /> : null,
     task.commit_sha ? <Sha sha={task.commit_sha} /> : null,
-  ].filter((fact) => fact !== null);
+  ]);
 }
 
-export function TaskRow({ task }: { task: PullRequestTask }) {
+const FACTS = 'text-xs text-fg-muted';
+
+/** `rail` joins the row to the next one, as an entry of a timeline. */
+export function TaskRow({ task, rail = false }: { task: PullRequestTask; rail?: boolean }) {
+  const worker = present(hostAndModel(task, hostWords));
+  const later = laterFacts(task);
   return (
     <EntryRow
       data-task-row={task.state}
       oneLine
+      rail={rail}
       marker={task.kind === DOCS_KIND ? <MarkerTile icon={FileIcon} /> : <Avatar author="worker" size={MARKER.avatar} />}
       summary={
         <>
+          <span data-entry-kind className={`shrink-0 font-semibold ${FACTS}`}>Task</span>
           <TaskHead task={task} />
-          <span data-task-facts className="min-w-[30%] flex-1 truncate text-xs text-fg-muted">
-            {taskFacts(task).map((fact, i) => (
+          {worker.length > 0 ? (
+            <span data-task-worker className={`min-w-0 truncate sm:shrink-0 ${FACTS}`}>{worker.join(' · ')}</span>
+          ) : null}
+          <span data-task-facts className={`min-w-0 flex-1 truncate sm:min-w-[20%] ${FACTS}`}>
+            {later.map((fact, i) => (
               <Fragment key={i}>
-                {i > 0 ? ' · ' : null}
+                {i > 0 || worker.length > 0 ? ' · ' : null}
                 {fact}
               </Fragment>
             ))}

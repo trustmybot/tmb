@@ -1,7 +1,7 @@
-import { GitBranchIcon } from '@primer/octicons-react';
-import { useState } from 'react';
+import { ChevronRightIcon, GitBranchIcon, IssueClosedIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
+import { useId, useState } from 'react';
 import { type PullRequestDetail, type PullRequestTask, type Row, type TitledState, useApi } from '../../api/index.ts';
-import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, exactCount, hrefFor, listValues, Loading, MayComeFrom, MUTED_DASH, pullRequestStatus, RemoteLink, Sha, shaCell, TaskRow, time } from '../../shared/index.ts';
+import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, exactCount, hrefFor, listValues, Loading, MayComeFrom, MarkerTile, MUTED_DASH, pullRequestStatus, RailEntry, RemoteLink, Sha, shaCell, statusLook, TaskRow, time } from '../../shared/index.ts';
 import { Button, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
 import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
@@ -26,10 +26,11 @@ const FAILED_CHECK_COLUMNS: Column[] = [
   { key: 'ended_at', header: 'Time', title: 'When it failed', cell: time('ended_at') },
 ];
 
-/** The task states that still need someone, drawn first in a group. */
+/** The task states that still need someone, which a long group never hides. */
 const NEEDS_ATTENTION: ReadonlySet<string> = new Set(['in_progress', 'in_review', 'failed']);
 const ABANDONED = 'abandoned';
-/** A group's settled tasks past this many wait behind "Show all". */
+const CLOSED = 'closed';
+/** A group shows this many of its settled tasks, the newest; the earlier ones wait behind "Show all". */
 const SETTLED_SHOWN = 10;
 /** A pull request of one issue and this many tasks or fewer lists them as recorded, with nothing folded. */
 const UNGROUPED_UP_TO = 5;
@@ -54,78 +55,125 @@ export function issueGroups(issues: readonly Closed[], tasks: readonly PullReque
   return [...groups.values()].sort((a, b) => Number(a.key === OTHER_TASKS) - Number(b.key === OTHER_TASKS));
 }
 
-const TaskRows = ({ tasks }: { tasks: readonly PullRequestTask[] }) => (
-  <ol className="space-y-2">
-    {tasks.map((task) => (
-      <TaskRow key={task.id} task={task} />
+/** Tasks as a timeline of their own, in the order given: each an entry joined to the next by the rail. */
+const TaskTimeline = ({ tasks }: { tasks: readonly PullRequestTask[] }) => (
+  <ol data-task-timeline>
+    {tasks.map((task, i) => (
+      <TaskRow key={task.id} task={task} rail={i < tasks.length - 1} />
     ))}
   </ol>
 );
 
-/** A group's tasks: those that need attention, then the settled ones newest first and cut to a few, then the abandoned ones folded. */
+/** A group's tasks, oldest first as the read gives them: those that need attention and the newest few settled ones, then the abandoned ones folded. */
 function GroupTasks({ tasks }: { tasks: readonly PullRequestTask[] }) {
   const [showsAll, setShowsAll] = useState(false);
-  const attention = tasks.filter((task) => NEEDS_ATTENTION.has(task.state));
   const abandoned = tasks.filter((task) => task.state === ABANDONED);
-  const settled = tasks.filter((task) => !NEEDS_ATTENTION.has(task.state) && task.state !== ABANDONED).reverse();
-  const shown = showsAll ? settled : settled.slice(0, SETTLED_SHOWN);
+  const settled = tasks.filter((task) => !NEEDS_ATTENTION.has(task.state) && task.state !== ABANDONED);
+  const hidden = new Set(showsAll ? [] : settled.slice(0, -SETTLED_SHOWN));
   return (
     <div className="space-y-2">
-      <TaskRows tasks={[...attention, ...shown]} />
-      {shown.length < settled.length ? (
-        <Button size="small" onClick={() => setShowsAll(true)}>{`Show all ${exactCount(settled.length)}`}</Button>
-      ) : null}
+      {hidden.size > 0 ? <Button size="small" onClick={() => setShowsAll(true)}>{`Show all ${exactCount(settled.length)}`}</Button> : null}
+      <TaskTimeline tasks={tasks.filter((task) => task.state !== ABANDONED && !hidden.has(task))} />
       {abandoned.length > 0 ? (
         <Disclosure summary={`Abandoned (${exactCount(abandoned.length)})`}>
-          <TaskRows tasks={abandoned} />
+          <TaskTimeline tasks={abandoned} />
         </Disclosure>
       ) : null}
     </div>
   );
 }
 
-function GroupHeading({ group }: { group: IssueGroup }) {
-  const { issue, closed, tasks } = group;
+/** How many tasks a group has, then how many stand in each state, a state of none left out: "4 tasks · 3 done, 1 in progress". */
+export function tasksSummary(tasks: readonly PullRequestTask[]): string {
+  if (tasks.length === 0) return 'No tasks';
+  const inState = new Map<string, number>();
+  for (const { state } of tasks) inState.set(state, (inState.get(state) ?? 0) + 1);
+  const counts = [...inState].sort(([, a], [, b]) => b - a).map(([state, count]) => `${exactCount(count)} ${statusLook(state).word}`);
+  return `${exactCount(tasks.length)} ${tasks.length === 1 ? 'task' : 'tasks'} · ${counts.join(', ')}`;
+}
+
+const ENTRY_INSET = 'px-4 py-2';
+const GROUP_FACT = 'text-xs font-normal text-fg-muted';
+
+function GroupName({ group }: { group: IssueGroup }) {
+  const { issue, closed } = group;
+  if (issue === null && closed === null) return <span className="font-semibold">{OTHER_TASKS}</span>;
   return (
-    <h4 className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-fg">
+    <>
+      <span data-entry-kind className={`shrink-0 font-semibold ${GROUP_FACT}`}>Issue</span>
       {issue !== null ? (
         <>
-          <a href={hrefFor('issue', issue.id)} title={issue.title} className={`${ENTITY_LINK} min-w-0 truncate font-semibold`}>
+          <a href={hrefFor('issue', issue.id)} title={issue.title} className={`${ENTITY_LINK} min-w-0 truncate font-semibold`} onClick={(e) => e.stopPropagation()}>
             {issue.title}
           </a>
           <Badge value={issue.state} />
         </>
-      ) : closed !== null ? (
-        <RemoteLink href={closed.url}>{`Issue #${closed.number}, not in this record`}</RemoteLink>
       ) : (
-        <span className="font-semibold">{OTHER_TASKS}</span>
+        <RemoteLink href={closed!.url}>{`#${closed!.number}, not in this record`}</RemoteLink>
       )}
-      <span className="text-xs font-normal text-fg-muted">{[closed === null ? null : 'this pull request closes it', tasks.length === 0 ? null : `${exactCount(tasks.length)} ${tasks.length === 1 ? 'task' : 'tasks'}`].filter((fact) => fact !== null).join(' · ')}</span>
-    </h4>
+    </>
   );
 }
 
-/** The work a pull request belongs to: its feature branch, then each issue it serves with the tasks beneath it. */
+const groupIcon = ({ issue, closed }: IssueGroup) => (issue === null && closed === null ? TasklistIcon : issue?.state === CLOSED ? IssueClosedIcon : IssueOpenedIcon);
+
+/** One issue as an entry of the timeline: its icon on the rail, a header that names it and unfolds it, and beneath, its tasks as a timeline of their own. It starts folded; a group of no task has neither fold control nor body. */
+function IssueEntry({ group, rail, listsAsRecorded }: { group: IssueGroup; rail: boolean; listsAsRecorded: boolean }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const bodyId = useId();
+  const { issue, closed, tasks } = group;
+  const folds = tasks.length > 0;
+  return (
+    <RailEntry data-issue-group marker={<MarkerTile icon={groupIcon(group)} />} rail={rail}>
+      <div className="tmb-card">
+        <div
+          data-group-header
+          className={`flex min-w-0 items-center gap-2 rounded-card text-sm ${ENTRY_INSET} ${folds ? `cursor-pointer hover:bg-(--tmb-surface-hover) ${isOpen ? 'rounded-b-none' : ''}` : ''}`}
+          onClick={folds ? () => setIsOpen(!isOpen) : undefined}
+        >
+          {folds ? (
+            <button type="button" aria-expanded={isOpen} aria-controls={bodyId} aria-label={`Tasks of ${issue?.title ?? OTHER_TASKS}`} className="grid size-6 shrink-0 place-items-center rounded-control text-fg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)">
+              <ChevronRightIcon size={16} aria-hidden="true" className={`transition-transform motion-reduce:transition-none ${isOpen ? 'rotate-90' : ''}`} />
+            </button>
+          ) : null}
+          <h4 className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-fg">
+            <GroupName group={group} />
+            <span className={GROUP_FACT}>{[closed === null ? null : 'this pull request closes it', tasksSummary(tasks)].filter((fact) => fact !== null).join(' · ')}</span>
+          </h4>
+        </div>
+        {folds ? (
+          <div id={bodyId} hidden={!isOpen} className="border-t border-(--tmb-line) px-4 py-3">
+            {listsAsRecorded ? <TaskTimeline tasks={tasks} /> : <GroupTasks tasks={tasks} />}
+          </div>
+        ) : null}
+      </div>
+    </RailEntry>
+  );
+}
+
+/** The work a pull request belongs to, as a timeline: its feature branch, then each issue it serves as an entry that unfolds to its tasks. */
 function IssuesAndTasks({ pull, issues, tasks }: { pull: Row; issues: PullRequestDetail['issues']; tasks: PullRequestTask[] }) {
   const groups = issueGroups(issues, tasks);
   const isUngrouped = groups.length <= 1 && tasks.length <= UNGROUPED_UP_TO;
   return (
     <Section title="Issues and Tasks">
-      {pull['feature_id'] ? (
-        <a href={hrefFor('feature', pull['feature_id'])} className={`${ENTITY_LINK} inline-flex items-start gap-1 font-mono text-sm break-all`}>
-          <GitBranchIcon size={16} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
-          {String(pull['feature_name'])}
-        </a>
-      ) : null}
       {!pull['task_id'] && !pull['feature_id'] ? <Muted>{NOTHING_LINKED}</Muted> : null}
       {pull['feature_id'] && tasks.length === 0 ? <Muted>This feature branch has no task.</Muted> : null}
       {pull['closes'] === null ? <Muted>The issues it closes have not been read yet.</Muted> : issues.length === 0 ? <Muted>It closes no issue.</Muted> : null}
-      {groups.map((group) => (
-        <div key={group.key} data-issue-group className="space-y-2">
-          <GroupHeading group={group} />
-          {group.tasks.length === 0 ? null : isUngrouped ? <TaskRows tasks={group.tasks} /> : <GroupTasks tasks={group.tasks} />}
-        </div>
-      ))}
+      <ol className="empty:hidden">
+        {pull['feature_id'] ? (
+          <RailEntry data-feature-branch marker={<MarkerTile icon={GitBranchIcon} />} rail={groups.length > 0}>
+            <div className={`tmb-card ${ENTRY_INSET}`}>
+              <a href={hrefFor('feature', pull['feature_id'])} className={`${ENTITY_LINK} font-mono text-sm break-all`}>
+                {String(pull['feature_name'])}
+              </a>
+            </div>
+          </RailEntry>
+        ) : null}
+        {groups.map((group, i) => (
+          <IssueEntry key={group.key} group={group} rail={i < groups.length - 1} listsAsRecorded={isUngrouped} />
+        ))}
+      </ol>
     </Section>
   );
 }
