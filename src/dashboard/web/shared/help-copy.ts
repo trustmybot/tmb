@@ -42,7 +42,7 @@ const trajectoryStep = (page: TrajectoryPage): HelpStep => ({
   )}. When it is hidden, move the pointer to the left edge of the window to bring it out.`,
 });
 
-const TASK_USE = 'the work on a task, its reviews and the reviews of its whole feature branch. A branch review is counted in each task of its branch, so the tasks of a branch add up to more than the branch used.';
+const TASK_USE = 'the work on a task, its reviews and the reviews of its feature branch that covered it. A branch review is counted in each task it covered, so the tasks of a branch add up to more than the branch used.';
 
 /** The pages with no product tour of their own: the lists the Manage drawer shows over the Issues page, and one milestone's page. */
 type UntouredPage = 'milestones' | 'labels' | 'types';

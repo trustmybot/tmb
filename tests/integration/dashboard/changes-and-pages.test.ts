@@ -200,8 +200,9 @@ describe("every page shows its data", () => {
     await show("#/tasks", SEED.taskTitle, SEED.branch, SEED.featureName);
   });
 
-  test("one task: spec, and a timeline of its worker run, its check commands with their output, and its branch's review", async () => {
-    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Timeline", "Work 1", "stopped", "Review 1", "branch review, shared with 1 task", SEED.branch);
+  test("one task: spec, and a timeline of its worker run and its check commands with their output, without the branch review that did not cover it", async () => {
+    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Timeline", "Work 1", "stopped", SEED.branch);
+    expect(root.textContent).not.toContain("branch review");
   });
 
   test("one task whose spec is stored as a JSON object: the API sends an object and the page shows labelled fields", async () => {
