@@ -35,7 +35,7 @@ describe("command line", () => {
     expect(tmb(["issue", "show", id], project)).toContain("Newest decision: Pick the plain way");
 
     expect(tmb(["search", "plain"], project)).toContain(id);
-    expect(tmbJson<any[]>(["search", "plain"], project)[0].issueId).toBe(id);
+    expect(tmbJson(["search", "plain"], project).issues[0].issueId).toBe(id);
     expect(tmbJson<any[]>(["history", id], project).map((event) => event.data.state ?? "created")).toEqual(["created"]);
 
     // The planner writes issues, notes, features and tasks with its tools; the Human reads them.

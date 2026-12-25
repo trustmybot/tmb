@@ -131,7 +131,7 @@ export { DEFAULT_EXPLANATION_STYLE, EXPLANATION_HEADING, EXPLANATION_STYLES, typ
 export { baseCommit, gitFailure, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, resolveCommit, rootCommit, runGit, withoutHandOverVariables } from "./platform/index.ts";
 export { keepOutOfGit, releaseFromGit, trackedTargets, type GitTarget } from "./platform/index.ts";
 export { ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl } from "./platform/index.ts";
-export { areasOf, baseLanguages, BASE_LAYER, CALL_EDGES, type CallCounts, type CallState, codeGraphLoadFailure, countsOf, EXTRACTOR_VERSION, FUNCTION_KINDS, GRAPH_SCHEMA_VERSION, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, isLeftToNewerReader, type LanguageCount, LANGUAGES, languageCounts, languageNamed, layerNoteText, layerRow, listAreas, listConcepts, machinePlaces, type MapResult, MINIFIED, missingTools, newerGraphRefusal, notReadSummary, openGraphDb, openGraphDbReadOnly, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows, unplacedFiles } from "./graph/index.ts";
+export { areasOf, baseLanguages, BASE_LAYER, CALL_EDGES, type CallCounts, type CallState, codeGraphLoadFailure, countsOf, EXTRACTOR_VERSION, FUNCTION_KINDS, GRAPH_SCHEMA_VERSION, graphDbPath, hasOlderSchema, type Hit, type InstallOptions, installsOff, installTool, isLeftToNewerReader, type LanguageCount, LANGUAGES, languageCounts, languageNamed, layerNoteText, layerRow, listAreas, listConcepts, machinePlaces, type MapResult, MINIFIED, missingTools, newerGraphRefusal, notReadSummary, openGraphDb, openGraphDbReadOnly, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows, unplacedFiles } from "./graph/index.ts";
 export { checkCodeGraph, CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphBinaryFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, damagedCodeGraphFiles, forgetLoadFailure, loadedCodeGraph, makeCodeGraphSample, putCodeGraphInUse, runsChosenCodeGraph, whyNotLoaded } from "./graph/index.ts";
 export { type DatabaseDiagram, databaseDiagram, type DatabaseOverview, databaseOverview, diagramMermaid, UnknownDatabaseError } from "./graph/index.ts";
 export { baseBranchOf, baseLayerState, GraphUnusable, graphProblem, graphUnusable, indexProject, LeftToNewerReader, openView, resolveRepo } from "./workspace/index.ts";
@@ -143,6 +143,7 @@ export { ConflictError, type FieldConflict, HandlerError, NoRemoteWriterError, t
 export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreeRemoval, reviewWorktreesOf, taskCheckoutBlocker, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeatureSummary, type GraphAnswer, type IssueDetail, isPullRequestDetail, type PullRequestDetail, type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, type IssueList, type IssueUpdateResult, markLine, type OperationName, type PanelStatus, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type WaiveResult } from "./tools/handlers/index.ts";
+export { type CodeSearchAnswer, type CodeSearchQuestion, SEARCHED_KINDS, type SearchedKind, searchCode, type TopicFound } from "./tools/handlers/index.ts";
 export { beginHostStart, type HostStartPlan, PANEL_REVIEW, REVIEW_STRATEGIES, type RoleStartRequest } from "./tools/handlers/index.ts";
 export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
@@ -167,7 +168,7 @@ export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace
 export { DONE, RENAMED_STATES, STOP_CAUSES, type StopCause } from "./record/index.ts";
 export { FINISHED, STOPPED } from "./team/index.ts";
 export { briefly, CODE_GRAPH_KEY, RECORD_READ_WAIT_MS, type RecordReadListener, RERUN_KEY, SYNC_RUNNING_NOTE, type RolesListener, serveNoTools, serveTools, type SharedFoldersListener, type TmbFilesListener } from "./tools/index.ts";
-export { version, versionLine } from "./platform/index.ts";
+export { similarNames, version, versionLine } from "./platform/index.ts";
 
 export { githubGuardsOf, type GithubGuards } from "./platform/index.ts";
 export { DAY_MS, MINUTE_MS } from "./platform/index.ts";

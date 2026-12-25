@@ -67,7 +67,7 @@ describe("team_role_create signs its agent", () => {
   test.each([
     ["a reserved name", { ...DESIGNER, name: "worker" }],
     ["a bad name", { ...DESIGNER, name: "Designer!" }],
-    ["a permission the planner does not hold", { ...DESIGNER, permissions: ["review.record"] }],
+    ["a permission the planner may not lend", { ...DESIGNER, permissions: ["review.record"] }],
     ["a permission no role is granted", { ...DESIGNER, permissions: ["project.purge"] }],
   ])("a create refused for %s writes no row", async (_why, input) => {
     const refused = await session.call("team_role_create", input);

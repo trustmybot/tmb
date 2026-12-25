@@ -1,6 +1,6 @@
 // `tmb issue`: list and show issues. The planner records and changes them, with its tools.
 import { type Comment, type IssueDetail, type IssueList, type IssueProgress, isPullRequestDetail, type PullRequest, type PullRequestDetail, type PullRequestReview, type Shown, type ShownIssue, type ShownSummary } from "../../engine/index.ts";
-import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
+import { count, listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, who } from "./record.ts";
 
 export class IssueCommand extends RecordCommand {
@@ -53,12 +53,6 @@ export function leftOut(what: "title" | "text", { remoteAuthor, authorAssociatio
 function issueLine(issue: ShownSummary | ShownIssue): string {
   const title = issue.textWithheld === undefined ? issue.title : leftOut("title", issue, issue.remoteUrl);
   return `${issue.id}  ${(issue.status ?? issue.state).padEnd(11)}  ${title}${issue.milestone ? `  [${issue.milestone}]` : ""}`;
-}
-
-function count(value: string | undefined, flag: string): number | undefined {
-  if (value === undefined) return undefined;
-  if (!/^\d+$/.test(value)) throw new UsageError(`${flag} takes a whole number, got ${value}`);
-  return Number(value);
 }
 
 function formatList({ issues, total, nextOffset }: IssueList): string {

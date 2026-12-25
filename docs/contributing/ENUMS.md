@@ -407,15 +407,15 @@ Owned by the code (`FEATURE_STATES` in `src/engine/record/values.ts`, named in `
 |---|---|---|
 | `pass` | tmb | The commit may go on to its pull request |
 | `fail` | tmb | Blocking findings |
-| `panel` | tmb | One panel reviewer's report: its findings, never a verdict on the branch |
+| `panel` | tmb | One panel reviewer's report, or its answer to the other hosts' findings: never a verdict on the branch |
 
-Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`, the two the `feature_review` tool takes, and `PANEL_REPORT` in `src/engine/record/values.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`; one made from a checklist item a fail left undone also holds `undone`, true, and, when that item was a finding a panel reported, `reported`: `by`, the host and model that found it, and its `text`.
+Owned by the code (`VERDICTS` in `src/engine/tools/handlers/review-inputs.ts`, the two the `feature_review` tool takes, and `PANEL_REPORT` in `src/engine/record/values.ts`). There is no `escalate`. Each entry of `reviews.findings` is `{text, blocking}`; one made from a checklist item a fail left undone also holds `undone`, true, and, when that item was a finding a panel reported, `reported`: `by`, the host and model that found it, and its `text`. In a panel's answer, each entry made from a checklist item holds `reported` and `answers`: `review`, the report that holds the finding, and `note`, what the answer says of it.
 
 ### `runs.outcome` — how a run ended
 
 | Value | Meaning |
 |---|---|
-| `finished` | The run did what it was started for: a worker's task left `in_progress`, or a reviewer recorded a verdict or a panel report |
+| `finished` | The run did what it was started for: a worker's task left `in_progress`, or a reviewer recorded a verdict, a panel report or an answer |
 | `stopped` | The run ended any other way, including a reviewer host's session that ended before a verdict |
 
 Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.
@@ -640,7 +640,7 @@ Owned by the `@trustmybot/code-graph` package (its `EdgeType`); how each is prov
 | `files.summary_source` | `header` (a parsed file), `heading` (a file not parsed), `none` |
 | `files.language_type` | `programming`, `data`, `markup`, `prose`: Linguist's types, null for a file with no language |
 | `symbols.kind` | `file`, `type`, `function`, `method`, `field`, `global_variable`, `data_source`, `setting`, `selector`: the node labels ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#node-labels)) |
-| `misses.lookup` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_stats`, `code_graph_unresolved`, `code_graph_duplicates`, `code_graph_dead`, `code_graph_impact`, `code_graph_tests_for`, `code_graph_path`, `code_graph_edges`, `code_graph_diff`: every read lookup tmb serves |
+| `misses.lookup` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_stats`, `code_graph_unresolved`, `code_graph_duplicates`, `code_graph_dead`, `code_graph_impact`, `code_graph_tests_for`, `code_graph_path`, `code_graph_edges`, `code_graph_diff`, `code_search`: every read lookup tmb serves |
 
 Symbol and edge kinds are the one contract every language of the code graph meets (`NODE_LABELS` and `EdgeType` in the @trustmybot/code-graph package's `src/languages/contract.ts`).
 

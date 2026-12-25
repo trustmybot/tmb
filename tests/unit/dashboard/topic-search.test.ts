@@ -174,7 +174,8 @@ describe("the page's search", () => {
     const { concepts, areas } = search("sync");
     expect(concepts.first[0]).toEqual({ name: "Remote sync", kind: "flow", body: CONCEPTS.at(-1)!.body });
     expect(areas.first[0]).toEqual({ name: "syncer", purpose: AREAS.at(-1)!.purpose });
-    expect([concepts.first.length, concepts.total]).toEqual([5, 6]);
+    const every = search("sync syncer issue check").concepts;
+    expect([every.first.length, every.total]).toEqual([5, 6]);
   });
 
   test("ranks the name before the text before the code, and a word before another form of it", () => {
@@ -199,11 +200,11 @@ describe("the page's search", () => {
 
 describe("a query of more words than are searched", () => {
   const filler = Array.from({ length: 288 }, (_, i) => `zz${i}`);
-  const eleven = filler.slice(0, 11);
+  const ten = filler.slice(0, 10);
   const NOTE = "Searched the first 12 words";
 
-  test("searches the first 12 distinct ones, in the matcher and in the functions' names", () => {
-    const kept = [...eleven, ...eleven, "syncProject", ...filler.slice(11), "mcp", "main"].join(" ");
+  test("searches the first 12 distinct ones, two of them in syncProject, in the matcher and in the functions' names", () => {
+    const kept = [...ten, ...ten, "syncProject", ...filler.slice(10), "mcp", "main"].join(" ");
     expect(search(kept)).toEqual(search("syncProject"));
     expect(search([...filler.slice(0, 12), "syncProject"].join(" "))).toEqual(search("zzz"));
   });

@@ -113,19 +113,27 @@ describe("Codex with folders the user lets it write", () => {
   });
 });
 
+/** The settings of one agy run for a role that names no capabilities: tmb's tools and nothing else. */
+const AGY_SETTINGS = ["--settings", '{"permissions":{"allow":["mcp(tmb/*)"]}}'];
+
 describe("Antigravity", () => {
-  const pairOf = (model: string, effort?: string) => argv("antigravity", "worker", { model, effort }).slice(3, -4);
+  const pairOf = (model: string, effort?: string) => argv("antigravity", "worker", { model, effort }).slice(3, -6);
 
   test("runs the role's agent in print mode on its model's id and the id's effort, the prompt right after --print and last", () => {
-    expect(argv("antigravity", "reviewer", { model: "gemini-4-hydrogen-low" }, REVIEW)).toEqual(["agy", "--agent", "reviewer", "--model", "gemini-4-hydrogen-low", "--effort", "low", "--output-format", "stream-json", "--print", REVIEW]);
+    expect(argv("antigravity", "reviewer", { model: "gemini-4-hydrogen-low" }, REVIEW)).toEqual(["agy", "--agent", "reviewer", "--model", "gemini-4-hydrogen-low", "--effort", "low", ...AGY_SETTINGS, "--output-format", "stream-json", "--print", REVIEW]);
   });
 
   test("gives agy an id for an alias: its family at the role's effort, else at the effort agy runs the alias at", () => {
     expect(pairOf("flash")).toEqual(["--model", "gemini-4-hydrogen-high", "--effort", "high"]);
     expect(pairOf("pro")).toEqual(["--model", "gemini-helium-xhigh", "--effort", "xhigh"]);
     expect(pairOf("flash", "low")).toEqual(["--model", "gemini-4-hydrogen-low", "--effort", "low"]);
-    expect(pairOf("opus", "medium")).toEqual(["--model", "gemini-helium-medium", "--effort", "medium"]);
     expect(pairOf("pro", "max")).toEqual(["--model", "gemini-helium-xhigh", "--effort", "xhigh"]);
+  });
+
+  test("runs opus on gemini-4-neon at the role's effort, else at medium", () => {
+    expect(pairOf("opus", "medium")).toEqual(["--model", "gemini-4-neon-medium", "--effort", "medium"]);
+    expect(pairOf("opus", "xhigh")).toEqual(["--model", "gemini-4-neon-xhigh", "--effort", "xhigh"]);
+    for (const effort of [undefined, "max"]) expect(pairOf("opus", effort)).toEqual(["--model", "gemini-4-neon-medium", "--effort", "medium"]);
   });
 
   test("passes no effort agy refuses: an id's own wins over the role's, and an id with none gets none", () => {
@@ -142,13 +150,13 @@ describe("Antigravity in a project", () => {
     const worktree = path.join(main, ".tmb", "worktrees", "a");
     mkdirSync(worktree, { recursive: true });
     withRecordAt(main, () => {});
-    expect(argv("antigravity", "worker", { model: "session" }, LINE, worktree)).toEqual(["agy", "--agent", "worker", "--add-dir", main, "--output-format", "stream-json", "--print", LINE]);
+    expect(argv("antigravity", "worker", { model: "session" }, LINE, worktree)).toEqual(["agy", "--agent", "worker", "--add-dir", main, ...AGY_SETTINGS, "--output-format", "stream-json", "--print", LINE]);
     expect(argv("antigravity", "worker", { model: "session" }, LINE, main)).not.toContain("--add-dir");
   });
 });
 
 describe("Antigravity on the session's model", () => {
   test("the session's pair names no model and no effort", () => {
-    expect(argv("antigravity", "worker", { model: "session" })).toEqual(["agy", "--agent", "worker", "--output-format", "stream-json", "--print", LINE]);
+    expect(argv("antigravity", "worker", { model: "session" })).toEqual(["agy", "--agent", "worker", ...AGY_SETTINGS, "--output-format", "stream-json", "--print", LINE]);
   });
 });

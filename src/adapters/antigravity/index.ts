@@ -185,8 +185,8 @@ export class AntigravityAdapter implements HostAdapter {
   /** agy reads permissions only from the user's settings or a run's `--settings`, so the Human allows tmb's tools there; tmb never writes them. */
   pendingSteps(_projectDir: string): string[] {
     return [
-      `Allow tmb's tools in agy: add the rule \`${ALLOW_RULE}\` under \`${ALLOW_KEY_PATH}\` in ${USER_SETTINGS}, or in the settings file a run passes with \`--settings\`. ` +
-        "agy reads no project file for permissions; without the rule an interactive session asks at each tmb call and a headless run denies it. tmb does not write your settings.",
+      `Allow tmb's tools in agy: add the rule \`${ALLOW_RULE}\` under \`${ALLOW_KEY_PATH}\` in ${USER_SETTINGS}, or in the settings a run passes with \`--settings\`, as the runs tmb starts do. ` +
+        "agy reads no project file for permissions; without the rule an interactive session asks at each tmb call and a headless run you start yourself denies it. tmb does not write your settings.",
     ];
   }
 

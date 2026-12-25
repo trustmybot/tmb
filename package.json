@@ -12,7 +12,7 @@
     "test:container": "bun tests/container/suite.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/dashboard/web",
     "lint:links": "bun tests/lint/links.ts",
-    "lint:boundaries": "depcruise src tests scripts probe",
+    "lint:boundaries": "depcruise src tests scripts",
     "lint:schema": "bun test ./tests/lint/record-schema.test.ts ./tests/lint/enums.test.ts ./tests/lint/settings-table.test.ts",
     "test:install": "bun tests/install/smoke.ts",
     "test:install:update": "bun tests/install/update.ts",
@@ -64,8 +64,6 @@
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
-    "tailwindcss": "4.3.5",
-    "tree-sitter-typescript": "^0.23.2",
-    "web-tree-sitter": "^0.27.3"
+    "tailwindcss": "4.3.5"
   }
 }

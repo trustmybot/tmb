@@ -38,7 +38,8 @@ describe("the permission table", () => {
     expect(mayTake(agent("reviewer"), "review.record")).toBe(true);
     expect(mayTake(agent("reviewer"), "feature.waive")).toBe(false);
     expect(mayTake(agent("planner"), "feature.waive")).toBe(false);
-    expect(mayTake(agent("planner"), "review.record")).toBe(false);
+    // Its ruling on a panel review; feature_review refuses any other.
+    expect(mayTake(agent("planner"), "review.record")).toBe(true);
   });
 
   test("the fixed steps are the Human's alone; tmb itself and an unknown action are denied", () => {
@@ -209,15 +210,15 @@ describe("a project's grants and revokes", () => {
     expect(refusal(() => OPERATIONS.team_role_change.run(store, planner, { for_role: "worker", permission: "task.start", change: "grant" }, context())).message).toContain("(permissions.manage)");
   });
 
-  test("the planner does not grant to its own role, nor a permission it does not hold; the Human grants either", () => {
+  test("the planner does not grant to its own role, nor the one it holds for a panel's ruling only; the Human grants either", () => {
     const planner = agent("planner");
     expect(refusal(() => OPERATIONS.team_role_change.run(store, planner, { for_role: "planner", permission: "review.record", change: "grant" }, context())).message).toContain(
       "an agent does not grant permissions to its own role",
     );
-    expect(refusal(() => OPERATIONS.team_role_change.run(store, planner, { for_role: "worker", permission: "review.record", change: "grant" }, context())).message).toContain("review.record");
+    expect(refusal(() => OPERATIONS.team_role_change.run(store, planner, { for_role: "worker", permission: "review.record", change: "grant" }, context())).message).toContain("holds review.record for its ruling on a panel review only");
     expect(store.listRoleChanges()).toEqual([]);
-    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "planner", permission: "review.record", change: "grant" }, context());
-    expect(mayTake(planner, "review.record", store.listRoleChanges())).toBe(true);
+    OPERATIONS.team_role_change.run(store, HUMAN, { for_role: "worker", permission: "review.record", change: "grant" }, context());
+    expect(mayTake(agent("worker"), "review.record", store.listRoleChanges())).toBe(true);
   });
 });
 
@@ -263,7 +264,7 @@ describe("roles a project creates", () => {
     expect(mayTake(agent("stranger"), "task.close", store.listRoleChanges())).toBe(false);
   });
 
-  test("a bad name, a name tmb keeps, a name in use, a fixed step or a permission the planner lacks is refused, writing nothing", () => {
+  test("a bad name, a name tmb keeps, a name in use, a fixed step or a permission the planner may not lend is refused, writing nothing", () => {
     expect(refused("team_role_create", { ...designer, name: "Designer" })).toContain("lowercase");
     for (const name of ["planner", "worker", "reviewer", "human", "bro", "main-agent", "unnamed-agent"]) expect(refused("team_role_create", { ...designer, name })).toContain("is a name tmb keeps");
     expect(refused("team_role_create", { ...designer, purpose: " " })).toContain("purpose");

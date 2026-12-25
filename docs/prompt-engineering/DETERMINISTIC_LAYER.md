@@ -127,7 +127,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | A task reaches a review only after its checks passed at close | 1 (close) |
 | Push blocked unless a pass or a Human waiver covers the pushed commits | 2 (push) |
 | The reviewer role is the caller's word, checked against an open reviewer run on that host | 1 |
-| Recording a verdict is reviewer-only | 1 |
+| Recording a verdict is the reviewer's alone, except the planner's ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review) | 1 |
 | A verdict is taken only on the branch's current tip | 1 |
 | On a fail the planner starts fix tasks | 6 only |
 | Cannot edit code (read-only review) | 3 (Claude Code) |
