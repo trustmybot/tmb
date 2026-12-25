@@ -37,7 +37,11 @@ export type PendingChange = {
   /** Why it waits, or how it was settled, in plain words; null when the state says it all. */
   why: string | null;
   theirs: Theirs | null;
-  /** Until when a run may still be sending it: the mark by which that run knows the row as its own; null when none is. */
+  /**
+   * Until when a send of it may reach, or have reached, the remote, whatever became of the row since: the mark by which the run that sends it
+   * knows the row as its own, and once that send is over the time it ended. Null when none was made, or the remote named another value or took nothing. A row
+   * just asked for has one too, until its call has read the issue.
+   */
   sendingUntil: string | null;
 };
 
@@ -94,6 +98,9 @@ export const changeLabel = ({ field, value }: { field: string; value?: FieldValu
 /** Whether some run is sending the change at `now`. */
 export const isSending = ({ sendingUntil }: PendingChange, now: number): boolean => sendingUntil !== null && Date.parse(sendingUntil) > now;
 
+/** Whether the remote may hold the change's value as the Human asked for it: they still do, the remote took or held it, or a send of it may have reached the remote. Not one given up, replaced or refused before that. */
+export const mayHaveLanded = ({ state, sendingUntil }: PendingChange): boolean => isLive({ state }) || LANDED.includes(state) || sendingUntil !== null;
+
 /** Why a change was settled that the Human asked for another value after. */
 export const REPLACED = "the Human asked for another value later";
 
@@ -140,12 +147,13 @@ export class PendingChangeRepository {
     });
   }
 
-  /** Changes a live row; one already settled stays as it is, but for `mayBecome`. A new state ends the send that led to it. Writes nothing when nothing differs. */
+  /** Changes a live row; one already settled stays as it is, but for `mayBecome`, and for how its own send ends, given alone. Writes nothing when nothing differs. */
   update(actor: Actor, id: string, { base, theirs, sendingUntil, ...rest }: PendingChangeUpdate): void {
     this.log.transaction(() => {
       const row = this.log.db.query("SELECT * FROM pending_changes WHERE id = ?").get(id) as PendingChangeRow | null;
-      if (row === null || !mayBecome(row, rest.state)) return;
-      const wanted = { ...rest, ...(base === undefined ? {} : { base: JSON.stringify(base) }), ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: rest.state === undefined ? sendingUntil : null };
+      const isMarkAlone = [base, theirs, ...Object.values(rest)].every((value) => value === undefined);
+      if (row === null || !(isMarkAlone || mayBecome(row, rest.state))) return;
+      const wanted = { ...rest, ...(base === undefined ? {} : { base: JSON.stringify(base) }), ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: sendingUntil };
       const data = Object.fromEntries(Object.entries(wanted).filter(([column, value]) => value !== undefined && row[column as keyof PendingChangeRow] !== value));
       if (Object.keys(data).length > 0) this.log.update(actor, "pending_change", id, data);
       if (rest.state !== undefined) this.settleOlder(actor, this.get(id)!);

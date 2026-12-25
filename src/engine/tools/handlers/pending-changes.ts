@@ -57,8 +57,8 @@ function refuseWhileSending(changes: readonly PendingChange[], issueId: string):
   throw new HandlerError("refused", `issue ${issueId} was not changed: an earlier change to its ${labels(sending)} is being sent to GitHub now. Try again in a minute.`);
 }
 
-/** What the remote said of a write: it named the value it now holds, gave no answer that says, or did not take it. */
-type Heard = "named" | "nothing" | "refused";
+/** What the remote said of a write: it named the value it now holds, the one asked for or another, gave no answer that says, or did not take it. */
+type Heard = "named" | "other" | "nothing" | "refused";
 const heardOf = ({ named, unheard }: { named?: true; unheard?: true }): Heard => (named ? "named" : unheard ? "nothing" : "refused");
 
 /** One write of an issue's values to its remote, by the Human's own call or by a sync: the guards and marks it sets, and how they end. */
@@ -67,8 +67,8 @@ class IssueWrite {
   started = false;
   /** Why the last check called it off, in plain words; null when it did not. */
   calledOff: string | null = null;
-  /** The changes this write marked anew right before it was sent, each with that mark. */
-  private readonly marked = new Map<string, string>();
+  /** The changes this write marked anew, right before it was sent or as it ended, each with that mark. */
+  private readonly marked = new Map<string, string | null>();
   private readonly guards = new Map<string, { setAt: string; before: RemoteGuard | null }>();
   /** When this write was made, by `clock` and by the clock that only goes forward. */
   private readonly made: { at: number; ticks: number };
@@ -92,7 +92,12 @@ class IssueWrite {
   /** Whether a change is still as this write's run read or made it, with no other run sending it. */
   holds(change: PendingChange): boolean {
     const now = this.store.pendingChanges.get(change.id)!;
-    return now.state === change.state && now.sendingUntil === (this.marked.get(change.id) ?? change.sendingUntil);
+    return now.state === change.state && now.sendingUntil === this.markOf(change);
+  }
+
+  /** The mark a change has while it is this write's. */
+  private markOf({ id, sendingUntil }: PendingChange): string | null {
+    return this.marked.has(id) ? this.marked.get(id)! : sendingUntil;
   }
 
   /** Whether this write says what becomes of a change: one it holds, and one a newer change took the place of meanwhile only that it was made, whole or in part. */
@@ -153,11 +158,19 @@ class IssueWrite {
 
   /**
    * The write is over. Where the remote said nothing of a field, its guard stands from now on, whatever became of the row meanwhile. The one
-   * this write set goes where the remote named the value, and gives way to what it stood in for where the remote refused.
+   * this write set goes where the remote named the value, and gives way to what it stood in for where the remote refused. Each of its changes
+   * then says whether a send of it may have reached the remote: this one, or an earlier one.
    */
-  end(heard: (field: string) => Heard): void {
+  end(changes: readonly PendingChange[], heard: (field: string) => Heard): void {
     this.store.transaction(() => {
       const over = new Date(this.guardTime()).toISOString();
+      for (const change of changes) {
+        if (this.store.pendingChanges.get(change.id)!.sendingUntil !== this.markOf(change)) continue;
+        const mayHoldIt = this.guards.has(change.field) && ["named", "nothing"].includes(heard(change.field));
+        const sendingUntil = mayHoldIt ? this.clock().toISOString() : change.state === "sending" ? null : change.sendingUntil;
+        this.store.pendingChanges.update(this.actor, change.id, { sendingUntil });
+        this.marked.set(change.id, sendingUntil);
+      }
       for (const [field, { setAt, before }] of this.guards) {
         const guard = this.store.remoteGuards.get(this.issueId, field);
         const isOwn = guard?.setAt === setAt;
@@ -170,12 +183,8 @@ class IssueWrite {
           else this.store.remoteGuards.set(this.issueId, field, instead);
         }
       }
-      for (const [id, mark] of this.marked) {
-        if (this.store.pendingChanges.get(id)?.sendingUntil === mark) this.store.pendingChanges.update(this.actor, id, { sendingUntil: null });
-      }
     });
     this.guards.clear();
-    this.marked.clear();
   }
 
   /** The guard of a conflict another process showed while this write was under way, which left this write's guard in place. */
@@ -200,6 +209,10 @@ function isSendUnderWay(store: Store, issueId: string, field: string, now: numbe
   const guard = store.remoteGuards.get(issueId, field);
   return guard !== null && guard.sent && Date.parse(guard.setAt) > now;
 }
+
+/** The mark of a change that no run is sending any more. One whose run was killed before it sent anything has none: a send guards the value with the same mark. */
+const sentUntil = (store: Store, { issueId, field, state, sendingUntil }: PendingChange): string | null =>
+  state !== "sending" || store.remoteGuards.get(issueId, field)?.setAt === sendingUntil ? sendingUntil : null;
 
 /** What the record holds of each of `fields`, for the writer to compare with the remote; nothing of a row whose remote time was never read. A field an older sync did not store reads as none, which matches the remote only where it holds none too. */
 function recordBase(store: Store, row: MirroredRow, fields: Iterable<RemoteIssueField>): RemoteIssueBase {
@@ -289,7 +302,7 @@ const UNDER_WAY = "another change of yours to it is being sent to GitHub now";
 export const checkEdit = ({ write, changes }: HumanEdit): BeforeSend => (check) => write.check(changes, check);
 
 /** Ends an edit's write that the remote did not take: `answer` is its refusal, or what it left. */
-export const endEdit = ({ write }: HumanEdit, answer: { named?: true; unheard?: true }): void => write.end(() => heardOf(answer));
+export const endEdit = ({ write, changes }: HumanEdit, answer: { named?: true; unheard?: true }): void => write.end(changes, () => heardOf(answer));
 
 /** Settles each change of the edit's fields that this call may still end, as `outcomeOf` says. One a sync took up, as its mark ran out, is not, nor one a newer change replaced, unless it was made. */
 function settle(store: Store, { edit, changes, actor, write }: HumanEdit, outcomeOf: (change: PendingChange) => PendingChangeUpdate): void {
@@ -386,9 +399,13 @@ export const olderOver = (over: readonly PendingChange[]): string =>
 
 /** What an answer to a write says of a field: no more than a refusal of the priority says of it, and nothing where it leaves the field out. */
 const heardIn = (left: Extract<TakenAnswer["left"], object> | undefined, untaken: readonly NotTaken[]) => (field: string): Heard =>
-  field === left?.field ? heardOf(left) : untakenOf(untaken, field)?.names === null ? "nothing" : "named";
+{
+  if (field === left?.field) return heardOf(left);
+  const refused = untakenOf(untaken, field);
+  return refused === undefined ? "named" : refused.names === null ? "nothing" : "other";
+};
 /** Ends the write of an edit the remote answered. */
-export const endTaken = ({ write }: HumanEdit, { left }: TakenAnswer, untaken: readonly NotTaken[]): void => write.end(heardIn(left, untaken));
+export const endTaken = ({ write, changes }: HumanEdit, { left }: TakenAnswer, untaken: readonly NotTaken[]): void => write.end(changes, heardIn(left, untaken));
 
 /** The live changes the Human takes back by keeping the remote's value of `fields`; refused while one of them is being sent. */
 export function changesTakenBack(store: Store, issueId: string, fields: Iterable<string>): PendingChange[] {
@@ -413,7 +430,7 @@ export function takeBack(store: Store, actor: Actor, changes: readonly PendingCh
     const inDoubt = now.filter(({ field }) => isUnheard(store, issueId, field));
     for (const change of now) {
       const why = inDoubt.includes(change) ? "the Human kept GitHub's value; an earlier send of it may have reached GitHub" : "the Human kept GitHub's value";
-      store.pendingChanges.update(actor, change.id, { state: "discarded", why });
+      store.pendingChanges.update(actor, change.id, { state: "discarded", why, sendingUntil: sentUntil(store, change) });
     }
     const said = `Your earlier change to its ${labels(now)} is dropped, as you asked.`;
     if (inDoubt.length === 0) return said;
@@ -530,11 +547,11 @@ class IssueSend {
   private waiting(): PendingChange[] {
     const now = this.clock().getTime();
     return this.store.transaction(() => {
-      for (const { id, state, why, sendingUntil } of this.store.pendingChanges.newest(this.issueId)) {
-        if (sendingUntil === null || Date.parse(sendingUntil) > now) continue;
-        this.store.pendingChanges.update(SYNCER, id, { state: state === "sending" ? "waiting" : state, why: why ?? "the run that sent it ended before it was over" });
+      for (const change of this.store.pendingChanges.newest(this.issueId)) {
+        if (change.state !== "sending" || isSending(change, now)) continue;
+        this.store.pendingChanges.update(SYNCER, change.id, { state: "waiting", why: "the run that sent it ended before it was over", sendingUntil: sentUntil(this.store, change) });
       }
-      return this.store.pendingChanges.newest(this.issueId).filter(({ field, state, sendingUntil }) => state === "waiting" && sendingUntil === null && !isSendUnderWay(this.store, this.issueId, field, now));
+      return this.store.pendingChanges.newest(this.issueId).filter((change) => change.state === "waiting" && !isSending(change, now) && !isSendUnderWay(this.store, this.issueId, change.field, now));
     });
   }
 
@@ -556,7 +573,7 @@ class IssueSend {
       await this.taken(row, changes, edit, answer);
       return answer.left?.temporary ? stopAfter(answer.left) : GO_ON;
     }
-    this.write.end(() => heardOf(answer));
+    this.write.end(changes, () => heardOf(answer));
     if (answer.stopped) {
       // Another run sends it, the Human changed it, or a setting did; the last says so here.
       this.allowed(row, this.waiting().filter(({ why }) => !why?.startsWith(MOVED)));
@@ -622,7 +639,7 @@ class IssueSend {
       const { left } = answer;
       const others = changes.filter(({ field }) => field !== left?.field);
       const untaken = notTaken(this.store, left === undefined ? edit : { ...edit, [left.field]: undefined }, answer.issue);
-      this.write.end(heardIn(left, untaken));
+      this.write.end(changes, heardIn(left, untaken));
       recordAnswer(this.store, HUMAN, row, new Set(others.map(({ field }) => field as RemoteIssueField)), answer);
       if (left !== undefined) this.note(changes.filter(({ field }) => field === left.field), { why: left.why, ...(left.temporary ? {} : { state: "conflict" }) });
       for (const change of others) {

@@ -1251,7 +1251,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `why` | TEXT | nullable | Why it waits, or how it was settled, in plain words |
 | `theirs`, `theirs_changed_at`, `theirs_changed_by` | TEXT | nullable | The remote's value it is in conflict with, gave way to or, while it waits, is to replace as the Human answered, as JSON, a milestone by its title, with when it was set and by which login |
 | `token` | TEXT | nullable | Stands for `theirs`, for the Human's answer |
-| `sending_until` | TEXT | nullable | Set with a `sending` row and right before each send: until then the run that set it may still send the change, so no other does |
+| `sending_until` | TEXT | nullable | Set with a `sending` row and right before each send: until then the run that set it may still send the change, so no other does. It stays with the row, settled or replaced too, as the time the send ended where the remote took the value or its answer never came, and is NULL where no send may have reached the remote, or the remote took nothing |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL | `created_by` is the Human who asked for it |
 
 #### `remote_guards`

@@ -87,7 +87,10 @@ test("a newer change takes the place of the older ones of its value once it is a
   expect(waits(onItsWay)).toEqual([["Other", "waiting"], ["Mine", "conflict"]]);
   const third = store.pendingChanges.keep(HUMAN, change(issue, { value: "Last", state: "sending", sendingUntil }));
   store.pendingChanges.update(HUMAN, third.id, { state: "waiting" });
-  expect(read()).toEqual([["Other", "waiting", null], ["Mine", "discarded", null], ["Newer", "discarded", null], ["Last", "waiting", null]]);
+  expect(read()).toEqual([["Other", "waiting", null], ["Mine", "discarded", null], ["Newer", "discarded", sendingUntil], ["Last", "waiting", sendingUntil]]);
+  // How a send ends is said of a settled row too, and changes nothing else of it.
+  store.pendingChanges.update(HUMAN, second.id, { sendingUntil: null });
+  expect(read()[2]).toEqual(["Newer", "discarded", null]);
   expect(store.pendingChanges.newest(issue).map(({ value }) => value)).toEqual(["Other", "Last"]);
   expectRebuildEqual(store);
 });

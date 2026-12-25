@@ -7,7 +7,7 @@
 // merged, and a task abandoned; so does an edit of its body that settles its outcomes. Merged work
 // alone does not close it (IP-10, record/required-outcomes.ts): its body must list at least one
 // required outcome and none unmet.
-import { type Actor, isAfterMerge, isSending, type Issue, issueWorkDone, type MirroredRow, outcomeState, type PendingChange, REPLACED, reopenedBy, type StateWithStatus, type Store, type StoredEvent, type Task } from "../../record/index.ts";
+import { type Actor, isAfterMerge, isSending, type Issue, issueWorkDone, mayHaveLanded, type MirroredRow, outcomeState, type PendingChange, REPLACED, reopenedBy, type StateWithStatus, type Store, type StoredEvent, type Task } from "../../record/index.ts";
 import { APPROVED, type BeforeSend, FAILED, IN_PROGRESS, IN_REVIEW, recordableStatus, type RemoteIssueWriter } from "./common.ts";
 import { followOwnWrite, isSameBody, recordAnswer } from "./mirrored-issue.ts";
 
@@ -28,8 +28,8 @@ export function lifecycleActor(actor: Actor): TmbActor {
 }
 
 /**
- * The moment from which the issue's required outcomes are settled without a break: when the Human asked for the body that settled them, though
- * the remote took it later, else when the record read it. Null while they are not settled.
+ * The moment from which the issue's required outcomes are settled without a break: when the record read the body that settled them, or, where the
+ * remote may hold it as the Human asked for it (`mayHaveLanded`), when they did. Null while they are not settled.
  */
 function settledBy(store: Store, issueId: string, history: readonly StoredEvent[]): { order: string; asked: PendingChange | null } | null {
   let settling: StoredEvent | null = null;
@@ -41,9 +41,8 @@ function settledBy(store: Store, issueId: string, history: readonly StoredEvent[
   }
   if (settling === null) return null;
   const { id, data } = settling;
-  // One taken back, or replaced, may have reached the remote all the same; one the remote refused, or whose value gave way, did not. One that
-  // was over before the outcomes were last unsettled settled them another time, though its text is the same.
-  const asked = store.pendingChanges.list(issueId).findLast(({ field, value, state, ...change }) => field === "body" && state !== "refused" && state !== "superseded" && isSameBody(value as string, String(data.body)) && askedBy(store, change.id) < id && store.history(change.id).at(-1)!.id > unsettled) ?? null;
+  // One that was over before the outcomes were last unsettled settled them another time, though its text is the same.
+  const asked = store.pendingChanges.list(issueId).findLast((change) => change.field === "body" && mayHaveLanded(change) && isSameBody(change.value as string, String(data.body)) && askedBy(store, change.id) < id && store.history(change.id).at(-1)!.id > unsettled) ?? null;
   return { order: asked === null ? id : askedBy(store, asked.id), asked };
 }
 

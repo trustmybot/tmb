@@ -210,7 +210,7 @@ describe("a change to a mirrored issue's priority", () => {
     const answer = await run("issue_update", HUMAN, { id, title: "New", priority: "low" }, leaving({ why: "GitHub could not be reached", temporary: true }));
     expect(answer).toMatchObject({ changed: ["title"], pending: [{ field: "priority", value: "low", base: "high", state: "waiting", why: "GitHub could not be reached" }] });
     expect(row(id)).toMatchObject({ title: "New", priority: "high", fields: FIELDS });
-    expect(pending(id)).toEqual([{ field: "title", value: "New", state: "applied", why: null, sendingUntil: null }, { field: "priority", value: "low", state: "waiting", why: "GitHub could not be reached", sendingUntil: null }]);
+    expect(pending(id)).toEqual([{ field: "title", value: "New", state: "applied", why: null, sendingUntil: expect.any(String) }, { field: "priority", value: "low", state: "waiting", why: "GitHub could not be reached", sendingUntil: null }]);
   });
 
   test("that is refused after the title was made says both, records the title alone and leaves nothing to send", async () => {

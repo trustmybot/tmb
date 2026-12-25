@@ -1077,7 +1077,11 @@ export class IssueService {
         const mineOf = (field: RemoteIssueConflict["field"]): FieldConflict["mine"] => (field === "state" ? wantedState(edit)! : changes[field]) ?? null;
         const conflicts = answer.conflicts.map(({ asRead: _asRead, ...theirs }) => ({ mine: mineOf(theirs.field), ...theirs }));
         const unheard = fields.filter((field) => this.store.remoteGuards.get(id, field)?.sent);
-        const unkept = keepEdit(this.store, asked, `it was held back with its ${conflicts.map(({ field, mine }) => changeLabel({ field, value: mine })).join(", ")}`, answer.conflicts);
+        const unkept = this.store.transaction(() => {
+          const newer = keepEdit(this.store, asked, `it was held back with its ${conflicts.map(({ field, mine }) => changeLabel({ field, value: mine })).join(", ")}`, answer.conflicts);
+          endEdit(asked, answer);
+          return newer;
+        });
         const [first, ...rest] = conflicts.filter(({ field }) => !unkept.includes(field));
         if (first === undefined) refuseUnkept(`GitHub holds another ${fields.join(", ")} than the record last read`, edit, unkept);
         const inDoubt = unheard.length === 0 ? [] : [`The answer to an earlier send of its ${unheard.join(", ")} never came, so GitHub may have held your value and been changed since.`];

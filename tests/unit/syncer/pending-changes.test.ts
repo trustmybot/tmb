@@ -143,7 +143,9 @@ describe("a waiting change", () => {
     await poll(remote);
     expect(remote.sent).toEqual([{ title: "New" }]);
     expect(held().title).toBe("New");
-    expect(only()).toMatchObject({ state: "applied", why: null, sendingUntil: null });
+    expect(only()).toMatchObject({ state: "applied", why: null });
+    // The time its send ended: a send of it reached GitHub.
+    expect(Date.parse(only().sendingUntil!)).toBeLessThanOrEqual(Date.now());
     const actorOf = (kind: string) => withStore((store) => store.history(issueId()).filter((event) => (event as any).recordKind === kind || kind === "issue").at(-1)!.actor);
     expect(actorOf("issue")).toMatchObject({ kind: "human" });
     await poll(remote);

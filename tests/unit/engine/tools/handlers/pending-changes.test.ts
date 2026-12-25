@@ -574,6 +574,55 @@ describe("the syncer's send of what waits", () => {
       expect(await read(id, TICKED, "2026-12-04T00:00:00Z")).toBe("closed");
     });
 
+    describe("ticked while GitHub was out of reach, given up, and then ticked on GitHub to the same text", () => {
+      const GIVEN_UP = [["unticked", UNTICKED], ["taken back", { take_remote: ["body"] }]] as const;
+      const WISHES = [["in_progress", "open", { status: "in_progress" }], ["a reopening", "closed", REOPEN]] as const;
+      test.each(GIVEN_UP.flatMap(([how, input]) => WISHES.map(([wish, first, wished]) => [how, wish, first, input, wished] as const)))("%s, then %s: it is closed, as that tick was never sent", async (_how, _wish, first, input, wished) => {
+        const id = merged(first);
+        await calls(id, { input: TICKED }, { input }, { input: wished, by: taking });
+        expect(store.getIssue(id)).toMatchObject({ state: "open", ...UNTICKED });
+        expect(await read(id, TICKED, "2026-12-04T00:00:00Z")).toBe("closed");
+      });
+
+      /** A write GitHub took, and whose answer never came. */
+      const unanswered: RemoteIssueWriter = async (target, edit, beforeSend) => {
+        const check = beforeSend?.(sendCheck(target, edit));
+        return check === false ? { ok: false, why: "called off", stopped: true } : { ok: false, why: DOWN, temporary: true, unheard: true };
+      };
+
+      test("a tick whose answer was lost settled them, also once taken back: a later status keeps the issue open", async () => {
+        const id = merged("open");
+        await calls(id, { input: TICKED, by: unanswered }, { input: { take_remote: ["body"] } }, { input: { status: "in_progress" }, by: taking });
+        expect(await read(id, TICKED, "2026-12-04T00:00:00Z")).toBe("open");
+      });
+
+      test("a tick whose call was killed before it sent anything settled nothing: the issue is closed", async () => {
+        const id = merged("open");
+        setSystemTime(new Date("2026-12-02T00:00:00Z"));
+        store.pendingChanges.keep(HUMAN, { issueId: id, field: "body", value: TICKED.body, base: UNTICKED.body, baseUpdatedAt: SYNCED, askedAt: new Date().toISOString(), state: "sending", why: null, theirs: null, sendingUntil: "2026-12-02T00:02:00.000Z" });
+        await calls(id, { input: { take_remote: ["body"] } }, { input: { status: "in_progress" }, by: taking });
+        expect(await read(id, TICKED, "2026-12-04T00:00:00Z")).toBe("closed");
+      });
+
+      test("only a change that was sent says so in its row: not one GitHub held already", async () => {
+        const id = merged("open");
+        await calls(id, { input: { title: "Held" }, by: async (target, edit) => taking(target, edit) }, { input: { title: "Sent" }, by: taking });
+        expect(store.pendingChanges.list(id).map(({ state, sendingUntil }) => [state, sendingUntil !== null])).toEqual([["applied", false], ["applied", true]]);
+      });
+
+      test.each([["GitHub refused", refusing, "closed"], ["whose answer was lost", unanswered, "open"]] as const)("a tick another body took the place of while it was being sent, one %s: the issue ends %s", async (_how, ends, end) => {
+        const id = merged("open");
+        const besides: RemoteIssueWriter = async (target, edit, beforeSend) => {
+          const answer = await unanswered(target, edit, beforeSend);
+          await run("issue_update", HUMAN, { id, body: "## Required outcomes\n- [ ] b" }, down);
+          return ends === unanswered ? answer : ends(target, edit);
+        };
+        await calls(id, { input: TICKED, by: besides }, { input: { take_remote: ["body"] } }, { input: { status: "in_progress" }, by: taking });
+        expect(rows(id)[0]![2]).toBe("discarded");
+        expect(await read(id, TICKED, "2026-12-04T00:00:00Z")).toBe(end);
+      });
+    });
+
     test.each(["refused", "superseded"] as const)("one ticked on GitHub after a status is closed, though the Human asked for that body before it, and it was %s", async (state) => {
       const id = merged("open");
       await calls(id, { input: TICKED });
