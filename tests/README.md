@@ -50,7 +50,7 @@ One more folder runs beside the layers:
 | [paths.ts](lib/paths.ts) | The repo's root, `src/`, and tmb run from source |
 | [values.ts](lib/values.ts) | Fixed values, such as the author of every test commit |
 | [git.ts](lib/git.ts) | git run in a folder as that author |
-| [project.ts](lib/project.ts) | Files written and committed, a new repo with or without its first commit, and a record broken on purpose |
+| [project.ts](lib/project.ts) | Files written and committed, a new repo with or without its first commit and with git's background maintenance off, and a record broken on purpose |
 | [record.ts](lib/record.ts) | An open record in a fresh folder with given settings, a store used and closed, and rows read from or mirrored into it |
 | [refusal.ts](lib/refusal.ts) | The `HandlerError` a refused call throws |
 | [tmb-command.ts](lib/tmb-command.ts) | A tmb command run from source that must pass, the user's step included |
