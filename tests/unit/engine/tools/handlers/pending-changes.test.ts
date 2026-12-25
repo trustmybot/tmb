@@ -5,6 +5,7 @@ import { type RemoteIssueEdit, type RemoteIssueWriter, sendPendingChanges, type 
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { RemoteIssueConflict } from "../../../../../src/engine/tools/handlers/common.ts";
 import { ConflictError } from "../../../../../src/engine/tools/index.ts";
+import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import { HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
 import { sendCheck } from "../../../../lib/send-check.ts";
@@ -396,6 +397,24 @@ describe("the syncer's send of what waits", () => {
       await sendPendingChanges(store, REMOTE, taking);
       expect(store.getIssue(id)!.state).toBe("closed");
     });
+  });
+
+  test("a change that waits replaces the close tmb made of the done issue, where that close replaced the value it waits over", async () => {
+    for (const [remote_id, held, base] of [["I1", "todo", "closed"], ["I2", "backlog", "open"]] as const) {
+      const id = mirrored({ remote_id, remote_url: `https://${REMOTE}/issues/${remote_id}`, body: "## Required outcomes\n- [x] a", status: "todo" });
+      const task = store.appendTask(PLANNER, { issueId: id, title: "t", state: "in_progress", featureId: null });
+      store.updateTask(PLANNER, task, { reviewMode: "truest" });
+      store.updateTask(PLANNER, task, { state: "done", move: { cause: "merged", causeRef: null } });
+      await run("issue_update", HUMAN, { id, status: "in_progress" }, down);
+      const closing: RemoteIssueWriter = async (target, edit) => {
+        const answer = await taking(target, edit);
+        const wrote = [{ field: "state" as const, before: { value: { state: "open", status: held }, token: "a" }, after: { value: { state: "closed", status: "done" }, token: "b" } }];
+        return answer.ok ? { ...answer, wrote } : answer;
+      };
+      await closeIssuesIfDone(store, SYNCER, [id], closing);
+      expect(store.getIssue(id)!.state).toBe("closed");
+      expect(store.pendingChanges.live(id)).toMatchObject([{ state: "waiting", base: { state: base } }]);
+    }
   });
 
   test("a failure of tmb's own leaves the change waiting and says so, and the next issue is still tried", async () => {

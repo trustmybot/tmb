@@ -6,7 +6,13 @@
 // the Human was last shown and as of when, which sends lost their answer, and what the Human asks for now. None of it is read from the
 // guards (`remote_guards`) or anything else the code decides by.
 //
-// A sync of another process can run while a write is on its way, before it lands or after it, whether its answer comes or is lost.
+// A sync of another process can run while a write is on its way, before it lands or after it, whether its answer comes or is lost. So can a
+// second edit of the Human's, from another tab or terminal, beside an edit; and tmb moves the issue's status itself, as when a task starts.
+//
+// Cut from the space, to keep the test short. The second edit is made beside the first of a value's edits only, asks for one other value,
+// and always reaches GitHub; it is not made where a change is kept already, as one beside a kept change that is being sent is refused, and
+// so not beside an answer either. tmb's move is one, to In progress, only while a change waits, and always gets its answer.
+// tests/unit/syncer/pending-changes.test.ts has a second edit of a body too, and a move over someone's status.
 //
 // Orders that lead to the same state are run on from there once: two states are the same when GitHub, the record, the kept changes and the
 // account are, with each time replaced by its place among the others, as the code only asks which of two times is later.
@@ -15,7 +21,7 @@ import { beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:
 import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
 import { type Answer, type Ask, Folder, readDetails, writeIssue } from "../../../src/syncer/index.ts";
-import { runTool, sendPendingChanges } from "../../lib/record.ts";
+import { moveIssues, runTool, sendPendingChanges } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "./sync-fixtures.ts";
 
@@ -38,18 +44,23 @@ const iso = (at: number): string => new Date(at).toISOString().replace(/\.\d+Z$/
 type Values = Record<string, string | null>;
 type PendingChange = ReturnType<Store["pendingChanges"]["list"]>[number];
 
+const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
 const NETWORKS = ["well", "answer lost", "lost on its way", "out of reach"] as const;
 /** What becomes of the requests of one event: all is well, the write arrives and its answer is lost, the write is lost on its way, or GitHub is out of reach. */
-type Network = (typeof NETWORKS)[number];
+type Network = (typeof NETWORKS)[number] | "refused";
 
-/** What another process does while a write is on its way: nothing, or a whole sync that begins then, before the write lands or after it. */
-type Beside = "nothing" | "a sync before it lands" | "a sync after it landed";
+/** What another process does while a write is on its way: nothing, or a whole sync or a second edit that begins then, before the write lands or after it. */
+type Beside = "nothing" | `${"a sync" | "a second edit"} ${"before it lands" | "after it landed"}`;
 /** The ways a send can go, the plain one first; one lost on its way never lands, so a sync during it is always before that. */
 const SENDS: { name: string; network: Network; beside: Beside }[] = [
   ...NETWORKS.map((network) => ({ name: network, network, beside: "nothing" as const })),
   ...(["well", "answer lost"] as const).flatMap((network) => (["a sync before it lands", "a sync after it landed"] as const).map((beside) => ({ name: `${network}, ${beside}`, network, beside }))),
   { name: "lost on its way, a sync during it", network: "lost on its way", beside: "a sync before it lands" },
 ];
+/** The ways an edit can go with a second one beside it; a write refused or lost on its way never lands. */
+const OVERLAPS: typeof SENDS = (
+  [["well", "before it lands"], ["well", "after it landed"], ["answer lost", "after it landed"], ["lost on its way", "before it lands"], ["refused", "before it lands"]] as const
+).map(([network, when]) => ({ name: `${network}, a second edit ${when}`, network, beside: `a second edit ${when}` as const }));
 type Sending = Pick<(typeof SENDS)[number], "network" | "beside">;
 const alone = (network: Network): Sending => ({ network, beside: "nothing" });
 
@@ -95,12 +106,16 @@ type Account = {
   unheard: { at: number }[];
   /** What the Human asks for now, since when; null once it was taken back or settled. */
   asks: { values: Values; at: number } | null;
-  /** The last thing asked for and not taken back, however it ended. */
-  owed: { values: Values; at: number } | null;
+  /** The last thing asked for and not taken back or refused, however it ended; `seenAt` is the time of the GitHub value the Human saw then. */
+  owed: { values: Values; at: number; seenAt: number } | null;
+  /** When someone last changed the value on GitHub. */
+  othersAt: number;
   /** The token of the last conflict a call was refused with. */
   token: string | null;
 };
 
+/** What the account said before a call that may come to nothing. */
+type Earlier = Pick<Account, "asks" | "owed" | "shown">;
 type World = { now: number; github: GitHub; account: Account };
 type Snapshot = { world: World; issue: Record<string, unknown>; rows: Record<string, Record<string, unknown>[]> };
 /** The tables that hold what the code keeps of a change, whole. */
@@ -116,8 +131,8 @@ class Play {
   hasSent = false;
   private network: Network = "well";
   private beside: Beside = "nothing";
-  /** By whom the write under way is made: a sync sends what waits, a call of the Human's what it asks for. */
-  private sender: "sync" | "human" = "human";
+  /** By whom the write under way is made: a sync sends what waits, a call of the Human's what it asks for, and tmb a status of its own. */
+  private sender: "sync" | "human" | "tmb" = "human";
   private readonly db: { query(sql: string): { all(...args: unknown[]): unknown[]; get(...args: unknown[]): unknown; run(...args: unknown[]): unknown } };
   private issueId = "";
   /** The states after one sync that a second one left as they should be. */
@@ -147,6 +162,7 @@ class Play {
         unheard: [],
         asks: null,
         owed: null,
+        othersAt: 0,
         token: null,
       },
     };
@@ -218,12 +234,13 @@ class Play {
       send: async ({ method, fields }) => {
         const priority = (fields.issue_field_values as { value: string }[] | undefined)?.[0]?.value;
         const values: Values = method === "POST" ? { priority: wordOf(priority!) } : { ...(fields as Values), ...(fields.status === undefined ? {} : { status: wordOf(String(fields.status)) }) };
-        this.judgeSend(values);
+        if (this.sender !== "tmb") this.judgeSend(values);
         this.hasSent = true;
         const { network, beside } = this;
-        if (beside === "a sync before it lands") await this.syncBeside();
-        if (network !== "lost on its way") this.change("me", values);
-        if (beside === "a sync after it landed") await this.syncBeside();
+        if (beside.endsWith("before it lands")) await this.runBeside();
+        if (network !== "lost on its way" && network !== "refused") this.change(this.sender === "tmb" ? "tmb" : "me", values);
+        if (beside.endsWith("after it landed")) await this.runBeside();
+        if (network === "refused") return { sent: true, status: 422, headers: {}, body: JSON.stringify({ message: "no" }) };
         if (network !== "well") {
           this.world.account.unheard.push({ at: this.tick() });
           return offline;
@@ -233,17 +250,20 @@ class Play {
     });
 
   /** Someone sets these values on GitHub, a second later; one it holds already is no change. GitHub sets the status itself where the Human's write closes or reopens the issue and names none. */
-  private change(who: "me" | "other", given: Values): void {
+  private change(who: "me" | "other" | "tmb", given: Values): void {
     const { github, account } = this.world;
-    const values: Values = who === "me" && given.state !== undefined && given.status === undefined ? { ...given, status: given.state === "closed" ? "done" : "todo" } : given;
+    const values: Values = who !== "other" && given.state !== undefined && given.status === undefined ? { ...given, status: given.state === "closed" ? "done" : "todo" } : given;
     const changed = Object.entries(values).filter(([field, value]) => github.values[field] !== value);
     if (changed.length === 0) return;
     const at = this.tick();
-    const by = who === "me" ? "me" : "bo";
+    const by = who === "other" ? "bo" : "me";
+    if (who === "other") account.othersAt = at;
     github.updatedAt = at;
     for (const [field, value] of changed) {
+      // tmb's own status in place of one someone set and the Human never saw still hides theirs.
+      const hidesTheirs = who === "tmb" && account.setBy[field]!.who === "other" && account.shown[field]!.value !== github.values[field];
       github.values[field] = value;
-      account.setBy[field] = { who, at };
+      account.setBy[field] = { who: who === "other" || hidesTheirs ? "other" : "me", at };
       if (field === "title") github.timeline.push({ __typename: "RenamedTitleEvent", at, to: value, by });
       if (field === "state") github.timeline.push({ __typename: value === "open" ? "ReopenedEvent" : "ClosedEvent", at, to: value, by });
       if (field === "priority") github.timeline.push({ __typename: "IssueFieldChangedEvent", at: at + FIELD_EVENT_DELAY_MS, to: NAMES[value!]!, by });
@@ -296,6 +316,7 @@ class Play {
     const { owed } = account;
     if (owed === null) return;
     const told = this.told(owed.values);
+    if (told === "superseded" && !this.wasHeldSince(owed.values, owed.at) && account.othersAt <= owed.seenAt) this.wrong.push(`the change to ${JSON.stringify(owed.values)} gave way, and nobody else changed the value since the Human saw it`);
     if (told !== "conflict" && told !== "superseded" && !this.wasHeldSince(owed.values, owed.at)) this.wrong.push(`the change to ${JSON.stringify(owed.values)} was never made, and no row says so (${told ?? "there is none"})`);
   }
 
@@ -336,11 +357,12 @@ class Play {
     if (this.issueId !== "") this.settleAsks();
   }
 
-  /** Another process's sync, all of it while a write is on its way. */
-  private async syncBeside(): Promise<void> {
+  /** Another process's sync, or the Human's second edit from there, all of it while a write is on its way. */
+  private async runBeside(): Promise<void> {
     const { network, beside, sender } = this;
     this.tick();
-    await this.sync(alone("well"));
+    if (beside.startsWith("a sync")) await this.sync(alone("well"));
+    else await this.edit(this.secondEdit(), alone("well"));
     this.tick();
     Object.assign(this, { network, beside, sender });
   }
@@ -358,11 +380,30 @@ class Play {
     await sendPendingChanges(this.store, REMOTE, this.writer);
   }
 
-  /** The Human's call: what it asks for, what the answer shows, and that it names each change it drops. */
-  private async call(input: Record<string, unknown>, sending: Sending): Promise<void> {
+  /** The first of the edits that asks for neither what the Human asks for now nor what the record shows. */
+  private secondEdit(): Values {
+    const [asked, record] = [this.world.account.asks!.values, this.record()];
+    return this.unit.edits.find((values) => JSON.stringify(values) !== JSON.stringify(asked) && Object.entries(values).some(([field, value]) => record[field] !== value))!;
+  }
+
+  /** tmb sets the status itself, as when a task starts. */
+  private async move(): Promise<void> {
+    Object.assign(this, alone("well"), { sender: "tmb" });
+    const before = this.record().status;
+    await moveIssues(this.store, LIFECYCLE, [this.issueId], "in_progress", this.writer);
+    if (this.record().status !== before) this.world.account.recordReadAt.status = this.world.now;
+  }
+
+  /**
+   * The Human's call: what it asks for, what the answer shows, and that it names each change it drops. A change that is refused and not kept
+   * is asked for no more, so `earlier`, what was asked for before it, is again, unless a second edit took its place meanwhile; that one is
+   * judged by what the Human was shown when it was asked for.
+   */
+  private async call(input: Record<string, unknown>, sending: Sending, earlier?: Earlier): Promise<void> {
     Object.assign(this, sending, { sender: "human" });
     const { account } = this.world;
     const before = this.live();
+    const { asks } = account;
     let said: string;
     try {
       const { changed, issue, dropped = "" } = (await runTool("issue_update", this.store, HUMAN, { id: this.issueId, ...input }, { projectDir: dir, remoteIssues: this.writer })) as { changed: string[]; issue: Values; dropped?: string };
@@ -376,9 +417,10 @@ class Play {
       }
     } catch (error) {
       const { conflicts, message } = error as Error & { conflicts?: { field: string; theirs: Theirs; token: string }[] };
-      if (conflicts === undefined) throw error;
+      if (conflicts === undefined && !message.includes("was not changed")) throw error;
       said = message;
-      for (const { field, theirs, token } of conflicts) {
+      if (conflicts === undefined && earlier !== undefined && account.asks === asks) Object.assign(account, earlier);
+      for (const { field, theirs, token } of conflicts ?? []) {
         this.show(field, theirs, this.world.now);
         account.token = token;
       }
@@ -398,24 +440,30 @@ class Play {
   }
 
   /** The Human asks for these values: a call that asks for what the issue shows is no edit, and takes an earlier one back. */
-  private asking(values: Values): void {
+  private asking(values: Values): Omit<Earlier, "shown"> {
     const { account } = this.world;
+    const { asks, owed } = account;
     const record = this.record();
-    account.asks = account.owed = Object.entries(values).every(([field, value]) => record[field] === value) ? null : { values, at: this.world.now };
+    const seenAt = Math.min(...Object.values(account.shown).map(({ at }) => at));
+    const ask = Object.entries(values).every(([field, value]) => record[field] === value) ? null : { values, at: this.world.now, seenAt };
+    account.asks = account.owed = ask;
+    return { asks, owed };
   }
 
   private async edit(values: Values, sending: Sending): Promise<void> {
+    const { shown } = structuredClone(this.world.account);
     this.look();
-    this.asking(values);
-    await this.call("status" in values ? { status: values.status } : values, sending);
+    const earlier = { ...this.asking(values), shown };
+    await this.call("status" in values ? { status: values.status } : values, sending, earlier);
   }
 
   /** The token goes under the name `status` as well as `state`: the two are one value. */
   private async answer(token: string, sending: Sending, name = this.live()[0]!.field): Promise<void> {
     const [{ field, value }] = this.live() as [PendingChange];
     const values = partsOf(field, value as Theirs);
-    this.asking(values);
-    await this.call({ ...values, replace_remote: { [name]: token } }, sending);
+    const { shown } = structuredClone(this.world.account);
+    const earlier = { ...this.asking(values), shown };
+    await this.call({ ...values, replace_remote: { [name]: token } }, sending, earlier);
   }
 
   private async takeBack(): Promise<void> {
@@ -438,13 +486,14 @@ class Play {
     const add = (name: string, run: () => Promise<void>) => void events.push({ name, run });
     /** One event for each way its write can go; out of reach, it cannot read the issue either. */
     const addEach = (what: string, sends: typeof SENDS, run: (sending: Sending) => Promise<void>) => void events.push(...sends.map((way) => ({ name: `${what} (${way.name})`, run: () => run(way), ...(way.name === "well" || way.network === "out of reach" ? {} : { plain: `${what} (well)` }) })));
-    for (const values of edits) addEach(`the Human sets ${said(values)}`, SENDS, (sending) => this.edit(values, sending));
+    for (const values of edits) addEach(`the Human sets ${said(values)}`, values === edits[0] && this.live().length === 0 ? [...SENDS, ...OVERLAPS] : SENDS, (sending) => this.edit(values, sending));
     const isWaiting = this.live().some(({ state }) => state === "waiting");
     addEach("a sync", SENDS.filter(({ network }) => network === "well" || (isWaiting && network === "answer lost")), (sending) => this.poll(sending));
     for (const values of others) {
       if (Object.entries(values).some(([field, value]) => github.values[field] !== value)) add(`someone sets ${said(values)} on GitHub`, async () => this.change("other", values));
     }
     const live = this.live();
+    if (isWaiting && "status" in this.unit.first && github.values.status !== "in_progress") add("tmb moves the status to in_progress", () => this.move());
     if (live.length > 0) add("the Human takes it back", () => this.takeBack());
     const [conflict] = live.filter(({ state, theirs }) => state === "conflict" && theirs?.token);
     if (conflict !== undefined) {
@@ -490,7 +539,7 @@ class Play {
         return [who, value, judged(shownAt), read > shownAt && judged(read)];
       }),
       asks: account.asks?.values,
-      owed: owed === null || this.wasHeldSince(owed.values, owed.at) ? null : [owed.values, this.told(owed.values)],
+      owed: owed === null || this.wasHeldSince(owed.values, owed.at) ? null : [owed.values, this.told(owed.values), account.othersAt > owed.seenAt],
       token: account.token,
     };
     const text = JSON.stringify(state);

@@ -84,6 +84,17 @@ test("a newer edit takes the live row over, and one after it was settled makes a
   expectRebuildEqual(store);
 });
 
+test("a live row takes another value to replace, none among them, and keeps the rest", () => {
+  store = openTestStore();
+  const issue = mirroredIssue(store);
+  const kept = store.pendingChanges.keep(HUMAN, change(issue));
+  for (const base of ["Theirs", null]) {
+    store.pendingChanges.update(SYNCER, kept.id, { base });
+    expect(store.pendingChanges.get(kept.id)).toEqual({ ...kept, base });
+  }
+  expectRebuildEqual(store);
+});
+
 test("a state with its status is kept as one value", () => {
   store = openTestStore();
   const issue = mirroredIssue(store);

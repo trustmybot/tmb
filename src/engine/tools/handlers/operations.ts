@@ -77,7 +77,7 @@ import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { notTaken, recordAnswer, sentBody } from "./mirrored-issue.ts";
-import { changesTakenBack, checkEdit, endEdit, endTaken, type HumanEdit, humanEdit, keepEdit, outlooks, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
+import { changesTakenBack, checkEdit, endEdit, endTaken, type HumanEdit, humanEdit, keepEdit, notKept, outlooks, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -91,6 +91,9 @@ const SHOWN_TEXT_MAX = 100;
 
 /** The fields an edit asks to change. */
 const editedFields = (edit: RemoteIssueEdit): (typeof SENT_FIELDS)[number][] => SENT_FIELDS.filter((field) => edit[field] !== undefined);
+
+/** Why an edit made while another write of its field is on its way is not sent at once. */
+const BEHIND = "another change of yours to it is being sent to GitHub now";
 
 /** A field's value as a conflict's refusal shows it: a long text by its first line and length. */
 function shownValue(value: FieldConflict["mine"]): string {
@@ -998,13 +1001,19 @@ export class IssueService {
     };
     const answerWith = (...kept: (keyof IssueChanges)[]) => ({ kept: new Set(kept), dropped: dropped[0] ?? null });
     /** Settles the pending changes; a refusal of that says what was dropped too. */
-    const settling = (settle: () => void): void => {
+    const settling = <T>(settle: () => T): T => {
       try {
-        settle();
+        return settle();
       } catch (error) {
         if (!(error instanceof HandlerError) || dropped.length === 0) throw error;
         throw new HandlerError(error.code, [error.message, ...dropped].join(" "));
       }
+    };
+    /** Refuses an edit of which these fields were not kept either, as a newer change of them waits; says what became of its others. */
+    const refuseUnkept = (why: string, edit: RemoteIssueEdit, unkept: readonly RemoteIssueField[]): never => {
+      const others = outlooks(this.store, row, editedFields(edit).filter((field) => !unkept.includes(changeField(field) as RemoteIssueField)));
+      const kept = others.map(({ fields, sent, text }) => ` Your change to its ${fields.join(", ")} is kept, ${sent ? "and" : "but"} ${text}.`).join("");
+      return refuse(`${why}. ${notKept(edit, unkept)}${kept}${linksPending ? " Its links were not written." : ""}`.replace(/\.$/, ""));
     };
     if (row.remote_gone_at !== null) refuse("it is gone from the remote, deleted or out of reach");
     if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it on the remote");
@@ -1028,20 +1037,25 @@ export class IssueService {
         const mineOf = (field: RemoteIssueConflict["field"]): FieldConflict["mine"] => (field === "state" ? wantedState(edit)! : changes[field]) ?? null;
         const conflicts = answer.conflicts.map(({ asRead: _asRead, ...theirs }) => ({ mine: mineOf(theirs.field), ...theirs }));
         const unheard = fields.filter((field) => this.store.remoteGuards.get(id, field)?.sent);
-        settling(() => keepEdit(this.store, asked, `it was held back with its ${conflicts.map(({ field, mine }) => changeLabel({ field, value: mine })).join(", ")}`, answer.conflicts));
+        const unkept = settling(() => keepEdit(this.store, asked, `it was held back with its ${conflicts.map(({ field, mine }) => changeLabel({ field, value: mine })).join(", ")}`, answer.conflicts));
+        const [first, ...rest] = conflicts.filter(({ field }) => !unkept.includes(field));
+        if (first === undefined) refuseUnkept(`GitHub holds another ${fields.join(", ")} than the record last read`, edit, unkept);
         const inDoubt = unheard.length === 0 ? [] : [`The answer to an earlier send of its ${unheard.join(", ")} never came, so GitHub may have held your value and been changed since.`];
-        const outcomes = [...inDoubt, ...dropped, ...(linksPending ? ["Its links were not written."] : [])];
+        const outcomes = [...inDoubt, ...(unkept.length === 0 ? [] : [notKept(edit, unkept)]), ...dropped, ...(linksPending ? ["Its links were not written."] : [])];
         const asRead = new Set<string>(answer.conflicts.filter((each) => each.asRead).map(({ field }) => field));
-        throw conflictRefusal(id, remote, conflicts, asRead, asked.target.shown ?? {}, shownPending(this.store, id, editedFields(edit)), outlooks(this.store, row, editedFields(edit)), outcomes);
+        const keptFields = editedFields(edit).filter((field) => !unkept.includes(changeField(field) as RemoteIssueField));
+        throw conflictRefusal(id, remote, [first!, ...rest], asRead, asked.target.shown ?? {}, shownPending(this.store, id, keptFields), outlooks(this.store, row, keptFields), outcomes);
       }
-      settling(() => this.store.transaction(() => {
+      const { isBehind } = asked.write;
+      const unkept = settling(() => this.store.transaction(() => {
         endEdit(asked, answer);
-        if (!answer.temporary) return;
+        if (!isBehind && !answer.temporary) return [];
         // The guards that are over go before the edit leaves a live change behind; checkEdit ends them only where the writer got to ask it.
         this.store.remoteGuards.endRead(id);
-        keepEdit(this.store, asked, answer.why);
+        return keepEdit(this.store, asked, isBehind ? BEHIND : answer.why);
       }));
-      if (answer.temporary) return answerWith(...SENT_FIELDS);
+      if (unkept.length > 0) refuseUnkept(`${isBehind ? BEHIND : answer.why}${answer.unheard ? "; this change may have reached GitHub all the same" : ""}`, edit, unkept);
+      if (isBehind || answer.temporary) return answerWith(...SENT_FIELDS);
       return refuse(answer.stopped ? "an earlier change to it is being sent to GitHub now; try again in a minute" : answer.why);
     }
     const held = answer.issue;
@@ -1051,20 +1065,22 @@ export class IssueService {
     const answered: HumanEdit = left === undefined ? asked : { ...asked, edit: { ...edit, priority: undefined } };
     const priorityAlone: HumanEdit = { ...asked, edit: { priority: edit.priority } };
     const untaken = notTaken(answered.edit, held);
-    settling(() => this.store.transaction(() => {
+    const whyLeft = asked.write.isBehind ? BEHIND : left?.why;
+    const unkept = settling(() => this.store.transaction(() => {
       const fields = SENT_FIELDS.filter((field) => changes[field] !== undefined && field !== left?.field);
       recordAnswer(this.store, this.actor, row, new Set(fields), answer);
       endTaken(asked, answer, untaken);
-      settleEdit(this.store, answered, untaken);
-      if (left?.temporary) keepEdit(this.store, priorityAlone, left.why);
+      settleEdit(this.store, answered, untaken, answer);
+      return left?.temporary ? keepEdit(this.store, priorityAlone, whyLeft!) : [];
     }));
     // What the same call did change, and what of an earlier change to a field the remote did not take still waits.
     const taken = editedFields(answered.edit).filter((field) => !untaken.some((each) => each.field === field));
     const refusedFields = [...untaken.map(({ field }) => field), ...(left === undefined || left.temporary ? [] : [left.field])];
     const kept = refusedFields.length === 0 ? [] : shownPending(this.store, id, refusedFields);
     const priorityLeft = (): string => {
+      if (unkept.length > 0) return ` Its priority was not changed: ${whyLeft}${left!.unheard ? "; that change may have reached GitHub all the same" : ""}. ${notKept(priorityAlone.edit, unkept)}`;
       const { sent, text } = outlooks(this.store, row, ["priority"])[0]!;
-      return ` Your change to its priority is kept, ${sent ? "and" : "but"} ${text}: ${left!.why}.`;
+      return ` Your change to its priority is kept, ${sent ? "and" : "but"} ${text}: ${whyLeft}.`;
     };
     const besides = [
       ...(taken.length === 0 ? [] : [` The remote did take its ${taken.join(", ")}, which is recorded.`]),
@@ -1092,6 +1108,10 @@ export class IssueService {
         "refused",
         `issue ${id} is mirrored from ${remote}, and the remote did not take the change to its ${dropped.join(", ")}${outcome}. GitHub drops such a change when your account has no push access to the repository, and refuses an assignee who cannot be assigned.${besides}`,
       );
+    }
+    if (unkept.length > 0) {
+      const landed = `${taken.length === 0 ? "" : ` The remote did take its ${taken.join(", ")}, which is recorded.`}${linksPending ? " Its links were not written." : ""}`;
+      throw new HandlerError("refused", `issue ${id} is mirrored from ${remote}.${priorityLeft()}${landed}${dropped.map((line) => ` ${line}`).join("")}`);
     }
     if (left !== undefined && !left.temporary) {
       const landed = `${taken.length === 0 ? "" : ` The remote did take its ${taken.join(", ")}, which is recorded.`}${linksPending ? " Its links were not written." : ""}`;

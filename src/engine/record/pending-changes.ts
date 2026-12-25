@@ -40,7 +40,7 @@ export type PendingChange = {
 export type NewPendingChange = Pick<PendingChange, "issueId" | "field" | "value" | "base" | "baseUpdatedAt" | "askedAt" | "why" | "theirs"> & { state: (typeof LIVE_PENDING_CHANGE_STATES)[number] };
 
 /** What becomes of a row; a field left out stays as it is. */
-export type PendingChangeUpdate = Partial<Pick<PendingChange, "state" | "why" | "theirs" | "sendingUntil">>;
+export type PendingChangeUpdate = Partial<Pick<PendingChange, "state" | "why" | "base" | "theirs" | "sendingUntil">>;
 
 type PendingChangeRow = {
   id: string;
@@ -113,11 +113,11 @@ export class PendingChangeRepository {
   }
 
   /** Changes a live row; one already settled stays as it is. Writes nothing when nothing differs. */
-  update(actor: Actor, id: string, { theirs, sendingUntil, ...rest }: PendingChangeUpdate): void {
+  update(actor: Actor, id: string, { base, theirs, sendingUntil, ...rest }: PendingChangeUpdate): void {
     this.log.transaction(() => {
       const row = this.log.db.query(`SELECT * FROM pending_changes WHERE id = ? AND ${LIVE_PENDING_CHANGES}`).get(id) as Record<string, unknown> | null;
       if (row === null) return;
-      const wanted = { ...rest, ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: sendingUntil };
+      const wanted = { ...rest, ...(base === undefined ? {} : { base: JSON.stringify(base) }), ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: sendingUntil };
       const data = Object.fromEntries(Object.entries(wanted).filter(([column, value]) => value !== undefined && row[column] !== value));
       if (Object.keys(data).length > 0) this.log.update(actor, "pending_change", id, data);
     });

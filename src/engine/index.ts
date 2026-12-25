@@ -138,7 +138,7 @@ export { baseBranchOf, baseLayerState, GraphUnusable, graphProblem, graphUnusabl
 export { bringGraphTools, type GraphToolsOptions } from "./workspace/index.ts";
 export { type OldGraph, oldGraphs } from "./workspace/index.ts";
 export { countedLanguages, gapFix, gapState, gapText, installsTool, joinGaps, reindexStep, lackingRuntime, languageList, type LayerGaps, layerGaps, noteOfCounted, otherNote, TOOL_WARNING_SHARE, type ToolGap } from "./workspace/index.ts";
-export { endReadyLine, FIRST_COMMIT_EXAMPLE, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState } from "./tools/handlers/index.ts";
+export { endReadyLine, FIRST_COMMIT_EXAMPLE, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState, type WrittenValue } from "./tools/handlers/index.ts";
 export { ConflictError, type FieldConflict, HandlerError, type ShownPendingChange } from "./tools/index.ts";
 export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreeRemoval, reviewWorktreesOf, taskCheckoutBlocker, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";

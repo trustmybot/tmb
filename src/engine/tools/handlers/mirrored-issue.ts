@@ -1,7 +1,7 @@
 // What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The Human's edit and the syncer's
 // later try of one that waited both go through here, so the record reads the same whichever of them sent it.
 import { isDeepStrictEqual } from "node:util";
-import { type Actor, attributionColumns, attributionOf, ISSUE_PRIORITIES, type MirroredRow, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type Store, writeAttribution } from "../../record/index.ts";
+import { type Actor, attributionColumns, attributionOf, type FieldValue, ISSUE_PRIORITIES, type MirroredRow, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type Store, writeAttribution } from "../../record/index.ts";
 import { loginsOf, settingsByRepo } from "../../workspace/index.ts";
 import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField } from "./common.ts";
 
@@ -46,6 +46,31 @@ export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, field
   // The remote's time moves only when the record missed nothing before the write, so the next sync still takes the issue as changed (issue-status.ts).
   const nothingUnread = answer.remoteUpdatedAtBeforeWrite !== undefined && answer.remoteUpdatedAtBeforeWrite === now.remote_updated_at;
   if (Object.keys(data).length > 0) store.mirror.updateMirrored(actor, "issue", row.id, { ...data, ...(nothingUnread ? { remote_updated_at: held.remoteUpdatedAt } : {}) });
+}
+
+/** Whether two values the record stores of a field say the same; a list in any order. */
+function isSameStored(one: FieldValue, other: FieldValue): boolean {
+  const key = (value: FieldValue) => (value === null || typeof value === "string" ? JSON.stringify(value) : "length" in value ? namesKey(value) : JSON.stringify([value.state, value.status ?? null]));
+  return key(one) === key(other);
+}
+
+/**
+ * A value tmb itself wrote is not somebody else's change. Once a write of tmb's landed, whoever asked for it, each waiting change of a field
+ * it set takes the value now held as the one it replaces, where the value it was to replace until then is the one the write replaced; else
+ * somebody changed the field in between, and the change is judged against its own base as ever. A change in conflict stays the Human's to
+ * answer. `askedAt` is when the Human asked for the write, null for one of tmb's own or of a kept change: a change asked for before it is
+ * the older of the two, and never replaces it unseen.
+ */
+export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote = [] }: TakenAnswer, askedAt: string | null = null): void {
+  for (const { id, field, state, base, theirs, askedAt: changeAskedAt } of store.pendingChanges.live(issueId)) {
+    const written = wrote.find((each) => each.field === field);
+    if (written === undefined || state !== "waiting" || (askedAt !== null && changeAskedAt < askedAt)) continue;
+    const { before, after } = written;
+    // With a token the change waits to replace the value the Human answered, not its base.
+    if (theirs !== null && theirs.token !== null) {
+      if (theirs.token === before.token) store.pendingChanges.update(actor, id, { base: after.value, theirs: { value: after.value, changedAt: issue.remoteUpdatedAt, changedBy: null, token: after.token } });
+    } else if (base !== undefined && isSameStored(base, before.value)) store.pendingChanges.update(actor, id, { base: after.value });
+  }
 }
 
 /**

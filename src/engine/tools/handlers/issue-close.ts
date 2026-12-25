@@ -9,6 +9,7 @@
 // required outcome and none unmet.
 import { type Actor, issueWorkDone, type MirroredRow, outcomeState, type Store, type Task } from "../../record/index.ts";
 import { APPROVED, FAILED, IN_PROGRESS, IN_REVIEW, recordableStatus, type RemoteIssueWriter } from "./common.ts";
+import { followOwnWrite } from "./mirrored-issue.ts";
 
 export { issueWorkDone };
 
@@ -145,6 +146,7 @@ async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, re
   try {
     const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: String(row.remote_updated_at) }, { state: "closed" });
     if (!answer.ok) return `issue ${row.id} stays open: its work is all on the base branch, but ${remote} did not close it: ${answer.why}`;
+    followOwnWrite(store, actor, row.id, answer);
     if (answer.issue.state !== "closed") return `issue ${row.id} stays open: ${remote} did not close it`;
     // Read again after the wait: a poll may have brought the close in meanwhile.
     const now = store.mirror.rowOf("issue", row.id) ?? row;

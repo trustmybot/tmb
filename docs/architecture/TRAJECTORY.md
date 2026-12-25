@@ -519,6 +519,12 @@ stateDiagram-v2
 - **Example, conflict.** `ann` retitles the issue on GitHub at 10:00, and the Human retitles it at 11:00 with no network. The next sync finds the Human's change is newer: nothing is sent, and the row waits as `conflict`. The Human sends the title again with `replace_remote` and it is `applied`, or passes `take_remote ["title"]` and it is `discarded`.
 - **Which is newer** is GitHub's time of the change against this machine's time of the edit. For a body, a type, or a status changed without its state GitHub gives only the issue's `updated_at`, which may be later than the field's own change; in doubt GitHub's value stands, and the edit stays readable as `superseded`. Of a guarded value no time decides: the Human is asked.
 - **Only what may be sent is sent.** The settings in force are read right before the write. A change to labels, type, assignees or priority waits while `sync.issues.direction` or `sync.issues.push` does not send it, and any change waits while the issue's repo has sync off; `why` names the setting. A waiting title, body, state, status or milestone is sent whatever the direction, as a live edit is. A close waits while a task on the issue is not finished. A poll the two-minute floor holds, one of a repo with sync off, and the listener's partial poll send nothing.
+- **A write ends only what it began with.** When a write is over, it settles, replaces or takes over the changes as they were when it began, by row, time asked and value. A change made or replaced since, or being sent by another write, stays as it is, with its own mark of a send. An older write that did not land is not kept beside it, and its answer says so: "Your change to its title is not kept: another change of yours to it was made while this one was on its way, and that one waits".
+  - **Example.** The Human saves the title "First" in one tab and, while it is on its way, "Second" in another. "Second" is kept as `waiting`, as what GitHub holds just then may be "First" itself, so nobody is asked about it. "First" lands or is refused, and the next sync sends "Second" with no question.
+  - **Edge case.** The answer to "First" is lost. "Second" still waits, but the value is [guarded](#the-guard-of-a-value), so the next sync shows the Human what GitHub holds before "Second" replaces it.
+- **A value tmb itself wrote is not somebody else's change.** When a write of tmb's lands on a field for which a change waits, that change takes the value now held as the one it is to replace, but only where the value it was to replace until then is the one the write replaced. It holds for the Human's direct edit (for a change asked for no earlier than that edit), a status move, the close of a done issue and a sync's own send. Otherwise somebody else changed the field in between, and the change is compared as ever. A change in conflict stays one.
+  - **Example.** A close waits over "open, todo". A task starts, and tmb sets In progress on GitHub over that Todo, so the close now replaces "open, in progress". Once the task is done, the next sync closes the issue. Had `ann` set Backlog before tmb's move, the move would have replaced her value, and the close is `superseded` or asked about.
+  - **Limit.** It takes GitHub's answer. A status move whose answer is lost, or that a sync reads on GitHub before that answer is recorded, looks like somebody's change, and the waiting change is `superseded` and named as such.
 - **Sent once.** The row is marked in `sending_until` right before the write, so no other run sends it, and an edit or an answer of that field is refused until the write ended or the mark ran out, two minutes on. A run that died in between leaves the mark and the guard; the first sync after the mark ran out settles the row where GitHub holds the value, and else asks the Human.
 - **A lost answer is never settled by a guess.** The value stays [guarded](#the-guard-of-a-value), so the next sync finds GitHub holds it and settles the row, or asks the Human. Each of a call's two writes is judged by itself. A refusal GitHub did give, such as a missing sign-in or a rate limit, leaves no doubt.
 - **A conflict that waits follows GitHub.** A sync that reads a newer value of the field puts it in `theirs`, with its own `token`, and only that one answers it from then on.
@@ -554,6 +560,7 @@ stateDiagram-v2
 |---|---|
 | Is the one asked for | The change is made, and nothing is written |
 | Is another, and its token was given | The change is written |
+| Is another, while a send of the value is under way | It waits until that send is over, and nobody is asked |
 | Is another, with no token or that of another value | A conflict that shows GitHub's value, and nothing is sent |
 
 A value with no guard is written, conflicts or is superseded by the rules above.
@@ -562,14 +569,14 @@ A value with no guard is written, conflicts or is superseded by the rules above.
 - **Example, a conflict.** The Human closes an issue as done, and is shown that `ann` set it to In review. She then sets it back to Todo, the value the record holds. The Human closes it again with no token, or with the token of "open, in review": nothing is sent, and "open, todo" is shown with its own token, which closes it.
 - **Example, an edit out of reach.** The Human sets the title with no network. Nothing was sent, so there is no guard: the next sync sends the title once, with no question, and had `ann` changed it later than the Human, hers would stand.
 - **Example, a sync during a send.** The Human sets the title to "New". While the write is on its way, a sync in another process reads the issue and folds it. The answer is lost, and `ann` sets the title back to "Old". The sync began before the send ended, so the guard stands: the next sync sends nothing, and the Human is asked.
-- **Edge case.** A run is killed in the middle of a send. For the rest of its two minutes the write may still arrive, so a token given then is answered with the conflict again. After that the value is shown once more, and its token sends the change.
+- **Edge case.** A run is killed in the middle of a send. For the rest of its two minutes the write may still arrive, so an edit made then waits. After that the value is shown, and its token sends the change.
 - **Edge case.** This machine's clock is put back during a send or a sync. The guard may then stand longer than needed, and never ends early.
 - **Limit.** A record rebuilt from its events alone, or restored from a copy older than the guard, does not know of a send in doubt. A value changed back on GitHub since such a send may then be written over with no question.
 - **Edge case.** The send never arrived. tmb cannot tell, so the Human is asked once, and the answer sends it.
 - **Edge case.** The send of an answer is lost. Its token is spent, so GitHub's value is shown again, though it may read the same.
 - **Edge case.** GitHub still shows the old value for a second or two after it took the write. The waiting change becomes a conflict, never a second send.
 - **Edge case.** GitHub lists only issues that changed. A guard whose change was taken back stays until the issue is read again, so a later edit of that value may be asked about once more than needed.
-- **tmb's own moves** of an issue's status, and its closes, are no edit of the Human's and set no guard.
+- **tmb's own moves** of an issue's status, and its closes, are no edit of the Human's and set no guard. A waiting change [replaces the value they set](#a-change-the-remote-did-not-take-yet-is-kept).
 
 ### Every kind of repo
 
@@ -1128,7 +1135,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `issue_id` | TEXT | NOT NULL | FK → `issues.id` |
 | `field` | TEXT | NOT NULL | `title`, `body`, `state`, `milestone`, `type`, `labels`, `assignees` or `priority`. A status is under `state` |
 | `value` | TEXT | NOT NULL | CHECK `json_valid(value)`. The value asked for, as it is sent: a text, a list or `null`, a milestone by the remote's own id, a state as an object of the `state` and the `status` asked for |
-| `base` | TEXT | nullable | CHECK valid JSON when set. What the record held of the field when the value was asked for, never read from the issue's row later. NULL when the record had never read it from the remote; the JSON `null` when it held none |
+| `base` | TEXT | nullable | CHECK valid JSON when set. What the record held of the field when the value was asked for, never read from the issue's row later; or the value [a later write of tmb's own](#a-change-the-remote-did-not-take-yet-is-kept) set in its place. NULL when the record had never read it from the remote; the JSON `null` when it held none |
 | `base_updated_at` | TEXT | nullable | The issue's `remote_updated_at` at that time |
 | `asked_at` | TEXT | NOT NULL | When the value was asked for |
 | `state` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#pending_changesstate--a-change-that-waits-for-the-remote) |

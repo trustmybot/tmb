@@ -26,6 +26,8 @@ import { madeOnce } from "./made-once.ts";
 export { runTool } from "../../src/engine/index.ts";
 /** What a sync does with the Human's waiting changes once it read the issues, for a test that plays one step by step. */
 export { sendPendingChanges } from "../../src/engine/index.ts";
+/** tmb's own move of an issue's status, as when a task starts, for a test of what it does to a waiting change. */
+export { moveIssues } from "../../src/engine/index.ts";
 /** Takes a setting out, for a test of what holds without it. */
 export { syncOf, unsetSetting } from "../../src/engine/index.ts";
 /** The command a host runs a role with, for a test of a start on a stand-in host. */

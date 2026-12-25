@@ -2,7 +2,7 @@
 // The engine asks for it whoever holds the issue permission, the Human on the dashboard or the planner
 // through its tool. The answer is what the remote holds afterwards, or why it did not take the
 // change, in plain words. No note or decision is sent from here.
-import { type BeforeSend, type FieldValue, PRIORITY_FIELD, priorityIn, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, type StateWithStatus, wantedState } from "../engine/index.ts";
+import { type BeforeSend, type FieldValue, PRIORITY_FIELD, priorityIn, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, type StateWithStatus, wantedState, type WrittenValue } from "../engine/index.ts";
 import { numberInUrl } from "./fold.ts";
 import { ALL_BUT_TIMELINE, githubStatusName, type Repo, remoteName, toIssue } from "./github.ts";
 import { readDetails } from "./reader.ts";
@@ -225,6 +225,16 @@ function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: R
   });
 }
 
+/** The values of the fields sent that the remote holds since as they were asked for, each with the one it held before. */
+function writtenValues(target: RemoteIssueTarget, edit: RemoteIssueEdit, sent: readonly RemoteIssueField[], before: RemoteIssue, after: RemoteIssue): WrittenValue[] {
+  const untaken = compareFields(target, edit, after).map(({ field }) => field);
+  const valueOf = (held: RemoteIssue, field: RemoteIssueField) => {
+    const value = field === "body" ? textOf(held, held.body, target.logins ?? null) : valueIn(held, field);
+    return { value, token: tokenOf(target.url, field, value) };
+  };
+  return sent.filter((field) => !untaken.includes(field)).map((field) => ({ field, before: valueOf(before, field), after: valueOf(after, field) }));
+}
+
 /** The issue's timeline, where one of these fields is on it; undefined when none is, or it cannot be read. */
 async function timelineFor(ask: Ask, repo: Repo, held: RemoteIssue, fields: readonly RemoteIssueField[], now: Date): Promise<readonly TimelineItem[] | undefined> {
   if (held.remoteId === "" || fields.every((field) => COLUMN_OF[field] === undefined)) return undefined;
@@ -322,8 +332,10 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     priority = found;
   }
   let issue = stateOf(held);
+  let wrote: WrittenValue[] = [];
   if (priority === null || Object.keys(fields).length > 0) {
-    const heldUp = await check([...new Set(Object.keys(fields).map((field) => (field === "status" ? "state" : field) as RemoteIssueField))]);
+    const sending = [...new Set(Object.keys(fields).map((field) => (field === "status" ? "state" : field) as RemoteIssueField))];
+    const heldUp = await check(sending);
     if (heldUp !== null) return heldUp;
     let answer: Answer;
     try {
@@ -334,20 +346,25 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     const why = refusalOf(answer, repo, now);
     if (why !== null) return { ...refused(why, answer, now), ...unheardOf(answer) };
     try {
-      issue = stateOf(toIssue(JSON.parse((answer as Sent).body), target.remote));
+      const after = toIssue(JSON.parse((answer as Sent).body), target.remote);
+      issue = stateOf(after);
+      wrote = writtenValues(target, edit, sending, held, after);
     } catch {
       return { ok: false, why: "GitHub's answer could not be read; the change may have reached GitHub, and the next sync brings in what it holds", temporary: true, unheard: true };
     }
   }
-  if (priority === null) return { ok: true, issue, remoteUpdatedAtBeforeWrite };
+  if (priority === null) return { ok: true, issue, remoteUpdatedAtBeforeWrite, wrote };
   const heldUp = await check(["priority"]);
   const untaken = heldUp ?? (await sendPriority(options, repo, path, priority, now));
-  if (untaken === null) return { ok: true, issue: withPriority(issue, held.fields!, priority.option), remoteUpdatedAtBeforeWrite };
+  if (untaken === null) {
+    issue = withPriority(issue, held.fields!, priority.option);
+    return { ok: true, issue, remoteUpdatedAtBeforeWrite, wrote: [...wrote, ...writtenValues(target, edit, ["priority"], held, { ...held, fields: issue.fields! })] };
+  }
   // With nothing else asked for, the whole change was not taken.
   if (Object.entries(edit).every(([field, value]) => value === undefined || field === "priority")) return untaken;
   // One held up since the first write is judged anew by the next sync.
   const { ok: _ok, ...left } = heldUp === null ? untaken : { ok: false, why: heldUp.why, temporary: true as const };
-  return { ok: true, issue, remoteUpdatedAtBeforeWrite, left: { field: "priority", ...left } };
+  return { ok: true, issue, remoteUpdatedAtBeforeWrite, wrote, left: { field: "priority", ...left } };
 }
 
 /** Writes a change to one of the project's mirrored issues through the user's own `gh`. */

@@ -187,6 +187,9 @@ export function recordableStatus({ status, statusCategory }: Pick<RemoteIssueSta
   return status !== null && (ISSUE_STATUSES as readonly string[]).includes(status) ? { status, status_category: statusCategory } : {};
 }
 
+/** A value a write set on the remote: what the remote held right before it, and what it holds since, each as the record stores it and with the token that stands for it. */
+export type WrittenValue = { field: RemoteIssueField; before: { value: FieldValue; token: string }; after: { value: FieldValue; token: string } };
+
 /**
  * The remote took the change, or it did not and `why` says so in plain words.
  * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`, or a `base`).
@@ -195,9 +198,10 @@ export function recordableStatus({ status, statusCategory }: Pick<RemoteIssueSta
  * off right before it was sent. The priority is a write of its own, after the other fields: with `left` the remote took those, or held
  * them already, and not the priority, for `why`; `temporary` and `waitUntil` say of it what they say of a whole change. `unheard`: the
  * write may have reached the remote though no answer said so; without it the remote took none of it. `named`: the answer to a refused priority names the value the remote holds instead.
+ * `wrote`: the values this write set on the remote, each with the one it replaced; absent or empty when nothing was sent.
  */
 export type RemoteIssueAnswer =
-  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; left?: { field: "priority"; why: string; temporary?: true; waitUntil?: string; unheard?: true; named?: true } }
+  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; wrote?: readonly WrittenValue[]; left?: { field: "priority"; why: string; temporary?: true; waitUntil?: string; unheard?: true; named?: true } }
   | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; waitUntil?: string; stopped?: true; unheard?: true; named?: true };
 /**
  * What a write is about to do, as asked right before it: the remote repository the issue was just read from; each edited field whose
