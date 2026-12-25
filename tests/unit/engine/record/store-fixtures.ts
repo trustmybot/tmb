@@ -117,8 +117,14 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
+/** Turns a current database, on whose feature branches no review was opened, back into what version 67 stored: none has the column. The caller sets the user_version. */
+export function downgradeOpenedReviewToV67(db: Database): void {
+  db.run("ALTER TABLE features DROP COLUMN opened_review");
+}
+
 /** Turns a current database back into what version 66 stored: no change waits for the remote, in rows or in events. The caller sets the user_version. */
 export function downgradePendingChangesToV66(db: Database): void {
+  downgradeOpenedReviewToV67(db);
   for (const table of ["pending_changes", "remote_guards"]) db.run(`DROP TABLE ${table}`);
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'pending_change'"));
 }

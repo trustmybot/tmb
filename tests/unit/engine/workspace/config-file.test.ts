@@ -310,7 +310,7 @@ describe("writes go through tmb", () => {
   });
 
   test("a file written whole reads back as the same settings", () => {
-    const settings = { ...defaultSettings(), base_branch: "main", checks: ["bun test"], issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", pr_tests: { command: "x", report: "y.xml" } }, empty: { exempt: true } } } as Settings;
+    const settings = { ...defaultSettings(), base_branch: "main", checks: ["bun test"], issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", pr_tests: { panel: { command: "x", report: "y.xml" } } }, empty: { exempt: true } } } as Settings;
     mkdirSync(tmbDir, { recursive: true });
     writeFileSync(configFilePath(tmbDir), configFileContents(settings));
     expect(readSettings(store)).toEqual(settings);
@@ -382,7 +382,7 @@ describe("the comment of each key", () => {
       dashboard: { color_mode: "dark", background: "rain", font: "geist", docks: "shown" },
       graph_resolution: "name-based",
       issue_remote: "octo/shop",
-      pr_tests: { command: text, report: "r.xml" },
+      pr_tests: { command: text, report: "r.xml", deep: { command: text, report: "d.xml" }, panel: { command: text, report: "p.xml" } },
       labels: { groups: { area: { at_most: 1, labels: { "area/web": text, "area/api": "The API." } } }, other: { [text]: text } },
       types: { Bug: text, [text]: "Hard." },
       fields: { Priority: ["High", text], [text]: [] },

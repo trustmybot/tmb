@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureList, featureStart, featureWaive, reviewRecord, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { type PrTests, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
+import { type PrTests, readSettings, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFile, mergeInto, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER, featureWithWork } from "./feature-branch-fixtures.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
@@ -391,6 +391,8 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
     { what: "the tip moved", change: () => git(project, "update-ref", `refs/heads/${FEATURE}`, git(project, "commit-tree", `${FEATURE}^{tree}`, "-p", FEATURE, "-m", "moved")), says: FEATURE },
     { what: "the base moved", change: () => commitFile(project, "moved.txt"), says: "base" },
     { what: "a task opened", change: () => startTask(["b.txt"], { feature: FEATURE }), says: "task" },
+    { what: "pr_tests changed", change: () => writeSetting(store, HUMAN, "pr_tests", { command: "false", report: "other.xml" }), says: "the setting pr_tests changed" },
+    { what: "pr_tests was unset", change: () => unsetSetting(store, HUMAN, "pr_tests"), says: "the setting pr_tests changed" },
   ];
   for (const { what, change, says } of changes) {
     for (const { what: kind, call } of calls) {

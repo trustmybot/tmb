@@ -1,6 +1,7 @@
 // Process-level exclusive file locks: a lock file made with O_EXCL holds the holder's pid (and an
 // optional note on the next line, such as a start time). A lock left by an ended process is taken
 // over through a companion lock, so two processes racing to take over never both win.
+import { spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import path from "node:path";
 
@@ -24,6 +25,15 @@ export function isProcessRunning(pid: number): boolean {
   }
 }
 
+/** When a process started, in epoch ms, or null when the OS does not say, as on Windows. A process id can be used again: a process that started after a lock was made did not make it. */
+export function processStartedAt(pid: number): number | null {
+  if (pid === process.pid) return performance.timeOrigin;
+  if (process.platform === "win32") return null;
+  const said = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, timeout: 5_000 });
+  const at = said.status === 0 ? Date.parse(`${said.stdout.trim()} UTC`) : Number.NaN;
+  return Number.isNaN(at) ? null : at;
+}
+
 function readLockText(file: string): string {
   try {
     return readFileSync(file, "utf8");
@@ -33,8 +43,9 @@ function readLockText(file: string): string {
 }
 
 /** The holder recorded in `file`, or null when `file` cannot be read or names no process id yet. */
-export function readLock(file: string): LockHolder | null {
-  const text = readLockText(file);
+export const readLock = (file: string): LockHolder | null => holderIn(readLockText(file));
+
+function holderIn(text: string): LockHolder | null {
   const [first = "", ...rest] = text.split("\n");
   const pid = Number.parseInt(first, 10);
   if (!Number.isInteger(pid) || pid <= 0) return null;
@@ -47,10 +58,15 @@ export function isLocked(file: string): boolean {
   return isProcessRunning(Number.parseInt(readLockText(file), 10));
 }
 
-/** Whether the holder of the lock `file` ended without letting it go; false when there is no such lock. */
-function isLeft(file: string): boolean {
-  const holder = Number.parseInt(readLockText(file), 10);
-  if (Number.isInteger(holder)) return !isProcessRunning(holder);
+/** Whether the holder of the lock `file` ended without letting it go, or is `left` though its process id is alive; false when there is no such lock. */
+function isLeft(file: string, left?: (holder: LockHolder) => boolean): boolean {
+  const text = readLockText(file);
+  const pid = Number.parseInt(text, 10);
+  if (Number.isInteger(pid)) {
+    if (!isProcessRunning(pid)) return true;
+    const holder = left === undefined ? null : holderIn(text);
+    return holder !== null && left!(holder);
+  }
   // Between its making and its writing, a lock names no one.
   const madeAt = statSync(file, { throwIfNoEntry: false })?.mtimeMs;
   return madeAt !== undefined && Date.now() - madeAt >= LOCK_WRITE_MS;
@@ -76,19 +92,20 @@ function makeLock(file: string, detail?: string): (() => void) | null {
 /**
  * Takes the lock `file`, which names this process (and an optional note on the next line) while it
  * is held; returns what lets it go, or null while another live process — or this process — holds it
- * or takes it over. A lock left by an ended process is taken over.
+ * or takes it over. A lock left by an ended process is taken over, and so is one whose live holder `left`
+ * says is not the one that made it.
  */
-export function takeLock(file: string, detail?: string): (() => void) | null {
+export function takeLock(file: string, detail?: string, left?: (holder: LockHolder) => boolean): (() => void) | null {
   mkdirSync(path.dirname(file), { recursive: true });
   const made = makeLock(file, detail);
-  if (made !== null || !isLeft(file)) return made;
+  if (made !== null || !isLeft(file, left)) return made;
   // Only the holder of this second lock deletes a left one, and it looks again first: nobody else can put a
   // new lock in the place of the left one meanwhile, so it never deletes one just made. A crash here leaves
   // the second lock to an ended process, and it is taken over the same way.
   const endTakeover = takeLock(`${file}${TAKEOVER_SUFFIX}`);
   if (endTakeover === null) return null;
   try {
-    if (isLeft(file)) rmSync(file, { force: true });
+    if (isLeft(file, left)) rmSync(file, { force: true });
     return makeLock(file, detail);
   } finally {
     endTakeover();

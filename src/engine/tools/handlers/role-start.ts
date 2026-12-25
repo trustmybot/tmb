@@ -47,7 +47,7 @@ function folderOf(store: Store, projectDir: string, host: string, { role, prompt
     if (feature === null) throw refused(`no feature branch ${name} is in this project's record`);
     if (!takesReview(feature)) throw refused(`feature branch ${name} is ${feature.state}, so it takes no review`);
     const worktree = reviewFolderOn(store, projectDir, feature, host, review === PANEL_REVIEW);
-    if (!existsSync(worktree)) throw refused(`feature branch ${name} has no review worktree yet; call feature_brief first, which makes it`);
+    if (!existsSync(worktree)) throw refused(`feature branch ${name} has no review worktree yet; open its review first, with feature_brief and review, which makes it`);
     return worktree;
   }
   if (agentNameInPrompt(prompt) !== role) throw notStartLine(role, prompt);

@@ -148,7 +148,7 @@ export function sharedFoldersOf(settings: Settings, repo: string | null): string
 }
 
 /**
- * The full test suite compared for a repo's feature branch when a pass or a waiver is recorded: the repo's own pr_tests,
+ * The tests compared for a repo's feature branch when a review opens, and when a pass or a waiver is recorded: the repo's own pr_tests, whole,
  * else the workspace's, else null, when no tests run. `repo` null is the project folder of a single-repo project.
  */
 export function prTestsOf(settings: Settings, repo: string | null): PrTests | null {
