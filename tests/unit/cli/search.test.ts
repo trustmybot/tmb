@@ -74,7 +74,7 @@ describe("tmb search in a project with a code graph", () => {
     gitRepo(dir, { ".gitignore": ".tmb/\n", "src/pricing/discount.sh": "applyDiscount() {\n  echo \"$1\"\n}\n", "src/mail.sh": "postLetter() {\n  echo sent\n}\n" }, "main", OWN_IDENTITY);
     record.set("base_branch", "main");
     const planner = (tool: string, input: Record<string, unknown>) => runTool(tool, store, PLANNER, input, { projectDir: dir });
-    await planner("code_graph_area_set", { name: "pricing", purpose: "Prices and discounts.", include: ["src/pricing/**"] });
+    await planner("code_graph_area_set", { name: "pricing", purpose: "Prices and discounts.", asked_as: "bargain, coupon", include: ["src/pricing/**"] });
     await planner("code_graph_area_set", { name: "mail", purpose: "Messages.", include: ["src/mail.sh"] });
     await planner("code_graph_concept_set", { name: "Discount rule", kind: "rule", body: "It is never negative.", anchors: ["src/pricing/discount.sh#applyDiscount"] });
     issue = store.createIssue(HUMAN, { title: "The discount is wrong" });
@@ -88,6 +88,11 @@ describe("tmb search in a project with a code graph", () => {
     expect(out).toContain("area     pricing\n  Prices and discounts.");
     expect(out).toContain("function  applyDiscount  src/pricing/discount.sh:1");
     expect(out).toContain(`${issue}  open    The discount is wrong`);
+  });
+
+  test("finds an area by its search words, and shows only its purpose", async () => {
+    const { out } = await search("coupon");
+    expect(out).toBe("Areas and concepts:\narea     pricing\n  Prices and discounts.");
   });
 
   test("leaves out an empty group, and says when all are", async () => {
@@ -116,9 +121,9 @@ describe("tmb search in a project with a code graph", () => {
     expect(await search("discount", "--area", "pricnig")).toEqual({ code: 1, out: "", err: 'tmb search: no area "pricnig" in the code graph; the closest is pricing' });
   });
 
-  test("--limit is the most of each group", async () => {
+  test("--limit is the most of each group, of concepts and areas each", async () => {
     const found = JSON.parse((await search("discount", "--limit", "1", "--json")).out) as Record<string, unknown[]>;
-    expect(Object.entries(found).map(([group, hits]) => [group, hits.length])).toEqual([["topics", 1], ["code", 1], ["issues", 1]]);
+    expect(Object.entries(found).map(([group, hits]) => [group, hits.length])).toEqual([["topics", 2], ["code", 1], ["issues", 1]]);
     expect((await search("discount", "--limit", "0")).code).toBe(1);
   });
 

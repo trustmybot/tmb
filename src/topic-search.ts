@@ -35,7 +35,7 @@ type ConceptText = {
   areas: readonly string[];
 };
 
-type AreaText = { name: string; purpose: string; include: readonly { pattern: string }[] };
+type AreaText = { name: string; purpose: string; askedAs?: string; include: readonly { pattern: string }[] };
 
 export const conceptTopic = ({ name, body, designPage, steps, areas }: ConceptText): Topic => ({
   name,
@@ -43,14 +43,14 @@ export const conceptTopic = ({ name, body, designPage, steps, areas }: ConceptTe
   code: [...steps.map((step) => `${step.path} ${step.qualifiedName}`), ...areas],
 });
 
-export const areaTopic = ({ name, purpose, include }: AreaText): Topic => ({ name, about: [purpose], code: include.map(({ pattern }) => pattern) });
+export const areaTopic = ({ name, purpose, askedAs = "", include }: AreaText): Topic => ({ name, about: [purpose, askedAs], code: include.map(({ pattern }) => pattern) });
 
 const ASKED_AS = /^also asked as:/i;
 const SENTENCE_END = /[.!?]["'”’)\]`]*\s+|\n\s*\n\s*/g;
 
 /**
- * A concept's text as a person reads it, and the everyday words its last sentence lists after "Also asked
- * as:" for the search alone. A text whose last sentence starts any other way is shown whole.
+ * A concept's or an area's text as a person reads it, and the everyday words its last sentence lists after
+ * "Also asked as:" for the search alone. A text whose last sentence starts any other way is shown whole.
  */
 export function splitAskedAs(body: string): { shown: string; askedAs: string } {
   const text = body.trimEnd();
@@ -61,8 +61,24 @@ export function splitAskedAs(body: string): { shown: string; askedAs: string } {
   return { shown: text.slice(0, start).trimEnd(), askedAs: last.replace(ASKED_AS, "").trim() };
 }
 
+const ASKED_AS_ANYWHERE = /also asked as:/i;
+
+/** Whether `text` holds the words "Also asked as:", at its end or not. */
+export const holdsAskedAs = (text: string): boolean => ASKED_AS_ANYWHERE.test(text);
+
+/** One text of what is shown and the everyday words, which `splitAskedAs` reads apart again; null when the words are more than one sentence, so it could not. */
+export function joinAskedAs(shown: string, askedAs: string): string | null {
+  const words = askedAs.replace(/\s+/g, " ").trim();
+  if (words === "") return shown;
+  const joined = `${shown.trimEnd()}\n\nAlso asked as: ${words}`;
+  return splitAskedAs(joined).askedAs === words ? joined : null;
+}
+
 /** The most words of a query that are searched, so that a long pasted text costs no more than a sentence. */
 export const SEARCHED_WORDS_MAX = 12;
+
+/** Whether an entry of this name is the one the query names, whatever the case. */
+export const isNamedAs = (query: string, name: string): boolean => name.toLowerCase() === query.trim().toLowerCase();
 
 const orAll = (some: string[], all: readonly string[]): string[] => (some.length > 0 ? some : [...all]);
 
@@ -258,8 +274,7 @@ export function rankByTopic<T>(query: string, entries: readonly T[], topicOf: (e
   if (words.length === 0) return [...entries];
   const topics = entries.map(topicOf);
   const fields = fieldsOf(topics);
-  const asked = query.trim().toLowerCase();
-  const ranked = entries.map((entry, i) => ({ entry, isNamed: topics[i]!.name.toLowerCase() === asked, score: 0 }));
+  const ranked = entries.map((entry, i) => ({ entry, isNamed: isNamedAs(query, topics[i]!.name), score: 0 }));
   for (const { parts, whole } of searchedStems(words)) {
     const byWhole = scoresOf(whole, fields);
     const byPart = parts.map((part) => scoresOf(part, fields));

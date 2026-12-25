@@ -347,7 +347,7 @@ export class CodeGraphView {
     const words = topicWords(query);
     if (words.length === 0) return { concepts: { first: [], total: 0 }, areas: { first: [], total: 0 }, hits: [] };
     const concepts = rankByTopic(query, this.conceptTexts(), conceptTopic);
-    const areas = rankByTopic(query, listAreas(this.db), ({ name, purpose, include }) => areaTopic({ name, purpose, include: include.map((pattern) => ({ pattern })) }));
+    const areas = rankByTopic(query, listAreas(this.db), ({ include, ...area }) => areaTopic({ ...area, include: include.map((pattern) => ({ pattern })) }));
     return {
       concepts: { first: concepts.slice(0, TOPIC_MAX).map(({ name, kind, body }) => ({ name, kind, body })), total: concepts.length },
       areas: { first: areas.slice(0, TOPIC_MAX).map(({ name, purpose }) => ({ name, purpose })), total: areas.length },
@@ -414,6 +414,7 @@ export class CodeGraphView {
         .map((a) => ({
           name: a.name,
           purpose: a.purpose,
+          askedAs: a.askedAs,
           parent: a.parent,
           include: a.include.map((pattern) => ({ pattern, place: placeOf(pattern) })),
           exclude: a.exclude,

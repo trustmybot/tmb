@@ -9,6 +9,14 @@ metadata:
 
 An area is a logical part of the project, a named group of files by path patterns with a one-line purpose; "tests" is there from the start, and it says which files the code graph calls test code. An area is worth writing when a task would want to keep to it or leave it out. You write, redraw and remove the areas yourself and ask the Human nothing: the code graph gives the signal and you judge. Write them after the first index, after a task that adds or moves code, and when the session start names files in no area or an area or concept marked broken or for review.
 
+## The search words of areas and concepts
+
+Someone who does not know the code searches in everyday words, so each area and each concept carries them, for `code_search` to find it by:
+- At most 25 words: words and short phrases with commas between them, the likeliest first. Take everyday synonyms for its main action, as verbs; everyday synonyms for the things it handles; the symptom seen when it goes wrong; and the task someone would be given there.
+- Leave out every word its name and text already hold, in any form; a word that would fit most other entries as well; and anything the code does not do.
+- An area's go in `asked_as`, which no page or answer shows as its purpose.
+- A concept's go in its body's last sentence, which starts "Also asked as:". They end with one or two whole questions such a person would ask, at most 25 words more, joined by commas so that it stays one sentence.
+
 ## Instructions
 
 ### Step 1: Draw the areas
@@ -19,7 +27,7 @@ Name the project's main parts from the map and what their READMEs say they are, 
 
 ### Step 2: Write them
 Call MCP tool: `code_graph_area_set`
-Parameters: name, purpose, include (the path patterns, from Step 1), exclude where needed; one call per area. When one file holds two parts, placements (each a function's or class's path and qualified name, as `code_graph_find` prints them) puts a symbol in an area by name.
+Parameters: name, purpose, asked_as (its search words, by the rule above), include (the path patterns, from Step 1), exclude where needed; one call per area. When one file holds two parts, placements (each a function's or class's path and qualified name, as `code_graph_find` prints them) puts a symbol in an area by name.
 Wait for: every file and symbol card names its areas.
 
 ### Step 3: Keep them current
@@ -28,6 +36,7 @@ Parameters: none
 Wait for: the areas, the files in no area, and each area marked broken or for review.
 - Files in no area: add them to an area that fits (Step 2), or name a new one (Step 1).
 - An area marked broken or for review: fix its patterns (Step 2).
+- An area whose `askedAs` is empty, other than tests: write it again with `asked_as` (Step 2), its other fields as listed. A write without `asked_as` keeps the words an area has.
 - An area that no longer fits: Call MCP tool: `code_graph_area_remove`, Parameters: name.
 
 Then check the links between the areas:
@@ -71,8 +80,7 @@ Call MCP tool: `code_graph_concept_list`
 Parameters: path (the first anchor's file), names_only `true`
 Wait for: the concepts with a step in that file, or none. Read one that may cover it by `name`; when it does, write it again under that same name with what is missing.
 Call MCP tool: `code_graph_concept_set`
-Parameters: name, kind (`flow` or `rule`), body (a few sentences, then the sentence below), anchors (the files and symbols that carry it out, in order)
-End the body with one sentence that starts "Also asked as:", at most 25 words: the everyday synonyms, symptoms and actions someone who does not know the code would search by, and that the rest of the body lacks. It claims nothing the code does not do.
+Parameters: name, kind (`flow` or `rule`), body (a few sentences, then its search words, by the rule above), anchors (the files and symbols that carry it out, in order)
 When `code_graph_concept_list` marks a concept whose code is gone, rewrite its anchors from the current code, or record it again under the design that replaced it.
 To see what is not covered yet: Call MCP tool: `code_graph_concept_list`, Parameters: gaps `files`, and path or area to stay in one part. It lists the files no concept is anchored in; most need none, so record only a flow or a rule you traced.
 
@@ -85,15 +93,15 @@ Actions:
 2. `code_graph_area_set` ×3.
 Result:
 
-| Area | Patterns | Purpose |
-|---|---|---|
-| checkout | `src/checkout`, `src/payments` | Cart, payment and order placement |
-| catalog | `src/catalog`, `src/search` | Products, prices and search |
-| admin | `src/admin` | Staff screens for orders and stock |
+| Area | Patterns | Purpose | `asked_as` |
+|---|---|---|---|
+| checkout | `src/checkout`, `src/payments` | Cart, payment and order placement | buy, purchase, basket, credit card, billing address, card declined, charged twice, empty basket, support another wallet |
+| catalog | `src/catalog`, `src/search` | Products, prices and search | browse, look up, filter, items, goods, cost, item missing from results, wrong cost, import a supplier's list |
+| admin | `src/admin` | Staff screens for orders and stock | back office, manage, employee, inventory, warehouse, wrong count, restock, export a sales report |
 
 Example 2: a flow learned while scoping
 User says: "why does a refund send two emails?"
-Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` with the payment handler's path finds no refund flow → `code_graph_concept_set` anchored to the three handlers in that order, its body ending "Also asked as: money back, returned order, cancelled purchase, why did the customer get two messages?"
+Actions: you learn that a refund runs payment, then stock, then the email → `code_graph_concept_list` with the payment handler's path finds no refund flow → `code_graph_concept_set` anchored to the three handlers in that order, its body ending "Also asked as: give money back, reverse a charge, returned order, cancelled purchase, duplicate message, change what the customer is told, why did the customer get two messages, and when does the money arrive?"
 Result: a later session that searches "money back" finds the refund flow without reading the files.
 
 Example 3: two databases in one repo

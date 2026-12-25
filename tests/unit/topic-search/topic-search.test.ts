@@ -1,5 +1,5 @@
 // The topic matcher over tmb's own concepts and areas: the rule it ranks by, one part at a time, and the
-// share of 305 kept queries that find the entry they want, which may not fall below its floor.
+// share of 611 kept queries that find the entry they want, which may not fall below its floor.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { areaTopic, conceptTopic, rankByTopic, SEARCHED_WORDS_MAX, searchedWordsNote, topicWords } from "../../../src/topic-search.ts";
 import kept from "./fixtures/topic-queries.json";
@@ -185,43 +185,39 @@ describe("the order of the matches", () => {
 
 /** Per set, two points under the shares in percent measured when the matcher took this rule. */
 const FLOORS: Record<string, { first: number; firstThree: number }> = {
-  "concepts, first set": { first: 77.8, firstThree: 90.1 },
-  "concepts, second set": { first: 66.4, firstThree: 85.7 },
-  "concepts, dashboard": { first: 82.2, firstThree: 98 },
-  "areas, dashboard": { first: 78, firstThree: 83 },
-};
-
-/** The same, with the concepts and areas ranked as one list, as a search for both kinds ranks them. */
-const COMBINED_FLOORS: typeof FLOORS = {
-  "concepts, first set": { first: 74.3, firstThree: 89.2 },
-  "concepts, second set": { first: 62, firstThree: 82.2 },
-  "concepts, dashboard": { first: 76.9, firstThree: 98 },
-  "areas, dashboard": { first: 68, firstThree: 73 },
+  "concepts, first set": { first: 81.3, firstThree: 91.9 },
+  "concepts, second set": { first: 71.7, firstThree: 89.2 },
+  "concepts, dashboard": { first: 85.7, firstThree: 98 },
+  "concepts, everyday words": { first: 82.8, firstThree: 92.9 },
+  "concepts, task wording": { first: 91.9, firstThree: 98 },
+  "areas, dashboard": { first: 93, firstThree: 98 },
+  "areas, everyday words": { first: 72.1, firstThree: 90.6 },
+  "areas, task wording": { first: 88.7, firstThree: 98 },
 };
 
 type KeptQuery = (typeof kept.queries)[number];
-
-const COMBINED = [
-  ...kept.concepts.map((concept) => ({ kind: "concept", name: concept.name, topic: conceptTopic(concept) })),
-  ...kept.areas.map((area) => ({ kind: "area", name: area.name, topic: areaTopic(area) })),
-];
-
-function placeInCombined({ set, query, want }: KeptQuery): number {
-  const wanted = set.startsWith("areas") ? "area" : "concept";
-  return rankByTopic(query, COMBINED, ({ topic }) => topic).findIndex(({ kind, name }) => kind === wanted && name === want);
-}
 
 function placeOf({ set, query, want }: KeptQuery): number {
   const ranked: { name: string }[] = set.startsWith("areas") ? rankByTopic(query, kept.areas, areaTopic) : rankByTopic(query, kept.concepts, conceptTopic);
   return ranked.findIndex(({ name }) => name === want);
 }
 
+describe("an area's search words", () => {
+  const area = { name: "syncer", purpose: "Reads the remote.", include: [{ pattern: "src/syncer" }] };
+
+  test("find it, as what is written about it does", () => {
+    const other = { ...area, name: "cli" };
+    expect(rankByTopic("refresh", [other, { ...area, askedAs: "refresh, tickets" }], areaTopic).map(({ name }) => name)).toEqual(["syncer"]);
+    expect(rankByTopic("refresh", [other, area], areaTopic)).toEqual([]);
+  });
+});
+
 describe("the kept concepts", () => {
   const namesFor = (query: string) => rankByTopic(query, kept.concepts, conceptTopic).map(({ name }) => name);
 
   test("are found by a mixed-case name typed in lower case", () => {
     const holders = kept.concepts.filter((concept) => /github/i.test(JSON.stringify(concept))).map(({ name }) => name);
-    expect(holders).toHaveLength(3);
+    expect(holders).toHaveLength(4);
     expect(namesFor("github").sort()).toEqual(holders.sort());
     expect(namesFor("GitHub")).toEqual(expect.arrayContaining(holders));
     expect(namesFor("askthroughgh")).toEqual(["Remote sync"]);
@@ -244,22 +240,17 @@ describe("the kept concepts", () => {
 describe("the kept queries' match rate", () => {
   test("every query is in a set with a floor and wants an entry that exists", () => {
     const names = new Set([...kept.concepts, ...kept.areas].map(({ name }) => name));
-    expect(kept.queries).toHaveLength(305);
-    for (const floors of [FLOORS, COMBINED_FLOORS]) expect([...new Set(kept.queries.map(({ set }) => set))].sort()).toEqual(Object.keys(floors).sort());
+    expect(kept.queries).toHaveLength(611);
+    expect([...new Set(kept.queries.map(({ set }) => set))].sort()).toEqual(Object.keys(FLOORS).sort());
     expect(kept.queries.filter(({ want }) => !names.has(want))).toEqual([]);
   });
 
-  const cases = [
-    ...Object.entries(FLOORS).map(([set, floor]) => ({ set, list: "its kind alone", floor, place: placeOf })),
-    ...Object.entries(COMBINED_FLOORS).map(([set, floor]) => ({ set, list: "both kinds as one list", floor, place: placeInCombined })),
-  ];
-
-  test.each(cases)("$set, $list: the wanted entry is first, and in the first three, as often as its floor", ({ set, list, floor, place: placeIn }) => {
-    const places = kept.queries.filter((query) => query.set === set).map(placeIn);
+  test.each(Object.entries(FLOORS))("%s: the wanted entry is first, and in the first three, as often as its floor", (set, floor) => {
+    const places = kept.queries.filter((query) => query.set === set).map(placeOf);
     const share = (isHit: (place: number) => boolean) => (100 * places.filter(isHit).length) / places.length;
     const first = share((place) => place === 0);
     const firstThree = share((place) => place >= 0 && place < 3);
-    console.log(`${set}, ${list}: first ${first.toFixed(1)}%, first three ${firstThree.toFixed(1)}%, of ${places.length} queries`);
+    console.log(`${set}: first ${first.toFixed(1)}%, first three ${firstThree.toFixed(1)}%, of ${places.length} queries`);
     expect(first).toBeGreaterThanOrEqual(floor.first);
     expect(firstThree).toBeGreaterThanOrEqual(floor.firstThree);
   });

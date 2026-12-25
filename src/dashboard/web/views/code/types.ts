@@ -117,6 +117,8 @@ export type CodeAnchor = { path: string; qualifiedName: string; present: boolean
 export type Area = {
   name: string;
   purpose: string;
+  /** The everyday words it is searched by, never shown. */
+  askedAs: string;
   parent: string | null;
   include: { pattern: string; place: GraphPlace | null }[];
   exclude: string[];
