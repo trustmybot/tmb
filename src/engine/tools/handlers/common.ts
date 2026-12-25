@@ -6,7 +6,7 @@ import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
-import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
+import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, REVIEW_STRATEGIES, type ReviewStrategy, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** A local role start from the tool server's environment (`TMB_START_*`): its start id and asked model. */
@@ -322,11 +322,13 @@ export function docOf(store: Store, task: Task): { doc?: TaskDoc } {
 /** `lacks` as an answer holds it: left out when nothing is lacked. */
 export const lacksEntry = (lacks: string[]): { lacks?: string[] } => (lacks.length === 0 ? {} : { lacks });
 
-/** How a change is reviewed, as the planner picks it, in order of strictness: a later one wins over an earlier. */
-export const REVIEW_STRATEGIES = ["standard", "deep"] as const;
-export type ReviewStrategy = (typeof REVIEW_STRATEGIES)[number];
+export { REVIEW_STRATEGIES, type ReviewStrategy };
 /** What feature_brief's and `tmb role start`'s `review` name a panel review with; never a task's pick, as it needs the Human's yes at one tip. */
 export const PANEL_REVIEW = "panel";
+/** A review as the planner opens it. */
+export type AskedReview = ReviewStrategy | typeof PANEL_REVIEW;
+/** Every review strategy in order of strictness; each runs its own tests and those of the ones before it. */
+export const ASKED_REVIEWS = [...REVIEW_STRATEGIES, PANEL_REVIEW] as const satisfies readonly AskedReview[];
 
 /** A task's picked review, one of REVIEW_STRATEGIES, as its stored spec holds it. */
 export type ReviewPick = { value: string; reason: string };

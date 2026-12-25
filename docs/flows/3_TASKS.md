@@ -209,7 +209,7 @@ Every failure and its path, in the order a task meets them:
 | Merge or rebase conflict | The step is undone and names the files; the task stays in progress until settled |
 | Review fail | The planner starts one fix task per root cause on the branch, naming each blocking finding it covers; the new tip is reviewed again |
 | A reviewer ends with no verdict: an item of the review's checklist could not be done, and nothing blocks | The planner removes what stopped it and starts the reviewer again, naming the item, or asks the user for a waiver |
-| Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass on a tip that lacks the base is refused, except a panel's ruling, and with `pr_tests` set a waiver too. A conflict is settled in a task |
+| Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass on a tip that lacks the base is refused, except a panel's ruling, and with a `command` in `pr_tests` a waiver too. A conflict is settled in a task |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
 | A check or a comment fails an open pull request | The planner starts fix tasks on the branch, each naming [its cause](#why-a-task-is-rework). The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort, after the user's yes unless the project's account wrote it ([3.5](#35-pull-request-comment-triage)) |
 | Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it |

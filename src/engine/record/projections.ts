@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { ACCOUNT_ROLES, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { ACCOUNT_ROLES, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, REVIEW_STRATEGIES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -207,12 +207,13 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     table: "features",
     columns: ["name", "base_branch", "base_commit", "repo_id", "area"],
     // A reopen's updated event names the area of a branch that had none (decision 01M8ZM09EFGR7EFPDXQRCV1MXR).
-    updatable: ["state", "abandon_reason", "base_merged_commit", "repo_id", "base_commit", "area", "panel"],
+    updatable: ["state", "abandon_reason", "base_merged_commit", "repo_id", "base_commit", "area", "panel", "opened_review"],
     // Before version 21 a feature kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
     retired: ["pr_url"],
     initial: { state: "open" },
     hasUpdatedAt: true,
     searchable: false,
+    lists: { opened_review: REVIEW_STRATEGIES },
   },
   // What `audit` held, each kind in its own table (trustmybot/tmb#408).
   waiver: { table: "waivers", columns: ["task_id", "feature_id", "carried_from", "commit_sha", "reason"], updatable: [], hasUpdatedAt: false, searchable: false },

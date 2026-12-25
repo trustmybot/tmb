@@ -3,6 +3,7 @@ import type { Actor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.ts";
 import { repoIdOfName, selectWithRepoName } from "./repos.ts";
+import type { ReviewStrategy } from "./values.ts";
 
 /** A panel review of a feature branch: one reviewer from each host judges the same commit and answers the others, and the planner rules. */
 export type Panel = {
@@ -39,6 +40,8 @@ export type FeatureChanges = {
   area?: string;
   /** The panel review opened at the branch's tip; null records none. */
   panel?: Panel | null;
+  /** The ordinary review the planner opens on it, in place of the one before. */
+  openedReview?: ReviewStrategy;
 };
 export type Feature = {
   id: string;
@@ -58,6 +61,8 @@ export type Feature = {
   area: string | null;
   /** The last panel review opened on it, whatever commit it is at: `panelAt` says whether it holds at one. */
   panel: Panel | null;
+  /** The ordinary review the planner last asked to open on it, at whatever tip; null before the first. */
+  openedReview: ReviewStrategy | null;
   createdBy: Actor;
   createdAt: string;
   updatedAt: string;
@@ -75,6 +80,7 @@ type FeatureRow = {
   base_merged_commit?: string | null;
   area?: string | null;
   panel?: string | null;
+  opened_review?: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -93,6 +99,7 @@ function toFeature(row: FeatureRow): Feature {
     baseMergedCommit: row.base_merged_commit ?? null,
     area: row.area ?? null,
     panel: row.panel == null ? null : (JSON.parse(row.panel) as Panel),
+    openedReview: (row.opened_review ?? null) as ReviewStrategy | null,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -130,6 +137,7 @@ export class FeatureRepository {
       ...(changes.abandonReason === undefined ? {} : { abandon_reason: changes.abandonReason }),
       ...(changes.area === undefined ? {} : { area: changes.area }),
       ...(changes.panel === undefined ? {} : { panel: changes.panel }),
+      ...(changes.openedReview === undefined ? {} : { opened_review: changes.openedReview }),
     };
     const prUrl = changes.prUrl ?? null;
     this.log.transaction(() => {

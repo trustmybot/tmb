@@ -112,6 +112,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`tasks.review_mode` — the mode a task follows", source: REVIEW_MODES },
   { section: "`tasks.push_result` — the backup push at close", source: PUSH_RESULTS },
   { section: "`features.state` — feature branch lifecycle", source: FEATURE_STATES },
+  { section: "`features.opened_review` — the review the planner last opened", source: REVIEW_STRATEGIES },
   { section: "`reviews.verdict` — reviewer verdict", source: [...VERDICTS, PANEL_REPORT] },
   { section: "`runs.outcome` — how a run ended", source: { skip: "FINISHED and STOPPED are separate constants in host-runs.ts; no list is exported" } },
   { section: "`runs.stop_cause` — why a stopped run stopped", source: STOP_CAUSES },
