@@ -83,6 +83,7 @@ export class LinkEvidence {
       addTo(this.folds, fold.feature_id, { task: fold.id, at: Date.parse(fold.at) });
     }
     for (const { id, at } of all<{ id: string; at: string }>("SELECT record_id AS id, at FROM events WHERE record_kind = 'feature' AND json_extract(data, '$.reopened_from') = ? ORDER BY id", MERGED)) addTo(this.newRounds, id, Date.parse(at));
+    // A panel report names a commit of the branch as a verdict does.
     for (const review of all<{ id: string; repo_id: string; commit_sha: string }>("SELECT features.id, features.repo_id, reviews.commit_sha FROM reviews JOIN features ON features.id = reviews.feature_id"))
       add(this.commits, review.repo_id, review.commit_sha, "features", review.id);
     // The merge commit that brought the base branch in is the feature branch's own; any other move may leave its tip on a commit of the base's.

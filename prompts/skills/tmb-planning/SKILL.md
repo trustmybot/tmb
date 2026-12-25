@@ -145,6 +145,7 @@ Wait for: the `feature=<name>` line and `review`, the strictest review picked fo
 Start the reviewer with that line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. Name a changed pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
 In a deep review, run the system review now (tmb-system-review).
+A panel review, only on the Human's yes: `references/review-strategy.md`, "Run a panel".
 Then verify the issue's checklist, item by item, with the product check (`references/acceptance.md`), check the pick again, and give the Human the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows

@@ -2,7 +2,7 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { type Feature, IN_PROGRESS, type Store } from "../record/index.ts";
-import { reviewWorktreePath, takesReview } from "../tools/handlers/index.ts";
+import { reviewWorktreesOf, takesReview } from "../tools/handlers/index.ts";
 
 /** `dir` with its symlinks resolved where it exists, so /tmp and /private/tmp compare equal; else only made absolute. */
 function resolvedPath(dir: string): string {
@@ -18,10 +18,10 @@ function holds(worktree: string, here: string): boolean {
   return here === worktree || here.startsWith(worktree.endsWith(path.sep) ? worktree : worktree + path.sep);
 }
 
-/** The feature branch that still takes a review whose review worktree holds `folder`, compared as openTaskHolding does. */
+/** The feature branch that still takes a review one of whose review worktrees, a panel reviewer's own included, holds `folder`, compared as openTaskHolding does. */
 export function reviewHolding(store: Store, projectDir: string, folder: string): Feature | undefined {
   const here = resolvedPath(folder);
-  return store.listFeatures().find((feature) => takesReview(feature) && holds(resolvedPath(reviewWorktreePath(projectDir, feature)), here));
+  return store.listFeatures().find((feature) => takesReview(feature) && reviewWorktreesOf(projectDir, feature).some((worktree) => holds(resolvedPath(worktree), here)));
 }
 
 /**

@@ -50,7 +50,7 @@ import { FAILED_CONCLUSIONS, PASSED_CONCLUSIONS } from "../../src/syncer/github.
 import { STALL_JUDGMENTS } from "../../src/engine/session/index.ts";
 import { PUSH_RESULTS } from "../../src/engine/tools/handlers/fold.ts";
 import { GRAPH_LOOKUPS } from "../../src/engine/tools/handlers/graph.ts";
-import { VERDICTS } from "../../src/engine/tools/handlers/review-inputs.ts";
+import { PANEL_REPORT, VERDICTS } from "../../src/engine/tools/handlers/review-inputs.ts";
 import { REVIEW_STRATEGIES } from "../../src/engine/tools/handlers/common.ts";
 import { TASK_KINDS, TASK_LIST_STATES } from "../../src/engine/tools/handlers/task-inputs.ts";
 import { REVIEW_MODES } from "../../src/engine/record/tasks.ts";
@@ -110,7 +110,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`tasks.review_mode` — the mode a task follows", source: REVIEW_MODES },
   { section: "`tasks.push_result` — the backup push at close", source: PUSH_RESULTS },
   { section: "`features.state` — feature branch lifecycle", source: FEATURE_STATES },
-  { section: "`reviews.verdict` — reviewer verdict", source: VERDICTS },
+  { section: "`reviews.verdict` — reviewer verdict", source: [...VERDICTS, PANEL_REPORT] },
   { section: "`runs.outcome` — how a run ended", source: { skip: "FINISHED and STOPPED are separate constants in host-runs.ts; no list is exported" } },
   { section: "`runs.stop_cause` — why a stopped run stopped", source: STOP_CAUSES },
   { section: "`runs.usage_source` — where a run's tokens came from", source: USAGE_SOURCES },

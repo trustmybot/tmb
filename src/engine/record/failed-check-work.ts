@@ -75,7 +75,7 @@ function tipMoves(store: Store, featureId: string): TipMove[] {
 /**
  * What the record holds of a feature branch: its tips in order, the commits on which the checks of the pull requests
  * tmb linked to it are recorded as passed as a whole, and when any pull request linked to it, by evidence too, first showed each
- * commit, as a head or with a failed check ended on it.
+ * commit, as a head or with a failed check ended on it, or a panel reviewer reported on it.
  */
 type Branch = { moves: TipMove[]; passed: Set<string>; shown: Map<string, number> };
 
@@ -92,6 +92,7 @@ function readBranch(store: Store, featureId: string): Branch {
     }
     for (const check of store.listFailedChecks(pullRequestId)) show(check.headCommit, endOf(check));
   }
+  for (const report of store.listPanelReports(featureId)) show(report.commitSha, Date.parse(report.createdAt));
   return { moves: tipMoves(store, featureId), passed, shown };
 }
 

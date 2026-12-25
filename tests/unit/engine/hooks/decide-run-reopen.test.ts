@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { decide } from "../../../../src/engine/index.ts";
-import type { ModelUsage, Run } from "../../../../src/engine/record/index.ts";
+import { type ModelUsage, PANEL_REPORT, type Run } from "../../../../src/engine/record/index.ts";
 import { openRunsOf, verdictRunOf } from "../../../../src/engine/team/index.ts";
 import { createRecord, event, gateDecisions, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
@@ -84,6 +84,13 @@ describe("a resumed reviewer's run reopens", () => {
     // Counted once: the whole reading, not it added to the first stop's.
     expect(ended.cost).toEqual(whole);
     expect(ended).toMatchObject({ usageSource: "transcript", toolCalls: 5, tools: { Read: { calls: 4, resultChars: 35 }, Bash: { calls: 1, resultChars: 9 } } });
+  });
+
+  test("a reviewer that recorded a panel report finished, as one that recorded a verdict did", () => {
+    const { featureId } = seed();
+    const runId = reviewerStart();
+    withStore((store) => store.appendReview(PLANNER, { featureId, commitSha: "c".repeat(40), verdict: PANEL_REPORT, runId }));
+    expect(stop("reviewer", REVIEW_PROMPT).reason).toBe(`reviewer run ${runId} ended, finished`);
   });
 
   test("a second stop with no cost keeps the first stop's cost and its source", () => {

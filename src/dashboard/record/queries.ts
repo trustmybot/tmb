@@ -12,6 +12,7 @@ import {
   FINISHED,
   labelsInForce,
   OPEN_ISSUE_STATUSES,
+  PANEL_REPORT,
   readSettings,
   SettingError,
   triageMarks,
@@ -885,12 +886,13 @@ const FIRST_CHECK_RUN = "NOT EXISTS (SELECT 1 FROM check_runs e WHERE e.task_id 
 type JudgedThing = ReviewedThing & { firstPassed: boolean };
 const thingKey = (kind: ReviewedThing["kind"], id: string) => `${kind}:${id}`;
 
-/** What `reviews`, oldest first, judged, each with its reviews until the first pass; a review of nothing named, or with no verdict, is not measured. */
+/** What `reviews`, oldest first, judged, each with its reviews until the first pass; a review of nothing named, or with no verdict, is not measured, and a panel report is no review here. */
 function reviewedThingsOf(reviews: readonly Row[]): { things: Map<string, JudgedThing>; notMeasured: number } {
   const things = new Map<string, JudgedThing>();
   let notMeasured = 0;
   for (const review of reviews) {
     const verdict = review.verdict;
+    if (verdict === PANEL_REPORT) continue;
     const kind = review.feature_id !== null ? "feature" : review.task_id !== null ? "task" : null;
     if (kind === null || (verdict !== VERDICT_PASS && verdict !== VERDICT_FAIL)) {
       notMeasured += 1;
@@ -2117,10 +2119,10 @@ export class RecordQueries {
     };
   }
 
-  /** Since when `commit` has a passed review: its oldest pass after its last fail; null when its newest review is no pass. */
+  /** Since when `commit` has a passed review: its oldest pass after its last fail; null when its newest review is no pass. A panel report is neither. */
   private passedSince(commit: string): string | null {
     let since: string | null = null;
-    for (const review of this.all("SELECT verdict, created_at FROM reviews WHERE commit_sha = ? ORDER BY id", commit)) {
+    for (const review of this.all("SELECT verdict, created_at FROM reviews WHERE commit_sha = ? AND verdict <> ? ORDER BY id", commit, PANEL_REPORT)) {
       since = review.verdict === VERDICT_PASS ? (since ?? String(review.created_at)) : null;
     }
     return since;

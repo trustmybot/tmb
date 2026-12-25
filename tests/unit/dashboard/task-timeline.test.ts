@@ -84,6 +84,12 @@ describe("the order and numbers of a task's timeline", () => {
     expect(named(taskTimeline(detail(parts)))).toEqual(["check c1", "review 1", "remote_check f1", "remote_check f2"]);
   });
 
+  test("gives a panel report no number, so the reviews beside it keep theirs", () => {
+    const by = (n: number) => reviewer(`r${n}`, `1${n}:00`, `1${n}:20`);
+    const entries = taskTimeline(detail({ reviews: [review("v1", "11:10", by(1), { verdict: "panel" }), review("v2", "12:10", by(2), { verdict: "panel" }), review("v3", "13:10", by(3))] }));
+    expect(named(entries)).toEqual(["panel_report v1", "panel_report v2", "review 1"]);
+  });
+
   test("is one entry for a single run and empty for a task with none", () => {
     expect(named(taskTimeline(detail({ runs: [run("w1", "10:00", null)] })))).toEqual(["work 1"]);
     expect(taskTimeline(detail({}))).toEqual([]);
@@ -108,6 +114,14 @@ describe("the Timeline section", () => {
     expect(passed).toContain("No findings.");
     expect(icon(failed)).toBeDefined();
     expect(icon(failed)).not.toBe(icon(passed));
+  });
+
+  test("labels a panel report as one, with its findings, host and model, and never as a pass or a fail", () => {
+    const findings = [{ text: "It drops the last row.", blocking: true }];
+    const report = html({ reviews: [review("v1", "11:10", reviewer("r1", "11:00", "11:20"), { verdict: "panel", findings })] });
+    for (const text of ["Panel report", "1 finding, 1 blocking", "It drops the last row.", "codex", "opus"]) expect(report).toContain(text);
+    const summary = report.slice(0, report.indexOf("</summary>"));
+    for (const text of ["Review 1", "passed", "failed"]) expect(summary).not.toContain(text);
   });
 
   test("marks a branch review with how many tasks share it, and not so a review of the task", () => {

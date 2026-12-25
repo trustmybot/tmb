@@ -734,7 +734,7 @@ class EventRules {
   /**
    * How a run ended (trustmybot/tmb#133): a worker finished when its task left the open state during
    * the run, to in review or closed, since a worker starts only on an open task; a reviewer finished
-   * when it recorded a verdict during the run; a created role's agent finished when it names no task
+   * when it recorded a verdict or a panel report during the run; a created role's agent finished when it names no task
    * or a task no longer open (trustmybot/tmb#437). Any other end is a stop.
    */
   private outcomeOf(run: Run): string {

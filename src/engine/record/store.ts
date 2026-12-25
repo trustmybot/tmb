@@ -377,6 +377,7 @@ export class Store {
   setRunProvider(actor: Actor, id: string, provider: string | null | undefined): void { this.runs.setRunProvider(actor, id, provider); }
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId, effort); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
+  listFeatureRuns(featureId: string): Run[] { return this.runs.listFeatureRuns(featureId); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
   measureGaps(since: string): { recent: MeasureGaps; older: MeasureGaps } { return this.runs.measureGaps(since); }
   runOpenSince(run: Run): string { return this.runs.runOpenSince(run); }
@@ -399,6 +400,7 @@ export class Store {
   appendReview(actor: Actor, review: NewReview): string { return this.reviews.appendReview(actor, review); }
   listRunReviews(runId: string): Review[] { return this.reviews.listRunReviews(runId); }
   listFeatureReviews(featureId: string): Review[] { return this.reviews.listFeatureReviews(featureId); }
+  listPanelReports(featureId: string): Review[] { return this.reviews.listPanelReports(featureId); }
   listTaskReviews(taskId: string): Review[] { return this.reviews.listTaskReviews(taskId); }
   listCommitReviews(commitSha: string): Review[] { return this.reviews.listCommitReviews(commitSha); }
   getReview(id: string): Review | null { return this.reviews.getReview(id); }

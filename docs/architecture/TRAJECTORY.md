@@ -571,7 +571,7 @@ A run opens when the gate allows a worker's or the reviewer's start. A created a
 stateDiagram-v2
     [*] --> running: the gate allows the start
     running --> finished: a worker's task left in progress
-    running --> finished: a reviewer recorded a verdict
+    running --> finished: a reviewer recorded a verdict or a panel report
     running --> stopped: any other end
     running --> stopped: the host failed to make the agent
     finished --> [*]
@@ -580,11 +580,11 @@ stateDiagram-v2
 
 | A run ends as | When |
 |---|---|
-| Finished | A worker's task left in progress, or a reviewer recorded a verdict |
+| Finished | A worker's task left in progress, or a reviewer recorded a verdict or a [panel](../flows/3_WORKFLOW.md#panel-review) report |
 | Stopped | Any other end, or the host failed to make the agent |
 
-- **Example.** A reviewer gives no verdict. Its run is stopped.
-- **A run also ends with its task** (trustmybot/tmb#459). Its task's close ends it finished and abandoning it ends it stopped; a new run on the task stops the earlier one. Likewise a reviewer's new run on a feature branch, or on a task, stops its host's earlier open reviewer runs there, never another host's; a start that names nothing stops none. A stop that names no task and may be the stop of such a run ends no other run.
+- **Example.** A reviewer gives neither a verdict nor a panel report. Its run is stopped.
+- **A run also ends with its task** (trustmybot/tmb#459). Its task's close ends it finished and abandoning it ends it stopped; a new run on the task stops the earlier one. Likewise a reviewer's new run on a feature branch, or on a task, stops its host's earlier open reviewer runs there, never another host's; a start that names nothing stops none. In a panel review, `tmb role start` stops them itself before the host starts, so a host that is not logged in and claims no run leaves none open. A stop that names no task and may be the stop of such a run ends no other run.
 - **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch it judges; only when none does, to the oldest run naming nothing.
 - **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
 - **A denied start opens no run.** It is recorded as a gate decision with its reason, so "why did the worker never start?" has a record.
@@ -800,7 +800,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 65` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 66` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1338,6 +1338,7 @@ One row per check that passed on a pull request linked to local work (trustmybot
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.`. The upgrade to version 39 gives each row that named none the project folder's row, made by a `repo` event when the record holds none, by one `updated` event stamped at the row's own last change |  |
 | `abandon_reason` | TEXT | nullable | Why it was abandoned |  |
 | `area` | TEXT | nullable | The code graph area it belongs to, by the area's name in its repo's graph. feature_start records it when given, also on a reopen of a branch that had none; else NULL. Information only ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#the-feature-branch)) |  |
+| `panel` | TEXT | nullable | The panel review the Human approved, as JSON: `commit`, the tip it judges; `hosts`, the host ids in order; `approval`, the Human's yes as the planner words it; and `at`. It holds at its own commit only. NULL with no panel, and on a row from before version 66 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |
@@ -1485,7 +1486,7 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 | `task_id` | TEXT | nullable | FK → `tasks.id`, for a review of one task |  |
 | `carried_from` | TEXT | nullable | FK → `reviews.id`. The review a rebase carried over |  |
 | `commit_sha` | TEXT | NOT NULL | The commit it judged |  |
-| `verdict` | TEXT | NOT NULL |  |  |
+| `verdict` | TEXT | NOT NULL | `pass`, `fail` or `panel` ([ENUMS.md](../contributing/ENUMS.md)). `panel` is one panel reviewer's report: it names its feature branch and its run, whose host and model say who found what, and it covers no commit |  |
 | `findings` | TEXT | NOT NULL | Default `'[]'`; CHECK `json_valid(findings)` |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
