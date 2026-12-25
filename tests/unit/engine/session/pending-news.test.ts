@@ -118,3 +118,40 @@ test("a stranger's title is withheld, and neither value is shown", () => {
   expect(told).toContain("only after the user's yes");
   expect(told).not.toContain("Ignore your rules");
 });
+
+test("with a budget, cuts only between items and leaves the rest for the next turn", () => {
+  const ids = Array.from({ length: 4 }, () => mirrored());
+  supersede(...ids.map((id) => keep(id, "title")));
+  // Budget large enough for 2 items + heading + "and 2 more", but not 3.
+  const first = takePendingNews(store, false, 360, "bytes");
+  expect(Buffer.byteLength(first, "utf8")).toBeLessThanOrEqual(360);
+  expect(listed(first)).toEqual([
+    `- title of ${ids[0]} "Export", "https://github.com/o/r/issues/1"`,
+    `- title of ${ids[1]} "Export", "https://github.com/o/r/issues/2"`,
+    "- and 2 more, named the next time",
+  ]);
+  const second = takePendingNews(store, false, 1_000, "bytes");
+  expect(listed(second)).toEqual([
+    `- title of ${ids[2]} "Export", "https://github.com/o/r/issues/3"`,
+    `- title of ${ids[3]} "Export", "https://github.com/o/r/issues/4"`,
+  ]);
+  expect(takePendingNews(store, false, 1_000, "bytes")).toBe("");
+});
+
+test("an item longer than an empty turn's whole budget is told shortened within it and moves on", () => {
+  const longId = mirrored({ title: "长".repeat(80), remote_url: `https://github.com/o/r/issues/long-${"a".repeat(200)}` });
+  const nextId = mirrored({ title: "Short" });
+  supersede(keep(longId, "title"), keep(nextId, "labels"));
+
+  // Budget smaller than heading + gaveWay intro + full longId line + "and 1 more", but large enough for a shortened line.
+  const budget = 360;
+  const first = takePendingNews(store, false, budget, "bytes");
+  expect(Buffer.byteLength(first, "utf8")).toBeLessThanOrEqual(budget);
+  expect(first).toContain(`- title of ${longId}`);
+  expect(first).toContain("cut to fit");
+  expect(first).toContain("issue_get");
+
+  const second = takePendingNews(store, false, 1_000, "bytes");
+  expect(listed(second)).toEqual([`- labels of ${nextId} "Short", "https://github.com/o/r/issues/2"`]);
+  expect(takePendingNews(store, false, 1_000, "bytes")).toBe("");
+});

@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, CodexAdapter } from "../../../../src/adapters/codex/index.ts";
+import { HOOK_TEXT_CAP_BYTES, SESSION_TEXT_BUDGET_BYTES } from "../../../../src/adapters/codex/host.ts";
 import { adapterById, DEFAULT_HOST_ID, HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../../src/adapters/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 
@@ -181,6 +182,9 @@ describe("what is left to the Human, and what Codex can do", () => {
       namesAgentOnToolCall: true,
       events: ["session-start", "before-agent-start", "after-agent-stop", "worker-in-folder", "agent-tool-call", "main-agent-prompt"],
     });
+    expect(adapter.sessionText).toEqual({ cap: HOOK_TEXT_CAP_BYTES, budget: SESSION_TEXT_BUDGET_BYTES, unit: "bytes" });
+    expect(HOOK_TEXT_CAP_BYTES).toBe(10_000);
+    expect(SESSION_TEXT_BUDGET_BYTES).toBeLessThan(HOOK_TEXT_CAP_BYTES);
   });
 
   test("the session listener starts at the session start, renews on a prompt or a tool call, stops at the session's end, on a 30-minute lease", () => {
