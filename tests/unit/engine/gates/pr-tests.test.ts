@@ -288,11 +288,12 @@ describe("one run for one suite", () => {
   });
 
   test("a wait ends at the run's own time limit, naming it", async () => {
-    const compare = (ms: number) => comparePrTests(SUITE, "tip", "base", folder, async () => (await Bun.sleep(ms), { outcomes: { a: "passed" } }), undefined, 300);
-    const slow = compare(1_000);
-    const from = Date.now();
-    const waited = await compare(0);
-    expect(Date.now() - from).toBeLessThan(900);
+    const { promise: held, resolve: letGo } = Promise.withResolvers<void>();
+    const compare = () => comparePrTests(SUITE, "tip", "base", folder, async () => (await held, { outcomes: { a: "passed" } }), undefined, 300);
+    const slow = compare();
+    // The run is still going when the wait ends, so only its limit can have ended it.
+    const waited = await compare();
+    letGo();
     expect(waited).toEqual({ commit: "tip", problem: expect.stringContaining("time limit") });
     expect(await slow).toEqual({ regressions: [], missing: [] });
   });

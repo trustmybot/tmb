@@ -1,7 +1,7 @@
 // Opening a review: the planner's feature_brief with a review runs the review's tests once, before any reviewer
 // starts, and every brief shows the result. The suite is a stand-in that copies a committed JUnit report and logs each run.
-import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
@@ -392,9 +392,30 @@ describe("tests of each strategy's own", () => {
     expect(feature()).toMatchObject({ openedReview: "deep", panel: null });
   });
 
+  /**
+   * Has the deep suite, once it logged its run, hold it until `count` calls wait for it at once: a refused result is used by
+   * the calls that waited for that run alone. It lets go by itself after some 20 s, so a failure leaves no process behind.
+   */
+  function holdDeepUntilWaitedFor(count: number) {
+    const go = path.join(scratch, "go");
+    const held = `n=0; while [ ! -e '${go}' ] && [ $n -lt 200 ]; do sleep 0.1; n=$((n+1)); done`;
+    writeSetting(store, HUMAN, "pr_tests", { ...suite("standard"), deep: { ...suite("deep"), command: `${suite("deep").command}; ${held}` } });
+    const sleep = Bun.sleep;
+    let waiting = 0;
+    // A waiting call sleeps between its looks, and nothing else in these calls does.
+    return spyOn(Bun, "sleep").mockImplementation(async (ms) => {
+      if (!ran().includes("deep")) return await sleep(ms);
+      waiting += 1;
+      if (waiting === count) writeFileSync(go, "");
+      await sleep(ms);
+      waiting -= 1;
+    });
+  }
+
   test("overlapping openings of one tip run each suite once, and a new failure refuses them all", async () => {
     await branchOf({ atTip: { deep: { deep: "failed" } } });
-    const calls = await Promise.allSettled([open("deep"), open("deep"), open("deep")]);
+    const sleeping = holdDeepUntilWaitedFor(2);
+    const calls = await Promise.allSettled([open("deep"), open("deep"), open("deep")]).finally(() => sleeping.mockRestore());
     expect(calls.map(({ status }) => status)).toEqual(["rejected", "rejected", "rejected"]);
     for (const call of calls) expect(String((call as PromiseRejectedResult).reason.message)).toContain('"suite.test.ts > deep"');
     expect(ran()).toEqual(twice("standard", "deep"));
