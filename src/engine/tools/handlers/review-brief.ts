@@ -65,8 +65,8 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
   return groups;
 }
 
-/** The strictest review the branch's tasks pick, and each pick; an abandoned task's counts for nothing. */
-function reviewPicksOf(store: Store, feature: Feature): FeatureBrief["review"] {
+/** The branch's review strategy, the stricter of the one the planner last opened and the strictest its tasks pick, with that opening and each pick; an abandoned task's counts for nothing. */
+export function reviewPicksOf(store: Store, feature: Feature): FeatureBrief["review"] {
   const tasks = store
     .listFeatureTasks(feature.id)
     .filter((task) => task.state !== ABANDONED)
@@ -74,8 +74,10 @@ function reviewPicksOf(store: Store, feature: Feature): FeatureBrief["review"] {
       const { review } = specOf(task);
       return review === undefined ? [] : [{ task: task.id, ...review }];
     });
-  const strictest = Math.max(0, ...tasks.map((pick) => (REVIEW_STRATEGIES as readonly string[]).indexOf(pick.value)));
-  return { value: REVIEW_STRATEGIES[strictest]!, tasks };
+  const value = feature.openedReview;
+  const strictest = Math.max(0, ...[...tasks.map((pick) => pick.value), value ?? ""].map((each) => (REVIEW_STRATEGIES as readonly string[]).indexOf(each)));
+  const opened = value === null ? {} : { opened: { value, why: `the planner opened a ${value} review of this branch last; it holds at each later tip until the planner opens another, and never lowers a task's pick` } };
+  return { value: REVIEW_STRATEGIES[strictest]!, ...opened, tasks };
 }
 
 /** The most check rows feature_brief lists, so they stay within the tool's answer cap. */
@@ -264,7 +266,7 @@ export function docReviewOf(store: Store, dir: string, range: FeatureReviewRange
  * The brief of a feature branch less its review range and check results, which only feature_brief
  * reads, so a session start never pays for their git and record lookups; `projectDir` is the project's folder, and git runs in the feature's repo.
  */
-export function featureBriefOf(store: Store, projectDir: string, feature: Feature): Omit<FeatureBrief, "reviewRange" | "checks" | "checksLeftOut" | "uncheckedTip"> {
+export function featureBriefOf(store: Store, projectDir: string, feature: Feature): Omit<FeatureBrief, "reviewRange" | "checks" | "checksLeftOut" | "uncheckedTip" | "tests" | "reviewLine"> & { reviewLine: string } {
   const dir = featureDir(store, projectDir, feature);
   const tip = featureTip(dir, feature);
   const reviews = store.listFeatureReviews(feature.id);

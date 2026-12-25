@@ -360,14 +360,14 @@ Owned by the code (`TASK_KINDS` in `src/engine/tools/handlers/task-inputs.ts`). 
 
 ### `tasks.spec` `review.value` — how the change is reviewed
 
-The planner's pick at `task_start`, inside the task's stored spec. In order of strictness: a pull request gets the strictest pick of its tasks.
+The planner's pick at `task_start`, inside the task's stored spec. In order of strictness: a pull request gets the strictest pick of its tasks, or the review the planner opened when that is stricter.
 
 | Value | Meaning |
 |---|---|
 | `standard` | The diff and its direct callers; a task that names no review counts as this |
 | `deep` | The whole branch, callers at any depth, with a system review |
 
-Owned by the code (`REVIEW_STRATEGIES` in `src/engine/tools/handlers/common.ts`). Absent on a task that names none.
+Owned by the code (`REVIEW_STRATEGIES` in `src/engine/record/values.ts`). Absent on a task that names none.
 
 ### `tasks.review_mode` — the mode a task follows
 
@@ -400,6 +400,15 @@ Owned by the code (`src/engine/tools/handlers/fold.ts`).
 | `abandoned` | tmb | Ended without its work; `abandon_reason` says why |
 
 Owned by the code (`FEATURE_STATES` in `src/engine/record/values.ts`, named in `src/engine/tools/handlers/common.ts`); no `CHECK`. Before schema version 31 `approved` was `ready` and `abandoned` was `dropped`; an older event reads with the new names.
+
+### `features.opened_review` — the review the planner last opened
+
+| Value | Meaning |
+|---|---|
+| `standard` | A standard review; a task picked `deep` still gets the deep one |
+| `deep` | A deep review, whatever the tasks pick |
+
+Owned by the code (`REVIEW_STRATEGIES` in `src/engine/record/values.ts`). The engine checks it. NULL before the planner opened a standard or a deep review; a panel is stored in `features.panel`.
 
 ### `reviews.verdict` — reviewer verdict
 

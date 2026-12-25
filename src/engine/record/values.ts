@@ -204,6 +204,10 @@ export const ROLE_CHANGE_KINDS = ["grant", "revoke"] as const;
 /** Whether a role the project created is in use or was deleted. */
 export const ROLE_STATES = ["active", "deleted"] as const;
 
+/** How a change is reviewed, as the planner picks it, in order of strictness: a later one wins over an earlier. */
+export const REVIEW_STRATEGIES = ["standard", "deep"] as const;
+export type ReviewStrategy = (typeof REVIEW_STRATEGIES)[number];
+
 /** Whether `text` is a real calendar day written YYYY-MM-DD. */
 export function isDay(text: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
