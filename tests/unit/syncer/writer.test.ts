@@ -551,7 +551,7 @@ describe("the question right before the write", () => {
     const remote = takingRemote();
     const asked: unknown[] = [];
     const answer = await writeIssue({ target: TARGET, edit: { title: "Mine" }, ask: remote.ask, send: remote.send, beforeSend: (held) => (asked.push(held), false) });
-    expect(asked).toEqual([{ remote: REMOTE, differing: [{ field: "title", over: "base" }], sending: ["title"] }]);
+    expect(asked).toEqual([{ remote: REMOTE, differing: [{ field: "title", over: "base" }], sending: ["title"], body: "bring it in" }]);
     expect(answer).toMatchObject({ ok: false, stopped: true });
     expect(remote.sent).toEqual([]);
   });
