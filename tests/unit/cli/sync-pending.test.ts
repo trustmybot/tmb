@@ -57,7 +57,7 @@ function github(...answers: Awaited<ReturnType<RemoteIssueWriter>>[]) {
     asked.push({ edit: Object.fromEntries(Object.entries(edit).filter(([, value]) => value !== undefined)), shown: target.shown });
     const answer = answers.shift();
     if (answer !== undefined) return answer;
-    beforeSend?.({ remote: target.remote });
+    beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" });
     return { ok: true, issue: { title: edit.title ?? "Old", body: edit.body ?? "", state: edit.state ?? "open", stateReason: null, status: edit.status ?? null, statusCategory: null, milestoneRemoteId: null, labels: ["a"], remoteUpdatedAt: "2026-12-25T00:00:00Z" } };
   };
   return { asked, writer };
@@ -115,6 +115,26 @@ describe("on a terminal", () => {
     expect(questions).toHaveLength(2);
     expect(asked.map(({ shown }) => shown)).toEqual([{ title: "t1" }, { title: "t2" }]);
     expect(rows()).toEqual([["title", "Mine", "applied"]]);
+  });
+
+  /** What a sync that reads a newer title does to the conflict (tests/unit/syncer/pending-changes.test.ts). */
+  const syncReads = (value: string, changedAt: string, token: string): void =>
+    withStore((store) => {
+      const { id, shownToken, theirs } = store.pendingChanges.live(issueId)[0]!;
+      store.pendingChanges.update(SYNCER, id, { theirs: { value, changedAt, changedBy: "bo", token }, shownToken: shownToken ?? theirs!.token });
+    });
+
+  test("a sync before the question, or while it stands, has the new value shown, and only that one is answered", async () => {
+    keep({ field: "title", value: "Mine", theirs: "Theirs", token: "t1" });
+    syncReads("Second", "2026-12-24T12:00:00Z", "t2");
+    const { asked, writer } = github();
+    const { out, questions } = await pending([() => (syncReads("Third", "2026-12-24T13:00:00Z", "t3"), "m"), "m"], writer);
+    expect(out).not.toContain('"Theirs"');
+    expect(out).toContain(`GitHub's, changed at 2026-12-24T12:00:00Z by bo: "Second"`);
+    expect(out).toContain("It changed while you were asked, so nothing was done.");
+    expect(out).toContain(`GitHub's, changed at 2026-12-24T13:00:00Z by bo: "Third"`);
+    expect(questions).toHaveLength(2);
+    expect(asked).toEqual([{ edit: { title: "Mine" }, shown: { title: "t3" } }]);
   });
 
   test("a state and its status are asked about once, and a second conflict in one keeps the other's token", async () => {

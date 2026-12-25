@@ -44,7 +44,7 @@ const conflict = (field: RemoteIssueConflict["field"], theirs: RemoteIssueConfli
 const conflicting = (...conflicts: RemoteIssueConflict[]): RemoteIssueWriter => async () => ({ ok: false, why: "not shown", conflicts });
 /** A remote that takes the change, asking the hook first as the real one does. */
 const taking: RemoteIssueWriter = async (target, edit, beforeSend) => {
-  if (beforeSend?.({ remote: target.remote }) === false) return { ok: false, why: "called off", stopped: true };
+  if (beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" }) === false) return { ok: false, why: "called off", stopped: true };
   return {
     ok: true,
     remoteUpdatedAtBeforeWrite: target.remoteUpdatedAt ?? undefined,
@@ -113,7 +113,7 @@ describe("a change GitHub cannot take now", () => {
 
   test("a refusal that trying again would not change keeps nothing, and leaves an earlier change waiting", async () => {
     const id = mirrored();
-    const lasting: RemoteIssueWriter = async (target, _edit, beforeSend) => (beforeSend?.({ remote: target.remote }), { ok: false, why: "no write access" });
+    const lasting: RemoteIssueWriter = async (target, _edit, beforeSend) => (beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" }), { ok: false, why: "no write access" });
     expect((await refusal(run("issue_update", HUMAN, { id, title: "New" }, lasting))).message).toContain("no write access");
     expect(rows(id)).toEqual([]);
     await run("issue_update", HUMAN, { id, title: "New" }, down);
@@ -149,6 +149,15 @@ describe("a change in conflict with GitHub's", () => {
     ]);
     expect(store.getIssue(id)).toMatchObject({ title: "Old", labels: ["a"] });
     expect((await run("issue_get", HUMAN, { id })).pending[0]).toMatchObject({ theirs: "Theirs", theirsChangedAt: "2026-12-01T10:00:00Z", theirsChangedBy: "cy", token: "token-title" });
+  });
+
+  test("with the repo's sync off, the call's other fields are said to be sent by no sync, and why", async () => {
+    const id = mirrored();
+    writeSetting(store, HUMAN, "sync", { enabled: false });
+    const error = await refusal(run("issue_update", HUMAN, { id, title: "Mine", body: "Text" }, conflicting(conflict("title", "Theirs"))));
+    expect(error.message).toContain("Your change to its body is not in conflict: it is kept too, but issue sync is off for this project, so no sync sends it.");
+    expect(error.message).not.toContain("the next sync sends it");
+    expect(store.pendingChanges.live(id)[1]!.why).toBe("it was held back with its title; and issue sync is off for this project, so no sync sends it");
   });
 
   test("answered with the token replaces GitHub's value and settles it as applied", async () => {

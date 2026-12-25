@@ -175,6 +175,25 @@ test("a title changed on both sides answers 409 with the conflict as data; its t
   expect(remote.sent).toHaveLength(1);
 });
 
+test("a sync between the conflict shown and its answer sends nothing over the newer value, which the page then shows", async () => {
+  onRecord((store) => writeSetting(store, { kind: "human" }, "sync", { issues: { direction: "bidirectional", push: ["fields"] } }));
+  const remote = github();
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: remote.writer });
+  const names = (...labels: string[]) => ({ labels: labels.map((name) => ({ name })) });
+  remote.change(names("a", "z1"), "LabeledEvent");
+  const first = await save("edit", { labels: ["area/tests"] });
+  remote.change(names("a", "z1", "z2"), "LabeledEvent");
+  sync(remote);
+  const [now] = (await pageOf()).pending;
+  expect(now).toMatchObject({ state: "conflict", theirs: ["a", "z1", "z2"] });
+  expect((await save("edit", { labels: ["area/tests"] })).status).toBe(409);
+  const second = await save("edit", { labels: ["area/tests"], replace_remote: { labels: first.body.conflicts[0].token } });
+  expect(second).toMatchObject({ status: 409, body: { conflicts: [{ theirs: ["a", "z1", "z2"], token: now.token }] } });
+  expect(remote.sent).toEqual([]);
+  expect((await save("edit", { labels: ["area/tests"], replace_remote: { labels: now.token } })).status).toBe(200);
+  expect(remote.sent).toEqual([{ labels: ["area/tests"] }]);
+});
+
 test("a title GitHub already holds is recorded with no write", async () => {
   const remote = github();
   dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: remote.writer });

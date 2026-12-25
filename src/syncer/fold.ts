@@ -11,6 +11,7 @@ import { accountTeams, attributionColumns, closeIssuesIfDone, moveIssues, pendin
 import { accountOfChange } from "./change-accounts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
+import { followConflicts, UNTITLED } from "./remote-values.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -36,9 +37,6 @@ export type Taken = { kind: "issue" | "pull_request"; remoteId: string; number: 
 
 /** What one fold did. A comment whose issue or pull request the record does not hold is skipped, as is a blank one, a note or a decision an older tmb published, and a closed issue never held when only the open ones are copied. */
 export type FoldCount = { created: number; updated: number; skipped: number };
-
-/** A blank title on the remote still makes an issue the record can show. */
-export const UNTITLED = "(untitled)";
 
 const shortId = (id: string): string => id.slice(-8).toLowerCase();
 
@@ -876,6 +874,7 @@ export class Folder {
     if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
+    if (before !== null) followConflicts(this.store, held, before, issue, this.logins, details?.timeline);
     // The edit that settles the last outcome closes the issue; one that settles nothing leaves a reopened issue open.
     const settled = before !== null && outcomeState(String(before.body)).state !== "settled" && outcomeState(String(held.body)).state === "settled";
     if (settled || pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);

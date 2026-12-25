@@ -9,7 +9,7 @@ import { LIVE_PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts
 /** A field's value: a text, a list of names, or null for none. */
 type FieldValue = string | readonly string[] | null;
 
-/** The remote's value a change is in conflict with, or gave way to. */
+/** The remote's value a change is in conflict with, gave way to, or, while it waits, is to replace as the Human answered. */
 type Theirs = { value: FieldValue; changedAt: string; changedBy: string | null; token: string | null };
 
 export type PendingChange = {
@@ -28,15 +28,19 @@ export type PendingChange = {
   /** Why it waits, or how it was settled, in plain words; null when the state says it all. */
   why: string | null;
   theirs: Theirs | null;
+  /** The token of the remote's value the Human was shown, once a sync read a newer one into `theirs`; null while `theirs` is what was shown. */
+  shownToken: string | null;
   /** Until when a send of it that has started may still reach the remote; null when none has. */
   sendingUntil: string | null;
+  /** The remote's update time of the issue right before a send that may have reached it unheard; null when no send is in doubt. */
+  sentAfter: string | null;
 };
 
 /** What a new change, or a newer edit of a live one, sets. */
-export type NewPendingChange = Pick<PendingChange, "issueId" | "field" | "value" | "base" | "baseUpdatedAt" | "askedAt" | "why" | "theirs"> & { state: (typeof LIVE_PENDING_CHANGE_STATES)[number] };
+export type NewPendingChange = Pick<PendingChange, "issueId" | "field" | "value" | "base" | "baseUpdatedAt" | "askedAt" | "why" | "theirs"> & Partial<Pick<PendingChange, "shownToken" | "sentAfter">> & { state: (typeof LIVE_PENDING_CHANGE_STATES)[number] };
 
 /** What becomes of a row; a field left out stays as it is. */
-export type PendingChangeUpdate = Partial<Pick<PendingChange, "state" | "why" | "theirs" | "sendingUntil">>;
+export type PendingChangeUpdate = Partial<Pick<PendingChange, "state" | "why" | "theirs" | "shownToken" | "sendingUntil" | "sentAfter">>;
 
 type PendingChangeRow = {
   id: string;
@@ -52,7 +56,9 @@ type PendingChangeRow = {
   theirs_changed_at: string | null;
   theirs_changed_by: string | null;
   token: string | null;
+  shown_token: string | null;
   sending_until: string | null;
+  sent_after: string | null;
 };
 
 const toPendingChange = (row: PendingChangeRow): PendingChange => ({
@@ -66,7 +72,9 @@ const toPendingChange = (row: PendingChangeRow): PendingChange => ({
   state: row.state,
   why: row.why,
   theirs: row.theirs === null ? null : { value: JSON.parse(row.theirs) as FieldValue, changedAt: row.theirs_changed_at!, changedBy: row.theirs_changed_by, token: row.token },
+  shownToken: row.shown_token,
   sendingUntil: row.sending_until,
+  sentAfter: row.sent_after,
 });
 
 const theirsColumns = (theirs: Theirs | null): Record<string, string | null> => ({
@@ -99,7 +107,9 @@ export class PendingChangeRepository {
       state: change.state,
       why: change.why,
       ...theirsColumns(change.theirs),
+      shown_token: change.shownToken ?? null,
       sending_until: null,
+      sent_after: change.sentAfter ?? null,
     };
     return this.log.transaction(() => {
       const held = this.live(change.issueId).find((row) => row.field === change.field);
@@ -110,11 +120,11 @@ export class PendingChangeRepository {
   }
 
   /** Changes a live row; one already settled stays as it is. Writes nothing when nothing differs. */
-  update(actor: Actor, id: string, { theirs, sendingUntil, ...rest }: PendingChangeUpdate): void {
+  update(actor: Actor, id: string, { theirs, shownToken, sendingUntil, sentAfter, ...rest }: PendingChangeUpdate): void {
     this.log.transaction(() => {
       const row = this.log.db.query(`SELECT * FROM pending_changes WHERE id = ? AND ${LIVE}`).get(id) as Record<string, unknown> | null;
       if (row === null) return;
-      const wanted = { ...rest, ...(theirs === undefined ? {} : theirsColumns(theirs)), ...(sendingUntil === undefined ? {} : { sending_until: sendingUntil }) };
+      const wanted = { ...rest, ...(theirs === undefined ? {} : theirsColumns(theirs)), shown_token: shownToken, sending_until: sendingUntil, sent_after: sentAfter };
       const data = Object.fromEntries(Object.entries(wanted).filter(([column, value]) => value !== undefined && row[column] !== value));
       if (Object.keys(data).length > 0) this.log.update(actor, "pending_change", id, data);
     });

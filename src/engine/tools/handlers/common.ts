@@ -108,16 +108,21 @@ export type RemoteIssueTarget = {
   base?: RemoteIssueBase;
   /** The project's account's logins in lower case: only its own post has an attribution line, which is no part of a body compared. */
   logins?: ReadonlySet<string> | null;
-  /** By field, the token of the remote's value the person was shown and chose to replace. */
+  /** By field, the token of the remote's value the person was shown and chose to replace: that value alone is replaced, whatever `base` holds. */
   shown?: Readonly<Record<string, unknown>>;
+  /** By field of a conflict the person did not answer, the token of the value they were last shown: `base` counts only while the remote holds that value too. */
+  lastShown?: Readonly<Record<string, string>>;
+  /** By field, the remote's update time of the issue right before an earlier send of this change that may have reached it unheard. */
+  sentAfter?: Readonly<Record<string, string>>;
 };
 
 /**
  * An edited field whose value on the remote is neither the record's nor the one asked for. `theirs` is that value, a milestone by its
  * title; `changedAt` when it was set, or the issue's update time when the remote does not say; `changedBy` the login that set it, null
- * when the remote names none; `token` stands for the value, to replace it once shown.
+ * when the remote names none; `token` stands for the value, to replace it once shown. With a `sentAfter`, a field that holds the record's
+ * value is one too when it was changed since that send; `inDoubt` when the remote does not say whether it was.
  */
-export type RemoteIssueConflict = { field: RemoteIssueField; theirs: string | readonly string[] | null; changedAt: string; changedBy: string | null; token: string };
+export type RemoteIssueConflict = { field: RemoteIssueField; theirs: string | readonly string[] | null; changedAt: string; changedBy: string | null; token: string; inDoubt?: true };
 
 /** A list of label names or logins as one text, whatever its order and letter case, as GitHub reads a label's name and a login. */
 export const namesKey = (names: readonly string[]): string => JSON.stringify([...new Set(names.map((name) => name.toLowerCase()))].sort());
@@ -181,14 +186,18 @@ export function recordableStatus({ status, statusCategory }: Pick<RemoteIssueSta
  * With `conflicts`, one for each field in conflict, nothing was sent. `temporary` marks a cause that can pass, such as no network or a
  * lost answer, so the same change may be taken later; `waitUntil` is when the remote said to ask again. `stopped`: the write was called
  * off right before it was sent. The priority is a write of its own, after the other fields: with `left` the remote took those, or held
- * them already, and not the priority, for `why`; `temporary` and `waitUntil` say of it what they say of a whole change.
+ * them already, and not the priority, for `why`; `temporary` and `waitUntil` say of it what they say of a whole change. `unheard` names
+ * the fields whose write may have reached the remote though no answer said so, and the issue's update time there right before it; without
+ * it the remote took none of them.
  */
 export type RemoteIssueAnswer =
-  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; left?: { field: "priority"; why: string; temporary?: true; waitUntil?: string } }
-  | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; waitUntil?: string; stopped?: true };
+  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; left?: { field: "priority"; why: string; temporary?: true; waitUntil?: string; unheard?: UnheardSend } }
+  | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; waitUntil?: string; stopped?: true; unheard?: UnheardSend };
+/** A write with no answer that says whether the remote took it: its fields, and the issue's update time there right before it. */
+export type UnheardSend = { fields: readonly RemoteIssueField[]; after: string };
 
-/** Asked right before the write is sent, with the remote repository the issue was just read from; false calls the write off. */
-export type BeforeSend = (held: { remote: string }) => boolean;
+/** Asked right before the write is sent, with the remote repository the issue was just read from and its update time there; false calls the write off. */
+export type BeforeSend = (held: { remote: string; updatedAt: string }) => boolean;
 
 /**
  * Writes a change to a mirrored issue on its remote, through the user's own login. The engine

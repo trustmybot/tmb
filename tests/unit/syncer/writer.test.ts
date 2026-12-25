@@ -396,7 +396,7 @@ describe("each edited field compared with GitHub", () => {
     expect(sent).toEqual([]);
   });
 
-  test("a token is good for its own value, field and issue only, and one of a field with no conflict is ignored", async () => {
+  test("a token is good for its own value, field and issue only, and one of a value GitHub no longer holds replaces nothing", async () => {
     const edit = { title: "Mine" };
     const { token } = (await write({ title: "Theirs" }, edit)).conflicts![0]!;
     const again = await write({ title: "Theirs again" }, edit, { shown: { title: token } });
@@ -406,7 +406,12 @@ describe("each edited field compared with GitHub", () => {
     expect((await write({ body: "Theirs" }, { body: "Mine" }, { shown: { title: token, body: token } })).sent).toEqual([]);
     const other = await write({ title: "Theirs" }, edit, { url: "https://github.com/trustmybot/tmb/issues/2", shown: { title: token } });
     expect(other.conflicts).toHaveLength(1);
-    expect((await write({}, edit, { shown: { title: token, labels: token } })).sent).toEqual([edit]);
+    // GitHub is back to the record's value, which is not the one the token was given for.
+    const back = await write({}, edit, { shown: { title: token } });
+    expect(back.sent).toEqual([]);
+    expect(back.conflicts).toMatchObject([{ field: "title", theirs: "Mirror the remote" }]);
+    expect((await write({ title: "Mine" }, edit, { shown: { title: token } })).answer.ok).toBe(true);
+    expect((await write({}, edit, { shown: { labels: token } })).sent).toEqual([edit]);
     const beside = await write({ title: "Theirs", labels: [{ name: "urgent" }] }, { title: "Mine", labels: ["bug"] }, { shown: { title: token } });
     expect(beside.sent).toEqual([]);
     expect(beside.conflicts!.map(({ field }) => field)).toEqual(["labels"]);
@@ -474,11 +479,11 @@ describe("a refusal says whether its cause can pass", () => {
 });
 
 describe("the question right before the write", () => {
-  test("is asked after the issue was read, with the repository it is in; no sends nothing", async () => {
+  test("is asked after the issue was read, with the repository it is in and its update time; no sends nothing", async () => {
     const remote = takingRemote();
     const asked: unknown[] = [];
     const answer = await writeIssue({ target: TARGET, edit: { title: "Mine" }, ask: remote.ask, send: remote.send, beforeSend: (held) => (asked.push(held), false) });
-    expect(asked).toEqual([{ remote: REMOTE }]);
+    expect(asked).toEqual([{ remote: REMOTE, updatedAt: "2026-11-26T00:00:00Z" }]);
     expect(answer).toMatchObject({ ok: false, stopped: true });
     expect(remote.sent).toEqual([]);
   });

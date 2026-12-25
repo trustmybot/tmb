@@ -124,7 +124,7 @@ function sentText(fields: readonly string[], { pending = [] }: IssueUpdateResult
   const taken = fields.filter((field) => !kept.some((change) => change.field === field));
   return [
     ...(taken.length === 0 ? [] : [`GitHub now holds your ${taken.join(", ")}.`]),
-    ...(kept.length === 0 ? [] : [`Your change to its ${kept.map(({ field }) => field).join(", ")} is kept and waits for GitHub: ${kept[0]!.why ?? "GitHub did not take it"}.`]),
+    ...(kept.length === 0 ? [] : [`Your change to its ${kept.map(({ field }) => field).join(", ")} is kept and waits for ${kept.some(({ state }) => state === "conflict") ? "your answer" : "GitHub"}: ${kept[0]!.why ?? "GitHub did not take it"}.`]),
   ].join(" ");
 }
 

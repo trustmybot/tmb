@@ -443,17 +443,18 @@ flowchart LR
 - **Edge case 5.** With `fields` in `sync.issues.push`, GitHub answers a change to labels, type or assignees without an error but drops it, as it does for an account with no push access. The record takes what the remote answered, and the call says the remote did not take the change and what it holds. Links the same call carried are not written, and the call says so. Of a field the answer leaves out nothing is recorded, and the call says the record keeps what it held. A priority is told by the answer to [its own write](#the-priority-is-a-write-of-its-own), which names the value GitHub holds: when that is not the one asked for, the priority is refused with what GitHub holds and nothing of it is recorded, while the call's other fields GitHub took are recorded.
 - **Edge case 6.** The Human changes an issue whose row holds no `remote_updated_at`, so the record never read GitHub's values. tmb cannot tell whether they changed: each edited field whose value on GitHub is not the one asked for is a conflict, as below.
 
-**Each edited field is compared with GitHub right before the write.** The value the record holds is the base:
+**A field is written only over the value the Human was last shown.** Each edited field is compared with GitHub right before the write. The value shown is the one the record holds, the base, unless the Human [answered a conflict](#a-change-the-remote-did-not-take-yet-is-kept) with its token: then it is the one that token stands for, whatever the record holds by then.
 
 | GitHub's value now | What happens |
 |---|---|
-| The base | No conflict: the field is written |
+| The value shown | No conflict: the field is written |
 | The value asked for | Nothing to write; the record takes it |
 | Neither | A conflict: nothing of the call is sent, not even its other fields, and every field is kept as a pending change |
 
 - **What counts as the same.** Labels, assignees, a type and a priority compare whatever their letter case, a list whatever its order, a milestone by GitHub's id, a body without its attribution line and whatever its line endings and trailing white space. Labels are sent as a whole list, so one added on GitHub is a conflict and is never dropped unseen.
 - **The refusal shows the conflict.** It names each field with both values, a long body by its first line and length, when GitHub's changed and by which login, that the change is kept until it is answered, and how to answer it either way. The dashboard's 409 answer carries the same as `conflicts`: `field`, `mine`, `theirs`, `changedAt`, `changedBy` and `token`, and the change as it is kept as `pending`. The time and the login are those of the newest timeline event that sets the field. For a body, a status or a type, or when the timeline names none or cannot be read, the time is the issue's `updated_at` and the login is null.
-- **Keeping one's own.** The same change with `replace_remote`, a map of each field to its token, replaces the value shown. When GitHub's changed again since, nothing is sent and the new value is shown. A token for a field with no conflict is ignored.
+- **Keeping one's own.** The same change with `replace_remote`, a map of each field to its token, replaces the value shown. GitHub's value must be the one the token stands for, whatever a sync brought into the record since: otherwise nothing is sent and the new value is shown with its own token. Where GitHub already holds the value asked for there is nothing to write.
+- **An edit with no token, while a conflict of the field waits,** is written only where GitHub holds both the record's value and the one that conflict last showed the Human. One that a sync read since was never shown, so it is a conflict again.
 - **Keeping GitHub's.** `take_remote`, a list of fields, drops the Human's pending change of each and asks GitHub nothing.
 - **What else changed on GitHub still comes in.** The row's `remote_updated_at` moves with the write only when the record had read everything before it; otherwise the next sync takes the issue as changed.
 - **Example, no conflict.** `ann` retitles an issue on GitHub. Before the next sync the Human adds the label `bug` in tmb. The labels on GitHub are still the record's, so the label is written, and the next sync brings in the title.
@@ -478,7 +479,7 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 - **What is missing is named.** A personal repo has no issue fields, and an organization may have no field `Priority` or no such option. The change is refused with what is missing, and with the options there are; nothing of the call is sent, and tmb makes no field and no option.
 - **When only the first write is taken**, the record holds what GitHub took. A priority GitHub could not take then waits as [a pending change](#a-change-the-remote-did-not-take-yet-is-kept); one it refuses for good is refused, and the refusal names the fields that were made.
 - **Example.** The Human retitles an issue and sets it to `low` in one call, and the network drops after the title. The answer has the title in `changed` and the priority in `pending`, and the next sync sends the priority alone.
-- **Edge case.** The answer to the second write is lost after GitHub took it. The priority waits, and the next sync finds GitHub holds it and writes nothing.
+- **Edge case.** The answer to the second write is lost after GitHub took it. The priority waits, and the next sync finds GitHub holds it and writes nothing. Had someone changed it back meanwhile, [it is not sent again](#a-change-the-remote-did-not-take-yet-is-kept).
 
 ### A change the remote did not take yet is kept
 
@@ -497,6 +498,8 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 - **`tmb doctor`** warns of a change that waited more than a day, or whose issue is gone.
 
 **On the dashboard, an edit, a close or a reopen that was kept answers 409**, not 200: the message says that the change is kept, not made, and why, and what else of the same call was done, and `pending` holds the kept rows.
+
+**One rule decides every send, at once or by a sync: a value goes to GitHub only while its row still asks for it, and only over the value the Human was last shown, with no change of GitHub's since a send that may have arrived.** The row holds each of the three when GitHub is asked: its `state`, the value shown (`base`, or `theirs` with its `token` once answered), and `sent_after`.
 
 **The next sync sends what waits.** After it read a repo's issues, under the same claim that keeps two polls apart, it sends each `waiting` row through the same writer, compared with the row's own base, and records what the remote then holds as the Human's change.
 
@@ -518,7 +521,18 @@ stateDiagram-v2
 - **Which is newer** is GitHub's time of the change against this machine's time of the edit. For a body, a status or a type GitHub gives only the issue's `updated_at`, which may be later than the field's own change; in doubt GitHub's value stands, and the edit stays readable as `superseded`.
 - **Only what may be sent is sent.** The settings in force are read right before the write. A change to labels, type, assignees or priority waits while `sync.issues.direction` or `sync.issues.push` does not send it, and any change waits while the issue's repo has sync off; `why` names the setting. A waiting title, body, state, status or milestone is sent whatever the direction, as a live edit is. A close waits while a task on the issue is not finished. A poll the two-minute floor holds, one of a repo with sync off, and the listener's partial poll send nothing.
 - **Sent once.** The row is marked in `sending_until` right before the write, so no other run sends it, and an edit or an answer of that field is refused until the write ended or the mark ran out, two minutes on. A run that died in between leaves the mark; the next one after it finds GitHub already holds the value and settles the row with no second write.
-- **Edited or taken back.** A new edit of the field takes the row's place, with the value the record holds by then as its base. Setting the field to the value the issue shows, or `take_remote`, settles it as `discarded`. Only the Human does any of these. A change taken back or replaced while a sync reads the issue is not sent by that sync.
+- **A send whose answer never came is judged before it is sent again.** The connection may drop, or the run may die, after GitHub took the value, and someone may have changed it back since. The row keeps in `sent_after` GitHub's update time of the issue right before the send, so only GitHub's own times are compared. While GitHub does not hold the value:
+
+  | GitHub since `sent_after` | What happens |
+  |---|---|
+  | The issue was not updated, or its timeline shows no change of the field | The send never arrived: the value is sent |
+  | The timeline shows a change of the field | GitHub's change is the newer one: `superseded` |
+  | GitHub cannot say: a body, a type, or a status sent without its state, or a timeline that cannot be read or does not reach back that far | `conflict`: the Human is asked, and nothing is sent |
+
+  Each of a call's two writes is judged by itself. A refusal GitHub did give, such as a missing sign-in or a rate limit, leaves no doubt.
+- **A conflict that waits follows GitHub.** A sync that reads a newer value of the field puts it in `theirs`, with its own `token`. What the Human was shown before stays in `shown_token`.
+- **An answer kept while GitHub is out of reach** waits with the value it is to replace. The next sync sends it only over that value.
+- **Edited or taken back.** A new edit of the field takes the row's place, with the value the record holds by then as its base. Setting the field to the value the issue shows, or `take_remote`, settles it as `discarded`, before anything else of the call is sent, so no process sends it from then on, whatever the call comes to. While a send of it is under way the call is refused and says so. Only the Human does any of these. A change taken back or replaced while a sync reads the issue is not sent by that sync.
 - **A state and its status go together.** They are sent and settled as one.
 - **Edge case.** The issue is gone from the remote, or the remote refuses the waiting change for good. The row becomes a `conflict` that says why, and no sync sends it again.
 - **Edge case.** The issue moved to another repository. Nothing is sent there, and the row waits until tmb syncs the issue from where it is now.
@@ -1085,9 +1099,11 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `asked_at` | TEXT | NOT NULL | When the value was asked for |
 | `state` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#pending_changesstate--a-change-that-waits-for-the-remote) |
 | `why` | TEXT | nullable | Why it waits, or how it was settled, in plain words |
-| `theirs`, `theirs_changed_at`, `theirs_changed_by` | TEXT | nullable | The remote's value it is in conflict with or gave way to, as JSON, a milestone by its title, with when it was set and by which login |
+| `theirs`, `theirs_changed_at`, `theirs_changed_by` | TEXT | nullable | The remote's value it is in conflict with, gave way to or, while it waits, is to replace as the Human answered, as JSON, a milestone by its title, with when it was set and by which login |
 | `token` | TEXT | nullable | Stands for `theirs`, for the Human's answer |
+| `shown_token` | TEXT | nullable | The token of the value the Human was shown, once a sync read a newer one into `theirs`; empty text when none was. NULL while `theirs` is what was shown |
 | `sending_until` | TEXT | nullable | Set right before a send: until then the change may still reach the remote, so no other run sends it |
+| `sent_after` | TEXT | nullable | The issue's update time on the remote right before a send that may have reached it with no answer. NULL when no send is in doubt |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL | `created_by` is the Human who asked for it |
 
 #### `milestones`

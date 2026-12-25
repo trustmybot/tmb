@@ -549,14 +549,14 @@ function projectsOf(raw: Json): Record<string, Record<string, string>> | null {
 }
 
 /** An item's timeline, its issue fields' changes among them, oldest first, each event's type as the record words GitHub's: `RenamedTitleEvent` is renamed_title. */
-function timelineOf(raw: Json): Pick<RemoteDetails, "timeline"> {
+function timelineOf(raw: Json): Pick<RemoteDetails, "timeline" | "fieldTimeline"> {
   const read = [raw.timeline?.nodes, raw.fieldTimeline?.nodes].filter((nodes) => Array.isArray(nodes)) as (Json | null)[][];
   if (read.length === 0) return {};
   const items = read.flat().map((one): TimelineItem => {
     const field = textOrNull(one?.issueField?.name);
     return { kind: itemType(text(one?.__typename)).toLowerCase().replace(/_event$/, ""), account: login(one?.actor), at: text(one?.createdAt), ...(field === null ? {} : { field }) };
   });
-  return { timeline: items.filter(({ kind, at }) => kind !== "" && at !== "").sort((a, b) => Date.parse(a.at) - Date.parse(b.at)) };
+  return { timeline: items.filter(({ kind, at }) => kind !== "" && at !== "").sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), ...(Array.isArray(raw.fieldTimeline?.nodes) ? { fieldTimeline: true } : {}) };
 }
 
 /** GraphQL's name for a reaction as the REST lists give it, which the record keeps: `+1` for THUMBS_UP, `heart` for HEART. */

@@ -84,6 +84,16 @@ test("a newer edit takes the live row over, and one after it was settled makes a
   expectRebuildEqual(store);
 });
 
+test("the value shown before a sync and a send in doubt are kept on the row, and a newer edit starts without them", () => {
+  store = openTestStore();
+  const issue = mirroredIssue(store);
+  const { id } = store.pendingChanges.keep(HUMAN, change(issue));
+  store.pendingChanges.update(SYNCER, id, { shownToken: "t0", sentAfter: "2026-12-24T09:00:00Z" });
+  expect(store.pendingChanges.get(id)).toMatchObject({ shownToken: "t0", sentAfter: "2026-12-24T09:00:00Z" });
+  expectRebuildEqual(store);
+  expect(store.pendingChanges.keep(HUMAN, change(issue, { value: "Newer" }))).toMatchObject({ id, shownToken: null, sentAfter: null });
+});
+
 test("a settled row never changes, and an update that says nothing new writes no event", () => {
   store = openTestStore();
   const { id } = store.pendingChanges.keep(HUMAN, change(mirroredIssue(store)));

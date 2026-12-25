@@ -1,13 +1,13 @@
 // What the planner is told of the Human's changes to mirrored issues that GitHub did not take at once: how many wait and for whom,
 // and each that gave way to GitHub's newer change, once. Only the Human answers one, on a terminal, so the planner is told to ask.
-import { type PendingChange, pendingGroups, type Store } from "../record/index.ts";
+import { changeUnit, type PendingChange, pendingGroups, type Store } from "../record/index.ts";
 import { runningName } from "../platform/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";
 import { BEFORE_ANY_EVENT } from "./outside-changes.ts";
 import { hasWithheldTitle, linkTo, quoted, strangerOf, titleOf, TITLES_WITHHELD_LINE } from "./post-author.ts";
 
 export const PENDING_NEWS_HEADING = "## The Human's changes GitHub did not take";
-/** The most changes that were not applied named at once; the rest are named the next time, so none is left out. */
+/** The most changes that were not applied named at once, but that a state and its status are never parted; the rest are named the next time, so none is left out. */
 export const PENDING_NEWS_MAX = 10;
 
 /**
@@ -23,14 +23,23 @@ export function takePendingNews(store: Store, atStart: boolean): string {
     const live = store.pendingChanges.allLive();
     const events = newest > told ? store.outsideEvents(told, ["pending_change"]) : [];
     const gaveWay = events.filter(({ data }) => data.state === "superseded");
-    const named = gaveWay.slice(0, PENDING_NEWS_MAX);
+    const changes = gaveWay.map(({ recordId }) => store.pendingChanges.get(recordId)!);
+    const named = changes.slice(0, wholeUnits(changes, PENDING_NEWS_MAX));
     const beganToWait = events.some(({ recordId, data }) => data.state !== undefined && live.some(({ id }) => id === recordId));
     // With some left for the next time, told only up to the last one named.
-    const through = gaveWay.length > named.length ? named.at(-1)!.id : newest;
+    const through = gaveWay.length > named.length ? gaveWay[named.length - 1]!.id : newest;
     if (through > told) store.setPendingToldThrough(through);
-    const parts = [...(live.length > 0 && (atStart || beganToWait) ? [waitingLine(live)] : []), ...(named.length === 0 ? [] : [gaveWayPart(store, named.map(({ recordId }) => store.pendingChanges.get(recordId)!), gaveWay.length - named.length)])];
+    const parts = [...(live.length > 0 && (atStart || beganToWait) ? [waitingLine(live)] : []), ...(named.length === 0 ? [] : [gaveWayPart(store, named, pendingGroups(changes.slice(named.length)).length)])];
     return parts.length === 0 ? "" : `${PENDING_NEWS_HEADING}\n\n${parts.join("\n\n")}`;
   });
+}
+
+/** How many of these changes to name when `max` are due: as many more as keep each state with its status. */
+function wholeUnits(changes: readonly PendingChange[], max: number): number {
+  const unitOf = ({ issueId, field }: PendingChange) => `${issueId} ${changeUnit(field)}`;
+  let end = Math.min(max, changes.length);
+  for (let at = 0; at < end; at += 1) end = Math.max(end, changes.findLastIndex((change) => unitOf(change) === unitOf(changes[at]!)) + 1);
+  return end;
 }
 
 /** How many wait for the Human's answer and how many for GitHub, and the command. */

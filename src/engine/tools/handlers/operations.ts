@@ -76,7 +76,7 @@ import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { accountOf, notTaken, recordAnswer, sentBody } from "./mirrored-issue.ts";
-import { changesTakenBack, claimForEdit, type HumanEdit, keepEdit, releaseClaim, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
+import { changesTakenBack, claimForEdit, type HumanEdit, keepEdit, lastShown, outlooks, releaseClaim, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -99,9 +99,8 @@ function shownValue(value: FieldConflict["mine"]): string {
   return first === value && value.length <= SHOWN_TEXT_MAX ? JSON.stringify(value) : `${JSON.stringify(first.slice(0, SHOWN_TEXT_MAX))}... (${value.length} characters)`;
 }
 
-/** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again, and `pending` is the change as it is kept, its other fields to be sent. `outcomes` says what else became of the call, each as a sentence. */
-function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], given: Readonly<Record<string, unknown>>, pending: readonly ShownPendingChange[], outcomes: readonly string[]): ConflictError {
-  const waiting = pending.filter(({ state }) => state === "waiting").map(({ field }) => field);
+/** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again, and `pending` is the change as it is kept, `waiting` its other fields, with what becomes of them. `outcomes` says what else became of the call, each as a sentence. */
+function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], given: Readonly<Record<string, unknown>>, pending: readonly ShownPendingChange[], waiting: ReturnType<typeof outlooks>, outcomes: readonly string[]): ConflictError {
   const lines = conflicts.map(({ field, mine, theirs, changedAt, changedBy }) => {
     const when = changedBy === null ? `changed at ${changedAt} or before, GitHub does not say by whom` : `changed at ${changedAt} by ${changedBy}`;
     return `- ${field}: yours is ${shownValue(mine)}; GitHub's is ${shownValue(theirs)}, ${when}.`;
@@ -111,7 +110,7 @@ function conflictRefusal(id: string, remote: string, conflicts: readonly FieldCo
     [
       `issue ${id} is mirrored from ${remote} and was not changed: it would replace a value on GitHub that the record had not read, so nothing was sent. The issue in the record is unchanged, and your change is kept as pending until you answer.`,
       ...lines,
-      ...(waiting.length === 0 ? [] : [`Your change to its ${waiting.join(", ")} is not in conflict: it is kept too, and the next sync sends it.`]),
+      ...waiting.map(({ fields, sent, text }) => `Your change to its ${fields.join(", ")} is not in conflict: it is kept too, ${sent ? "and" : "but"} ${text}.`),
       ...outcomes,
       `To keep GitHub's, pass take_remote ${JSON.stringify(conflicts.map(({ field }) => field))}: your change is dropped, and the next sync brings GitHub's in. To keep yours, make the same change again with replace_remote ${tokens}: it replaces the value shown here, and asks again if GitHub's changed since.`,
     ].join("\n"),
@@ -788,8 +787,8 @@ export class IssueService {
     }
     recordWrite(() =>
       this.store.transaction(() => {
-        writeLinks();
         settleTakenBack();
+        writeLinks();
       }),
     );
     return { issue: this.requireIssue(current.id), changed };
@@ -970,7 +969,8 @@ export class IssueService {
    * read is replaced only when `replaceRemote` holds its token; else the change is refused whole as a conflict, and kept until the
    * Human answers. A change the remote could not take now is kept too (pending-changes.ts), and the answer holds each field that waits so:
    * all of them, or the priority alone, whose write is its own and comes last. `takenBack` are
-   * the pending changes the same call takes back, whichever of the three it comes to. A refusal says what of the call was done and what is kept.
+   * the pending changes the same call takes back: settled before the remote is asked, so no other process sends one meanwhile, and
+   * whatever the call then comes to. A refusal says what of the call was done and what is kept.
    */
   private async updateMirrored(
     row: MirroredRow,
@@ -983,8 +983,9 @@ export class IssueService {
     const id = row.id;
     const remote = String(row.remote);
     const url = String(row.remote_url ?? "");
+    let dropped: string[] = [];
     const refuse = (why: string): never => {
-      throw new HandlerError("refused", `issue ${id} is mirrored from ${remote} and was not changed: ${why}. The record is unchanged.`);
+      throw new HandlerError("refused", `issue ${id} is mirrored from ${remote} and was not changed: ${why}. ${[dropped.length === 0 ? "The record is unchanged." : "The issue in the record is unchanged.", ...dropped].join(" ")}`);
     };
     if (row.remote_gone_at !== null) refuse("it is gone from the remote, deleted or out of reach");
     if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it on the remote");
@@ -1000,28 +1001,23 @@ export class IssueService {
       edit.milestone = { remoteId: String(milestone!.remote_id) };
     }
     const remoteUpdatedAt = typeof row.remote_updated_at === "string" && row.remote_updated_at.trim() !== "" ? row.remote_updated_at : null;
-    const asked: HumanEdit = { row, edit, base: this.remoteBase(row, edit), actor: this.actor };
-    const target = { remote, url, remoteUpdatedAt, base: asked.base, logins: loginsOf(accountOf(this.store, row)), shown: replaceRemote };
+    const asked: HumanEdit = { row, edit, base: this.remoteBase(row, edit), given: replaceRemote, actor: this.actor };
+    takeBack(this.store, this.actor, takenBack);
+    if (takenBack.length > 0) dropped = [`Your earlier change to its ${takenBack.map(({ field }) => field).join(", ")} is dropped, as you asked.`];
+    const unanswered = lastShown(this.store, id, edit, replaceRemote);
+    const target = { remote, url, remoteUpdatedAt, base: asked.base, logins: loginsOf(accountOf(this.store, row)), shown: replaceRemote, ...(Object.keys(unanswered).length === 0 ? {} : { lastShown: unanswered }) };
     const answer = await this.remoteIssues!(target, changes.body === undefined ? edit : { ...edit, body: sentBody(this.store, row, changes.body) }, claimForEdit(this.store, asked));
-    const keep = (why: string, conflicts: readonly RemoteIssueConflict[] = []): void =>
-      this.store.transaction(() => {
-        keepEdit(this.store, asked, why, conflicts);
-        takeBack(this.store, this.actor, takenBack);
-      });
     if (!answer.ok) {
       if (answer.stopped) return refuse("an earlier change to it is being sent to GitHub now; try again in a minute");
       if (answer.conflicts !== undefined && answer.conflicts.length > 0) {
         const mineOf = (field: RemoteIssueConflict["field"]): FieldConflict["mine"] => (field === "status" ? wantedStatus : changes[field]) ?? null;
         const conflicts = answer.conflicts.map(({ field, ...theirs }) => ({ field, mine: mineOf(field), ...theirs }));
-        keep(`it was held back with its ${conflicts.map(({ field }) => field).join(", ")}, and the next sync sends it`, answer.conflicts);
-        const outcomes = [
-          ...(takenBack.length === 0 ? [] : [`Your earlier change to its ${takenBack.map(({ field }) => field).join(", ")} is dropped, as you asked.`]),
-          ...(linksPending ? ["Its links were not written."] : []),
-        ];
-        throw conflictRefusal(id, remote, conflicts, replaceRemote ?? {}, shownPending(this.store, id, editedFields(edit)), outcomes);
+        keepEdit(this.store, asked, `it was held back with its ${conflicts.map(({ field }) => field).join(", ")}`, { conflicts: answer.conflicts });
+        const outcomes = [...dropped, ...(linksPending ? ["Its links were not written."] : [])];
+        throw conflictRefusal(id, remote, conflicts, replaceRemote ?? {}, shownPending(this.store, id, editedFields(edit)), outlooks(this.store, row, editedFields(edit)), outcomes);
       }
       if (answer.temporary) {
-        keep(answer.why);
+        keepEdit(this.store, asked, answer.why, { unheard: answer.unheard });
         return new Set(SENT_FIELDS);
       }
       releaseClaim(this.store, asked);
@@ -1037,19 +1033,23 @@ export class IssueService {
     this.store.transaction(() => {
       const fields = SENT_FIELDS.filter((field) => changes[field] !== undefined && field !== left?.field);
       recordAnswer(this.store, this.actor, row, new Set(fields), answer);
-      settleEdit(this.store, answered, untaken.map(({ field }) => field));
-      if (left?.temporary) keepEdit(this.store, priorityAlone, left.why);
+      settleEdit(this.store, answered, untaken);
+      if (left?.temporary) keepEdit(this.store, priorityAlone, left.why, { unheard: left.unheard });
       else if (left !== undefined) releaseClaim(this.store, priorityAlone);
-      takeBack(this.store, this.actor, takenBack);
     });
     // What the same call did change, and what of an earlier change to a field the remote did not take still waits.
     const taken = editedFields(answered.edit).filter((field) => !untaken.some((each) => each.field === field));
     const refusedFields = [...untaken.map(({ field }) => field), ...(left === undefined || left.temporary ? [] : [left.field])];
     const kept = refusedFields.length === 0 ? [] : shownPending(this.store, id, refusedFields);
+    const priorityLeft = (): string => {
+      const { sent, text } = outlooks(this.store, row, ["priority"])[0]!;
+      return ` Your change to its priority is kept, ${sent ? "and" : "but"} ${text}: ${left!.why}.`;
+    };
     const besides = [
       ...(taken.length === 0 ? [] : [` The remote did take its ${taken.join(", ")}, which is recorded.`]),
-      ...(left === undefined ? [] : [left.temporary ? ` Your change to its priority is kept, and the next sync sends it: ${left.why}.` : ` Its priority was not changed either: ${left.why}.`]),
+      ...(left === undefined ? [] : [left.temporary ? priorityLeft() : ` Its priority was not changed either: ${left.why}.`]),
       ...(kept.length === 0 ? [] : [` Your earlier change to its ${kept.map(({ field }) => field).join(", ")} is kept and still waits.`]),
+      ...dropped.map((line) => ` ${line}`),
     ].join("");
     if (untaken.some(({ field }) => field === "status")) {
       throw new HandlerError(
@@ -1075,7 +1075,8 @@ export class IssueService {
     if (left !== undefined && !left.temporary) {
       const landed = `${taken.length === 0 ? "" : ` The remote did take its ${taken.join(", ")}, which is recorded.`}${linksPending ? " Its links were not written." : ""}`;
       const earlier = kept.length === 0 ? "" : " Your earlier change to its priority is kept and still waits.";
-      throw new HandlerError("refused", `issue ${id} is mirrored from ${remote}, and its priority was not changed: ${left.why}.${landed}${earlier}`);
+      const alsoDropped = dropped.map((line) => ` ${line}`).join("");
+      throw new HandlerError("refused", `issue ${id} is mirrored from ${remote}, and its priority was not changed: ${left.why}.${landed}${earlier}${alsoDropped}`);
     }
     return new Set(left === undefined ? [] : [left.field]);
   }

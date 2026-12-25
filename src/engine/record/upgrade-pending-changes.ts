@@ -19,7 +19,9 @@ CREATE TABLE pending_changes (
   theirs_changed_at TEXT,
   theirs_changed_by TEXT,
   token             TEXT,
+  shown_token       TEXT,
   sending_until     TEXT,
+  sent_after        TEXT,
   created_by        TEXT NOT NULL,
   created_at        TEXT NOT NULL,
   updated_at        TEXT NOT NULL
