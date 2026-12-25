@@ -250,9 +250,11 @@ export class FeatureReviewService {
     let state = checked();
     // A ruling settles a panel; any other verdict is on the review picked, whose tests ran when it was opened.
     const suitesOf = () => suitesOfReview(store, state.feature, state.panel === null ? reviewPicksOf(store, state.feature).value : PANEL_REVIEW);
-    if (state.base !== null && given.verdict === "pass" && (await this.runPrTests(suitesOf(), state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
+    const suites = suitesOf();
+    if (state.base !== null && given.verdict === "pass" && (await this.runPrTests(suites, state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
       const compared = state.base;
       state = checked(state);
+      requireSameSuites(suites, suitesOf(), PASS_NOT_RECORDED);
       if (state.base !== compared) {
         throw new HandlerError("refused", `${baseMoved(state.feature, compared, state.base!)} while its tests ran, so ${PASS_NOT_RECORDED.notDone}. ${PASS_NOT_RECORDED.remedy}`);
       }
@@ -324,6 +326,7 @@ export class FeatureReviewService {
     const { feature, dir, commit } = before;
     if (before.base !== null && (await this.runPrTests(before.suites, feature, dir, commit, before.base, WAIVER_NOT_RECORDED))) {
       const after = checked();
+      requireSameSuites(before.suites, after.suites, WAIVER_NOT_RECORDED);
       const started = after.open.filter((id) => !before.open.includes(id));
       if (after.commit !== commit || after.base !== before.base || started.length > 0) {
         const what =
@@ -478,6 +481,11 @@ function refuseReviewerWhoWrote(store: Store, actor: Actor, feature: Feature): v
 
 /** How a refusal says the tip of `feature` moved while its tests ran. */
 const tipMoved = (feature: Feature, from: string, to: string): string => `the feature branch ${feature.name} moved from ${from} to ${to}`;
+
+/** Refuses the call when the suites it takes now are not `ran`, those it ran: the setting changed meanwhile. */
+function requireSameSuites(ran: readonly ReviewSuite[], now: readonly ReviewSuite[], { notDone }: TipRefusal): void {
+  if (!Bun.deepEquals(ran, now)) throw new HandlerError("refused", `the setting pr_tests changed while its tests ran, so ${notDone}. Make the call again: it runs the tests the setting names now`);
+}
 
 /** How a refusal says the base of `feature` moved, when the suite compared the tip with `from`. */
 function baseMoved(feature: Feature, from: string, to: string): string {

@@ -327,9 +327,11 @@ describe("test:changed", () => {
         git(repo, "checkout", "-q", "--detach", commit);
         const run = spawnSync(process.execPath, [SCRIPT, from, to, "--report", "out.xml"], { cwd: repo, encoding: "utf8", env: { ...process.env, TMB_TEST_PARALLEL: "2" } });
         const report = path.join(repo, "out.xml");
-        const tests = existsSync(report) ? Object.keys(parseJunit(readFileSync(report, "utf8")).outcomes).sort() : null;
+        const outcomes = existsSync(report) ? parseJunit(readFileSync(report, "utf8")).outcomes : null;
+        const tests = outcomes && Object.keys(outcomes).sort();
+        const failed = Object.entries(outcomes ?? {}).flatMap(([key, outcome]) => (outcome === "failed" ? [key] : [])).sort();
         rmSync(report, { force: true });
-        return { code: run.status, tests, output: run.stdout + run.stderr };
+        return { code: run.status, tests, failed, output: run.stdout + run.stderr };
       };
       try {
         return { tip: at(to), base: at(from) };
@@ -378,6 +380,30 @@ describe("test:changed", () => {
       });
       expect(tip).toMatchObject({ code: 1, tests: [LINT, A].sort() });
       expect(base).toMatchObject({ code: 0, tests: tip.tests });
+    });
+
+    const notLoaded = (file: string) => `${file} > the test file did not load`;
+
+    test("a test file that crashes on load is a failing test, and one whose tests are all skipped is not", () => {
+      const { tip, base } = compared(() => {
+        stub("tests/unit/a/a.test.ts", "a", `import "./missing.ts";`);
+        write("tests/unit/a/late&new.test.ts", `import { test } from "bun:test";\ntest("late", () => {});\nthrow new Error("late");\n`);
+        write("tests/unit/a/skipped.test.ts", `import { describe, test } from "bun:test";\ndescribe.skip("all", () => test("skipped", () => {}));\n`);
+      });
+      expect(tip).toMatchObject({ code: 1, failed: [notLoaded("tests/unit/a/a.test.ts"), notLoaded("tests/unit/a/late&new.test.ts")] });
+      expect(tip.tests).toContain("tests/unit/a/skipped.test.ts > all > skipped");
+      expect(tip.tests).toContain(LINT);
+      expect(base).toMatchObject({ code: 0, tests: [LINT, A].sort(), failed: [] });
+    });
+
+    test("with every test file crashing on load, the report still names each", () => {
+      const { tip } = compared(() => write("tests/lint/l.test.ts", `throw new Error("broken");\n`));
+      expect(tip).toMatchObject({ code: 1, failed: [notLoaded("tests/lint/l.test.ts")] });
+    });
+
+    test("a file with no test in a run that passes is no failure", () => {
+      const { tip } = compared(() => write("tests/unit/a/empty.test.ts", "export {};\n"));
+      expect(tip).toMatchObject({ code: 0, tests: [LINT] });
     });
 
     test("with no test there to run, writes an empty report and runs none", () => {

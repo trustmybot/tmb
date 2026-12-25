@@ -313,6 +313,24 @@ describe("tests of each strategy's own", () => {
     expect(store.listFeatureReviews(feature().id)).toEqual([]);
   });
 
+  test("two parts with one command and different reports each run and compare, so a new failure in the later refuses the opening and the pass", async () => {
+    await branchOf({ pick: "deep", atTip: { deep: { deep: "failed" } } });
+    const both = `cp standard.xml a.xml; cp deep.xml b.xml; echo both >> '${logged()}'`;
+    writeSetting(store, HUMAN, "pr_tests", { command: both, report: "a.xml" });
+    await open("deep");
+    const { checklist } = await brief(reviewer());
+    writeSetting(store, HUMAN, "pr_tests", { command: both, report: "a.xml", deep: { command: both, report: "b.xml" } });
+    const { message } = await asyncRefusal(() => open("deep"));
+    expect(message).toStartWith("the review was not opened: ");
+    expect(message).toContain('"suite.test.ts > deep"');
+    expect((await brief(PLANNER)).tests).toMatchObject({ results: [{ strategy: "standard" }], notRun: ["deep"] });
+    store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id });
+    const pass = await asyncRefusal(() => reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, context()));
+    expect(pass.message).toStartWith("the pass was not recorded: ");
+    expect(pass.message).toContain('"suite.test.ts > deep"');
+    expect(store.listFeatureReviews(feature().id)).toEqual([]);
+  });
+
   test("a waiver runs the standard part alone, whatever the pick", async () => {
     await branchOf({ pick: "deep", atTip: { deep: { deep: "failed" } } });
     await featureWaive(store, HUMAN, { feature: FEATURE, reason: "urgent" }, context());

@@ -15,12 +15,14 @@
 // With both commits, for tmb's comparison of a branch's tip with its base (pr_tests), it picks the
 // tests that the change from the merge base to <tip> reaches from <tip>'s own files, whatever is checked
 // out, and runs those that exist in the checkout, all of them, whether one fails or not: so a
-// checkout of either commit reports the same tests. --report writes their JUnit XML report.
+// checkout of either commit reports the same tests. --report writes their JUnit XML report,
+// where a test file that did not load stands as a failing test.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { JunitParseError, parseJunit } from "../src/engine/gates/pr-tests.ts";
 
 const UNIT = "tests/unit";
 /** Its tests build the paths they import as they run, so `--changed` cannot narrow them. */
@@ -293,11 +295,38 @@ function testsBetween(base: string, tip: string, root: string): string[] {
   }
 }
 
-function bunTest(args: string[], root: string): boolean {
+/** Runs `bun test` and returns its exit code, null when a signal ended it. */
+function bunTest(args: string[], root: string): number | null {
   const workers = process.env.TMB_TEST_PARALLEL;
   const command = ["test", workers ? `--parallel=${workers}` : "--parallel", ...args];
   console.log(`$ bun ${command.join(" ")}`);
-  return spawnSync(process.execPath, command, { cwd: root, stdio: "inherit" }).status === 0;
+  return spawnSync(process.execPath, command, { cwd: root, stdio: "inherit" }).status;
+}
+
+const ROOT_END = "</testsuites>";
+
+/**
+ * Adds to the JUnit report at `target` a failing test for each of `files` with no result in it: bun leaves out a file that
+ * crashes on load, and writes no report when every file does. Leaves a report that does not parse as it is.
+ */
+function reportNotLoaded(target: string, files: string[]): void {
+  const xml = existsSync(target) ? readFileSync(target, "utf8") : `<testsuites>${ROOT_END}\n`;
+  let reported: Set<string | undefined>;
+  try {
+    reported = new Set(Object.values(parseJunit(xml).origins).map(({ file }) => file));
+  } catch (error) {
+    if (error instanceof JunitParseError) return;
+    throw error;
+  }
+  const missing = files.filter((file) => !reported.has(file));
+  if (missing.length === 0) return;
+  console.log(`test:changed: no result from ${missing.join(", ")}, so the report holds each as a test that failed to load.`);
+  const suites = missing.map((file) => {
+    const name = Bun.escapeHTML(file);
+    return `<testsuite name="${name}" file="${name}"><testcase name="the test file did not load" file="${name}"><failure message="${name} did not load, so none of its tests has a result"/></testcase></testsuite>\n`;
+  });
+  const end = xml.lastIndexOf(ROOT_END);
+  writeFileSync(target, xml.slice(0, end) + suites.join("") + xml.slice(end));
 }
 
 function options(): { commits: string[]; report?: string } {
@@ -327,12 +356,19 @@ if (tip) {
   const there = reached.filter((file) => existsSync(path.join(root, file)));
   console.log(`test:changed: the change from ${base} to ${tip} reaches ${reached.length} test files, and ${there.length} of them are in this checkout.`);
   const target = report && path.resolve(root, report);
-  // Without a file named, bun would run the whole suite.
-  if (there.length > 0) process.exit(bunTest([...(target ? ["--reporter=junit", `--reporter-outfile=${target}`] : []), ...there.map((file) => `./${file}`)], root) ? 0 : 1);
   if (target) {
     mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, "<testsuites></testsuites>\n");
+    // An old report is never read as this run's.
+    rmSync(target, { force: true });
   }
+  // Without a file named, bun would run the whole suite.
+  if (there.length > 0) {
+    const status = bunTest([...(target ? ["--reporter=junit", `--reporter-outfile=${target}`] : []), ...there.map((file) => `./${file}`)], root);
+    // A run a signal ended says nothing of the files it did not reach.
+    if (target && status !== 0 && status !== null) reportNotLoaded(target, there);
+    process.exit(status === 0 ? 0 : 1);
+  }
+  if (target) writeFileSync(target, `<testsuites>${ROOT_END}\n`);
   process.exit(0);
 }
 const mergeBase = git(["merge-base", base, "HEAD"], root).trim();
@@ -351,4 +387,4 @@ if (reason) {
   if (whole.length > 0) runs.push(whole.map((target) => `./${target}`));
   if (runs.length === 1) console.log(`test:changed: with what changed since ${base}, no unit test is selected.`);
 }
-process.exit(runs.every((args) => bunTest(args, root)) ? 0 : 1);
+process.exit(runs.every((args) => bunTest(args, root) === 0) ? 0 : 1);

@@ -170,7 +170,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     if (name === "tmb_files" && value === null) return `${LABELS[name]}: ${DEFAULT_TMB_FILES} (not set)`;
     if (name === "pr_tests") {
       const tests = value as PrTests | null;
-      return `${LABELS[name]}: ${tests === null ? "(not set; a pass or a waiver runs no tests)" : prTestsText(tests)}`;
+      return `${LABELS[name]}: ${tests === null ? "(not set; a review's opening, a pass or a waiver runs no tests)" : prTestsText(tests)}`;
     }
     if (name === "labels") return `${LABELS[name]}: ${listInForceText(labelListInForce(settings))}`;
     // These three have a line only when set: unset, tmb checks nothing.

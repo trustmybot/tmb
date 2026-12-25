@@ -190,12 +190,15 @@ describe("comparePrTests", () => {
     expect(second.ran).toEqual(["tip2"]);
   });
 
-  test("another command, or another base commit, runs the base again", async () => {
+  test("another command, another report, or another base commit, runs the base again", async () => {
     const outcomes = { tip: { outcomes: { a: "passed" } }, base: { outcomes: { a: "passed" } }, other: { outcomes: { a: "passed" } } } satisfies Record<string, SuiteRun>;
     await comparePrTests(PR_TESTS, "tip", "base", folder, runner(outcomes).runAt);
     const otherCommand = runner(outcomes);
     await comparePrTests({ ...PR_TESTS, command: "bun test --reporter=junit --reporter-outfile=out.xml tests" }, "tip", "base", folder, otherCommand.runAt);
     expect(otherCommand.ran).toEqual(["tip", "base"]);
+    const otherReport = runner(outcomes);
+    await comparePrTests({ ...PR_TESTS, report: "b.xml" }, "tip", "base", folder, otherReport.runAt);
+    expect(otherReport.ran).toEqual(["tip", "base"]);
     const otherBase = runner(outcomes);
     await comparePrTests(PR_TESTS, "tip", "other", folder, otherBase.runAt);
     expect(otherBase.ran).toEqual(["tip", "other"]);

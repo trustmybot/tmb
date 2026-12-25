@@ -191,6 +191,12 @@ describe("settings_set: pr_tests", () => {
     expect(readSettings(store).pr_tests).toEqual({ panel: parts.panel });
   });
 
+  test("the tool says that pr_tests is replaced whole, the project's and a repo's alike", () => {
+    const { pr_tests, repos } = settingsSetSchema.properties as Record<string, { description: string }>;
+    expect(pr_tests!.description).toContain("Replaces the whole setting: pass each part that stays");
+    expect(JSON.stringify(repos)).toContain("as pr_tests, replaced whole too");
+  });
+
   test("refuses a table without its report, with another key, or with a report outside the checkout, writing nothing", () => {
     for (const [given, says] of [
       [{ command: "bun test" }, "pr_tests' report must be a non-empty text"],
