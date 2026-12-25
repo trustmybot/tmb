@@ -36,7 +36,7 @@ function query<T>(sql: string): T[] {
   }
 }
 
-test("the syncer's mirror of the address tmb holds links to tmb's row and makes no second one", () => {
+test("the syncer's mirror of the address tmb holds links to tmb's row, names its author and makes no second one", () => {
   const feature = store.createFeature(PLANNER, { name: "feat/mirror", baseBranch: "dev", baseCommit: "abc1234" });
   // changes() holds pull request #2 on the remote.
   store.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: pr(2), prHeadCommit: "abc1234" });
@@ -44,7 +44,8 @@ test("the syncer's mirror of the address tmb holds links to tmb's row and makes 
 
   // The milestone, the issue and both comments: the one on pull request #2 sits on tmb's row.
   expect(new Folder(store, ".").fold(changes()).created).toBe(4);
-  expect(query("SELECT id, feature_id, author, remote_id FROM pull_requests")).toEqual([{ id: made!.id, feature_id: feature, author: null, remote_id: "P2" }]);
+  expect(query("SELECT id, feature_id, author, remote_id FROM pull_requests")).toEqual([{ id: made!.id, feature_id: feature, author: "octocat", remote_id: "P2" }]);
+  expect(store.mirror.isOwnPullRequest(made!.id)).toBe(true);
   expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ id: made!.id, remote: REMOTE, url: pr(2) });
   expect(store.getFeature(feature)?.prUrl).toBe(pr(2));
   expect(store.listPullRequestComments(made!.id).map((comment) => comment.body)).toEqual(["on a pull request"]);

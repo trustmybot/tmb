@@ -495,6 +495,7 @@ export class Folder {
           kind === "issue"
             ? { remote_author: listed.author, reactions: listed.reactions, sub_issues: listed.subIssues }
             : {
+                author: listed.author,
                 title: listed.title,
                 body: body === "" ? null : body,
                 ...attribution,
@@ -950,8 +951,7 @@ export class Folder {
         draft: pullRequest.draft,
         head_commit: pullRequest.headCommit,
         head_remote: pullRequest.headRemote,
-        // A pull request of tmb's own work names no author: the feature branch or task says whose it is.
-        ...(ours ? {} : { author: pullRequest.author }),
+        author: pullRequest.author,
         title: pullRequest.title,
         body: body === "" ? null : body,
         base_branch: pullRequest.baseBranch,
