@@ -428,7 +428,7 @@ const DEFINITIONS = {
     group: "planning",
     permission: "code_graph.write",
     description:
-      "Record a concept, a business rule or workflow, in the code graph, anchored to the files and symbols carrying it out and optionally its design page, all on the base; search_terms and questions hold the everyday words it is searched by. Use it when you learn what the code does and no concept says it, so later sessions find it.",
+      "Record a concept, a business rule or workflow, in the code graph, anchored to the files and symbols carrying it out and optionally its design page, all on the base; search_terms and questions hold the everyday words it is searched by. Use it when you learn what the code does and no concept says it, so later sessions find it. Under a name in use, the answer holds the earlier concept as replaced.",
     inputSchema: graphConcepts.graphConceptUpsertSchema,
     run: graphConcepts.graphConceptUpsert,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -448,7 +448,7 @@ const DEFINITIONS = {
     group: "planning",
     permission: "code_graph.read",
     description:
-      "List the code graph's concepts, the business rules and workflows the code carries out, or read one by name, with searchTerms (empty when it has none), anchors, design page and whether they still exist. Use it when you are about to change a file, with its path, to learn which flows and rules pass through it, and before recording a concept. Survey a folder or an area with names_only; with gaps, list the files no concept anchors. Page with limit and offset.",
+      "List the code graph's concepts, the business rules and workflows the code carries out, or read one by name, with searchTerms (empty when it has none), anchors, design page and whether they still exist. Use it when you are about to change a file, with its path, to learn which flows and rules pass through it, and before recording a concept. Survey a folder or an area with names_only; with gaps, list the files no concept anchors, less those in skip_areas. Page with limit and offset.",
     inputSchema: graphConcepts.graphConceptsSchema,
     run: graphConcepts.graphConcepts,
     annotations: { readOnlyHint: true, openWorldHint: false },
