@@ -112,12 +112,12 @@ export const {
 export const { GraphSession, TOOLS, TOOL_GROUP_KEY, TOOL_GROUPS } = mcp;
 
 /** An area with its purpose as a person reads it, and apart from it the everyday words it is searched by, "" when it has none. */
-export type Area = CodeGraph.Area & { askedAs: string };
+export type Area = CodeGraph.Area & { searchTerms: string };
 
 // code-graph has no field for an area's search words, so they are stored at the end of its purpose.
 function withWordsApart(area: CodeGraph.Area): Area {
-  const { shown, askedAs } = splitAskedAs(area.purpose);
-  return { ...area, purpose: shown, askedAs };
+  const { shown, searchTerms } = splitAskedAs(area.purpose);
+  return { ...area, purpose: shown, searchTerms };
 }
 
 export const listAreas = (db: Database): Area[] => cg.listAreas(db).map(withWordsApart);

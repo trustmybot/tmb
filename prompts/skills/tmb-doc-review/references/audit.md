@@ -1,4 +1,4 @@
-# A full audit: vocabulary, scan, loads, merge and the report
+# A full audit: vocabulary, scan, batches, merge and the report
 
 Read this in Steps 8-12. Two tools do the work that needs no judgment: `rules_scan` reads every line once and writes each claim into exactly one table by what it is about, and `rules_merge` joins the agents' findings without losing one. The judgment agents only compare. A finding is missed far more often because two lines about one thing were labelled differently, or a finding was dropped in the merge, than because a line went unread: the vocabulary and the merge gate matter most.
 
@@ -7,8 +7,8 @@ Copy this list into your working notes and tick each item as you finish it. An i
 ```markdown
 - [ ] Commit written down, toolchain checked, docs and decisions found (Steps 4-5)
 - [ ] Every line scanned: `linesInScope` equals `linesWritten` (Step 10)
-- [ ] Every table and page in exactly one load (Step 11)
-- [ ] Every load done (Step 12)
+- [ ] Every table and page in exactly one batch (Step 11)
+- [ ] Every batch done (Step 12)
 - [ ] Merged, each finding re-read at the commit, the gate passed (Step 13)
 - [ ] Findings sorted and recorded, or reported (Step 14)
 ```
@@ -18,7 +18,7 @@ Copy this list into your working notes and tick each item as you finish it. An i
 1. The key vocabulary
 2. The scratch commit
 3. The scan and its gate
-4. Loads
+4. Batches
 5. The judgment brief and the lenses
 6. The merge and its gate
 7. The report
@@ -70,31 +70,31 @@ S=$(GIT_COMMITTER_DATE="$(git show -s --format=%cI "$C")" git commit-tree "$tree
 
 Call MCP tool: `rules_scan`
 Parameters: commit `$S`, vocabulary `rules-vocabulary.md`, out (a folder in your scratch area), paths (only when the Human narrowed the scope)
-Wait for: the summary. The out folder holds `lines.jsonl` (every non-blank line with its kinds and keys), `mechanical.jsonl` (one finding per defect with all its sites), `tables/<key>.jsonl` (the claims of each key on two pages or more, each claim in one table), `decisions.jsonl` (the decisions on the cited issues, made by the commit's time) and `summary.json`.
+Wait for: the summary. The out folder holds `lines.jsonl` (every non-blank line with its kinds and keys), `mechanical.jsonl` (the automated check findings, one per defect with all its sites), `tables/<key>.jsonl` (the claims of each key on two pages or more, each claim in one table), `decisions.jsonl` (the decisions on the cited issues, made by the commit's time) and `summary.json`.
 
 The gate: `linesInScope` equals `linesWritten`. If not, stop: the audit cannot claim coverage.
 Then read `claims.untabled` against `claims.total`. A large share untabled means the vocabulary misses keys: look at the most frequent backticked words in untabled rows, add keys or aliases, make a new `$S` and scan again. Stop when another round tables fewer than about 50 more claims.
-The mechanical findings need no agent: they go to the merge as they are.
+The automated check findings need no agent: they go to the merge as they are.
 
-## 4. Loads
+## 4. Batches
 
-Split the work into at most 4 loads (fewer for a small project), along the code graph's areas where the project has them, so the pages and tables of parts that talk about each other sit with one agent. Tell the Human the number before you start an agent. Each table and each page goes to exactly one load; merge the rows below until at most 4 remain:
+Split the work into at most 4 batches (fewer for a small project), along the code graph's areas where the project has them, so the pages and tables of parts that talk about each other sit with one agent. Tell the Human the number before you start an agent. Each table and each page goes to exactly one batch; merge the rows below until at most 4 remain:
 
-| Load | Holds |
+| Batch | Holds |
 |---|---|
 | Decisions and Planned | `decisions.jsonl`, and every row of `lines.jsonl` of kind `planned` or `issue` |
 | Lifecycles and permissions | Every `life:`, `state:`, `act:` and `role:` table: the formal runs live here |
 | Prompts and situations | Every `sit:` table, and every page under the prompts and skills folders |
 | The rest, by key group | The remaining tables grouped by key kind (`tool:` with `setting:` and `cmd:`; `set:` with `term:`), split where a group passes about 1,000 rows |
-| Pages | Every page not yet in a load, whole, in groups of about 1,500 lines, for the claims no table holds |
+| Pages | Every page not yet in a batch, whole, in groups of about 1,500 lines, for the claims no table holds |
 
-A table goes whole into one load; never split a table. Write each load as a list of its table files and page paths in `loads.md` with its claim and line counts. The gate: every table file and every page in scope is in exactly one load.
+A table goes whole into one batch; never split a table. Write each batch as a list of its table files and page paths in `batches.md` with its claim and line counts. The gate: every table file and every page in scope is in exactly one batch.
 
 ## 5. The judgment brief and the lenses
 
-Start one agent per load, all at once, with this brief filled in:
+Start one agent per batch, all at once, with this brief filled in:
 
-> You judge load <name> of a rules check at <commit>. Your claims: the tables <files> and the pages <paths>, read at <commit> with `git show <commit>:<path>`. You change no file but `<out>/findings/<load>.jsonl`. For each table, compare every row with every other row of it and with the code at <commit> (<how to read the code>); a row's `also` names its other keys, which other loads hold. On each of your pages, read every line and judge the page against itself and against the code; claims that sit in a table elsewhere are not yours to compare. Run each lens below on your claims, and the formal run where its row says so, in <scratch>/models. Re-read every line you report at <commit>. Write one JSON line per finding: `{"id": "<load>-<n>", "check": "<lens>", "kind": "fix" or "question", "sites": [{"page", "line"}], "keys": [...], "text": "<the finding in one or two sentences, quoting each line, then the fix or the options>"}`. Every site that the finding rests on goes in `sites`. Return, as text: for each table its row count and how many you compared; for each page its line count and that you read it; and anything you could not finish.
+> You judge batch <name> of a rules check at <commit>. Your claims: the tables <files> and the pages <paths>, read at <commit> with `git show <commit>:<path>`. You change no file but `<out>/findings/<batch>.jsonl`. For each table, compare every row with every other row of it and with the code at <commit> (<how to read the code>); a row's `also` names its other keys, which other batches hold. On each of your pages, read every line and judge the page against itself and against the code; claims that sit in a table elsewhere are not yours to compare. Run each lens below on your claims, and the formal run where its row says so, in <scratch>/models. Re-read every line you report at <commit>. Write one JSON line per finding: `{"id": "<batch>-<n>", "check": "<lens>", "kind": "fix" or "question", "sites": [{"page", "line"}], "keys": [...], "text": "<the finding in one or two sentences, quoting each line, then the fix or the options>"}`. Every site that the finding rests on goes in `sites`. Return, as text: for each table its row count and how many you compared; for each page its line count and that you read it; and anything you could not finish.
 
 | # | Lens | Look for | Formal run |
 |---|---|---|---|
@@ -111,7 +111,7 @@ Start one agent per load, all at once, with this brief filled in:
 | 11 | Branches and gaps | Each decision table, flowchart and "when X" covers every case of its input; each refusal says what to do instead | Quint, when the branches form states |
 | 12 | Examples and scenarios | Each example against the rule it illustrates; each documented flow walked over time | Quint, when the walk is a sequence of states |
 
-The gate: each load's reply counts every table row compared and every page read. A load that ran out of room is split in two and only the unfinished half runs again.
+The gate: each batch's reply counts every table row compared and every page read. A batch that ran out of room is split in two and only the unfinished half runs again.
 
 ## 6. The merge and its gate
 
@@ -128,8 +128,8 @@ Write it from the items. If you cannot write a file, return the report as your a
 
 ```
 # Rules check: <scope> at <commit>
-Mode: audit, report-only. Coverage: <pages> pages, <lines in scope> of <lines> lines, <claims> claims in <tables> tables and <n> loads, every row compared (or: PARTIAL - <what was not covered>).
-Findings: <mechanical> from the scan, <judged> from the loads, <items> items after the merge, <d> dropped on re-reading, <k> in this report.
+Mode: audit, report-only. Coverage: <pages> pages, <lines in scope> of <lines> lines, <claims> claims in <tables> tables and <n> batches, every row compared (or: PARTIAL - <what was not covered>).
+Findings: <automated> from the scan, <judged> from the batches, <items> items after the merge, <d> dropped on re-reading, <k> in this report.
 
 ## Fixes (<n>)
 | # | Check | Finding | Lines | Fix |
@@ -145,7 +145,7 @@ Options: 1. <option> (changes <page>) 2. <option> (changes <page>)
 <each dropped item with why>
 
 ## Coverage
-<the scan summary's counts, loads.md, each load's compared counts, the merge summary>
+<the scan summary's counts, batches.md, each batch's compared counts, the merge summary>
 
 ## Tool notes
 <each checker's version, each command that failed and what ran instead>

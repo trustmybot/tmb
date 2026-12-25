@@ -420,7 +420,7 @@ export class CodeGraphView {
         .map((a) => ({
           name: a.name,
           purpose: a.purpose,
-          askedAs: a.askedAs,
+          searchTerms: a.searchTerms,
           parent: a.parent,
           include: a.include.map((pattern) => ({ pattern, place: placeOf(pattern) })),
           exclude: a.exclude,

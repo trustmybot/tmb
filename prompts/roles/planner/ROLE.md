@@ -75,5 +75,5 @@ Load for:
 - Areas or concepts to write or change: tmb-code-graph-knowledge.
 - A skill to write, test or improve: tmb-skill-creator.
 - Several issues or streams at once: tmb-parallel-sessions.
-- A codebase to slim or tidy: tmb-codebase-upkeep.
+- A codebase to slim or tidy: tmb-code-cleanup.
 - A paper's claims to check: tmb-paper-review.

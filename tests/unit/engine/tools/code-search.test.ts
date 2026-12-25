@@ -65,10 +65,10 @@ beforeEach(async () => {
   writeSetting(store, HUMAN, "base_branch", "main");
   const area = (name: string, purpose: string, include: string, more: object = {}) => graphAreaUpsert(store, PLANNER, { name, purpose, include: [include], ...more }, context());
   await area("shop", "The cart and what it costs.", "src/shop/**");
-  await area("pricing", "Discounts and taxes.", "src/shop/pricing/**", { parent: "shop", asked_as: "bargain, tariff" });
+  await area("pricing", "Discounts and taxes.", "src/shop/pricing/**", { parent: "shop", search_terms: "bargain, tariff" });
   await area("mail", "Messages to customers.", "src/mail/**");
   const concept = (name: string, kind: string, body: string, anchors: string[], more: object = {}) => graphConceptUpsert(store, PLANNER, { name, kind, body, anchors, ...more }, context());
-  await concept("Loyalty rule", "rule", "A discount never makes a total negative.", ["src/shop/pricing/discount.ts#applyDiscount"], { asked_as: "voucher", questions: ["Why is my coupon refused?"] });
+  await concept("Loyalty rule", "rule", "A discount never makes a total negative.", ["src/shop/pricing/discount.ts#applyDiscount"], { search_terms: "voucher", questions: ["Why is my coupon refused?"] });
   await concept("Checkout", "flow", "The cart is summed, then a receipt goes out by mail.", ["src/shop/cart.ts#cartTotal", "src/mail/send.ts"]);
 });
 

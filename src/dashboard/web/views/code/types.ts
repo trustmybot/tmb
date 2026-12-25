@@ -123,7 +123,7 @@ export type Area = {
   name: string;
   purpose: string;
   /** The everyday words it is searched by, never shown. */
-  askedAs: string;
+  searchTerms: string;
   parent: string | null;
   include: { pattern: string; place: GraphPlace | null }[];
   exclude: string[];

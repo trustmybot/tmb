@@ -14,7 +14,7 @@ describe("the words a concept is also asked as", () => {
     ["is all there is", ASKED, ""],
   ])("are apart from what is shown when their sentence %s", (_, body, shown) => {
     expect(splitAskedAs(body).shown).toBe(shown);
-    expect(splitAskedAs(body).askedAs.toLowerCase()).toBe(ASKED.slice("Also asked as: ".length).toLowerCase());
+    expect(splitAskedAs(body).searchTerms.toLowerCase()).toBe(ASKED.slice("Also asked as: ".length).toLowerCase());
   });
 
   test.each([
@@ -24,11 +24,11 @@ describe("the words a concept is also asked as", () => {
     ["words it another way", "It polls. Also asked: tickets."],
     ["is empty", ""],
   ])("a text that %s is shown whole", (_, body) => {
-    expect(splitAskedAs(body)).toEqual({ shown: body, askedAs: "" });
+    expect(splitAskedAs(body)).toEqual({ shown: body, searchTerms: "" });
   });
 
   test.each(["Reads the remote", "Reads the remote.", "Cart (and more?)", "Two. Sentences"])("put after %p are read back apart from it", (shown) => {
-    for (const askedAs of ["refresh, tickets", "refresh, why is it stale, and who asked?"]) expect(splitAskedAs(joinAskedAs(shown, askedAs)!)).toEqual({ shown, askedAs });
+    for (const searchTerms of ["refresh, tickets", "refresh, why is it stale, and who asked?"]) expect(splitAskedAs(joinAskedAs(shown, searchTerms)!)).toEqual({ shown, searchTerms });
     expect(joinAskedAs(shown, " ")).toBe(shown);
   });
 

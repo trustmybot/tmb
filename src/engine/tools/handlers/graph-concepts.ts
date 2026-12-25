@@ -7,7 +7,7 @@ import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import { type GraphAnswer, graphActor, REPO, withView } from "./graph-view.ts";
-import { ASKED_AS_WORDS_MAX, QUESTION_WORDS_MAX, QUESTIONS_MAX, requireWordsWithin, withSearchWords } from "./search-words.ts";
+import { SEARCH_TERMS_WORDS_MAX, QUESTION_WORDS_MAX, QUESTIONS_MAX, requireWordsWithin, withSearchWords } from "./search-words.ts";
 
 // --- code_graph_concept_set -----------------------------------------------------------------
 
@@ -17,14 +17,14 @@ export const graphConceptUpsertSchema: InputSchema = {
     name: { type: "string", description: "Its name; an existing one is replaced.", pattern: NOT_BLANK },
     kind: { type: "string", description: "flow: how something moves through the code; rule: what must always hold.", enum: CONCEPT_KINDS },
     body: { type: "string", description: "The flow or rule in a few sentences.", pattern: NOT_BLANK },
-    asked_as: {
+    search_terms: {
       type: "string",
-      description: `The everyday words, separated by commas, that someone who does not know the code would search it by, at most ${ASKED_AS_WORDS_MAX} words; found, never shown in its body. Goes with questions; with both left out, an existing concept keeps its own.`,
+      description: `The everyday words, separated by commas, that someone who does not know the code would search it by, at most ${SEARCH_TERMS_WORDS_MAX} words; found, never shown in its body. Goes with questions; with both left out, an existing concept keeps its own.`,
       pattern: NOT_BLANK,
     },
     questions: {
       type: "array",
-      description: `One or two whole questions such a person would ask, each at most ${QUESTION_WORDS_MAX} words. Goes with asked_as.`,
+      description: `One or two whole questions such a person would ask, each at most ${QUESTION_WORDS_MAX} words. Goes with search_terms.`,
       items: { type: "string", pattern: NOT_BLANK },
       minItems: 1,
       maxItems: QUESTIONS_MAX,
@@ -45,24 +45,24 @@ export const graphConceptUpsertSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type ConceptInput = { name: string; kind: ConceptKind; body: string; asked_as?: string; questions?: string[]; anchors: string[]; design_page?: string; repo?: string };
+type ConceptInput = { name: string; kind: ConceptKind; body: string; search_terms?: string; questions?: string[]; anchors: string[]; design_page?: string; repo?: string };
 
 /** A concept as the concept tools answer it: its body as a person reads it, and apart from it the words and questions it is searched by, "" when it has none. */
-export type ConceptAnswer = Concept & { askedAs: string };
+export type ConceptAnswer = Concept & { searchTerms: string };
 
 function conceptAnswer(concept: Concept): ConceptAnswer {
-  const { shown, askedAs } = splitAskedAs(concept.body);
-  return { ...concept, body: shown, askedAs };
+  const { shown, searchTerms } = splitAskedAs(concept.body);
+  return { ...concept, body: shown, searchTerms };
 }
 
 /** The search words and questions given, as one sentence; undefined when neither is. */
-function searchWordsOf({ asked_as: askedAs, questions }: ConceptInput): string | undefined {
-  if (askedAs === undefined && questions === undefined) return undefined;
-  if (askedAs === undefined || questions === undefined) throw new HandlerError("invalid_input", "asked_as and questions go together: give both, or neither to keep those the concept has");
-  requireWordsWithin("asked_as", askedAs, ASKED_AS_WORDS_MAX);
+function searchWordsOf({ search_terms: searchTerms, questions }: ConceptInput): string | undefined {
+  if (searchTerms === undefined && questions === undefined) return undefined;
+  if (searchTerms === undefined || questions === undefined) throw new HandlerError("invalid_input", "search_terms and questions go together: give both, or neither to keep those the concept has");
+  requireWordsWithin("search_terms", searchTerms, SEARCH_TERMS_WORDS_MAX);
   questions.forEach((question, i) => requireWordsWithin(`questions[${i}]`, question, QUESTION_WORDS_MAX));
-  if ([askedAs, ...questions].some(holdsAskedAs)) throw new HandlerError("invalid_input", 'asked_as and questions hold the words alone, without "Also asked as:"');
-  return asOneSentence([askedAs, ...questions]);
+  if ([searchTerms, ...questions].some(holdsAskedAs)) throw new HandlerError("invalid_input", 'search_terms and questions hold the words alone, without "Also asked as:"');
+  return asOneSentence([searchTerms, ...questions]);
 }
 
 /** The concept as written; designPageDropped says why the page it had could not be kept. */
@@ -72,12 +72,12 @@ export async function graphConceptUpsert(store: Store, actor: Actor, input: unkn
   const given = validateInput<ConceptInput>("code_graph_concept_set", graphConceptUpsertSchema, input);
   const { kind, body, anchors, design_page, repo } = given;
   const name = given.name.trim();
-  if (holdsAskedAs(body)) throw new HandlerError("invalid_input", 'the body holds "Also asked as:"; give those words in asked_as and questions, which keep them out of the body');
+  if (holdsAskedAs(body)) throw new HandlerError("invalid_input", 'the body holds "Also asked as:"; give those words in search_terms and questions, which keep them out of the body');
   const words = searchWordsOf(given);
   const repoDir = resolveRepo(store, context.projectDir, repo).dir;
   return withView<ConceptWritten>(store, actor, context, { repo }, (view) => {
     const before = getConcept(view.db, name);
-    const text = withSearchWords(body, words ?? splitAskedAs(before?.body ?? "").askedAs);
+    const text = withSearchWords(body, words ?? splitAskedAs(before?.body ?? "").searchTerms);
     const { commit } = view.freshness;
     const write = (designPage?: string) => upsertConcept(view.db, graphActor(actor), { name, kind, body: text, anchors: anchors.map(parseAnchor), designPage }, { repoDir, commit });
     const page = design_page ?? before?.designPage ?? "";

@@ -124,7 +124,7 @@ export type AreaEntry = {
   name: string;
   purpose: string;
   /** The everyday words it is searched by, "" when it has none; never shown. */
-  askedAs: string;
+  searchTerms: string;
   parent: string | null;
   include: { pattern: string; place: GraphPlace | null }[];
   exclude: string[];

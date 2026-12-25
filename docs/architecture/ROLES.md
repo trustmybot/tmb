@@ -61,7 +61,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Talks to the Human** | Only the planner asks the Human questions and reports to them. It raises main-folder changes as a report and never puts a file back itself. |
 | **Never takes the Human's steps** | It never waives a review (tmb refuses an agent's waiver; the Human waives on a terminal) and never removes tmb ([PERMISSIONS.md](PERMISSIONS.md#3-the-planner-never-takes-the-humans-steps)). |
 | **Runs parallel sessions** | With the tmb-parallel-sessions skill ([Parallel sessions](#parallel-sessions)). |
-| **Keeps the codebase small** | With the [tmb-codebase-upkeep](../../prompts/skills/tmb-codebase-upkeep/SKILL.md) skill: finds code to remove or merge from the code graph, and keeps code and tests inside their modules. |
+| **Keeps the codebase small** | With the [tmb-code-cleanup](../../prompts/skills/tmb-code-cleanup/SKILL.md) skill: finds code to remove or merge from the code graph, and keeps code and tests inside their modules. |
 
 - **Edge case.** A run has no one to answer. The planner applies its defaults ([ENGINE.md](ENGINE.md#unattended-mode)).
 

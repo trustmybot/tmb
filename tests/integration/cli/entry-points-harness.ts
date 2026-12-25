@@ -36,7 +36,7 @@ export const TOOLS = [
   "paper_scan",
   "paper_evaluate",
   "team_role_list",
-  "team_role_change",
+  "team_role_permission_set",
   "team_role_create",
   "team_role_delete",
   "feature_start",

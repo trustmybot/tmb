@@ -115,7 +115,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Tool calls name the caller's role | 1 (a name outside the three roles is refused); passing its own role is 6 only |
 | Never records its own verdict | 1 |
 | Close runs the project's and the task's checks on the committed work; refuses on any failure | 1 (close) |
-| Close refuses a commit that writes a doc line with a mechanical defect the rules scan finds | 1 (close) |
+| Close refuses a commit that writes a doc line with an automated check finding of the rules scan | 1 (close) |
 | Edits stay inside the spec's files | 1 (close, reported and not refused) + review |
 | No hardcoded value or branch that only serves a test ([3_TASKS.md](../flows/3_TASKS.md#guarding-against-special-cased-code)) | 1 (close: the repo's lint) + review |
 

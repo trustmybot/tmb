@@ -8,6 +8,7 @@ import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { currentInput, currentToolName } from "./former-names.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
@@ -129,11 +130,11 @@ export async function briefly(work: Promise<void> | void): Promise<boolean> {
 }
 
 /** The tools whose change to the project's roles or their permissions reaches the host's agent files. */
-const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete", "team_role_change"];
+const ROLE_TOOLS: readonly string[] = ["team_role_create", "team_role_delete", "team_role_permission_set"];
 /** The tools whose failed agent-file write marks a role's agent row broken, each naming that role from its input. */
 const AGENT_FILE_TOOLS: Partial<Record<string, (input: Record<string, unknown>) => string | undefined>> = {
   team_role_create: (input) => (typeof input.name === "string" ? input.name : undefined),
-  team_role_change: (input) => (typeof input.for_role === "string" ? input.for_role : undefined),
+  team_role_permission_set: (input) => (typeof input.for_role === "string" ? input.for_role : undefined),
 };
 /** The tools that may change a role's model or host, which reaches the hosts' agent files too. */
 const ROLE_MODEL_TOOLS: readonly string[] = ["settings_set", "settings_answer"];
@@ -250,16 +251,19 @@ export class ToolSession {
   /**
    * Answers one tools/call. A refusal of a known tool is an isError result the agent reads; a name no
    * tool has is a protocol error, JSON-RPC -32602, as MCP asks (modelcontextprotocol.io, Tools, Error Handling).
+   * A former name of a tool or an input is read as the name now, before the permission check and all else.
    */
-  async call(name: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult> {
+  async call(named: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult> {
+    const name = currentToolName(named);
     if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
-    const { role, ...input } = args ?? {};
+    const { role, ...given } = args ?? {};
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
       return textResult(`role must be ${ROLES.join(", ")} or a role the project created, got ${JSON.stringify(role)}`, true);
     }
     const settled = RECORD_READ_TOOLS.includes(name) ? await this.recordRead() : true;
     let ran = false;
     try {
+      const input = currentInput(name, given);
       const store = this.openStore();
       const session = this.session(store, meta);
       const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? this.sessionRole(store, session), host: this.host };
@@ -300,7 +304,7 @@ export class ToolSession {
         }
       }
       // A grant or revoke that changed nothing leaves the agent files as they are.
-      const rolesChanged = ROLE_TOOLS.includes(name) && (name !== "team_role_change" || (result as RoleChangeResult).changed);
+      const rolesChanged = ROLE_TOOLS.includes(name) && (name !== "team_role_permission_set" || (result as RoleChangeResult).changed);
       if (rolesChanged || (modelsBefore !== null && modelsBefore !== roleSettings(store))) {
         let unwritten: string[];
         let detail: string | null = null;

@@ -215,7 +215,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL ex
 
 | Value | Meaning |
 |---|---|
-| `tmb` | The pull request delivers the task: tmb linked it to the task, or to the feature branch the task was folded into |
+| `tmb` | The pull request delivers the task: tmb linked it to the task, or to the feature branch the task was merged into |
 | `commit` | The record's evidence: the pull request holds a commit of the task |
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it ([the rule](../architecture/TRAJECTORY.md#a-pull-request-is-linked-to-its-work-by-evidence)).

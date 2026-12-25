@@ -97,13 +97,13 @@ function declared(db: Database): Declared[] {
     .filter((area) => !(area.name === TESTS_AREA && area.builtin && area.include.length === 0 && area.exclude.length === 0 && area.placements.length === 0))
     .sort((a, b) => Number(a.parent !== null) - Number(b.parent !== null))
     .map(({ name, purpose, parent, include, exclude, placements }): Declared => {
-      const { shown, askedAs } = splitAskedAs(purpose);
+      const { shown, searchTerms } = splitAskedAs(purpose);
       const placed = placements.map(({ path, qualifiedName }) => ({ path, qualifiedName }));
       return {
         key: `area:${name}`,
         what: `area ${name}`,
         said: JSON.stringify([purpose, parent, include, exclude, placed]),
-        reads: readable([["purpose", shown], ["also asked as", askedAs], ["parent", parent], ["include", include], ["exclude", exclude], ["placed", symbols(placed)]]),
+        reads: readable([["purpose", shown], ["also asked as", searchTerms], ["parent", parent], ["include", include], ["exclude", exclude], ["placed", symbols(placed)]]),
         write: (to, _repoDir, commit) => {
           const result = upsertArea(to, actor, { name, purpose, include, exclude, parent: parent ?? undefined, placements: placed }, commit);
           return "reason" in result ? result.reason : null;

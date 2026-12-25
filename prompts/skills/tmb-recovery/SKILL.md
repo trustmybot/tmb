@@ -20,7 +20,7 @@ Wait for: each run that never ended, with its role and task. One past its role's
 ### Step 2: Check whether it failed before
 Call MCP tool: `task_history`
 Parameters: id (the task, from the refusal or Step 1)
-Wait for: its close attempts, check results, reviews and gate denials, oldest first. Two fails for one cause: diagnose that cause before any retry: row 10 below.
+Wait for: its close attempts, check results, reviews and permission denials, oldest first. Two fails for one cause: diagnose that cause before any retry: row 10 below.
 A defect that is back after the issue that called it fixed was closed is also a second fail for one cause: find that issue with `issue_search` (the symptom in several phrasings, in `queries`), read it with `issue_get`, then row 10.
 
 ### Step 3: Act on the case

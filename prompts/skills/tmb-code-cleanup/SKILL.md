@@ -1,5 +1,5 @@
 ---
-name: tmb-codebase-upkeep
+name: tmb-code-cleanup
 description: Finds code a project can remove or merge, and keeps its code and tests inside well-drawn modules, from the code graph - code nothing reaches, code only tests reach, copied helpers, and tests that load another module. Use when the Human says "slim the codebase", "find dead code", "what can we delete", "remove duplicates", "the repo is bloated", "reorganize the tests by module" or "does any module break its boundary". Covers classing each candidate by what reaches it, the checks that rule out a false positive, removing a node together with its tests, one area per module and per module's tests, and handing the confirmed list to planning. Do NOT use for scoping or starting the change itself (use tmb-planning instead), for writing areas or concepts (use tmb-code-graph-knowledge instead) or for reviewing a finished branch (use tmb-code-review instead).
 metadata:
   mcp-server: tmb
