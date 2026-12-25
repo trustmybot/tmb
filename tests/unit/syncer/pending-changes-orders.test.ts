@@ -22,6 +22,12 @@
 // (`SettlingPlay`), where the rule is that tmb closes the issue against no wish of the Human's made with that body or later: a reopening, or a
 // state named after the merge. One named before the merge holds nothing back.
 //
+// Cut from that play, to keep the test short: an order is of three events, of which two may go wrong, or have a call of the Human's beside them,
+// where the issue was open and its work merged first, and one elsewhere; and one that comes to the merge later than its first event tries fewer
+// ways for a write to fail. With each rule of the close undone in turn, these orders fail where the whole space of three events did.
+// Left out too is what would only repeat: a way to go wrong where the write never came to that moment, the merge as the last event, as each
+// state is judged by a merge that follows it, and the judging of a state judged before.
+//
 // Orders that lead to the same state are run on from there once: two states are the same when GitHub, the record, the kept changes and the
 // account are, with each time replaced by its place among the others, as the code only asks which of two times is later.
 import { Database } from "bun:sqlite";
@@ -155,6 +161,29 @@ const TABLES = ["pending_changes", "remote_guards"];
 /** `plain`: the event this one differs from only in how its write goes, so the two come to the same where that one sent none. */
 type Event = { name: string; run: () => Promise<void>; plain?: string };
 
+type RecordDb = { query(sql: string): { all(...args: unknown[]): unknown[]; get(...args: unknown[]): unknown; run(...args: unknown[]): unknown } };
+const dbOf = (store: Store): RecordDb => (store as unknown as { log: { db: RecordDb } }).log.db;
+
+/** Keeps every write of the test in one transaction that is never committed, and all of it in memory, so no event waits for the disk. */
+function holdOpen(db: RecordDb): void {
+  for (const pragma of ["temp_store = MEMORY", "cache_size = -200000", "cache_spill = OFF"]) db.query(`PRAGMA ${pragma}`).run();
+  db.query("BEGIN").run();
+}
+
+/** Runs `each`, then puts the record, its history too, and the play's world back as they were. */
+async function trial(db: RecordDb, play: { world: { now: number } }, each: () => Promise<void>): Promise<void> {
+  const world = structuredClone(play.world);
+  db.query("SAVEPOINT trial").run();
+  try {
+    await each();
+  } finally {
+    db.query("ROLLBACK TO trial").run();
+    db.query("RELEASE trial").run();
+    play.world = world;
+    setSystemTime(new Date(world.now));
+  }
+}
+
 /** One issue on the stand-in and in a record, on which the events of an order are played, and which can be put back to an earlier state. */
 class Play {
   world!: World;
@@ -169,19 +198,20 @@ class Play {
   private calls: Asked[] = [];
   /** The rows a sync of the event under way sent and GitHub took. */
   private landed: string[] = [];
-  private readonly db: { query(sql: string): { all(...args: unknown[]): unknown[]; get(...args: unknown[]): unknown; run(...args: unknown[]): unknown } };
+  private readonly db: RecordDb;
   private issueId = "";
   /** The states after one sync that a second one left as they should be. */
   private readonly rests = new Set<string>();
 
   constructor(private readonly store: Store, private readonly unit: Unit) {
-    this.db = (store as unknown as { log: { db: Play["db"] } }).log.db;
+    this.db = dbOf(store);
+    holdOpen(this.db);
   }
 
-  /** Keeps every write of the test in one transaction that is never committed, and its rollback journals in memory, so no event waits for the disk. */
-  holdOpen(): void {
-    this.db.query("PRAGMA temp_store = MEMORY").run();
-    this.db.query("BEGIN").run();
+  /** Runs `each` from the state the play is in, and comes back to it. */
+  trial(each: () => Promise<void>): Promise<void> {
+    this.wrong.length = 0;
+    return trial(this.db, this, each);
   }
 
   async begin(): Promise<void> {
@@ -743,7 +773,6 @@ type Found = { orders: number; run: number; states: number; failures: { order: s
 
 /** Runs every order of events up to `length`, the shorter first, and judges each. */
 async function runOrders(play: Play, length: number, stopAfter: number): Promise<Found> {
-  play.holdOpen();
   await play.begin();
   const starts = [{ key: play.key(), at: play.snapshot(), order: [] as string[] }];
   await play.at(() => play.changeUnread());
@@ -769,18 +798,19 @@ async function runOrders(play: Play, length: number, stopAfter: number): Promise
           reached.push(same);
           continue;
         }
-        play.restore(at);
-        const event = play.events()[which]!;
-        await play.at(event.run);
-        run += 1;
-        const key = play.key();
-        reached.push(key);
-        if (!play.hasSent) unsent.set(event.name, key);
-        if (play.wrong.length === 0 && seen.has(key)) continue;
-        const after = play.snapshot();
-        if (play.wrong.length === 0) await play.judgeRest();
-        if (play.wrong.length > 0) failures.push({ order: [...order, event.name], wrong: [...play.wrong] });
-        else next.push((seen.add(key), { key, at: after, order: [...order, event.name] }));
+        await play.trial(async () => {
+          const event = play.events()[which]!;
+          await play.at(event.run);
+          run += 1;
+          const key = play.key();
+          reached.push(key);
+          if (!play.hasSent) unsent.set(event.name, key);
+          if (play.wrong.length === 0 && seen.has(key)) return;
+          const after = play.snapshot();
+          if (play.wrong.length === 0) await play.judgeRest();
+          if (play.wrong.length > 0) failures.push({ order: [...order, event.name], wrong: [...play.wrong] });
+          else next.push((seen.add(key), { key, at: after, order: [...order, event.name] }));
+        });
       }
       leadsTo.set(from, reached);
     }
@@ -812,21 +842,20 @@ test.each(UNITS)("every short order of events on $name keeps the rule", async (u
 test.each(UNITS.slice(0, 2))("an edit of $name with a second call beside it, however each goes, loses neither unsaid", async (unit) => {
   try {
     const play = new Play(openedStore(), unit);
-    play.holdOpen();
     await play.begin();
     const [fresh, failures] = [play.snapshot(), [] as string[]];
     let run = 0;
     for (const [start, reach] of [["", null], ["someone's change is not read yet", () => play.changeUnread()], ["an earlier change waits", () => play.keepOne(false)], ["an earlier change is in conflict", () => play.keepOne(true)]] as const) {
       play.restore(fresh);
       if (reach !== null) await play.at(reach);
-      const at = play.snapshot();
       for (const which of play.overlaps().keys()) {
-        play.restore(at);
-        const event = play.overlaps()[which]!;
-        await play.at(event.run);
-        run += 1;
-        if (play.wrong.length === 0) await play.judgeRest();
-        if (play.wrong.length > 0) failures.push(told({ order: [start, event.name], wrong: [...play.wrong] }));
+        await play.trial(async () => {
+          const event = play.overlaps()[which]!;
+          await play.at(event.run);
+          run += 1;
+          if (play.wrong.length === 0) await play.judgeRest();
+          if (play.wrong.length > 0) failures.push(told({ order: [start, event.name], wrong: [...play.wrong] }));
+        });
       }
     }
     console.log(`${unit.name}: ${run} overlaps, ${failures.length} wrong`);
@@ -861,7 +890,22 @@ type Settling = {
 };
 type Write = "body" | "close";
 /** How the writes of one run go, and what the Human does meanwhile: while the body or tmb's close is read, or while the body is on its way. */
-type Run = { network: Network; close?: Network; beside?: { of: Write; at: "read" | "send" | "landed"; run: () => Promise<void> } };
+type Run = { network: Network; close?: Network; beside?: { of: Write; at: At; run: () => Promise<void> } };
+type At = "read" | "send" | "landed";
+/** A moment of a run at which it can go otherwise; "status sent" is a write that names a status, of which GitHub can take a part. */
+type Moment = `${Write} ${At}` | "status sent";
+/** The moments from which a run differs from the one where all is well: where that one came to none of them, the two are the same. */
+const DIFFERS_AT: Partial<Record<Network, Moment[]>> = {
+  "answer lost": ["body send", "close read"],
+  "lost on its way": ["body send", "close read"],
+  refused: ["body send", "close read"],
+  "in part": ["status sent", "close read"],
+  "out of reach": ["body read", "close read"],
+};
+/** Whether all of an event's writes go well, with no call of the Human's while they are on their way. */
+const isPlain = (name: string): boolean => /^[^(,]*( \(well\))?$/.test(name);
+/** `variant` names the event this one differs from, and the moments from which it does. */
+type SettlingEvent = { name: string; run: () => Promise<void>; variant?: { of: string; at: Moment[] }; /** Whether the state before it was judged by what it does. */ isJudged?: true };
 
 /**
  * An issue whose one outcome is open, and whose work is merged, or is to be. The rules judged: tmb never closes it against a wish the Human
@@ -872,28 +916,32 @@ class SettlingPlay {
   world!: Settling;
   readonly wrong: string[] = [];
   closes = 0;
-  private readonly db: { query(sql: string): { all(...args: unknown[]): unknown[]; run(...args: unknown[]): unknown } };
+  /** The moments the event under way came to. */
+  readonly moments = new Set<Moment>();
+  /** Whether every way a write can fail is tried; else those the orders from the merge on try already are left out, to keep the test short. */
+  isWhole = true;
+  /** The states from which the rest was judged, by what was left to do, and kept the rule. */
+  private readonly rests = new Set<string>();
+  private readonly db: RecordDb;
   private issueId = "";
   private work = { featureId: "", taskId: "" };
 
-  constructor(private readonly store: Store, private readonly first: "open" | "closed", private readonly isMergedFirst: boolean) {
-    this.db = (store as unknown as { log: { db: SettlingPlay["db"] } }).log.db;
+  constructor(private readonly store: Store, private readonly first: "open" | "closed") {
+    this.db = dbOf(store);
+    holdOpen(this.db);
   }
 
   async begin(): Promise<void> {
-    this.db.query("PRAGMA temp_store = MEMORY").run();
-    this.db.query("BEGIN").run();
     const isOpen = this.first === "open";
     this.world = { now: START, github: { body: OPEN_OUTCOME, state: this.first, reason: isOpen ? null : "completed", status: isOpen ? "todo" : "done", updatedAt: START }, seq: 0, bodies: [], states: [], othersSeq: 0, reopenedSeq: 0, isMerged: false, isInDoubt: false, hasCloseFailed: false };
     await this.at(() => this.sync({ network: "well" }));
     this.issueId = String(this.store.mirror.findMirrored("issue", "I1")!.id);
     const featureId = this.store.createFeature(HUMAN, { name: "feat/fix", baseBranch: "main", baseCommit: "0".repeat(40) });
     this.work = { featureId, taskId: this.store.appendTask(HUMAN, { issueId: this.issueId, title: "do it", state: "in_progress", featureId }) };
-    if (this.isMergedFirst) await this.merge({ network: "well" });
   }
 
   /** The work is merged, and tmb closes the issue if nothing holds it open. */
-  private async merge(run: Run): Promise<void> {
+  async merge(run: Run = { network: "well" }): Promise<void> {
     this.world.isMerged = true;
     this.store.updateFeature(HUMAN, this.work.featureId, { state: "merged", prUrl: `https://${REMOTE}/pull/9` });
     this.store.updateTask(HUMAN, this.work.taskId, { state: "done", move: { cause: "merged", causeRef: null } });
@@ -902,23 +950,15 @@ class SettlingPlay {
 
   async at(run: () => Promise<void>, after = STEP_MS): Promise<void> {
     this.tick(after);
+    this.moments.clear();
     await run();
     const isPending = this.store.pendingChanges.outstanding(this.issueId, Infinity).some(({ field }) => field === "state");
     if (!isPending) for (const named of this.world.states) named.isKept = false;
   }
 
-  /** Runs `each`, then puts the record and GitHub back. */
-  async trial(each: () => Promise<void>): Promise<void> {
-    const world = structuredClone(this.world);
-    this.db.query("SAVEPOINT trial").run();
-    try {
-      await each();
-    } finally {
-      this.db.query("ROLLBACK TO trial").run();
-      this.db.query("RELEASE trial").run();
-      this.world = world;
-      setSystemTime(new Date(world.now));
-    }
+  /** Runs `each` from the state the play is in, and comes back to it. */
+  trial(each: () => Promise<void>): Promise<void> {
+    return trial(this.db, this, each);
   }
 
   private tick(by = 1_000): number {
@@ -953,7 +993,8 @@ class SettlingPlay {
   }
 
   private writer({ network, close = network, beside }: Run): RemoteIssueWriter {
-    const besides = async (of: Write, at: "read" | "send" | "landed") => {
+    const besides = async (of: Write, at: At) => {
+      this.moments.add(`${of} ${at}`);
       if (beside?.of !== of || beside.at !== at) return;
       const { run } = beside;
       beside = undefined;
@@ -970,6 +1011,7 @@ class SettlingPlay {
         edit,
         beforeSend,
         ask: async (request) => {
+          this.moments.add(`${of} read`);
           if (of === "close" && goes !== "well") this.world.hasCloseFailed = true;
           if (goes === "out of reach") return offline;
           if (request.graphql !== undefined) return ok({ data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: [] }, fieldTimeline: { nodes: [] } }] } });
@@ -979,6 +1021,7 @@ class SettlingPlay {
           return answer;
         },
         send: async ({ fields }) => {
+          if (fields.status !== undefined) this.moments.add("status sent");
           await besides(of, "send");
           if (goes === "refused") return { sent: true, status: 422, headers: {}, body: JSON.stringify({ message: "no" }) };
           if (goes === "lost on its way") return offline;
@@ -1021,17 +1064,21 @@ class SettlingPlay {
     }
   }
 
-  events(): Event[] {
-    const events: Event[] = [];
-    const add = (name: string, run: () => Promise<void>) => void events.push({ name, run });
+  events(): SettlingEvent[] {
+    const events: SettlingEvent[] = [];
+    const add = (name: string, run: () => Promise<void>, variant?: SettlingEvent["variant"]) => void events.push({ name, run, variant });
+    /** One event for each way its writes can go, the plain one first. */
+    const addEach = (what: string, networks: readonly Network[], run: (network: Network) => Promise<void>) => {
+      for (const network of networks) add(`${what} (${network})`, () => run(network), network === "well" ? undefined : { of: `${what} (well)`, at: DIFFERS_AT[network]! });
+    };
     const { github } = this.world;
     const pending = this.store.pendingChanges.outstanding(this.issueId, Infinity);
     const isPending = (field: string) => pending.some((change) => change.field === field);
-    const reopen = (network: Network) => () => this.call({ status: "in_progress" }, { network });
-    for (const network of this.isMergedFirst ? (["well", "answer lost", "lost on its way", "out of reach"] as const) : (["well", "out of reach"] as const)) add(`the Human ticks the outcome (${network})`, () => this.call({ body: TICKED }, { network }));
+    const reopen = (network: Network) => this.call({ status: "in_progress" }, { network });
+    addEach("the Human ticks the outcome", this.isWhole ? ["well", "answer lost", "lost on its way", "out of reach"] : ["well", "out of reach"], (network) => this.call({ body: TICKED }, { network }));
     add("the Human ticks it in other words (out of reach)", () => this.call({ body: TICKED_AGAIN }, { network: "out of reach" }));
-    for (const network of ["well", "in part", "answer lost", "out of reach"] as const) add(`the Human ticks it and sets in_progress (${network})`, () => this.call({ body: TICKED, status: "in_progress" }, { network }));
-    for (const network of ["well", "in part", "answer lost", "out of reach", "refused"] as const) add(`the Human sets in_progress (${network})`, reopen(network));
+    addEach("the Human ticks it and sets in_progress", ["well", "in part", "answer lost", "out of reach"], (network) => this.call({ body: TICKED, status: "in_progress" }, { network }));
+    addEach("the Human sets in_progress", ["well", "in part", "answer lost", "out of reach", "refused"], reopen);
     if (isPending("state")) add("the Human takes the state back", () => this.call({ take_remote: ["state"] }, { network: "well" }));
     add("someone sets the status on GitHub", async () => {
       this.world.othersSeq = ++this.world.seq;
@@ -1044,20 +1091,17 @@ class SettlingPlay {
       });
     }
     if (!this.world.isMerged) {
-      add("the work is merged", () => this.merge({ network: "well" }));
-      add("the work is merged, and during its close the Human sets in_progress", () => this.merge({ network: "well", beside: { of: "close", at: "read", run: reopen("well") } }));
+      events.push({ name: "the work is merged", run: () => this.merge(), isJudged: true });
+      add("the work is merged, and during its close the Human sets in_progress", () => this.merge({ network: "well", beside: { of: "close", at: "read", run: () => reopen("well") } }), { of: "the work is merged", at: ["close read"] });
     }
-    // From where the merge is still to come, the ways a write fails that the orders after it try already are left out, to keep the test short.
-    const isWhole = this.isMergedFirst;
-    const runs: [string, Run][] = !isWhole ? [["", { network: "well" }]] : [["", { network: "well" }], [", whose close is refused", { network: "well", close: "refused" }], [", whose close is out of reach", { network: "well", close: "out of reach" }]];
-    if (pending.length > 0) runs.push([" (answer lost)", { network: "answer lost" }], [" (in part)", { network: "in part" }]);
-    for (const [how, run] of runs) add(`a sync${how}`, () => this.sync(run));
-    for (const network of isWhole ? (["well", "in part", "out of reach"] as const) : (["well", "out of reach"] as const)) {
+    addEach("a sync", pending.length > 0 ? ["well", "answer lost", "in part"] : ["well"], (network) => this.sync({ network }));
+    for (const close of this.isWhole ? (["refused", "out of reach"] as const) : []) add(`a sync, whose close is ${close}`, () => this.sync({ network: "well", close }), { of: "a sync (well)", at: ["close read"] });
+    for (const network of this.isWhole ? (["well", "in part", "out of reach"] as const) : (["well", "out of reach"] as const)) {
       for (const [of, at] of [["body", "read"], ["body", "send"], ["body", "landed"], ["close", "read"]] as const) {
-        const run: Run = { network: "well", beside: { of, at, run: reopen(network) } };
+        const run: Run = { network: "well", beside: { of, at, run: () => reopen(network) } };
         const when = `, and during its ${of} (${at}) the Human sets in_progress (${network})`;
-        if (isPending("body")) add(`a sync${when}`, () => this.sync(run));
-        else if (github.body === OPEN_OUTCOME) add(`the Human ticks the outcome${when}`, () => this.call({ body: TICKED }, run));
+        if (isPending("body")) add(`a sync${when}`, () => this.sync(run), { of: "a sync (well)", at: [`${of} ${at}`] });
+        else if (github.body === OPEN_OUTCOME) add(`the Human ticks the outcome${when}`, () => this.call({ body: TICKED }, run), { of: "the Human ticks the outcome (well)", at: [`${of} ${at}`] });
       }
     }
     return events;
@@ -1065,11 +1109,21 @@ class SettlingPlay {
 
   /** The merge, if it is still to come, and two syncs with all in reach; where the Human made no wish that it stays open, and nobody else changed its state, the settled issue is closed. */
   async judgeRest(): Promise<void> {
-    if (!this.world.isMerged) await this.at(() => this.merge({ network: "well" }));
+    const came: string[] = [];
+    /** Whether what is left to do from here was judged from the same state already. */
+    const isJudged = (left: string): boolean => {
+      const state = `${left} ${this.key()}`;
+      came.push(state);
+      return this.wrong.length === 0 && this.rests.has(state);
+    };
+    if (!this.world.isMerged) await this.at(() => this.merge());
+    if (isJudged("two syncs")) return;
     await this.at(() => this.sync({ network: "well" }), KILLED_FOR_MS);
+    if (isJudged("a sync")) return;
     await this.at(() => this.sync({ network: "well" }));
     const { github, states, othersSeq, isInDoubt, hasCloseFailed } = this.world;
     if (github.body !== OPEN_OUTCOME && this.first === "open" && !states.some(({ holds }) => holds) && othersSeq === 0 && !isInDoubt && !hasCloseFailed && github.state !== "closed") this.wrong.push("the outcomes are settled, nobody wished it open, and the issue stays open");
+    if (this.wrong.length === 0) for (const state of came) this.rests.add(state);
   }
 
   /** The state as one text, each time and each id by its place among the others. */
@@ -1091,33 +1145,49 @@ class SettlingPlay {
   }
 }
 
-test.each([["open", "merged"], ["closed", "merged"], ["open", "not merged yet"], ["closed", "not merged yet"]] as const)("in every short order, a body that settles the outcomes of an issue that was %s, its work %s, closes it against no wish the Human made with it or later", async (first, work) => {
+test.each(["open", "closed"] as const)("in every short order, a body that settles the outcomes of an issue that was %s, its work merged before or later, closes it against no wish the Human made with it or later", async (first) => {
   // A closed issue is read too, so one can be where the orders start.
   set("sync", { issues: { state: "all", direction: "bidirectional", push: ["fields"] } });
   try {
-    const play = new SettlingPlay(openedStore(), first, work === "merged");
+    const play = new SettlingPlay(openedStore(), first);
     await play.begin();
     const failures: string[] = [];
     let run = 0;
-    /** By state, the most events that were tried on from it. */
-    const tried = new Map<string, number>();
-    const follow = async (order: string[], left: number): Promise<void> => {
-      for (const which of play.events().keys()) {
+    /** By state, how many events were tried on from it, and how many of those could go wrong. */
+    const tried = new Map<string, { left: number; wrong: number }[]>();
+    const follow = async (order: string[], left: number, wrong: number): Promise<void> => {
+      /** By event tried here, the moments it came to. */
+      const cameTo = new Map<string, ReadonlySet<Moment>>();
+      for (const [which, { name, variant, isJudged }] of play.events().entries()) {
+        const plain = variant === undefined ? undefined : cameTo.get(variant.of);
+        if (plain !== undefined && !variant!.at.some((moment) => plain.has(moment))) continue;
+        const isWrong = !isPlain(name);
+        if ((left === 1 && isJudged) || (isWrong && wrong === 0)) continue;
+        const rest = { left: left - 1, wrong: wrong - (isWrong ? 1 : 0) };
         await play.trial(async () => {
-          const event = play.events()[which]!;
-          await play.at(event.run);
+          await play.at(play.events()[which]!.run);
+          cameTo.set(name, new Set(play.moments));
           run += 1;
           const key = play.key();
-          if (play.wrong.length === 0 && (tried.get(key) ?? -1) >= left - 1) return;
-          if (play.wrong.length === 0 && !tried.has(key)) await play.trial(() => play.judgeRest());
-          tried.set(key, left - 1);
-          if (play.wrong.length > 0) failures.push(told({ order: [...order, event.name], wrong: play.wrong.splice(0) }));
-          else if (left > 1 && failures.length < 5) await follow([...order, event.name], left - 1);
+          const before = tried.get(key) ?? [];
+          if (play.wrong.length === 0 && before.some((each) => each.left >= rest.left && each.wrong >= rest.wrong)) return;
+          if (play.wrong.length === 0 && before.length === 0) await play.trial(() => play.judgeRest());
+          tried.set(key, [...before, rest]);
+          if (play.wrong.length > 0) failures.push(told({ order: [...order, name], wrong: play.wrong.splice(0) }));
+          else if (rest.left > 0 && failures.length < 5) await follow([...order, name], rest.left, rest.wrong);
         });
       }
     };
-    await follow([], 3);
-    console.log(`an issue that was ${first}, ${work}: ${run} events over ${tried.size} states, ${play.closes} closes`);
+    await play.trial(async () => {
+      await play.at(() => play.merge());
+      await follow(["the work is merged"], 3, first === "open" ? 2 : 1);
+    });
+    const say = (work: string) => console.log(`an issue that was ${first}, its work ${work}: ${run} events over ${tried.size} states, ${play.closes} closes`);
+    say("merged");
+    // What comes after the merge was tried from there.
+    play.isWhole = false;
+    await follow([], 3, 1);
+    say("merged later too");
     expect(failures).toEqual([]);
     expect(play.closes).toBeGreaterThan(0);
   } finally {
