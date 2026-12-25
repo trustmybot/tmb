@@ -2,7 +2,7 @@
 // hints for a subagent, and what that command runs on the host. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
-import { configFilePath } from "../../../../../src/engine/workspace/index.ts";
+import { configFilePath, readSettings } from "../../../../../src/engine/workspace/index.ts";
 import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
@@ -161,10 +161,42 @@ describe("what the command runs", () => {
     expect(plan({ role: "designer", prompt })).toEqual({ host: OTHER, argv: ["run it", "designer", "-", "-", project, prompt], folder: project });
   });
 
+  test("with role_hosts unset, --host plans the worker, reviewer and a created role on that host and writes no setting", async () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    const workerPrompt = `task_id=${started.id}`;
+    expect(plan({ role: "worker", prompt: workerPrompt, host: OTHER })).toEqual({ host: OTHER, argv: ["run it", "worker", "m1", "low", started.worktree, workerPrompt], folder: started.worktree });
+
+    commitWork(started.worktree);
+    await taskClose(store, WORKER, allDone(store, started.id), context());
+    const { worktree } = (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as FeatureBrief;
+    const reviewPrompt = `feature=${FEATURE}`;
+    expect(plan({ role: "reviewer", prompt: reviewPrompt, review: "deep", host: OTHER })).toEqual({ host: OTHER, argv: ["run it", "reviewer", "m2", "high", worktree!, `${reviewPrompt}\n\nReview: deep.`], folder: worktree! });
+
+    roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+    const createdPrompt = "agent=designer\nDraw the login page.";
+    expect(plan({ role: "designer", prompt: createdPrompt, host: OTHER })).toEqual({ host: OTHER, argv: ["run it", "designer", "-", "-", project, createdPrompt], folder: project });
+    expect(readSettings(store).role_hosts).toBeNull();
+  });
+
+  test("with role_hosts naming another host, --host wins for that start and leaves role_hosts unchanged", () => {
+    roleHosts({ worker: "host-a" });
+    const { id, worktree } = taskStart(store, PLANNER, spec(), context());
+    const prompt = `task_id=${id}`;
+    expect(plan({ role: "worker", prompt, host: OTHER })).toEqual({ host: OTHER, argv: ["run it", "worker", "m1", "low", worktree, prompt], folder: worktree });
+    expect(readSettings(store).role_hosts).toEqual({ worker: "host-a" });
+  });
+
+  test("--host refuses a host not set up in the project or with no adapter, naming the hosts set up", () => {
+    const { id } = taskStart(store, PLANNER, spec(), context());
+    const prompt = `task_id=${id}`;
+    expect(refused({ role: "worker", prompt, host: "host-gone" })).toContain(`--host: the role worker's host must be a host set up in the project, host-a or host-bare or ${OTHER}, got "host-gone"`);
+    expect(refused({ role: "worker", prompt, host: "host-bare" })).toContain('--host: tmb has no adapter for "host-bare"');
+  });
+
   test("nothing, with the reason, for work that takes no start, a line of another role or a role on no other host", async () => {
     const { id, worktree } = taskStart(store, PLANNER, spec(), context());
     const prompt = `task_id=${id}`;
-    expect(refused({ role: "worker", prompt })).toContain("role_hosts names no host for the worker");
+    expect(refused({ role: "worker", prompt })).toContain("role_hosts names no host for the worker, so it starts as the planner's own subagent; pass --host <id> to name one for this start");
     roleHosts({ worker: OTHER, reviewer: OTHER });
     const forms = "A start line is task_id=<id> for a worker, feature=<name> for the reviewer, agent=<role> for a role the project created";
     expect(refused({ role: "reviewer", prompt })).toContain(`the reviewer starts with the line feature=<name>, got ${JSON.stringify(prompt)}. ${forms}`);

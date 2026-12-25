@@ -2,15 +2,19 @@
 // through the real `tmb hook` and writes a recorded run, and the record then holds what the host reported.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
+import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
+import { readSettings } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { appendOpenTask } from "../../unit/adapters/task-fixtures.ts";
+import { git } from "../../lib/git.ts";
 import { hostRunFile, hostRunSession } from "../../lib/host-runs/index.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
+import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
 import { withRecordAt } from "../../lib/record.ts";
 import { type Replay, type ReplayedStart, withReplayingHost } from "../../lib/replaying-host.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
@@ -277,9 +281,102 @@ test("a start the record refuses says why, and a call with a word missing is a u
   const refused = roleStart(["worker", "task_id=01MAB0000000000000000000AB"], process.env);
   expect(refused).toMatchObject({ status: 1, stdout: "" });
   expect(refused.stderr).toContain("role_hosts names no host for the worker");
+  expect(refused.stderr).toContain("pass --host <id> to name one for this start");
   expect(roleStart(["worker"], process.env).status).toBe(2);
   const extra = roleStart(["worker", "task_id=01MAB0000000000000000000AB", "and", "more"], process.env);
   expect(extra.status).toBe(2);
   expect(extra.stderr).toContain('the worker starts with its start line alone, as its brief holds its work, got "and more" after it');
   expect(roleStart(["reviewer", "feature=x", "--review", "light"], process.env).stderr).toContain("--review takes standard or deep");
+});
+
+describe.skipIf(!POSIX)("a host named with --host for one start", () => {
+  const host = HOSTS[0]!;
+  const noRoleHosts = () => writeSettings(project, { host_roles: Object.fromEntries(HOSTS.map(({ id }) => [id, "planner"])) });
+
+  test("with role_hosts unset, runs a worker in its worktree, records the host, model and report, and leaves settings unchanged", () => {
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    noRoleHosts();
+    const { status, stdout, stderr, seen } = onHost(host, ["worker", `task_id=${task}`, "--host", host.id]);
+    expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+    expect(seen.cwd).toBe(path.join(project, ".tmb", "worktrees", "a"));
+    expect(seen.answers[0]).toContain("You are a worker");
+    withStore((store) => {
+      expect(readSettings(store).role_hosts).toBeNull();
+      const [run, ...others] = store.listTaskRuns(task);
+      expect(others).toEqual([]);
+      expect(run).toMatchObject({ role: "worker", host: host.id, model: host.model, usageSource: "host_report", cost: [{ model: host.model }], endedAt: expect.any(String) });
+      expect(run!.toolCalls).toBeGreaterThan(0);
+      expect(store.runs.hostReport(run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false, turns: expect.any(Number), tokens: [{ model: host.model }] });
+      expect(store.sessionOf(host.id, hostRunSession(host.id))).toMatchObject({ role: "worker", endedAt: expect.any(String) });
+    });
+  });
+
+  test("with role_hosts unset, runs a reviewer in its review worktree, leaving settings unchanged", async () => {
+    gitRepo(project, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
+    const baseCommit = git(project, "rev-parse", "main");
+    git(project, "checkout", "-b", "feat/x");
+    git(project, "commit", "--allow-empty", "-m", "work");
+    const tip = git(project, "rev-parse", "feat/x");
+    git(project, "checkout", "main");
+    withStore((store) => {
+      noRoleHosts();
+      const featureId = store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit });
+      const issue = store.createIssue(PLANNER, { title: "goal" });
+      store.appendTask(PLANNER, { issueId: issue, featureId, title: "done", spec: "{}", state: "done", commitSha: tip, baseCommit });
+    });
+    const briefOut: string[] = [];
+    expect(await new FeatureCommand({ output: { out: (text) => briefOut.push(text), err: () => {} }, cwd: () => project }).run(["brief", "feat/x", "--json"])).toBe(0);
+    const reviewWorktree = (JSON.parse(briefOut.join("\n")) as { worktree: string }).worktree;
+
+    const reviewed = onHost(host, ["reviewer", "feature=feat/x", "--review", "standard", "--host", host.id]);
+    expect({ status: reviewed.status, stdout: reviewed.stdout, stderr: reviewed.stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+    expect(reviewed.seen.cwd).toBe(reviewWorktree);
+    expect(reviewed.seen.answers[0]).toContain("You are the reviewer");
+    withStore((store) => {
+      expect(readSettings(store).role_hosts).toBeNull();
+      const [run] = store.pageRuns({ role: "reviewer", limit: 10, offset: 0 }).runs;
+      expect(run).toMatchObject({ role: "reviewer", host: host.id, model: host.model, endedAt: expect.any(String) });
+      expect(store.runs.hostReport(run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });
+    });
+  });
+
+  test("with role_hosts unset, runs a created role in the project folder, leaving settings unchanged", () => {
+    withStore((store) => store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." }));
+    noRoleHosts();
+    const designed = onHost(host, ["designer", "agent=designer", "Draw", "it.", "--host", host.id], {}, "");
+    expect({ status: designed.status, stdout: designed.stdout, stderr: designed.stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+    expect(designed.seen.cwd).toBe(project);
+    expect(designed.seen.answers[0]).toContain("You draw screens.");
+    withStore((store) => {
+      expect(readSettings(store).role_hosts).toBeNull();
+      const [run] = store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
+      expect(run).toMatchObject({ role: "designer", host: host.id, model: host.model, endedAt: expect.any(String) });
+      expect(store.runs.hostReport(run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });
+    });
+  });
+
+  test("with role_hosts naming another host, --host wins for that start and leaves role_hosts unchanged", () => {
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    settings({ worker: "codex" });
+    const { status, stdout, stderr, seen } = onHost(host, ["worker", `task_id=${task}`, "--host", host.id]);
+    expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+    expect(seen.args).toContain(`task_id=${task}`);
+    withStore((store) => {
+      expect(readSettings(store).role_hosts).toEqual({ worker: "codex" });
+      const [run] = store.listTaskRuns(task);
+      expect(run).toMatchObject({ role: "worker", host: host.id, model: host.model });
+    });
+  });
+
+  test("refuses a host the project is not set up for before any process starts, naming the hosts it can use", () => {
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    noRoleHosts();
+    const told = path.join(project, "told.json");
+    const env = withReplayingHost(project, host.program, { host: host.id, output: "", hooks: [], exitCode: 0, told }, process.env);
+    const { status, stdout, stderr } = roleStart(["worker", `task_id=${task}`, "--host", "cursor"], env);
+    expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
+    expect(stderr).toContain('--host: the role worker\'s host must be a host set up in the project, claude-code or codex or antigravity, got "cursor"');
+    expect(existsSync(told)).toBe(false);
+    expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+  });
 });

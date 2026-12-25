@@ -253,8 +253,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
         ? (meta: unknown) => {
             const id = adapter.toolCallSessionId!(meta)?.trim() ?? "";
             if (id === "" || writtenSessions.has(id)) return;
-            updater.addHostSession(pid, { host, id });
-            writtenSessions.add(id);
+            if (updater.addHostSession(pid, { host, id })) writtenSessions.add(id);
           }
         : undefined;
     const abort = new AbortController();

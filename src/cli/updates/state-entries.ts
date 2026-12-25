@@ -31,7 +31,7 @@ export const STATE_FOLDER_ENTRIES: readonly string[] = [
  */
 const TEMPORARY_FILE = /\.\d+\.tmp$/;
 
-/** What a crash in the middle of taking over the updater's lock leaves until the next takeover (update-state.ts takeLock). */
+/** What a crash in the middle of taking over the updater's lock leaves until the next takeover (engine/platform/lock.ts takeLock). */
 const LEFT_TAKEOVER = /^update\.lock(?:\.takeover)+$/;
 
 /** Files the operating system's file browser leaves in any folder it shows. */
