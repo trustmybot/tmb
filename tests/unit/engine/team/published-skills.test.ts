@@ -4,7 +4,6 @@ setDefaultTimeout(30_000);
 // published in a git repository, installs it from a draft pinned to a commit, and removes it. Every source here is
 // a local git repository in a temporary folder, reached by a file:// url: no test uses the network.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -24,7 +23,7 @@ import {
 } from "../../../../src/engine/team/index.ts";
 import { openCopiedProjectStore, usingStore } from "../../../lib/record.ts";
 import { git } from "../../../lib/git.ts";
-import { addTestCase } from "../../../lib/skill-folder.ts";
+import { addTestCase, filesHashOf } from "../../../lib/skill-folder.ts";
 
 const HUMAN = { kind: "human" } as const;
 
@@ -122,17 +121,6 @@ function draftAndInstall(store: Store, dir: string, name: string, roles: string[
 const install = (name: string, roles: string[], commit: string, folder: string | null = "skills/pdf-forms") =>
   withStore((store) => draftAndInstall(store, project, name, roles, { url, commit, ...(folder === null ? {} : { path: folder }) }));
 
-/** The hash the record keeps: over the files sorted by path, each path, a NUL, its bytes, a NUL. */
-function expectedHash(dir: string, paths: string[]): string {
-  const hash = createHash("sha256");
-  for (const file of [...paths].sort()) {
-    hash.update(`${file}\0`);
-    hash.update(readFileSync(path.join(dir, file)));
-    hash.update("\0");
-  }
-  return hash.digest("hex");
-}
-
 describe("vetPublishedSkill", () => {
   test("reports tier unlisted, the resolved commit, each file with its size, allowed-tools and the pinned draft command", () => {
     const before = leftovers().length;
@@ -211,7 +199,7 @@ describe("a published skill at an address with credentials", () => {
   /** Records the skill as an older tmb did, under the address as it was typed, with its one copy on disk. */
   const recordOld = (state: "installed" | "broken") => {
     write(project, "host-skills/pdf-forms/SKILL.md", PLACED);
-    const sha256 = expectedHash(skillFolder("pdf-forms"), ["SKILL.md"]);
+    const sha256 = filesHashOf(skillFolder("pdf-forms"));
     return withStore((store) => store.recordExtensionInstall({ kind: "skill", name: "pdf-forms", source: `${ADDRESS}#${from.path}@${tagged}`, attachments: [{ roles: ["worker"], commit: tagged, sha256 }], broken: state === "broken" }, HUMAN));
   };
   /** The draft a fetch from `address` at `commit` leaves, written here so that nothing is fetched. */
@@ -265,7 +253,7 @@ describe("a published skill installed from its draft", () => {
 
     const rows = skillRows();
     expect(rows).toHaveLength(1);
-    const sha256 = expectedHash(skillFolder("pdf-forms"), ["SKILL.md", "evals/first/case.yaml", "evals/first/prompt.md", "scripts/fill.py"]);
+    const sha256 = filesHashOf(skillFolder("pdf-forms"));
     expect(rows[0]).toMatchObject({ kind: "skill", name: "pdf-forms", source: `${url}#skills/pdf-forms@${tagged}`, state: "installed", attachments: [{ roles: ["worker", "designer"], commit: tagged, sha256, copies: ["host-skills/pdf-forms"] }] });
   });
 
@@ -293,7 +281,7 @@ describe("a published skill installed from its draft", () => {
       installSkill(store, [host], project, "pdf-forms", ["worker"], HUMAN);
     });
     expect(readFileSync(path.join(skillFolder("pdf-forms"), "SKILL.md"), "utf8")).toContain("Fitted.");
-    const sha256 = expectedHash(skillFolder("pdf-forms"), ["SKILL.md", "evals/first/case.yaml", "evals/first/prompt.md", "scripts/fill.py"]);
+    const sha256 = filesHashOf(skillFolder("pdf-forms"));
     expect(skillRows()).toMatchObject([{ source: `${url}#skills/pdf-forms@${tagged}`, attachments: [{ sha256 }] }]);
     expect(existsSync(path.join(project, ".tmb", "skills", "pdf-forms.origin.json"))).toBe(false);
   });

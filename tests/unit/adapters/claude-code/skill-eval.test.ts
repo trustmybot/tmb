@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { serverEntry } from "../../../../src/adapters/claude-code/mcp-json.ts";
-import { type Actor, hashOnDisk, type SkillEvalState } from "../../../../src/engine/index.ts";
+import type { Actor, SkillEvalState } from "../../../../src/engine/index.ts";
 import { openRecord } from "../../../lib/record.ts";
+import { filesHashOf } from "../../../lib/skill-folder.ts";
 
 setDefaultTimeout(30_000);
 
@@ -506,7 +507,7 @@ describe("lastScores", () => {
   test("is none before a run, then the newest run's that ended with scores, with the hash of the files it ran on", async () => {
     expect(evaluator.lastScores!(project, "demo")).toBeNull();
     await start();
-    const sha256 = hashOnDisk(skillDir);
+    const sha256 = filesHashOf(skillDir);
     expect(evaluator.lastScores!(project, "demo")).toEqual({ startedAt: expect.any(String), withSkill: 1, withoutSkill: 0.25, sha256 });
     write(path.join(skillDir, "SKILL.md"), "---\nname: demo\ndescription: Changed.\n---\n");
     process.env.FAKE_MODE = "fail";

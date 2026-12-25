@@ -2,7 +2,7 @@
 
 What a project adds to its team: skills, published extensions, created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
 
-tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the rest of published extensions (trustmybot/tmb#112): registry search, tool servers, host plugins, and placing a skill for every host in a role.
+tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the rest of published extensions (trustmybot/tmb#112): registry search, tool servers and host plugins.
 
 ```mermaid
 flowchart LR
@@ -21,10 +21,10 @@ flowchart LR
 
 ## Nothing is written without the user's approval
 
-This rule holds for skills and published extensions. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the user approves each item, and only then does tmb record it and attach it. A draft may sit in the host's skill folder before then, as the install reads it from there; it is not in the record, so no work is routed to it. The approval is the user's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the user holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-permissions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). A published skill's are the same, with `--from` ([A published skill from git](#a-published-skill-from-git)). Planned (trustmybot/tmb#112): the commands for the other published extensions.
+This rule holds for skills and published extensions. A created agent is the planner's own call, signed in the record ([Created agents](#created-agents)). The planner drafts or proposes, the user approves each item, and only then does tmb record it and attach it. A skill's draft sits in `.tmb/skills/<name>`, tmb's own folder, until then: no host reads it, git does not show it and the record does not hold it ([One way in](#one-way-in-draft-check-approve-place)). The approval is the user's: a command the planner names, run on a terminal with a typed yes, like a waiver. It takes the action `extension.install`, or `extension.remove` to uninstall, which only the user holds ([PERMISSIONS.md](../architecture/PERMISSIONS.md#1-each-role-holds-a-set-of-permissions-and-nothing-else)). A project skill's commands are `tmb skill install` and `tmb skill remove` ([docs/reference](../reference/README.md#set-up-a-project)). A published skill's are the same, once it is a draft ([A published skill from git](#a-published-skill-from-git)). Planned (trustmybot/tmb#112): the commands for the other published extensions.
 
 - **Example 1.** The planner drafts a skill and the user says yes. The skill lands in the project.
-- **Example 2.** The planner drafts a skill and the user says no. The draft is discarded and nothing is recorded.
+- **Example 2.** The planner drafts a skill and the user says no. The planner deletes the draft's folder, and nothing is recorded.
 - **Edge case 1.** The user asks for a change to the draft. The planner revises it and asks again.
 - **Where.** Each recorded item is one `extensions` row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)).
 - **Edge case 2.** An agent writes the file itself, around the approval. tmb watches no file write, but the file is not in the record, so tmb never routes work to it. `tmb doctor` names it as a file the record does not hold ([The record is checked against the disk](#the-record-is-checked-against-the-disk)).
@@ -73,16 +73,37 @@ flowchart TD
     A["Recurring pattern"] --> D["The planner drafts the skill"]
     D -- "the name is already registered" --> Q2["The user picks another name, or edits the existing skill"]
     Q2 --> D
-    D --> H{"User approves?"}
+    G["A published skill, fetched at a pinned commit"] --> D
+    D --> K{"tmb's skill check passes?"}
+    K -- "no: every fault is named" --> D
+    K -- yes --> H{"User approves?"}
     H -- revise --> D
     H -- no --> Z["Draft discarded; nothing is recorded"]
-    H -- yes --> S["Skill lands in the project"]
+    H -- yes --> S["Skill lands in every host's folder"]
     S --> O["Attached to a role; the adapter writes it into the host's files"]
 ```
 
+### One way in: draft, check, approve, place
+
+A skill written in the project and a published one follow the same steps, and nothing is installed directly.
+
+| Step | What happens |
+|---|---|
+| Draft | The skill's folder is `.tmb/skills/<name>/`. The planner writes it there, or `tmb skill draft` fetches a published skill into it and keeps its origin (url, path and commit) in `.tmb/skills/<name>.origin.json`, beside the folder and no part of the skill. |
+| Fit | The planner changes the draft to fit tmb and the project's hosts, and gives it a test case. `skill_eval` runs on the draft's folder. |
+| Check | `tmb skill install <name>` refuses a skill new to the record unless its `SKILL.md` has a valid name equal to its folder's (64 characters at most) and a description (1,024 at most), is 500 lines or fewer, and `evals/` holds a test case with a `prompt.md` and a `case.yaml`. `skill_eval` runs the same check. The refusal names every fault at once. An edit to an installed skill passes all of it but the test case. |
+| Approve | Before the typed yes, the user sees each folder and the hosts that read it, where the files come from, the origin, the roles, and the scores of the skill's last evaluation or that there are none. When the run recorded its files and they changed since, the line says so. A skill with no scores can be installed. |
+| Place | The files are copied into every host's folder and recorded. The draft and its origin are deleted once the record holds the skill; a refused or failed install leaves them as they were. |
+
+- **With no draft, an install acts on what is in the hosts' folders.** For an installed skill, published ones included, it replaces the roles, and an edit made to one copy is approved and copied to the others. A skill in a host's folder that the record does not hold is installed from there, after the same check.
+- **A draft of an installed skill replaces its unedited copies.** An edited copy is refused and named. A draft of a published skill at another commit takes the installed one's place; a draft from another source is refused, naming the holder.
+- **A skill an earlier build installed keeps its row.** Its roles change, and it is restored and removed, with no test case asked of it.
+
+### Copies, hosts and removal
+
 - **Example 1.** The user approves the draft. The skill lands in the project and is attached to a role ([Attachment](#attachment)).
 - **Where the text lives.** The skill's folder is a project file, committed like any other, with no tmb mark, so tmb's setup never replaces or deletes it. The record holds its row and the roles it is attached to. A published skill differs: its folder stays on the machine, out of git ([A published skill from git](#a-published-skill-from-git)).
-- **One copy per folder the hosts read.** Claude Code reads `.claude/skills`; Codex and Antigravity both read `.agents/skills`. An install puts the same files in the folder of every host set up, each folder once, and the row keeps the sha256 of the approved files and the folders tmb holds copies in. The user writes the skill in one of them. When several hold it already, they must hold the same files, or exactly one must differ from the approved hash: that is the edit the user now approves, and it replaces the unedited copies. Any other difference is refused, naming the folders. A folder the record does not hold is never overwritten.
+- **One copy per folder the hosts read.** Claude Code reads `.claude/skills`; Codex and Antigravity both read `.agents/skills`. An install puts the same files in the folder of every host set up, each folder once, and the row keeps the sha256 of the approved files and the folders tmb holds copies in. With no draft, the files are taken from these folders: when several hold the skill, they must hold the same files, or exactly one must differ from the approved hash: that is the edit the user now approves, and it replaces the unedited copies. Any other difference is refused, naming the folders. A folder the record does not hold is never overwritten.
 - **A host is added later.** The session start names each skill the new host's folder lacks. `tmb skill restore` copies it there from a copy that still has the approved hash. It copies only what the user approved, so it asks no yes, and it changes no folder that is there.
 - **A remove deletes what tmb holds.** Each copy whose files still have the approved hash is deleted. A copy edited since, or a folder the record does not hold, is kept and named with the command that deletes it.
 - **Example 2.** The user downloaded a skill. The attach step takes it too.
@@ -94,7 +115,7 @@ flowchart TD
 
 Flow 4.1. A published extension is a published skill, tool server or host plugin. The planner acquires one instead of building the capability by hand.
 
-**What ships:** a standalone skill published in a git repository, vetted and installed into every set-up host's skill folder by the user's commands, and restored to hosts added later with `tmb skill restore` ([A published skill from git](#a-published-skill-from-git)). **Planned (trustmybot/tmb#112):** registry search, tool servers, host plugins, and the planner's install skill. The rest of this section is the whole design; each part says whether it ships.
+**What ships:** a standalone skill published in a git repository, vetted, made a draft, checked, and installed into every set-up host's skill folder by the user's command, and restored to hosts added later with `tmb skill restore` ([A published skill from git](#a-published-skill-from-git)). **Planned (trustmybot/tmb#112):** registry search, tool servers, host plugins, and the planner's install skill. The rest of this section is the whole design; each part says whether it ships.
 
 Up to the install:
 
@@ -177,7 +198,7 @@ Installing loads a published extension; attachment decides which role can use it
 
 | Kind | Attachment | Works |
 |---|---|---|
-| Standalone skill | Attached to the consuming role. The skill's file is fetched from its source as part of the install, and an install that cannot fetch it is refused | At once |
+| Standalone skill | Attached to the consuming role. Its files are those of its draft, fetched from its source before the install | At once |
 | Host plugin contributing skills | The install loads its skills; a role with a restricted skill list gets the name added | At the next restart; the install reports that a restart is needed |
 | Host plugin contributing a tool | The tool is added to what the consuming role may use | At the next restart; the install reports that a restart is needed |
 | Tool server | Registering the server is the attachment: any role can call it | At the next restart; the install reports that a restart is needed |
@@ -187,35 +208,36 @@ Installing loads a published extension; attachment decides which role can use it
 
 ### A published skill from git
 
-This part ships. A published skill is a folder holding a `SKILL.md` in a git repository. The user vets it, then installs it pinned to the commit the vet showed. tmb runs `git` itself and needs no other tool; the record holds the source, the commit and a hash of the files, so no lock file is kept beside it.
+This part ships. A published skill is a folder holding a `SKILL.md` in a git repository. It is vetted, made a draft at the commit the vet showed, fitted by the planner, and then installed by the user; `tmb skill install --from` is refused, naming the draft command. tmb runs `git` itself and needs no other tool; the record holds the source, the commit and a hash of the files as fitted, so no lock file is kept beside it.
 
-**Credentials in the git url are taken out of the recorded source and of the install command the vet prints:** a user, a password or a token, in the query too, and an ssh login that looks like a token. An ordinary ssh login such as `git` stays. A raw `?`, `#`, `"`, `<` or `>` in them can be read as the end of the host; [CONFIG.md](../architecture/CONFIG.md#no-setting-holds-a-key) names the three forms that then stay. git still gets the url as you typed it, so a source that needs credentials takes them again in the install's `--from`.
+**Credentials in the git url are taken out of the draft's origin, the recorded source and the draft command the vet prints:** a user, a password or a token, in the query too, and an ssh login that looks like a token. An ordinary ssh login such as `git` stays. A raw `?`, `#`, `"`, `<` or `>` in them can be read as the end of the host; [CONFIG.md](../architecture/CONFIG.md#no-setting-holds-a-key) names the three forms that then stay. git still gets the url as you typed it, so a source that needs credentials takes them again in the draft's `--from`.
 
 | Step | Command | What it does |
 |---|---|---|
-| Vet | `tmb skill vet --from <git url> [--path <folder>] [--ref <tag, branch or commit>]` | Reads only. Fetches the source into a temporary folder, resolves the ref to a commit, and reports the tier (`unlisted`), the commit, each file with its size, and the `allowed-tools` the skill asks for. It ends with the install command, pinned to that commit. |
-| Install | `tmb skill install <name> --role <role>... --from <git url> [--path <folder>] --commit <sha>` | The user's, with a typed yes (`extension.install`) after lines naming each folder and the hosts that read it. Fetches that commit, copies the folder into every distinct skill folder the set-up hosts read, and records one row: kind `skill`, source `<url>#<path>@<sha>`, attachments the roles, `commit`, `sha256` and `copies`. The adapter writes the roles' agent files. |
+| Vet | `tmb skill vet --from <git url> [--path <folder>] [--ref <tag, branch or commit>]` | Reads only. Fetches the source into a temporary folder, resolves the ref to a commit, and reports the tier (`unlisted`), the commit, each file with its size, and the `allowed-tools` the skill asks for. It ends with the draft command, pinned to that commit. |
+| Draft | `tmb skill draft --from <git url> [--path <folder>] --commit <sha>` | Asks no yes and records nothing. Fetches that commit, checks the folder as the vet does, and copies it to `.tmb/skills/<name>` with its origin beside it. A draft that is there already is refused, so no fitting is lost. |
+| Install | `tmb skill install <name> --role <role>...` | The user's, with a typed yes (`extension.install`) after the lines of [the approve step](#one-way-in-draft-check-approve-place). Checks the draft, copies it into every distinct skill folder the set-up hosts read, and records one row: kind `skill`, source `<url>#<path>@<sha>`, attachments the roles, `commit`, `sha256` and `copies`. The adapter writes the roles' agent files. |
 | Keep out of git | (part of install and restore) | Each copy's folder is added to `.git/info/exclude`, so it stays on the machine and is never committed. A project skill's copies, written in the project, are committed instead. |
-| Restore | `tmb skill restore` | Asks no yes. Copies each installed skill into each host's skill folder that lacks it, from a copy that still has the recorded sha256, adds it to `copies` and rewrites the agent files. A skill broken only because its file was missing is installed again. A folder with other files is left and named. A skill with no recorded hash or no such copy is named with the `skill install` that settles it. |
+| Restore | `tmb skill restore` | Asks no yes. Copies each installed skill into each host's skill folder that lacks it, from a copy that still has the recorded sha256, adds it to `copies` and rewrites the agent files. A skill broken only because its file was missing is installed again. A folder with other files is left and named. A skill with no recorded hash or no such copy is named with what settles it: for a published skill, whose commit does not hold the fitted files, making the draft again. |
 | Remove | `tmb skill remove <name>` | The user's, with a typed yes (`extension.remove`) after lines naming each folder and the hosts that read it. Deletes every unedited copy in `copies` (and its line in `.git/info/exclude` for a published skill), keeps and names any edited copy or unheld folder with how to delete it, and marks the row removed. The row of an older build names no `copies`: its one folder, the first set-up host's, is deleted as it is. |
 
-- **Example 1.** The user vets `https://github.com/acme/skills` at `--path pdf-forms --ref v1.2`. The report names commit `3f9c2e1…`, three files and `allowed-tools: Read Bash`. The user runs the install command it printed, with `--role worker`. The worker's agent file lists `pdf-forms`, and `git status` shows nothing new.
+- **Example 1.** The user vets `https://github.com/acme/skills` at `--path pdf-forms --ref v1.2`. The report names commit `3f9c2e1…`, three files and `allowed-tools: Read Bash`. The planner runs the draft command it printed and fits the draft; the user runs `tmb skill install pdf-forms --role worker`. The worker's agent file lists `pdf-forms`, and `git status` shows nothing new.
 - **Example 2.** `tmb skill list` shows the skill with its source, so a published skill and a project skill are told apart.
 - **Edge case 1.** The fetch fails, or the commit is not in the repository. Nothing is copied and nothing is recorded; the command names the git error.
-- **Edge case 2.** The folder holds no `SKILL.md`, its name is not a valid skill name, or it carries tmb's mark. The vet and the install refuse it.
+- **Edge case 2.** The folder holds no `SKILL.md`, its name is not a valid skill name, or it carries tmb's mark. The vet and the draft refuse it.
 - **Edge case 3.** A project skill already holds the name, or a published skill from another source does. A name is one folder, so the install is refused and names the holder.
 - **Edge case 4.** The copy lands but writing an agent file fails. As for a project skill, the skill stays recorded; the command names the failed write and says `tmb init` writes the agent files again.
-- **Edge case 5.** The user runs install again with other roles. With the same source and commit, the roles are replaced, and a host's folder that lacks the skill gets it from an unedited copy; the source is fetched again only when there is none. A copy edited since stays as it is; the two urls are compared without their credentials. Another commit of the installed skill is refused, naming the one installed: the user removes it, then vets and installs the new commit.
-- **Edge case 6.** `--commit` is a short sha. It is refused: an install names the full commit the vet printed.
-- **Edge case 7.** The skill's folder holds a symbolic link, or the `--path` is a link or goes through one. The vet and the install refuse it, so nothing outside the folder is copied.
+- **Edge case 5.** The user runs install again with other roles, by the skill's name alone. The roles are replaced, and a host's folder that lacks the skill gets it; nothing is fetched. A copy edited since is what the user then approves, as for a project skill.
+- **Edge case 6.** `--commit` is a short sha. It is refused: a draft names the full commit the vet printed.
+- **Edge case 7.** The skill's folder holds a symbolic link, or the `--path` is a link or goes through one. The vet and the draft refuse it, so nothing outside the folder is copied; the install refuses a link in a draft too.
 - **Edge case 8.** One of the hosts' skill folders already has a folder of that name that no row holds, or the project is not a git repository. The install is refused: it overwrites nothing, and it cannot keep the folder out of git.
 
 ### The record is checked against the disk
 
-At each session start and in `tmb doctor`, the `extensions` rows are checked against what is on disk. A session start marks an installed project or published skill broken only when no set-up host's folder holds its `SKILL.md`; when only some lack it (such as after adding a host), it marks nothing and names the skills with `tmb skill restore`. `tmb doctor`, and so the session start's doctor line, names every broken row with its detail, each missing copy with `tmb skill restore`, each copy whose files are not the approved ones with the `tmb skill install` by which the user approves the edit (a published copy, pinned to its commit, is moved away and placed again), and each file the record does not hold, with what settles it. Unlike the rest of this section, this check ships for project skills, published skills and agent files; it reads host plugins and tool servers once those ship (trustmybot/tmb#112).
+At each session start and in `tmb doctor`, the `extensions` rows are checked against what is on disk. A session start marks an installed project or published skill broken only when no set-up host's folder holds its `SKILL.md`; when only some lack it (such as after adding a host), it marks nothing and names the skills with `tmb skill restore`. `tmb doctor`, and so the session start's doctor line, names every broken row with its detail, each missing copy with `tmb skill restore`, each copy whose files are not the approved ones with the `tmb skill install` by which the user approves the edit (or, for a published copy, the restore or the draft command that puts the approved files back), and each file the record does not hold, with what settles it. Unlike the rest of this section, this check ships for project skills, published skills and agent files; it reads host plugins and tool servers once those ship (trustmybot/tmb#112).
 
 - **Example 1.** An install left an entry recorded as broken. The next session start's doctor line and `tmb doctor` report it.
-- **Example 2.** The project already has a capability tmb does not track yet: a local skill with no tmb mark, or an agent file tmb did not write and no created role names. `tmb doctor` names it, and no work is routed to it until the user installs it ([the rule](#nothing-is-written-without-the-users-approval)). A published skill's folder is one the record holds, so it is not named. A folder named as a skill tmb ships is named under `host files` instead, with how to take tmb's version or keep yours. Planned (trustmybot/tmb#112): an enabled host plugin or a configured tool server.
+- **Example 2.** The project already has a capability tmb does not track yet: a local skill with no tmb mark, or an agent file tmb did not write and no created role names. `tmb doctor` names it, and no work is routed to it until the user installs it ([the rule](#nothing-is-written-without-the-users-approval)). A published skill's folder is one the record holds, so it is not named; nor is a draft, which waits in `.tmb/skills`. A folder named as a skill tmb ships is named under `host files` instead, with how to take tmb's version or keep yours. Planned (trustmybot/tmb#112): an enabled host plugin or a configured tool server.
 
 ### Teardown
 
