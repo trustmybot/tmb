@@ -210,19 +210,20 @@ describe("a panel reviewer's report", () => {
 
   test("is stored whatever its verdict and settles nothing: no test run, no mark, no cover, and its own folder alone goes", async () => {
     await opened();
-    // The suite would leave this file behind, and refuse a pass for want of a report.
     const ran = path.join(scratch, "suite-ran");
-    writeSetting(store, HUMAN, "pr_tests", { command: `touch '${ran}'`, report: "report.xml" });
     start(A);
     start(B);
     const other = read(B).worktree!;
     const own = read(A).worktree!;
     const checklist = marksOf(read(A).checklist!).map((mark) => (mark.item === 2 ? { item: 2, done: false, note: "no graph here" } : mark));
+    const theirs = marksOf(read(B).checklist!);
+    // The suite would leave this file behind, and refuse a pass for want of a report. It is set once both have their briefs.
+    writeSetting(store, HUMAN, "pr_tests", { command: `touch '${ran}'`, report: "report.xml" });
     const result = await hand(A, { verdict: "pass", checklist });
     expect(result).toMatchObject({ covered: false, review: { verdict: PANEL_REPORT }, next: expect.stringContaining("the planner rules once each host answered the others"), localMerge: null, mark: { skipped: expect.any(String) } });
     expect(result.review.findings).toEqual([{ text: expect.stringContaining("no graph here"), blocking: false, undone: true }]);
     expect([existsSync(own), existsSync(other)]).toEqual([false, true]);
-    await hand(B, { blocking: ["a.txt:1 wrong"] });
+    await hand(B, { blocking: ["a.txt:1 wrong"], checklist: theirs });
     expect(existsSync(ran)).toBe(false);
     expect(store.listReviewMarks()).toEqual([]);
     expect(store.listFeatureReviews(feature().id)).toEqual([]);
@@ -290,10 +291,10 @@ describe("an answer", () => {
   test("opens each note with what became of the finding, is stored as the host's second panel review, and covers and marks nothing", async () => {
     await opened();
     const ran = path.join(scratch, "suite-ran");
-    writeSetting(store, HUMAN, "pr_tests", { command: `touch '${ran}'`, report: "report.xml" });
     await report(A, { blocking: ["one"], notes: ["a nit"] });
     await report(B);
     start(B);
+    writeSetting(store, HUMAN, "pr_tests", { command: `touch '${ran}'`, report: "report.xml" });
     const { message } = await asyncRefusal(() => hand(B, { checklist: [{ item: 1, done: true, note: "I ran it" }, { item: 2, done: true, note: "Holds: a.txt:1" }] }));
     expect(message).toContain('done, with a note that does not open with "holds", "does not hold" or "not shown":\n  1. ');
     expect(message).not.toContain("a nit");
@@ -520,10 +521,11 @@ describe("the planner's ruling", () => {
 
     test("whatever is handed in while pr_tests runs refuses the pass, naming the host, and a fresh brief takes it", async () => {
       const old = await lateHost();
+      const checklist = marksOf(read(C).checklist!);
       writeSetting(store, HUMAN, "pr_tests", SUITE);
       const ruling = ruleRefused({ checklist: old });
       // No finding of its own: the list keeps its length, and still nobody read what it said of the others'.
-      await answer(C);
+      await answer(C, { checklist });
       const why = await ruling;
       expect(why).toContain(`the answer of ${C} came in while its tests ran, so the pass was not recorded`);
       expect(why).toContain("Read feature_brief again");
@@ -533,9 +535,10 @@ describe("the planner's ruling", () => {
 
     test("one new finding handed in while pr_tests runs is not settled by another's mark", async () => {
       const old = await lateHost();
+      const checklist = marksOf(read(C).checklist!);
       writeSetting(store, HUMAN, "pr_tests", SUITE);
       const ruling = ruleRefused({ checklist: old });
-      await answer(C, { blocking: ["late"] });
+      await answer(C, { blocking: ["late"], checklist });
       expect(await ruling).toContain(`the answer of ${C} came in`);
       expect(store.listFeatureReviews(feature().id)).toEqual([]);
       expect(placeOf(": late")).toBe(old.length + 1);
