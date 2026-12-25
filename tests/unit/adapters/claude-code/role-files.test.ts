@@ -653,7 +653,9 @@ describe("roleCommand", () => {
           ANTHROPIC_BASE_URL: SERVER,
           ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
           ANTHROPIC_API_KEY: "",
-          CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+          CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000",
+          CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "55",
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: "12000",
         },
       });
 
@@ -672,7 +674,9 @@ describe("roleCommand", () => {
         ANTHROPIC_BASE_URL: SERVER,
         ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
         ANTHROPIC_API_KEY: "",
-        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000",
+        CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "55",
+        CLAUDE_CODE_MAX_OUTPUT_TOKENS: "12000",
         CLAUDE_CODE_ENTRYPOINT: undefined,
         CLAUDE_CODE_OAUTH_TOKEN: undefined,
         CLAUDE_CODE_USE_BEDROCK: undefined,
@@ -732,7 +736,9 @@ describe("roleCommand", () => {
         ANTHROPIC_BASE_URL: SERVER,
         ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
         ANTHROPIC_API_KEY: "",
-        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000",
+        CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "55",
+        CLAUDE_CODE_MAX_OUTPUT_TOKENS: "12000",
       });
 
       expect(flagCount(argv, "--mcp-config")).toBe(1);
@@ -813,7 +819,9 @@ describe("roleCommand", () => {
         ANTHROPIC_BASE_URL: SERVER,
         ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
         ANTHROPIC_API_KEY: "",
-        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000",
+        CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "55",
+        CLAUDE_CODE_MAX_OUTPUT_TOKENS: "12000",
         CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: "1",
       });
 
@@ -826,7 +834,9 @@ describe("roleCommand", () => {
           ANTHROPIC_BASE_URL: SERVER,
           ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
           ANTHROPIC_API_KEY: "",
-          CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+          CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000",
+          CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "55",
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: "12000",
           CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT: "1",
         },
       });

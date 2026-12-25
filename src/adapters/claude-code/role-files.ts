@@ -190,6 +190,8 @@ function localSetup(
     ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
     ANTHROPIC_API_KEY: "",
     CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(LOCAL_RUN.autoCompactWindow),
+    CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(LOCAL_RUN.autoCompactPct),
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(LOCAL_RUN.maxOutputTokens),
     ...extraEnv,
   };
   const env: Record<string, string | undefined> = {
