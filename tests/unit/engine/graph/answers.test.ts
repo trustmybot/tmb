@@ -59,7 +59,7 @@ function answering(name: string, change: (answer: unknown) => unknown): Sample {
 
 const refusal = (of: Sample): Promise<string> => checkAnswers(of).then(() => "passed", (error: Error) => error.message);
 
-const shown = (field: string): string => field.replaceAll("[]", "").replace(/^\./, "").replace("?", "");
+const shown = (field: string): string => field.replaceAll("[]", "").replace(/^\./, "").replace(/[?!]+$/, "");
 
 test("the code-graph package.json names answers with every field tmb reads", async () => {
   expect(await refusal(sample)).toBe("passed");
@@ -73,6 +73,11 @@ describe("a code-graph that supports more", () => {
   type Named = ReturnType<typeof cg.languageNamed>;
   const withTool = (change: (tool: object) => object | undefined) => (answer: unknown) => ({ ...(answer as Named), tool: change((answer as Named)!.tool!) });
 
+  const answeringGo = (change: (answer: unknown) => unknown): Sample => ({
+    ...sample,
+    cg: { ...cg, languageNamed: (name: string) => (name === "go" ? change(cg.languageNamed(name)) as Named : cg.languageNamed(name)) },
+  });
+
   test.each<[string, string, (answer: unknown) => unknown]>([
     ["reads the file", "notReadNote", () => ({})],
     ["names no such language", "languageNamed", () => null],
@@ -82,26 +87,50 @@ describe("a code-graph that supports more", () => {
       return { ...tool, copy: "library" in copy ? { what: copy.what, program: "tsc", programInstalls: true } : { what: copy.what, library: "go-types" } };
     })],
     ["lists no tool", "toolRows", () => []],
+    ["has a language with no tool", "toolRows", () => [{ language: "markdown", tool: null, whose: null, version: null, path: null }]],
     ["offers no tool", "missingTools", () => ({ offers: [], notes: [] })],
   ])("passes when it %s: %s", async (_, name, change) => {
     expect(await refusal(answering(name, change))).toBe("passed");
   });
 
-  test.each<[string, string, (answer: unknown) => unknown]>([
-    ["leaves out a list tmb walks", "missingTools", () => ({ notes: [] })],
-    ["answers null for toolRows", "toolRows", () => null],
-    ["puts null in toolRows", "toolRows", () => [null]],
-    ["answers null for missingTools", "missingTools", () => null],
-    ["answers null for missingTools.offers", "missingTools", () => ({ offers: null, notes: [] })],
-    ["answers null for missingTools.notes", "missingTools", () => ({ offers: [], notes: null })],
-    ["puts null in missingTools.offers", "missingTools", () => ({ offers: [null], notes: [] })],
-    ["answers null for notReadNote", "notReadNote", () => null],
-    ["answers null for notReadNote.unreadFile", "notReadNote", () => ({ unreadFile: null })],
-    ["answers null for languageNamed.tool", "languageNamed", withTool(() => null as unknown as undefined)],
-    ["leaves out languageNamed.tool.copy", "languageNamed", withTool((tool) => without(tool, "copy") as object)],
-    ["answers null for languageNamed.tool.copy", "languageNamed", withTool((tool) => ({ ...tool, copy: null }))],
-  ])("is refused when it %s: %s", async (_, name, change) => {
-    expect(await refusal(answering(name, change))).toMatch(new RegExp(`^its ${name} answers lack .+, which tmb reads$`));
+  test.each<[string, (answer: unknown) => unknown]>([
+    ["names no go language", () => null],
+    ["leaves out go's tool", (answer) => without(answer, "tool")],
+  ])("passes when languageNamed for go %s", async (_, change) => {
+    expect(await refusal(answeringGo(change))).toBe("passed");
+  });
+
+  test.each<[string, (answer: unknown) => unknown]>([
+    ["answers null for go's tool", withTool(() => null as unknown as undefined)],
+    ["leaves out go's tool.copy", withTool((tool) => without(tool, "copy") as object)],
+    ["answers null for go's tool.copy", withTool((tool) => ({ ...tool, copy: null }))],
+  ])("is refused when languageNamed for go %s", async (_, change) => {
+    expect(await refusal(answeringGo(change))).toMatch(/^its languageNamed answers lack .+, which tmb reads$/);
+  });
+
+  test.each<[string, string, (answer: unknown) => unknown, string]>([
+    ["leaves out a list tmb walks", "missingTools", () => ({ notes: [] }), "offers"],
+    ["answers null for toolRows", "toolRows", () => null, "a list"],
+    ["puts null in toolRows", "toolRows", () => [null], "language"],
+    ["answers null for toolRows.language", "toolRows", () => [{ language: null, tool: null, whose: null, version: null, path: null }], "language"],
+    ["answers null for missingTools", "missingTools", () => null, "notes"],
+    ["answers null for missingTools.offers", "missingTools", () => ({ offers: null, notes: [] }), "offers"],
+    ["answers null for missingTools.notes", "missingTools", () => ({ offers: [], notes: null }), "notes"],
+    ["puts null in missingTools.notes", "missingTools", () => ({ offers: [], notes: [null] }), "notes"],
+    ["puts null in missingTools.offers", "missingTools", () => ({ offers: [null], notes: [] }), "offers.tool"],
+    ["answers null for missingTools.offers.tool", "missingTools", (answer) => ({ ...(answer as { offers: object[]; notes: string[] }), offers: (answer as { offers: object[] }).offers.map((offer) => ({ ...offer, tool: null })) }), "offers.tool"],
+    ["answers null for missingTools.offers.languages", "missingTools", (answer) => ({ ...(answer as { offers: object[]; notes: string[] }), offers: (answer as { offers: object[] }).offers.map((offer) => ({ ...offer, languages: null })) }), "offers.languages"],
+    ["answers null for missingTools.offers.copy", "missingTools", (answer) => ({ ...(answer as { offers: object[]; notes: string[] }), offers: (answer as { offers: object[] }).offers.map((offer) => ({ ...offer, copy: null })) }), "offers.copy"],
+    ["answers null for missingTools.offers.why", "missingTools", (answer) => ({ ...(answer as { offers: object[]; notes: string[] }), offers: (answer as { offers: object[] }).offers.map((offer) => ({ ...offer, why: null })) }), "offers.why"],
+    ["answers null for notReadNote", "notReadNote", () => null, "unreadFile"],
+    ["answers null for notReadNote.unreadFile", "notReadNote", () => ({ unreadFile: null }), "unreadFile.language"],
+    ["answers null for languageNamed.tool", "languageNamed", withTool(() => null as unknown as undefined), "tool.name"],
+    ["leaves out languageNamed.tool.copy", "languageNamed", withTool((tool) => without(tool, "copy") as object), "tool.copy"],
+    ["answers null for languageNamed.tool.copy", "languageNamed", withTool((tool) => ({ ...tool, copy: null })), "tool.copy.what"],
+  ])("is refused when it %s: %s", async (_, name, change, field) => {
+    const said = await refusal(answering(name, change));
+    const [, lacking] = new RegExp(`^its ${name} answers lack (.+), which tmb reads$`).exec(said) ?? [];
+    expect(lacking?.split(", "), said).toContain(field);
   });
 });
 
@@ -168,6 +197,12 @@ test("a function that fails is named, and the error keeps its code", async () =>
 describe("the fields an answer lacks", () => {
   test.each<[string, unknown, string[], string[]]>([
     ["none, when a field is null", { a: null }, ["a"], []],
+    ["a marked field that is null", { a: null }, ["a!"], ["a"]],
+    ["a marked list that holds null", { a: [null] }, ["a[]!"], ["a"]],
+    ["a marked list that holds null beside a real item", { a: ["x", null] }, ["a[]!"], ["a"]],
+    ["none, when a marked list is empty", { a: [] }, ["a[]!"], []],
+    ["a marked optional field that is null", [{ a: null }, {}], ["[].a?!"], ["a"]],
+    ["none, when a marked optional field is present on some items", [{ a: "x" }, {}], ["[].a?!"], []],
     ["a missing parent once, not each field below it", {}, ["a.b", "a.c"], ["a"]],
     ["one that only some items have", [{ a: 1 }, {}], ["[].a"], ["a"]],
     ["none, when only some items need it", [{ a: 1 }, {}], ["[].a?"], []],

@@ -33,7 +33,7 @@ export type Sample = CodeGraphModules & { db: Database; repoDir: string; stateDi
 export type MayBeEmpty = {
   /** The answer itself may be null (such as a language code-graph does not know). */
   answer?: true;
-  /** Lists that may be empty: `"[]"` for an answer that is itself a list, or `"<path>[]"` for a field's list; null and null items are still refused. */
+  /** Lists that may be empty: `"[]"` for an answer that is itself a list, or `"<path>[]"` for a field's list; a null list is refused, as is a null item in a list whose items' fields are read or that ends in `!`. */
   lists?: readonly string[];
   /** Fields holding sub-fields that may be left out (`undefined`, never `null`), by path (such as `"unreadFile"` or `"tool"`). */
   omitted?: readonly string[];
@@ -44,11 +44,13 @@ export type Question = {
   name: string;
   ask: (sample: Sample) => unknown;
   /**
-   * The fields read of the answer, each by its path: `[]` is each item of a list. An item that is null, as a
-   * call with no target is, has no fields to lack. One that ends in `?` is there only on some items.
+   * The fields read of the answer, each by its path: `[]` is each item of a list. A null item in a list
+   * whose items' fields are read is refused; an object field that is null on some items, as a call with
+   * no target is, has no fields to lack. A field ending in `?` is there only on some items. One ending
+   * in `!` is never null (for a list ending in `[]!`, its items too); an unmarked leaf field may be null.
    */
   fields: readonly string[];
-  /** Which part of the answer may be empty when a copy supports more; null everywhere else is refused. */
+  /** Which part of the answer may be empty when a copy supports more. */
   mayBeEmpty?: MayBeEmpty;
 };
 
@@ -79,56 +81,61 @@ const tool = (name: string, input: Record<string, unknown>, fields: readonly str
 
 /** The copy of a language's tool, unless it is of the other kind: tmb takes a library or a program for any language. */
 function toolCopy({ cg }: Sample, language: string, kind: "library" | "program"): unknown {
-  const copy = cg.languageNamed(language)?.tool?.copy ?? null;
+  const named = cg.languageNamed(language);
+  if (named === null) return null;
+  if (typeof named !== "object") return named;
+  if (named.tool === undefined) return null;
+  const copy = named.tool !== null && typeof named.tool === "object" ? named.tool.copy : undefined;
+  if (copy === null || typeof copy !== "object") return undefined;
   const otherKind = kind === "library" ? "program" : "library";
-  return copy !== null && otherKind in copy ? null : copy;
+  return otherKind in copy ? null : copy;
 }
 
 /** No program on the PATH, so each tool is missing and none is started. */
 const nowhere = ({ stateDir }: Sample) => ({ searchPath: "", stateDir });
 
-const AREA_FIELDS = ["id", "name", "purpose", "parent", "include", "exclude", "symbols[].path", "symbols[].qualifiedName", "symbols[].present", "builtin", "status", "statusReason", "files"];
-const CONCEPT_FIELDS = ["name", "kind", "body", "designPage", "status", "statusReason", "anchors[].path", "anchors[].qualifiedName", "anchors[].present"];
-const DATABASE_FIELDS = ["name", "purpose", "include", "exclude"];
+const AREA_FIELDS = ["id", "name!", "purpose!", "parent", "include[]!", "exclude!", "symbols[].path!", "symbols[].qualifiedName!", "symbols[].present", "builtin", "status", "statusReason", "files"];
+const CONCEPT_FIELDS = ["name!", "kind!", "body!", "designPage", "status", "statusReason", "anchors[].path!", "anchors[].qualifiedName!", "anchors[].present"];
+const DATABASE_FIELDS = ["name!", "purpose!", "include!", "exclude!"];
 const CALL_COUNTS = ["resolved", "external", "unresolved"];
 const under = (path: string, fields: readonly string[]): string[] => fields.map((field) => `${path}.${field}`);
 
 /** In order: a question may need what one before it wrote, and reads only fields one before it checked. */
 export const QUESTIONS: readonly Question[] = [
-  { name: "machinePlaces", ask: ({ cg }) => cg.machinePlaces(process.env, runningName()), fields: ["searchPath", "stateDir"] },
+  { name: "machinePlaces", ask: ({ cg }) => cg.machinePlaces(process.env, runningName()), fields: ["searchPath!", "stateDir"] },
   {
     name: "buildLayer",
     ask: ({ cg, db, repoDir, stateDir }) => cg.buildLayer(db, repoDir, "HEAD", cg.BASE_LAYER, { places: { ...cg.machinePlaces(process.env, runningName()), stateDir } }),
-    fields: ["commit", "files", "symbols", "functions", "notParsed", "notRead"],
+    fields: ["commit!", "files", "symbols", "functions", "notParsed", "notRead!"],
   },
   { name: "NODE_LABELS", ask: ({ cg }) => cg.NODE_LABELS, fields: ["file", "type"] },
   {
     name: "layerRow",
     ask: ({ cg, db }) => cg.layerRow(db, cg.BASE_LAYER),
-    fields: ["commit_sha", "extractor", "built_at", "built_with", "files", "symbols", "strategy", "strategy_note", "actionable_note"],
+    fields: ["commit_sha!", "extractor", "built_at", "built_with", "files", "symbols", "strategy", "strategy_note", "actionable_note"],
   },
   { name: "layerNotRead", ask: ({ cg, db }) => cg.layerNotRead(db, cg.BASE_LAYER), fields: ["statements"] },
   { name: "notReadNote", ask: ({ cg, db }) => cg.notReadNote(db, cg.BASE_LAYER, UNREAD_FILE), fields: ["unreadFile.language"], mayBeEmpty: { omitted: ["unreadFile"] } },
-  { name: "layerNoteParts", ask: ({ cg }) => cg.layerNoteParts(null), fields: ["[]"] },
+  { name: "layerNoteParts", ask: ({ cg }) => cg.layerNoteParts(null), fields: ["[]!"] },
   { name: "languageCounts", ask: ({ cg, db }) => cg.languageCounts(db, cg.BASE_LAYER), fields: ["[].language", "[].files"] },
 
   { name: "upsertArea", ask: (sample) => area(sample, ["src"]), fields: under("area", AREA_FIELDS) },
-  { name: "upsertArea", ask: (sample) => area(sample, ["no-such-folder"]), fields: ["reason"] },
+  { name: "upsertArea", ask: (sample) => area(sample, ["no-such-folder"]), fields: ["reason!"] },
   { name: "listAreas", ask: (sample) => named(sample).listAreas(sample.db).filter((each) => !each.builtin), fields: under("[]", AREA_FIELDS) },
   { name: "mainAreasOfPaths", ask: ({ cg, db }) => ({ area: cg.mainAreasOfPaths(db, [SYMBOL_FILE])[0] }), fields: ["area"] },
-  { name: "removeArea", ask: ({ cg, db }) => cg.removeArea(db, "no such area"), fields: ["reason"] },
+  { name: "removeArea", ask: ({ cg, db }) => cg.removeArea(db, "no such area"), fields: ["reason!"] },
   { name: "unplacedFiles", ask: ({ cg, db }) => cg.unplacedFiles(db, cg.BASE_LAYER, 1), fields: ["count", "files"] },
-  { name: "areaFlags", ask: ({ cg, db }) => cg.areaFlags(db, cg.BASE_LAYER), fields: ["unplaced", "broken", "review"] },
+  { name: "areaFlags", ask: ({ cg, db }) => cg.areaFlags(db, cg.BASE_LAYER), fields: ["unplaced", "broken[]!", "review[]!"] },
 
   // Its answer goes whole to upsertConcept, so the anchors of the concept below show that it holds what it must.
   { name: "parseAnchor", ask: ({ cg }) => cg.parseAnchor(ANCHOR), fields: [] },
-  { name: "upsertConcept", ask: (sample) => concept(sample, "hello"), fields: ["missing", "pageGone", ...under("concept", CONCEPT_FIELDS)] },
+  { name: "upsertConcept", ask: (sample) => concept(sample, "hello"), fields: ["missing!", "pageGone", ...under("concept", CONCEPT_FIELDS)] },
   { name: "upsertConcept", ask: (sample) => concept(sample, "hello again"), fields: ["concept"] },
   { name: "listConcepts", ask: ({ cg, db }) => cg.listConcepts(db), fields: under("[]", CONCEPT_FIELDS) },
   { name: "getConcept", ask: ({ cg, db }) => cg.getConcept(db, "hello"), fields: CONCEPT_FIELDS },
   { name: "conceptPage", ask: ({ cg, db }) => cg.conceptPage(db, cg.BASE_LAYER), fields: under("concepts[]", CONCEPT_FIELDS) },
-  { name: "conceptPage", ask: ({ cg, db }) => cg.conceptPage(db, cg.BASE_LAYER, { area: AREA, namesOnly: true, limit: 1 }), fields: ["concepts[].name", "nextOffset"] },
-  { name: "removeConcept", ask: ({ cg, db }) => cg.removeConcept(db, "no such concept"), fields: ["reason"] },
+  { name: "conceptPage", ask: ({ cg, db }) => cg.conceptPage(db, cg.BASE_LAYER, { area: AREA, namesOnly: true, limit: 1 }), fields: ["concepts[].name", "nextOffset!"] },
+  { name: "removeConcept", ask: ({ cg, db }) => cg.removeConcept(db, "no such concept"), fields: ["reason!"] },
 
   { name: "upsertDatabase", ask: (sample) => database(sample, "Holds the sales."), fields: under("database", DATABASE_FIELDS) },
   { name: "upsertDatabase", ask: (sample) => database(sample, "two\nlines"), fields: ["reason"] },
@@ -145,20 +152,20 @@ export const QUESTIONS: readonly Question[] = [
     name: "databaseDiagram",
     ask: ({ cg, db }) => cg.databaseDiagram(db, cg.BASE_LAYER, DATABASE),
     fields: [
-      ...under("tables[]", ["name", "defined", "marks", "columns[].name", "columns[].type", "columns[].notNull", "columns[].primaryKey"]),
-      ...under("links[]", ["from", "columns", "to", "referred"]),
+      ...under("tables[]", ["name!", "defined", "marks!", "columns[].name!", "columns[].type", "columns[].notNull", "columns[].primaryKey"]),
+      ...under("links[]", ["from", "columns!", "to", "referred!"]),
     ],
   },
 
-  { name: "find", ask: (sample) => named(sample).find(sample.db, sample.cg.BASE_LAYER, SYMBOL), fields: ["[].kind", "[].path", "[].codeType?", "[].name?", "[].qualifiedName?", "[].symbolKind?", "[].line?"] },
+  { name: "find", ask: (sample) => named(sample).find(sample.db, sample.cg.BASE_LAYER, SYMBOL), fields: ["[].kind", "[].path!", "[].codeType?", "[].name?!", "[].qualifiedName?!", "[].symbolKind?", "[].line?"] },
   { name: "lookupSymbol", ask: (sample) => named(sample).lookupSymbol(sample.db, sample.cg.BASE_LAYER, SYMBOL), fields: ["cards[].symbol.path"] },
   {
     name: "symbolCard",
     ask: (sample, { cg, db } = sample) => named(sample).symbolCard(db, cg.BASE_LAYER, db.query("SELECT * FROM symbols WHERE layer = ? AND path = ? AND qualified_name = ?").get(cg.BASE_LAYER, SYMBOL_FILE, SYMBOL) as Parameters<typeof cg.symbolCard>[2]),
     fields: [
-      ...under("symbol", ["kind", "qualifiedName", "path", "startLine", "endLine", "signature", "doc"]),
-      ...under("callers[]", ["qualifiedName", "kind", "path", "lines", "moreLines"]),
-      ...under("callees[]", ["edge", "resolution", "state", "target.path", "target.qualifiedName", "lines", "moreLines"]),
+      ...under("symbol", ["kind", "qualifiedName", "path!", "startLine", "endLine", "signature", "doc"]),
+      ...under("callers[]", ["qualifiedName", "kind", "path", "lines!", "moreLines"]),
+      ...under("callees[]", ["edge", "resolution", "state", "target.path", "target.qualifiedName", "lines!", "moreLines"]),
       "more.callers",
       "more.callees",
       ...under("calls", CALL_COUNTS),
@@ -166,7 +173,7 @@ export const QUESTIONS: readonly Question[] = [
     ],
   },
   { name: "countsOf", ask: ({ cg }) => cg.countsOf([{ state: "resolved", n: 1 }]), fields: CALL_COUNTS },
-  { name: "symbolsInFile", ask: ({ cg, db }) => cg.symbolsInFile(db, cg.BASE_LAYER, SYMBOL_FILE), fields: under("[]", ["id", "qualifiedName", "kind", "path", "startLine", "endLine"]) },
+  { name: "symbolsInFile", ask: ({ cg, db }) => cg.symbolsInFile(db, cg.BASE_LAYER, SYMBOL_FILE), fields: under("[]", ["id!", "qualifiedName", "kind", "path", "startLine", "endLine"]) },
   {
     name: "callerFilesOf",
     ask: ({ cg, db }) => [...cg.callerFilesOf(db, cg.BASE_LAYER, cg.symbolsInFile(db, cg.BASE_LAYER, SYMBOL_FILE).map(({ id }) => id), new Set()).values()].flat(),
@@ -176,8 +183,8 @@ export const QUESTIONS: readonly Question[] = [
   { name: "languageNamed", ask: ({ cg }) => cg.languageNamed("typescript"), fields: ["name", "tool.name", "tool.copy.what"], mayBeEmpty: { answer: true, omitted: ["tool"] } },
   { name: "languageNamed", ask: (sample) => toolCopy(sample, "typescript", "library"), fields: ["library"], mayBeEmpty: { answer: true } },
   { name: "languageNamed", ask: (sample) => toolCopy(sample, "go", "program"), fields: ["program", "programInstalls"], mayBeEmpty: { answer: true } },
-  { name: "toolRows", ask: (sample) => sample.cg.toolRows(["typescript"], nowhere(sample), sample.repoDir), fields: under("[]", ["language", "tool", "whose", "version", "path"]), mayBeEmpty: { lists: ["[]"] } },
-  { name: "missingTools", ask: (sample) => sample.cg.missingTools(["typescript"], nowhere(sample), sample.repoDir), fields: ["notes[]", ...under("offers[]", ["tool", "languages", "copy", "why"])], mayBeEmpty: { lists: ["offers[]"] } },
+  { name: "toolRows", ask: (sample) => sample.cg.toolRows(["typescript"], nowhere(sample), sample.repoDir), fields: under("[]", ["language!", "tool", "whose", "version", "path"]), mayBeEmpty: { lists: ["[]"] } },
+  { name: "missingTools", ask: (sample) => sample.cg.missingTools(["typescript"], nowhere(sample), sample.repoDir), fields: ["notes[]!", ...under("offers[]", ["tool!", "languages!", "copy!", "why!"])], mayBeEmpty: { lists: ["offers[]"] } },
 
   {
     name: "listTools",
@@ -203,10 +210,12 @@ export function fieldsLacking(answer: unknown, fields: readonly string[], mayBeE
 }
 
 function lackingAt(answers: readonly unknown[], field: string, mayBeEmpty: MayBeEmpty): string | null {
-  const isOnSome = field.endsWith("?");
+  const neverNull = field.endsWith("!");
+  const raw = neverNull ? field.slice(0, -1) : field;
+  const isOnSome = raw.endsWith("?");
   let reached = answers;
   const walked: string[] = [];
-  const steps = field.replace("?", "").split(".");
+  const steps = (isOnSome ? raw.slice(0, -1) : raw).split(".");
   for (const [index, step] of steps.entries()) {
     const name = step.replace("[]", "");
     if (name !== "") {
@@ -230,6 +239,7 @@ function lackingAt(answers: readonly unknown[], field: string, mayBeEmpty: MayBe
       if (index < steps.length - 1 && reached.some((each) => each === null)) return [...walked, steps[index + 1]!.replace("[]", "")].join(".");
     }
   }
+  if (neverNull && reached.some((each) => each === null)) return walked.join(".") || "a list";
   return null;
 }
 
