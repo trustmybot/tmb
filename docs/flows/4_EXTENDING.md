@@ -239,7 +239,7 @@ flowchart TD
 
 - **Example 1.** The planner creates `designer` with a prompt and the permission `task.close`. tmb records it, the adapter writes `designer`'s agent file, and the planner starts it on a task.
 - **Example 2.** The name is planner, bro, worker or reviewer. The create is refused: a project agent with that name would shadow the workflow backbone.
-- **Example 3.** The planner gives `designer` a permission the planner does not hold, such as `review.record`. The create is refused; the Human grants such a permission with `tmb role grant`.
+- **Example 3.** The planner gives `designer` a permission it may not grant, such as `review.record`, which it holds for its ruling on a [panel review](3_WORKFLOW.md#panel-review) only. The create is refused; the Human grants such a permission with `tmb role grant`.
 - **Edge case 1.** The project already has an agent file of that name that tmb did not write. Setup leaves it alone and says so ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 - **Edge case 2.** The role is deleted while skills are attached to it. Each skill loses the role from its attachments; a skill left on no role stays installed until the Human removes it.
 - **Where.** The create signs the agent's `extensions` row, with the planner as author; the delete marks it removed ([TRAJECTORY.md](../architecture/TRAJECTORY.md#extensions)).

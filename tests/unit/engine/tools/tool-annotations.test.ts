@@ -114,7 +114,7 @@ describe("tools out of a role's reach", () => {
     }
     expect(toolsOutOfReach(defaultPermissions("reviewer"))).not.toContain("feature_review");
     // Only the Human waives, so the planner does not hold the waiver; the tool stays for the command line.
-    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["feature_review", "feature_waive"]);
+    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["feature_waive"]);
   });
 
   test("a role without code_graph.read is denied every code-graph tool tmb serves; one with it keeps them", () => {

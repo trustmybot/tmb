@@ -13,6 +13,6 @@
     "verbatimModuleSyntax": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["src", "tests", "scripts", "probe"],
+  "include": ["src", "tests", "scripts"],
   "exclude": ["tests/chain/demo-app", "src/dashboard/web"]
 }

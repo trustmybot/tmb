@@ -4,7 +4,7 @@ import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.ts";
 import { repoIdOfName, selectWithRepoName } from "./repos.ts";
 
-/** A panel review of a feature branch: one reviewer from each host judges the same commit, and a last reviewer gives the verdict. */
+/** A panel review of a feature branch: one reviewer from each host judges the same commit and answers the others, and the planner rules. */
 export type Panel = {
   /** The tip it judges; the panel holds at this commit only. */
   commit: string;

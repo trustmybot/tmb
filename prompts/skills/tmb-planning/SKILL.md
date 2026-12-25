@@ -75,8 +75,8 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | How something works, or which part does it | `code_search` |
 | Where a thing lives | `code_graph_find` |
 | What calls, imports and tests a symbol or file | `code_graph_symbol` |
-| What a change may break: the callers at every depth and the tests that cover them | `code_graph_impact` |
-| The tests to run for the symbols a change touches, for the spec's checks | `code_graph_tests_for` |
+| What a change may break: callers at every depth and their tests | `code_graph_impact` |
+| The tests to run for the symbols a change touches | `code_graph_tests_for` |
 | How far to trust the graph, when an answer looks thin | `code_graph_stats` |
 
 A flow or a rule you traced to scope this, which the answer names no concept for: record it now (tmb-code-graph-knowledge).
@@ -86,7 +86,7 @@ Call MCP tool: `code_graph_feedback`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
 
-When the task adds a module, a file or a folder, say in the intent which existing folder it belongs to and why, from `code_graph_map`'s layout: the worker follows the project's layout, never its own.
+When the task adds a file or a folder, say in the intent which existing folder it belongs to and why, from `code_graph_map`'s layout: the worker follows the project's layout, never its own.
 
 #### Step 5: Write the spec
 
@@ -146,7 +146,7 @@ Wait for: the `feature=<name>` line and `review`, the strictest review picked fo
 Start the reviewer with that line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. Name a changed pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the Human's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
 In a deep review, run the system review now (tmb-system-review).
-A panel review, only on the Human's yes: `references/review-strategy.md`, "Run a panel".
+A panel review takes the Human's yes and your ruling: `references/review-strategy.md`, "Run a panel".
 Then verify the issue's checklist, item by item, with the product check (`references/acceptance.md`), check the pick again, and give the Human the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows

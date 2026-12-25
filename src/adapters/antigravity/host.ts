@@ -29,6 +29,8 @@ export const TOOL_TIMEOUT_SECONDS = 3600;
  * permissions from the user's settings or a run's `--settings`, never from a project file, so tmb names it and never writes it.
  */
 export const ALLOW_RULE = `mcp(${SERVER_KEY}/*)`;
+/** The rule that lets agy run any command. `command` with no target allowed none in a headless run (agy 1.6.4). */
+export const COMMAND_RULE = "command(*)";
 export const USER_SETTINGS = "~/.gemini/antigravity-cli/settings.json";
 export const ALLOW_KEY_PATH = "permissions.allow";
 
@@ -94,14 +96,20 @@ export const INHERIT_MODEL = "inherit";
 /** The levels a model's name in an agy transcript ends in, after a `-`: the effort the model ran at, as in `gemini-4-neon-medium`; those `agy models` of 1.6.1 lists. */
 export const EFFORT_LEVELS: readonly string[] = ["low", "medium", "high", "xhigh"];
 
-/** The agy model a role runs on when its header names a model agy does not know, by the name in tmb's shipped role headers. */
-export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus", "pro"]]);
+/**
+ * What a role runs on when its header names a model agy does not know, by the name in tmb's shipped role headers:
+ * the family and default effort `agy --model` gets, and the alias its agent file names. A file takes only an alias or
+ * `inherit`, and no alias stands for gemini-4-neon, so a subagent started inside agy runs on `pro`.
+ */
+export const MODEL_COUNTERPARTS: ReadonlyMap<string, { readonly family: string; readonly effort: string; readonly alias: string }> = new Map([
+  ["opus", { family: "gemini-4-neon", effort: "medium", alias: "pro" }],
+]);
 
 /**
  * `agy --print`, one prompt run to its end (`agy --help`, 1.6.2). The help does not say whether the prompt is
  * the flag's value or a word after the flags, so the flag and the prompt come last, which reads as either.
  */
-export const ROLE_RUN = { print: "--print", agent: "--agent", model: "--model", effort: "--effort", addFolder: "--add-dir", output: ["--output-format", "stream-json"] } as const;
+export const ROLE_RUN = { print: "--print", agent: "--agent", model: "--model", effort: "--effort", addFolder: "--add-dir", settings: "--settings", output: ["--output-format", "stream-json"] } as const;
 
 /**
  * An agent file's frontmatter keys. `subagent: true` lets a session start the role as its subagent, and

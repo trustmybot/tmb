@@ -28,7 +28,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 - **Example 1.** The program holds the engine, the command line, the tool server, the dashboard's pages and the host adapters, and downloads [code-graph](#the-code-graph-command) itself. Nothing else is installed first: no Node, no package install.
 - **Example 2.** The script needs no login. It checks the download against the published checksums and refuses on a mismatch.
 - **Example 3.** One program serves the whole machine. Only the project's data (the record, its code graphs, the task worktrees and its config) and the host wiring are per project, except [the one entry Codex projects share](../architecture/ENGINE.md#one-program-one-build-one-engine).
-- **Edge case 1.** The packaging test comes first: one compiled file must run on all three platforms, with no network once its code-graph is there, open the record, parse code and answer a tool call from Claude Code.
+- **Edge case 1.** After a tag's release is published, its installer is run on macOS, Linux and Windows, and the installed program must answer a code graph lookup through its tool server.
 
 **Each channel is its own program.** A program updates only from its own channel and keeps its machine-wide state in a folder of its own name. Channels live side by side, and one never swaps another.
 
