@@ -168,6 +168,20 @@ describe("the guard of a value", () => {
   });
 });
 
+test("a change replaced by a newer one is applied where its own send landed, and nothing else becomes of it", () => {
+  store = openTestStore();
+  const issue = mirroredIssue(store);
+  const first = store.pendingChanges.keep(HUMAN, change(issue, { state: "sending", sendingUntil: "2026-12-24T11:02:00.000Z" }));
+  store.pendingChanges.keep(HUMAN, change(issue, { value: "Newer" }));
+  const states = () => store!.pendingChanges.list(issue).map(({ state, why }) => [state, why]);
+  const [, newer] = states();
+  store.pendingChanges.update(HUMAN, first.id, { state: "waiting", why: "GitHub could not be reached" });
+  expect(states()).toEqual([["discarded", "the Human asked for another value later"], newer!]);
+  store.pendingChanges.update(HUMAN, first.id, { state: "applied", why: null });
+  expect(states()).toEqual([["applied", null], newer!]);
+  expectRebuildEqual(store);
+});
+
 test("a settled row never changes, and an update that says nothing new writes no event", () => {
   store = openTestStore();
   const { id } = store.pendingChanges.keep(HUMAN, change(mirroredIssue(store)));

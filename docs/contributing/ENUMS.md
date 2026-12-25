@@ -185,7 +185,7 @@ The engine checks it.
 | `conflict` | The remote holds another value, or refused this one on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the Human settles it |
 | `applied` | The remote took it, or already held the value |
 | `superseded` | The remote's own change is the newer one, so its value stands |
-| `discarded` | The Human kept the remote's value, took the change back or asked for another value later, or the remote refused it for good in the call that asked for it |
+| `discarded` | The Human kept the remote's value, took the change back or asked for another value later, or the remote refused it for good, or took only a part of it, in the call that asked for it |
 
 Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay. [How a change comes to each](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept).
 

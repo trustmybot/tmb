@@ -1,9 +1,9 @@
 // What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The Human's edit and the syncer's
 // later try of one that waited both go through here, so the record reads the same whichever of them sent it.
 import { isDeepStrictEqual } from "node:util";
-import { type Actor, attributionColumns, attributionOf, type FieldValue, ISSUE_PRIORITIES, type MirroredRow, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type Store, writeAttribution } from "../../record/index.ts";
+import { type Actor, attributionColumns, attributionOf, type FieldValue, ISSUE_PRIORITIES, type MirroredRow, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, writeAttribution } from "../../record/index.ts";
 import { loginsOf, settingsByRepo } from "../../workspace/index.ts";
-import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField } from "./common.ts";
+import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, type WrittenValue } from "./common.ts";
 
 export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
 
@@ -71,6 +71,25 @@ export function followOwnWrite(store: Store, actor: Actor, issueId: string, { is
     } else if (base !== undefined && isSameStored(base, before.value)) store.pendingChanges.update(actor, id, { base: after.value });
   }
 }
+
+/**
+ * Whether the remote took a part of `edit`, a value it now holds otherwise: this write changed what it holds, or it holds a part of it,
+ * from before the write or not, that the `older` change would undo. So an older change is never sent over what the Human asked for later,
+ * while one the remote took nothing of leaves it. A list's parts are its names, a state with its status has those two, and any other value
+ * has none.
+ */
+export function isTakenInPart(edit: FieldValue, older: FieldValue, { before, after }: WrittenValue): boolean {
+  if (!isSameStored(before.value, after.value)) return true;
+  const held = after.value;
+  if (isList(edit) && isList(older) && isList(held)) {
+    const has = (list: readonly string[], name: string) => list.some((each) => each.toLowerCase() === name.toLowerCase());
+    return held.some((name) => has(edit, name) && !has(older, name));
+  }
+  if (!isPair(edit) || !isPair(older) || !isPair(held)) return false;
+  return (["state", "status"] as const).some((part) => edit[part] !== undefined && edit[part] === held[part] && older[part] !== undefined && older[part] !== edit[part]);
+}
+const isList = (value: FieldValue): value is readonly string[] => Array.isArray(value);
+const isPair = (value: FieldValue): value is StateWithStatus => typeof value === "object" && value !== null && !isList(value);
 
 /**
  * The `priority` and the `fields` of a row whose remote now holds the fields `held`, one always with the other: of `fields` only the

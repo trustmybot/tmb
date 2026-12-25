@@ -14,7 +14,8 @@
 //
 // Cut from the space, to keep the test short: a state's orders are of three events and not four, as its second edit and tmb's move beside an
 // edit are among the pairs; a pair is not followed by more events than the syncs that judge it; and a priority, a write of its own, has no
-// pairs. tmb's move never loses its answer: that it then looks like somebody's change is a limit the design accepts.
+// pairs, and no sync beside its write. An edit GitHub takes only in part is tried of a state with its status alone, where GitHub drops the
+// status, and with no sync beside it but in the pairs; one of labels or assignees is in pending-changes.test.ts. tmb's move never loses its answer: that it then looks like somebody's change is a limit the design accepts.
 //
 // Orders that lead to the same state are run on from there once: two states are the same when GitHub, the record, the kept changes and the
 // account are, with each time replaced by its place among the others, as the code only asks which of two times is later.
@@ -52,31 +53,35 @@ const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
 const NETWORKS = ["well", "answer lost", "lost on its way", "out of reach"] as const;
 /**
  * What becomes of the requests of one call: all is well, the write arrives and its answer is lost, the write is lost on its way, GitHub is out
- * of reach, it refuses the write for good or for its rate limit, or the read, or the run is killed while it reads or while it sends.
+ * of reach, it takes the state and drops the status, as for an account without triage access, it refuses the write for good or for its rate
+ * limit, or the read, or the run is killed while it reads or while it sends.
  */
-type Network = (typeof NETWORKS)[number] | "refused" | "rate limited" | "read refused" | "killed at the read" | "killed at the send";
+type Network = (typeof NETWORKS)[number] | "in part" | "refused" | "rate limited" | "read refused" | "killed at the read" | "killed at the send";
 type When = "during the read" | "before it lands" | "after it landed";
 /** How a call goes. `beside` is what another process does meanwhile; `hold` keeps the call's read or send on its way until it is over. */
-type Sending = { network: Network; beside?: { when: When; run: () => Promise<void> }; hold?: { at: "read" | "send"; until: () => Promise<void> } };
+type Sending = { network: Network; beside?: { when: When; run: () => Promise<void> }; hold?: { at: "read" | "send"; until: () => Promise<void> }; /** Set once a write of it, of which GitHub drops the status, changed the issue all the same. */ hasMoved?: true };
 /** The ways a send can go, the plain one first, with a whole sync of another process while it is on its way or without. One lost on its way never lands, so a sync during it is always before that. */
-const SENDS: { name: string; network: Network; sync?: When }[] = [
+type Way = { name: string; network: Network; sync?: When };
+const SENDS: Way[] = [
   ...NETWORKS.map((network) => ({ name: network, network })),
   ...(["well", "answer lost"] as const).flatMap((network) => (["before it lands", "after it landed"] as const).map((sync) => ({ name: `${network}, a sync ${sync}`, network, sync }))),
   { name: "lost on its way, a sync during it", network: "lost on its way", sync: "before it lands" },
 ];
+/** One more way for a write of a state with its status, the one value here GitHub can take a part of. */
+const IN_PART: Way = { name: "in part", network: "in part" };
 const alone = (network: Network): Sending => ({ network });
 
 /** The ways the older of two overlapping calls can go, by when the other one begins. */
 const OLDER: Record<When, Network[]> = {
-  "during the read": ["well", "answer lost", "refused", "rate limited", "out of reach", "read refused", "killed at the read"],
-  "before it lands": ["well", "answer lost", "lost on its way", "refused", "rate limited", "killed at the send"],
+  "during the read": ["well", "in part", "answer lost", "refused", "rate limited", "out of reach", "read refused", "killed at the read"],
+  "before it lands": ["well", "in part", "answer lost", "lost on its way", "refused", "rate limited", "killed at the send"],
   "after it landed": ["well", "answer lost"],
 };
 /** The ways the second edit can go, by what is held of it until the older call is over; null is an edit that ends before that. */
 const NEWER: { hold: "read" | "send" | null; networks: Network[] }[] = [
-  { hold: null, networks: ["well", "out of reach", "refused", "rate limited", "killed at the read"] },
+  { hold: null, networks: ["well", "in part", "out of reach", "refused", "rate limited", "killed at the read"] },
   { hold: "read", networks: ["well", "out of reach", "read refused"] },
-  { hold: "send", networks: ["well", "answer lost", "refused", "rate limited"] },
+  { hold: "send", networks: ["well", "in part", "answer lost", "refused", "rate limited"] },
 ];
 
 /**
@@ -133,8 +138,11 @@ type Account = {
 
 /** What the account said before a call that may come to nothing. */
 type Earlier = Pick<Account, "asks" | "owed" | "shown">;
-/** One call for these values; `seenAt` is the time of the GitHub value the Human saw then. `isOver` once its answer said it is neither made nor kept. */
-type Asked = { values: Values; at: number; seenAt: number; before: Earlier; isOver?: true };
+/**
+ * One call for these values; `seenAt` is the time of the GitHub value the Human saw then. `isOver` once its answer said it is neither made nor
+ * kept, `gaveWay` where it said so for a later one, and `isInPart` once GitHub took a part of it, which ends it and all before it.
+ */
+type Asked = { values: Values; at: number; seenAt: number; before: Earlier; isOver?: true; gaveWay?: true; isInPart?: true };
 type World = { now: number; github: GitHub; account: Account };
 type Snapshot = { world: World; issue: Record<string, unknown>; rows: Record<string, Record<string, unknown>[]> };
 /** The tables that hold what the code keeps of a change, whole. */
@@ -150,6 +158,10 @@ class Play {
   hasSent = false;
   /** How many calls of the Human's are under way. */
   private underWay = 0;
+  /** The Human's calls of the event under way, the oldest first. */
+  private calls: Asked[] = [];
+  /** The rows a sync of the event under way sent and GitHub took. */
+  private landed: string[] = [];
   private readonly db: { query(sql: string): { all(...args: unknown[]): unknown[]; get(...args: unknown[]): unknown; run(...args: unknown[]): unknown } };
   private issueId = "";
   /** The states after one sync that a second one left as they should be. */
@@ -212,7 +224,16 @@ class Play {
     this.world.now += STEP_MS;
     setSystemTime(new Date(this.world.now));
     this.hasSent = false;
+    this.calls = [];
+    this.landed = [];
     await run();
+    for (const [at, { values, gaveWay }] of this.calls.entries()) {
+      if (gaveWay && this.calls.slice(at + 1).every(({ isOver }) => isOver)) this.wrong.push(`the change to ${JSON.stringify(values)} gave way to a later one, which came to nothing itself`);
+    }
+    for (const id of this.landed) {
+      const { value, state, why } = this.store.pendingChanges.get(id)!;
+      if (state !== "applied") this.wrong.push(`a sync's send of ${JSON.stringify(value)} landed, and its row says ${state} (${why})`);
+    }
   }
 
   // --- GitHub ---------------------------------------------------------------------------
@@ -245,7 +266,8 @@ class Play {
   }
 
   /** The writer of one call. `sender` is who makes it, and `kill` ends the run that does: a sync sends what waits, a call of the Human's what it asks for, and tmb a status of its own. */
-  private writer(sender: "sync" | "human" | "tmb", { network, beside, hold }: Sending, kill: () => void = () => {}): RemoteIssueWriter {
+  private writer(sender: "sync" | "human" | "tmb", sending: Sending, kill: () => void = () => {}): RemoteIssueWriter {
+    const { network, beside, hold } = sending;
     let isRead = false;
     const besides = async (when: When) => {
       if (beside?.when !== when) return;
@@ -278,13 +300,20 @@ class Play {
           if (sender !== "tmb") this.judgeSend(values, sender);
           this.hasSent = true;
           await besides("before it lands");
+          if (sender === "sync" && network === "well") this.landed.push(...this.live().filter(({ state, sendingUntil }) => state === "waiting" && sendingUntil !== null).map(({ id }) => id));
           if (network === "well" || network === "answer lost") this.change(sender === "tmb" ? "tmb" : "me", values);
+          if (network === "in part") {
+            const { updatedAt, values: held } = this.world.github;
+            // With no status asked for there is none to drop, so GitHub sets its own.
+            this.change("me", values.status === undefined ? values : { ...values, status: held.status! });
+            if (this.world.github.updatedAt !== updatedAt) sending.hasMoved = true;
+          }
           await besides("after it landed");
           if (network === "killed at the send") this.world.account.unheard.push({ at: this.tick() });
           await underWay("send");
           if (network === "refused") return { sent: true, status: 422, headers: {}, body: JSON.stringify({ message: "no" }) };
           if (network === "rate limited") return { sent: true, status: 429, headers: { "retry-after": "1" }, body: JSON.stringify({ message: "API rate limit exceeded" }) };
-          if (network !== "well") {
+          if (network !== "well" && network !== "in part") {
             this.world.account.unheard.push({ at: this.tick() });
             return offline;
           }
@@ -446,6 +475,7 @@ class Play {
       if (answer === null) return;
       const { changed, issue, dropped = "" } = answer;
       said = dropped;
+      if (changed.length > 0 && asked !== undefined && this.told(asked) !== "applied") this.wrong.push(`the change to ${JSON.stringify(asked.values)} is answered as made, and its row says ${this.told(asked)}`);
       // An answer that names a field as changed says GitHub took it, and shows the whole value as GitHub answered it.
       if (changed.length > 0) {
         for (const field of Object.keys(this.unit.first)) {
@@ -455,11 +485,16 @@ class Play {
       }
     } catch (error) {
       const { conflicts, message } = error as Error & { conflicts?: { field: string; theirs: Theirs; token: string }[] };
-      if (conflicts === undefined && !message.includes("was not changed")) throw error;
+      const isInPart = message.includes("did not take the status");
+      if (conflicts === undefined && !isInPart && !message.includes("was not changed")) throw error;
       said = message;
-      if (conflicts === undefined && asked !== undefined) {
+      if (isInPart) for (const field of Object.keys(this.unit.first)) account.recordReadAt[field] = this.world.now;
+      if (isInPart && asked !== undefined && this.isTakenInPart(asked, sending)) this.endInPart(asked, before, message);
+      else if (conflicts === undefined && asked !== undefined) {
         asked.isOver = true;
+        if (message.includes("is not kept: another change")) asked.gaveWay = true;
         while (account.asks?.isOver) Object.assign(account, account.asks.before);
+        if (account.asks?.isInPart) account.asks = account.owed = null;
         if (message.includes("is not kept: another change") && account.askedAt <= asked.at) this.wrong.push(`the change to ${JSON.stringify(asked.values)} is refused for a later one, and there is none: ${JSON.stringify(message)}`);
       }
       for (const { field, theirs, token } of conflicts ?? []) {
@@ -477,6 +512,33 @@ class Play {
     this.settleAsks();
   }
 
+  /**
+   * Whether GitHub took a part of a call whose status it dropped: the issue changed, or holds a part of what was asked for, from before
+   * even, that the change asked for before it would undo.
+   */
+  private isTakenInPart({ values, before }: Asked, { hasMoved }: Sending): boolean {
+    let earlier = before.asks;
+    while (earlier?.isOver) earlier = earlier.before.asks;
+    const isUndone = ([field, value]: [string, string | null]) => this.world.github.values[field] === value && earlier?.values[field] !== undefined && earlier.values[field] !== value;
+    return hasMoved === true || Object.entries(values).some(isUndone);
+  }
+
+  /** GitHub took a part of the last thing the Human asked for, so nothing asked for before is asked for any more, and the refusal says so of each change that ended with it. */
+  private endInPart(asked: Asked, before: readonly PendingChange[], message: string): void {
+    const { account, github } = this.world;
+    for (const { id, value, field } of before) {
+      const { state, why } = this.store.pendingChanges.get(id)!;
+      if (state === "waiting" || state === "conflict") this.wrong.push(`the change to ${JSON.stringify(value)} is live after GitHub took a part of a later one`);
+      // A later edit that waits by now took their place itself.
+      if (this.calls.at(-1) === asked && state === "discarded" && field === "state" && !/earlier change to its [^.]* is over/.test(message)) this.wrong.push(`the change to ${JSON.stringify(value)} ended (${why}), and the refusal does not say so: ${JSON.stringify(message)}`);
+    }
+    if (!message.includes(`it holds ${github.values.status}`) || !message.includes(github.values.state!)) this.wrong.push(`the refusal does not say what GitHub holds: ${JSON.stringify(message)}`);
+    asked.isInPart = true;
+    // A later edit may have been made meanwhile, which is then what is asked for.
+    if (account.asks === asked) account.asks = null;
+    if (account.owed === asked) account.owed = null;
+  }
+
   /** The Human is shown this value of GitHub's, both of a state and its status. */
   private show(field: string, theirs: Theirs, at: number): void {
     const parts = partsOf(field, theirs);
@@ -492,6 +554,7 @@ class Play {
     const seenAt = Math.min(...Object.values(account.shown).map(({ at }) => at));
     const ask = Object.entries(values).every(([field, value]) => record[field] === value) ? null : { values, at: this.world.now, seenAt, before: { asks, owed, shown } };
     account.asks = account.owed = ask;
+    if (ask !== null) this.calls.push(ask);
     account.askedAt = this.world.now;
     return ask ?? undefined;
   }
@@ -537,9 +600,10 @@ class Play {
     const add = (name: string, run: () => Promise<void>) => void events.push({ name, run });
     /** One event for each way its write can go; out of reach, it cannot read the issue either. */
     const addEach = (what: string, sends: typeof SENDS, run: (sending: Sending) => Promise<void>) => void events.push(...sends.map((way) => ({ name: `${what} (${way.name})`, run: () => run({ network: way.network, ...(way.sync === undefined ? {} : { beside: { when: way.sync, run: () => this.sync(alone("well")) } }) }), ...(way.name === "well" || way.network === "out of reach" ? {} : { plain: `${what} (well)` }) })));
-    for (const values of edits) addEach(`the Human sets ${said(values)}`, SENDS, (sending) => this.edit(values, sending));
+    const ways = "status" in this.unit.first ? [...SENDS, IN_PART] : "priority" in this.unit.first ? SENDS.filter(({ sync }) => sync === undefined) : SENDS;
+    for (const values of edits) addEach(`the Human sets ${said(values)}`, "state" in values && !("status" in values) ? SENDS : ways, (sending) => this.edit(values, sending));
     const isWaiting = this.live().some(({ state }) => state === "waiting");
-    addEach("a sync", SENDS.filter(({ network }) => network === "well" || (isWaiting && network === "answer lost")), (sending) => this.poll(sending));
+    addEach("a sync", ways.filter(({ network }) => network === "well" || (isWaiting && (network === "answer lost" || network === "in part"))), (sending) => this.poll(sending));
     for (const values of others) {
       if (Object.entries(values).some(([field, value]) => github.values[field] !== value)) add(`someone sets ${said(values)} on GitHub`, async () => this.change("other", values));
     }
@@ -550,7 +614,7 @@ class Play {
     if (conflict !== undefined) {
       const { field, theirs } = conflict;
       const token = theirs!.token!;
-      addEach("the Human answers with the token listed", SENDS, (sending) => this.answerListed(conflict, sending));
+      addEach("the Human answers with the token listed", ways, (sending) => this.answerListed(conflict, sending));
       if (account.token !== null && account.token !== token) add("the Human answers with the token of the last refusal", () => this.answer(account.token!, alone("well"), field === "state" ? "status" : field));
     }
     return events;
@@ -567,14 +631,15 @@ class Play {
   }
 
   private addOverlaps(events: Event[], call: string, older: (sending: Sending) => Promise<void>, goes: (network: Network) => boolean): void {
+    const can = (network: Network) => network !== "in part" || "status" in this.unit.first;
     for (const when of Object.keys(OLDER) as When[]) {
-      for (const network of OLDER[when].filter(goes)) {
+      for (const network of OLDER[when].filter((each) => goes(each) && can(each))) {
         const add = (what: string, run: () => Promise<void>, after?: () => Promise<void>) =>
           void events.push({ name: `${call} (${network}), and ${what} ${when}`, run: async () => (await older({ network, beside: { when, run } }), await after?.()) });
         add("a sync", () => this.sync(alone("well")));
         if ("status" in this.unit.first) for (const way of ["well", "out of reach", "refused"] as const) add(`tmb's move (${way})`, () => this.move(way));
         for (const { hold, networks } of NEWER) {
-          for (const way of networks) {
+          for (const way of networks.filter(can)) {
             if (hold === null) add(`a second edit (${way})`, () => this.edit(this.otherEdit(), alone(way)));
             else this.addHeld(add, hold, way);
           }

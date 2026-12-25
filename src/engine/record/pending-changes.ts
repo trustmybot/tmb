@@ -1,8 +1,10 @@
 // The Human's changes to mirrored issues: one row per edit and value, a state with its status being one, written before the remote is asked
 // and kept until the remote took it, the remote's newer change stood, or the Human answered. The issue's own row keeps the remote's value until then.
-// Of a value's live rows the newest is the one that counts. An older one stays beneath it only while the newer is on its way, so it is there
-// again, as it is by then, if the newer comes to nothing. A settled row stays, so what was asked for can still be read. The engine and the
-// syncer decide what becomes of a row (tools/handlers/pending-changes.ts); this file only finds and writes the rows.
+// Of a value's live rows the newest is the one that counts. A row ends by what the remote did with it. The older rows of its value end with
+// it once the remote took it, whole or in part, or once it is kept itself, as it then takes their place; while it is on its way they stay
+// beneath it, one that waits since then too, and one of them counts again if the remote takes nothing of it. A settled row stays, so what was
+// asked for can still be read; only one that was replaced while its own send was on its way still becomes `applied` where that send landed.
+// The engine and the syncer decide what becomes of a row (tools/handlers/pending-changes.ts); this file only finds and writes the rows.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { newId } from "../platform/index.ts";
@@ -94,6 +96,10 @@ export const isSending = ({ sendingUntil }: PendingChange, now: number): boolean
 /** Why a change was settled that the Human asked for another value after. */
 export const REPLACED = "the Human asked for another value later";
 
+const isLive = ({ state }: { state: PendingChangeState }): boolean => (LIVE_PENDING_CHANGE_STATES as readonly PendingChangeState[]).includes(state);
+/** Whether a change was settled as a newer one took its place, whatever its own send came to. */
+export const isReplaced = ({ state, why }: { state: PendingChangeState; why: string | null }): boolean => state === "discarded" && why === REPLACED;
+
 /** The newest change of each value, of changes in the order they were asked for. */
 const newestOf = (changes: readonly PendingChange[]): PendingChange[] => changes.filter(({ issueId, field }, at) => !changes.slice(at + 1).some((later) => later.issueId === issueId && later.field === field));
 
@@ -126,13 +132,13 @@ export class PendingChangeRepository {
     });
   }
 
-  /** Changes a live row; one already settled stays as it is. A new state ends the send that led to it. Writes nothing when nothing differs. */
+  /** Changes a live row; one already settled stays as it is, but one replaced by a newer change whose own send landed is `applied`. A new state ends the send that led to it. Writes nothing when nothing differs. */
   update(actor: Actor, id: string, { base, theirs, sendingUntil, ...rest }: PendingChangeUpdate): void {
     this.log.transaction(() => {
-      const row = this.log.db.query(`SELECT * FROM pending_changes WHERE id = ? AND ${LIVE_PENDING_CHANGES}`).get(id) as Record<string, unknown> | null;
-      if (row === null) return;
+      const row = this.log.db.query("SELECT * FROM pending_changes WHERE id = ?").get(id) as PendingChangeRow | null;
+      if (row === null || !(isLive(row) || (isReplaced(row) && rest.state === "applied"))) return;
       const wanted = { ...rest, ...(base === undefined ? {} : { base: JSON.stringify(base) }), ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: rest.state === undefined ? sendingUntil : null };
-      const data = Object.fromEntries(Object.entries(wanted).filter(([column, value]) => value !== undefined && row[column] !== value));
+      const data = Object.fromEntries(Object.entries(wanted).filter(([column, value]) => value !== undefined && row[column as keyof PendingChangeRow] !== value));
       if (Object.keys(data).length > 0) this.log.update(actor, "pending_change", id, data);
       if (rest.state !== undefined) this.settleOlder(actor, this.get(id)!);
     });
@@ -140,10 +146,16 @@ export class PendingChangeRepository {
 
   /** Once a change is anything but on its way or given up, the older ones of its value are replaced by it. */
   private settleOlder(actor: Actor, change: PendingChange): void {
-    if (change.state === "sending" || change.state === "discarded") return;
-    for (const { id, field } of this.live(change.issueId)) {
-      if (field === change.field && id < change.id) this.update(actor, id, { state: "discarded", why: REPLACED });
-    }
+    if (change.state !== "sending" && change.state !== "discarded") this.replaceOlder(actor, change);
+  }
+
+  /** Ends the older live changes of the change's value, or those `isOver` holds for, as replaced by it. Answers them. */
+  replaceOlder(actor: Actor, { id, issueId, field }: PendingChange, isOver: (older: PendingChange) => boolean = () => true): PendingChange[] {
+    return this.log.transaction(() => {
+      const over = this.live(issueId).filter((older) => older.field === field && older.id < id && isOver(older));
+      for (const older of over) this.update(actor, older.id, { state: "discarded", why: REPLACED });
+      return over;
+    });
   }
 
   get(id: string): PendingChange | null {

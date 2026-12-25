@@ -1723,7 +1723,7 @@ describe("two writes of one value at a time", () => {
     const sentBefore = remote.sent.length;
     await poll(remote);
     expect(remote.sent).toHaveLength(sentBefore);
-    expect(only().state).toBe("superseded");
+    expect(changes().map(({ state }) => state)).toEqual(["applied", "superseded"]);
   });
 
   test.each(["out of reach", "in conflict"])("an older edit that was never sent, %s, leaves the newer title and says what of it is kept", async (how) => {
@@ -1810,6 +1810,121 @@ describe("two writes of one value at a time", () => {
     await poll(remote);
     expect(remote.sent).toEqual([{ title: "Later" }]);
     expect(only()).toMatchObject({ value: "Later", state: "applied" });
+  });
+});
+
+describe("a newer edit GitHub takes only in part, or not at all, over an older change", () => {
+  type Values = Record<string, unknown>;
+  const names = (key: "name" | "login", list: string[]) => list.map((name) => ({ [key]: name }));
+  /** GitHub and a record that hold it open and Todo, with the assignee ann and the label area/tests. */
+  async function ready(): Promise<GitHub> {
+    const remote = await synced();
+    remote.change({ status: { name: "Todo" }, assignees: names("login", ["ann"]), labels: names("name", ["area/tests"]) }, "2026-11-27T00:00:00Z");
+    await poll(remote);
+    return remote;
+  }
+  /** GitHub takes of the next write only this, and answers with what it holds. */
+  const takes = (remote: GitHub, part: Values) => {
+    remote.inTheWay.write = () => {
+      remote.inTheWay.write = undefined;
+      if (Object.keys(part).length > 0) remote.change(part, later(0));
+      return ok(remote.issue());
+    };
+  };
+  const rowsOf = (field: string) => withStore((store) => store.pendingChanges.list(issueId()).filter((row) => row.field === field).map(({ state }) => state));
+  const REPLACED_IT = "is over and no sync sends it: you asked for another value later, and GitHub holds a part of that one.";
+
+  const TAKEN: { field: string; how: string; older: Values; newer: Values; part: Values; holds: string }[] = [
+    { field: "state", how: "a close without its status", older: { status: "in_progress" }, newer: { status: "done" }, part: { state: "closed" }, holds: "it holds todo, with the issue closed" },
+    { field: "assignees", how: "one of two assignees", older: { assignees: ["ann", "bob"] }, newer: { assignees: ["cy", "ghost"] }, part: { assignees: names("login", ["cy"]) }, holds: "assignees (it holds cy)" },
+    { field: "labels", how: "one of two labels", older: { labels: [] }, newer: { labels: ["area/tests", "theme/docs-drift", "theme/tech-debt"] }, part: { labels: names("name", ["area/tests", "theme/docs-drift"]) }, holds: "labels (it holds area/tests, theme/docs-drift)" },
+    { field: "assignees", how: "only the removal of an assignee", older: { assignees: ["ann", "bob"] }, newer: { assignees: ["ghost"] }, part: { assignees: [] }, holds: "assignees (it holds none)" },
+    { field: "state", how: "nothing, but the issue is open already, which the older close would undo", older: { status: "done" }, newer: { status: "in_progress" }, part: {}, holds: "it holds todo, with the issue open" },
+  ];
+  test.each(TAKEN)("of a $field, $how: the older change is over, no sync sends it, and the refusal says so", async ({ field, older, newer, part, holds }) => {
+    const remote = await ready();
+    await edit(down, older);
+    takes(remote, part);
+    const { message } = await refusal(edit(remote.writer, newer));
+    expect(message).toContain(holds);
+    expect(message).toMatch(/Your earlier change to its [a-z, ]+ is over/);
+    expect(message).toContain(REPLACED_IT);
+    expect(message).not.toContain("still waits");
+    expect(rowsOf(field)).toEqual(["discarded", "discarded"]);
+    const held = structuredClone(remote.issue());
+    for (let sync = 0; sync < 2; sync++) await poll(remote);
+    expect(remote.sent).toEqual([]);
+    expect(remote.issue()).toEqual(held);
+  });
+
+  test.each([
+    { field: "state", older: { status: "in_progress" }, newer: { status: "in_review" }, sent: { status: "In progress" } },
+    { field: "assignees", older: { assignees: ["ann", "bob"] }, newer: { assignees: ["Ann", "ghost"] }, sent: { assignees: ["ann", "bob"] } },
+    { field: "labels", older: { labels: ["area/tests", "theme/docs-drift"] }, newer: { labels: ["area/tests", "theme/tech-debt"] }, sent: { labels: ["area/tests", "theme/docs-drift"] } },
+  ])("of a $field, nothing: the older change still waits, and the next sync sends it", async ({ field, older, newer, sent }) => {
+    const remote = await ready();
+    await edit(down, older);
+    takes(remote, {});
+    expect((await refusal(edit(remote.writer, newer))).message).toEndWith(`Your earlier change to its ${field} is kept and still waits.`);
+    expect(rowsOf(field)).toEqual(["waiting", "discarded"]);
+    await poll(remote);
+    expect(remote.sent).toEqual([sent]);
+  });
+
+  /** An edit of the assignees that met someone's change to cy, and its token. */
+  async function inConflict(): Promise<{ remote: GitHub; token: string }> {
+    const remote = await ready();
+    remote.change({ assignees: names("login", ["cy"]) }, later(0), "AssignedEvent");
+    const { conflicts } = await refusal(edit(remote.writer, { assignees: ["ann", "bob"] }));
+    return { remote, token: conflicts[0].token };
+  }
+
+  test.each([{ how: "a part", part: { assignees: names("login", ["dan"]) }, answer: ["dan", "ghost"] }, { how: "a part GitHub held already", part: {}, answer: ["cy", "ghost"] }])("an answer to a conflict taken in $how leaves no conflict with the value and token from before it", async ({ part, answer }) => {
+    const { remote, token } = await inConflict();
+    takes(remote, part);
+    expect((await refusal(edit(remote.writer, { assignees: answer, replace_remote: { assignees: token } }))).message).toContain(REPLACED_IT);
+    expect(rowsOf("assignees")).toEqual(["discarded", "discarded"]);
+    await poll(remote);
+    expect(remote.sent).toEqual([]);
+  });
+
+  test("an answer a sync sends, taken in part, waits for the Human without the value and token from before it", async () => {
+    const { remote, token } = await inConflict();
+    await edit(down, { assignees: ["dan", "ghost"], replace_remote: { assignees: token } });
+    takes(remote, { assignees: names("login", ["dan"]) });
+    await poll(remote);
+    expect(only()).toMatchObject({ state: "conflict", why: expect.stringContaining("holds dan"), theirs: null });
+  });
+
+  test.each(["is refused for good", "lands"])("an edit that ended out of reach while a newer one was on its way: it waits beneath that one, which %s", async (end) => {
+    const remote = await ready();
+    const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const older = edit(async (...asked) => (await first.promise, down(...asked)), { title: "First" });
+    const newer = edit(async (...asked) => (await second.promise, remote.writer(...asked)), { title: "Second" }).catch((error: Error) => error);
+    first.resolve();
+    expect((await older).pending).toMatchObject([{ value: "First", state: "waiting", why: expect.stringContaining("a newer change of yours to it is on its way") }]);
+    if (end !== "lands") remote.inTheWay.write = () => ((remote.inTheWay.write = undefined), status(422));
+    second.resolve();
+    await newer;
+    expect(rowsOf("title")).toEqual(end === "lands" ? ["discarded", "applied"] : ["waiting", "discarded"]);
+    await poll(remote);
+    expect(remote.issue().title).toBe(end === "lands" ? "Second" : "First");
+  });
+
+  test("a send that lands after a newer edit began to wait is applied, a sync's too", async () => {
+    const remote = await ready();
+    const waitBeside = (title: string) => {
+      remote.inTheWay.writing = async () => {
+        remote.inTheWay.writing = undefined;
+        await edit(down, { title });
+      };
+    };
+    waitBeside("Newer");
+    expect((await edit(remote.writer, { title: "First" })).changed).toEqual(["title"]);
+    expect(rowsOf("title")).toEqual(["applied", "waiting"]);
+    waitBeside("Newest");
+    await poll(remote);
+    expect(rowsOf("title")).toEqual(["applied", "applied", "waiting"]);
   });
 });
 

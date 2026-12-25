@@ -491,7 +491,8 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 | That it took the change | `applied`, and the field is in `changed` |
 | Nothing, or that it cannot now: no network, no `gh`, no sign-in, a rate limit, a 5xx, an answer that cannot be read | Kept as `waiting`; the call answers with `pending`, not with the field in `changed` |
 | Another value than the one the record last read | Kept as `conflict`, and the call is refused with both values. The call's other fields are kept as `waiting` |
-| A refusal that trying again would not change: no write access, gone, a value it does not take | Refused, and the row is `discarded` with the reason. An earlier change of the value that waited, or was in conflict, is again the one that counts |
+| A part of the value: the state without its status, or some names of a list | Refused, and the row is `discarded` with what the remote holds, which the refusal says too. [Every older change of the value is over](#when-an-older-change-of-a-value-ends) |
+| A refusal that trying again would not change: no write access, gone, a value it does not take; or an answer that shows it took nothing | Refused, and the row is `discarded` with the reason. An earlier change of the value that waited, or was in conflict, is again the one that counts |
 
 **The Human is shown what waits in three places outside the issue itself.**
 
@@ -503,15 +504,39 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 
 **What a row holds from its first moment.** Once an edit passed the checks made before GitHub is asked, one transaction writes a row for each value: the value, the `base` it replaces, when it was asked for, the state `sending`, and in `sending_until` the mark of the call that sends it. Every rule below holds for it from then on. No sync takes it while the mark lasts, two minutes that begin anew right before each write; the end of the call says what became of it. An agent's write and tmb's own make no row.
 
-**The newest row of a value is the one that counts.** Only it is sent. An older one stays as it is while the newer is on its way, and is `discarded` as replaced once the newer landed, waits or is in conflict.
+**The newest row of a value is the one that counts.** Only it is sent, and [the older ones](#when-an-older-change-of-a-value-ends) end with it or count again.
 
 | State | Who moves it | To | When |
 |---|---|---|---|
-| `sending` | The call that made it | `applied`, `waiting`, `conflict` or `discarded` | The call ends: the remote took it, could not take it now, holds another value, or refused it for good. It is also `discarded` where it was not taken and a newer edit was made meanwhile |
+| `sending` | The call that made it | `applied`, `waiting`, `conflict` or `discarded` | The call ends: the remote took it, could not take it now, holds another value, or refused it for good or took only a part |
+| `sending` | A newer edit | `discarded` | The newer one landed, whole or in part, waits or is in conflict |
+| `discarded`, as replaced | The call or the sync that sent it | `applied` | Its own send landed after all. No other settled row changes |
 | `sending` | A sync | `waiting` | The mark ran out, as the run was killed |
 | `waiting` | A sync | `applied`, `superseded` or `conflict` | It sent the change, or found what GitHub holds |
 | `conflict` | A sync | `conflict` | GitHub's value changed again, which it shows in `theirs` |
-| `waiting`, `conflict` | The Human | `discarded` | They keep GitHub's value, or a newer edit or an answer of theirs took its place |
+| `waiting`, `conflict` | The Human | `discarded` | They keep GitHub's value, or a newer edit or an answer of theirs landed, whole or in part, waits or is in conflict |
+
+#### When an older change of a value ends
+
+**A row ends by what GitHub did with it, and the older rows of its value end once GitHub took any part of it.** They are then `discarded` with "the Human asked for another value later", and no sync sends one.
+
+| What becomes of the newer change | The older one |
+|---|---|
+| On its way | Stays beneath it, also one that ends out of reach, or in conflict, meanwhile |
+| Taken whole | Over |
+| Taken in part | Over, and the refusal says so |
+| Kept, as `waiting` or `conflict` | Over, as the newer one takes its place and only the Human gives it up |
+| Refused for good, or GitHub took nothing of it | Counts again, as it is by then |
+
+- **What is a part.** GitHub took a part when the write changed the value it holds. It also counts when GitHub holds a part of what was asked for from before the write, and the older change would undo that: the Human asked for it last, whoever set it. A list's parts are its names, and a state with its status has those two.
+- **Example, the close taken without its status.** The Human sets an issue to In progress with no network, which waits. Back online they close it as done, and GitHub, as for an account without triage access, takes the closed state and drops the status. The refusal says that GitHub holds the issue closed and which status, and "Your earlier change to its state, status is over and no sync sends it: you asked for another value later, and GitHub holds a part of that one". The next sync does not reopen the issue.
+- **Example, one name of two.** The assignees `ann, bob` wait, and the Human then asks for `cy, ghost`, of which GitHub takes `cy`. The older list is over.
+- **Example, nothing taken.** The labels `bug, ui` wait over `bug`, and the Human then asks for `bug, api`, which GitHub drops. It still holds `bug`, which the older change keeps too, so that one counts again and the next sync sends it.
+- **Example, held already.** A close waits, and the Human then sets In review, which GitHub drops while the issue is open. "Open" is a part of that later edit, and the close would undo it, so the close is over.
+- **Example, both came to nothing.** "First" cannot reach GitHub while "Second" is on its way, so it waits beneath it. GitHub refuses "Second" for good, and the next sync sends "First".
+- **An answer to a conflict taken in part** ends the conflict the same way. One a sync sent stays a conflict that says what GitHub holds, and no longer has the value and the token from before the write.
+- **Edge case.** GitHub's answer leaves the field out, so it is not known whether it took anything. The older change counts again, but the value stays [guarded](#the-guard-of-a-value), so the Human is asked before it is sent.
+- **Edge case.** A send lands after a newer edit began to wait. Its row is `applied`, as it was made, and the newer one still waits.
 
 **The next sync sends what waits.** After it read a repo's issues, under the same claim that keeps two polls apart, it sends each `waiting` row through the same writer, compared with the row's own base, and records what the remote then holds as the Human's change.
 
@@ -521,7 +546,8 @@ stateDiagram-v2
     sending --> applied: the remote took it, or holds it already
     sending --> waiting: the remote is out of reach, or the run was killed
     sending --> conflict: the remote holds another value
-    sending --> discarded: the remote refuses it for good, or a newer edit takes its place
+    sending --> discarded: the remote refuses it for good or takes only a part, or a newer edit takes its place
+    discarded --> applied: replaced while its own send was on its way, which landed
     waiting --> applied: the remote took it, or holds it already
     waiting --> superseded: the remote's change is newer
     waiting --> conflict: the Human's change is newer, the value is guarded, or the remote refuses it for good
@@ -534,7 +560,7 @@ stateDiagram-v2
 - **Example, conflict.** `ann` retitles the issue on GitHub at 10:00, and the Human retitles it at 11:00 with no network. The next sync finds the Human's change is newer: nothing is sent, and the row waits as `conflict`. The Human sends the title again with `replace_remote`, which is a new row that is `applied` and takes its place, or passes `take_remote ["title"]` and it is `discarded`.
 - **Which is newer** is GitHub's time of the change against this machine's time of the edit. For a body, a type, or a status changed without its state GitHub gives only the issue's `updated_at`, which may be later than the field's own change; in doubt GitHub's value stands, and the edit stays readable as `superseded`. Of a guarded value no time decides: the Human is asked.
 - **Only what may be sent is sent.** The settings in force are read right before the write. A change to labels, type, assignees or priority waits while `sync.issues.direction` or `sync.issues.push` does not send it, and any change waits while the issue's repo has sync off; `why` names the setting. A waiting title, body, state, status or milestone is sent whatever the direction, as a live edit is. A close waits while a task on the issue is not finished. A poll the two-minute floor holds, one of a repo with sync off, and the listener's partial poll send nothing.
-- **An edit made while another of the value is on its way waits.** That is the one rule for an edit made during a send, a sync's or an edit's own, and in the two minutes after a run that was killed in one: what GitHub holds may be that send's own value, so nobody is asked about it, and a later sync sends the edit. Beside an edit that is only reading the issue, the newer one is sent at once and the older called off. An older edit that did not land is not kept, and its answer says so: "Your change to its title is not kept: another change of yours to it was made while this one was on its way, and takes its place". Taking a change back is refused while it is on its way.
+- **An edit made while another of the value is on its way waits.** That is the one rule for an edit made during a send, a sync's or an edit's own, and in the two minutes after a run that was killed in one: what GitHub holds may be that send's own value, so nobody is asked about it, and a later sync sends the edit. Beside an edit that is only reading the issue, the newer one is sent at once and the older called off. An older edit that did not land waits beneath the newer while that is on its way, and is not kept once the newer landed or waits; its answer then says so: "Your change to its title is not kept: another change of yours to it was made while this one was on its way, and takes its place". Taking a change back is refused while it is on its way.
   - **Example.** The Human saves the title "First" in one tab and, while it is being sent, "Second" in another. "Second" waits. "First" lands or is refused, and the next sync sends "Second" with no question. The same where "Second" could not be read or sent at all.
   - **Edge case.** The answer to "First" is lost, or its run is killed. "Second" still waits, but the value is [guarded](#the-guard-of-a-value), so the next sync shows the Human what GitHub holds before "Second" replaces it.
   - **Edge case.** A change "Kept" waits, and "First" and then "Second" are both refused for good. "Kept" is as it was, and the next sync sends it.
@@ -1144,7 +1170,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 
 #### `pending_changes`
 
-**One row per value of a mirrored issue in each edit of the Human's, written before the remote is asked.** [What becomes of one](#a-change-the-remote-did-not-take-yet-is-kept). The issue's own row keeps the remote's value until the remote took the change. A live row is `sending`, `waiting` or `conflict`, and of a value's live rows the newest, by `id`, counts; a settled row stays and never changes again. Record kind `pending_change`.
+**One row per value of a mirrored issue in each edit of the Human's, written before the remote is asked.** [What becomes of one](#a-change-the-remote-did-not-take-yet-is-kept). The issue's own row keeps the remote's value until the remote took the change. A live row is `sending`, `waiting` or `conflict`, and of a value's live rows the newest, by `id`, counts; a settled row stays, and changes only where [a replaced one's own send landed](#when-an-older-change-of-a-value-ends). Record kind `pending_change`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|

@@ -77,7 +77,7 @@ import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { notTaken, recordAnswer, sentBody } from "./mirrored-issue.ts";
-import { changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, humanEdit, keepEdit, notKept, outlooks, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
+import { changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, humanEdit, keepEdit, notKept, olderOver, outlooks, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -1052,18 +1052,20 @@ export class IssueService {
     const priorityAlone: HumanEdit = { ...asked, edit: { priority: edit.priority } };
     const untaken = notTaken(answered.edit, held);
     const whyLeft = asked.write.calledOff ?? left?.why;
-    const unkept = this.store.transaction(() => {
+    const { unkept, over } = this.store.transaction(() => {
       const fields = SENT_FIELDS.filter((field) => changes[field] !== undefined && field !== left?.field);
       recordAnswer(this.store, this.actor, row, new Set(fields), answer);
-      settleEdit(this.store, answered, untaken, answer);
+      const over = settleEdit(this.store, answered, untaken, answer);
       const newer = left?.temporary ? keepEdit(this.store, priorityAlone, whyLeft!) : left && dropEdit(this.store, priorityAlone, left.why);
       endTaken(asked, answer, untaken);
-      return newer ?? [];
+      return { unkept: newer ?? [], over };
     });
     // What the same call did change, and what of an earlier change to a field the remote did not take still waits.
     const taken = editedFields(answered.edit).filter((field) => !untaken.some((each) => each.field === field));
     const refusedFields = [...untaken.map(({ field }) => field), ...(left === undefined || left.temporary ? [] : [left.field])];
-    const kept = refusedFields.length === 0 ? [] : shownPending(this.store, id, refusedFields);
+    // A newer change, made while this one was on its way, is not told as an earlier one.
+    const isEarlier = ({ id: other }: { id: string }) => asked.changes.every((change) => other < change.id);
+    const kept = refusedFields.length === 0 ? [] : shownPending(this.store, id, refusedFields).filter(isEarlier);
     const priorityLeft = (): string => {
       if (unkept.length > 0) return ` Its priority was not changed: ${whyLeft}${left!.unheard ? "; that change may have reached GitHub all the same" : ""}. ${notKept(priorityAlone.edit, unkept)}`;
       const { sent, text } = outlooks(this.store, row, ["priority"])[0]!;
@@ -1073,12 +1075,13 @@ export class IssueService {
       ...(taken.length === 0 ? [] : [` The remote did take its ${taken.join(", ")}, which is recorded.`]),
       ...(left === undefined ? [] : [left.temporary ? priorityLeft() : ` Its priority was not changed either: ${left.why}.`]),
       ...(kept.length === 0 ? [] : [` Your earlier change to its ${kept.map(({ field }) => field).join(", ")} is kept and still waits.`]),
+      ...(over.length === 0 ? [] : [` ${olderOver(over)}`]),
       ...dropped.map((line) => ` ${line}`),
     ].join("");
     if (untaken.some(({ field }) => field === "status")) {
       throw new HandlerError(
         "refused",
-        `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, which is recorded. Statuses may be unavailable in that repository, or need triage access.${besides}`,
+        `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, with the issue ${held.state}, which is recorded. Statuses may be unavailable in that repository, or need triage access.${besides}`,
       );
     }
     // `differing` are the fields the remote holds otherwise, which the record took; `unnamed` those its answer left out, of which nothing was recorded.
