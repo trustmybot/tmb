@@ -1,14 +1,14 @@
 // The keys of the config file that tmb no longer takes: a retired key is warned about with the
 // key that replaced it, and `tmb doctor --fix` removes it; a key tmb does not know at all is
-// reported apart and never removed (CONFIG.md, "Retired keys").
+// reported apart and never removed (CONFIG.md, "Retired keys"). A comment that holds an API key is named by its line.
 import path from "node:path";
-import { configFilePath, configFileText, isKnownKey, PROJECT_DIR_NAME, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, withoutKeys } from "../../../engine/index.ts";
+import { configFilePath, configFileText, isKnownKey, keyCommentLines, PROJECT_DIR_NAME, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, withoutKeys } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { Finding } from "./types.ts";
 
 const CHECK = "config keys";
 
-/** The findings on the top-level keys of the project's config file; none when there is no file or it does not parse, which the record check reports. */
+/** The findings on the top-level keys and the comments of the project's config file; none when there is no file or it does not parse, which the record check reports. */
 export function retiredKeysCheck(projectDir: string): Finding[] {
   const folder = path.join(projectDir, PROJECT_DIR_NAME);
   const text = configFileText(folder);
@@ -44,6 +44,9 @@ export function retiredKeysCheck(projectDir: string): Finding[] {
   const unknown = keys.filter((key) => !isKnownKey(key));
   if (unknown.length > 0) {
     findings.push(finding(CHECK, { status: "warn", summary: `${file} sets ${unknown.length === 1 ? "a key" : "keys"} tmb does not know: ${unknown.map(withoutKeys).join(", ")}`, fix: { say: "check the spelling against the keys the config file writes, or delete the line by hand: tmb never removes a key it does not know" } }));
+  }
+  for (const line of keyCommentLines(text)) {
+    findings.push(finding(CHECK, { status: "warn", summary: `${file}:${line}: a comment has the shape of an API key or a private key`, fix: { say: "take it out of the file by hand, then revoke it with its vendor, as it stood in a plain file" } }));
   }
   if (findings.length === 0) findings.push(finding(CHECK, { status: "ok", summary: "the config file holds no retired or unknown key" }));
   return findings;

@@ -185,6 +185,39 @@ describe("a published skill at an address with credentials", () => {
     expect(JSON.stringify([vet, installed, skillRows()]) + events).not.toContain(SECRET);
   });
 
+  /** Records the skill as an older tmb did: under the address as it was typed. */
+  const recordOld = (state: "installed" | "broken") =>
+    withStore((store) => store.recordExtensionInstall({ kind: "skill", name: "pdf-forms", source: `${ADDRESS}#${from.path}@${tagged}`, attachments: [{ roles: ["worker"], commit: tagged, sha256: "0" }], broken: state === "broken" }, HUMAN));
+
+  test.each([["with credentials", ADDRESS], ["with none", "https://example.com/o/r.git"], ["with others", "https://example.com/o/r.git?token=made-up-other"]])("recorded by an older tmb with them is installed again with no removal, from the address %s", (_, address) => {
+    recordOld("installed");
+    const again = withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["designer"], { ...from, url: address, commit: tagged }, HUMAN));
+    expect(again).toMatchObject({ state: "installed", roles: ["designer"], source: `https://example.com/o/r.git#${from.path}@${tagged}` });
+    expect(skillRows()).toHaveLength(1);
+  });
+
+  test("recorded broken by an older tmb with them is installed again in its own row", () => {
+    recordOld("broken");
+    const again = withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["designer"], { ...from, url: ADDRESS, commit: tagged }, HUMAN));
+    expect(again.state).toBe("installed");
+    expect(existsSync(path.join(skillFolder("pdf-forms"), "SKILL.md"))).toBe(true);
+    expect(skillRows()).toHaveLength(1);
+  });
+
+  test("recorded with them still holds the name against another source or commit, and the refusal leaves them out", () => {
+    recordOld("installed");
+    for (const other of [{ ...from, url: "https://other.example/o/r.git", commit: tagged }, { ...from, url: ADDRESS, commit: head }]) {
+      let message = "";
+      try {
+        withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["worker"], other, HUMAN));
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toContain("is held already by the published skill from https://example.com/o/r.git#");
+      expect(message).not.toContain(SECRET);
+    }
+  });
+
   test("is refused without them when the fetch fails", () => {
     expect(() => vetPublishedSkill(host, ADDRESS, from.path, "no-such-ref")).toThrow("fetching no-such-ref from https://example.com/o/r.git failed");
   });

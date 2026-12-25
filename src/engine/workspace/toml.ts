@@ -67,6 +67,14 @@ function basicStringText(quoted: string): string {
   }
 }
 
+/** A comment of a TOML text: its 1-based line, and what follows its `#`. */
+export type TomlComment = { line: number; text: string };
+
+/** The comments of a TOML text that parses, in its order. */
+export function tomlComments(text: string): TomlComment[] {
+  return scanToml(text).comments;
+}
+
 /**
  * The 1-based line each key of a TOML text is set on, by its path of keys: a table's header line,
  * a key's own line, and for each table a dotted key or header passes through, the first line that
@@ -75,6 +83,13 @@ function basicStringText(quoted: string): string {
  * text that parses; it never throws, and a path it did not see reads null.
  */
 export function tomlKeyLines(text: string): (path: readonly string[]) => number | null {
+  const { found } = scanToml(text);
+  return (path) => found.get(JSON.stringify(path)) ?? null;
+}
+
+/** One pass over a TOML text: the line of each path of keys, the path as JSON, and the comments. */
+function scanToml(text: string): { found: ReadonlyMap<string, number>; comments: TomlComment[] } {
+  const comments: TomlComment[] = [];
   const found = new Map<string, number>();
   const record = (path: readonly string[], line: number): void => {
     for (let length = 1; length <= path.length; length++) {
@@ -89,6 +104,11 @@ export function tomlKeyLines(text: string): (path: readonly string[]) => number 
   };
   const skipToLineEnd = (): void => {
     while (at < text.length && text[at] !== "\n") at++;
+  };
+  const skipComment = (): void => {
+    const start = at + 1;
+    skipToLineEnd();
+    comments.push({ line, text: text.slice(start, at) });
   };
   const skipString = (quote: string): void => {
     const triple = quote.repeat(3);
@@ -142,7 +162,7 @@ export function tomlKeyLines(text: string): (path: readonly string[]) => number 
         continue;
       }
       if (char === "#") {
-        skipToLineEnd();
+        skipComment();
         continue;
       }
       if (char === "\n") line++;
@@ -159,13 +179,16 @@ export function tomlKeyLines(text: string): (path: readonly string[]) => number 
     if (char === "\n") {
       line++;
       at++;
-    } else if (char === "#" || char === "\r") {
+    } else if (char === "#") {
+      skipComment();
+    } else if (char === "\r") {
       skipToLineEnd();
     } else if (char === "[") {
       at += text[at + 1] === "[" ? 2 : 1;
       table = readKey();
       record(table, line);
-      skipToLineEnd();
+      while (at < text.length && text[at] !== "\n" && text[at] !== "#") at++;
+      if (text[at] === "#") skipComment();
     } else {
       record([...table, ...readKey()], line);
       skipBlanks();
@@ -174,5 +197,5 @@ export function tomlKeyLines(text: string): (path: readonly string[]) => number 
     }
     if (at === start) at++;
   }
-  return (path) => found.get(JSON.stringify(path)) ?? null;
+  return { found, comments };
 }
