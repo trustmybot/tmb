@@ -9,7 +9,6 @@ import {
   capitalized,
   type Column,
   DataTable,
-  DeliveryLink,
   authorCell,
   badge,
   durationText,
@@ -27,19 +26,18 @@ import {
   ModelMenu,
   modelTokensCell,
   NO_MODEL_CELL,
-  NOT_IN_PULL_REQUEST,
   MayComeFrom,
   PullRequestLink,
   RemoteLink,
   readChoice,
   repoRead,
+  ReviewedDelivery,
   runAmountCell,
   runDurationCell,
   runModelText,
   runTokensCell,
   runTokenTotal,
   statusText,
-  taskCount,
   type TableSort,
   textValues,
   timeRangeField,
@@ -237,18 +235,6 @@ const remoteCheckCell = (r: Row) => (
     <div className="mt-1 max-w-md text-xs whitespace-normal empty:hidden">
       <MayComeFrom tasks={r['may_come_from'] as LinkedTask[]} />
     </div>
-  </>
-);
-
-/** A review of several tasks at once: how many it covers, and a link to what they deliver. */
-const ReviewedDelivery = ({ delivery }: { delivery: WorkDelivery }) => (
-  <>
-    {`review covering ${taskCount(delivery.tasks)}`}
-    <span className="text-fg-muted">
-      {delivery.pull_request === null ? ' for ' : ' in '}
-      <DeliveryLink delivery={delivery} />
-      {delivery.pull_request === null ? ` · ${NOT_IN_PULL_REQUEST}` : null}
-    </span>
   </>
 );
 

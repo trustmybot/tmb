@@ -180,43 +180,77 @@ export function pullRequestDetail(
 
 /** What the binding rule reads of a task; `closed_at` is null while it is not done. */
 export type BindableTask = { id: string; feature_id: string | null; commit_sha: string | null; closed_at: string | null };
-/** A pull request of a task's branch; `ended_at` is null while it is open, and `commits_read` says the record holds its whole commit list. */
-type BranchPullRequest = BoundPullRequest & { ended_at: string | null; commits_read: boolean; holds: (commit: string) => boolean };
+/** A pull request that can deliver a task's work; `ended_at` is null while it is open, and `commits_read` says the record holds its whole commit list. */
+type DeliveringPullRequest = BoundPullRequest & { ended_at: string | null; commits_read: boolean; holds: (commit: string) => boolean };
 
 /**
- * The one pull request a task belongs to, of `ofBranch`, its branch's pull requests oldest first: the earliest whose
- * commits hold the task's commit. An ended one before it whose list cannot tell, as it was not read in full, takes the
- * task when it ended at or after the task closed, the earliest such. With neither, the task goes to the newest open
- * one. Null when none takes it.
+ * The one pull request a task belongs to, of `candidates`, those that can deliver its work, oldest first: one that
+ * merged before an open one, and an open one before one closed without merging. Of the merged ones, and likewise of the
+ * closed, it is the earliest whose commits hold the task's commit; one before it whose list cannot tell, as it was not
+ * read in full, takes the task when it ended at or after the task closed, the earliest such. Of the open ones it is one
+ * that holds the commit, else the newest. Null when none takes it.
  */
-export function pullRequestOfTask<P extends Pick<BranchPullRequest, "ended_at" | "commits_read" | "holds">>(task: BindableTask, ofBranch: readonly P[]): P | null {
+export function pullRequestOfTask<P extends Pick<DeliveringPullRequest, "state" | "ended_at" | "commits_read" | "holds">>(task: BindableTask, candidates: readonly P[]): P | null {
   const commit = task.commit_sha;
-  const holder = commit === null ? -1 : ofBranch.findIndex((pullRequest) => pullRequest.holds(commit));
   const closed = task.closed_at === null ? null : Date.parse(task.closed_at);
-  const byTime = (holder === -1 ? ofBranch : ofBranch.slice(0, holder)).find(
-    (pullRequest) => pullRequest.ended_at !== null && closed !== null && (commit === null || !pullRequest.commits_read) && Date.parse(pullRequest.ended_at) >= closed,
-  );
-  return byTime ?? ofBranch[holder] ?? ofBranch.findLast((pullRequest) => pullRequest.ended_at === null) ?? null;
+  const holdsWork = (pullRequest: P) => commit !== null && pullRequest.holds(commit);
+  const inState = (state: string) => candidates.filter((pullRequest) => pullRequest.state === state);
+  const ofEnded = (ended: readonly P[]): P | undefined => {
+    const holder = ended.findIndex(holdsWork);
+    const byTime = (holder === -1 ? ended : ended.slice(0, holder)).find(
+      ({ ended_at, commits_read }) => ended_at !== null && closed !== null && (commit === null || !commits_read) && Date.parse(ended_at) >= closed,
+    );
+    return byTime ?? ended[holder];
+  };
+  const open = inState("open");
+  return ofEnded(inState("merged")) ?? open.find(holdsWork) ?? open.at(-1) ?? ofEnded(inState("closed")) ?? null;
 }
 
+/** When the feature branch `f` merged, first since the record holds its pull request `p`. */
+const FEATURE_MERGED_AT_SQL = "(SELECT min(e.at) FROM events e WHERE e.record_id = f.id AND json_extract(e.data, '$.state') = 'merged' AND e.at >= p.created_at)";
 const BRANCH_PULL_REQUESTS_SQL = `
-SELECT ${BOUND_COLUMNS_SQL}, p.task_id, p.feature_id, p.head_commit, p.commits_cut,
-  COALESCE(p.remote_merged_at, p.remote_closed_at, p.updated_at) AS last_at
-FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id
+SELECT ${BOUND_COLUMNS_SQL}, p.task_id, p.feature_id, p.head_commit, p.commits_cut, p.link_source, p.base_branch, r.path AS repo,
+  COALESCE(f.base_branch, tf.base_branch) AS feature_base,
+  COALESCE(p.remote_merged_at, p.remote_closed_at, CASE WHEN ${MERGED_ON_FEATURE_SQL} THEN ${FEATURE_MERGED_AT_SQL} END, p.updated_at) AS last_at
+FROM pull_requests p JOIN repos r ON r.id = p.repo_id LEFT JOIN features f ON f.id = p.feature_id
+LEFT JOIN tasks t ON t.id = p.task_id LEFT JOIN features tf ON tf.id = t.feature_id
 WHERE p.task_id IN (SELECT value FROM json_each(?1)) OR p.feature_id IN (SELECT value FROM json_each(?2))`;
-const HELD_COMMITS_SQL = "SELECT pull_request_id, commit_sha FROM pull_request_commits WHERE pull_request_id IN (SELECT value FROM json_each(?1)) AND commit_sha IN (SELECT value FROM json_each(?2))";
+/** The `+` keeps SQLite from looking up each pair of commit and pull request: it reads each pull request's own commits. */
+const HELD_COMMITS_SQL = "SELECT pull_request_id, commit_sha FROM pull_request_commits WHERE pull_request_id IN (SELECT value FROM json_each(?1)) AND +commit_sha IN (SELECT value FROM json_each(?2))";
 
-type StoredBranchPullRequest = StoredBoundPullRequest & { task_id: string | null; feature_id: string | null; head_commit: string | null; commits_cut: number | null; last_at: string };
+type StoredBranchPullRequest = StoredBoundPullRequest & {
+  task_id: string | null;
+  feature_id: string | null;
+  head_commit: string | null;
+  commits_cut: number | null;
+  link_source: string | null;
+  base_branch: string | null;
+  repo: string;
+  /** The base of its feature branch, else of its task's; null when neither has one. */
+  feature_base: string | null;
+  last_at: string;
+};
 
-/** The pull request each task given is bound to, by pullRequestOfTask over its feature branch's pull requests, else its own; null for a task none takes. A review of a whole branch is bound the same way, by the commit it judged and its time as the time it closed. Two reads, whatever the number of tasks. */
-export function taskBindings(db: Database, tasks: readonly BindableTask[]): Map<string, BoundPullRequest | null> {
+/** Whether a pull request can deliver the work it is linked to: tmb linked it, or it goes into the work's own base branch. Any other link by evidence only traces. */
+const canDeliver = ({ link_source, base_branch, feature_base, repo }: StoredBranchPullRequest, baseOfRepo: (repo: string) => string | null): boolean =>
+  link_source === "tmb" || (base_branch !== null && base_branch === (feature_base ?? baseOfRepo(repo)));
+
+/**
+ * The pull request each task given is bound to, by pullRequestOfTask over those of its feature branch that can deliver
+ * it, else its own; null for a task none takes. A review of a whole branch is bound the same way, by the commit it
+ * judged and its time as the time it closed. `baseOfRepo` gives a repo's base branch by its path, asked only for work
+ * on no feature branch. Two reads, whatever the number of tasks.
+ */
+export function taskBindings(db: Database, tasks: readonly BindableTask[], baseOfRepo: (repo: string) => string | null): Map<string, BoundPullRequest | null> {
   const json = (values: Array<string | null>) => JSON.stringify([...new Set(values.filter((value) => value !== null))]);
-  const stored = db.query(BRANCH_PULL_REQUESTS_SQL).all(json(tasks.map((task) => task.id)), json(tasks.map((task) => task.feature_id))) as StoredBranchPullRequest[];
-  const held = Map.groupBy(db.query(HELD_COMMITS_SQL).all(json(stored.map((row) => row.id)), json(tasks.map((task) => task.commit_sha))) as Array<{ pull_request_id: string; commit_sha: string }>, (row) => row.pull_request_id);
-  const ofWork = new Map<string, BranchPullRequest[]>();
-  for (const { task_id, feature_id, head_commit, commits_cut, last_at, ...row } of stored.sort((a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at) || (a.id < b.id ? -1 : 1))) {
+  const linked = db.query(BRANCH_PULL_REQUESTS_SQL).all(json(tasks.map((task) => task.id)), json(tasks.map((task) => task.feature_id))) as StoredBranchPullRequest[];
+  const delivering = linked.filter((row) => canDeliver(row, baseOfRepo)).sort((a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at) || (a.id < b.id ? -1 : 1));
+  const held = Map.groupBy(db.query(HELD_COMMITS_SQL).all(json(delivering.map((row) => row.id)), json(tasks.map((task) => task.commit_sha))) as Array<{ pull_request_id: string; commit_sha: string }>, (row) => row.pull_request_id);
+  const ofWork = new Map<string, DeliveringPullRequest[]>();
+  for (const row of delivering) {
+    const { task_id, feature_id, head_commit, commits_cut, last_at } = row;
     const commits = new Set((held.get(row.id) ?? []).map((commit) => commit.commit_sha));
-    const pullRequest: BranchPullRequest = {
+    const pullRequest: DeliveringPullRequest = {
       ...boundPullRequest(row),
       ended_at: row.state === "open" ? null : last_at,
       commits_read: commits_cut === 0,

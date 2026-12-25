@@ -262,7 +262,7 @@ describe("a pull request's page", () => {
 
   test("says how it was linked to its work, and nothing when it is linked to none", () => {
     const byCommit = pullRequest(22, { task_id: ids.plainTask, link_source: "commit" });
-    const byName = pullRequest(23, { feature_id: ids.feature, link_source: "branch_name" });
+    const byName = pullRequest(23, { feature_id: ids.feature, link_source: "branch_name", base_branch: "dev" });
     expect(page(ids.task)).toContain("Task, recorded by tmb");
     expect(page(byCommit)).toContain("Task, matched by commit");
     expect(page(byName)).toContain("Issue, matched by branch name");
@@ -580,8 +580,25 @@ describe("a task's pull request", () => {
     }
   });
 
-  test("is one linked by its commit alone too, as on that pull request's page", () => {
+  test("is never one linked by its commit or branch name alone into another base, whose merge is not the feature branch's", () => {
     const byCommit = pullRequest(18, { task_id: ids.plainTask, link_source: "commit" });
+    const byName = pullRequest(19, { feature_id: ids.feature, link_source: "branch_name", base_branch: "release" });
+    store.updateTask(PLANNER, ids.branchTask, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "c1" });
+    store.updateFeature(PLANNER, ids.feature, { state: "merged" });
+    expect(taskRow(ids.plainTask).pull_request).toBeNull();
+    expect(taskRow(ids.branchTask).pull_request).toMatchObject({ id: ids.branch, state: "merged" });
+    for (const id of [byCommit, byName]) expect(queries.pullRequestDetail(id)!.tasks).toEqual([]);
+    const rowOf = (id: string) => queries.pullRequests().find((row) => row.id === id)!;
+    expect(rowOf(byCommit)).toMatchObject({ linked_to: "task", state: "open" });
+    expect(rowOf(byName)).toMatchObject({ linked_to: "feature", state: "open" });
+  });
+
+  test("is one linked by its commit into its repo's own base, on a task with no feature branch, and none while no base is set", () => {
+    const byCommit = pullRequest(18, { task_id: ids.plainTask, link_source: "commit", base_branch: "dev" });
+    expect(taskRow(ids.plainTask).pull_request).toBeNull();
+    record.set("repos", { tools: { base_branch: "release" } });
+    expect(taskRow(ids.plainTask).pull_request).toBeNull();
+    record.set("repos", { tools: { base_branch: "dev" } });
     expect(taskRow(ids.plainTask).pull_request).toMatchObject({ id: byCommit, state: "open" });
     expect(queries.pullRequestDetail(byCommit)!.tasks.map(({ id }) => id)).toEqual([ids.plainTask]);
   });

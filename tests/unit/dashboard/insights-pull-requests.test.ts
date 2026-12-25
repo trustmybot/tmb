@@ -153,6 +153,73 @@ describe.each([["by the commits each holds", true], ["by time, with no commit li
   });
 });
 
+describe("the work goes to the pull request that delivered it", () => {
+  const bound = () => queries.tasks().map((task) => [task.title, (task.pull_request as { number: number } | null)?.number ?? null, (task.pull_request as { state: string } | null)?.state ?? null]);
+  const synced = (number: number, recorded: number, fields: Record<string, unknown>) =>
+    store.backdated(at(recorded), () => store.mirror.createMirrored(SYNCER, "pull_request", { url: urlOf(number), repo_id: store.registerRepo(HUMAN, REPO), remote: "github.com/o/r", remote_id: `P${number}`, link_source: "tmb", feature_id: feature, title: `Round ${number}`, ...fields }));
+  const hold = (id: string, commits: string[], cut = false) => store.pullRequestCommits.recordCommits(SYNCER, id, commits, cut);
+
+  test("one closed without merging leaves its tasks to the later one that merged the same commits, in Tasks, cost and lead time", () => {
+    const goal = issue("Goal", "engine");
+    task(goal, "One", 1, 2, "c1");
+    task(goal, "Two", 1.5, 3, "c2");
+    const dropped = synced(10, 5, { state: "closed", head_commit: "c2", remote_created_at: at(4), remote_closed_at: at(5) });
+    const delivered = synced(11, 7, { state: "merged", head_commit: "c2", remote_created_at: at(6), remote_merged_at: at(7) });
+    for (const id of [dropped, delivered]) hold(id, ["c1", "c2"]);
+    expect(bound()).toEqual([["One", 11, "merged"], ["Two", 11, "merged"]]);
+    expect(queries.tasks(undefined, ["merged"])).toHaveLength(2);
+    expect(queries.tasks(undefined, ["closed"])).toEqual([]);
+    const priced = new Database(record.path);
+    priced.run("UPDATE runs SET amount = ?", [JSON.stringify({ lines: [{ model: "opus", day: DAY, currency: "USD", low: 1, high: 1, prices: [1] }], missing: [] })]);
+    priced.close();
+    expect(queries.insightCost(SCOPE).pullRequests.pullRequests.map(({ id, tasks }) => [id, tasks])).toEqual([[delivered, 2]]);
+    expect(queries.insightFlow(record.dir, SCOPE).leadTime.pullRequests.rows.map(({ id, leadMs }) => [id, leadMs])).toEqual([[delivered, 5 * HOUR]]);
+  });
+
+  test("with pull requests not synced, a fix closed after the opening and before the branch merged is in the merged one, and one closed after the merge is not", () => {
+    const goal = issue("Goal", "engine");
+    task(goal, "Work", 1, 2, "c1");
+    store.backdated(at(3), () => store.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: urlOf(10), prHeadCommit: "c1" }));
+    task(goal, "Fix", 4, 5, "c2");
+    store.backdated(at(6), () => store.updateFeature(PLANNER, feature, { state: "merged" }));
+    task(goal, "Later", 7, 8, "c3");
+    expect(bound()).toEqual([["Work", 10, "merged"], ["Fix", 10, "merged"], ["Later", null, null]]);
+  });
+
+  test("one made by hand into another base takes no task, review or lead time from the one into the branch's own base", () => {
+    const goal = issue("Goal", "engine");
+    task(goal, "Work", 1, 2, "c1");
+    review("c1", "pass", 2.5);
+    const byHand = synced(10, 4, { state: "merged", link_source: "commit", base_branch: "release", head_commit: "c1", remote_created_at: at(3), remote_merged_at: at(4) });
+    const delivered = synced(11, 6, { state: "merged", base_branch: "dev", head_commit: "c1", remote_created_at: at(5), remote_merged_at: at(6) });
+    for (const id of [byHand, delivered]) hold(id, ["c1"]);
+    expect(bound()).toEqual([["Work", 11, "merged"]]);
+    expect(queries.insightQuality(SCOPE).attempts.map(({ id }) => id)).toEqual([delivered]);
+    expect(queries.insightFlow(record.dir, SCOPE).leadTime.pullRequests.rows.map(({ id, leadMs }) => [id, leadMs])).toEqual([[delivered, 4 * HOUR]]);
+  });
+
+  test("two merged into the branch's own base, the first linked by commit, with cut commit lists, each keep their own", () => {
+    const goal = issue("Goal", "engine");
+    task(goal, "One", 1, 2, "c1");
+    task(goal, "Two", 1, 3, "c2");
+    const first = synced(10, 5, { state: "merged", link_source: "commit", base_branch: "dev", head_commit: "c2", remote_created_at: at(4), remote_merged_at: at(5) });
+    task(goal, "Three", 6, 7, "c3");
+    task(goal, "Four", 6, 8, "c4");
+    const second = synced(11, 10, { state: "merged", base_branch: "dev", head_commit: "c4", remote_created_at: at(9), remote_merged_at: at(10) });
+    hold(first, ["c2"], true);
+    hold(second, ["c4"], true);
+    expect(bound()).toEqual([["One", 10, "merged"], ["Two", 10, "merged"], ["Three", 11, "merged"], ["Four", 11, "merged"]]);
+  });
+
+  test("an abandoned task with a run is not counted among the tasks in no pull request", () => {
+    const goal = issue("Goal", "engine");
+    task(goal, "Running", 1);
+    const givenUp = task(goal, "Given up", 1);
+    store.backdated(at(2), () => store.updateTask(PLANNER, givenUp, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } }));
+    expect(queries.insightCost(SCOPE).pullRequests.notInPullRequest).toBe(1);
+  });
+});
+
 /** The engine's own derivations read the record row by row, each with a whole row of one table; the dashboard's reads name their columns. */
 const ENGINE_READ = /^SELECT \* FROM \w+ WHERE/;
 

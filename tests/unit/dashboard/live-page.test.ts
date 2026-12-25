@@ -50,6 +50,14 @@ describe("the Live page", () => {
     expect(html.slice(0, html.indexOf("<table"))).toContain('href="#/issues/I1"');
   });
 
+  test("a review of a whole branch says how many tasks it covers and links to their first issue while they are in no pull request", () => {
+    const review = { ...run("9", null, { role: "reviewer", task_id: null, task_title: null, issue_id: null, issue_title: null }), delivery: { pull_request: null, issues: [{ id: "I7", title: "The goal" }], tasks: 3 } };
+    const shown = render(work({ runs: [review] }));
+    expect(textOf(shown)).toContain("review covering 3 tasks for The goal · Not in a pull request yet");
+    expect(shown).toContain('href="#/issues/I7"');
+    expect(textOf(shown)).not.toContain("no task");
+  });
+
   test("tells a silent run apart in words, and only a running one has the running highlight", () => {
     expect(text).toContain("No event for 42 min");
     const row = (id: string) => new RegExp(`<div data-live-run="${id}"[^>]*>`).exec(html)![0];

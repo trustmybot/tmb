@@ -69,7 +69,7 @@ afterEach(() => {
 
 describe("the rule that binds a task to one pull request", () => {
   const task = (fields: Partial<BindableTask>): BindableTask => ({ id: "t", feature_id: "f", commit_sha: null, closed_at: null, ...fields });
-  const pull = (name: string, endedAt: string | null, commits: string[] | null) => ({ name, ended_at: endedAt, commits_read: commits !== null, holds: (commit: string) => commits?.includes(commit) ?? false });
+  const pull = (name: string, endedAt: string | null, commits: string[] | null, state = endedAt === null ? "open" : "merged") => ({ name, state, ended_at: endedAt, commits_read: commits !== null, holds: (commit: string) => commits?.includes(commit) ?? false });
   const bound = (of: BindableTask, ...ofBranch: Array<ReturnType<typeof pull>>) => pullRequestOfTask(of, ofBranch)?.name ?? null;
 
   test("the earliest pull request whose commits hold the task's commit takes it, whatever the times say", () => {
@@ -112,6 +112,18 @@ describe("the rule that binds a task to one pull request", () => {
     const closed = task({ commit_sha: "c9", closed_at: "2026-02-01T00:00:00Z" });
     expect(bound(closed, pull("ended", "2026-03-01T00:00:00Z", ["c1"]))).toBeNull();
     expect(bound(closed, pull("ended", "2026-03-01T00:00:00Z", ["c1"]), pull("open", null, ["c1"]))).toBe("open");
+  });
+
+  test("one closed without merging takes a task only when no merged one and no open one does", () => {
+    const work = task({ commit_sha: "c1", closed_at: "2026-02-01T00:00:00Z" });
+    const dropped = pull("dropped", "2026-03-01T00:00:00Z", ["c1"], "closed");
+    const unread = pull("dropped", "2026-03-01T00:00:00Z", null, "closed");
+    for (const closed of [dropped, unread]) {
+      expect(bound(work, closed)).toBe("dropped");
+      expect(bound(work, closed, pull("open", null, null))).toBe("open");
+      expect(bound(work, closed, pull("open", null, null), pull("merged", "2026-04-01T00:00:00Z", ["c1"]))).toBe("merged");
+    }
+    expect(bound(work, dropped, pull("merged", "2026-04-01T00:00:00Z", ["c2"]))).toBe("dropped");
   });
 });
 
@@ -240,7 +252,7 @@ describe("an issue's page reads its tasks grouped by pull request", () => {
 
   test("a pull request that holds several of the issue's tasks is one group, on a branch with two merged pull requests whose commit lists were cut", () => {
     const early = [doneTask("One", "c1"), doneTask("Two", "c2"), doneTask("Three", "c3")];
-    const first = merged(21, { link_source: "commit" });
+    const first = merged(21, { link_source: "commit", base_branch: "dev" });
     store.pullRequestCommits.recordCommits(SYNCER, first, ["c1"], true);
     const late = [doneTask("Four", "c4"), doneTask("Five", "c5")];
     const second = merged(22);
@@ -338,6 +350,17 @@ describe("work on a feature branch is told by what it delivers", () => {
     const run = store.appendRun(REVIEWER, { role: "reviewer", taskId: openTask("One"), startedAt: now() });
     expect(deliveryOfRun(run)).toBeUndefined();
   });
+
+  test("a running review of the whole branch carries it on the Overview's Live Activity and on the Live page, and names no feature branch there", () => {
+    doneTask("One", "c1");
+    doneTask("Two", "c2");
+    const first = merged(21);
+    const run = store.appendRun(REVIEWER, { role: "reviewer", featureId: feature, startedAt: now() });
+    const [live] = queries.liveWork("shop").runs;
+    expect(live).toMatchObject({ id: run, delivery: { pull_request: { id: first }, tasks: 2 } });
+    expect(live).not.toHaveProperty("feature_id");
+    expect(queries.liveActivity()).toMatchObject([{ id: run, delivery: { pull_request: { id: first }, tasks: 2 } }]);
+  });
 });
 
 /** How many statements the read runs over the record. */
@@ -361,6 +384,19 @@ describe("the binding costs the same number of reads whatever the number of task
     expect(tasksOf(open)).toHaveLength(20);
     expect(few.every((count) => count > 0)).toBe(true);
     expect(both()).toEqual(few);
+  });
+
+  test("the commits held are read by pull request, not by each pair of commit and pull request", () => {
+    const asked: string[] = [];
+    const watched = new Database(record.path, { readonly: true });
+    const query = watched.query.bind(watched);
+    watched.query = ((sql: string) => (asked.push(sql), query(sql))) as typeof watched.query;
+    doneTask("One", "c1");
+    merged(21);
+    new RecordQueries(watched).tasks();
+    const plan = (watched.query(`EXPLAIN QUERY PLAN ${asked.find((sql) => sql.includes("FROM pull_request_commits"))}`).all("[]", "[]") as Array<{ detail: string }>).map(({ detail }) => detail).join("; ");
+    watched.close();
+    expect(plan).toMatch(/pull_request_commits USING .*\(pull_request_id=\?\)/);
   });
 
   test("three pinned tasks run as many statements as one, a branch review that covers them read once", () => {

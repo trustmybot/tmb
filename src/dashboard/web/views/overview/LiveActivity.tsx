@@ -1,6 +1,6 @@
 import { PlayIcon, PulseIcon } from '@primer/octicons-react';
-import type { ActivityRun } from '../../api/index.ts';
-import { Avatar, Badge, ENTITY_LINK, hrefFor, inRepo, Loading, pageHref, runModelText, useChosenRepo } from '../../shared/index.ts';
+import type { ActivityRun, WorkDelivery } from '../../api/index.ts';
+import { Avatar, Badge, ENTITY_LINK, hrefFor, inRepo, Loading, pageHref, ReviewedDelivery, runModelText, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts';
 
 const text = (value: unknown) => (value === null || value === undefined || value === '' ? null : String(value));
@@ -21,6 +21,13 @@ function WorkLink({ run }: { run: ActivityRun }) {
       <a href={hrefFor('issue', run['issue_id'])} className={`${ENTITY_LINK} block truncate`}>
         {text(run['issue_title']) ?? String(run['issue_id'])}
       </a>
+    );
+  }
+  if (run['delivery']) {
+    return (
+      <span className="block truncate">
+        <ReviewedDelivery delivery={run['delivery'] as WorkDelivery} />
+      </span>
     );
   }
   return <span className="block truncate text-fg-muted">no task</span>;

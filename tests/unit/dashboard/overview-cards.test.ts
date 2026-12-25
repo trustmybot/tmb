@@ -129,6 +129,16 @@ describe("Live activity", () => {
     expect(textOf(html)).toContain("no task");
   });
 
+  test("a review of a whole branch says how many tasks it covers and links to their pull request, or to their first issue while they are in none", () => {
+    const shown = (delivery: unknown) => renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("r", true, { role: "reviewer", task_id: null, task_title: null, delivery })], error: null } }));
+    const inOne = shown({ pull_request: { id: "P1", title: "Dashboard work", url: "https://github.com/o/r/pull/7" }, issues: [], tasks: 2 });
+    expect(textOf(inOne)).toContain("review covering 2 tasks in Dashboard work");
+    expect(inOne).toContain('href="#/pulls/P1"');
+    const inNone = shown({ pull_request: null, issues: [{ id: "I1", title: "The goal" }], tasks: 1 });
+    expect(textOf(inNone)).toContain("review covering 1 task for The goal · Not in a pull request yet");
+    for (const html of [inOne, inNone]) expect(textOf(html)).not.toContain("no task");
+  });
+
   test("a run on no task that judged one names that task's issue, and no row names a feature branch", () => {
     const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("e", true, { task_id: null, task_title: null, issue_id: "I1", issue_title: "The issue", feature_id: "F1", feature_name: "feat/x" })], error: null } }));
     expect(html).toContain('href="#/issues/I1"');

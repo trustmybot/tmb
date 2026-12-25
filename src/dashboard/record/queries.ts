@@ -16,6 +16,7 @@ import {
   PANEL_REPORT,
   readSettings,
   SettingError,
+  type Settings,
   triageMarks,
   memoisedTipOf,
   type ModelUsage,
@@ -333,7 +334,7 @@ const GATE_IN_REPO = `g.run_id IN ${RUNS_IN_REPO}`;
 /** A run's host: its own, else its session's, else that of the agent that recorded it. */
 const RUN_HOST = "COALESCE(r.host, (SELECT s.host FROM sessions s WHERE s.id = r.session_id), json_extract(r.created_by, '$.host'))";
 const LIVE_RUN_SQL = `
-SELECT r.id, r.session_id, r.role, ${RUN_HOST} AS host, r.model, r.requested_model, r.effort, r.task_id, t.title AS task_title,
+SELECT r.id, r.session_id, f.id AS feature_id, r.role, ${RUN_HOST} AS host, r.model, r.requested_model, r.effort, r.task_id, t.title AS task_title,
   ${RUN_ISSUE_COLUMNS}, r.started_at,
   max(r.started_at, COALESCE((SELECT max(at) FROM events WHERE record_id = r.id), ''), COALESCE((SELECT max(created_at) FROM gate_decisions WHERE run_id = r.id), '')) AS last_event_at${RUN_FROM}`;
 const LIVE_TASK_SQL = `
@@ -1060,6 +1061,8 @@ const REVIEW_IN_REPO = `COALESCE(vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
 
 /** What the work on a feature branch delivers or decides: the pull request its tasks are in, null while one is in none, then the issues of those, and how many tasks it is. */
 export type WorkDelivery = { pull_request: BoundPullRequest | null; issues: Array<{ id: string; title: string }>; tasks: number };
+/** The Live page's work, a reviewer's run on a whole feature branch with the `delivery` it judges. */
+type LiveWorkRead = Omit<LiveWork, "runs"> & { runs: Array<LiveRun & { delivery?: WorkDelivery }> };
 /** Work on a feature branch, `covers` telling which of the branch's tasks it is on. */
 type BranchWork = { id: string; feature: string; covers: (task: Row) => boolean };
 
@@ -1498,7 +1501,28 @@ export class RecordQueries {
     return taskBindings(
       this.db,
       tasks.map((task) => ({ id: String(task.id), feature_id: task.feature_id as string | null, commit_sha: task.commit_sha as string | null, closed_at: closedAt.get(task.id) ?? null })),
+      this.baseBranchReader(),
     );
+  }
+
+  /** Each repo's base branch by the settings in force, read once and only when asked for; null when none is set or the settings cannot be read. */
+  private baseBranchReader(): (repo: string) => string | null {
+    let settings: Settings | null | undefined;
+    return (repo) => {
+      if (settings === undefined) settings = this.readableSettings();
+      if (settings === null) return null;
+      return (settings.repos === null ? settings.base_branch : settings.repos[repo]?.base_branch) ?? null;
+    };
+  }
+
+  /** The settings in force; null while they cannot be read. */
+  private readableSettings(): Settings | null {
+    try {
+      return readSettings(this.store);
+    } catch (error) {
+      if (!(error instanceof SettingError)) throw error;
+      return null;
+    }
   }
 
   /** The tasks given as a pull request's page draws them, from the rows the Tasks page lists: each with its issue, its newest worker run's host and model and how long its ended worker runs took. */
@@ -2541,12 +2565,7 @@ export class RecordQueries {
    */
   /** Each repo's triage marks, by its list in force; `status/triage` alone while the settings cannot be read. */
   private triageMarksReader(): (repoId: string) => ReadonlySet<string> {
-    let settings: ReturnType<typeof readSettings> | null = null;
-    try {
-      settings = readSettings(this.store);
-    } catch (error) {
-      if (!(error instanceof SettingError)) throw error;
-    }
+    const settings = this.readableSettings();
     const read = new Map<string, ReadonlySet<string>>();
     return (repoId) => {
       let marks = read.get(repoId);
@@ -2863,9 +2882,8 @@ export class RecordQueries {
     const runs = everyRun.filter((run) => isInWindow(window, run.startedAt));
     const ownRuns = Map.groupBy(everyRun.filter((run) => run.taskId !== null), (run) => run.taskId!);
     const worked = new Set(runs.flatMap((run) => run.taskId ?? []));
-    const tasks = this.allIn(scope.repo, "SELECT t.id, t.title, t.issue_id FROM tasks t", TASK_IN_REPO, [], "ORDER BY t.id")
-      .map((task): CostTask => ({ id: String(task.id), title: String(task.title), issueId: String(task.issue_id) }))
-      .filter((task) => worked.has(task.id));
+    const workedTasks = this.allIn(scope.repo, "SELECT t.id, t.title, t.issue_id, t.state FROM tasks t", TASK_IN_REPO, [], "ORDER BY t.id").filter((task) => worked.has(String(task.id)));
+    const tasks = workedTasks.map((task): CostTask => ({ id: String(task.id), title: String(task.title), issueId: String(task.issue_id) }));
     const issues = new Map(this.workIssues(scope.repo).map((issue) => [issue.id, issue]));
     const turns = this.taskTurns(scope.repo);
     const works = this.workBindings();
@@ -2877,7 +2895,7 @@ export class RecordQueries {
       amount: usageAmountOf(runs.map((run) => useOfRun(run.amount))),
       models: modelCostsOf(runs),
       tasks: taskCostsOf(tasks, ownRuns, issues),
-      pullRequests: pullRequestCostsOf(this.mergedPullRequests(window, scope.repo, works), ownRuns, tasks.filter((task) => works.pullRequestOf(task.id) === null).length),
+      pullRequests: pullRequestCostsOf(this.mergedPullRequests(window, scope.repo, works), ownRuns, workedTasks.filter((task) => deliveryOf(String(task.state), works.pullRequestOf(task.id)) === "none").length),
       rework: reworkCostsOf(runs, turns),
       roles: roleCostsOf([...runs.map(({ role, outputTokens, amount }) => ({ ...useOfRun(amount), role, outputTokens })), ...sessions]),
     };
@@ -3395,17 +3413,19 @@ export class RecordQueries {
   liveActivity(repo?: string, limit: number = LIVE_ACTIVITY_ROWS): Row[] {
     const running = this.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC LIMIT ?", limit);
     const ended = running.length < limit ? this.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NOT NULL"], "ORDER BY r.ended_at DESC, r.id DESC LIMIT ?", limit - running.length) : [];
-    return this.withAmounts([...running.map((r) => ({ ...runRow(r), running: true })), ...ended.map((r) => ({ ...runRow(r), running: false }))]);
+    return this.withDeliveries(this.withAmounts([...running.map((r) => ({ ...runRow(r), running: true })), ...ended.map((r) => ({ ...runRow(r), running: false }))]));
   }
 
   /**
    * The Live page: every open session, each judged live or without a recent event, every run with no end judged by the engine's
    * stale rule, and the tasks in progress or in review. Narrowed to a repo, a session is kept for the work it did there.
    */
-  liveWork(project: string, repo?: string, source?: ActivitySource, connections?: Connections | null): LiveWork {
+  liveWork(project: string, repo?: string, source?: ActivitySource, connections?: Connections | null): LiveWorkRead {
     const now = new Date(this.now());
     const signsOf = runSigns(this.store, now, source);
-    const runs = this.allIn(repo, LIVE_RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC").map((r) => ({ ...r, ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveRun);
+    const runs = this.withDeliveries(this.allIn(repo, LIVE_RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC")).map(
+      ({ feature_id, ...r }) => ({ ...r, ...signsOf(String(r.id), String(r.last_event_at)) }) as LiveWorkRead["runs"][number],
+    );
     const freeze = this.store.activeFreeze();
     return {
       project,

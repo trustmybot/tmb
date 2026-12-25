@@ -5,6 +5,7 @@ import { Badge } from './Badge.tsx';
 import { ENTITY_LINK, hrefFor } from './columns.tsx';
 import type { Column } from './DataTable.tsx';
 import { PullRequestLink, pullRequestName, pullRequestStatus } from './remoteChecks.tsx';
+import { taskCount } from './TaskTimeline.tsx';
 
 export const NOT_IN_PULL_REQUEST = 'Not in a pull request yet';
 
@@ -45,6 +46,18 @@ export function DeliveryLink({ delivery: { pull_request: pullRequest, issues }, 
     </>
   );
 }
+
+/** A review of several tasks at once: how many it covers, and a link to what they deliver. */
+export const ReviewedDelivery = ({ delivery }: { delivery: WorkDelivery }) => (
+  <>
+    {`review covering ${taskCount(delivery.tasks)}`}
+    <span className="text-fg-muted">
+      {delivery.pull_request === null ? ' for ' : ' in '}
+      <DeliveryLink delivery={delivery} />
+      {delivery.pull_request === null ? ` · ${NOT_IN_PULL_REQUEST}` : null}
+    </span>
+  </>
+);
 
 const pullRequestOf = (task: Row) => (task['pull_request'] ?? null) as BoundPullRequest | null;
 

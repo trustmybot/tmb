@@ -63,6 +63,8 @@ export type LiveRun = {
   stalled: boolean;
   stalled_at: string | null;
   last_event_at: string;
+  /** What a review of a whole feature branch judges; any other run has none. */
+  delivery?: WorkDelivery;
 };
 export type LiveSession = { id: string; host: string; role: string; model: string | null; repos: string[]; started_at: string; ended_at: string | null; last_event_at: string; live: boolean; live_by: 'connection' | 'recent_event' | null };
 export type LiveTask = {
