@@ -4,7 +4,7 @@
 // the host's way").
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -166,6 +166,23 @@ describe("tmb mcp's front names the session in its lease from tools/call _meta",
       { host: "codex", id: "codex-before" },
       { host: "codex", id: "codex-after" },
     ]);
+
+    expect(await session.end()).toBe(0);
+  });
+
+  test("retries writing a session id on the next tool call when the lease could not be read", async () => {
+    const session = await startFront("codex");
+    const saved = readFileSync(session.leasePath, "utf8");
+    // Remove the lease before the first call so addHostSession cannot read it.
+    rmSync(session.leasePath);
+
+    await session.ask(2, "tools/call", { name: "meta", arguments: {}, _meta: { sessionId: "codex-retry" } });
+    expect(existsSync(session.leasePath)).toBe(false);
+
+    // Restore the lease and repeat the same session id: it must be written now.
+    writeFileSync(session.leasePath, saved);
+    await session.ask(3, "tools/call", { name: "meta", arguments: {}, _meta: { sessionId: "codex-retry" } });
+    expect(session.readLease().hostSessions).toEqual([{ host: "codex", id: "codex-retry" }]);
 
     expect(await session.end()).toBe(0);
   });
