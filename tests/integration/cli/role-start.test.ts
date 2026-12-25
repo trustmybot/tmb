@@ -738,6 +738,8 @@ writeFileSync(${JSON.stringify(seenFile)}, JSON.stringify({
   baseUrl: process.env.ANTHROPIC_BASE_URL ?? null,
   authToken: process.env.ANTHROPIC_AUTH_TOKEN ?? null,
   compactWindow: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ?? null,
+  compactPct: process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE ?? null,
+  maxOutputTokens: process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS ?? null,
 }));
 process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
 `,
@@ -774,6 +776,8 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
       baseUrl: string | null;
       authToken: string | null;
       compactWindow: string | null;
+      compactPct: string | null;
+      maxOutputTokens: string | null;
     };
     expect(seen.hasEntrypoint).toBe(false);
     expect(seen.hasOauthToken).toBe(false);
@@ -781,7 +785,9 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
     expect(seen.apiKey).toBe("");
     expect(seen.baseUrl).toBe(serverUrl());
     expect(seen.authToken).toBe("tmb-local");
-    expect(seen.compactWindow).toBe("64000");
+    expect(seen.compactWindow).toBe("100000");
+    expect(seen.compactPct).toBe("55");
+    expect(seen.maxOutputTokens).toBe("12000");
     expect(seen.args[seen.args.indexOf("-p") + 1]).toBe(
       `task_id=${task}\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
     );
@@ -793,7 +799,9 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
       ANTHROPIC_BASE_URL: serverUrl(),
       ANTHROPIC_AUTH_TOKEN: "tmb-local",
       ANTHROPIC_API_KEY: "",
-      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000",
+      CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "55",
+      CLAUDE_CODE_MAX_OUTPUT_TOKENS: "12000",
       CLAUDE_CODE_ENTRYPOINT: "",
       CLAUDE_CODE_OAUTH_TOKEN: "",
       ANTHROPIC_CUSTOM_HEADERS: "",
