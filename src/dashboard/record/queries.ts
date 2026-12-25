@@ -1399,21 +1399,17 @@ export class RecordQueries {
     };
   }
 
-  /** An issue's tasks grouped by the pull request each is bound to, oldest pull request first, those bound to none last. */
+  /** One group for each pull request that cites the issue, as it closes it or holds a task of it, oldest first, with the tasks bound to it; those bound to none last. */
   private taskGroups(issueId: string): TaskGroup[] {
     const listed = this.all(`${TASK_LIST_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow);
     const closings = this.closingsOf(listed);
     const boundTo = this.bindings(listed, closings);
     const closing = closingPullRequests(this.db, issueId);
-    const groups = Map.groupBy(this.asPullRequestTasks(listed, closings), (task) => boundTo.get(task.id)?.id ?? null);
-    const unbound = groups.get(null);
+    const tasksIn = Map.groupBy(this.asPullRequestTasks(listed, closings), (task) => boundTo.get(task.id)?.id ?? null);
+    const citing = new Map([...closing.values(), ...boundTo.values()].flatMap((pullRequest) => (pullRequest === null ? [] : [[pullRequest.id, pullRequest] as const])));
+    const unbound = tasksIn.get(null);
     return [
-      ...[...groups.values()]
-        .flatMap((tasks) => {
-          const pull_request = boundTo.get(tasks[0]!.id) ?? null;
-          return pull_request === null ? [] : [{ pull_request, closes_issue: closing.has(pull_request.id), tasks }];
-        })
-        .sort((a, b) => byOpening(a.pull_request, b.pull_request)),
+      ...[...citing.values()].sort(byOpening).map((pull_request) => ({ pull_request, closes_issue: closing.has(pull_request.id), tasks: tasksIn.get(pull_request.id) ?? [] })),
       ...(unbound === undefined ? [] : [{ pull_request: null, closes_issue: false, tasks: unbound }]),
     ];
   }

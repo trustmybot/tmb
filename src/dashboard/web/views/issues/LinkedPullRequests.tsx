@@ -7,7 +7,7 @@ import { remoteName } from './remote.tsx';
 /** The rail's icon for each status a pull request is shown under: always a pull request's own, so the rail tells it from an issue. */
 const PULL_REQUEST_MARKER: Readonly<Record<string, Icon>> = { draft: GitPullRequestDraftIcon, merged: GitMergeIcon, pr_closed: GitPullRequestClosedIcon };
 
-/** One pull request the issue cites, or the tasks bound to none, as an entry of the timeline that unfolds to its tasks of this issue. */
+/** One pull request that cites the issue, or the tasks bound to none, as an entry of the timeline that unfolds to its tasks of this issue; one that holds none has no fold. */
 function PullRequestEntry({ group: { pull_request: pullRequest, closes_issue: closesIssue, tasks }, total, rail }: { group: TaskGroup; total: number; rail: boolean }) {
   if (pullRequest === null) {
     return (
@@ -33,12 +33,12 @@ function PullRequestEntry({ group: { pull_request: pullRequest, closes_issue: cl
       }
       facts={joinedFacts([closesIssue ? 'closes this issue' : 'references this issue', shareLine(pullRequest.state, countedTasks(tasks).length, total, 'in it'), statesSummary(tasks)])}
     >
-      <GroupTasks tasks={tasks} />
+      {tasks.length > 0 ? <GroupTasks tasks={tasks} /> : null}
     </FoldEntry>
   );
 }
 
-/** The pull requests an issue cites, as a timeline, oldest first: each unfolds to the tasks the two share, and a last entry holds the tasks in none. An issue of no task has no such section. */
+/** The pull requests that cite an issue, as a timeline, oldest first: each unfolds to the tasks the two share, if any, and a last entry holds the tasks in none. An issue of no task that no pull request cites has no such section. */
 export function LinkedPullRequests({ groups }: { groups: readonly TaskGroup[] }) {
   if (groups.length === 0) return null;
   const total = groups.reduce((sum, { tasks }) => sum + countedTasks(tasks).length, 0);

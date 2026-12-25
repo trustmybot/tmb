@@ -123,7 +123,34 @@ describe("an issue's linked pull requests", () => {
     expect(queries.pullRequestDetail(closing)!.issues.map(({ issue }) => issue?.id)).toEqual([id]);
   });
 
-  test("an issue with no task has no such section", () => {
+  test("one that closes the issue and holds none of its tasks says so by its state, with no fold, beside one that holds several", () => {
+    const id = mirrored({});
+    const feature = record.store.createFeature(PLANNER, { name: "feat/shared", baseBranch: "dev", baseCommit: "base" });
+    for (const title of ["First", "Second"]) record.store.appendTask(PLANNER, { issueId: id, title, state: "in_progress", featureId: feature });
+    pullRequest(26, { feature_id: feature, title: "Holds both", remote_created_at: "2026-12-20T10:00:00Z" });
+    const closes = { closes: JSON.stringify([5]), closes_read: 1 };
+    pullRequest(27, { ...closes, title: "Closing", state: "merged", remote_created_at: "2026-12-21T10:00:00Z", remote_merged_at: "2026-12-21T11:00:00Z" });
+    pullRequest(28, { ...closes, title: "Waiting", remote_created_at: "2026-12-22T10:00:00Z" });
+    pullRequest(29, { ...closes, title: "Dropped", state: "closed", remote_created_at: "2026-12-23T10:00:00Z" });
+    const markup = page(id);
+    expect(headersOf(markup)).toEqual([
+      "|Pull request|Holds both|open|references this issue · All 2 of this issue's tasks will ship in it · 2 in progress|",
+      "|Pull request|Closing|merged|closes this issue · None of this issue's tasks shipped in it|",
+      "|Pull request|Waiting|open|closes this issue · None of this issue's tasks will ship in it|",
+      "|Pull request|Dropped|closed|closes this issue · None of this issue's tasks were in this pull request, closed without merging|",
+    ]);
+    const [holder, ...closing] = entriesOf(markup);
+    expect(holder).toContain("aria-expanded");
+    for (const entry of closing) for (const gone of ["<button", "aria-expanded", "data-task-row", "octicon-chevron-right"]) expect(entry).not.toContain(gone);
+  });
+
+  test("an issue with no task shows the section when a pull request closes it", () => {
+    const id = mirrored({});
+    pullRequest(26, { title: "Closing", closes: JSON.stringify([5]), closes_read: 1 });
+    expect(headersOf(page(id))).toEqual(["|Pull request|Closing|open|closes this issue · None of this issue's tasks will ship in it|"]);
+  });
+
+  test("an issue with no task that no pull request closes has no such section", () => {
     expect(page(mirrored({}))).not.toContain("Linked pull requests");
   });
 });

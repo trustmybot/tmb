@@ -79,7 +79,7 @@ export type PullRequestTask = Named & {
 export type BoundPullRequest = { id: string; number: number | null; title: string | null; state: string; url: string; draft: boolean; merged: boolean; opened_at: string; merged_at: string | null };
 /** How an issue's tasks, the abandoned left out, are shared out: `here` in this pull request, the rest in `elsewhere`, oldest pull request first, or in none yet. */
 export type IssueTaskShare = { issue: Named; here: number; total: number; elsewhere: Array<BoundPullRequest & { tasks: number }>; in_no_pull_request: number };
-/** An issue's tasks bound to one pull request, oldest first; `pull_request` is null for those bound to none, and `closes_issue` says that it closes the issue. */
+/** An issue's tasks bound to one pull request that cites it, oldest first, none when it only closes the issue; `pull_request` is null for those bound to none, and `closes_issue` says that it closes the issue. */
 export type TaskGroup = { pull_request: BoundPullRequest | null; closes_issue: boolean; tasks: PullRequestTask[] };
 /** GET /api/pull-requests/:id. */
 export type PullRequestDetail = {
@@ -118,10 +118,30 @@ const CLOSED_ISSUES_SQL = `
 SELECT c.value AS number, i.id, i.title, i.state FROM pull_requests p JOIN json_each(p.closes) c
 LEFT JOIN issues i ON ${CLOSES_ISSUE_SQL}
 WHERE p.id = ? ORDER BY c.value`;
-const CLOSING_PULL_REQUESTS_SQL = `SELECT DISTINCT p.id FROM issues i JOIN pull_requests p JOIN json_each(p.closes) c WHERE i.id = ? AND ${CLOSES_ISSUE_SQL}`;
 
-/** The pull requests that close the issue, by the numbers each one's own page lists. */
-export const closingPullRequests = (db: Database, issueId: string): Set<string> => new Set((db.query(CLOSING_PULL_REQUESTS_SQL).all(issueId) as Array<{ id: string }>).map(({ id }) => id));
+/** The columns of pull request `p`, with its feature branch `f`, that boundPullRequest reads. */
+const BOUND_COLUMNS_SQL = `p.id, p.url, p.title, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.remote_merged_at AS merged_at, COALESCE(p.remote_created_at, p.created_at) AS opened_at`;
+type StoredBoundPullRequest = Omit<BoundPullRequest, "number" | "draft" | "merged"> & { draft: number };
+
+const boundPullRequest = ({ id, url, title, state, draft, merged_at, opened_at }: StoredBoundPullRequest): BoundPullRequest => ({
+  id,
+  number: Number(/\/pull\/(\d+)$/.exec(url)?.[1] ?? Number.NaN) || null,
+  title,
+  state,
+  url,
+  draft: draft === 1,
+  merged: state === "merged",
+  opened_at,
+  merged_at,
+});
+
+const CLOSING_PULL_REQUESTS_SQL = `
+SELECT DISTINCT ${BOUND_COLUMNS_SQL} FROM issues i JOIN pull_requests p JOIN json_each(p.closes) c LEFT JOIN features f ON f.id = p.feature_id
+WHERE i.id = ? AND ${CLOSES_ISSUE_SQL}`;
+
+/** The pull requests that close the issue, by the numbers each one's own page lists, by id. */
+export const closingPullRequests = (db: Database, issueId: string): Map<string, BoundPullRequest> =>
+  new Map((db.query(CLOSING_PULL_REQUESTS_SQL).all(issueId) as StoredBoundPullRequest[]).map((row) => [row.id, boundPullRequest(row)]));
 
 /** An issue a pull request is linked to; one the record does not hold is known by its number and its page on the remote. */
 export type IssueOfPullRequest = { id: string; title: string } | { id: null; number: number; url: string };
@@ -180,13 +200,13 @@ export function pullRequestOfTask<P extends Pick<BranchPullRequest, "ended_at" |
 }
 
 const BRANCH_PULL_REQUESTS_SQL = `
-SELECT p.id, p.url, p.title, ${PULL_REQUEST_STATE_SQL} AS state, p.draft, p.task_id, p.feature_id, p.head_commit, p.commits_cut, p.remote_merged_at AS merged_at,
-  COALESCE(p.remote_created_at, p.created_at) AS opened_at, COALESCE(p.remote_merged_at, p.remote_closed_at, p.updated_at) AS last_at
+SELECT ${BOUND_COLUMNS_SQL}, p.task_id, p.feature_id, p.head_commit, p.commits_cut,
+  COALESCE(p.remote_merged_at, p.remote_closed_at, p.updated_at) AS last_at
 FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id
 WHERE p.task_id IN (SELECT value FROM json_each(?1)) OR p.feature_id IN (SELECT value FROM json_each(?2))`;
 const HELD_COMMITS_SQL = "SELECT pull_request_id, commit_sha FROM pull_request_commits WHERE pull_request_id IN (SELECT value FROM json_each(?1)) AND commit_sha IN (SELECT value FROM json_each(?2))";
 
-type StoredBranchPullRequest = Omit<BoundPullRequest, "number" | "draft" | "merged"> & { draft: number; task_id: string | null; feature_id: string | null; head_commit: string | null; commits_cut: number | null; last_at: string };
+type StoredBranchPullRequest = StoredBoundPullRequest & { task_id: string | null; feature_id: string | null; head_commit: string | null; commits_cut: number | null; last_at: string };
 
 /** The pull request each task given is bound to, by pullRequestOfTask over its feature branch's pull requests, else its own; null for a task none takes. Two reads, whatever the number of tasks. */
 export function taskBindings(db: Database, tasks: readonly BindableTask[]): Map<string, BoundPullRequest | null> {
@@ -194,13 +214,10 @@ export function taskBindings(db: Database, tasks: readonly BindableTask[]): Map<
   const stored = db.query(BRANCH_PULL_REQUESTS_SQL).all(json(tasks.map((task) => task.id)), json(tasks.map((task) => task.feature_id))) as StoredBranchPullRequest[];
   const held = Map.groupBy(db.query(HELD_COMMITS_SQL).all(json(stored.map((row) => row.id)), json(tasks.map((task) => task.commit_sha))) as Array<{ pull_request_id: string; commit_sha: string }>, (row) => row.pull_request_id);
   const ofWork = new Map<string, BranchPullRequest[]>();
-  for (const { task_id, feature_id, head_commit, commits_cut, last_at, draft, ...row } of stored.sort((a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at) || (a.id < b.id ? -1 : 1))) {
+  for (const { task_id, feature_id, head_commit, commits_cut, last_at, ...row } of stored.sort((a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at) || (a.id < b.id ? -1 : 1))) {
     const commits = new Set((held.get(row.id) ?? []).map((commit) => commit.commit_sha));
     const pullRequest: BranchPullRequest = {
-      ...row,
-      number: Number(/\/pull\/(\d+)$/.exec(row.url)?.[1] ?? Number.NaN) || null,
-      draft: draft === 1,
-      merged: row.state === "merged",
+      ...boundPullRequest(row),
       ended_at: row.state === "open" ? null : last_at,
       commits_read: commits_cut === 0,
       holds: (commit) => commit === head_commit || commits.has(commit),

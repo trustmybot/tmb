@@ -174,7 +174,7 @@ export interface IssueTaskShare {
   in_no_pull_request: number;
 }
 
-/** An issue's tasks bound to one pull request, oldest first. */
+/** An issue's tasks bound to one pull request that cites it, oldest first; none when it only closes the issue. */
 export interface TaskGroup {
   pull_request: BoundPullRequest | null;
   /** Whether that pull request closes the issue; one that does not only references it. */

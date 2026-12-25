@@ -250,7 +250,51 @@ describe("an issue's page reads its tasks grouped by pull request", () => {
     expect(queries.pullRequestDetail(second)!.issue_tasks).toMatchObject([{ here: 2, total: 5, elsewhere: [{ id: first, tasks: 3 }], in_no_pull_request: 0 }]);
   });
 
-  test("an issue with no task has no group, and every task is in exactly one group", () => {
+  test("a pull request that closes the issue with none of its tasks has one group of no task, in its place by opening, and one that closes it and holds several is still one group", () => {
+    const early = [doneTask("One", "c1"), doneTask("Two", "c2")];
+    const holder = merged(21, { closes: JSON.stringify([5]), closes_read: 1 });
+    const closingAt = now();
+    const closing = pullRequest(30, { title: "Closes it", state: "merged", closes: JSON.stringify([5, 99]), closes_read: 1, remote_created_at: closingAt, remote_merged_at: closingAt });
+    const late = [doneTask("Three", "c3"), doneTask("Four", "c4")];
+    const second = merged(22);
+    const loose = openTask("On no branch", { featureId: null });
+    pullRequest(31, { closes: JSON.stringify([55]), closes_read: 1 });
+    expect(groupsOf(issue)).toEqual([[holder, early], [closing, []], [second, late], [null, [loose]]]);
+    const groups = queries.issueDetail(issue)!.task_groups as Array<{ closes_issue: boolean; [field: string]: unknown }>;
+    expect(groups.map((group) => group.closes_issue)).toEqual([true, true, false, false]);
+    expect(groups[1]).toEqual({
+      pull_request: { id: closing, number: 30, title: "Closes it", state: "merged", url: `https://${REMOTE}/pull/30`, draft: false, merged: true, opened_at: closingAt, merged_at: closingAt },
+      closes_issue: true,
+      tasks: [],
+    });
+  });
+
+  test("an issue with no task has a group for each pull request that closes it", () => {
+    const empty = newIssue(7, "Empty");
+    const closing = [40, 41].map((number) => pullRequest(number, { closes: JSON.stringify([7]), closes_read: 1, remote_created_at: now() }));
+    expect(groupsOf(empty)).toEqual(closing.map((id) => [id, []]));
+  });
+
+  test("the pairs of issue and pull request are the same read from either page", () => {
+    const issues = [issue, newIssue(6, "A second goal"), newIssue(7, "Closed with no task"), newIssue(8, "Cited by none"), newIssue(15, "Its number ends in another's")];
+    const [goal, second] = issues as [string, string];
+    for (const [title, commit, of] of [["One", "c1", goal], ["Two", "c2", goal], ["Three", "c3", second], ["Four", "c4", second]] as const) doneTask(title, commit, of);
+    const first = merged(21, { closes: JSON.stringify([5]), closes_read: 1 });
+    doneTask("Five", "c5");
+    doneTask("Six", "c6");
+    const later = merged(22, { closes: JSON.stringify([6, 7, 99]), closes_read: 1 });
+    const givenUp = openTask("Given up", { issueId: second, featureId: null, state: "abandoned" });
+    const own = pullRequest(23, { task_id: givenUp });
+    const closing = pullRequest(24, { closes: JSON.stringify([5, 15]), closes_read: 1 });
+    const pulls = [first, later, own, closing, pullRequest(25, {})];
+    openTask("On no branch", { featureId: null });
+    const fromIssues = issues.flatMap((id) => groupsOf(id).flatMap(([pull]) => (pull === null ? [] : [`${id} ${pull}`])));
+    const fromPulls = pulls.flatMap((id) => queries.pullRequestDetail(id)!.issue_tasks.map((share) => `${share.issue.id} ${id}`));
+    expect(fromIssues.sort()).toEqual(fromPulls.sort());
+    expect(fromIssues).toEqual([[goal, first], [goal, later], [goal, closing], [second, first], [second, later], [second, own], [issues[2], later], [issues[4], closing]].map((pair) => pair.join(" ")).sort());
+  });
+
+  test("an issue with no task that no pull request closes has no group, and every task is in exactly one group", () => {
     expect(queries.issueDetail(newIssue(7, "Empty"))!.task_groups).toEqual([]);
     const done = doneTask("Early", "c1");
     merged(21);
