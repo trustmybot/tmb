@@ -74,11 +74,13 @@ export const SEARCH_RESULTS_MAX = 1000;
 
 /**
  * The search for this repo's pull requests one login reviewed: no list says who reviewed. Oldest change first, so a
- * read cut short goes on from its last item's time. `state` leaves out those the setting would not take.
+ * read cut short goes on from its last item's time. `state` leaves out those the setting would not take. With `created`,
+ * only those last changed in the very second `since`, oldest opened first, from that time or, when null, the start.
  */
-export function reviewedPath(repo: Repo, login: string, state: "open" | "closed" | "all", since: string | null): string {
-  const terms = [`repo:${repo.owner}/${repo.name}`, "is:pr", `reviewed-by:${login}`, ...(state === "all" ? [] : [`is:${state}`]), ...(since === null ? [] : [`updated:>=${since}`])];
-  return `search/issues?q=${encodeURIComponent(terms.join(" "))}&sort=updated&order=asc&per_page=${PAGE}`;
+export function reviewedPath(repo: Repo, login: string, state: "open" | "closed" | "all", since: string | null, created?: string | null): string {
+  const changed = since === null ? [] : created === undefined ? [`updated:>=${since}`] : [`updated:${since}..${since}`, ...(created === null ? [] : [`created:>=${created}`])];
+  const terms = [`repo:${repo.owner}/${repo.name}`, "is:pr", `reviewed-by:${login}`, ...(state === "all" ? [] : [`is:${state}`]), ...changed];
+  return `search/issues?q=${encodeURIComponent(terms.join(" "))}&sort=${created === undefined ? "updated" : "created"}&order=asc&per_page=${PAGE}`;
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");

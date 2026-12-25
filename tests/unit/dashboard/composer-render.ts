@@ -57,7 +57,7 @@ async function main(): Promise<void> {
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
   createRoot(root).render(
-    react.createElement(query.QueryClientProvider, { client: new query.QueryClient() }, react.createElement(Composer, { id: "I1", open: true, updatedAt: "u" })),
+    react.createElement(query.QueryClientProvider, { client: new query.QueryClient() }, react.createElement(Composer, { id: "I1", open: true, issue: { updated_at: "u" } })),
   );
   await settle();
 

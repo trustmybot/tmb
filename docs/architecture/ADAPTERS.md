@@ -405,7 +405,7 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 | Antigravity | Nothing in its hooks, transcript or output | Always unknown |
 
 - **Edge case.** Claude Code's `result` also names an `apiKeySource`, a service tier and a region, and its `api-request-route` line a `credential`. None is a provider, so tmb takes none of them as one.
-- **Edge case.** Claude Code uses two words: `firstParty` in a `result` and `anthropic` in a transcript. tmb maps neither to the other, so runs of an older version may hold the first and newer ones the second. The transcript is read first, so the `result`'s word is kept only on a run whose transcript named none.
+- **Edge case.** Claude Code uses two words: `firstParty` in a `result` and `anthropic` in a transcript. tmb stores each as given, so runs of an older version may hold the first and newer ones the second. The transcript is read first, so the `result`'s word is kept only on a run whose transcript named none. Both give [the same prices](TRAJECTORY.md#whose-prices-make-an-amount).
 - **Edge case.** A forked Codex subagent's rollout holds a copy of its parent's `session_meta` too. The first one, its own, counts.
 
 ## When an agent last did something
