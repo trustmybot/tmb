@@ -1,5 +1,5 @@
 import { HandlerError } from "../platform/index.ts";
-import type { ShownPendingChange } from "./handlers/index.ts";
+import type { PendingChange } from "../record/index.ts";
 
 export { HandlerError, type HandlerErrorCode } from "../platform/index.ts";
 
@@ -8,6 +8,22 @@ export { HandlerError, type HandlerErrorCode } from "../platform/index.ts";
  * set and by which login, null when the remote names none, and the token that replaces that value.
  */
 export type FieldConflict = { field: string; mine: string | readonly string[] | null; theirs: string | readonly string[] | null; changedAt: string; changedBy: string | null; token: string };
+
+/** A change that waits for the remote or for the Human, as an answer gives it: a milestone by its title, and `token` to replace `theirs` with. */
+export type ShownPendingChange = {
+  id: string;
+  field: string;
+  value: PendingChange["value"];
+  /** What the record held when it was asked for; left out when it had never read it. */
+  base?: PendingChange["value"];
+  state: PendingChange["state"];
+  why?: string;
+  askedAt: string;
+  theirs?: PendingChange["value"];
+  theirsChangedAt?: string;
+  theirsChangedBy?: string | null;
+  token?: string;
+};
 
 /** The refusal of a change in conflict with the remote; `conflicts` is what its message says, as data for a page, and `pending` the change as it is kept. */
 export class ConflictError extends HandlerError {

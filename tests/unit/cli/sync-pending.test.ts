@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { SyncCommand } from "../../../src/cli/commands/sync.ts";
 import { UsageError } from "../../../src/cli/program/command.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import { type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueTarget, type RemoteIssueWriter, runningName } from "../../../src/engine/index.ts";
+import type { RemoteIssueConflict, RemoteIssueEdit, RemoteIssueTarget, RemoteIssueWriter } from "../../../src/engine/index.ts";
 import { dir, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -15,12 +15,11 @@ const HUMAN = { kind: "human" } as const;
 const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const ASKED = "2026-12-24T10:00:00.000Z";
 const URL = `https://${REMOTE}/issues/1`;
-const COMMAND = `${runningName()} sync pending`;
 const CONFLICT_QUESTION = "Keep mine (m), keep GitHub's (g), or decide later (l)? [m/g/L] ";
 const TAKE_BACK_QUESTION = "Take back your change, so GitHub's value stays? [y/N] ";
 
 /** Runs the command; `typed` are the lines a person types on a terminal, each once its question is shown, and null is no terminal. */
-async function pending(typed: (string | (() => string))[] | null, remoteIssues: RemoteIssueWriter = unasked, args: string[] = []): Promise<{ code: number; out: string; err: string; questions: string[] }> {
+async function pending(typed: (string | (() => string))[] | null, remoteIssues: RemoteIssueWriter = unasked, args: string[] = []): Promise<{ code: number; out: string; err: string; questions: string[]; command: string }> {
   let out = "";
   let err = "";
   const questions: string[] = [];
@@ -41,9 +40,10 @@ async function pending(typed: (string | (() => string))[] | null, remoteIssues: 
     env: process.env, stdin, stdout, stderr: { write: (text: string) => ((err += text), true), isTTY: false }, execPath: process.execPath, pid: process.pid, ppid: process.ppid,
     platform: process.platform, cwd: () => dir, main: Bun.main, readStdin: async () => "", once: () => undefined, exit: () => undefined,
   } as unknown as ProcessPorts;
-  const code = await new SyncCommand(new Runtime(ports), { remoteIssues }).run(["pending", ...args]);
+  const runtime = new Runtime(ports);
+  const code = await new SyncCommand(runtime, { remoteIssues }).run(["pending", ...args]);
   await new Promise((resolve) => setImmediate(resolve));
-  return { code, out, err, questions };
+  return { code, out, err, questions, command: `${runtime.runningProgram().name} sync pending` };
 }
 
 const unasked: RemoteIssueWriter = async () => {
@@ -155,7 +155,7 @@ describe("on a terminal", () => {
   test("an answer GitHub cannot take now is kept and said so; one it refuses exits 1 and the change stays", async () => {
     keep({ field: "title", value: "Mine", theirs: "Theirs" });
     const refused = await pending(["m"], github({ ok: false, why: "no write access" }).writer);
-    expect(refused).toMatchObject({ code: 1, err: expect.stringContaining(`${COMMAND}: issue ${issueId} is mirrored from ${REMOTE} and was not changed: no write access`) });
+    expect(refused).toMatchObject({ code: 1, err: expect.stringContaining(`${refused.command}: issue ${issueId} is mirrored from ${REMOTE} and was not changed: no write access`) });
     expect(rows()).toEqual([["title", "Mine", "conflict"]]);
     const down = await pending(["m"], github({ ok: false, why: "GitHub could not be reached", temporary: true }).writer);
     expect(down.code).toBe(0);
@@ -193,10 +193,10 @@ describe("with no terminal, or with --json", () => {
     keep({ field: "title", value: "Mine", theirs: "Theirs" });
     keep({ field: "body", value: "Text" }, "waiting");
     const before = events();
-    const { code, out, questions } = await pending(null);
+    const { code, out, questions, command } = await pending(null);
     expect(out).toContain('yours: "Mine"');
     expect(out).toContain('"Theirs"');
-    expect(out).toEndWith(`No terminal to ask on, so nothing was changed. Only the Human answers: run \`${COMMAND}\` in your own terminal.\n`);
+    expect(out).toEndWith(`No terminal to ask on, so nothing was changed. Only the Human answers: run \`${command}\` in your own terminal.\n`);
     expect(questions).toEqual([]);
     expect(code).toBe(0);
     expect(events()).toBe(before);

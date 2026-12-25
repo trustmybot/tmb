@@ -53,5 +53,5 @@ export * from "./dry-run.ts";
 export { oldTasksInReview, ownsBranch } from "./old-tasks.ts";
 
 export { closeIssuesIfDone, pendingIssueClose } from "./issue-close.ts";
-export { sendPendingChanges, type ShownPendingChange, shownPending } from "./pending-changes.ts";
+export { sendPendingChanges, shownPending } from "./pending-changes.ts";
 export { type ListedPendingChange, listPending, type PendingItem } from "./pending-list.ts";

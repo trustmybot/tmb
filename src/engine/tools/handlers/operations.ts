@@ -68,13 +68,13 @@ import {
 import { issueLacks } from "../../session/index.ts";
 import { type OperationContext, recordableStatus, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, lacksEntry } from "./common.ts";
 import { bareIdRefusal, findBareIds } from "../../platform/index.ts";
-import { ConflictError, type FieldConflict, HandlerError } from "../errors.ts";
+import { ConflictError, type FieldConflict, HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
 import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { accountOf, notTaken, recordAnswer, sentBody } from "./mirrored-issue.ts";
-import { changesTakenBack, claimForEdit, type HumanEdit, keepEdit, releaseClaim, settleEdit, type ShownPendingChange, shownPending, takeBack } from "./pending-changes.ts";
+import { changesTakenBack, claimForEdit, type HumanEdit, keepEdit, releaseClaim, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;

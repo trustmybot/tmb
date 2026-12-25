@@ -4,7 +4,7 @@
 import type { Comment, FailedCheck, Issue, IssueProgress, IssueSummary, PullRequest, PullRequestReview, SearchHit, StoredEvent, Store } from "../../record/index.ts";
 import { reviewWriterOf, strangerOf, TEXT_WITHHELD, type Writer, writerOf } from "../../session/index.ts";
 import { type LoginsByRepo, loginsByRepo } from "../../workspace/index.ts";
-import type { ShownPendingChange } from "./pending-changes.ts";
+import type { ShownPendingChange } from "../errors.ts";
 
 /** What stands in an answer beside a text left out. */
 type WithheldMark = { remoteAuthor: string | null; authorAssociation: string; textWithheld: string };

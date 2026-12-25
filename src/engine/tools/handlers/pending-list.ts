@@ -1,6 +1,7 @@
 // Every change of the Human's that waits for its remote or for the Human's answer, across issues: what `tmb sync pending` lists and asks about.
 import { type PendingChange, pendingGroups, type Store } from "../../record/index.ts";
-import { type ShownPendingChange, shownChange } from "./pending-changes.ts";
+import type { ShownPendingChange } from "../errors.ts";
+import { shownChange } from "./pending-changes.ts";
 import { TextWithholder } from "./withhold.ts";
 
 /** A change with `held`, the field's value as the record last read it from the remote; left out with a stranger's words. */

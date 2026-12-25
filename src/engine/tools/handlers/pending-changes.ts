@@ -6,29 +6,13 @@ import { dirname } from "node:path";
 import { GH_TIMEOUT_MS, messageOf } from "../../platform/index.ts";
 import { type Actor, changeUnit, HUMAN, type MirroredRow, type NewPendingChange, outcomeState, type PendingChange, type Store, SYNCER } from "../../record/index.ts";
 import { loginsOf, readSettings, settingsOf, syncOf } from "../../workspace/index.ts";
-import { HandlerError } from "../errors.ts";
+import { HandlerError, type ShownPendingChange } from "../errors.ts";
 import type { BeforeSend, RemoteIssueBase, RemoteIssueConflict, RemoteIssueEdit, RemoteIssueField, RemoteIssueTarget, RemoteIssueWriter } from "./common.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone } from "./issue-close.ts";
 import { accountOf, notTaken, recordAnswer, sentBody, type TakenAnswer } from "./mirrored-issue.ts";
 
 type Value = PendingChange["value"];
-
-/** A change that waits for the remote or for the Human, as an answer gives it: a milestone by its title, and `token` to replace `theirs` with. */
-export type ShownPendingChange = {
-  id: string;
-  field: string;
-  value: Value;
-  /** What the record held when it was asked for; left out when it had never read it. */
-  base?: Value;
-  state: PendingChange["state"];
-  why?: string;
-  askedAt: string;
-  theirs?: Value;
-  theirsChangedAt?: string;
-  theirsChangedBy?: string | null;
-  token?: string;
-};
 
 /** How long a send that has started may still reach the remote: the write's own time limit, twice over. */
 export const SENDING_MS = 2 * GH_TIMEOUT_MS;

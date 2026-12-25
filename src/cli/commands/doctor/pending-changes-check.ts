@@ -1,10 +1,8 @@
 // Changes to mirrored issues that GitHub did not take and nobody settled since. Reads the record only.
-import { listPending, type Store } from "../../../engine/index.ts";
+import { DAY_MS, listPending, type Store } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import { type DoctorEnv, type Finding, PENDING_CHANGES_CHECK } from "./types.ts";
 import { plural } from "./use.ts";
-
-const DAY_MS = 24 * 60 * 60_000;
 
 /** One warning for the changes older than a day and those whose issue is gone; nothing when there is none. */
 export function pendingChangesCheck(env: DoctorEnv, store: Store): Finding[] {
