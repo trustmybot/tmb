@@ -12,6 +12,7 @@ import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../s
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { gateDecisionsOf, writeGateDecision } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -29,9 +30,9 @@ describe("a gate decision is pending, then answered once (trustmybot/tmb#445)", 
   test("ask then answer gives one row with the answer and two events", () => {
     const s = (store = openTestStore());
     const id = s.askGateDecision(WORKER, '{"type":"before-agent-start"}');
-    expect(s.listGateDecisions()).toMatchObject([{ id, decision: "pending", reason: null }]);
+    expect(gateDecisionsOf(s)).toMatchObject([{ id, decision: "pending", reason: null }]);
     s.answerGateDecision(WORKER, id, "deny", "no task named");
-    const rows = s.listGateDecisions();
+    const rows = gateDecisionsOf(s);
     expect(rows).toMatchObject([{ id, event: '{"type":"before-agent-start"}', decision: "deny", reason: "no task named", createdBy: WORKER }]);
     expect(rows[0]!.updatedAt >= rows[0]!.createdAt).toBe(true);
     expect(peek(guardEvents).map((event) => [event.type, JSON.parse(event.data)])).toEqual([
@@ -47,7 +48,7 @@ describe("a gate decision is pending, then answered once (trustmybot/tmb#445)", 
     expect(() => s.answerGateDecision(PLANNER, id, "deny", "late")).toThrow(/already answered allow/);
     expect(() => s.answerGateDecision(PLANNER, newId(), "allow", "ok")).toThrow(/no gate decision/);
     expect(() => s.answerGateDecision(PLANNER, id, "pending" as never, "r")).toThrow(ValueError);
-    expect(s.listGateDecisions()).toMatchObject([{ id, decision: "allow", reason: "ok" }]);
+    expect(gateDecisionsOf(s)).toMatchObject([{ id, decision: "allow", reason: "ok" }]);
     expect(peek(guardEvents)).toHaveLength(2);
   });
 
@@ -63,7 +64,7 @@ describe("a gate decision is pending, then answered once (trustmybot/tmb#445)", 
     const answered = s.askGateDecision(WORKER, "{}");
     s.answerGateDecision(WORKER, answered, "deny", "no");
     s.askGateDecision(WORKER, "{}");
-    s.appendGateDecision(PLANNER, { event: "{}", decision: "allow", reason: "at once" });
+    writeGateDecision(s, PLANNER, { event: "{}", decision: "allow", reason: "at once" });
     const before = peek(snapshot);
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(before);
@@ -121,7 +122,7 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
     const opened = openProjectStore(project, { create: false });
     if (!opened.ok) throw opened.error;
     try {
-      return opened.store.listGateDecisions();
+      return gateDecisionsOf(opened.store);
     } finally {
       opened.store.close();
     }

@@ -15,6 +15,7 @@ import { git } from "../../../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { SYNC_OFF } from "../../../../lib/values.ts";
+import { writeImport } from "../../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -306,7 +307,7 @@ describe("the rule a pull request's end applies to its truest task (trustmybot/t
     git(project, "worktree", "add", "-q", "-b", "tmb/t1", worktree);
     try {
       const id = truestTask(TASK_PR, worktree);
-      store.recordImport(HUMAN, { source: PLUGIN_IMPORT, detail: { ids: { tasks: { "7": id } } } });
+      writeImport(store, HUMAN, { source: PLUGIN_IMPORT, detail: { ids: { tasks: { "7": id } } } });
       expect(settleTaskByPullRequest(store, MERGER, id, TASK_PR, "merged")).toBe(true);
       expect(store.getTask(id)!.state).toBe("done");
       expect(existsSync(worktree)).toBe(true);

@@ -7,6 +7,7 @@ import { type Answer, type Ask, type FetchGit, foldPullRequest, keepRemoteLists,
 import { FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
 import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, openedStore, pullRequestNode, recorded, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
+import { passedChecksOf } from "../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -179,7 +180,7 @@ describe("a poll records the passed checks of linked pull requests", () => {
         ],
       ),
     ]);
-  const checks = () => withStore((store) => store.passedChecks.checksOfCommit(store.mirror.repoId(PLANNER, "."), "aaa1111"));
+  const passes = () => withStore((store) => passedChecksOf(store, "aaa1111"));
 
   test("a failure and the pass after it on one commit are a row each, read in one request, and the same answer again writes nothing", async () => {
     opened(2);
@@ -188,28 +189,28 @@ describe("a poll records the passed checks of linked pull requests", () => {
     expect(first.askedFor()).toEqual(["P2"]);
     expect(rows()).toMatchObject([{ remoteId: "CR1", name: "test", workflow: "CI", conclusion: "failure" }]);
     expect(rows()).toHaveLength(1);
-    expect(checks().filter((check) => check.name === "test")).toMatchObject([
-      { remoteId: "CR1", passed: false, rerunOfFailure: false },
-      { remoteId: "CR2", passed: true, rerunOfFailure: true, workflow: "CI", conclusion: "success", suiteAttempt: 2, startedAt: "2026-12-21T10:50:00Z", endedAt: "2026-12-21T11:00:00Z", url: "https://ci.example/CR2" },
+    expect(passes().filter((check) => check.name === "test")).toMatchObject([
+      { remoteId: "CR2", workflow: "CI", conclusion: "success", suiteAttempt: 2, startedAt: "2026-12-21T10:50:00Z", endedAt: "2026-12-21T11:00:00Z", url: "https://ci.example/CR2" },
     ]);
-    expect(checks().filter((check) => check.name !== "test").map((check) => [check.remoteId, check.workflow, check.conclusion, check.suiteAttempt, check.rerunOfFailure])).toEqual([
-      ["CR3", "CI", "skipped", 2, false],
-      ["CR4", "CI", "neutral", 2, false],
-      ["CR6", "Scanner", "success", null, false],
-      ["SC1", null, "success", null, false],
+    expect(passes().filter((check) => check.name !== "test").map((check) => [check.remoteId, check.workflow, check.conclusion, check.suiteAttempt])).toEqual([
+      ["CR3", "CI", "skipped", 2],
+      ["CR4", "CI", "neutral", 2],
+      ["CR6", "Scanner", "success", null],
+      ["SC1", null, "success", null],
     ]);
     const before = eventCount();
     await foldNow(remote([pull(2)], answer, "SUCCESS").ask);
     expect(eventCount()).toBe(before);
-    const held = checks();
+    const held = [rows(), passes()];
     withStore((store) => store.rebuildProjections());
-    expect(checks()).toEqual(held);
+    expect([rows(), passes()]).toEqual(held);
   });
 
   test("a pull request with no link to local work keeps its failure and no pass", async () => {
     await poll(remote([pull(2)], answer, "SUCCESS").ask);
     expect(linked(2)).toBe(false);
-    expect(checks().map((check) => check.remoteId)).toEqual(["CR1"]);
+    expect(rows().map((check) => check.remoteId)).toEqual(["CR1"]);
+    expect(passes()).toEqual([]);
   });
 
   test("the read asks for finished runs of every name with their start and workflow, and a further page keeps its suite's workflow", async () => {
@@ -220,7 +221,7 @@ describe("a poll records the passed checks of linked pull requests", () => {
         : failedChecksAnswer([commit("aaa1111", [{ ...suite("S1", [{ id: "CR1", conclusion: "SUCCESS", name: "lint" }], "runs"), ...CI }])]),
     );
     await poll(ask);
-    expect(checks().map((check) => [check.remoteId, check.workflow, check.suiteAttempt])).toEqual([["CR1", "CI", 2], ["CR2", "CI", 2]]);
+    expect(passes().map((check) => [check.remoteId, check.workflow, check.suiteAttempt])).toEqual([["CR1", "CI", 2], ["CR2", "CI", 2]]);
     const queries = asked.flatMap((request) => (typeof request.graphql?.variables.id === "string" ? [request.graphql.query] : []));
     expect(queries).toHaveLength(2);
     for (const query of queries) expect(query).toContain("conclusions: [FAILURE, TIMED_OUT, STARTUP_FAILURE, ACTION_REQUIRED, SUCCESS, NEUTRAL, SKIPPED]");

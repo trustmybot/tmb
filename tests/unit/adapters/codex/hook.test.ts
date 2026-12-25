@@ -11,6 +11,7 @@ import type { Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
+import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 import { appendOpenTask } from "../task-fixtures.ts";
 
 /** The engine's heading these tests look for. */
@@ -106,7 +107,7 @@ describe("a tool call", () => {
   test("of a tmb tool a worker names its task with is asked of the gate under the session and allowed with no output", () => {
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_close", { id: TASK }), RUN)).toBe("");
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: TASK.toLowerCase(), role: "worker" }), RUN)).toBe("");
-    const decisions = withStore((store) => store.listGateDecisions());
+    const decisions = withStore((store) => gateDecisionsOf(store));
     expect(decisions.map((row) => [JSON.parse(row.event).type, row.decision])).toEqual([
       ["worker-in-folder", "allow"],
       ["worker-in-folder", "allow"],
@@ -131,7 +132,7 @@ describe("a tool call", () => {
     for (const input of [toolCall("shell", { command: ["ls"] }), toolCall("mcp__tmb__issue_list", {}), toolCall("mcp__tmb__task_close", {}), JSON.stringify({ cwd: project, hook_event_name: "PreToolUse" })]) {
       expect(adapter.answerHook("pre-tool-use", input, RUN)).toBe("");
     }
-    expect(withStore((store) => store.listGateDecisions())).toEqual([]);
+    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
   });
 });
 
@@ -183,13 +184,13 @@ function openTask(): string {
   return withStore((store) => appendOpenTask(store, project, PLANNER));
 }
 
-const lastEvent = () => JSON.parse(withStore((store) => store.listGateDecisions()).at(-1)!.event) as Record<string, unknown>;
+const lastEvent = () => JSON.parse(withStore((store) => gateDecisionsOf(store)).at(-1)!.event) as Record<string, unknown>;
 
 describe("a subagent's tool call", () => {
   test("is judged as its agent_type's role, and the main session's as the main agent's", () => {
     const task = openTask();
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: task }, inSubagent("worker")), RUN)).toBe("");
-    const [subagent] = withStore((store) => store.listGateDecisions());
+    const [subagent] = withStore((store) => gateDecisionsOf(store));
     expect(subagent!.createdBy).toMatchObject({ kind: "agent", role: "worker", host: "codex" });
     expect(JSON.parse(subagent!.event)).toMatchObject({ type: "worker-in-folder", role: "worker", task });
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_brief", { id: task }), RUN)).toBe("");
@@ -397,7 +398,7 @@ describe("a subagent's start", () => {
     const bare = JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: "SubagentStop" });
     expect(adapter.answerHook("subagent-stop", bare, RUN)).toBe("");
     expect(adapter.answerHook("subagent-start", bare, RUN)).toBe("");
-    expect(withStore((store) => store.listGateDecisions())).toEqual([]);
+    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
   });
 });
 
@@ -501,7 +502,7 @@ describe("a subagent's edit", () => {
 
   test("shell commands are not judged, even for a role with no edit right", () => {
     expect(adapter.answerHook("pre-tool-use", toolCall("shell", { command: ["touch", "x"] }, inSubagent("reviewer")), RUN)).toBe("");
-    expect(withStore((store) => store.listGateDecisions())).toEqual([]);
+    expect(withStore((store) => gateDecisionsOf(store))).toEqual([]);
   });
 
   test("is denied when the record cannot be read, as the gates fail closed", () => {

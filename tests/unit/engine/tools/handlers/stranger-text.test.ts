@@ -5,6 +5,7 @@ import { type Actor, OPERATIONS, runTool, type Store, writeSetting } from "../..
 import { TEXT_WITHHELD } from "../../../../../src/engine/session/index.ts";
 import { mirrorReview, mirrorRow } from "../../../../lib/mirrored-rows.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
+import { passedChecksOf } from "../../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);
 
@@ -183,7 +184,7 @@ describe("a stranger's words in the names of checks", () => {
       store.pullRequestTasks.recordTasks(SYNCER, pull, [{ task, linkSource: "commit" }]);
       const check = { remoteId: `K${number}`, name: `${WORD} check`, workflow: `${WORD} flow`, headCommit: `abc${number}`, conclusion: "success", suiteAttempt: 1, startedAt: null, endedAt: "2026-12-01T00:00:00Z", url: `https://ci/${number}` };
       expect(store.passedChecks.recordPassedChecks(SYNCER, pull, [check])).toBe(1);
-      const { id } = store.passedChecks.checksOfCommit(String(store.mirror.rowOf("pull_request", pull)!.repo_id), `abc${number}`)[0]!;
+      const { id } = passedChecksOf(store, `abc${number}`)[0]!;
       return call("issue_history", { id });
     };
     const theirs = await passed(8, "sam", "NONE");
