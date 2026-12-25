@@ -9,6 +9,7 @@ import * as cg from "@trustmybot/code-graph";
 import * as mcp from "@trustmybot/code-graph/mcp";
 import { checkAnswers, fieldsLacking, type MayBeEmpty, QUESTIONS, type Sample } from "../../../../src/engine/graph/answers.ts";
 import { makeCodeGraphSample } from "../../../../src/engine/graph/check-copy.ts";
+import { FORMER_FIELD_NAMES } from "../../../lib/former-field-names.ts";
 
 setDefaultTimeout(30_000);
 
@@ -27,12 +28,12 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** `value` with no field `name` at any depth. */
+/** `value` with no field `name` at any depth, nor the same field under its former name. */
 function without(value: unknown, name: string): unknown {
   if (Array.isArray(value)) return value.map((item) => without(item, name));
   if (value instanceof Map) return new Map([...value].map(([key, item]) => [key, without(item, name)]));
   if (typeof value !== "object" || value === null) return value;
-  return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => (key === name ? [] : [[key, without(item, name)]])));
+  return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => (key === name || key === FORMER_FIELD_NAMES[name] ? [] : [[key, without(item, name)]])));
 }
 
 /** The sample's code-graph, but what `name` answers goes through `change`. */
@@ -188,11 +189,10 @@ describe("a code-graph the concept tools would break on is refused", () => {
 });
 
 test("a code-graph that answers the former field names passes, since tmb reads those too", async () => {
-  const FORMER: Readonly<Record<string, string>> = { codeType: "lane", symbols: "placements", possibleCallers: "mayCallers", possibleCallees: "mayCallees" };
   const inFormerNames = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(inFormerNames);
     if (typeof value !== "object" || value === null) return value;
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [FORMER[key] ?? key, inFormerNames(item)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [FORMER_FIELD_NAMES[key] ?? key, inFormerNames(item)]));
   };
   const asked = ["find", "listAreas", "lookupSymbol", "symbolCard", "upsertArea"] as const;
   const older = { ...sample, cg: { ...cg, ...Object.fromEntries(asked.map((name) => [name, answering(name, inFormerNames).cg[name]])) } };
@@ -211,7 +211,7 @@ describe("an answer that lacks a field is refused, with the function and the fie
 });
 
 test("an area that does not keep the symbols it is given is refused", async () => {
-  const dropping = answering("upsertArea", (answer) => ("area" in (answer as object) ? { area: { ...(answer as { area: object }).area, symbols: [] } } : answer));
+  const dropping = answering("upsertArea", (answer) => ("area" in (answer as object) ? { area: { ...(answer as { area: object }).area, symbols: [], [FORMER_FIELD_NAMES.symbols!]: [] } } : answer));
   expect(await refusal(dropping)).toBe("its upsertArea answers lack area.symbols.path, area.symbols.qualifiedName, area.symbols.present, which tmb reads");
 });
 

@@ -12,6 +12,7 @@ import { codeGraphState, installCodeGraph, placeCodeGraph } from "../../../../sr
 import { codeGraphCommandCheck } from "../../../../src/cli/commands/doctor/code-graph-command-check.ts";
 import type { DoctorEnv } from "../../../../src/cli/commands/doctor/types.ts";
 import { codeGraphInUse, CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion, layOutCodeGraphOffering, layOutInstalledCodeGraph, madeUpCodeGraph } from "../../../lib/code-graph-release.ts";
+import { FORMER_FIELD_NAMES } from "../../../lib/former-field-names.ts";
 import { NO_CODE_GRAPH_RELEASES } from "../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
@@ -491,7 +492,7 @@ test("a release whose answers lack a field tmb reads is refused by an install by
   const real = installedCodeGraph();
   const dist = {
     "dist/real.js": real.main["dist/index.js"]!,
-    "dist/index.js": 'export * from "./real.js";\nimport { listAreas as real } from "./real.js";\nexport const listAreas = (db) => real(db).map(({ symbols, ...area }) => ({ ...area, members: symbols }));\n',
+    "dist/index.js": `export * from "./real.js";\nimport { listAreas as real } from "./real.js";\nexport const listAreas = (db) => real(db).map(({ symbols, ${FORMER_FIELD_NAMES.symbols}: _, ...area }) => ({ ...area, members: symbols }));\n`,
   };
   releases.versions = [works];
   releases.files.set(works, real);
