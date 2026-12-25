@@ -1,7 +1,8 @@
 // Whether a host is set up as the reviewer, and what the planner is told before its next turn:
 // the Human's changes that wait for GitHub, and the issues changed outside its chat, since it was last told.
 import { isReviewerHost } from "../team/index.ts";
-import { takeOutsideChanges } from "./outside-changes.ts";
+import { textSize, type TextUnit } from "./fit.ts";
+import { OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
 import { takePendingNews } from "./pending-news.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
@@ -23,9 +24,9 @@ export function reviewsHere(projectDir: string, host: string | undefined): boole
 /**
  * What the planner is told before its next turn, on a record that is open already and stays open:
  * what became of the Human's changes GitHub did not take at once, and the issues changed outside its chat, since it was last told, or nothing. Empty on a host set up
- * as the reviewer. Never throws.
+ * as the reviewer. With `budget`, cuts only between items so what does not fit stays untold for the turn after. Never throws.
  */
-export function plannerTurnOn(store: Store, host?: string): string {
+export function plannerTurnOn(store: Store, host?: string, budget?: number, unit: TextUnit = "characters"): string {
   let reviews = false;
   try {
     reviews = host !== undefined && isReviewerHost(store, host);
@@ -33,7 +34,20 @@ export function plannerTurnOn(store: Store, host?: string): string {
     // A host tmb cannot tell is the reviewer is told as the planner.
   }
   if (reviews) return "";
-  return [() => takePendingNews(store, false), () => takeOutsideChanges(store)].map(orNothing).filter((text) => text !== "").join("\n\n");
+  const parts: string[] = [];
+  let remaining = budget;
+  for (const take of [
+    (limit: number | undefined, shorten: boolean) => takePendingNews(store, false, limit, unit, shorten),
+    (limit: number | undefined, shorten: boolean) => takeOutsideChanges(store, OUTSIDE_CHANGES_MAX, limit, unit, shorten),
+  ]) {
+    const partBudget = remaining === undefined ? undefined : parts.length === 0 ? remaining : Math.max(0, remaining - 2);
+    if (partBudget !== undefined && partBudget <= 0) break;
+    const text = orNothing(() => take(partBudget, parts.length === 0));
+    if (text === "") continue;
+    parts.push(text);
+    if (remaining !== undefined) remaining = Math.max(0, partBudget! - textSize(text, unit));
+  }
+  return parts.join("\n\n");
 }
 
 /** What `take` says; nothing when it fails, so one failure hides no other news. */
