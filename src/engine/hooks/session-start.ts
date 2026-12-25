@@ -153,12 +153,14 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
  * How the host takes the session start. `withRole` puts the role in the same text as the state;
  * without it the host takes the role apart, from `sessionRole`. `budget` is the most characters
  * the state's text may have, below the host's cap on one text: tmb shortens its own lists to fit,
- * so the host never cuts it. `hostNote` is the adapter's own line for the planner, which the
+ * so the host never cuts it. `opening` is the adapter's own text that opens the whole session
+ * start, before the unattended section, the role and the state, so a host that cuts the middle of
+ * a long text never cuts it. `hostNote` is the adapter's own line for the planner, which the
  * state's text opens with. `hostFamily` is the model family the planner's attribution line names
  * when `model`, the one the host names at this start, is absent or unknown; with no `hostFamily`
  * the lines are not given. The adapter names them; with no budget nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean };
+export type SessionStartTexts = { withRole: boolean; budget?: number; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
@@ -388,13 +390,14 @@ class SessionStart {
     const { projectDir, unattended, host } = this.options;
     this.writeMarkers = texts.writeMarkers ?? [];
     const reviewer = reviewsHere(projectDir, host);
+    const opening = texts.opening === undefined || texts.opening.trim() === "" ? "" : texts.opening.trim();
     const head = unattended ? UNATTENDED_SECTION : "";
     const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
-    // The head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
-    const taken = [head, role].reduce((sum, text) => sum + (text === "" ? 0 : text.length + 2), 0);
+    // The opening, the head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
+    const taken = [opening, head, role].reduce((sum, text) => sum + (text === "" ? 0 : text.length + 2), 0);
     const budget = texts.budget === undefined ? undefined : Math.max(0, texts.budget - taken);
     const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId, this.options.launchFolder), this.hostFilesSection()])], budget) : this.plannerState(budget, texts);
-    return joined([head, role, state]);
+    return joined([opening, head, role, state]);
   }
 
   /**

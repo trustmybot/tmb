@@ -107,13 +107,15 @@ export class CodexHookTranslator {
 
   /**
    * The role and the project's state in one text, opening the record's session under Codex's
-   * session_id. Codex gives SessionStart's stdout to the model as plain text. Its cap on that text is
-   * not measured, so tmb names no budget and the engine cuts nothing.
+   * session_id. Codex gives SessionStart's stdout to the model as plain text. Measured on
+   * codex-cli 0.179.0, Codex passes the model about 5,000 characters of the head and 5,000 of
+   * the tail of SessionStart's stdout and cuts the middle; tmb names no budget, and in a local
+   * session puts the planner's instruction first as `opening` so Codex never cuts it.
    */
   private sessionStart(input: JsonObject, run: HookRun): string {
     const projectDir = projectDirOf(input);
     const refreshed = run.refresh?.(projectDir) ?? null;
-    const hostNote = run.localSession === undefined ? START_SUBAGENT_NOTE : localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote);
+    const local = run.localSession !== undefined;
     const answer = handleEvent({
       type: "session-start",
       projectDir,
@@ -123,7 +125,12 @@ export class CodexHookTranslator {
       refreshed,
       doctor: run.doctor,
       activity: run.activity,
-      texts: { withRole: true, hostNote, hostFamily: MODEL_FAMILY, model: stringField(input, "model") },
+      texts: {
+        withRole: true,
+        ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote) } : { hostNote: START_SUBAGENT_NOTE }),
+        hostFamily: MODEL_FAMILY,
+        model: stringField(input, "model"),
+      },
       hostSessionId: hostSessionIdOf(input),
       folder: folderOf(input),
       folderIsFallback: stringField(input, "cwd") === undefined,

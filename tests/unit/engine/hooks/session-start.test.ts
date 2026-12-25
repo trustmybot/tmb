@@ -82,6 +82,32 @@ describe("session start", () => {
     expect(text).toContain("issue_list, task_list, settings_get and code_graph_map show the rest");
   });
 
+  test("places texts.opening before unattended, role and state, counts it against budget, and leaves output unchanged when omitted or blank", () => {
+    withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
+    const plain = handleEvent({ type: "session-start", projectDir: project, unattended: true, texts: { withRole: true, hostNote: "Host line." } }).context;
+    const blank = handleEvent({ type: "session-start", projectDir: project, unattended: true, texts: { withRole: true, opening: "   ", hostNote: "Host line." } }).context;
+    expect(blank).toBe(plain);
+
+    const opening = "Open with this instruction first.";
+    const withOpening = handleEvent({ type: "session-start", projectDir: project, unattended: true, texts: { withRole: true, opening, hostNote: "Host line." } }).context;
+    expect(withOpening).toStartWith(`${opening}\n\n## Unattended run`);
+    expect(withOpening.indexOf(opening)).toBeLessThan(withOpening.indexOf("## Unattended run"));
+    expect(withOpening.indexOf("## Unattended run")).toBeLessThan(withOpening.indexOf("# You are bro"));
+    expect(withOpening.indexOf("# You are bro")).toBeLessThan(withOpening.indexOf(`${HOST_NOTE_HEADING}\n\nHost line.`));
+    expect(withOpening.slice(`${opening}\n\n`.length)).toBe(plain);
+
+    const budget = 1_500;
+    const fitted = handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: false,
+      doctor: () => "finding ".repeat(1_000),
+      texts: { withRole: false, budget, opening },
+    }).context;
+    expect(fitted).toStartWith(`${opening}\n\n`);
+    expect(fitted.length).toBeLessThanOrEqual(budget);
+  });
+
   // trustmybot/tmb#268: the doctor heading names the program that runs, as the line under it does.
   test("names the running program in the doctor heading", () => {
     expect(namingProgram(DOCTOR_HEADING, "tmb-dev")).toBe("## What `tmb-dev doctor` finds");

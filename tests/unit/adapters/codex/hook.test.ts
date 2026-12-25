@@ -102,21 +102,56 @@ describe("the session start", () => {
     expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ endedAt: null, launchFolder: null });
   });
 
-  test("in a local session, gives the planner's local instruction in place of START_SUBAGENT_NOTE at startup, resume and compaction, while a hosted session keeps START_SUBAGENT_NOTE", () => {
+  test("in a local session, gives the planner's local instruction at the very start of the output, inside the first 5,000 characters even in a project with 20 issues, 14 folders and 10 issues added since the last start, at startup, resume and compaction", () => {
     const localRun = { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } };
+    const human = { kind: "human" } as const;
+    const record = openRecord({}, project);
+    try {
+      for (let i = 1; i <= 20; i++) record.store.createIssue(human, { title: `Existing issue ${i} with enough detail to look like a real project item` });
+      record.builtAt("a".repeat(40));
+      const graph = record.openGraph();
+      try {
+        for (let i = 1; i <= 14; i++) {
+          graph
+            .query("INSERT INTO dirs (layer, path, parent, depth, file_count, summary) VALUES ('base', ?, 'src', 2, 5, ?)")
+            .run(`src/module-${String(i).padStart(2, "0")}`, `Handles module ${i} responsibilities in the project.`);
+        }
+      } finally {
+        graph.close();
+      }
+    } finally {
+      record.store.close();
+    }
+    // Baseline start so subsequent issues are "added since the last start".
+    adapter.answerHook("session-start", sessionStart(), localRun);
 
+    const endSentence = "Leave out each optional input of a tool that you do not need.";
     for (const source of ["startup", "resume", "compact"]) {
+      withStore((store) => {
+        for (let i = 1; i <= 10; i++) store.createIssue(human, { title: `New ${source} issue ${i} added since the last session start` });
+      });
       const input = JSON.stringify({ ...JSON.parse(sessionStart()), source });
       const localText = adapter.answerHook("session-start", input, localRun) as string;
-      expect(localText).toContain("## On this host\n\n");
-      expect(localText).toContain('pass role "planner"');
-      expect(localText).toContain(LOCAL_RUN.plannerStartNote);
+      // Large enough that Codex's 5,000-character head + 5,000-character tail window cuts the middle.
+      expect(localText.length).toBeGreaterThan(10_000);
+      const head = localText.slice(0, 5_000);
+      expect(head).toStartWith("tmb's tools are named ");
+      expect(head).toContain("mcp__tmb__issue_create");
+      expect(head).toContain("mcp__tmb__code_graph_find");
+      expect(head).toContain('pass role "planner"');
+      expect(head).toContain(LOCAL_RUN.plannerStartNote);
+      expect(head).toContain(endSentence);
+      expect(localText.indexOf(endSentence)).toBeLessThan(localText.indexOf("# You are bro"));
       expect(localText).not.toContain(START_SUBAGENT_NOTE);
       expect(localText).not.toContain("spawn_agent");
     }
+  });
 
+  test("in a hosted session, keeps START_SUBAGENT_NOTE under the host note heading after the role, unchanged", () => {
     const hostedText = adapter.answerHook("session-start", sessionStart(), RUN) as string;
+    expect(hostedText).toStartWith("# You are bro");
     expect(hostedText).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
+    expect(hostedText.indexOf("# You are bro")).toBeLessThan(hostedText.indexOf(`## On this host\n\n${START_SUBAGENT_NOTE}`));
     expect(hostedText).not.toContain(LOCAL_RUN.plannerStartNote);
   });
 });
