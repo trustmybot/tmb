@@ -26,6 +26,7 @@ const FORMER_TEXT: Readonly<Record<string, readonly string[]>> = {
   "docs/models/vocabulary.md": ['"The Human" is its retired name', "that names the Human ends with", "| the Human |"],
   "src/engine/record/pending-changes.ts": ["the Human asked for another value later"],
   "tests/unit/engine/record/store-pending-changes.test.ts": ["the Human asked for another value later"],
+  "tests/unit/engine/tools/handlers/pending-changes.test.ts": ["the Human asked for another value later"],
   "tests/unit/engine/workspace/config-file.test.ts": [
     "its comments naming the Human",
     "# Only the Human edits this file, or an agent with the Human's approval.",

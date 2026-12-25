@@ -764,6 +764,26 @@ describe("the syncer's send of what waits", () => {
       expect(isKeptOpen(store, id)).toBe(true);
     });
 
+    test.each([
+      ["the current reason", "the user asked for another value later"],
+      ["the former reason", "the Human asked for another value later"],
+    ])("a discarded state change replaced under %s decides an issue's close the same way", async (_label, why) => {
+      const id = merged("open");
+      await run("issue_update", HUMAN, { id, ...TICKED }, async (...asked) => (asked[1].state === "closed" ? down(...asked) : taking(...asked)));
+      store.pendingChanges.update(SYNCER, named(id, { state: "open" }), { state: "discarded", why });
+      expect(isKeptOpen(store, id)).toBe(true);
+      await closeIssuesIfDone(store, SYNCER, [id], taking);
+      expect(store.getIssue(id)!.state).toBe("open");
+
+      // A replaced wish to close also ends an earlier wish to keep it open.
+      store.pendingChanges.update(SYNCER, named(id, { state: "open" }), { state: "applied" });
+      expect(isKeptOpen(store, id)).toBe(true);
+      store.pendingChanges.update(SYNCER, named(id, { state: "closed" }), { state: "discarded", why });
+      expect(isKeptOpen(store, id)).toBe(false);
+      await closeIssuesIfDone(store, SYNCER, [id], taking);
+      expect(store.getIssue(id)!.state).toBe("closed");
+    });
+
     describe("with a pull request that merges after the outcomes are ticked", () => {
       const MERGED_AT = "2026-12-03T00:05:00Z";
       /** An issue of status todo whose work is on an open pull request, and the merge of it as the record learns of it, at `readAt`. */
