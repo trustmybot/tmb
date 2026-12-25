@@ -16,7 +16,17 @@ export interface Summary {
   recent_runs: Row[];
 }
 
-/** The work a Needs attention entry is on, which names the page it links to. */
+/** What the work on a feature branch delivers or decides: the pull request its tasks are in, null while one is in none, then the issues of those, and how many tasks it is. */
+export interface WorkDelivery {
+  pull_request: BoundPullRequest | null;
+  issues: Array<{ id: string; title: string }>;
+  tasks: number;
+}
+
+/** An issue a pull request is linked to; one the record does not hold is known by its number and its page on the remote. */
+export type IssueOfPullRequest = { id: string; title: string } | { id: null; number: number; url: string };
+
+/** The work a Needs attention entry is on, which names the page it links to; `feature` is told by its delivery. */
 export type AttentionWorkKind = 'task' | 'feature' | 'issue';
 
 /** GET /api/needs-attention: the exceptions the engine's needs-attention derivation holds, in its order, then the open issues whose decision waits for the Human, newest first. */
@@ -24,6 +34,8 @@ export interface AttentionEntry {
   work_id: string;
   work_name: string;
   work_kind: AttentionWorkKind;
+  /** Null for work on no feature branch. */
+  delivery: WorkDelivery | null;
   cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed' | 'decision_waits';
   /** The commit sha or event id the condition rests on; the label, for a decision that waits. */
   revision: string;
@@ -165,6 +177,8 @@ export interface IssueTaskShare {
 /** An issue's tasks bound to one pull request, oldest first. */
 export interface TaskGroup {
   pull_request: BoundPullRequest | null;
+  /** Whether that pull request closes the issue; one that does not only references it. */
+  closes_issue: boolean;
   tasks: PullRequestTask[];
 }
 

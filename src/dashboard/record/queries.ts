@@ -160,7 +160,7 @@ import {
   type WorkRun,
 } from "./insights.ts";
 import { type Connections, latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork, runSigns, sessionLiveness } from "./live-work.ts";
-import { type BoundPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup } from "./pull-request-reads.ts";
+import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
@@ -856,14 +856,13 @@ const dimensionValues = (row: Row): DimensionValues => {
 /** The values of a JSON list given as a parameter. */
 const LISTED = "(SELECT value FROM json_each(?))";
 const RUN_FILTER_SQL = `
-SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, t.title AS task_title, f.name AS feature_name, ${INTENT_ISSUE},
+SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, t.title AS task_title, ${INTENT_ISSUE},
   NULLIF(COALESCE(r.host, json_extract(r.created_by, '$.host')), '') AS host${RUN_FROM}`;
 /** A run as the Runs & Gates list shows it: running until it ends, on its own host or else its creator's, its id after its kind. */
 const listedRunOf = (run: Row, intents: WorkIntents): ListedRun => ({
   kind: "run",
   id: String(run.id),
   title: run.task_title as string | null,
-  feature: run.feature_name as string | null,
   dimensions: dimensionValues(run),
   outcome: run.ended_at ? String(run.outcome ?? "ended") : "running",
   ending: null,
@@ -874,15 +873,15 @@ const listedRunOf = (run: Row, intents: WorkIntents): ListedRun => ({
   durationMs: durationMs(run.started_at, run.ended_at),
   tokens: () => usageOf(run)?.total ?? null,
   amount: () => runAmount(run).totals,
-  texts: [`run:${String(run.id)}`, run.task_title, run.feature_name, run.run_model, run.requested_model, run.run_role, run.host, run.runner, run.stop_cause],
+  texts: [`run:${String(run.id)}`, run.task_title, run.run_model, run.requested_model, run.run_role, run.host, run.runner, run.stop_cause],
 });
 
 const NO_MODEL = { vendor: null, family: null, model: null, effort: null };
 const NO_USAGE = { tokens: () => null, amount: () => [] };
 
 const LISTED_CHECK_SQL = `
-SELECT c.id, t.title AS task_title, t.issue_id, f.name AS feature_name, c.commit_sha, c.started_at, c.ended_at, c.result, c.created_by
-FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id = t.feature_id`;
+SELECT c.id, t.title AS task_title, t.issue_id, c.commit_sha, c.started_at, c.ended_at, c.result, c.created_by
+FROM check_runs c JOIN tasks t ON t.id = c.task_id`;
 /** A check run as the list shows it, under the role and the host of whoever ran it. */
 function listedCheckOf(check: Row, intents: WorkIntents): ListedRun {
   const actor = parseJson(check.created_by, null) as Actor | null;
@@ -892,7 +891,6 @@ function listedCheckOf(check: Row, intents: WorkIntents): ListedRun {
     kind: "check",
     id: String(check.id),
     title: check.task_title as string,
-    feature: check.feature_name as string | null,
     dimensions: { role, ...NO_MODEL },
     outcome: check.ended_at ? String(check.result ?? "ended") : "running",
     ending: null,
@@ -902,7 +900,7 @@ function listedCheckOf(check: Row, intents: WorkIntents): ListedRun {
     intents: intents.of({ issue: check.issue_id }),
     durationMs: durationMs(check.started_at, check.ended_at),
     ...NO_USAGE,
-    texts: [`check:${String(check.id)}`, check.task_title, check.feature_name, role, host, check.commit_sha],
+    texts: [`check:${String(check.id)}`, check.task_title, role, host, check.commit_sha],
   };
 }
 
@@ -911,7 +909,6 @@ const listedRemoteCheckOf = (check: FailedRemoteCheck, intents: WorkIntents): Li
   kind: "remote_check",
   id: check.id,
   title: check.name,
-  feature: null,
   dimensions: { role: null, ...NO_MODEL },
   outcome: `check_${check.ending ?? "not_known"}`,
   ending: check.ending,
@@ -1025,7 +1022,12 @@ const openedByTmb = (pullRequest: Row) => (parseJson(pullRequest.created_by, nul
 const REVIEW_FROM = "FROM reviews v LEFT JOIN features f ON f.id = v.feature_id LEFT JOIN tasks vt ON vt.id = v.task_id";
 const REVIEW_IN_REPO = `COALESCE(vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
 
-/** What a Needs attention entry is about: the page that work has. */
+/** What the work on a feature branch delivers or decides: the pull request its tasks are in, null while one is in none, then the issues of those, and how many tasks it is. */
+export type WorkDelivery = { pull_request: BoundPullRequest | null; issues: Array<{ id: string; title: string }>; tasks: number };
+/** Work on a feature branch, `covers` telling which of the branch's tasks it is on. */
+type BranchWork = { id: string; feature: string; covers: (task: Row) => boolean };
+
+/** What a Needs attention entry is about; a page tells work on a feature branch by its delivery. */
 export type AttentionWorkKind = "task" | "feature" | "issue";
 
 /** The label of an issue where the planner decided on the Human's behalf and the Human has not reviewed it; an integration test holds it to the engine's default label list. */
@@ -1039,6 +1041,8 @@ export type AttentionEntry = {
   work_id: string;
   work_name: string;
   work_kind: AttentionWorkKind;
+  /** Null for work on no feature branch. */
+  delivery: WorkDelivery | null;
   cause: ExceptionCause | typeof DECISION_WAITS;
   /** The commit or event an exception rests on; the label a waiting decision rests on. */
   revision: string;
@@ -1081,12 +1085,12 @@ const PIN_REPO_SQL: Record<PagePinKind, string> = {
   run: `SELECT COALESCE(t.repo_id, vt.repo_id, f.repo_id) AS repo_id${RUN_FROM} WHERE r.id = ?`,
 };
 
-/** Each kind of pinned row as its list's own read gives it, by the row's id. */
+/** Each kind of pinned row as its list's own read gives it, by the JSON list of the rows' ids. */
 const PINNED_ROW: Record<PagePinKind, { sql: string; row: (r: Row) => Row }> = {
-  issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id = ?`, row: (r) => shape(r, { labels: [], assignees: [] }) },
-  task: { sql: `${TASK_LIST_SQL} WHERE t.id = ?`, row: taskRow },
-  run: { sql: `${RUN_SQL} WHERE r.id = ?`, row: runRow },
-  check: { sql: `${CHECK_RUN_SQL} WHERE c.id = ?`, row: checkRow },
+  issue: { sql: `${ISSUE_LIST_SQL} WHERE i.id IN ${LISTED}`, row: (r) => shape(r, { labels: [], assignees: [] }) },
+  task: { sql: `${TASK_LIST_SQL} WHERE t.id IN ${LISTED}`, row: taskRow },
+  run: { sql: `${RUN_SQL} WHERE r.id IN ${LISTED}`, row: runRow },
+  check: { sql: `${CHECK_RUN_SQL} WHERE c.id IN ${LISTED}`, row: checkRow },
 };
 
 /** A milestone as the Milestones pages show it: its due date as YYYY-MM-DD, null for none, its repo by name, null for the project folder, whether it is mirrored from a remote and from which, such as github.com/owner/name, null for a local one, and its open and closed issues counted. */
@@ -1341,8 +1345,19 @@ export class RecordQueries {
     return run && this.withAmounts([runRow(run)])[0]!;
   }
 
-  pullRequests(repo?: string): Array<PullRequestRow & { intents: Intent[] }> {
-    return pullRequestRows(this.db, repo ?? null).map(this.withIntents((pullRequest) => ({ pullRequest: pullRequest.id })));
+  /** The Pull Requests list, each with the issues it is linked to, once each: those it closes, then those of the tasks bound to it. */
+  pullRequests(repo?: string): Array<PullRequestRow & { intents: Intent[]; linked_issues: IssueOfPullRequest[] }> {
+    const tasks = this.all("SELECT t.id, t.issue_id, t.feature_id, t.commit_sha, i.title AS issue_title FROM tasks t JOIN issues i ON i.id = t.issue_id ORDER BY t.id");
+    const boundTo = this.bindings(tasks, this.closings(undefined));
+    const served = Map.groupBy(tasks, (task) => boundTo.get(String(task.id))?.id ?? null);
+    const closed = closedIssuesByPullRequest(this.db);
+    const linkedIssues = (id: string): IssueOfPullRequest[] => {
+      const issues = [...(closed.get(id) ?? []), ...(served.get(id) ?? []).map((task) => ({ id: String(task.issue_id), title: String(task.issue_title) }))];
+      return [...new Map(issues.map((issue) => [issue.id ?? issue.number, issue])).values()];
+    };
+    return pullRequestRows(this.db, repo ?? null)
+      .map(this.withIntents((pullRequest) => ({ pullRequest: pullRequest.id })))
+      .map((pullRequest) => ({ ...pullRequest, linked_issues: linkedIssues(pullRequest.id) }));
   }
 
   pullRequestDetail(id: string): PullRequestDetail | null {
@@ -1389,15 +1404,63 @@ export class RecordQueries {
     const listed = this.all(`${TASK_LIST_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow);
     const closings = this.closingsOf(listed);
     const boundTo = this.bindings(listed, closings);
-    const groups = Map.groupBy(this.asPullRequestTasks(listed, closings), (task) => boundTo.get(task.id) ?? null);
+    const closing = closingPullRequests(this.db, issueId);
+    const groups = Map.groupBy(this.asPullRequestTasks(listed, closings), (task) => boundTo.get(task.id)?.id ?? null);
     const unbound = groups.get(null);
     return [
-      ...[...groups].flatMap(([pull_request, tasks]) => (pull_request === null ? [] : [{ pull_request, tasks }])).sort((a, b) => byOpening(a.pull_request, b.pull_request)),
-      ...(unbound === undefined ? [] : [{ pull_request: null, tasks: unbound }]),
+      ...[...groups.values()]
+        .flatMap((tasks) => {
+          const pull_request = boundTo.get(tasks[0]!.id) ?? null;
+          return pull_request === null ? [] : [{ pull_request, closes_issue: closing.has(pull_request.id), tasks }];
+        })
+        .sort((a, b) => byOpening(a.pull_request, b.pull_request)),
+      ...(unbound === undefined ? [] : [{ pull_request: null, closes_issue: false, tasks: unbound }]),
     ];
   }
 
-  /** The pull request each task is bound to, by the one rule every read shares. */
+  /** What each piece of work on a feature branch delivers, by its id, in a fixed number of reads; one on no task is in its branch's open pull request. */
+  private deliveriesOf(works: readonly BranchWork[]): Map<string, WorkDelivery> {
+    if (works.length === 0) return new Map();
+    const features = [...new Set(works.map((work) => work.feature))];
+    const tasks = this.all(
+      `SELECT t.id, t.feature_id, t.issue_id, i.title AS issue_title, t.commit_sha, t.state, t.created_at FROM tasks t JOIN issues i ON i.id = t.issue_id WHERE t.feature_id IN ${LISTED} ORDER BY t.id`,
+      JSON.stringify(features),
+    );
+    const boundTo = this.bindings([...tasks, ...features.map((id) => ({ id, feature_id: id, commit_sha: null }))], this.closingsOf(tasks));
+    const boundOf = (id: unknown) => boundTo.get(String(id)) ?? null;
+    return new Map(
+      works.map(({ id, feature, covers }) => {
+        const own = tasks.filter((task) => task.feature_id === feature && covers(task));
+        const unbound = own.filter((task) => boundOf(task.id) === null);
+        const newest = own.length === 0 ? boundOf(feature) : (own.flatMap((task) => boundOf(task.id) ?? []).sort(byOpening).at(-1) ?? null);
+        const issues = new Map(unbound.map((task) => [task.issue_id, { id: String(task.issue_id), title: String(task.issue_title) }]));
+        return [id, { pull_request: unbound.length > 0 ? null : newest, issues: [...issues.values()], tasks: own.length }];
+      }),
+    );
+  }
+
+  /** The runs given, a reviewer's run on a whole feature branch with the `delivery` it judged: the tasks its reviews covered, or with none recorded the branch's tasks made by its start. */
+  private withDeliveries(runs: Row[]): Row[] {
+    const onBranch = runs.filter((run) => run.role === REVIEWER && run.feature_id !== null && run.issue_id === null);
+    if (onBranch.length === 0) return runs;
+    const covered = new Map<string, Set<string>>();
+    for (const [task, reviews] of this.branchReviewsOfTasks()) {
+      for (const { runId } of reviews) if (runId !== null) covered.set(runId, (covered.get(runId) ?? new Set()).add(task));
+    }
+    const deliveries = this.deliveriesOf(
+      onBranch.map((run) => {
+        const tasks = covered.get(String(run.id));
+        const madeByStart = (task: Row) => task.state !== ABANDONED && String(task.created_at) <= String(run.started_at);
+        return { id: String(run.id), feature: String(run.feature_id), covers: (task) => tasks?.has(String(task.id)) ?? madeByStart(task) };
+      }),
+    );
+    return runs.map((run) => {
+      const delivery = deliveries.get(String(run.id));
+      return delivery === undefined ? run : { ...run, delivery };
+    });
+  }
+
+  /** The pull request each task is bound to, by the one rule every read shares. Each task has an object of its own, so compare pull requests by id. */
   private bindings(tasks: Row[], closings: Row[]): Map<string, BoundPullRequest | null> {
     const closedAt = new Map(closings.map((task) => [task.id, task.at as string | null]));
     return taskBindings(
@@ -1468,7 +1531,7 @@ export class RecordQueries {
     const { page, ...counts } = pageOfRuns(listed, ask);
     const idsOf = (kind: ListedRun["kind"]) => JSON.stringify(page.filter((row) => row.kind === kind).map((row) => row.id));
     const byId = <T extends { id?: unknown }>(rows: T[]) => new Map(rows.map((row) => [row.id, row]));
-    const runs = byId(this.withAmounts(this.all(`${RUN_SQL} WHERE r.id IN ${LISTED}`, idsOf("run")).map(runRow)));
+    const runs = byId(this.withDeliveries(this.withAmounts(this.all(`${RUN_SQL} WHERE r.id IN ${LISTED}`, idsOf("run")).map(runRow))));
     const checks = byId(this.all(`${CHECK_RUN_SQL} WHERE c.id IN ${LISTED}`, idsOf("check")).map(checkRow));
     const remote = byId(remoteChecks);
     const rows = page.map(({ kind, id }) => (kind === "remote_check" ? { kind, row: remote.get(id)! } : { kind, row: (kind === "run" ? runs : checks).get(id)! }));
@@ -3233,6 +3296,7 @@ export class RecordQueries {
       work_id: String(issue.id),
       work_name: String(issue.title),
       work_kind: "issue",
+      delivery: null,
       cause: DECISION_WAITS,
       revision: NEEDS_HUMAN_LABEL,
       resolved_by: "the Human's decision",
@@ -3248,13 +3312,16 @@ export class RecordQueries {
   private pendingExceptions(projectDir: string, repo?: string): AttentionEntry[] {
     const tips = memoisedTipOf(this.store, this.cachedTipOf(projectDir));
     const inRepo = (kind: AttentionWorkKind, id: string) => repo === undefined || this.db.query(WORK_IN_REPO[kind]).get(repo, id) !== null;
-    return pendingExceptions(this.store, tips).flatMap((entry) => {
+    const entries = pendingExceptions(this.store, tips).filter((entry) => inRepo(WORK_OF_CAUSE[entry.cause], entry.workId));
+    const onBranch = entries.filter((entry) => WORK_OF_CAUSE[entry.cause] === "feature");
+    const deliveries = this.deliveriesOf(onBranch.map(({ workId }) => ({ id: workId, feature: workId, covers: (task) => task.state !== ABANDONED })));
+    return entries.map((entry) => {
       const work_kind = WORK_OF_CAUSE[entry.cause];
-      if (!inRepo(work_kind, entry.workId)) return [];
       return {
         work_id: entry.workId,
         work_name: entry.workName,
         work_kind,
+        delivery: deliveries.get(entry.workId) ?? null,
         cause: entry.cause,
         revision: entry.revision,
         resolved_by: entry.resolvedBy,
@@ -3365,28 +3432,29 @@ export class RecordQueries {
   pins(list: PagePinList, repo?: string): ListPins {
     const held = repo === undefined ? pinsByRepo(this.store, list) : [{ repo, pins: pinsIn(this.store, list, repo) }];
     const pins = held.flatMap((entry) => entry.pins.map((pin) => ({ ...pin, repo: entry.repo }))).sort((a, b) => b.at.localeCompare(a.at));
-    const holdsTask = pins.some((pin) => pin.kind === "task");
-    const checks = holdsTask ? failedRemoteChecks(this.store) : [];
-    const closings = holdsTask ? this.closings(repo) : [];
-    const intents = workIntents(this.db);
+    const rowsOf = new Map(
+      [...Map.groupBy(pins, (pin) => pin.kind)].flatMap(([kind, held]) => (isPagePinKind(kind) ? [[kind, this.pinnedRows(kind, held.map((pin) => pin.id))] as const] : [])),
+    );
     return {
       cap: PINS_PER_LIST,
       pins: pins.flatMap(({ kind, ...pin }) => {
         if (!isPagePinKind(kind)) return [];
-        const read = PINNED_ROW[kind];
-        const found = this.db.query(read.sql).get(pin.id) as Row | null;
-        if (found === null) return [];
-        const row = read.row(found);
-        const complete =
-          kind === "task"
-            ? { ...this.listedTasks([row], checks, closings)[0]!, intents: intents.of({ issue: row.issue_id }) }
-            : kind === "issue"
-              ? { ...row, intents: intents.of({ issue: row.id }) }
-              : kind === "run"
-                ? this.withAmounts([row])[0]!
-                : row;
-        return [{ kind, ...pin, row: complete }];
+        const row = rowsOf.get(kind)?.get(pin.id);
+        return row === undefined ? [] : [{ kind, ...pin, row }];
       }),
     };
+  }
+
+  /** The pinned rows of one kind as their list shows them, by id, in as many reads for many as for one. */
+  private pinnedRows(kind: PagePinKind, ids: string[]): Map<string, Row> {
+    const { sql, row } = PINNED_ROW[kind];
+    const found = this.all(sql, JSON.stringify(ids)).map(row);
+    const completed: Record<PagePinKind, () => Row[]> = {
+      task: () => this.listedTasks(found, failedRemoteChecks(this.store), this.closingsOf(found)).map(this.withIntents((task) => ({ issue: task.issue_id }))),
+      issue: () => found.map(this.withIntents((issue) => ({ issue: issue.id }))),
+      run: () => this.withDeliveries(this.withAmounts(found)),
+      check: () => found,
+    };
+    return new Map(completed[kind]().map((complete) => [String(complete.id), complete]));
   }
 }

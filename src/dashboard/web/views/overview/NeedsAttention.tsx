@@ -1,11 +1,13 @@
 import { AlertIcon, CheckCircleIcon } from '@primer/octicons-react';
 import type { AttentionEntry } from '../../api/index.ts';
-import { Badge, hrefFor, inRepo, Loading, useChosenRepo } from '../../shared/index.ts';
+import { Badge, DeliveryLink, hrefFor, inRepo, Loading, NamedLink, NOT_IN_PULL_REQUEST, useChosenRepo } from '../../shared/index.ts';
 import { Blankslate, Box, BoxHeader, BoxRow, CounterLabel, RelativeTime } from '../../ui/index.ts';
 
 export const NOTHING_NEEDS_ATTENTION = 'Nothing Needs Attention';
 
-const KIND_WORD = { task: 'Task', feature: 'Feature branch', issue: 'Issue' } as const;
+const KIND_WORD = { task: 'Task', feature: 'Delivery', issue: 'Issue' } as const;
+
+const NAME_LINK = 'break-words font-semibold text-fg hover:text-accent hover:underline';
 
 function AttentionRow({ entry }: { entry: AttentionEntry }) {
   return (
@@ -14,11 +16,12 @@ function AttentionRow({ entry }: { entry: AttentionEntry }) {
         <Badge value={entry.cause} />
       </span>
       <span className="min-w-0">
-        <a href={hrefFor(entry.work_kind, entry.work_id)} className="block break-words font-semibold text-fg hover:text-accent hover:underline">
-          {entry.work_name}
-        </a>
+        <span className="block">
+          {entry.delivery ? <DeliveryLink delivery={entry.delivery} className={NAME_LINK} /> : <NamedLink href={hrefFor(entry.work_kind, entry.work_id)} name={entry.work_name} className={NAME_LINK} />}
+        </span>
         <span className="block text-xs text-fg-muted">
-          {KIND_WORD[entry.work_kind]} · resolve with {entry.resolved_by}
+          {KIND_WORD[entry.work_kind]}
+          {entry.delivery?.pull_request === null ? ` · ${NOT_IN_PULL_REQUEST}` : null} · resolve with {entry.resolved_by}
         </span>
       </span>
       <span className="col-start-2 text-xs text-fg-muted sm:col-start-auto sm:mt-0.5">

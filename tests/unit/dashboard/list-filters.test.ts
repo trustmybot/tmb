@@ -9,6 +9,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RUN_PAGE_SIZE } from "../../../src/dashboard/record/run-filters.ts";
 import type { ListStep, ListView } from "./list-filters-render.ts";
+import { textOf } from "./html-text.ts";
 import { answers } from "./run-list-harness.ts";
 
 setDefaultTimeout(30_000);
@@ -323,7 +324,7 @@ const REMOTE_CHECKS: Row[] = [
 
 describe("the Pull Requests page", () => {
   const pull = (number: number, more: Row): Row => ({ id: `p${number}`, url: `https://github.com/o/r/pull/${number}`, state: "open", draft: false, checks: null, failed_checks: 0, linked_to: "nothing", labels: null, opened_at: `2026-01-0${number}T00:00:00Z`, ...more });
-  const PULLS = [pull(1, { linked_to: "issue" }), pull(2, { state: "merged", checks: "success" }), pull(3, { checks: "failure", failed_checks: 2 })];
+  const PULLS = [pull(1, { linked_to: "feature", linked_issues: [{ id: "i1", title: "Issue One" }] }), pull(2, { state: "merged", checks: "success" }), pull(3, { checks: "failure", failed_checks: 2 })];
 
   test("lists newest first with its menus, and keeps in its address the choices that narrow it", async () => {
     const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue" }]);
@@ -467,8 +468,8 @@ describe("the Runs & Gates page", () => {
   });
 
   describe("the columns by the kinds shown", () => {
-    const CHECK_COLUMNS = ["Kind", "Outcome", "Task", "Feature branch", "Host", "Duration", "Started"];
-    const EVERY_COLUMN = ["Kind", "Role", "Outcome", "Task", "Feature branch", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
+    const CHECK_COLUMNS = ["Kind", "Outcome", "Task", "Host", "Duration", "Started"];
+    const EVERY_COLUMN = ["Kind", "Role", "Outcome", "Task", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
     const show = async (hash: string, steps: ListStep[] = [], props: object = { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }) => render(RUN_LIST, "ServedRunList", props, hash, steps);
     const headers = (view: ListView) => view.headers.map((h) => h.text);
 
@@ -549,7 +550,7 @@ describe("the Runs & Gates page", () => {
     expect(cell(view!, "Kind")).toEqual(["Remote check", "Check", "Agent run", "Agent run", "Agent run", "Remote check", "Remote check"]);
     const [first] = view!.rows;
     const shown = Object.fromEntries(view!.headers.map((h, i) => [h.text, first![i]]));
-    expect(shown).toMatchObject({ Kind: "Remote check", Outcome: "fixed", Task: "test on #12", Role: "", "Feature branch": "", Model: "", Host: "", Tokens: "", Amount: "", Duration: "" });
+    expect(shown).toMatchObject({ Kind: "Remote check", Outcome: "fixed", Task: "test on #12", Role: "", Model: "", Host: "", Tokens: "", Amount: "", Duration: "" });
     expect(shown["Started"]).not.toBe("");
     const noTime = view!.rows.at(-1)!;
     expect(noTime.filter((text) => text !== "")).toEqual(["Remote check", "not known yet", "build on #12"]);
@@ -567,10 +568,10 @@ describe("the Runs & Gates page", () => {
 
   // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
   test.each([
-    ["1280 px", 80, ["Feature branch", "Model", "Host", "Duration"]],
-    ["1512 px", 88, ["Feature branch", "Model", "Host"]],
-    ["1920 px", 85, ["Feature branch", "Model", "Host"]],
-    ["2560 px", 102, ["Feature branch", "Host"]],
+    ["1280 px", 80, ["Model", "Host", "Duration"]],
+    ["1512 px", 88, ["Model", "Host"]],
+    ["1920 px", 85, ["Model", "Host"]],
+    ["2560 px", 102, ["Host"]],
   ])("at a %s window the table hides only the columns that do not fit, Model before Duration, Tokens and Amount", async (_window, cardRem, hidden) => {
     const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
@@ -580,7 +581,7 @@ describe("the Runs & Gates page", () => {
     // Every width is measured in Chrome at 1512 px in the widest font, JetBrains Mono, rounded up: rows were given the
     // longest usual content (a remote check, a run that stopped before it started, a start in an earlier year), and the
     // columns hidden at that width were shown for the measurement. None is worked out.
-    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 116, Outcome: 213, Task: 363, "Feature branch": 184, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
+    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 116, Outcome: 213, Task: 363, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
     const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
     const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
@@ -682,12 +683,24 @@ describe("the Runs & Gates page", () => {
       expect(cell(step("loaded"), "Amount")[0]).toBe(NOT_APPLICABLE);
     });
 
-    test("the feature branch shows, is searched and sorts the same for a check run as for an agent run", async () => {
-      expect(cell(step("loaded"), "Feature branch")).toEqual(["feat/one", "—", "—", "feat/one"]);
+    test("no column, search or placeholder names the feature branch, and an old address that sorts by it shows newest first", async () => {
       const [found] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs?q=feat/one");
-      expect(cell(found!, "Kind")).toEqual(["Check", "Agent run"]);
+      expect(found!.empty).toBe("No runs match these filters");
       const [sorted] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs?sort=feature_name&order=desc");
-      expect(cell(sorted!, "Feature branch")).toEqual(["feat/one", "feat/one", "—", "—"]);
+      expect(sorted!.rows).toEqual(step("loaded").rows);
+      const [page] = answers({ runs: RUNS, checks: CHECKS }, new URLSearchParams());
+      expect(renderToStaticMarkup(createElement(RunList, { pages: [page] }))).not.toMatch(/feat\/one|feature/i);
+    });
+
+    test("a review of a whole branch says how many tasks it covers and links to their pull request, or to their issues while they are in none", () => {
+      const review = { ...RUNS[1]!, task_id: null, task_title: null, feature_id: "f1", feature_name: "feat/one" };
+      const cellOf = (delivery: object) => renderToStaticMarkup(createElement("p", null, columns.find((c) => c.key === "task_title")!.cell!({ ...review, delivery }) as ReactElement));
+      const delivered = cellOf({ pull_request: { id: "p1", title: "Round 21", url: "https://github.com/o/r/pull/21" }, issues: [], tasks: 3 });
+      expect(textOf(delivered)).toBe("review covering 3 tasks in Round 21");
+      expect(delivered).toContain('href="#/pulls/p1"');
+      const waiting = cellOf({ pull_request: null, issues: [{ id: "i1", title: "The goal" }, { id: "i2", title: "Another" }], tasks: 1 });
+      expect(textOf(waiting)).toBe("review covering 1 task for The goal and 1 more · Not in a pull request yet");
+      expect(waiting).toContain('href="#/issues/i1"');
     });
 
     test("filters combine and a header sorts, all kept in the address and restored on reload", async () => {

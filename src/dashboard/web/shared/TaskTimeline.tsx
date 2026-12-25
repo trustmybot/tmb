@@ -57,11 +57,23 @@ export function statesSummary(tasks: readonly PullRequestTask[]): string | null 
 /** How many tasks a group has, then how many stand in each state: "4 tasks · 3 done, 1 in progress". */
 export const tasksSummary = (tasks: readonly PullRequestTask[]): string => (tasks.length === 0 ? 'No tasks' : `${taskCount(tasks.length)} · ${statesSummary(tasks)}`);
 
-/** How many of an issue's tasks ship in one pull request, `where` naming it from the page that says so: "3 of this issue's 5 tasks ship here". */
-export function shareLine(shipping: number, total: number, where: string): string {
-  if (shipping === 0) return `None of this issue's tasks ship ${where}`;
-  if (shipping === total) return total === 1 ? `This issue's only task ships ${where}` : `All ${exactCount(total)} of this issue's tasks ship ${where}`;
-  return `${exactCount(shipping)} of this issue's ${exactCount(total)} tasks ${shipping === 1 ? 'ships' : 'ship'} ${where}`;
+/** Where a pull request stands from the words that name it: on its own page, on its issue's entry, or just before its title. */
+type PullRequestPlace = 'here' | 'in it' | 'in';
+
+/** What became of `count` tasks in a pull request of this state, for every page that says so. */
+export function deliveryWords(state: string, count: number, where: PullRequestPlace): string {
+  if (state === 'merged') return `shipped ${where}`;
+  if (state !== 'closed') return `will ship ${where}`;
+  const were = count === 1 ? 'was' : 'were';
+  return where === 'in' ? `${were} in a pull request closed without merging:` : `${were} in this pull request, closed without merging`;
+}
+
+/** How many of an issue's tasks are in one pull request, by its state: "3 of this issue's 5 tasks shipped here". */
+export function shareLine(state: string, held: number, total: number, where: PullRequestPlace): string {
+  const words = deliveryWords(state, held, where);
+  if (held === 0) return `None of this issue's tasks ${words}`;
+  if (held === total) return total === 1 ? `This issue's only task ${words}` : `All ${exactCount(total)} of this issue's tasks ${words}`;
+  return `${exactCount(held)} of this issue's ${exactCount(total)} tasks ${words}`;
 }
 
 /** An entry's facts on one line, one it lacks left out. */

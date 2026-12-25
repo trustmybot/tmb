@@ -1,18 +1,17 @@
 import { GitMergeIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, GitPullRequestIcon, type Icon, TasklistIcon } from '@primer/octicons-react';
 import type { TaskGroup } from '../../api/index.ts';
-import { Badge, countedTasks, EntryKind, EntryTitleLink, FoldEntry, GroupTasks, hrefFor, joinedFacts, MarkerTile, pullRequestStatus, shareLine, statesSummary, tasksSummary } from '../../shared/index.ts';
+import { Badge, countedTasks, EntryKind, EntryTitleLink, FoldEntry, GroupTasks, hrefFor, joinedFacts, MarkerTile, NOT_IN_PULL_REQUEST, pullRequestStatus, shareLine, statesSummary, tasksSummary } from '../../shared/index.ts';
 import { Section } from '../tasks/index.ts';
 import { remoteName } from './remote.tsx';
 
-const UNBOUND = 'Not in a pull request yet';
 /** The rail's icon for each status a pull request is shown under: always a pull request's own, so the rail tells it from an issue. */
 const PULL_REQUEST_MARKER: Readonly<Record<string, Icon>> = { draft: GitPullRequestDraftIcon, merged: GitMergeIcon, pr_closed: GitPullRequestClosedIcon };
 
 /** One pull request the issue cites, or the tasks bound to none, as an entry of the timeline that unfolds to its tasks of this issue. */
-function PullRequestEntry({ group: { pull_request: pullRequest, tasks }, total, rail }: { group: TaskGroup; total: number; rail: boolean }) {
+function PullRequestEntry({ group: { pull_request: pullRequest, closes_issue: closesIssue, tasks }, total, rail }: { group: TaskGroup; total: number; rail: boolean }) {
   if (pullRequest === null) {
     return (
-      <FoldEntry data-pull-request-group="" marker={<MarkerTile icon={TasklistIcon} />} rail={rail} label="Tasks in no pull request" heading={<span className="font-semibold">{UNBOUND}</span>} facts={tasksSummary(tasks)}>
+      <FoldEntry data-pull-request-group="" marker={<MarkerTile icon={TasklistIcon} />} rail={rail} label="Tasks in no pull request" heading={<span className="font-semibold">{NOT_IN_PULL_REQUEST}</span>} facts={tasksSummary(tasks)}>
         <GroupTasks tasks={tasks} />
       </FoldEntry>
     );
@@ -24,7 +23,7 @@ function PullRequestEntry({ group: { pull_request: pullRequest, tasks }, total, 
       data-pull-request-group={pullRequest.id}
       marker={<MarkerTile icon={PULL_REQUEST_MARKER[status] ?? GitPullRequestIcon} />}
       rail={rail}
-      label={`Tasks of ${title}`}
+      label={`This issue's tasks in ${title}`}
       heading={
         <>
           <EntryKind cited>Pull request</EntryKind>
@@ -32,7 +31,7 @@ function PullRequestEntry({ group: { pull_request: pullRequest, tasks }, total, 
           <Badge value={status} />
         </>
       }
-      facts={joinedFacts([shareLine(countedTasks(tasks).length, total, 'in it'), statesSummary(tasks)])}
+      facts={joinedFacts([closesIssue ? 'closes this issue' : 'references this issue', shareLine(pullRequest.state, countedTasks(tasks).length, total, 'in it'), statesSummary(tasks)])}
     >
       <GroupTasks tasks={tasks} />
     </FoldEntry>
@@ -48,7 +47,7 @@ export function LinkedPullRequests({ groups }: { groups: readonly TaskGroup[] })
       <Section title="Linked pull requests">
         <ol>
           {groups.map((group, i) => (
-            <PullRequestEntry key={group.pull_request?.id ?? UNBOUND} group={group} total={total} rail={i < groups.length - 1} />
+            <PullRequestEntry key={group.pull_request?.id ?? NOT_IN_PULL_REQUEST} group={group} total={total} rail={i < groups.length - 1} />
           ))}
         </ol>
       </Section>

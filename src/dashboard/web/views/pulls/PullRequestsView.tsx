@@ -1,6 +1,6 @@
 import { GitPullRequestIcon, IssueOpenedIcon, LinkIcon, PersonIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
-import type { Row } from '../../api/index.ts';
+import type { IssueOfPullRequest, Row } from '../../api/index.ts';
 import {
   applyFilters,
   Avatar,
@@ -21,6 +21,7 @@ import {
   Loading,
   matchesSearch,
   MUTED_DASH,
+  NamedLink,
   NO_VALUE,
   ONLY_BELOW_MD,
   pullRequestStatus,
@@ -34,15 +35,16 @@ import {
   useSelectedAccount,
 } from '../../shared/index.ts';
 import { scrollspyStops } from '../../ui/index.ts';
-import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
+import { ChecksCell, NOT_READ, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
 const STATE_ORDER = ['open', 'draft', 'merged', 'closed'];
 const stateWord = (r: Row) => statusLook(pullRequestStatus(r)).word;
 const CHECKS_ORDER = ['failed', 'pending', 'passed'];
 const LINKED_NAME: Readonly<Record<string, string>> = { task: 'Task', issue: 'Issue', unread: NOT_READ, nothing: 'Nothing' };
 const LINKED_ORDER = Object.keys(LINKED_NAME);
-/** What a row is linked to: one linked through a feature branch reads as linked to the issues that branch serves. */
-const linkedTo = (r: Row) => (r['linked_to'] === 'feature' ? 'issue' : String(r['linked_to']));
+const linkedIssues = (r: Row) => (r['linked_issues'] ?? []) as IssueOfPullRequest[];
+/** What a row is linked to: its own task, else the issues it closes or its tasks serve; not read while neither is known. */
+const linkedTo = (r: Row) => (r['linked_to'] === 'task' ? 'task' : linkedIssues(r).length > 0 ? 'issue' : r['closes'] === null ? 'unread' : 'nothing');
 
 export const PULL_REQUEST_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
 
@@ -67,26 +69,30 @@ export const PULL_REQUEST_FILTER_PAIRS: readonly FilterPair[] = [
 
 const rank = (order: readonly string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
 
+const LINKED_LINE = 'flex max-w-56 items-center gap-1.5';
+const LINKED_LINK = `${ENTITY_LINK} min-w-0 truncate`;
+
+/** The first issue the row is linked to and how many more, over its own task when it has one. */
 function LinkedCell({ row }: { row: Row }) {
   const linked = linkedTo(row);
-  if (linked === 'nothing') return <span className="text-fg-muted">{NOTHING_LINKED}</span>;
-  if (linked === 'unread') return <span className="text-fg-muted">{NOT_READ}</span>;
-  if (linked === 'issue') {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-fg-muted">
-        <IssueOpenedIcon size={16} aria-hidden="true" />
-        {LINKED_NAME['issue']}
-      </span>
-    );
-  }
-  const name = String(row['task_title'] || `Task ${String(row['task_id'])}`);
+  if (linked === 'nothing' || linked === 'unread') return <span className="text-fg-muted">{LINKED_NAME[linked]}</span>;
+  const [first, ...others] = linkedIssues(row);
   return (
-    <span className="flex max-w-56 items-center gap-1.5">
-      <TasklistIcon size={16} className="shrink-0 text-fg-muted" aria-label={LINKED_NAME['task']} />
-      <a href={hrefFor('task', row['task_id'])} title={name} className={`${ENTITY_LINK} min-w-0 truncate`} onClick={(e) => e.stopPropagation()}>
-        {name}
-      </a>
-    </span>
+    <>
+      {first ? (
+        <span className={LINKED_LINE}>
+          <IssueOpenedIcon size={16} className="shrink-0 text-fg-muted" aria-label={LINKED_NAME['issue']} />
+          {first.id === null ? <RemoteLink href={first.url}>{`#${first.number}, not in this record`}</RemoteLink> : <NamedLink href={hrefFor('issue', first.id)} name={first.title} className={LINKED_LINK} />}
+          {others.length > 0 ? <span className="shrink-0 text-fg-muted">{`and ${others.length} more`}</span> : null}
+        </span>
+      ) : null}
+      {linked === 'task' ? (
+        <span className={`${LINKED_LINE} text-xs`}>
+          <TasklistIcon size={16} className="shrink-0 text-fg-muted" aria-label={LINKED_NAME['task']} />
+          <NamedLink href={hrefFor('task', row['task_id'])} name={String(row['task_title'] || `Task ${String(row['task_id'])}`)} className={LINKED_LINK} />
+        </span>
+      ) : null}
+    </>
   );
 }
 

@@ -37,7 +37,7 @@ function laterFacts(task: PullRequestTask): ReactNode[] {
     task.work_ms === null ? null : `took ${durationText(task.work_ms)}`,
     task.agent_runs > 0 ? `${task.agent_runs} ${task.agent_runs === 1 ? 'run' : 'runs'}` : null,
     task.tokens.total === null ? null : <TaskTokens tokens={task.tokens} named />,
-    task.amount.totals.length > 0 ? <TaskAmount amount={task.amount} /> : null,
+    task.amount.totals.length > 0 ? <TaskAmount amount={task.amount} inline /> : null,
     task.commit_sha ? <Sha sha={task.commit_sha} /> : null,
   ]);
 }
@@ -60,7 +60,7 @@ export function TaskRow({ task, rail = false }: { task: PullRequestTask; rail?: 
             <span data-entry-kind className={`shrink-0 font-semibold ${FACTS}`}>Task</span>
             <TaskHead task={task} />
           </span>
-          <span data-task-facts className={`flex min-w-0 items-center gap-2 empty:hidden ${FACTS}`}>
+          <span data-task-facts className={`flex min-w-0 items-baseline gap-2 empty:hidden ${FACTS}`}>
             {worker.length > 0 ? <span data-task-worker className="max-w-full shrink-0 truncate">{worker.join(' · ')}</span> : null}
             {later.length > 0 ? (
               <span data-task-later className="min-w-0 truncate">

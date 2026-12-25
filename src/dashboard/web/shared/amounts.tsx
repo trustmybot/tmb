@@ -24,10 +24,10 @@ function moneyText({ currency, low, high }: AmountTotal, figure: (value: number)
 const amountTitle = (totals: AmountTotal[], notes: string[]) => [totals.map((total) => moneyText(total, exactFigure)).join(', '), ...notes].join('\n');
 
 /** Each currency's total beside the next, never added, then in words what it leaves out; nothing when nothing was priced. */
-function AmountFigure({ totals, notes, stacked, title }: { totals: AmountTotal[]; notes: string[]; stacked: boolean; title: string[] }) {
+function AmountFigure({ totals, notes, stacked, inline = false, title }: { totals: AmountTotal[]; notes: string[]; stacked: boolean; inline?: boolean; title: string[] }) {
   if (totals.length === 0) return null;
   return (
-    <span data-amount title={amountTitle(totals, title)} className={stacked ? 'inline-flex max-w-32 flex-col items-end whitespace-normal' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>
+    <span data-amount title={amountTitle(totals, title)} className={inline ? undefined : stacked ? 'inline-flex max-w-32 flex-col items-end whitespace-normal' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>
       {totals.map((total) => (
         <span key={total.currency} className={MONEY}>
           {`${moneyText(total, shortFigure)} `}
@@ -58,11 +58,11 @@ export const exactAmountWords = ({ totals }: Pick<TaskAmountTotal, 'totals'>) =>
 /** How a chart writes values in one currency, to the cent: "USD 4.85". */
 export const moneyFormat = (currency: string) => (value: number) => moneyText({ currency, low: value, high: value }, shortFigure);
 
-/** The amount of several runs together, with how many of them are priced and how many are left out when not all are. */
-export function TaskAmount({ amount, stacked = false }: { amount: TaskAmountTotal; stacked?: boolean }) {
+/** The amount of several runs together, with how many of them are priced and how many are left out when not all are; `inline` flows as text, for a line cut where it does not fit. */
+export function TaskAmount({ amount, stacked = false, inline = false }: { amount: TaskAmountTotal; stacked?: boolean; inline?: boolean }) {
   const { totals, partial, runs, priced } = amount;
   const left = runs - priced;
-  return <AmountFigure totals={totals} notes={[...(partial ? ['partial'] : []), ...(left > 0 ? [`${priced} of ${runs} runs`, `${left} not priced`] : [])]} stacked={stacked} title={gapNotes(amount)} />;
+  return <AmountFigure totals={totals} notes={[...(partial ? ['partial'] : []), ...(left > 0 ? [`${priced} of ${runs} runs`, `${left} not priced`] : [])]} stacked={stacked} inline={inline} title={gapNotes(amount)} />;
 }
 
 /** The same in a list's cell, or "not priced" when none of the runs is. */

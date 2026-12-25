@@ -64,7 +64,7 @@ describe("an issue's linked pull requests", () => {
     const own = pullRequest(24, { task_id: shipped, title: "Ship it" });
     record.store.appendComment(HUMAN, { issueId: id, kind: "note", body: "A long note that is drawn as a card of its own, since it runs past the length of a short one by some way." });
     const markup = page(id);
-    expect(headersOf(markup)).toEqual(["|Pull request|Ship it|open|1 of this issue's 2 tasks ships in it · 1 in progress|", "|Not in a pull request yet|1 task · 1 in progress|"]);
+    expect(headersOf(markup)).toEqual(["|Pull request|Ship it|open|references this issue · 1 of this issue's 2 tasks will ship in it · 1 in progress|", "|Not in a pull request yet|1 task · 1 in progress|"]);
     const [linked, unbound] = entriesOf(markup);
     expect(linked).toContain(`<a href="#/pulls/${own}" title="Ship it"`);
     expect(linked).toMatch(/<span data-entry-kind="true" data-cited="true"[^>]*><svg[^>]*octicon-link[^>]*>.*?<\/svg>Pull request<\/span>/);
@@ -74,8 +74,9 @@ describe("an issue's linked pull requests", () => {
     expect(unbound).toMatch(/^<li class="flex gap-3" data-pull-request-group=""><div class="flex w-10 shrink-0 flex-col items-center"><span class="[^"]*"><svg[^>]*octicon-tasklist/);
     expect(unbound!.slice(0, unbound!.indexOf("</h4>"))).not.toContain("octicon-link");
     expect(unbound).toContain(`href="#/tasks/${waiting}"`);
+    expect(shown(linked!.match(/aria-label="([^"]*tasks in [^"]*)"/)![1]!)).toBe("This issue's tasks in Ship it");
     for (const entry of [linked!, unbound!]) {
-      const [, controls] = /<button type="button" aria-expanded="false" aria-controls="([^"]+)" aria-label="Tasks [^"]+"/.exec(entry)!;
+      const [, controls] = /<button type="button" aria-expanded="false" aria-controls="([^"]+)" aria-label="[^"]*[Tt]asks in [^"]+"/.exec(entry)!;
       expect(entry).toContain(`<div id="${controls}" hidden="" class="`);
       expect(entry).toContain('<ol data-task-timeline="true"><li class="flex gap-3" data-task-row="in_progress">');
       expect(entry).toMatch(/<span data-entry-kind="true"[^>]*>Task<\/span>/);
@@ -95,14 +96,14 @@ describe("an issue's linked pull requests", () => {
     const [first, second, third, givenUp] = ["First", "Second", "Third", "Given up"].map((title) => all.find((listed) => listed.title === title)!);
     const bound = { number: 21, title: "Round 21", state: "merged", url: `https://${REMOTE}/pull/21`, draft: false, merged: true, opened_at: "2026-12-20T10:00:00Z", merged_at: "2026-12-21T10:00:00Z" };
     const markup = withGroups(id, [
-      { pull_request: { ...bound, id: "p21" }, tasks: [first, second] },
+      { pull_request: { ...bound, id: "p21" }, closes_issue: true, tasks: [first, second] },
       { pull_request: { ...bound, id: "p22", number: 22, title: null, state: "open", draft: true, merged: false, merged_at: null, url: `https://${REMOTE}/pull/22` }, tasks: [third, givenUp] },
       { pull_request: { ...bound, id: "p23", number: 23, title: "Dropped", state: "closed", merged: false, merged_at: null, url: `https://${REMOTE}/pull/23` }, tasks: [givenUp] },
     ]);
     expect(headersOf(markup)).toEqual([
-      "|Pull request|Round 21|merged|2 of this issue's 3 tasks ship in it · 2 done|",
-      "|Pull request|o/r#22|draft|1 of this issue's 3 tasks ships in it · 1 done, 1 abandoned|",
-      "|Pull request|Dropped|closed|None of this issue's tasks ship in it · 1 abandoned|",
+      "|Pull request|Round 21|merged|closes this issue · 2 of this issue's 3 tasks shipped in it · 2 done|",
+      "|Pull request|o/r#22|draft|references this issue · 1 of this issue's 3 tasks will ship in it · 1 done, 1 abandoned|",
+      "|Pull request|Dropped|closed|references this issue · None of this issue's tasks were in this pull request, closed without merging · 1 abandoned|",
     ]);
     const [merged, draft, closed] = entriesOf(markup);
     expect(merged!.slice(0, merged!.indexOf("</svg>"))).toContain("octicon-git-merge");
@@ -111,7 +112,15 @@ describe("an issue's linked pull requests", () => {
     expect(taskTitlesOf(merged!)).toEqual(["First", "Second"]);
     expect([...closed!.matchAll(/bg-\(--tmb-line\)/g)]).toHaveLength(0);
     const whole = withGroups(id, [{ pull_request: { ...bound, id: "p21" }, tasks: [first, second, third] }]);
-    expect(headersOf(whole)).toEqual(["|Pull request|Round 21|merged|All 3 of this issue's tasks ship in it · 3 done|"]);
+    expect(headersOf(whole)).toEqual(["|Pull request|Round 21|merged|references this issue · All 3 of this issue's tasks shipped in it · 3 done|"]);
+  });
+
+  test("one that lists the issue among those it closes says it closes it, as its own page does", () => {
+    const id = mirrored({});
+    const closing = pullRequest(26, { task_id: task(id, "Closes it"), title: "Closing", closes: JSON.stringify([5]), closes_read: 1 });
+    pullRequest(27, { task_id: task(id, "Cites it"), title: "Citing", closes: JSON.stringify([55]), closes_read: 1 });
+    expect(headersOf(page(id)).map((header) => header.split(" · ")[0])).toEqual(["|Pull request|Closing|open|closes this issue", "|Pull request|Citing|open|references this issue"]);
+    expect(queries.pullRequestDetail(closing)!.issues.map(({ issue }) => issue?.id)).toEqual([id]);
   });
 
   test("an issue with no task has no such section", () => {

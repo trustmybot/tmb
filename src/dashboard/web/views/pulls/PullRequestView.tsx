@@ -5,6 +5,7 @@ import {
   capitalized,
   type Column,
   DataTable,
+  deliveryWords,
   endingStatus,
   ENTITY_LINK,
   EntryKind,
@@ -99,21 +100,21 @@ function GroupName({ group }: { group: IssueGroup }) {
 
 const groupIcon = ({ issue, closed }: IssueGroup) => (issue === null && closed === null ? TasklistIcon : issue?.state === CLOSED ? IssueClosedIcon : IssueOpenedIcon);
 
-/** What a folded entry says of its group: how the pull request cites the issue, how many of the issue's tasks ship here, then the tasks here by state. */
-export function groupFacts({ issue, closed, tasks }: IssueGroup, share: IssueTaskShare | undefined): string {
+/** What a folded entry says of its group: how the pull request cites the issue, how many of the issue's tasks are here and what became of them by its `state`, then the tasks here by state. */
+export function groupFacts({ issue, closed, tasks }: IssueGroup, share: IssueTaskShare | undefined, state: string): string {
   if (issue === null && closed === null) return tasksSummary(tasks);
   const citation = closed === null ? 'referenced' : 'this pull request closes it';
-  return share === undefined ? joinedFacts([citation, tasksSummary(tasks)]) : joinedFacts([citation, shareLine(share.here, share.total, 'here'), statesSummary(tasks)]);
+  return share === undefined ? joinedFacts([citation, tasksSummary(tasks)]) : joinedFacts([citation, shareLine(state, share.here, share.total, 'here'), statesSummary(tasks)]);
 }
 
-/** Where the issue's tasks that do not ship here are: one line for each other pull request, then those in none. */
+/** Where the issue's tasks that are not here are: one line for each other pull request, then those in none. */
 function ShipsElsewhere({ share: { elsewhere, in_no_pull_request: unbound } }: { share: IssueTaskShare }) {
   if (elsewhere.length === 0 && unbound === 0) return null;
   return (
     <ul data-ships-elsewhere className={`mt-3 space-y-1 ${SECTION_FACT}`}>
       {elsewhere.map((other) => (
         <li key={other.id} className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-          <span>{`${taskCount(other.tasks)} ${other.tasks === 1 ? 'ships' : 'ship'} in`}</span>
+          <span>{`${taskCount(other.tasks)} ${deliveryWords(other.state, other.tasks, 'in')}`}</span>
           <a href={hrefFor('pull_request', other.id)} className={`${ENTITY_LINK} min-w-0 break-words`}>
             {pullRequestTitle({ title: other.title, url: other.url })}
           </a>
@@ -125,11 +126,11 @@ function ShipsElsewhere({ share: { elsewhere, in_no_pull_request: unbound } }: {
   );
 }
 
-/** One issue the pull request cites, as an entry of the timeline: its state's icon on the rail, a header that names it, and beneath, its tasks that ship here as a timeline of their own. */
-function IssueEntry({ group, share, rail, listsAsRecorded }: { group: IssueGroup; share: IssueTaskShare | undefined; rail: boolean; listsAsRecorded: boolean }) {
+/** One issue the pull request cites, as an entry of the timeline: its state's icon on the rail, a header that names it, and beneath, its tasks here as a timeline of their own. */
+function IssueEntry({ group, share, state, rail, listsAsRecorded }: { group: IssueGroup; share: IssueTaskShare | undefined; state: string; rail: boolean; listsAsRecorded: boolean }) {
   const { issue, tasks } = group;
   return (
-    <FoldEntry data-issue-group marker={<MarkerTile icon={groupIcon(group)} />} rail={rail} label={`Tasks of ${issue?.title ?? OTHER_TASKS}`} heading={<GroupName group={group} />} facts={groupFacts(group, share)}>
+    <FoldEntry data-issue-group marker={<MarkerTile icon={groupIcon(group)} />} rail={rail} label={`Tasks of ${issue?.title ?? OTHER_TASKS}`} heading={<GroupName group={group} />} facts={groupFacts(group, share, state)}>
       {tasks.length > 0 ? (
         <>
           {listsAsRecorded ? <TaskTimeline tasks={tasks} /> : <GroupTasks tasks={tasks} />}
@@ -151,7 +152,7 @@ function LinkedIssues({ pull, issues, tasks, shares }: { pull: Row; issues: Pull
       {groups.length > 0 ? (
         <ol>
           {groups.map((group, i) => (
-            <IssueEntry key={group.key} group={group} share={shares.find((share) => share.issue.id === group.issue?.id)} rail={i < groups.length - 1} listsAsRecorded={isUngrouped} />
+            <IssueEntry key={group.key} group={group} share={shares.find((share) => share.issue.id === group.issue?.id)} state={String(pull['state'])} rail={i < groups.length - 1} listsAsRecorded={isUngrouped} />
           ))}
         </ol>
       ) : null}

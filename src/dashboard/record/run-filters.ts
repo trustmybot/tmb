@@ -94,7 +94,6 @@ export function passesRunFilters(row: FilteredRun, filters: RunFilters): boolean
 export type ListedRun = FilteredRun & {
   id: string;
   title: string | null;
-  feature: string | null;
   durationMs: number | null;
   /** Read from the stored usage only when the list sorts by them. */
   tokens: () => number | null;
@@ -109,7 +108,6 @@ const SORT_VALUES = {
   role: (row) => row.dimensions.role,
   status: (row) => row.outcome,
   task_title: (row) => row.title,
-  feature_name: (row) => row.feature,
   model: (row) => row.dimensions.model,
   host: (row) => row.host,
   tokens: (row) => row.tokens(),

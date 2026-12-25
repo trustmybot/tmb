@@ -24,7 +24,6 @@ function listed(kind: "run" | "check", row: Row): ListedRun {
     kind,
     id: String(row.id),
     title: textOrNull(row.task_title),
-    feature: textOrNull(row.feature_name),
     dimensions: { role: actor.role, vendor: null, family: null, model: textOrNull(row.model), effort: null },
     outcome: row.ended_at ? String(kind === "run" ? row.outcome : row.result) : "running",
     ending: null,
@@ -35,7 +34,7 @@ function listed(kind: "run" | "check", row: Row): ListedRun {
     tokens: () => (row.usage as { total: number } | null | undefined)?.total ?? null,
     amount: () => [],
     intents: (row.intents ?? []) as Intent[],
-    texts: [`${kind}:${String(row.id)}`, row.task_title, row.feature_name, row.model, actor.role, actor.host],
+    texts: [`${kind}:${String(row.id)}`, row.task_title, row.model, actor.role, actor.host],
   };
 }
 

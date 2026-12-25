@@ -4,6 +4,7 @@ import type { Database } from "bun:sqlite";
 import type { Store } from "../../engine/index.ts";
 import type { TaskAmountTotal } from "./amounts.ts";
 import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
+import { NUMBERED_ISSUES_SQL } from "./intents.ts";
 
 /**
  * With sync off, a merge tmb finds itself is written on the feature branch alone, so its newest pull
@@ -78,8 +79,8 @@ export type PullRequestTask = Named & {
 export type BoundPullRequest = { id: string; number: number | null; title: string | null; state: string; url: string; draft: boolean; merged: boolean; opened_at: string; merged_at: string | null };
 /** How an issue's tasks, the abandoned left out, are shared out: `here` in this pull request, the rest in `elsewhere`, oldest pull request first, or in none yet. */
 export type IssueTaskShare = { issue: Named; here: number; total: number; elsewhere: Array<BoundPullRequest & { tasks: number }>; in_no_pull_request: number };
-/** An issue's tasks bound to one pull request, oldest first; `pull_request` is null for those bound to none. */
-export type TaskGroup = { pull_request: BoundPullRequest | null; tasks: PullRequestTask[] };
+/** An issue's tasks bound to one pull request, oldest first; `pull_request` is null for those bound to none, and `closes_issue` says that it closes the issue. */
+export type TaskGroup = { pull_request: BoundPullRequest | null; closes_issue: boolean; tasks: PullRequestTask[] };
 /** GET /api/pull-requests/:id. */
 export type PullRequestDetail = {
   pull_request: PullRequestRow & DescriptionAndSize;
@@ -111,10 +112,34 @@ function shaped({ closes_read, ...row }: StoredRow): PullRequestRow {
 export const pullRequestRows = (db: Database, repo: string | null): PullRequestRow[] =>
   (db.query(`${PULL_REQUEST_SQL} WHERE ?1 IS NULL OR r.path = ?1 ORDER BY p.id`).all(repo) as StoredRow[]).map(shaped);
 
+/** Whether pull request `p` closes issue `i`, `c` being a number of its `closes`. */
+const CLOSES_ISSUE_SQL = "i.remote = p.remote AND i.remote_url LIKE '%/issues/' || c.value";
 const CLOSED_ISSUES_SQL = `
 SELECT c.value AS number, i.id, i.title, i.state FROM pull_requests p JOIN json_each(p.closes) c
-LEFT JOIN issues i ON i.remote = p.remote AND i.remote_url LIKE '%/issues/' || c.value
+LEFT JOIN issues i ON ${CLOSES_ISSUE_SQL}
 WHERE p.id = ? ORDER BY c.value`;
+const CLOSING_PULL_REQUESTS_SQL = `SELECT DISTINCT p.id FROM issues i JOIN pull_requests p JOIN json_each(p.closes) c WHERE i.id = ? AND ${CLOSES_ISSUE_SQL}`;
+
+/** The pull requests that close the issue, by the numbers each one's own page lists. */
+export const closingPullRequests = (db: Database, issueId: string): Set<string> => new Set((db.query(CLOSING_PULL_REQUESTS_SQL).all(issueId) as Array<{ id: string }>).map(({ id }) => id));
+
+/** An issue a pull request is linked to; one the record does not hold is known by its number and its page on the remote. */
+export type IssueOfPullRequest = { id: string; title: string } | { id: null; number: number; url: string };
+
+const issueUrl = (pullRequestUrl: string, number: number) => pullRequestUrl.replace(/\/pull\/\d+$/, `/issues/${number}`);
+
+const EVERY_CLOSED_ISSUE_SQL = `
+WITH ${NUMBERED_ISSUES_SQL}
+SELECT p.id AS pull_request_id, p.url, c.value AS number, i.id, i.title FROM pull_requests p JOIN json_each(p.closes) c
+LEFT JOIN numbered n ON n.remote = p.remote AND n.number = c.value LEFT JOIN issues i ON i.id = n.id
+WHERE p.closes_read = 1 ORDER BY p.id, c.value`;
+
+/** The issues each pull request closes, by its id, of those whose closed issues have been read. */
+export function closedIssuesByPullRequest(db: Database): Map<string, IssueOfPullRequest[]> {
+  const rows = db.query(EVERY_CLOSED_ISSUE_SQL).all() as Array<{ pull_request_id: string; url: string; number: number; id: string | null; title: string }>;
+  const issueOf = ({ id, title, number, url }: (typeof rows)[number]): IssueOfPullRequest => (id === null ? { id, number, url: issueUrl(url, number) } : { id, title });
+  return new Map([...Map.groupBy(rows, (row) => row.pull_request_id)].map(([id, closed]) => [id, closed.map(issueOf)]));
+}
 
 export function pullRequestDetail(
   db: Database,
@@ -128,7 +153,7 @@ export function pullRequestDetail(
   return {
     pull_request: { ...shaped(found), ...(db.query("SELECT body, additions, deletions, changed_files, commit_count FROM pull_requests WHERE id = ?").get(id) as DescriptionAndSize) },
     failed_checks: failedRemoteChecks(store, { pullRequestIds: [id] }),
-    issues: closed.map(({ number, ...issue }) => ({ number, url: found.url.replace(/\/pull\/\d+$/, `/issues/${number}`), issue: issue.id === null ? null : issue })),
+    issues: closed.map(({ number, ...issue }) => ({ number, url: issueUrl(found.url, number), issue: issue.id === null ? null : issue })),
     ...tasksOf(found, closed.flatMap((issue) => (issue.id === null ? [] : [issue.id]))),
   };
 }

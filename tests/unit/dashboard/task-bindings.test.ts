@@ -2,7 +2,7 @@
 // binding: by the commits a pull request holds where the record has them, else by when the task closed.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type BindableTask, pullRequestOfTask, RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { type BindableTask, parseRunFilters, parseRunSort, pullRequestOfTask, RecordQueries, type WorkDelivery } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
@@ -238,6 +238,18 @@ describe("an issue's page reads its tasks grouped by pull request", () => {
     expect(Date.parse((group!.tasks[0] as { closed_at: string }).closed_at)).toBeLessThan(Date.parse(firstAt));
   });
 
+  test("a pull request that holds several of the issue's tasks is one group, on a branch with two merged pull requests whose commit lists were cut", () => {
+    const early = [doneTask("One", "c1"), doneTask("Two", "c2"), doneTask("Three", "c3")];
+    const first = merged(21, { link_source: "commit" });
+    store.pullRequestCommits.recordCommits(SYNCER, first, ["c1"], true);
+    const late = [doneTask("Four", "c4"), doneTask("Five", "c5")];
+    const second = merged(22);
+    store.pullRequestCommits.recordCommits(SYNCER, second, ["c5"], true);
+    expect(groupsOf(issue)).toEqual([[first, early], [second, late]]);
+    expect(queries.pullRequestDetail(first)!.issue_tasks).toMatchObject([{ here: 3, total: 5, elsewhere: [{ id: second, tasks: 2 }], in_no_pull_request: 0 }]);
+    expect(queries.pullRequestDetail(second)!.issue_tasks).toMatchObject([{ here: 2, total: 5, elsewhere: [{ id: first, tasks: 3 }], in_no_pull_request: 0 }]);
+  });
+
   test("an issue with no task has no group, and every task is in exactly one group", () => {
     expect(queries.issueDetail(newIssue(7, "Empty"))!.task_groups).toEqual([]);
     const done = doneTask("Early", "c1");
@@ -248,24 +260,75 @@ describe("an issue's page reads its tasks grouped by pull request", () => {
   });
 });
 
+describe("work on a feature branch is told by what it delivers", () => {
+  const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "h" };
+  const NEWEST_FIRST = { filters: parseRunFilters(new URLSearchParams()), sort: parseRunSort(new URLSearchParams()), offset: 0 };
+  /** A review of the whole branch at `commit`, which fails, by a run of its own. */
+  const failedReview = (commit: string) => {
+    const run = store.appendRun(REVIEWER, { role: "reviewer", startedAt: now() });
+    store.appendReview(REVIEWER, { featureId: feature, commitSha: commit, verdict: "fail", findings: [], runId: run });
+    return run;
+  };
+  const deliveryOfRun = (run: string) => (queries.runList(NEWEST_FIRST).rows.find(({ row }) => (row as { id: string }).id === run)!.row as { delivery?: WorkDelivery }).delivery;
+  const attention = (tip: string) => new RecordQueries(db, () => () => tip).needsAttention(record.dir).filter((entry) => entry.cause === "review_failed").map((entry) => entry.delivery);
+
+  test("by the pull request its tasks are in, and while one is in none, by the issues of those", () => {
+    const other = newIssue(6, "A second goal");
+    doneTask("One", "c1");
+    doneTask("Two", "c2", other);
+    const early = failedReview("c2");
+    const inNone = { pull_request: null, issues: [{ id: issue, title: "The goal" }, { id: other, title: "A second goal" }], tasks: 2 };
+    expect(deliveryOfRun(early)).toEqual(inNone);
+    expect(attention("c2")).toEqual([inNone]);
+    const first = merged(21);
+    expect(deliveryOfRun(early)).toMatchObject({ pull_request: { id: first, title: "Round 21" }, issues: [], tasks: 2 });
+    expect(attention("c2")).toMatchObject([{ pull_request: { id: first } }]);
+    openTask("Three");
+    expect(attention("c2")).toMatchObject([{ pull_request: null, issues: [{ id: issue }], tasks: 3 }]);
+    expect(deliveryOfRun(early)).toMatchObject({ pull_request: { id: first }, tasks: 2 });
+    const open = pullRequest(22, { feature_id: feature, remote_created_at: now() });
+    expect(attention("c2")).toMatchObject([{ pull_request: { id: open } }]);
+  });
+
+  test("a run on one task has none", () => {
+    const run = store.appendRun(REVIEWER, { role: "reviewer", taskId: openTask("One"), startedAt: now() });
+    expect(deliveryOfRun(run)).toBeUndefined();
+  });
+});
+
+/** How many statements the read runs over the record. */
+const statements = (read: (counted: RecordQueries) => unknown) => {
+  const counted = new Database(record.path, { readonly: true });
+  let count = 0;
+  const query = counted.query.bind(counted);
+  counted.query = ((sql: string) => ((count += 1), query(sql))) as typeof counted.query;
+  read(new RecordQueries(counted));
+  counted.close();
+  return count;
+};
+
 describe("the binding costs the same number of reads whatever the number of tasks", () => {
   test("a pull request's page and an issue's page, the Tasks list and the Live page run as many statements for twenty tasks as for two", () => {
-    const statements = (read: (counted: RecordQueries) => unknown) => {
-      const counted = new Database(record.path, { readonly: true });
-      let count = 0;
-      const query = counted.query.bind(counted);
-      counted.query = ((sql: string) => ((count += 1), query(sql))) as typeof counted.query;
-      read(new RecordQueries(counted));
-      counted.close();
-      return count;
-    };
     for (const n of [1, 2]) doneTask(`Task ${n}`, `c${n}`);
     const open = pullRequest(21, { feature_id: feature });
-    const both = () => [statements((counted) => counted.pullRequestDetail(open)), statements((counted) => counted.issueDetail(issue)), statements((counted) => counted.tasks()), statements((counted) => counted.liveWork("shop"))];
+    const both = () => [statements((counted) => counted.pullRequestDetail(open)), statements((counted) => counted.issueDetail(issue)), statements((counted) => counted.tasks()), statements((counted) => counted.liveWork("shop")), statements((counted) => counted.pullRequests())];
     const few = both();
     for (let n = 3; n <= 20; n += 1) doneTask(`Task ${n}`, `c${n}`);
     expect(tasksOf(open)).toHaveLength(20);
     expect(few.every((count) => count > 0)).toBe(true);
     expect(both()).toEqual(few);
+  });
+
+  test("three pinned tasks run as many statements as one, a branch review that covers them read once", () => {
+    const tasks = [1, 2, 3].map((n) => doneTask(`Task ${n}`, `c${n}`));
+    merged(21);
+    const run = store.appendRun(PLANNER, { role: "reviewer", startedAt: now() });
+    store.appendReview(PLANNER, { featureId: feature, commitSha: "c3", verdict: "pass", findings: [], runId: run });
+    const pin = (ids: string[]) => store.recordSettingChange(HUMAN, { key: "pins.tasks", repo: REPO, oldValue: null, newValue: JSON.stringify(ids.map((id) => ({ kind: "task", id, at: "2026-12-20T10:00:00.000Z" }))) });
+    pin(tasks.slice(0, 1));
+    const one = statements((counted) => counted.pins("tasks", REPO));
+    pin(tasks);
+    expect(statements((counted) => counted.pins("tasks", REPO))).toBe(one);
+    expect(queries.pins("tasks", REPO).pins.map((pinned) => pinned.row)).toEqual(tasks.map((id) => queries.tasks().find((task) => task.id === id)!));
   });
 });

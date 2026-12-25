@@ -15,7 +15,8 @@ const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "we
 const DIGIT = /w-\[1ch\]/g;
 
 type Q<T> = { q: { data?: T; error: Error | null } };
-type Entry = { work_id: string; work_name: string; work_kind: string; cause: string; revision: string; resolved_by: string; at: string | null };
+type Delivery = { pull_request: { id: string; title: string | null; url: string } | null; issues: Array<{ id: string; title: string }>; tasks: number };
+type Entry = { delivery: Delivery | null; work_id: string; work_name: string; work_kind: string; cause: string; revision: string; resolved_by: string; at: string | null };
 type Run = Record<string, unknown> & { running: boolean };
 
 let NeedsAttention: ComponentType<Q<Entry[]>>;
@@ -32,7 +33,7 @@ beforeAll(async () => {
   status = await import(path.join(WEB, "shared", "status.ts"));
 });
 
-const entry = (work_kind: string, cause: string, work_id: string): Entry => ({ work_id, work_name: `${work_kind} ${work_id}`, work_kind, cause, revision: "r1", resolved_by: "the tool", at: "2026-12-21T10:00:00.000Z" });
+const entry = (work_kind: string, cause: string, work_id: string): Entry => ({ work_id, work_name: `${work_kind} ${work_id}`, work_kind, delivery: null, cause, revision: "r1", resolved_by: "the tool", at: "2026-12-21T10:00:00.000Z" });
 
 describe("Needs attention", () => {
   test("gives every cause the engine defines a status with its own word, in a tone that is not the running one", () => {
@@ -43,19 +44,31 @@ describe("Needs attention", () => {
     }
   });
 
-  test("each row is a badge with its icon and word and a link to its task, feature branch or issue page", () => {
+  test("each row is a badge with its icon and word and a link to its task, pull request or issue page", () => {
     const html = renderToStaticMarkup(
-      createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), entry("feature", "review_stale", "F1"), entry("issue", "outcomes_unmet", "I1"), entry("issue", "outcomes_missing", "I2"), entry("issue", "close_missed", "I3")], error: null } }),
+      createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), { ...entry("feature", "review_stale", "F1"), delivery: { pull_request: { id: "P1", title: "Round 21", url: "https://github.com/o/r/pull/21" }, issues: [], tasks: 2 } }, entry("issue", "outcomes_unmet", "I1"), entry("issue", "outcomes_missing", "I2"), entry("issue", "close_missed", "I3")], error: null } }),
     );
     expect(html).toContain('href="#/tasks/T1"');
     expect(html).toContain("outcomes missing");
     expect(html).toContain("close missed");
-    expect(html).toContain('href="#/tasks?feature=F1"');
+    expect(html).toContain('href="#/pulls/P1"');
     expect(html).toContain('href="#/issues/I1"');
     for (const word of ["task failed", "review stale", "outcomes unmet", "resolve with the tool"]) expect(textOf(html)).toContain(word);
     expect(html.match(/data-status-tone="(bad|warn)"/g)).toHaveLength(5);
     expect(html.match(/<svg/g)!.length).toBeGreaterThanOrEqual(5);
     expect(html).toContain("<time");
+  });
+
+  test("work on a feature branch reads as a delivery, by its pull request or by the issues it serves, and never names the branch", () => {
+    const rowOf = (delivery: Delivery) => renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [{ ...entry("feature", "review_failed", "F1"), work_name: "feat/one", delivery }], error: null } }));
+    const pullRequest = rowOf({ pull_request: { id: "P1", title: null, url: "https://github.com/o/r/pull/21" }, issues: [], tasks: 2 });
+    expect(pullRequest).toMatch(/<a href="#\/pulls\/P1"[^>]*>#21<\/a>/);
+    expect(textOf(pullRequest)).toContain("Delivery · resolve with the tool");
+    const waiting = rowOf({ pull_request: null, issues: [{ id: "I1", title: "The goal" }, { id: "I2", title: "Another" }, { id: "I3", title: "A third" }], tasks: 3 });
+    expect(waiting).toContain('href="#/issues/I1"');
+    expect(textOf(waiting)).toContain("The goal and 2 more");
+    expect(textOf(waiting)).toContain("Delivery · Not in a pull request yet · resolve with the tool");
+    for (const html of [pullRequest, waiting]) expect(html).not.toMatch(/feature|feat\/one/i);
   });
 
   test("a decision that waits for the Human is a row that says so in words, links to its issue page and is counted", () => {

@@ -1,6 +1,6 @@
 import { CalendarIcon, ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, StopIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
 import { type ReactNode, useMemo } from 'react';
-import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Intent, type LinkedTask, type Row, type RunListPage, type RunTotals, useApiPages } from '../../api/index.ts';
+import { type Actor, type FailedRemoteCheck, type InsightFilterOptions, type Intent, type LinkedTask, type Row, type RunListPage, type RunTotals, useApiPages, type WorkDelivery } from '../../api/index.ts';
 import { browserTzOffset, Button } from '../../ui/index.ts';
 import {
   amountColumn,
@@ -9,6 +9,7 @@ import {
   capitalized,
   type Column,
   DataTable,
+  DeliveryLink,
   authorCell,
   badge,
   durationText,
@@ -26,6 +27,7 @@ import {
   ModelMenu,
   modelTokensCell,
   NO_MODEL_CELL,
+  NOT_IN_PULL_REQUEST,
   MayComeFrom,
   PullRequestLink,
   RemoteLink,
@@ -37,6 +39,7 @@ import {
   runTokensCell,
   runTokenTotal,
   statusText,
+  taskCount,
   type TableSort,
   textValues,
   timeRangeField,
@@ -92,8 +95,8 @@ const KINDS = Object.keys(KIND_NAME) as RunKind[];
 
 /** The columns each kind of row can fill; a column shows while the Kind filter leaves a kind that fills it. */
 export const KIND_COLUMNS: Record<RunKind, readonly string[]> = {
-  run: ['kind', 'role', 'status', 'task_title', 'feature_name', 'model', 'host', 'tokens', 'amount', 'duration', 'started_at'],
-  check: ['kind', 'status', 'task_title', 'feature_name', 'host', 'duration', 'started_at'],
+  run: ['kind', 'role', 'status', 'task_title', 'model', 'host', 'tokens', 'amount', 'duration', 'started_at'],
+  check: ['kind', 'status', 'task_title', 'host', 'duration', 'started_at'],
   remote_check: ['kind', 'status', 'task_title', 'started_at'],
 };
 
@@ -237,6 +240,18 @@ const remoteCheckCell = (r: Row) => (
   </>
 );
 
+/** A review of several tasks at once: how many it covers, and a link to what they deliver. */
+const ReviewedDelivery = ({ delivery }: { delivery: WorkDelivery }) => (
+  <>
+    {`review covering ${taskCount(delivery.tasks)}`}
+    <span className="text-fg-muted">
+      {delivery.pull_request === null ? ' for ' : ' in '}
+      <DeliveryLink delivery={delivery} />
+      {delivery.pull_request === null ? ` · ${NOT_IN_PULL_REQUEST}` : null}
+    </span>
+  </>
+);
+
 const taskCell = entityLink('task', 'task_id', 'task_title');
 
 /** A column that says nothing of a remote check, which no agent runs: its cell is empty there. */
@@ -258,8 +273,7 @@ export const RUN_LIST_COLUMNS: Column[] = [
       ),
   }),
   { key: 'status', header: 'Outcome', cell: (r) => <OutcomeCell row={r} /> },
-  { key: 'task_title', header: 'Task', main: true, truncate: true, cell: (r) => (isRemoteCheck(r) ? remoteCheckCell(r) : taskCell(r)) },
-  localOnly({ key: 'feature_name', header: 'Feature branch', cell: (r) => <span className="block max-w-40 truncate font-mono text-xs">{entityLink('feature', 'feature_id', 'feature_name')(r)}</span>, hideBelow: '3xl' }),
+  { key: 'task_title', header: 'Task', main: true, truncate: true, cell: (r) => (isRemoteCheck(r) ? remoteCheckCell(r) : r['delivery'] ? <ReviewedDelivery delivery={r['delivery'] as WorkDelivery} /> : taskCell(r)) },
   localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'monitor' }),
   localOnly({ key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '3xl' }),
   localOnly({ key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' }),
@@ -324,7 +338,7 @@ export function RunList({ pages, onMore, loadingMore = false, pins, modelOptions
   const modelMenu = <ModelMenu filters={query.choice} options={modelOptions} onChange={query.setValues} disabledReason={noModelReason(kinds)} />;
   return (
     <div className="space-y-4">
-      <FilterBar list={query} rows={offeredRows} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, remote check, pull request, model, role or host" overflow={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} pairs={RUN_FILTER_PAIRS} />
+      <FilterBar list={query} rows={offeredRows} searchLabel="Search runs" searchPlaceholder="Search by task, remote check, pull request, model, role or host" overflow={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} pairs={RUN_FILTER_PAIRS} />
       <p data-list-count aria-live="polite" className="text-sm text-fg-muted">
         Showing {rows.length.toLocaleString()} of {matching.toLocaleString()} matching, {total.toLocaleString()} in all
       </p>

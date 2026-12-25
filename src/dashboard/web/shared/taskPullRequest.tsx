@@ -1,9 +1,10 @@
 // A task's delivery as every page shows it: its one pull request by number and state, or that it is in none yet.
 import { GitPullRequestIcon } from '@primer/octicons-react';
-import type { BoundPullRequest, Row } from '../api/index.ts';
+import type { BoundPullRequest, Row, WorkDelivery } from '../api/index.ts';
 import { Badge } from './Badge.tsx';
+import { ENTITY_LINK, hrefFor } from './columns.tsx';
 import type { Column } from './DataTable.tsx';
-import { PullRequestLink, pullRequestStatus } from './remoteChecks.tsx';
+import { PullRequestLink, pullRequestName, pullRequestStatus } from './remoteChecks.tsx';
 
 export const NOT_IN_PULL_REQUEST = 'Not in a pull request yet';
 
@@ -21,6 +22,27 @@ export function TaskPullRequest({ pullRequest }: { pullRequest: BoundPullRequest
       <PullRequestLink id={pullRequest.id} url={pullRequest.url} />
       <Badge value={pullRequestStatus(pullRequest)} />
     </span>
+  );
+}
+
+type NamedLinkProps = { href: string; name: string; className?: string };
+
+export const NamedLink = ({ href, name, className = ENTITY_LINK }: NamedLinkProps) => (
+  <a href={href} title={name} className={className} onClick={(e) => e.stopPropagation()}>
+    {name}
+  </a>
+);
+
+/** Work on several tasks by what it delivers: its pull request, else the first issue its tasks serve and how many more. */
+export function DeliveryLink({ delivery: { pull_request: pullRequest, issues }, className }: { delivery: WorkDelivery; className?: string }) {
+  if (pullRequest !== null) return <NamedLink href={hrefFor('pull_request', pullRequest.id)} name={pullRequest.title ?? pullRequestName(pullRequest.url)} className={className} />;
+  const [first, ...others] = issues;
+  if (first === undefined) return <span className="text-fg-muted">No task or issue recorded</span>;
+  return (
+    <>
+      <NamedLink href={hrefFor('issue', first.id)} name={first.title} className={className} />
+      {others.length > 0 ? <span className="text-fg-muted">{` and ${others.length} more`}</span> : null}
+    </>
   );
 }
 

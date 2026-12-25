@@ -4,7 +4,7 @@ export { Avatar } from './Avatar.tsx';
 export { BackButton } from './BackButton.tsx';
 export { EntryRow, hostAndModel, MARKER, MarkerTile, RailEntry, TITLE_LINE } from './EntryRow.tsx';
 export { ENTRY_INSET, EntryKind, EntryTitleLink, FoldEntry } from './FoldEntry.tsx';
-export { countedTasks, GroupTasks, joinedFacts, shareLine, statesSummary, taskCount, tasksSummary, TaskTimeline } from './TaskTimeline.tsx';
+export { countedTasks, deliveryWords, GroupTasks, joinedFacts, shareLine, statesSummary, taskCount, tasksSummary, TaskTimeline } from './TaskTimeline.tsx';
 export { HOST_NOT_RECORDED, hostWords } from './hosts.ts';
 export { SmallTaskRow, TaskRow } from './TaskRow.tsx';
 export { Drawer, DRAWER_FULL_WIDTH_BELOW_PX, DRAWER_VIEWPORT_SHARE, drawerSlide, drawerWidth } from './Drawer.tsx';
@@ -27,7 +27,7 @@ export { loginAsSpelled, useAccountRead, useSelectedAccount } from './account.ts
 export { ICON_BUTTON, PageHelp } from './PageHelp.tsx';
 export { ProjectIdentity } from './ProjectIdentity.tsx';
 export { type Stat, StatTiles } from './StatTiles.tsx';
-export { NOT_IN_PULL_REQUEST, PULL_REQUEST_COLUMN, TaskPullRequest } from './taskPullRequest.tsx';
+export { DeliveryLink, NamedLink, NOT_IN_PULL_REQUEST, PULL_REQUEST_COLUMN, TaskPullRequest } from './taskPullRequest.tsx';
 export { Subhead } from './Subhead.tsx';
 export { STATUS, statusLook, type StatusLook, type Tone, TONES, toneClass } from './status.ts';
 export { capitalized, statusText, taskState } from './taskState.ts';
