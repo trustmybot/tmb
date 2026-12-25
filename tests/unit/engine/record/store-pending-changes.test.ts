@@ -205,6 +205,21 @@ test.each([["applied", true], ["applied_in_part", true], ["refused", true], ["co
   expect(store.pendingChanges.isStateNamedSince(body)).toBe(counts);
 });
 
+test.each(["sending", "waiting", "conflict", "applied", "applied_in_part", "refused"] as const)("a wish to close that is %s is no state named against tmb's close, and one that leaves the issue open is", (state) => {
+  store = openTestStore();
+  const issue = mirroredIssue(store);
+  const named = (value: { state: string; status?: string }) => {
+    const { id } = store!.pendingChanges.keep(HUMAN, change(issue, { field: "state", value, base: { state: "open" }, state: "sending" }));
+    store!.pendingChanges.update(SYNCER, id, { state });
+    return id;
+  };
+  named({ state: "closed" });
+  named({ state: "closed", status: "not_planned" });
+  expect(store.pendingChanges.statesNamed(issue)).toEqual([]);
+  const open = named({ state: "open", status: "in_review" });
+  expect(store.pendingChanges.statesNamed(issue).map(({ id }) => id)).toEqual([open]);
+});
+
 test("a settled row never changes, and an update that says nothing new writes no event", () => {
   store = openTestStore();
   const { id } = store.pendingChanges.keep(HUMAN, change(mirroredIssue(store)));

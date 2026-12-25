@@ -100,8 +100,8 @@ describe("a change to a mirrored issue's milestone", () => {
 
 describe("a title, a body or a state GitHub answers without taking", () => {
   test.each([
-    [{ title: "Mine" }, { title: "Theirs" }, 'title (it holds "Theirs")'],
-    [{ body: "Mine" }, { body: "Theirs\nand more" }, 'body (it holds "Theirs"... (15 characters))'],
+    [{ title: "Mine" }, { title: "Theirs" }, "title (it holds another title)"],
+    [{ body: "Mine" }, { body: "Theirs\nand more" }, "body (it holds another description)"],
     [{ state: "closed" }, { state: "open" }, "state (it holds open)"],
   ] as const)("%j is refused with what GitHub holds, which is recorded", async (change, held, says) => {
     const id = mirrored();

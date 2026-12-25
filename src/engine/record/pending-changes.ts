@@ -205,14 +205,15 @@ export class PendingChangeRepository {
   }
 
   /**
-   * The Human's changes of the issue's state or status that tmb's own close respects, oldest first: every one, whatever became of it, a part
-   * or nothing of it taken included, but for one they took back or replaced, or that gave way to the remote's newer change.
+   * The Human's changes of the issue's state or status that tmb's own close respects, oldest first: every one that leaves the issue open,
+   * whatever became of it, a part or nothing of it taken included, but for one they took back or replaced, or that gave way to the remote's
+   * newer change. A wish to close is none against the close. A status is kept with its state, so the state says which it is.
    */
   statesNamed(issueId: string): PendingChange[] {
-    return this.list(issueId).filter(({ field, state }) => field === "state" && state !== "discarded" && state !== "superseded");
+    return this.list(issueId).filter(({ field, value, state }) => field === "state" && (value as StateWithStatus).state !== "closed" && state !== "discarded" && state !== "superseded");
   }
 
-  /** Whether the Human named the issue's state or status in the call that asked for `change`, or later. */
+  /** Whether the Human named a state or a status that leaves the issue open in the call that asked for `change`, or later. */
   isStateNamedSince({ issueId, id, askedAt }: PendingChange): boolean {
     // Later by the order of the ids, as this machine's clock may have been put back.
     return this.statesNamed(issueId).some((each) => each.id > id || each.askedAt === askedAt);

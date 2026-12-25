@@ -1871,6 +1871,73 @@ describe("a newer edit GitHub takes only in part, or not at all, over an older c
     expect(remote.sent).toEqual([sent]);
   });
 
+  /** What an answer that leaves a sent field out does, by field: docs/architecture/TRAJECTORY.md, "An answer that leaves a sent field out". `from` is what GitHub and the record hold besides. */
+  const LEFT_OUT: { group: string; field: string; older: PendingChange["value"]; base: PendingChange["value"]; newer: Values; from?: Values; states: PendingChange["state"][] }[] = [
+    { group: "waits", field: "title", older: "Older", base: "Old", newer: { title: "Newer" }, states: ["discarded", "waiting"] },
+    { group: "waits", field: "body", older: "Older", base: "", newer: { body: "Newer" }, states: ["discarded", "waiting"] },
+    { group: "waits", field: "state", older: { state: "closed" }, base: { state: "open", status: "todo" }, newer: { status: "in_progress" }, states: ["discarded", "waiting"] },
+    { group: "waits", field: "milestone", older: "M2", base: "M1", newer: { milestone: "" }, from: { milestone: { node_id: "M1", number: 1, title: "v1" } }, states: ["discarded", "waiting"] },
+    { group: "is refused", field: "labels", older: ["area/tests", "theme/docs-drift"], base: ["area/tests"], newer: { labels: ["theme/docs-drift"] }, states: ["waiting", "refused"] },
+    { group: "is refused", field: "assignees", older: ["ann", "bob"], base: ["ann"], newer: { assignees: ["cy"] }, states: ["waiting", "refused"] },
+    { group: "is refused", field: "type", older: "Bug", base: "Task", newer: { type: "Feature" }, from: { type: { name: "Task" } }, states: ["waiting", "refused"] },
+  ];
+  test.each(LEFT_OUT)("$field, where GitHub's answer leaves it out, $group, and the next sync asks before it sends one", async ({ field, older, base, newer, from = {}, states }) => {
+    const remote = await ready();
+    withStore((store) => {
+      if (field === "type") store.mirror.updateMirrored(SYNCER, "issue", issueId(), { type: "Task" });
+      if (field !== "milestone") return;
+      const milestone_id = store.mirror.createMirrored(SYNCER, "milestone", { title: "v1", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: "M1", remote_url: `https://${REMOTE}/milestone/1` });
+      store.mirror.updateMirrored(SYNCER, "issue", issueId(), { milestone_id });
+    });
+    remote.change(from, remote.issue().updated_at);
+    keep(field, older, base);
+    remote.inTheWay.write = () => {
+      remote.inTheWay.write = undefined;
+      const { [field]: _leftOut, ...answer } = remote.issue();
+      return ok(answer);
+    };
+    const said = await edit(remote.writer, newer).catch((error: Error) => error);
+    expect(said instanceof Error).toBe(states[1] === "refused");
+    expect(rowsOf(field)).toEqual(states);
+    expect(guardOf(field)).toMatchObject({ sent: true });
+    await poll(remote);
+    expect(remote.sent).toEqual([]);
+    expect(rowsOf(field)).toEqual(states.map((state) => (state === "waiting" ? "conflict" : state)));
+  });
+
+  test("an answer that leaves a title out keeps the call's labels waiting too, though it names them", async () => {
+    const remote = await ready();
+    remote.inTheWay.write = () => {
+      const { title: _leftOut, ...answer } = remote.issue();
+      return ok(answer);
+    };
+    await edit(remote.writer, { title: "Newer", labels: ["theme/docs-drift"] });
+    expect([rowsOf("title"), rowsOf("labels")]).toEqual([["waiting"], ["waiting"]]);
+  });
+
+  test("an answer with no status reads as an issue that has none, so the edit is refused as taken in part and the older change is over", async () => {
+    const remote = await ready();
+    keep("state", { state: "open", status: "in_review" }, { state: "open", status: "todo" });
+    remote.inTheWay.write = () => {
+      const { status: _leftOut, ...answer } = remote.issue();
+      return ok(answer);
+    };
+    expect((await refusal(edit(remote.writer, { status: "in_progress" }))).message).toContain("it holds none, with the issue open");
+    expect(rowsOf("state")).toEqual(["discarded", "applied_in_part"]);
+    expect(guardOf("state")).toBeNull();
+  });
+
+  test("a priority its write's answer leaves out waits, and the older change is over", async () => {
+    const remote = await ready();
+    remote.change({ issue_field_values: [priorityValue("High")] }, later(0));
+    await poll(remote);
+    keep("priority", "medium", "high");
+    remote.inTheWay.write = () => ok([]);
+    await edit(remote.writer, { priority: "low" });
+    expect(rowsOf("priority")).toEqual(["discarded", "waiting"]);
+    expect(guardOf("priority")).toMatchObject({ sent: true });
+  });
+
   /** An edit of the assignees that met someone's change to cy, and its token. */
   async function inConflict(): Promise<{ remote: GitHub; token: string }> {
     const remote = await ready();

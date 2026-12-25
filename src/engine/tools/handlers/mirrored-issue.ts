@@ -112,12 +112,12 @@ function priorityColumns(row: MirroredRow, held: Readonly<Record<string, string>
   return { priority, fields: priority === null ? others : { ...others, [PRIORITY_FIELD]: held[PRIORITY_FIELD] } };
 }
 
-/** A field the remote answered without taking its change: `names` is what it holds instead, in the words a person is shown, null when its answer leaves the field out. */
+/** A field the remote answered without taking its change: `names` is what it holds instead, in the words a person is shown, null when its answer leaves the field out. An agent can read them, so of a title or a body, which may be a stranger's, they say only that it is another. */
 export type NotTaken = { field: RemoteIssueField; names: readonly string[] | null };
 
-/** The most characters of a text a refusal repeats; a longer one, or one of several lines, is cut to its first line. */
+/** The most characters of a text a conflict's refusal repeats; a longer one, or one of several lines, is cut to its first line. */
 const SHOWN_TEXT_MAX = 100;
-/** A text as a refusal shows it: a long one, or one of several lines, by its first line and length. */
+/** A text as a conflict's refusal shows it to the Human: a long one, or one of several lines, by its first line and length. */
 export function shownText(text: string): string {
   const [first = ""] = text.split(/\r?\n/);
   return first === text && text.length <= SHOWN_TEXT_MAX ? JSON.stringify(text) : `${JSON.stringify(first.slice(0, SHOWN_TEXT_MAX))}... (${text.length} characters)`;
@@ -134,8 +134,8 @@ export function notTaken(store: Store, edit: RemoteIssueEdit, held: TakenAnswer[
   if (edit.status !== undefined && recordableStatus(held).status !== edit.status) refuse("status", named(held.status));
   const state = wantedState(edit)?.state;
   if (state !== undefined && held.state !== state) refuse("state", [held.state]);
-  if (edit.title !== undefined && held.title.trim() !== edit.title.trim()) refuse("title", [shownText(held.title)]);
-  if (edit.body !== undefined && !isSameBody(held.body, edit.body)) refuse("body", held.body === "" ? [] : [shownText(held.body)]);
+  if (edit.title !== undefined && held.title.trim() !== edit.title.trim()) refuse("title", ["another title"]);
+  if (edit.body !== undefined && !isSameBody(held.body, edit.body)) refuse("body", held.body === "" ? [] : ["another description"]);
   const milestone = edit.milestone === null ? null : edit.milestone?.remoteId;
   if (milestone !== undefined && held.milestoneRemoteId !== milestone) {
     const title = held.milestoneRemoteId === null ? undefined : store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.title;
