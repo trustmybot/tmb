@@ -71,6 +71,8 @@ type World = {
   reviewed: Record<string, number[]>;
   /** How many results one page of the search holds. */
   searchPage: number;
+  /** How many issues one page of their list holds; all when null. */
+  issuePage: number | null;
   /** Whether the search says it ran out of time before it looked at everything. */
   searchCut: boolean;
   /** The teams of the repo's owner each login is in; null when the owner is a person, and a text when the remote refuses with that error. */
@@ -82,7 +84,7 @@ type World = {
   /** Paths the remote refuses with a wait of ten minutes. */
   limited: string[];
 };
-const world = (over: Partial<World> = {}): World => ({ issues: [], pulls: [], comments: [], review: [], reviewed: {}, searchPage: 100, searchCut: false, teams: {}, unknown: [], broken: [], limited: [], ...over });
+const world = (over: Partial<World> = {}): World => ({ issues: [], pulls: [], comments: [], review: [], reviewed: {}, searchPage: 100, issuePage: null, searchCut: false, teams: {}, unknown: [], broken: [], limited: [], ...over });
 
 /** As GitHub answers it, each login under the alias the query gives it. */
 function teamsAnswer(teams: World["teams"], request: Request): Answer {
@@ -107,6 +109,14 @@ function remote(held: World) {
     });
   };
   const listed = <T extends { updated_at: string }>(list: T[], path: string): T[] => [...list].sort((a, b) => (path.includes("direction=asc") ? 1 : -1) * a.updated_at.localeCompare(b.updated_at));
+  const issuesPage = (request: Request, size: number): Answer => {
+    const url = new URL(request.path, "https://api.github.com/");
+    const found = listed(held.issues, request.path).filter((each) => each.updated_at >= (url.searchParams.get("since") ?? ""));
+    const page = Number(url.searchParams.get("page") ?? 1);
+    url.searchParams.set("page", String(page + 1));
+    const headers: Record<string, string> = found.length > page * size ? { link: `<${url.href}>; rel="next"` } : {};
+    return { sent: true, status: 200, headers, body: JSON.stringify(found.slice((page - 1) * size, page * size)) };
+  };
   const own = (request: Request): Answer => {
     const refused = refusing(request);
     if (refused !== null) return refused;
@@ -148,7 +158,7 @@ function remote(held: World) {
     ["search/issues", search],
     ["/issues/comments", () => ok(held.comments)],
     ["/pulls/comments", () => ok(held.review)],
-    ["/issues?", (request) => ok(listed(held.issues, request.path))],
+    ["/issues?", (request) => (held.issuePage === null ? ok(listed(held.issues, request.path)) : issuesPage(request, held.issuePage))],
     ["/pulls?", (request) => ok(listed(held.pulls, request.path))],
     ["/milestones?", () => ok([])],
     ["/repositories/1/issues", () => ok([])],
@@ -933,5 +943,118 @@ describe("the old items a whole read brings in", () => {
     await before(world({ issues: [issue(1)] }), { issues: { filter: ["assigned"] } });
     expect((await poll(world({ issues: [{ ...issue(1), assignees: [{ login: "ann" }], updated_at: now() }] }))).outcome).toMatchObject({ fullPass: false });
     expect(came()).toEqual({ old: {}, news: ["I_1"] });
+  });
+
+  describe("news an earlier poll could not take, then a whole read", () => {
+    const DAY = 24 * 60 * 60_000;
+    const HOUR = 60 * 60_000;
+    const fresh = <T extends object>(item: T, time = now()): T => ({ ...item, created_at: time, updated_at: time });
+    const CORE_ASK = "please look, @trustmybot/core";
+    /** Makes the next polls read whole, and gives what came in: a login more in `account`. */
+    const wholeRead = async (there: World) => {
+      set("account", ["zax", "bob"]);
+      expect((await poll(there)).outcome).toMatchObject({ fullPass: true });
+      await poll(there);
+      const { old, news } = came();
+      return { old, news: news.sort() };
+    };
+    beforeEach(async () => {
+      set("account", "zax");
+      sync({ preset: "participating" });
+      await poll(world());
+      came();
+      tick();
+    });
+
+    // The issue and its first comment last changed long ago: only the note that it waits makes them news.
+    const mentioned = () => world({ issues: [issue(7)], comments: [comment(71, "issues/7"), fresh(comment(70, "issues/7", { body: "@zax look" }))] });
+    test.each([
+      ["the ask for the item failed", mentioned, ["/issues/7"], ["C_70", "C_71", "I_7"]],
+      ["the ask for its comments failed", mentioned, ["/issues/7/comments"], ["C_70", "C_71", "I_7"]],
+      ["the search for reviews failed", () => world({ pulls: [fresh(pull(5))], reviewed: { zax: [5] }, comments: [fresh(comment(70, "pull/5"))] }), ["search/issues"], ["C_70", "P_5"]],
+    ] as [string, () => World, string[], string[]][])("%s, at every poll of three days", async (_, make, broken, all) => {
+      const there = make();
+      const before: string[] = [];
+      for (let day = 0; day < 3; day += 1) {
+        await poll({ ...there, broken });
+        const { old, news } = came();
+        expect(old).toEqual({});
+        before.push(...news);
+        tick(DAY);
+      }
+      const { old, news } = await wholeRead(there);
+      expect(old).toEqual({});
+      expect([...before, ...news].sort()).toEqual(all);
+    });
+
+    test("more items than one poll takes", async () => {
+      const numbers = range(MENTION_TAKES_MAX + 5);
+      const there = world({ issues: numbers.map((n) => issue(n)), comments: numbers.flatMap((n) => [comment(500 + n, `issues/${n}`), fresh(comment(100 + n, `issues/${n}`, { body: "@zax look" }))]) });
+      await poll(there);
+      const first = came();
+      const then = await wholeRead(there);
+      expect([first.old, then.old]).toEqual([{}, {}]);
+      expect([...first.news, ...then.news].sort()).toEqual(numbers.flatMap((n) => [`I_${n}`, `C_${100 + n}`, `C_${500 + n}`]).sort());
+    });
+
+    test("a list cut at the page limit: what it left is judged by the poll before it", async () => {
+      const issues = [1, 2, 3].map((n) => {
+        tick(1000);
+        return { ...fresh(issue(n)), assignees: [{ login: "zax" }] };
+      });
+      const there = world({ issues, issuePage: 1, comments: [fresh(comment(30, "issues/3"))] });
+      tick(12 * HOUR);
+      await poll(there, { pageLimit: 1 });
+      const first = came();
+      expect(first.news).not.toContain("I_3");
+      tick(2 * DAY);
+      await poll(there, { pageLimit: 1 });
+      const second = came();
+      const then = await wholeRead(there);
+      expect([first.old, second.old, then.old]).toEqual([{}, {}, {}]);
+      expect([...first.news, ...second.news, ...then.news].sort()).toEqual(["C_30", "I_1", "I_2", "I_3"]);
+    });
+
+    test("a team joined since: a review asked of it and a mention of it before the teams are read again", async () => {
+      tick(20 * 60_000);
+      const there = world({ teams: { zax: ["core"] }, pulls: [{ ...fresh(pull(5)), requested_teams: [{ slug: "core" }] }], issues: [fresh(issue(7))], comments: [fresh(comment(70, "issues/7", { body: CORE_ASK })), fresh(comment(50, "pull/5"))] });
+      const reads: unknown[] = [];
+      for (let polls = 0; polls < 8; polls += 1) {
+        tick(10 * 60_000);
+        reads.push((await poll(there)).outcome);
+      }
+      expect(reads).toContainEqual(expect.objectContaining({ fullPass: true }));
+      const { old, news } = came();
+      expect({ old, news: news.sort() }).toEqual({ old: {}, news: ["C_50", "C_70", "I_7", "P_5"] });
+    });
+
+    test("this machine's clock five minutes ahead of the remote's", async () => {
+      tick(60_000);
+      const stamp = new Date(clock - 5 * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+      const there = world({ issues: [{ ...fresh(issue(7), stamp), assignees: [{ login: "zax" }] }], comments: [fresh(comment(70, "issues/7"), stamp)] });
+      expect(await wholeRead(there)).toEqual({ old: {}, news: ["C_70", "I_7"] });
+    });
+
+    test("the first poll after an update, whose record keeps only when the last poll ended", async () => {
+      const there = world({ issues: [{ ...fresh(issue(7)), assignees: [{ login: "zax" }] }, { ...issue(8), assignees: [{ login: "zax" }] }], comments: [fresh(comment(70, "issues/7")), comment(80, "issues/8")] });
+      await poll(world());
+      withStore((store) => store.mirror.putSyncRow({ ...syncRowOf(store, REMOTE, "settings")!, since: null }));
+      expect(await wholeRead(there)).toEqual({ old: { issue: 1, comment: 1 }, news: ["C_70", "I_7"] });
+    });
+
+    test("an item the whole read itself could not take stays old at the next poll", async () => {
+      const there = world({ issues: [issue(7)], comments: [comment(70, "issues/7", { body: "@bob look" })] });
+      set("account", ["zax", "bob"]);
+      expect((await poll({ ...there, broken: ["/issues/7"] })).outcome).toMatchObject({ fullPass: true });
+      tick(2 * DAY);
+      await poll(there);
+      expect(came()).toEqual({ old: { issue: 1, comment: 1 }, news: [] });
+    });
+
+    test.each([["just over a day", DAY + 60_000, true], ["just under a day", DAY - 60_000, false]] as [string, number, boolean][])("last changed %s before the last poll began", async (_, before, old) => {
+      await poll(world());
+      const stamp = new Date(clock - before).toISOString().replace(/\.\d+Z$/, "Z");
+      expect(await wholeRead(world({ issues: [{ ...fresh(issue(7), stamp), assignees: [{ login: "zax" }] }] }))).toEqual(old ? { old: { issue: 1 }, news: [] } : { old: {}, news: ["I_7"] });
+    });
   });
 });
