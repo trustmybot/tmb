@@ -318,15 +318,32 @@ function factsData(fields: IssueFields): Record<string, unknown> {
 }
 
 /**
- * The SQL expression for the issue a review's `search` row leads to, NULL when its pull request is on none: the oldest
- * of the issues `pullRequestsOfIssue` gives that pull request for, read when the search runs, since a pull request
- * may be linked to its work after its review is written.
+ * The common table expressions that end in `review_issues`: each pull request a review in `matched` is on, with the
+ * issue the review leads to, the oldest of the issues `pullRequestsOfIssue` gives that pull request for; one on no
+ * issue has no row. Read when the search runs, since a pull request may be linked to its work after its review is
+ * written, and read once for all the matches: `numbered` holds each mirrored issue by the number that ends its
+ * address, so a closed number finds its issue by equality instead of comparing every address.
  */
-const REVIEW_ISSUE = `(SELECT i.id FROM pull_request_reviews r JOIN pull_requests p ON p.id = r.pull_request_id JOIN issues i
-    ON p.task_id IN (SELECT t.id FROM tasks t WHERE t.issue_id = i.id)
-    OR p.feature_id IN (SELECT t.feature_id FROM tasks t WHERE t.issue_id = i.id)
-    OR (p.remote = i.remote AND EXISTS (SELECT 1 FROM json_each(p.closes) c WHERE i.remote_url LIKE '%/issues/' || c.value))
-  WHERE r.id = search.record_id ORDER BY i.id LIMIT 1)`;
+const REVIEW_ISSUES = `reviewed AS MATERIALIZED (
+           SELECT DISTINCT r.pull_request_id FROM matched CROSS JOIN pull_request_reviews r ON r.id = matched.record_id
+            WHERE matched.record_kind = 'pull_request_review'
+         ), numbered AS MATERIALIZED (
+           SELECT id, remote, substr(remote_url, length(rtrim(remote_url, '0123456789')) + 1) AS number FROM issues
+            WHERE rtrim(remote_url, '0123456789') LIKE '%/issues/' AND EXISTS (SELECT 1 FROM reviewed)
+         ), closed AS MATERIALIZED (
+           SELECT p.id AS pull_request_id, p.remote, CAST(c.value AS TEXT) AS number
+             FROM reviewed CROSS JOIN pull_requests p ON p.id = reviewed.pull_request_id CROSS JOIN json_each(p.closes) c
+         ), review_issues AS MATERIALIZED (
+           SELECT pull_request_id, min(issue_id) AS issue_id FROM (
+             SELECT reviewed.pull_request_id, t.issue_id
+               FROM reviewed CROSS JOIN pull_requests p ON p.id = reviewed.pull_request_id CROSS JOIN tasks t ON t.id = p.task_id
+             UNION ALL
+             SELECT reviewed.pull_request_id, t.issue_id
+               FROM reviewed CROSS JOIN pull_requests p ON p.id = reviewed.pull_request_id CROSS JOIN tasks t ON t.feature_id = p.feature_id
+             UNION ALL
+             SELECT closed.pull_request_id, numbered.id FROM closed JOIN numbered ON numbered.number = closed.number AND numbered.remote = closed.remote
+           ) GROUP BY pull_request_id
+         )`;
 
 /** A GitHub-style issue address: https://host/owner/repo/issues/N. */
 const ISSUE_ADDRESS = /^https?:\/\/[^/]+\/([^/]+)\/([^/]+)\/issues\/(\d+)$/;
@@ -792,12 +809,15 @@ export class IssueRepository {
     const rows = this.log.db
       .query(
         `WITH matched AS MATERIALIZED (
-           SELECT rowid AS entry, record_kind, record_id,
-                  CASE WHEN record_kind = 'pull_request_review' THEN ${REVIEW_ISSUE} ELSE issue_id END AS issue_id,
+           SELECT rowid AS entry, record_kind, record_id, issue_id,
                   bm25(search, 0.0, 0.0, 0.0, ${TITLE_WEIGHT}, 1.0) AS score
              FROM search WHERE search MATCH ?1
+         ), ${REVIEW_ISSUES}, linked AS (
+           SELECT matched.entry, matched.record_kind, matched.record_id, matched.score, coalesce(matched.issue_id, review_issues.issue_id) AS issue_id
+             FROM matched LEFT JOIN pull_request_reviews r ON matched.record_kind = 'pull_request_review' AND r.id = matched.record_id
+                  LEFT JOIN review_issues ON review_issues.pull_request_id = r.pull_request_id
          ), keyed AS (
-           SELECT *, coalesce(issue_id, record_id) AS grouping FROM matched
+           SELECT *, coalesce(issue_id, record_id) AS grouping FROM linked
          ), grouped AS (
            SELECT *, row_number() OVER (PARTITION BY grouping ORDER BY score, entry) AS position,
                   count(*) OVER (PARTITION BY grouping) - 1 AS more
