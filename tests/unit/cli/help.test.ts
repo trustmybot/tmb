@@ -8,7 +8,6 @@ import {
   Paint,
   shortHelpText,
   similarCommands,
-  typingDistance,
   unknownCommandText,
   usageErrorText,
 } from "../../../src/cli/program/help.ts";
@@ -17,26 +16,6 @@ setDefaultTimeout(30_000);
 
 const ESC = "\u001b[";
 const COMMANDS = ["init", "config", "remove", "purge", "role", "migrate", "issue", "note", "feature", "task", "search", "history", "graph", "tools", "dashboard", "update", "help"];
-
-describe("typingDistance", () => {
-  test("counts an added, dropped or changed letter as one", () => {
-    expect(typingDistance("init", "init")).toBe(0);
-    expect(typingDistance("int", "init")).toBe(1);
-    expect(typingDistance("initt", "init")).toBe(1);
-    expect(typingDistance("inot", "init")).toBe(1);
-  });
-
-  test("counts a swap of two neighbouring letters as one", () => {
-    expect(typingDistance("inti", "init")).toBe(1);
-    expect(typingDistance("clsoe", "close")).toBe(1);
-    expect(typingDistance("isuse", "issue")).toBe(1);
-  });
-
-  test("adds up several mistakes", () => {
-    expect(typingDistance("upgrade", "update")).toBe(3);
-    expect(typingDistance("", "init")).toBe(4);
-  });
-});
 
 describe("similarCommands", () => {
   test("names a command at most two typing mistakes away", () => {

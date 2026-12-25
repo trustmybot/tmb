@@ -299,7 +299,7 @@ flowchart LR
 
 ### Prices are copied once a day
 
-**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
+**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. A model used through OpenRouter also brings the rows of [the ids that fit it there](#whose-prices-make-an-amount). Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
 
 - **What it does first.** It [looks for the split](#an-amount-is-at-list-prices-not-the-bill) of older usage stored as totals only, so that the prices of those models are copied too.
 - **When it starts.** After the session start has given its answer, when a model was used with its usage split or some older usage still waits for that search, the last good read is over 24 hours old and the last try over 1 hour old. The try is noted first, so sessions that start together start one copy.
@@ -818,7 +818,7 @@ stateDiagram-v2
 
 ### An amount is at list prices, not the bill
 
-**A cost is stored with its amount: what its tokens come to at the vendor's list API prices, in the vendor's currency, each [part](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) of a day's usage at the price in force when that part was first used.** It is never the bill. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
+**A cost is stored with its amount: what its tokens come to at the list API prices of [the vendor that served the model](#whose-prices-make-an-amount), in the vendor's currency, each [part](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) of a day's usage at the price in force when that part was first used.** It is never the bill. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
 
 **Every amount of money names its source**, so that figures of different kinds are not taken for one another (trustmybot/tmb#949):
 
@@ -849,7 +849,7 @@ What holds for tmb's own figure, whichever its source:
 |---|---|
 | `not_split` | The model's usage has no `parts`, so its days and conditions are not known |
 | `before_first_price` | The usage is from before the model's first known price. It is never priced at a later one |
-| `no_price` | No known price fits the model's usage that day |
+| `no_price` | No known price [of the vendor that served the model](#whose-prices-make-an-amount) fits its usage that day |
 
 - **Example.** A model's list price is $3 per million input tokens, and per million cache write tokens $3.75 for five minutes or $6 for an hour. A run used 1,000,000 input tokens and wrote 100,000 cache tokens of an unknown lifetime. Its line says low $3.375 and high $3.60.
 - **Example of an older run.** A run ended on December 10 with 30 input tokens and no `parts`. One transcript of its session holds two requests of 10 and 20 input tokens in that hour. The next copy gives the run one part of 30 tokens on December 10, and its amount. Had the agent been resumed the day after, its later requests would be another run's stretch.
@@ -857,6 +857,26 @@ What holds for tmb's own figure, whichever its source:
 - **Edge case 2.** One count of a model's day has no price. The whole model and day is a gap, not a smaller line.
 - **Edge case 3.** The prices cannot be read when a run stops. The cost is written with no amount. When its usage has `parts`, it stays so until a [price copy](#prices-are-copied-once-a-day) adds a row for one of its models.
 - **Edge case 4.** Two transcripts fit one older run and split its tokens differently, or two runs fit one transcript or share a request of it. Nothing says which is right, so none of those runs gets a split, and each says `not_split`.
+
+#### Whose prices make an amount
+
+**A run's and a session's tokens are priced with the rows of the vendor that served the model, never with another vendor's** (trustmybot/tmb#1093). The `provider` the host named says which vendor that is, in any case of letters:
+
+| `provider` | The vendor whose rows price it |
+|---|---|
+| `anthropic`, `firstParty` | `anthropic` |
+| `openai` | `openai` |
+| `google`, `gemini` | `google` |
+| `openrouter` | `openrouter` |
+| Any other word, such as a cloud or a name the Human configured | None: `no_price` |
+| NULL | The one vendor with rows of the exact model id. With rows of two, `no_price` |
+
+- **The model's exact id decides.** A vendor with no row of it gives `no_price`.
+- **OpenRouter spells ids its own way**, `anthropic/claude-opus-5.6` where a host writes `claude-opus-5-6`. With no row of the exact id there, the id fits that is the same without its maker's prefix and with each `.` as `-`. When two ids fit, such as two makers' models of one name, it is `no_price`. A variant such as `:free` fits only a model whose own name has it.
+- **The order of the events does not matter.** A cost is priced for the provider held, and a provider stored after the cost computes the amount again, in the event that stores it.
+
+- **Example.** A model costs $3 per million input tokens at Anthropic and $4 at OpenRouter. A run used 1,000,000 with the provider `firstParty`: $3. The same run with `openrouter` is $4, and with a cloud's name `no_price`.
+- **Edge case.** A session changes from `anthropic` to `openrouter` halfway. Its cost is one running total and it holds one provider, so its whole amount is at the prices of the provider held at the end.
 
 ## 6. A check run is one execution of a task's checks on one commit
 
@@ -1690,7 +1710,7 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 
 ##### How a run was billed and by whom its model was served
 
-**`billing` is the Human's answer and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key (trustmybot/tmb#838).** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
+**`billing` is the Human's answer and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key (trustmybot/tmb#838).** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
 
 - **Example.** The Human answers `subscription` for Claude Code and `api` for Codex. A planner on Claude Code starts a worker on Codex: its session holds `subscription`, and the worker's run and session hold `api`.
 - **Example.** The Human changes Codex's answer to `subscription`. The next run holds it; every earlier one keeps `api`.

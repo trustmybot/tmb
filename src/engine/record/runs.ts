@@ -346,8 +346,8 @@ export class RunRepository {
   constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
 
   /** The event data a measured cost sets, its amount with it. Read under the lock the event is written in, so a price copied meanwhile is not missed. */
-  private costData(cost: NonNullable<NewRun["cost"]>): Record<string, unknown> {
-    return { cost, amount: this.prices.amountFor(cost) };
+  private costData(cost: NonNullable<NewRun["cost"]>, provider: string | null): Record<string, unknown> {
+    return { cost, amount: this.prices.amountFor(cost, provider) };
   }
 
   /**
@@ -380,7 +380,7 @@ export class RunRepository {
       started_at: startedAt,
       ended_at: run.endedAt ?? null,
       outcome: run.outcome ?? null,
-      ...(run.cost === undefined || run.cost === null ? { cost: null } : this.costData(costNotBefore(run.cost, startedAt))),
+      ...(run.cost === undefined || run.cost === null ? { cost: null } : this.costData(costNotBefore(run.cost, startedAt), null)),
       feature_id: run.featureId ?? null,
       tmb_version: version,
     }, run.id));
@@ -424,12 +424,13 @@ export class RunRepository {
     // A host's usage can be stamped before the run's start (whole-second clocks) or after its stop is read; usage never precedes the start and a run never ends before the last usage it holds.
     const endedAt = end.endedAt ?? nowIso();
     this.log.transaction(() => {
-      const cost = end.cost === undefined || end.cost === null ? null : costNotBefore(end.cost, this.getRun(id)?.startedAt ?? null);
+      const run = this.getRun(id);
+      const cost = end.cost === undefined || end.cost === null ? null : costNotBefore(end.cost, run?.startedAt ?? null);
       const usedAt = lastUsedAt(cost);
       this.log.update(actor, "run", id, {
         ended_at: usedAt !== null && Date.parse(usedAt) > Date.parse(endedAt) ? usedAt : endedAt,
         outcome,
-        ...(cost === null ? {} : this.costData(cost)),
+        ...(cost === null ? {} : this.costData(cost, run?.provider ?? null)),
         ...(end.stopCause === undefined ? {} : { stop_cause: end.stopCause }),
         ...(end.stopDetail === undefined || end.stopCause === undefined ? {} : { stop_detail: end.stopDetail }),
         ...(end.usage === undefined ? {} : usageData(end.usage)),
@@ -564,8 +565,8 @@ export class RunRepository {
       this.log.update(actor, "run", id, {
         host_report: report,
         ...(run.model === null ? modelData(model) : {}),
-        ...(run.provider === null && reading.provider !== null ? { provider: reading.provider } : {}),
-        ...(cost === null ? {} : { ...this.costData(cost), usage_source: "host_report" }),
+        ...(run.provider === null && reading.provider !== null ? this.prices.providerData(reading.provider, run.cost) : {}),
+        ...(cost === null ? {} : { ...this.costData(cost, run.provider ?? reading.provider), usage_source: "host_report" }),
         ...(tools === null ? {} : { tool_calls: tools.toolCalls, tools: tools.tools }),
         ...(run.outcome === STOPPED_OUTCOME && run.stopCause === null ? stop : {}),
       });
@@ -573,10 +574,13 @@ export class RunRepository {
     });
   }
 
-  /** Stores the provider a run's host names for its model, in the host's own word (trustmybot/tmb#838); writes nothing when it names none, or the one the run has. */
+  /** Stores the provider a run's host names for its model, in the host's own word (trustmybot/tmb#838), with the amount of its cost at that provider's prices; writes nothing when it names none, or the one the run has. */
   setRunProvider(actor: Actor, id: string, provider: string | null | undefined): void {
-    if (provider == null || this.getRun(id)?.provider === provider) return;
-    this.log.update(actor, "run", id, { provider });
+    if (provider == null) return;
+    this.log.transaction(() => {
+      const run = this.getRun(id);
+      if (run?.provider !== provider) this.log.update(actor, "run", id, this.prices.providerData(provider, run?.cost ?? null));
+    });
   }
 
   /** True when a run of the same role started after `run` and names the same task and feature branch: a newer start superseded it. */
@@ -665,8 +669,9 @@ export class RunRepository {
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void {
     assertName("model", model);
     this.log.transaction(() => {
-      const kept = costNotBefore(cost, this.getRun(id)?.startedAt ?? null);
-      this.log.update(actor, "run", id, { ...this.costData(kept), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) });
+      const run = this.getRun(id);
+      const kept = costNotBefore(cost, run?.startedAt ?? null);
+      this.log.update(actor, "run", id, { ...this.costData(kept, run?.provider ?? null), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) });
       this.endAfterUsage(actor, id, kept);
     });
   }

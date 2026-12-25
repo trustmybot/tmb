@@ -38,6 +38,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | tool:team_role_change |  |  |
 | tool:team_role_create | creates a role, created role, created agent | role_create |
 | tool:team_role_delete |  | role_delete |
+| tool:code_search | search by topic |  |
 | tool:code_graph_concept_set | record a concept | graph_concept_upsert |
 | tool:code_graph_concept_list |  |  |
 | tool:code_graph_area_set |  | graph_area_upsert |

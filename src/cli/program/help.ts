@@ -2,7 +2,7 @@
 // closest command on a typo, and their colours. No dependency: the runtime's styleText only
 // adds the codes; whether to colour is decided here.
 import { styleText } from "node:util";
-import { runningName } from "../../engine/index.ts";
+import { runningName, similarNames } from "../../engine/index.ts";
 
 /** The part of a stream the colour rule reads. */
 export type ColourStream = { isTTY?: boolean };
@@ -59,37 +59,14 @@ export class Paint {
 }
 
 /**
- * The fewest typing mistakes that turn `a` into `b`: a letter added, dropped or changed, or two
- * neighbouring letters swapped, each counting one.
- */
-export function typingDistance(a: string, b: string): number {
-  const rows = a.length + 1;
-  const cols = b.length + 1;
-  const d: number[][] = Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
-  for (let i = 1; i < rows; i++) {
-    for (let j = 1; j < cols; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      let best = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) best = Math.min(best, d[i - 2]![j - 2]! + 1);
-      d[i]![j] = best;
-    }
-  }
-  return d[a.length]![b.length]!;
-}
-
-/**
  * Words other tools use for a command, which name it in a tip but never run it: `tmb upgrade`
  * is not a command, and is three typing mistakes from `update`.
  */
 export const OTHER_NAMES: Readonly<Record<string, string>> = { upgrade: "update" };
 
-/**
- * The candidates at most two typing mistakes from `typed`, or that start with it, or that
- * `otherNames` gives for it; sorted, none when none is close.
- */
+/** The candidates close to `typed`, and the one `otherNames` gives for it; sorted, none when none is close. */
 export function similarCommands(typed: string, candidates: readonly string[], otherNames: Readonly<Record<string, string>> = {}): string[] {
-  if (typed === "") return [];
-  const close = candidates.filter((candidate) => candidate !== typed && (candidate.startsWith(typed) || typingDistance(typed, candidate) <= 2));
+  const close = similarNames(typed, candidates);
   const other = Object.hasOwn(otherNames, typed) ? otherNames[typed]! : undefined;
   if (other !== undefined && candidates.includes(other)) close.push(other);
   return [...new Set(close)].sort();

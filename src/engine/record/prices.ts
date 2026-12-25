@@ -2,7 +2,7 @@
 // exchange days, only ever added. They copy a public file, so they are not events and a rebuild
 // leaves them alone.
 import type { Actor } from "./actor.ts";
-import { type Amount, amountOf, type PriceRow } from "./amounts.ts";
+import { type Amount, amountOf, type PriceRow, rowsServing } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
 import { lacksSplit, type ModelUsage, runCostOf, withParts } from "./usage.ts";
 
@@ -66,6 +66,8 @@ const COLUMN_NAMES = Object.keys(PRICE_COLUMNS);
 const ADD_PRICE_SQL = `INSERT INTO prices (${COLUMN_NAMES.join(", ")}) SELECT ${COLUMN_NAMES.map((_, i) => `?${i + 1}`).join(", ")}
   WHERE NOT EXISTS (SELECT 1 FROM prices WHERE ${COLUMN_NAMES.map((column, i) => `${column} IS ?${i + 1}`).join(" AND ")})`;
 
+const PRICE_SQL = "SELECT id, vendor, model, kind, cache_ttl, tier, prompt_over, prompt_up_to, region, amount, currency, valid_from FROM prices";
+
 type StoredPrice = {
   id: number;
   vendor: string;
@@ -101,42 +103,55 @@ function toPriceRow(row: StoredPrice): PriceRow {
 export class PriceRepository {
   constructor(private readonly log: EventLog) {}
 
-  /** The price rows of these exact model ids, by id: the published file's order for each model. */
-  pricesOf(models: readonly string[]): PriceRow[] {
+  /** The price rows that may price these models as `provider` served them, by id: the published file's order for each model. */
+  pricesOf(models: readonly string[], provider: string | null = null): PriceRow[] {
+    const listed = this.log.db.query("SELECT DISTINCT vendor, model FROM prices").all() as { vendor: string; model: string }[];
+    const serving = models.flatMap((model) => rowsServing(listed, model, provider));
     const rows = this.log.db
-      .query(
-        `SELECT id, vendor, model, kind, cache_ttl, tier, prompt_over, prompt_up_to, region, amount, currency, valid_from
-         FROM prices WHERE model IN (SELECT value FROM json_each(?)) ORDER BY id`,
-      )
-      .all(JSON.stringify(models)) as StoredPrice[];
+      .query(`${PRICE_SQL} WHERE (vendor, model) IN (SELECT value ->> 'vendor', value ->> 'model' FROM json_each(?)) ORDER BY id`)
+      .all(JSON.stringify(serving)) as StoredPrice[];
     return rows.map(toPriceRow);
   }
 
+  /** The price rows with these ids, by id: those an amount's lines name. */
+  pricesWithIds(ids: readonly number[]): PriceRow[] {
+    return (this.log.db.query(`${PRICE_SQL} WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id`).all(JSON.stringify(ids)) as StoredPrice[]).map(toPriceRow);
+  }
+
   /**
-   * What a cost comes to at the prices held now, to write beside it; null when it is not measured.
+   * What a cost comes to at its provider's prices held now, to write beside it; null when it is not measured.
    * Null too when the prices cannot be read: a missing amount must never fail a stop or a prompt.
    */
-  amountFor(cost: unknown): Amount | null {
+  amountFor(cost: unknown, provider: string | null): Amount | null {
     try {
-      return this.priced(runCostOf(cost));
+      return this.priced(runCostOf(cost), provider);
     } catch {
       return null;
     }
   }
 
-  /** What a cost comes to at the prices held now; null when it is not measured. Throws when the prices cannot be read. */
-  private priced(cost: ModelUsage[] | null): Amount | null {
-    return amountOf(cost, this.pricesOf((cost ?? []).map((usage) => usage.model)));
+  /**
+   * The event data a provider sets on a run or session that holds `cost`: the amount goes with it, computed
+   * again, as the cost was priced without this provider. Usage with no split has no price at any vendor.
+   */
+  providerData(provider: string, cost: ModelUsage[] | null): { provider: string; amount?: Amount | null } {
+    return { provider, ...(cost?.some((usage) => usage.parts !== undefined) ? { amount: this.amountFor(cost, provider) } : {}) };
   }
 
-  /** Computes again the amount of every run and session with split usage of one of `models`, and writes those that changed. */
-  private repriceUsesOf(models: ReadonlySet<string>): void {
+  /** What a cost comes to at its provider's prices held now; null when it is not measured. Throws when the prices cannot be read. */
+  private priced(cost: ModelUsage[] | null, provider: string | null): Amount | null {
+    return amountOf(cost, this.pricesOf((cost ?? []).map((usage) => usage.model), provider), provider);
+  }
+
+  /** Computes again the amount of every run and session with split usage of a model whose id `added` names or that it serves, and writes those that changed. */
+  private repriceUsesOf(added: readonly PublishedPrice[]): void {
+    const isTouched = ({ model }: ModelUsage, provider: string | null) => added.some((row) => row.model === model) || rowsServing(added, model, provider).length > 0;
     for (const [kind, table] of Object.entries(COSTED) as [keyof typeof COSTED, string][]) {
-      const held = this.log.db.query(`SELECT id, cost, amount FROM ${table} WHERE instr(cost, '"parts"') > 0 ORDER BY id`).all() as { id: string; cost: string; amount: string | null }[];
-      for (const { id, cost, amount: before } of held) {
+      const held = this.log.db.query(`SELECT id, cost, amount, provider FROM ${table} WHERE instr(cost, '"parts"') > 0 ORDER BY id`).all() as { id: string; cost: string; amount: string | null; provider: string | null }[];
+      for (const { id, cost, amount: before, provider } of held) {
         const usage = runCostOf(cost) ?? [];
-        if (!usage.some((each) => each.parts !== undefined && models.has(each.model))) continue;
-        const amount = this.priced(usage);
+        if (!usage.some((each) => each.parts !== undefined && isTouched(each, provider))) continue;
+        const amount = this.priced(usage, provider);
         if (JSON.stringify(amount) !== before) this.log.update(REPRICER, kind, id, { amount });
       }
     }
@@ -188,48 +203,59 @@ export class PriceRepository {
     return this.log.write(() => {
       let split = 0;
       for (const { of, id, cost: searched } of waiting) {
-        const held = this.log.db.query(`SELECT cost, amount FROM ${COSTED[of]} WHERE id = ? AND ended_at IS NOT NULL AND cost IS NOT NULL`).get(id) as { cost: string; amount: string | null } | null;
+        const held = this.log.db.query(`SELECT cost, amount, provider FROM ${COSTED[of]} WHERE id = ? AND ended_at IS NOT NULL AND cost IS NOT NULL`).get(id) as { cost: string; amount: string | null; provider: string | null } | null;
         if (held === null || JSON.stringify(runCostOf(held.cost)) !== JSON.stringify(searched)) continue;
         const cost = withParts(held.cost, found.get(id) ?? []);
         if (cost !== null) {
-          this.log.update(REPRICER, of, id, { cost, amount: this.priced(runCostOf(cost)) });
+          this.log.update(REPRICER, of, id, { cost, amount: this.priced(runCostOf(cost), held.provider) });
           split += 1;
           continue;
         }
-        const amount = this.priced(searched);
+        const amount = this.priced(searched, held.provider);
         if (JSON.stringify(amount) !== held.amount) this.log.update(REPRICER, of, id, { amount });
       }
       return split;
     });
   }
 
-  /** The exact model ids the runs and sessions used with their usage split into parts: only those can be priced. */
-  usedModels(): string[] {
+  /** The exact ids of the models each provider served, null for one not named, to the runs and sessions with their usage split into parts: only that can be priced. */
+  private modelsByProvider(): Map<string | null, Set<string>> {
     const rows = this.log.db
-      .query(`SELECT cost FROM runs WHERE instr(cost, '"parts"') > 0 UNION SELECT cost FROM sessions WHERE instr(cost, '"parts"') > 0`)
-      .all() as { cost: string }[];
-    const split = rows.flatMap((row): ModelUsage[] => runCostOf(row.cost) ?? []).filter((usage) => usage.parts !== undefined);
-    return [...new Set(split.map((usage) => usage.model))].sort();
+      .query(`SELECT cost, provider FROM runs WHERE instr(cost, '"parts"') > 0 UNION SELECT cost, provider FROM sessions WHERE instr(cost, '"parts"') > 0`)
+      .all() as { cost: string; provider: string | null }[];
+    const used = new Map<string | null, Set<string>>();
+    for (const { cost, provider } of rows) {
+      for (const usage of runCostOf(cost) ?? []) {
+        if (usage.parts !== undefined) used.set(provider, (used.get(provider) ?? new Set()).add(usage.model));
+      }
+    }
+    return used;
+  }
+
+  /** The exact model ids the runs and sessions used with their usage split into parts. */
+  usedModels(): string[] {
+    return [...new Set([...this.modelsByProvider().values()].flatMap((models) => [...models]))].sort();
   }
 
   /**
-   * Adds, in the file's order, each price of a used model and each exchange day the record does not
-   * hold. A model first used since the last copy gets its whole history. The amounts that used a model
+   * Adds, in the file's order, each price of a used model, under its exact id at any vendor and under the
+   * id its provider writes for it, and each exchange day the record does not hold. A model first used since the last copy gets its whole history. The amounts that used a model
    * with a new row are computed again, still at the prices in force when its tokens were used.
    */
   addPrices(file: PublishedPrices): PricesAdded {
     return this.log.write(() => {
       const used = new Set(this.usedModels());
+      const serving = new Set([...this.modelsByProvider()].flatMap(([provider, models]) => [...models].flatMap((model) => rowsServing(file.prices, model, provider))));
       const addPrice = this.log.db.query(ADD_PRICE_SQL);
       const addDay = this.log.db.query("INSERT INTO exchange_rates (date, base, rates, fetched_at) VALUES (?, ?, ?, ?) ON CONFLICT (date) DO NOTHING");
       const added: PricesAdded = { rows: 0, days: 0 };
-      const repriced = new Set<string>();
+      const newRows: PublishedPrice[] = [];
       for (const price of file.prices) {
-        if (!used.has(price.model) || addPrice.run(...COLUMN_NAMES.map((column) => price[PRICE_COLUMNS[column]!])).changes === 0) continue;
+        if ((!used.has(price.model) && !serving.has(price)) || addPrice.run(...COLUMN_NAMES.map((column) => price[PRICE_COLUMNS[column]!])).changes === 0) continue;
         added.rows += 1;
-        repriced.add(price.model);
+        newRows.push(price);
       }
-      if (repriced.size > 0) this.repriceUsesOf(repriced);
+      if (newRows.length > 0) this.repriceUsesOf(newRows);
       for (const day of file.days) added.days += addDay.run(day.date, day.base, JSON.stringify(day.rates), day.fetchedAt).changes;
       return added;
     });

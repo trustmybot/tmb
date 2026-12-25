@@ -23,8 +23,8 @@ export type BilledAmount = Amount & { billing: Billing | null };
 /** The columns of a run or a session its amount is read from. */
 export type AmountRow = { amount: string | null; billing: Billing | null };
 
-/** The price rows of one model, by id. */
-export type PricesOfModel = (model: string) => readonly PriceRow[];
+/** Reads price rows, by id: those with the given ids, and those that may price a model as its provider served it. */
+export type PriceReader = { withIds: (ids: readonly number[]) => readonly PriceRow[]; ofModel: (model: string, provider: string | null) => readonly PriceRow[] };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -82,32 +82,32 @@ function conditionsOf({ cacheTtl, tier, promptOver, promptUpTo, region }: PriceR
   return conditions.filter((condition) => condition !== null).join(", ");
 }
 
-function pricesBehind(lines: readonly AmountLine[], pricesOfModel: PricesOfModel): AmountPrice[] {
+function pricesBehind(lines: readonly AmountLine[], prices: PriceReader): AmountPrice[] {
   return [...new Set(lines.map(({ model }) => model))].flatMap((model) => {
-    const used = new Set(lines.filter((line) => line.model === model).flatMap(({ prices }) => prices));
-    return pricesOfModel(model).flatMap((row) =>
-      row.amount === null || !used.has(row.id)
+    const used = [...new Set(lines.filter((line) => line.model === model).flatMap((line) => line.prices))];
+    return prices.withIds(used).flatMap((row) =>
+      row.amount === null
         ? []
         : [{ model, kind: row.kind.replaceAll("_", " "), conditions: conditionsOf(row), amount: row.amount, currency: row.currency, validFrom: dayWords(row.validFrom) }],
     );
   });
 }
 
-function reasonOf({ model, why }: MissingAmount, pricesOfModel: PricesOfModel): string {
+function reasonOf({ model, why }: MissingAmount, provider: string | null, prices: PriceReader): string {
   switch (why) {
     case "not_split":
       return `the record does not say on which days ${model} used its tokens, so no day's price applies`;
     case "no_price":
       return `no published price fits the tokens ${model} used`;
     case "before_first_price": {
-      const [first] = pricesOfModel(model).map(({ validFrom }) => validFrom).sort((a, b) => Date.parse(a) - Date.parse(b));
+      const [first] = prices.ofModel(model, provider).map(({ validFrom }) => validFrom).sort((a, b) => Date.parse(a) - Date.parse(b));
       return first === undefined ? `no price published yet for ${model}` : `no price published before ${dayWords(first)} for ${model}`;
     }
   }
 }
 
 /** What the pages show of a run's amount; null when it has none and its vendor reported no cost. */
-export function shownAmountOf(run: AmountRow & { host_report: string | null }, pricesOfModel: PricesOfModel): ShownAmount | null {
+export function shownAmountOf(run: AmountRow & { host_report: string | null; provider: string | null }, prices: PriceReader): ShownAmount | null {
   const amount = billedAmountOf(run);
   const reported = vendorReportedCostOf(run.host_report);
   if (amount === null && reported === null) return null;
@@ -116,7 +116,7 @@ export function shownAmountOf(run: AmountRow & { host_report: string | null }, p
     ...heldAmountOf(amount),
     billing: run.billing,
     vendorReported: reported && { amount: reported.amount, currency: reported.currency },
-    prices: pricesBehind(lines, pricesOfModel),
-    gaps: missing.map((gap) => ({ day: gap.day === undefined ? null : dayWords(gap.day), reason: reasonOf(gap, pricesOfModel) })),
+    prices: pricesBehind(lines, prices),
+    gaps: missing.map((gap) => ({ day: gap.day === undefined ? null : dayWords(gap.day), reason: reasonOf(gap, run.provider, prices) })),
   };
 }

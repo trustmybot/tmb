@@ -132,9 +132,40 @@ const total = (amounts: readonly number[]): number => Number([...amounts].sort((
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/**
+ * The vendor of the price list each provider is, by the host's word for it in lower case. A host names a
+ * provider in its own words, one of them in two, so they are matched here and stored as given.
+ */
+const VENDOR_OF_PROVIDER: ReadonlyMap<string, string> = new Map([
+  ["anthropic", "anthropic"],
+  ["firstparty", "anthropic"],
+  ["openai", "openai"],
+  ["google", "google"],
+  ["gemini", "google"],
+  ["openrouter", "openrouter"],
+]);
+
+/** A model's id as OpenRouter's and a host's spelling of it share it: each `.` as `-`. */
+const dashed = (id: string): string => id.replaceAll(".", "-");
+/** An OpenRouter id without its maker's prefix. */
+const withoutMaker = (id: string): string => id.slice(id.indexOf("/") + 1);
+
+/**
+ * The rows that may price a model its provider served (docs/architecture/TRAJECTORY.md, "Whose prices make
+ * an amount"). Rows of more than one vendor or model id are a match nothing decides, so they price nothing.
+ */
+export function rowsServing<Row extends Pick<PriceRow, "vendor" | "model">>(rows: readonly Row[], model: string, provider: string | null): Row[] {
+  const exact = rows.filter((row) => row.model === model);
+  if (provider === null) return exact;
+  const vendor = VENDOR_OF_PROVIDER.get(provider.toLowerCase());
+  const own = exact.filter((row) => row.vendor === vendor);
+  if (own.length > 0 || vendor !== "openrouter") return own;
+  return rows.filter((row) => row.vendor === vendor && dashed(withoutMaker(row.model)) === dashed(model));
+}
+
 /** Prices every token one model used on one day, or says why the earliest part without a price has none. */
 function priceDay(parts: readonly UsagePart[], modelRows: readonly PriceRow[]): PricedCount[] | "before_first_price" | "no_price" {
-  if (new Set(modelRows.map((row) => row.vendor)).size !== 1) return "no_price";
+  if (new Set(modelRows.map((row) => JSON.stringify([row.vendor, row.model]))).size !== 1) return "no_price";
   const counts: PricedCount[] = [];
   for (const part of [...parts].sort((a, b) => Date.parse(a.firstUsedAt) - Date.parse(b.firstUsedAt))) {
     const at = Date.parse(part.firstUsedAt);
@@ -162,11 +193,11 @@ function lineOf(model: string, day: string, currency: string, counts: readonly P
 }
 
 /**
- * Prices a cost at the rows in force when each part was first used; null when it is null or empty, so
+ * Prices a cost at its provider's rows in force when each part was first used; null when it is null or empty, so
  * not measured. A model's day is priced whole or is in `missing`: a line without some of its tokens
  * would read as a smaller cost.
  */
-export function amountOf(cost: ModelUsage[] | null, rows: readonly PriceRow[]): Amount | null {
+export function amountOf(cost: ModelUsage[] | null, rows: readonly PriceRow[], provider: string | null = null): Amount | null {
   if (cost === null || cost.length === 0) return null;
   const notSplit = new Set<string>();
   const days = new Map<string, { model: string; day: string; parts: UsagePart[] }>();
@@ -183,7 +214,7 @@ export function amountOf(cost: ModelUsage[] | null, rows: readonly PriceRow[]): 
   const lines: AmountLine[] = [];
   const missing: MissingAmount[] = [...notSplit].sort(compare).map((model) => ({ model, why: "not_split" }));
   for (const { model, day, parts } of [...days.values()].sort((a, b) => compare(a.day, b.day) || compare(a.model, b.model))) {
-    const priced = priceDay(parts, rows.filter((row) => row.model === model));
+    const priced = priceDay(parts, rowsServing(rows, model, provider));
     if (typeof priced === "string") {
       missing.push({ model, day, why: priced });
       continue;

@@ -71,12 +71,13 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | To learn | Call MCP tool |
 |---|---|
 | The project's layout | `code_graph_map` |
-| Which areas depend on which: the calls and imports between them | `code_graph_edges` |
+| Which areas depend on which, by calls and imports | `code_graph_edges` |
+| How something works, or which part does it | `code_search` |
 | Where a thing lives | `code_graph_find` |
 | What calls, imports and tests a symbol or file | `code_graph_symbol` |
-| What a change to a symbol or file may break: its callers at every depth and the tests that cover them | `code_graph_impact` |
-| The tests to run for the symbols a change touches, for the spec's checks | `code_graph_tests_for` |
-| How far to trust the graph for this repo, when an answer looks thin | `code_graph_stats` |
+| What a change may break: callers at every depth and their tests | `code_graph_impact` |
+| The tests to run for the symbols a change touches | `code_graph_tests_for` |
+| How far to trust the graph, when an answer looks thin | `code_graph_stats` |
 
 A flow or a rule you traced to scope this, which the answer names no concept for: record it now (tmb-code-graph-knowledge).
 
@@ -85,7 +86,7 @@ Call MCP tool: `code_graph_feedback`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
 
-When the task adds a module, a file or a folder, say in the intent which existing folder it belongs to and why, from `code_graph_map`'s layout: the worker follows the project's layout, never its own.
+When the task adds a file or a folder, say in the intent which existing folder it belongs to and why, from `code_graph_map`'s layout: the worker follows the project's layout, never its own.
 
 #### Step 5: Write the spec
 

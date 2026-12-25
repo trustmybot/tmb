@@ -21,6 +21,7 @@ const READ_ONLY = [
   "failed_check_list",
   "settings_get",
   "team_role_list",
+  "code_search",
   "code_graph_concept_list",
   "code_graph_area_list",
   "code_graph_database_list",

@@ -45,6 +45,17 @@ describe("the models a record used", () => {
 });
 
 describe("addPrices", () => {
+  test("copies OpenRouter's rows of a model used through it, each id that fits, and only the exact id's for any other use", () => {
+    const s = storeUsing("a-1", "b-1");
+    s.setSessionProvider("claude-code", "used-a-1", "openrouter");
+    s.setSessionProvider("claude-code", "used-b-1", "bedrock");
+    const routed = (model: string) => price({ vendor: "openrouter", model });
+    const prices = [price({ model: "a-1" }), routed("maker/a.1"), routed("other/a-1"), routed("maker/a.1:free"), price({ model: "b-1" }), routed("maker/b.1")];
+    expect(s.prices.addPrices({ prices, days: [] }).rows).toBe(4);
+    expect(peek((db) => allPrices(db).map((row) => (row as { model: string }).model))).toEqual(["a-1", "maker/a.1", "other/a-1", "b-1"]);
+    expect(s.prices.usedModels()).toEqual(["a-1", "b-1"]);
+  });
+
   test("adds the used models' rows in the file's order with every field, and the same file again adds nothing", () => {
     const s = storeUsing("a", "b");
     const full = price({ model: "b", kind: "cache_write", cacheTtl: "1h", tier: "fast", promptOver: 1, promptUpTo: 200_000, region: "us", amount: 0.3, validFromBasis: "published" });
