@@ -61,6 +61,8 @@ Decide from the report, in this order:
 4. The delta is 0 or below: the skill adds nothing the model does not already do. Cut it down or drop it.
 Generalize from the failure; never write a line that only one case needs. Run Step 5 again after each change. Stop when every case passes and each function case's delta is above 0, or after three rounds without progress: then show the Human the report and ask.
 
+A skill whose result others use later (entries a search must find, a doc agents work from) can pass its cases and still write poor results. When it is new, rewritten or found wanting, compare its versions by what they produce: `references/evaluation.md`, section 8.
+
 ### Phase 3: Ship
 
 #### Step 8: Walk the checklist

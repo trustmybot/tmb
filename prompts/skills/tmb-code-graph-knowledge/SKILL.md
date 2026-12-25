@@ -29,7 +29,7 @@ Wait for: the area as written. A project too small to split needs no area.
 ### Step 2: List what the code does
 Call MCP tool: `code_graph_concept_list`
 Parameters: path (the folder), limit 200; then no path, names_only `true`
-Wait for: the concepts already there, and every name in use, since a write replaces the entry of that name. A file one of them names may still do things no concept says.
+Wait for: the concepts already there, and every name in use, since a write replaces the entry of that name. A full page is not the end: read on with offset. A file one of them names may still do things no concept says.
 Go through every file of the folder: its opening comment and exported names first, then the bodies that decide an outcome, a limit or what happens on a failure. Write down each thing the code does that someone could ask about or be told to change.
 - Every file with a job of its own is told by a concept, small helpers others rely on included. Leave out only re-exports and plain types.
 - Two things people would ask about in one question are one concept. Split what would bring two different people.
@@ -41,7 +41,7 @@ Parameters:
 - name: two to five plain words for what it does, not a file's name. Settle it first; a wrong one goes with `code_graph_concept_remove`.
 - kind: `flow` for something that moves through steps, `rule` for what must always hold.
 - body: two to four sentences, only what you read in the code. The first says what it does and when; the others what decides the outcome, the limits, and what happens when it fails. Write "all", "each", "only" or "never" once you have read every branch and caller it speaks of; else say what you saw.
-- anchors: first the symbol where the work is done (`path#Name`, as `code_graph_find` prints it), then the others someone must read to change it, at most six, in any folder. What only calls it stays out. Each must be on the base branch.
+- anchors: first the symbol where the work is done (`path#Name`, from the path and the qualified name `code_graph_find` gives), then the others someone must read to change it, at most six, in any folder. What only calls it stays out. Each must be on the base branch.
 - design_page, when a doc describes it.
 - asked_as and questions (below).
 Wait for: the concept as written. A concept that already says it is written again under its own name, with what is missing.
@@ -53,7 +53,7 @@ Wait for: the concept as written. A concept that already says it is written agai
 ### Step 4: Check that nothing is missed
 Call MCP tool: `code_graph_concept_list`
 Parameters: path (the folder), gaps `files`
-Wait for: the files no concept is anchored in. Each that is more than re-exports or plain types gets its concept (Step 3).
+Wait for: the files no concept is anchored in. Each code file among them that is more than re-exports or plain types gets its concept (Step 3).
 Call MCP tool: `code_search`
 Parameters: query (for each entry you wrote: a question or a symptom of someone who has never read it), types `["concept"]`, or `["area"]` for an area
 Wait for: the entry in the answer, `topics` or `also`. Not being first is fine; not being there is a miss.
@@ -62,9 +62,12 @@ On a miss, find what kind of word the entry lacks and add that, not the query it
 ### Step 5: Keep them current
 Call MCP tool: `code_graph_area_list`
 Parameters: none
-Wait for: the areas, the files in no area, and what is marked broken or for review.
+Wait for: the areas, the files in no area, and the areas marked broken or for review.
+Call MCP tool: `code_graph_concept_list`
+Parameters: limit 200, and offset for each next page
+Wait for: the concepts, those marked broken among them.
 - Files in no area: add them to the area that fits, or write a new one (Step 1).
-- An area marked broken: fix its patterns. One that no longer fits: `code_graph_area_remove`.
+- An area marked broken: fix its patterns. One marked for review has grown or shrunk by more than a quarter: check that its patterns and purpose still fit, then write it again. One that no longer fits: `code_graph_area_remove`.
 - A concept marked broken: read the code again and rewrite its body and anchors (Step 3), or remove it when the code no longer does it.
 - An area or a concept with no asked_as: write it again with one.
 
