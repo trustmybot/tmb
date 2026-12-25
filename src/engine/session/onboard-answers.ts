@@ -4,8 +4,15 @@ import { type Answer, AnswerError, type Answers, checkAnswer, type Question, ref
 import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
 import { hasKeyShape } from "../platform/index.ts";
+import { NO_ACCOUNT } from "./onboard-mode-questions.ts";
 import { parseRoleModel } from "../team/index.ts";
 import { type HostBilling, type HostBillings, type MentionsFrom, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
+
+/** Why an account answer is refused, before the question. */
+const NO_LOGIN = "what was given is not a GitHub login (letters, digits and hyphens, up to 39, not starting with a hyphen), nor several with commas, so it does not answer";
+
+/** The logins of one typed answer, which separates several with commas. */
+const typedLogins = (typed: string): string[] => typed.split(",").map((login) => login.trim()).filter((login) => login !== "");
 
 /**
  * Checks one answer against its question, as checkAnswer does, and a typed value as the setting
@@ -15,6 +22,7 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
   const kind = onboardQuestionOf(question.id)?.kind;
   const answer = checkAnswer(question, given);
   try {
+    if (kind === "account") return answer === NO_ACCOUNT ? [] : validateSetting("account", typedLogins(answer as string));
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);
@@ -24,7 +32,7 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
       return roleModelText(parseRoleModel(answer as string));
     }
   } catch (error) {
-    if (error instanceof SettingError) throw refusedAnswer(question);
+    if (error instanceof SettingError) throw kind === "account" ? refusedAnswer(question, NO_LOGIN) : refusedAnswer(question);
     throw error;
   }
   return answer;
@@ -35,6 +43,8 @@ export type RepoAnswers = { base_branch?: string; checks?: string[]; shared_fold
 
 /** Checked answers as the settings they are for; a question no one answered is left out. */
 export type OnboardAnswers = {
+  /** The Human's logins; empty to leave the account unset. */
+  account?: string[];
   base_branch?: string;
   checks?: string[];
   shared_folders?: string[];

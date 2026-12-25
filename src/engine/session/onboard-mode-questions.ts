@@ -1,5 +1,5 @@
-// Onboard's questions on how much of the remote comes in: the sync preset, and under
-// `participating` whose mentions count.
+// Onboard's questions on the remote: which logins are the Human's, how much comes in (the sync
+// preset), and under `participating` whose mentions count.
 import type { Question } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { inOrder } from "./onboard-options.ts";
@@ -20,6 +20,33 @@ const PRESET_DETAILS: Record<Exclude<SyncPreset, "all-activity">, string> = {
   ignore: "Your pull requests, and the issues tmb works on",
   custom: "What you set yourself, kept as it is",
 };
+
+/** The answer that leaves the account unset. */
+export const NO_ACCOUNT = "none";
+
+/**
+ * Which logins are the Human's, proposing those `gh` is signed in as; null while none is known. A
+ * login of several is not recommended over another, as any may be an agent's own.
+ */
+export function accountQuestion(logins: readonly string[]): Question | null {
+  if (logins.length === 0) return null;
+  const proposal = logins.length === 1 ? { detail: "The login gh is signed in as", recommended: true as const, reason: "gh is signed in as it" } : { detail: "One of the logins gh is signed in as" };
+  return {
+    id: onboardQuestionId("account"),
+    topic: "Account",
+    leadIn: "",
+    question: "Which GitHub login is yours?",
+    kind: "pick_one",
+    options: [
+      ...logins.map((login) => ({ value: login, label: login, ...proposal })),
+      { value: NO_ACCOUNT, label: "Leave it unset", detail: "Every issue counts as yours" },
+    ],
+    found: [],
+    other: "another login, or several with commas",
+    humanOnly: true,
+    asked: "everywhere",
+  };
+}
 
 /** How much of the repo comes in. `custom` is no choice to start from, so it is offered only while it is in force. */
 export function issueSyncQuestion(sync: SyncSettings | null): Question {

@@ -24,14 +24,17 @@ import {
   refusedAnswer,
   remoteListsOf,
   sessionQuestions,
+  signedInLogins,
 } from "../../session/index.ts";
 import { mergedRoleModels, sameRoleModel } from "../../team/index.ts";
 import {
+  ACCOUNT_PATTERN,
   changedSync,
   type HostRoleModels,
   keepRemoteLists,
   keptListsOf,
   knownModelsOf,
+  listRepos,
   listsSource,
   NOT_REPEATED,
   type RemoteListsReader,
@@ -39,6 +42,7 @@ import {
   reposWithNoLabels,
   SettingError,
   type Settings,
+  settingsOf,
   syncAnswered,
   type SyncPreset,
   writeSetting,
@@ -67,6 +71,18 @@ export type OnboardQuestionsResult = {
   unread_lists?: string;
 };
 
+/**
+ * The logins to propose as the account, as the setting takes them: those `gh` is signed in as on the repos with none of their
+ * own. A first onboarding comes before any poll, so the login the read of a repo's lists kept counts where no poll learnt one.
+ */
+function proposedLogins(store: Store, projectDir: string, settings: Settings): string[] {
+  const polled = new Map(signedInLogins(store, projectDir, settings).map(({ repo, login }) => [repo, login]));
+  const known = listRepos(settings)
+    .filter((repo) => settingsOf(settings, repo).account === null)
+    .map((repo) => polled.get(repo) ?? keptListsOf(store, projectDir, settings, repo)?.lists.viewer?.login);
+  return [...new Set(known)].filter((login) => login !== undefined).filter((login) => new RegExp(ACCOUNT_PATTERN).test(login));
+}
+
 /** The Human's questions as `settings` holds them, with the host's advice on models and the lists kept for the repos with none. */
 function wholeQuestionnaire(store: Store, settings: Settings, context: OperationContext): Questionnaire {
   return onboardQuestionnaire(context.projectDir, settings, {
@@ -74,6 +90,7 @@ function wholeQuestionnaire(store: Store, settings: Settings, context: Operation
     host: context.host,
     lists: listsReads(store, context.projectDir, settings),
     accountBelongs: accountBelongs(store, context.projectDir, settings),
+    logins: proposedLogins(store, context.projectDir, settings),
   });
 }
 
@@ -82,7 +99,9 @@ function syncText(settings: Settings, questions: readonly Question[]): string {
   const lines: string[] = [
     "ignore brings in the least, not nothing: the pull requests the Human or tmb opened, and the issues tmb is asked to work on with their open parents and blockers. sync.enabled = false brings in nothing: set it with settings_set when the Human wants that.",
   ];
-  if (settings.account === null) {
+  if (settings.account === null && questions.some((question) => question.id === "account")) {
+    lines.push("participating needs the account: pass the account card's answer in the same settings_answer call, and set it no other way.");
+  } else if (settings.account === null) {
     lines.push(
       "If the Human picks participating, settle their GitHub login first: settings_get gives the one `gh` is signed in as under detected.account, null when not known yet; " +
         "offer it, or ask for theirs, set account with settings_set on their word, then store the answers.",
@@ -293,6 +312,9 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
   if (context.unattended === true && Object.keys(answers.host_billing).length > 0) {
     throw new HandlerError("refused", "only the Human says how a host is billed, and no one can answer in this run. Nothing was stored.");
   }
+  if (context.unattended === true && answers.account !== undefined) {
+    throw new HandlerError("refused", "only the Human says which GitHub login is theirs, and no one can answer in this run. Nothing was stored.");
+  }
   const stored: string[] = [];
   const unchanged: string[] = [];
   try {
@@ -304,6 +326,8 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
       const host = context.host ?? "";
       if (roles.length > 0) writeSetting(store, actor, "role_models", mergedRoleModels(before, host, answers.role_models));
       const after = readSettings(store).role_models;
+      // Before the preset, which may need it.
+      const accountStored = answers.account !== undefined && answers.account.length > 0 && writeSetting(store, actor, "account", answers.account);
       // Only a host with no answer is asked about, so each answer here is a new one.
       if (Object.keys(answers.host_billing).length > 0) writeSetting(store, actor, "host_billing", { ...readSettings(store).host_billing, ...answers.host_billing });
       const listsChanged = answers.lists === undefined ? false : writeLists(store, actor, listsGiven(settings, reads, answers.lists));
@@ -315,7 +339,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
       for (const id of Object.keys(checked)) {
         const question = onboardQuestionOf(id)!;
         const wrote =
-          id === "issue_sync" ? writePreset(store, actor, answers.issue_sync!) : id === "mentions_from" ? writeSetting(store, actor, "sync", changedSync(readSettings(store).sync, { mentions_from: answers.mentions_from! })) : id === "lists" ? listsChanged : question.kind === "role_model" ? roleChanged(question.about!) : question.kind === "host_billing";
+          id === "account" ? accountStored : id === "issue_sync" ? writePreset(store, actor, answers.issue_sync!) : id === "mentions_from" ? writeSetting(store, actor, "sync", changedSync(readSettings(store).sync, { mentions_from: answers.mentions_from! })) : id === "lists" ? listsChanged : question.kind === "role_model" ? roleChanged(question.about!) : question.kind === "host_billing";
         (wrote ? stored : unchanged).push(byId.get(id)!.topic);
       }
     });

@@ -170,7 +170,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 
 - **Type:** string[]: your logins on the remote, at least one, each a GitHub login, `^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`. A single login as a string is read as a list of one, in the file and in `settings_set`; tmb always writes the list
 - **Default:** unset: every issue is the user's
-- **Set by:** the planner via `settings_set` on the Human's word
+- **Set by:** the planner via `settings_set` on the Human's word, or the Human's answer to [onboarding's card](../flows/2_ONBOARD.md#the-account-is-proposed-from-ghs-login), which proposes the login `gh` is signed in as, and is not asked while that login is not known or the setting is set
 - **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Case is ignored. Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden. Whom the planner assigns and asks for a review, and how a list counts: [ISSUES.md](ISSUES.md#who-is-assigned-and-who-is-asked-to-review).
 - **The login the sync signs in as.** `settings_get` gives it as `detected.account`, null until a poll's batched ask or a backfill has read it. When `account` does not include it, `tmb doctor` warns and names both.
 - **Example.** `account = ["ann", "ann-work"]`: an issue assigned to either login is the user's.

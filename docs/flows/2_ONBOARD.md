@@ -15,7 +15,7 @@ flowchart TD
     D --> E[First session: the engine tells the planner what is empty and what it found]
     E --> F[Planner works out the base branch, the checks and the shared folders, applies them and shows them]
     F --> I{Someone can answer?}
-    I -- yes --> Q["Planner asks issue sync, whose mentions count, the issue lists, each role's model and how each host is billed on cards"]
+    I -- yes --> Q["Planner asks the account, issue sync, whose mentions count, the issue lists, each role's model and how each host is billed on cards"]
     I -- "no, unattended run" --> J
     Q --> J[Planner names the project's areas]
     J --> K[Session starts say nothing more about settings]
@@ -38,6 +38,7 @@ Each step, who takes it and what it leaves in the record.
 | The shared folders | No detection. The planner names the folders the repo's install step fills, such as `node_modules`, then installs the dependencies in the main folder ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)). | the planner | the shared folders, per repo in a multi-repo workspace |
 | The areas | Once the code graph is built, the planner names the parts of the project, one line each, and writes them. It asks nothing ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#when-the-areas-change)). | the planner | the areas |
 | The design docs | Planned (trustmybot/tmb#302). Where the high-level design is, or in a project with none, where to keep it: a folder in the repo, a link outside it, or the record ([the three layers](../architecture/README.md#three-layers-of-knowledge)). | the planner's question | where the design is kept |
+| The account | [Proposed from the login `gh` is signed in as](#the-account-is-proposed-from-ghs-login), while none is set and that login is known. Unset, every issue counts as the Human's. | the planner's card | [`account`](../architecture/CONFIG.md#account) |
 | Issue sync | [The Human's choice](#issue-sync-is-the-humans-choice): all activity, participating or ignore. All activity while unset. | the planner's card | `preset` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | Whose mentions count | [Asked only under participating](#whose-mentions-count-is-a-second-question): anyone's or members'. Anyone's while unset. | the planner's card | `mentions_from` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [One question at most](#the-issue-lists-are-one-question): the labels, issue types and issue fields on the remote, or tmb's own. | the planner's card | each repo's `labels`, `types` and `fields` |
@@ -88,7 +89,18 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them, then names the project's areas and writes them. It asks nothing.
 - **Example 2.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
 - **Example 3.** The base branch, the checks, issue sync and how each host is billed are stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks no card, so issue sync, the issue lists, the models and the billing stay unset: issue sync reads as all activity, the billing as unknown, and each role runs on its header's default pair, or on the host's counterpart of it, until the Human answers. Each later session start names issue sync in one line, with its presets, until the Human answers.
+- **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks no card, so the account, issue sync, the issue lists, the models and the billing stay unset: every issue counts as the Human's, issue sync reads as all activity, the billing as unknown, and each role runs on its header's default pair, or on the host's counterpart of it, until the Human answers. Each later session start names issue sync in one line, with its presets, until the Human answers.
+
+## The account is proposed from `gh`'s login
+
+**While [`account`](../architecture/CONFIG.md#account) is unset and tmb has read which login `gh` is signed in as, a card proposes that login.** The Human takes it, types another or several with commas, or leaves it unset, which counts every issue as theirs. Only their answer stores it: `gh` may be signed in as an agent's own login.
+
+- **No request of its own.** The login is the one a poll's batched ask or a backfill read, as `settings_get` gives it in `detected.account`. At a first session no poll has run yet, and it is the one the read of [the repo's lists](#the-issue-lists-are-one-question) names, which the same `settings_questions` makes. While neither names one, no card is asked and nothing is said of it: `gh` is signed out, or it is a first session whose repos all have their lists, so none is read. A later `settings_questions` asks once it is known, as after the first poll.
+- **Unset is not stored**, so a later `settings_questions` proposes it again. A stored account is never asked about.
+- **In a workspace** the card stores the workspace's account. A repo's own [stands](../architecture/CONFIG.md#which-value-wins), and only the logins of the repos without one are proposed; with several, none is recommended.
+- **With participating** picked in the same answers, the account is stored first.
+- **Refused.** An answer with a word that is no GitHub login is refused, saying what a login is and not repeating what was given. Nothing is stored.
+- **Edge case.** An unattended run gets no card, and an answer to it there is refused, so the account stays unset.
 
 ## Issue sync is the Human's choice
 
@@ -104,9 +116,9 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Closed issues.** The card does not ask about them. They stay out until the Human asks the planner for them, or sets `sync.issues.state = "all"`: a big repo with thousands of closed issues takes longer to bring in and makes a bigger record. The card's clause on all activity says which issues come in now.
 - **How it is stored.** The answer is written as `settings_set` writes a preset: the keys it covers go, and the separate ones stay ([CONFIG.md](../architecture/CONFIG.md#choosing-a-preset-then-changing-one-setting)). Any answer also turns sync on, by dropping a [`sync.enabled = false`](../architecture/CONFIG.md#sync); while that stands, the card marks none of them as stored.
 - **To bring in nothing.** No answer on the card does. `settings_questions` tells the planner that ignore still brings in the least, and that `sync.enabled = false`, set by `settings_set` on the Human's word, brings in nothing.
-- **Participating needs the account.** With no [`account`](../architecture/CONFIG.md#account) set, the answer is refused, naming what to set, and nothing is stored. So `settings_questions` tells the planner to settle the login first: it offers the one `gh` is signed in as, which `settings_get` gives under `detected`, sets `account` on the Human's word, then stores the answer.
+- **Participating needs the account.** With no [`account`](../architecture/CONFIG.md#account) set, the answer is refused, naming what to set, and nothing is stored. So `settings_questions` tells the planner to pass [the account card](#the-account-is-proposed-from-ghs-login)'s answer with it, or with no card to settle the login first: it offers the one `gh` is signed in as, which `settings_get` gives under `detected`, sets `account` on the Human's word, then stores the answer.
 - **What counts as answered.** A preset, `sync.enabled` either way, or the `issues` table, which the card before the presets wrote. A project that answered that card is not asked again.
-- **Example 1.** The Human picks participating, and `ann` as the login. The planner sets `account`, then stores the answer; `settings_answer` says to call `settings_questions` again, for [whose mentions count](#whose-mentions-count-is-a-second-question).
+- **Example 1.** The Human picks participating, and `ann` as the login. The planner passes both cards' answers in one call, and `settings_answer` says to call `settings_questions` again, for [whose mentions count](#whose-mentions-count-is-a-second-question).
 - **Example 2.** The Human writes `sync.preset = "ignore"` in `.tmb/config.toml`. No session start names issue sync after that.
 - **Edge case 1.** An unattended run leaves it unset, and all activity is in force. Each session start names it in one line, with the presets, until the Human answers.
 - **Edge case 2.** The Human changes all activity to participating. Nothing already in the record is removed.
@@ -188,10 +200,10 @@ flowchart TD
 
 **The planner asks through the host's question tool, and only when the Human must choose. A person who has never used tmb must be able to answer from the card alone.**
 
-- **Example 1.** Issue sync, whose mentions count, the issue lists and each role's model get a card, with the recommended option first. How each host is billed gets a card with no recommended option, as only the Human knows. The base branch, the checks and the areas get none.
-- **Edge case 1.** A card that asks for consent, or how a host is billed, recommends nothing.
+- **Example 1.** The account, issue sync, whose mentions count, the issue lists and each role's model get a card, with the recommended option first. How each host is billed gets a card with no recommended option, as only the Human knows. The base branch, the checks and the areas get none.
+- **Edge case 1.** A card that asks for consent, how a host is billed, or which of several known logins is the Human's recommends nothing.
 
-**tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each but [how a host is billed](#how-each-host-is-billed-is-asked-once), and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
+**tmb writes the card, not the planner.** Onboarding's questions are one set: `settings_questions` gives them, with tmb's recommendation for each but [how a host is billed](#how-each-host-is-billed-is-asked-once) and [the account](#the-account-is-proposed-from-ghs-login) when several logins are known, and `settings_answer` stores the answers, all or none ([the reference](../reference/README.md#onboarding-by-itself)). The questions also list the values tmb recommends for the settings that get no card; the planner applies and shows them ([The planner onboards by itself](#the-planner-onboards-by-itself)).
 
 Every card follows these rules (trustmybot/tmb#441, shortened by the Human's decision of 2026-12-18), each held by a unit test:
 

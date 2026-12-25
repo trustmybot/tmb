@@ -48,7 +48,8 @@ const synced = (sync: Settings["sync"]): Settings => ({ ...readSettings(store), 
 function sessionCards(): Question[] {
   const states = [readSettings(store), workspace(), ...SYNC_PRESETS.map((preset) => synced({ preset })), synced({ issues: { state: "all" } }), synced({ issues: { state: "closed" } }), { ...readSettings(store), host_roles: { "claude-code": "planner", antigravity: "planner" } } as Settings];
   const belongs = [true, false, null].map((accountBelongs) => onboardQuestionnaire(project, synced({ preset: "participating" }), { accountBelongs }));
-  return [...states.map((settings) => cards(settings)), ...belongs].flatMap((whole) => sessionQuestions(whole).questions);
+  const logins = [["octo"], ["octo", "octo-work"]].map((known) => onboardQuestionnaire(project, readSettings(store), { logins: known }));
+  return [...states.map((settings) => cards(settings)), ...belongs, ...logins].flatMap((whole) => sessionQuestions(whole).questions);
 }
 
 function sentences(text: string): string[] {

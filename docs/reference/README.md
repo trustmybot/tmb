@@ -151,7 +151,7 @@ When a planner's session starts and the base branch or the checks is empty, the 
 
 | Tool | Does |
 |---|---|
-| `settings_questions` | The onboarding questions as one document: [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice), [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question), [the issue lists](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), each role's model and [how each host is billed](../flows/2_ONBOARD.md#how-each-host-is-billed-is-asked-once), with tmb's recommendation for each but the billing, which recommends nothing, and the values it recommends for the settings that get no card |
+| `settings_questions` | The onboarding questions as one document: [the account](../flows/2_ONBOARD.md#the-account-is-proposed-from-ghs-login), [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice), [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question), [the issue lists](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), each role's model and [how each host is billed](../flows/2_ONBOARD.md#how-each-host-is-billed-is-asked-once), with tmb's recommendation for each but the billing and the account when several logins are known, and the values it recommends for the settings that get no card |
 | `settings_answer` | Stores your answers, all or none, and says when another question follows |
 | `settings_get`, `settings_set` | Read the settings and what tmb found; set one, the planner's alone |
 
