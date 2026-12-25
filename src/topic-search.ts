@@ -48,17 +48,59 @@ export function splitAskedAs(body: string): { shown: string; askedAs: string } {
 /** The most words of a query that are searched, so that a long pasted text costs no more than a sentence. */
 export const SEARCHED_WORDS_MAX = 12;
 
+const withoutQuestionWords = (words: readonly string[]): string[] => {
+  const named = words.filter((word) => !QUESTION_WORDS.has(word.toLowerCase()));
+  return named.length > 0 ? named : [...words];
+};
+
 function namedWords(query: string): string[] {
-  const words = [...new Set(query.toLowerCase().split(/\s+/).map((word) => word.replace(PUNCTUATION_AROUND, "")))].filter((word) => word !== "");
-  const named = words.filter((word) => !QUESTION_WORDS.has(word));
-  return named.length > 0 ? named : words;
+  const words = new Map<string, string>();
+  for (const written of query.split(/\s+/)) {
+    const word = written.replace(PUNCTUATION_AROUND, "");
+    if (word !== "" && !words.has(word.toLowerCase())) words.set(word.toLowerCase(), word);
+  }
+  return withoutQuestionWords([...words.values()]);
 }
 
+const searchedWords = (query: string): string[] => namedWords(query).slice(0, SEARCHED_WORDS_MAX);
+
 /** The words of a query that name its topic, in lower case, each once: the first `SEARCHED_WORDS_MAX` of them. */
-export const topicWords = (query: string): string[] => namedWords(query).slice(0, SEARCHED_WORDS_MAX);
+export const topicWords = (query: string): string[] => searchedWords(query).map((word) => word.toLowerCase());
 
 /** Says that a query has more words than are searched; null when all of them are. */
 export const searchedWordsNote = (query: string): string | null => (namedWords(query).length > SEARCHED_WORDS_MAX ? `Searched the first ${SEARCHED_WORDS_MAX} words` : null);
+
+const NO_LETTER_OR_DIGIT = /[^\p{L}\p{N}]+/u;
+const CASE_CHANGE = /(?<=\p{Ll})(?=\p{Lu})/u;
+
+/** The words `text` is made of, in lower case: askThroughGh is ask, through and gh. */
+const wordsOf = (text: string): string[] =>
+  text
+    .split(NO_LETTER_OR_DIGIT)
+    .flatMap((run) => run.split(CASE_CHANGE))
+    .filter((word) => word !== "")
+    .map((word) => word.toLowerCase());
+
+/** The fewest letters a stem keeps, so that "used" or "ring" is not cut to a stub. */
+const STEM_MIN = 3;
+
+const without = (word: string, ending: string): string =>
+  word.endsWith(ending) && word.length - ending.length >= STEM_MIN ? word.slice(0, -ending.length) : word;
+
+const singular = (word: string): string => {
+  if (word.endsWith("ies") && word.length > STEM_MIN + 1) return `${word.slice(0, -3)}y`;
+  return /(ss|us)$/.test(word) ? word : without(word, "s");
+};
+
+/** "stopp", left of "stopped", is "stop"; the double letter of "filling" and "passing" is the word's own. */
+const undoubled = (word: string): string => (word.length > STEM_MIN && /([^ls])\1$/.test(word) ? word.slice(0, -1) : word);
+
+/** `word` without its plural s, es or ies, its ed or ing, and a final e, so that the forms of one word compare equal. */
+function stemOf(word: string): string {
+  const one = singular(word);
+  const plain = without(one, one.endsWith("ing") ? "ing" : "ed");
+  return without(plain === one ? one : undoubled(plain), "e");
+}
 
 /** The fewest letters two forms of a word share at their start, such as "merged" and "merging", and the most either adds after them. */
 const STEM_LETTERS = 4;
@@ -70,45 +112,64 @@ function areForms(a: string, b: string): boolean {
   return shared >= STEM_LETTERS && Math.max(a.length, b.length) - shared <= ENDING_LETTERS;
 }
 
-/** What a word counts for by where it is found: in the name, in what is written, in the code; another form of it counts for less. */
-const FIELD_WEIGHTS = [3, 2, 1];
+/** What a word counts for in the name, in what is written about an entry and in its code; another form of it counts for less. */
+const FIELD_WEIGHTS = { name: 3, about: 1, code: 1 };
 const FORM_WEIGHT = 0.5;
 
-type SearchedText = { text: string; words: string[] };
-const searched = (texts: string[]): SearchedText[] => texts.map((text) => text.toLowerCase()).map((text) => ({ text, words: text.split(/[^a-z0-9]+/) }));
+/** BM25's k1, how soon more places of a word stop adding, and b, how much a long field's words count for less. */
+const SATURATION = 1.2;
+const LENGTH_NORMALISATION = 0.5;
 
-type Match = { weight: number; places: number };
+type Field = { weight: number; stems: string[]; lengthRatio: number };
 
-function matchOf(word: string, fields: readonly SearchedText[][]): Match {
-  const holding = (holds: (text: SearchedText) => boolean) => fields.map((texts) => texts.filter(holds).length);
-  const whole = holding(({ text }) => text.includes(word));
-  const isWhole = whole.some((count) => count > 0);
-  const places = isWhole ? whole : holding(({ words }) => words.some((other) => areForms(word, other)));
-  const nearest = places.findIndex((count) => count > 0);
-  return { weight: (FIELD_WEIGHTS[nearest] ?? 0) * (isWhole ? 1 : FORM_WEIGHT), places: places.reduce((sum, count) => sum + count, 0) };
+/** Each entry's stems per field, with the field's length against the average of that field over all entries. */
+function fieldsOf(topics: readonly Topic[]): Field[][] {
+  const columns = (["name", "about", "code"] as const).map((field) => {
+    const stems = topics.map((topic) => [topic[field]].flat().flatMap(wordsOf).map(stemOf));
+    const average = stems.reduce((sum, { length }) => sum + length, 0) / topics.length;
+    return stems.map((own) => ({ weight: FIELD_WEIGHTS[field], stems: own, lengthRatio: average === 0 ? 0 : own.length / average }));
+  });
+  return topics.map((_, i) => columns.map((column) => column[i]!));
+}
+
+/** BM25F's weighted count of the stems that `matches`, each field's normalised by its length. */
+const frequencyIn = (fields: readonly Field[], matches: (stem: string) => boolean): number =>
+  fields.reduce(
+    (sum, { weight, stems, lengthRatio }) =>
+      sum + (weight * stems.filter(matches).length) / (1 - LENGTH_NORMALISATION + LENGTH_NORMALISATION * lengthRatio),
+    0,
+  );
+
+function frequenciesOf(stem: string, entries: readonly Field[][]): number[] {
+  const whole = entries.map((fields) => frequencyIn(fields, (other) => other === stem));
+  if (whole.some((frequency) => frequency > 0)) return whole;
+  return entries.map((fields) => FORM_WEIGHT * frequencyIn(fields, (other) => areForms(stem, other)));
 }
 
 /**
- * The entries that hold at least one word of `query`, or another form of it, the best match first: a word
- * counts for more the nearer to the name it is found and the fewer entries hold it, and of two equal
- * matches the one that holds the words in more places leads. A query of no word keeps every entry as given.
+ * The entries that hold at least one word of `query`, the best match first by BM25F: a word counts for
+ * more in the name and the fewer entries hold it, and its endings are ignored. Another form of a word
+ * counts only when no entry holds the word. An entry named as the query leads, and equal matches keep
+ * the order given. A query of no word keeps every entry as given.
  */
 export function rankByTopic<T>(query: string, entries: readonly T[], topicOf: (entry: T) => Topic): T[] {
-  const words = topicWords(query);
+  const words = searchedWords(query);
   if (words.length === 0) return [...entries];
-  const topics = entries.map(topicOf).map(({ name, about, code }) => [[name], about, code].map(searched));
-  const totals = entries.map((entry) => ({ entry, score: 0, places: 0 }));
-  for (const word of words) {
-    const matches = topics.map((fields) => matchOf(word, fields));
-    const rarity = Math.log(1 + entries.length / matches.filter(({ weight }) => weight > 0).length);
-    matches.forEach(({ weight, places }, i) => {
-      if (weight === 0) return;
-      totals[i]!.score += weight * rarity;
-      totals[i]!.places += places;
+  const stems = new Set(withoutQuestionWords(words.flatMap(wordsOf)).map(stemOf));
+  const topics = entries.map(topicOf);
+  const fields = fieldsOf(topics);
+  const asked = query.trim().toLowerCase();
+  const ranked = entries.map((entry, i) => ({ entry, isNamed: topics[i]!.name.toLowerCase() === asked, score: 0 }));
+  for (const stem of stems) {
+    const frequencies = frequenciesOf(stem, fields);
+    const holders = frequencies.filter((frequency) => frequency > 0).length;
+    const rarity = Math.log(1 + (entries.length - holders + 0.5) / (holders + 0.5));
+    frequencies.forEach((frequency, i) => {
+      ranked[i]!.score += (rarity * frequency * (SATURATION + 1)) / (frequency + SATURATION);
     });
   }
-  return totals
-    .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || b.places - a.places)
+  return ranked
+    .filter(({ isNamed, score }) => isNamed || score > 0)
+    .sort((a, b) => Number(b.isNamed) - Number(a.isNamed) || b.score - a.score)
     .map(({ entry }) => entry);
 }

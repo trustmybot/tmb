@@ -174,7 +174,8 @@ describe("the page's search", () => {
     const { concepts, areas } = search("sync");
     expect(concepts.first[0]).toEqual({ name: "Remote sync", kind: "flow", body: CONCEPTS.at(-1)!.body });
     expect(areas.first[0]).toEqual({ name: "syncer", purpose: AREAS.at(-1)!.purpose });
-    expect([concepts.first.length, concepts.total]).toEqual([5, 6]);
+    const every = search("sync syncer issue check").concepts;
+    expect([every.first.length, every.total]).toEqual([5, 6]);
   });
 
   test("ranks the name before the text before the code, and a word before another form of it", () => {
