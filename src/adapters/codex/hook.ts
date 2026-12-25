@@ -258,12 +258,19 @@ export class CodexHookTranslator {
     return "";
   }
 
-  /** Before the main agent's turn: what changed outside its chat since it was last told, as plain text; nothing when nothing is new. A session's first prompt that opens with a start line answers with the role it claimed. */
+  /** Before the main agent's turn: what changed outside its chat since it was last told, as plain text fitted to Codex's byte budget; nothing when nothing is new. A session's first prompt that opens with a start line answers with the role it claimed. */
   private userPromptSubmit(input: JsonObject, run: HookRun): string {
     const main = hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
     const session = hostSessionIdOf(input);
     const { usage: cost, provider } = readRollout(main && session !== undefined ? stringField(input, "transcript_path") : null);
-    return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost, provider, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, updateNotice: run.updateNotice } : {}) }).context;
+    return handleEvent({
+      type: "planner-turn",
+      projectDir: projectDirOf(input),
+      host: HOST_ID,
+      budget: SESSION_TEXT_BUDGET_BYTES,
+      budgetUnit: "bytes",
+      ...(main ? { hostSessionId: session, cost, provider, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, updateNotice: run.updateNotice } : {}),
+    }).context;
   }
 
   /** The end of the main agent's turn, which ends the run its session claimed. Codex takes no answer. */

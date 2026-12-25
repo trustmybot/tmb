@@ -50,7 +50,7 @@ export function sliceToSize(text: string, limit: number, unit: TextUnit = "chara
 
 /** The line appended when tmb cuts a session-start text to its budget. */
 export function cutNote(budget: number, unit: TextUnit = "characters"): string {
-  return `\n\n…cut to fit tmb's budget of ${budget} ${unit} for this text; issue_list, task_list, settings_get and code_graph_map show the rest.\n`;
+  return `\n\n…cut to fit tmb's budget of ${budget} ${unit} for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest.\n`;
 }
 
 /**
@@ -65,5 +65,5 @@ export function fitted(texts: readonly string[], budget: number | undefined, uni
   const note = cutNote(budget, unit);
   const noteSize = textSize(note, unit);
   if (noteSize > budget) return "";
-  return `${sliceToSize(texts[0]!, budget - noteSize, unit).trimEnd()}${note}`;
+  return `${sliceToSize(texts.at(-1)!, budget - noteSize, unit).trimEnd()}${note}`;
 }

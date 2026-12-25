@@ -156,7 +156,7 @@ describe("the session start", () => {
       expect(localText).toContain(endSentence);
       expect(localText).toContain(wholeRole);
       expect(localText.indexOf(endSentence)).toBeLessThan(localText.indexOf("# You are bro"));
-      expect(localText).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, task_list, settings_get and code_graph_map show the rest\./);
+      expect(localText).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
       expect(localText).not.toContain(START_SUBAGENT_NOTE);
       expect(localText).not.toContain("spawn_agent");
     }
@@ -195,7 +195,7 @@ describe("the session start", () => {
       expect(text).toContain(wholeRole);
       expect(text).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
       expect(text.indexOf(wholeRole)).toBeLessThan(text.indexOf(`## On this host\n\n${START_SUBAGENT_NOTE}`));
-      expect(text).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, task_list, settings_get and code_graph_map show the rest\./);
+      expect(text).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
       expect(text).not.toContain("\uFFFD");
       expect(text.isWellFormed()).toBe(true);
     }
@@ -212,10 +212,175 @@ describe("the session start", () => {
       expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
       expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
       expect(text).toContain(reviewerBody);
-      expect(text).toMatch(/…cut to fit tmb's budget of \d+ bytes for this text; issue_list, task_list, settings_get and code_graph_map show the rest\./);
+      expect(text).toMatch(/…cut to fit tmb's budget of \d+ bytes for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest\./);
       expect(text.isWellFormed()).toBe(true);
     } finally {
       rmSync(reviewerProject, { recursive: true, force: true });
+    }
+  });
+
+  test("hosted and local, with 1 and 40 open issues, keeps the refreshed files and doctor lines at resume and delivers an outside note exactly once within 10,000 bytes", () => {
+    const human = { kind: "human" } as const;
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-role-")));
+    const wholeRole = (() => {
+      try {
+        return (adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: emptyDir }), RUN) as string).trim();
+      } finally {
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })();
+
+    for (const mode of ["hosted", "local"] as const) {
+      for (const issueCount of [1, 40]) {
+        const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `tmb-codex-spill-${mode}-${issueCount}-`)));
+        try {
+          const opened = openRecord({}, dir);
+          let firstIssueId = "";
+          try {
+            for (let i = 1; i <= issueCount; i++) {
+              const id = opened.store.createIssue(human, { title: `Open issue ${i} in ${mode} mode with enough text to fill the state` });
+              if (i === 1) firstIssueId = id;
+            }
+          } finally {
+            opened.store.close();
+          }
+          const runBase = mode === "local" ? { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } } : { unattended: false };
+          const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: dir, source: "startup" });
+          const resumeInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: dir, source: "resume" });
+          const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: dir });
+
+          // First start establishes plannerToldThrough.
+          adapter.answerHook("session-start", startInput, runBase);
+
+          // Add a note outside the chat after the first start.
+          const noteBody = `Dashboard note added outside chat (${mode}, ${issueCount})`;
+          withRecordAt(dir, (store) => store.appendComment(human, { issueId: firstIssueId, kind: "note", body: noteBody }));
+
+          const refreshedLine = "Refreshed Codex host files after tmb update.";
+          const doctorLine = "2 things need a look; run tmb doctor.";
+          const resumed = adapter.answerHook("session-start", resumeInput, {
+            ...runBase,
+            refresh: () => refreshedLine,
+            doctor: () => doctorLine,
+          }) as string;
+          const firstTurn = adapter.answerHook("user-prompt-submit", promptInput, runBase) as string;
+          const secondTurn = adapter.answerHook("user-prompt-submit", promptInput, runBase) as string;
+
+          expect(Buffer.byteLength(resumed, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+          expect(Buffer.byteLength(firstTurn, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+          expect(Buffer.byteLength(secondTurn, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+          expect(resumed).toContain(wholeRole);
+          if (mode === "hosted") expect(resumed).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
+          else expect(resumed).toContain(LOCAL_RUN.plannerStartNote);
+          expect(resumed).toContain(refreshedLine);
+          expect(resumed).toContain(doctorLine);
+
+          const occurrences = [resumed, firstTurn].filter((text) => text.includes(noteBody)).length;
+          expect(occurrences).toBe(1);
+          expect(secondTurn).not.toContain(noteBody);
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      }
+    }
+  });
+
+  test("with 3 and 40 edits that gave way to GitHub, names each exactly once over session start and turns, only marking what was sent, within 10,000 bytes", () => {
+    const human = { kind: "human" } as const;
+    const syncer = { kind: "tmb", source: "syncer" } as const;
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-role-")));
+    const wholeRole = (() => {
+      try {
+        return (adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: emptyDir }), RUN) as string).trim();
+      } finally {
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })();
+
+    for (const editCount of [3, 40]) {
+      const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `tmb-codex-pending-${editCount}-`)));
+      try {
+        const opened = openRecord({}, dir);
+        const issueIds: string[] = [];
+        const changeEventIds = new Map<string, string>();
+        try {
+          for (let i = 1; i <= editCount; i++) {
+            const issueId = opened.store.mirror.createMirrored(syncer, "issue", {
+              title: `Mirrored issue ${i} with a descriptive title`,
+              state: "open",
+              remote: "github.com/o/r",
+              remote_id: `I${i}`,
+              remote_url: `https://github.com/o/r/issues/${i}`,
+            });
+            issueIds.push(issueId);
+            const change = opened.store.pendingChanges.keep(human, {
+              issueId,
+              field: "title",
+              value: `Mine ${i}`,
+              base: `Old ${i}`,
+              baseUpdatedAt: null,
+              askedAt: new Date().toISOString(),
+              state: "waiting",
+              why: null,
+              theirs: null,
+            });
+            opened.store.pendingChanges.update(syncer, change.id, { state: "superseded", why: "GitHub's change is newer" });
+            const supersededEvent = opened.store.history(change.id).find((event) => event.data.state === "superseded")!;
+            changeEventIds.set(issueId, supersededEvent.id);
+          }
+        } finally {
+          opened.store.close();
+        }
+
+        const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: dir, source: "startup" });
+        const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: dir });
+
+        const texts: string[] = [];
+        const startText = adapter.answerHook("session-start", startInput, RUN) as string;
+        expect(Buffer.byteLength(startText, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+        expect(startText).toContain(wholeRole);
+        expect(startText).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
+        texts.push(startText);
+
+        const expectedLine = (issueId: string, index: number) => `- title of ${issueId} "Mirrored issue ${index} with a descriptive title", "https://github.com/o/r/issues/${index}"`;
+
+        // Every edit marked as told after session start must appear whole in startText.
+        const toldAfterStart = withRecordAt(dir, (store) => store.pendingToldThrough());
+        for (const [index, issueId] of issueIds.entries()) {
+          const eventId = changeEventIds.get(issueId)!;
+          if (toldAfterStart !== null && eventId <= toldAfterStart) {
+            expect(startText).toContain(expectedLine(issueId, index + 1));
+          }
+        }
+
+        // Drain remaining turns (with safety bound).
+        for (let step = 0; step < 20; step++) {
+          const turnText = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+          expect(Buffer.byteLength(turnText, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+          const toldNow = withRecordAt(dir, (store) => store.pendingToldThrough());
+          if (turnText === "") break;
+          texts.push(turnText);
+          // Every edit newly marked as told must appear whole in one of the sent texts so far.
+          for (const [index, issueId] of issueIds.entries()) {
+            const eventId = changeEventIds.get(issueId)!;
+            if (toldNow !== null && eventId <= toldNow) {
+              expect(texts.some((text) => text.includes(expectedLine(issueId, index + 1)))).toBe(true);
+            }
+          }
+        }
+
+        // Each of the editCount edits is named whole exactly once across session start + turns.
+        for (const [index, issueId] of issueIds.entries()) {
+          const line = expectedLine(issueId, index + 1);
+          const count = texts.reduce((sum, text) => sum + (text.split(line).length - 1), 0);
+          expect(count).toBe(1);
+        }
+
+        // One more turn repeats nothing.
+        expect(adapter.answerHook("user-prompt-submit", promptInput, RUN)).toBe("");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
   });
 });

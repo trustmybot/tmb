@@ -248,7 +248,7 @@ export class HookTranslator {
     const session = hostSessionIdOf(input);
     const { usage: cost, provider } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"));
     const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, provider, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
-    return addedText(handleEvent({ type: "planner-turn", ...turn, updateNotice: run.updateNotice }).context, "UserPromptSubmit");
+    return addedText(handleEvent({ type: "planner-turn", ...turn, updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
   }
 
   /** The main session's own transcript: its tokens, effort, provider and tool calls. */

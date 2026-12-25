@@ -37,7 +37,11 @@ export const DENY_EXIT_CODE = 2;
  * (codex-rs/hooks/src/output_spill.rs at rust-v0.179.0).
  */
 export const HOOK_TEXT_CAP_BYTES = 10_000;
-/** The most Codex's session-start text may have, in UTF-8 bytes: below the cap, so Codex never cuts it. */
+/**
+ * The most Codex's session-start text may have, in UTF-8 bytes: below the cap, so Codex never cuts
+ * it, and with enough room below the cap to hold the cut line when the text before the state leaves
+ * less room than that line needs.
+ */
 export const SESSION_TEXT_BUDGET_BYTES = 9_500;
 
 /**
