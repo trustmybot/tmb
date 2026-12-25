@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { textOf } from "./html-text.ts";
 
 setDefaultTimeout(30_000);
 
@@ -13,6 +14,7 @@ setDefaultTimeout(30_000);
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { TABS } = await import(path.join(WEB, "App.tsx"));
 const { PageDock, PageTabBar, SideDock, SideTabRow, AppHeader, clockText } = await import(path.join(WEB, "ui", "index.ts"));
+const { SLOGAN } = await import(path.join(WEB, "ui", "AppHeader.tsx"));
 const { HELP, PAGE_NAME } = await import(path.join(WEB, "shared", "index.ts"));
 
 const ROUTES = ["overview", "live", "insights", "trajectory", "code"];
@@ -145,6 +147,30 @@ describe("the header", () => {
     expect(html).toContain("trustmybot-mark-dark");
     expect(html).toContain("trustmybot-mark-light");
     expect(html).toContain("TMB Dashboard");
+  });
+
+  const slogan = /<p\b[^>]*data-slogan[^>]*>.*?<\/p>/.exec(html)?.[0] ?? "";
+  const sloganClasses = (/class="([^"]*)"/.exec(slogan)?.[1] ?? "").split(" ");
+
+  test("shows the slogan once, between the title and the controls, as plain text that is no heading and no link", () => {
+    expect(textOf(slogan)).toBe("Trust My Bot without Reading the Code");
+    expect(textOf(slogan)).toBe(SLOGAN);
+    expect(html.split(SLOGAN)).toHaveLength(2);
+    expect(html.indexOf("</a>")).toBeLessThan(html.indexOf(slogan));
+    expect(html.indexOf(slogan)).toBeLessThan(html.indexOf("ml-auto"));
+    expect(slogan).not.toMatch(/<(a|h[1-6])\b/);
+  });
+
+  test("draws the slogan centred on one line in the muted text token, with no colour, gradient or animation of its own", () => {
+    expect(sloganClasses).toEqual(expect.arrayContaining(["flex-1", "text-center", "whitespace-nowrap", "text-fg-muted"]));
+    expect(sloganClasses.filter((c) => /gradient|animate|transition|bg-|tmb-tone|truncate/.test(c))).toEqual([]);
+    expect(slogan).not.toContain("style=");
+  });
+
+  test("hides the slogan below the xl breakpoint, where the title and controls keep the layout they had", () => {
+    expect(sloganClasses).toEqual(expect.arrayContaining(["hidden", "xl:block"]));
+    expect(html).toMatch(/<header[^>]*class="tmb-glass-bar relative z-\[5\] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card px-3\.5 py-2"/);
+    expect(html).toMatch(/<div class="ml-auto flex flex-wrap items-center gap-x-3\.5 gap-y-2">/);
   });
 
   test("is a card-radius glass bar", () => {

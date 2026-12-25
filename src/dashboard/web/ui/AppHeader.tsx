@@ -4,6 +4,8 @@ import { LiveControl } from './LiveControl.tsx';
 import { ThemeMenu } from './ThemeMenu.tsx';
 import { TmbMark } from './TmbMark.tsx';
 
+export const SLOGAN = 'Trust My Bot without Reading the Code';
+
 /** The header; `home` is the Overview address the logo and title link to, `help`, when given, stands before the Theme button, and `filter` after it, followed by `live`, the Live control, which names nothing but the time when left out. */
 export function AppHeader({ home, help, filter, live = <LiveControl /> }: { home: string; help?: ReactNode; filter?: ReactNode; live?: ReactNode }) {
   return (
@@ -12,6 +14,9 @@ export function AppHeader({ home, help, filter, live = <LiveControl /> }: { home
         <TmbMark size={26} className="size-[26px] rounded-chip" />
         <h1>TMB Dashboard</h1>
       </a>
+      <p data-slogan="" className="hidden flex-1 text-center text-[0.8125rem] whitespace-nowrap text-fg-muted xl:block">
+        {SLOGAN}
+      </p>
       <div className="ml-auto flex flex-wrap items-center gap-x-3.5 gap-y-2">
         {help}
         <ThemeMenu />

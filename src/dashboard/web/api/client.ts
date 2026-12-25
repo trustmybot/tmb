@@ -143,22 +143,32 @@ export interface IssueDetail {
   changed_on_remote: string[];
 }
 
-/** GET /api/pull-requests/:id: a pull request as the Pull Requests list reads it, its failed checks, the issues it closes and its task or its feature branch's tasks. */
+/** GET /api/pull-requests/:id: a pull request as the Pull Requests list reads it with its stored commit count, its failed checks, the issues it closes and its task or its feature branch's tasks. */
 export interface PullRequestDetail {
   pull_request: Row;
   failed_checks: FailedRemoteCheck[];
   /** `issue` is null when the record holds no issue of that number. */
   issues: Array<{ number: number; url: string; issue: TitledState | null }>;
-  tasks: TitledState[];
+  tasks: PullRequestTask[];
 }
 
-/** GET /api/pull-requests/:id/commits: its commits as the local clone holds them, oldest first and cut to a cap, each with the task the record ties it to; `missing` says why there is no list. */
-export interface PullRequestCommits {
-  commits: Array<{ sha: string; subject: string; author: string; committed_at: string; task_id: string | null; task_title: string | null }>;
-  total: number;
-  /** How many the remote counts; null when not recorded. */
-  stored_count: number | null;
-  missing: 'not_stored' | 'not_in_clone' | null;
+/** A task as a pull request's page draws it: its state, its agent facts and the issue it serves. A fact the record lacks is null. */
+export interface PullRequestTask extends TitledState {
+  kind: string | null;
+  intent: string | null;
+  commit_sha: string | null;
+  agent_runs: number;
+  tokens: TaskTokenTotal;
+  amount: TaskAmountTotal;
+  closed_at: string | null;
+  /** Its newest worker run's. */
+  host: string | null;
+  model: string | null;
+  requested_model: string | null;
+  /** How long its ended worker runs took together. */
+  work_ms: number | null;
+  /** Null when the record holds no issue for it. */
+  issue: TitledState | null;
 }
 
 /** An issue or a task by its title and state. */
@@ -215,7 +225,7 @@ export interface ReviewFinding {
   blocking: boolean;
 }
 
-/** A review, or a panel reviewer's report, whose `verdict` is `panel`, with the reviewer's run that wrote it; `shared_with` is how many tasks the feature branch of a branch review has, null for a review of the task itself. */
+/** A review, or a panel reviewer's report, whose `verdict` is `panel`, with the reviewer's run that wrote it; `shared_with` is how many tasks a branch review covered, null for a review of the task itself. */
 export type TaskReview = Row & { findings: ReviewFinding[]; run: Row | null; shared_with: number | null };
 
 /** A run's measured tokens: each kind its record holds, and their sum. */
@@ -276,6 +286,8 @@ export type WithTally<S> = S & { tally: UsageAmount };
 export interface LinkedTask {
   id: string;
   title: string;
+  /** Left out by an answer older than the field. */
+  state?: string;
 }
 
 /** A failed attempt of a pull request's check on the remote; `ending` is null while how it ended is not known. */

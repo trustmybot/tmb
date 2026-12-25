@@ -9,7 +9,7 @@ import { RecordQueries, type ShownAmount, type TaskAmountTotal } from "../../../
 import type { Actor, Amount, AmountLine, PublishedPrice, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { appendProgressTask, appendPassReview } from "./record-fixtures.ts";
+import { appendProgressTask, appendPassReview, foldTask } from "./record-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -77,7 +77,14 @@ function run(amount: Amount | null, taskId?: string, actor: Actor = WORKER): str
   db.query("UPDATE runs SET amount = ? WHERE id = ?").run(amount === null ? null : JSON.stringify(amount), id);
   return id;
 }
-const review = (target: { taskId?: string; featureId?: string }, runId: string) => appendPassReview(store, REVIEWER, COMMIT, target, runId);
+const review = (target: { taskId?: string; featureId?: string }, runId: string) => appendPassReview(store, REVIEWER, target.featureId === undefined ? COMMIT : tip, target, runId);
+let folds = 0;
+let tip = COMMIT;
+/** A task folded into the feature branch at a commit of its own, which reviews of the branch then judge. */
+const folded = (featureId: string) => {
+  tip = `fold${++folds}`;
+  return foldTask(store, PLANNER, task(featureId), tip);
+};
 const shown = (amount: Amount | null) => {
   const id = run(amount);
   return queries.runs(100).find((row) => row.id === id)!.amount as ShownAmount | null;
@@ -142,9 +149,9 @@ describe("a task's amount", () => {
     expect([listed(id), queries.runs(100).map((row) => row.amount)]).toEqual(before);
   });
 
-  test("adds its own runs, its own reviews and its branch's reviews per currency, over the runs its tokens count", () => {
+  test("adds its own runs, its own reviews and the branch reviews that covered it per currency, over the runs its tokens count", () => {
     const branch = feature("feat/one");
-    const id = task(branch);
+    const id = folded(branch);
     run(whole(line(1)), id);
     run(whole(line(2, { high: 3 }), line(5, { currency: "CNY" })), id);
     review({ taskId: id }, run(whole(line(10)), undefined, REVIEWER));
@@ -184,14 +191,14 @@ describe("the reviews of a task's feature branch", () => {
   /** Two tasks of one branch, whose review used 9M tokens and USD 90, and a task on no branch that used more than either alone. */
   const seed = () => {
     const branch = feature("feat/one");
-    const [small, large, alone] = [task(branch), task(branch), task()] as const;
+    const [small, large, alone] = [folded(branch), folded(branch), task()] as const;
     measured(run(whole(line(1)), small), 1_000_000);
     measured(run(whole(line(3)), large), 3_000_000);
     measured(run(whole(line(5)), alone), 5_000_000);
     const reviewer = run(whole(line(90)), undefined, REVIEWER);
     measured(reviewer, 9_000_000);
     review({ featureId: branch }, reviewer);
-    return { small, alone };
+    return { small, alone, branch };
   };
 
   test("are in the one figure of the Tokens and Amount cells, which the columns sort by", () => {
@@ -206,17 +213,17 @@ describe("the reviews of a task's feature branch", () => {
   });
 
   test("are in the totals under the task's title, and stay an entry of their own on its timeline", () => {
-    const { small, alone } = seed();
+    const { small, alone, branch } = seed();
     const page = pageOf(small);
     const top = textOf(page.slice(0, page.indexOf("Tasks are written by the planner")));
     expect(top).toEndWith("10M tokens USD 91.00");
     expect(textOf(/<li[^>]*data-timeline="review".*?<\/summary>/s.exec(page)![0])).toMatch(/branch review, shared with 2 tasks.*9M tokens · USD 90\.00/);
-    expect(pageOf(alone)).not.toContain("branch review");
+    for (const id of [alone, task(branch)]) expect(pageOf(id)).not.toContain("branch review");
   });
 
   test("say in words when they are not measured or not priced", () => {
     const branch = feature("feat/one");
-    const id = task(branch);
+    const id = folded(branch);
     run(whole(line(1)), id);
     review({ featureId: branch }, run(null, undefined, REVIEWER));
     expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1.00 1 of 2 runs, 1 not priced"]);

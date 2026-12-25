@@ -1,7 +1,8 @@
 import { GitBranchIcon } from '@primer/octicons-react';
-import { type PullRequestCommits, type PullRequestDetail, type Row, type TitledState, useApi } from '../../api/index.ts';
-import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, entityLink, exactCount, hrefFor, listValues, Loading, MayComeFrom, MUTED_DASH, pullRequestStatus, RemoteLink, Sha, shaCell, time } from '../../shared/index.ts';
-import { DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
+import { useState } from 'react';
+import { type PullRequestDetail, type PullRequestTask, type Row, type TitledState, useApi } from '../../api/index.ts';
+import { Badge, capitalized, type Column, DataTable, endingStatus, ENTITY_LINK, exactCount, hrefFor, listValues, Loading, MayComeFrom, MUTED_DASH, pullRequestStatus, RemoteLink, Sha, shaCell, TaskRow, time } from '../../shared/index.ts';
+import { Button, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { Muted, Section } from '../tasks/index.ts';
 import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle, StatusWord } from './looks.tsx';
 
@@ -25,94 +26,106 @@ const FAILED_CHECK_COLUMNS: Column[] = [
   { key: 'ended_at', header: 'Time', title: 'When it failed', cell: time('ended_at') },
 ];
 
-const taskLink = entityLink('task', 'task_id', 'task_title');
+/** The task states that still need someone, drawn first in a group. */
+const NEEDS_ATTENTION: ReadonlySet<string> = new Set(['in_progress', 'in_review', 'failed']);
+const ABANDONED = 'abandoned';
+/** A group's settled tasks past this many wait behind "Show all". */
+const SETTLED_SHOWN = 10;
+/** A pull request of one issue and this many tasks or fewer lists them as recorded, with nothing folded. */
+const UNGROUPED_UP_TO = 5;
+const OTHER_TASKS = 'Other tasks';
 
-const COMMIT_COLUMNS: Column[] = [
-  { key: 'sha', header: 'Commit', cell: shaCell('sha') },
-  { key: 'subject', header: 'Subject', title: "The commit message's first line", main: true },
-  { key: 'author', header: 'Author' },
-  { key: 'committed_at', header: 'Time', title: 'When it was committed', sortValue: (r) => Date.parse(String(r['committed_at'])), cell: time('committed_at') },
-  { key: 'task_title', header: 'Task', title: 'The task that made it, as the record has it', truncate: true, cell: (r) => (r['task_id'] ? taskLink(r) : <span className="text-fg-muted">No task recorded</span>) },
-];
+type Closed = PullRequestDetail['issues'][number];
+/** An issue the pull request serves with the tasks that serve it; `closed` is set when the pull request closes it. */
+export type IssueGroup = { key: string; issue: TitledState | null; closed: Closed | null; tasks: PullRequestTask[] };
 
-const COMMITS_MISSING: Readonly<Record<NonNullable<PullRequestCommits['missing']>, string>> = {
-  not_stored: 'Commits are not stored for this pull request.',
-  not_in_clone: 'Commits are not in the local clone of this repository.',
-};
-
-function StoredCount({ count }: { count: number | null }) {
-  return count === null ? null : <Muted>{`GitHub counts ${exactCount(count)} ${count === 1 ? 'commit' : 'commits'}.`}</Muted>;
-}
-
-export function CommitList({ read }: { read: PullRequestCommits }) {
-  const { commits, total, stored_count: storedCount, missing } = read;
-  if (missing !== null || commits.length === 0) {
-    return (
-      <>
-        <Muted>{missing === null ? 'The base branch already holds every commit of this pull request, so the local clone cannot tell which are its own.' : COMMITS_MISSING[missing]}</Muted>
-        <StoredCount count={storedCount} />
-      </>
-    );
+/** The issues a pull request serves, those it closes first, then each other issue a task serves, each with its tasks; tasks of no issue come last. */
+export function issueGroups(issues: readonly Closed[], tasks: readonly PullRequestTask[]): IssueGroup[] {
+  const groups = new Map<string, IssueGroup>();
+  for (const closed of issues) {
+    const key = closed.issue?.id ?? `#${closed.number}`;
+    groups.set(key, { key, issue: closed.issue, closed, tasks: [] });
   }
-  return (
-    <>
-      {commits.length < total ? <Muted>{`Showing the first ${exactCount(commits.length)} of ${exactCount(total)}`}</Muted> : null}
-      <DataTable rows={commits as unknown as Row[]} columns={COMMIT_COLUMNS} filter={false} compact />
-    </>
-  );
+  for (const task of tasks) {
+    const key = task.issue?.id ?? OTHER_TASKS;
+    if (!groups.has(key)) groups.set(key, { key, issue: task.issue, closed: null, tasks: [] });
+    groups.get(key)!.tasks.push(task);
+  }
+  return [...groups.values()].sort((a, b) => Number(a.key === OTHER_TASKS) - Number(b.key === OTHER_TASKS));
 }
 
-const StatedLink = ({ href, item }: { href: string; item: TitledState }) => (
-  <a href={href} className={`${ENTITY_LINK} flex items-start justify-between gap-2`}>
-    <span className="min-w-0 break-words">{item.title}</span>
-    <Badge value={item.state} />
-  </a>
-);
-
-function ClosedIssues({ closes, issues }: { closes: unknown; issues: PullRequestDetail['issues'] }) {
-  if (closes === null) return <Muted>The issues it closes have not been read yet.</Muted>;
-  if (issues.length === 0) return <Muted>It closes no issue.</Muted>;
-  return (
-    <ul className="space-y-1.5 text-sm">
-      {issues.map(({ number, url, issue }) => (
-        <li key={number}>{issue === null ? <RemoteLink href={url}>{`Issue #${number}, not in this record`}</RemoteLink> : <StatedLink href={hrefFor('issue', issue.id)} item={issue} />}</li>
-      ))}
-    </ul>
-  );
-}
-
-const TaskItems = ({ tasks }: { tasks: TitledState[] }) => (
-  <ul className="space-y-1.5 text-sm">
+const TaskRows = ({ tasks }: { tasks: readonly PullRequestTask[] }) => (
+  <ol className="space-y-2">
     {tasks.map((task) => (
-      <li key={task.id}>
-        <StatedLink href={hrefFor('task', task.id)} item={task} />
-      </li>
+      <TaskRow key={task.id} task={task} />
     ))}
-  </ul>
+  </ol>
 );
 
-function LinkedWork({ pull, tasks }: { pull: Row; tasks: TitledState[] }) {
-  if (pull['task_id']) {
-    return (
-      <Section title="Task">
-        <TaskItems tasks={tasks} />
-      </Section>
-    );
-  }
-  if (!pull['feature_id']) {
-    return (
-      <Section title="Task or Feature Branch">
-        <Muted>{NOTHING_LINKED}</Muted>
-      </Section>
-    );
-  }
+/** A group's tasks: those that need attention, then the settled ones newest first and cut to a few, then the abandoned ones folded. */
+function GroupTasks({ tasks }: { tasks: readonly PullRequestTask[] }) {
+  const [showsAll, setShowsAll] = useState(false);
+  const attention = tasks.filter((task) => NEEDS_ATTENTION.has(task.state));
+  const abandoned = tasks.filter((task) => task.state === ABANDONED);
+  const settled = tasks.filter((task) => !NEEDS_ATTENTION.has(task.state) && task.state !== ABANDONED).reverse();
+  const shown = showsAll ? settled : settled.slice(0, SETTLED_SHOWN);
   return (
-    <Section title="Feature Branch">
-      <a href={hrefFor('feature', pull['feature_id'])} className={`${ENTITY_LINK} inline-flex items-start gap-1 font-mono text-sm break-all`}>
-        <GitBranchIcon size={16} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
-        {String(pull['feature_name'])}
-      </a>
-      {tasks.length > 0 ? <TaskItems tasks={tasks} /> : <Muted>This feature branch has no task.</Muted>}
+    <div className="space-y-2">
+      <TaskRows tasks={[...attention, ...shown]} />
+      {shown.length < settled.length ? (
+        <Button size="small" onClick={() => setShowsAll(true)}>{`Show all ${exactCount(settled.length)}`}</Button>
+      ) : null}
+      {abandoned.length > 0 ? (
+        <Disclosure summary={`Abandoned (${exactCount(abandoned.length)})`}>
+          <TaskRows tasks={abandoned} />
+        </Disclosure>
+      ) : null}
+    </div>
+  );
+}
+
+function GroupHeading({ group }: { group: IssueGroup }) {
+  const { issue, closed, tasks } = group;
+  return (
+    <h4 className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-fg">
+      {issue !== null ? (
+        <>
+          <a href={hrefFor('issue', issue.id)} title={issue.title} className={`${ENTITY_LINK} min-w-0 truncate font-semibold`}>
+            {issue.title}
+          </a>
+          <Badge value={issue.state} />
+        </>
+      ) : closed !== null ? (
+        <RemoteLink href={closed.url}>{`Issue #${closed.number}, not in this record`}</RemoteLink>
+      ) : (
+        <span className="font-semibold">{OTHER_TASKS}</span>
+      )}
+      <span className="text-xs font-normal text-fg-muted">{[closed === null ? null : 'this pull request closes it', tasks.length === 0 ? null : `${exactCount(tasks.length)} ${tasks.length === 1 ? 'task' : 'tasks'}`].filter((fact) => fact !== null).join(' · ')}</span>
+    </h4>
+  );
+}
+
+/** The work a pull request belongs to: its feature branch, then each issue it serves with the tasks beneath it. */
+function IssuesAndTasks({ pull, issues, tasks }: { pull: Row; issues: PullRequestDetail['issues']; tasks: PullRequestTask[] }) {
+  const groups = issueGroups(issues, tasks);
+  const isUngrouped = groups.length <= 1 && tasks.length <= UNGROUPED_UP_TO;
+  return (
+    <Section title="Issues and Tasks">
+      {pull['feature_id'] ? (
+        <a href={hrefFor('feature', pull['feature_id'])} className={`${ENTITY_LINK} inline-flex items-start gap-1 font-mono text-sm break-all`}>
+          <GitBranchIcon size={16} className="mt-0.5 shrink-0 text-fg-muted" aria-hidden="true" />
+          {String(pull['feature_name'])}
+        </a>
+      ) : null}
+      {!pull['task_id'] && !pull['feature_id'] ? <Muted>{NOTHING_LINKED}</Muted> : null}
+      {pull['feature_id'] && tasks.length === 0 ? <Muted>This feature branch has no task.</Muted> : null}
+      {pull['closes'] === null ? <Muted>The issues it closes have not been read yet.</Muted> : issues.length === 0 ? <Muted>It closes no issue.</Muted> : null}
+      {groups.map((group) => (
+        <div key={group.key} data-issue-group className="space-y-2">
+          <GroupHeading group={group} />
+          {group.tasks.length === 0 ? null : isUngrouped ? <TaskRows tasks={group.tasks} /> : <GroupTasks tasks={group.tasks} />}
+        </div>
+      ))}
     </Section>
   );
 }
@@ -158,10 +171,11 @@ function sizeText({ additions, deletions, changed_files: files }: Row): string |
   return `+${exactCount(additions)} −${exactCount(deletions)} in ${exactCount(files)} ${files === 1 ? 'file' : 'files'}`;
 }
 
-export function PullRequestPage({ detail, commits }: { detail: PullRequestDetail; commits: { data?: PullRequestCommits; error: Error | null } }) {
+export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
   const { pull_request: pull, failed_checks: failed, issues, tasks } = detail;
   const url = String(pull['url']);
   const size = sizeText(pull);
+  const commitCount = pull['commit_count'];
   return (
     <div className="space-y-6">
       <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
@@ -180,6 +194,7 @@ export function PullRequestPage({ detail, commits }: { detail: PullRequestDetail
           ) : null}
           {pull['head_branch'] && pull['base_branch'] ? <span className="font-mono text-xs break-all">{`${String(pull['head_branch'])} → ${String(pull['base_branch'])}`}</span> : null}
           {size ? <span>{size}</span> : null}
+          {typeof commitCount === 'number' ? <RemoteLink href={`${url}/commits`}>{`${exactCount(commitCount)} ${commitCount === 1 ? 'commit' : 'commits'}`}</RemoteLink> : null}
           <span aria-hidden="true">·</span>
           <RemoteLink href={url}>View on GitHub</RemoteLink>
         </div>
@@ -191,16 +206,10 @@ export function PullRequestPage({ detail, commits }: { detail: PullRequestDetail
           <Section title="Description">
             <Description body={pull['body']} />
           </Section>
-          <Section title="Commits">
-            <Loading q={commits}>{(read) => <CommitList read={read} />}</Loading>
-          </Section>
           <Section title="Failed Checks">
             {failed.length > 0 ? <DataTable rows={failed as unknown as Row[]} columns={FAILED_CHECK_COLUMNS} filter={false} compact /> : <Muted>No failed check is recorded.</Muted>}
           </Section>
-          <LinkedWork pull={pull} tasks={tasks} />
-          <Section title="Issues It Closes">
-            <ClosedIssues closes={pull['closes']} issues={issues} />
-          </Section>
+          <IssuesAndTasks pull={pull} issues={issues} tasks={tasks} />
         </div>
       </div>
     </div>
@@ -208,8 +217,6 @@ export function PullRequestPage({ detail, commits }: { detail: PullRequestDetail
 }
 
 export function PullRequestView({ id }: { id: string }) {
-  const route = `pull-requests/${encodeURIComponent(id)}`;
-  const q = useApi<PullRequestDetail>(route);
-  const commits = useApi<PullRequestCommits>(`${route}/commits`, { enabled: q.data !== undefined });
-  return <Loading q={q}>{(d) => <PullRequestPage detail={d} commits={commits} />}</Loading>;
+  const q = useApi<PullRequestDetail>(`pull-requests/${encodeURIComponent(id)}`);
+  return <Loading q={q}>{(d) => <PullRequestPage detail={d} />}</Loading>;
 }

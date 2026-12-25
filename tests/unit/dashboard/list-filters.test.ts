@@ -175,11 +175,11 @@ describe("the Tasks page", () => {
       expect(cell(asc!, "Title").slice(2)).toEqual(["Alpha task", "Charlie task"]);
     });
 
-    test("the Tokens and Amount help say what is counted, and that a branch review is counted in each task of its branch", () => {
+    test("the Tokens and Amount help say what is counted, and that a branch review is counted in each task it covered", () => {
       for (const key of ["tokens", "amount"]) {
         const column = columns.find((c) => c.key === key)!;
-        expect(column.title).toContain("the task's own agent runs, its reviews and the reviews of its whole feature branch");
-        expect(column.title).toContain("A branch review is counted in each task of its branch, so the totals of a branch's tasks add up to more than the branch used");
+        expect(column.title).toContain("the task's own agent runs, its reviews and the reviews of its feature branch that covered it");
+        expect(column.title).toContain("A branch review is counted in each task it covered, so the totals of a branch's tasks add up to more than the branch used");
         expect(column.hideBelow).toBeDefined();
       }
     });

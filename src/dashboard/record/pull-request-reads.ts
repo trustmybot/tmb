@@ -2,6 +2,7 @@
 // `pull_requests` rows, which only the syncer writes: every row is listed, tied to local work or not.
 import type { Database } from "bun:sqlite";
 import type { Store } from "../../engine/index.ts";
+import type { TaskAmountTotal } from "./amounts.ts";
 import { type FailedRemoteCheck, failedRemoteChecks } from "./failed-checks.ts";
 
 /**
@@ -52,7 +53,27 @@ export type PullRequestRow = Mirrored & { draft: boolean; labels: string[] | nul
 
 type Named = { id: string; title: string; state: string };
 /** What only a pull request's own page reads; the list leaves it out. Each is null while not stored. */
-type DescriptionAndSize = { body: string | null; additions: number | null; deletions: number | null; changed_files: number | null };
+type DescriptionAndSize = { body: string | null; additions: number | null; deletions: number | null; changed_files: number | null; commit_count: number | null };
+/** A task as a pull request's page draws it: what the Tasks page lists of it, its issue, and its worker's host, model and time. */
+export type PullRequestTask = Named & {
+  /** Null for a task recorded before tasks had a kind. */
+  kind: string | null;
+  /** Its spec's intent in full; null when the spec holds none. */
+  intent: string | null;
+  commit_sha: string | null;
+  agent_runs: number;
+  tokens: { total: number | null; runs: number; notMeasured: number };
+  amount: TaskAmountTotal;
+  /** When it was last marked done; null when it is not done or no event tells. */
+  closed_at: string | null;
+  /** Its newest worker run's host and models; each null when it has no worker run or the run names none. */
+  host: string | null;
+  model: string | null;
+  requested_model: string | null;
+  /** How long its ended worker runs took together; null when none has ended. */
+  work_ms: number | null;
+  issue: Named;
+};
 /** GET /api/pull-requests/:id. */
 export type PullRequestDetail = {
   pull_request: PullRequestRow & DescriptionAndSize;
@@ -60,7 +81,7 @@ export type PullRequestDetail = {
   /** The issues it closes, each by its number, with the record's own issue when it holds one. */
   issues: Array<{ number: number; url: string; issue: Named | null }>;
   /** Its task, or the tasks of its feature branch. */
-  tasks: Named[];
+  tasks: PullRequestTask[];
 };
 
 const PULL_REQUEST_SQL = `
@@ -87,15 +108,15 @@ SELECT c.value AS number, i.id, i.title, i.state FROM pull_requests p JOIN json_
 LEFT JOIN issues i ON i.remote = p.remote AND i.remote_url LIKE '%/issues/' || c.value
 WHERE p.id = ? ORDER BY c.value`;
 
-export function pullRequestDetail(db: Database, store: Store, id: string): PullRequestDetail | null {
+export function pullRequestDetail(db: Database, store: Store, id: string, tasksOf: (taskId: string | null, featureId: string | null) => PullRequestTask[]): PullRequestDetail | null {
   const found = db.query(`${PULL_REQUEST_SQL} WHERE p.id = ?`).get(id) as StoredRow | null;
   if (found === null) return null;
   const closed = db.query(CLOSED_ISSUES_SQL).all(id) as Array<{ number: number } & (Named | Record<keyof Named, null>)>;
   return {
-    pull_request: { ...shaped(found), ...(db.query("SELECT body, additions, deletions, changed_files FROM pull_requests WHERE id = ?").get(id) as DescriptionAndSize) },
+    pull_request: { ...shaped(found), ...(db.query("SELECT body, additions, deletions, changed_files, commit_count FROM pull_requests WHERE id = ?").get(id) as DescriptionAndSize) },
     failed_checks: failedRemoteChecks(store, { pullRequestIds: [id] }),
     issues: closed.map(({ number, ...issue }) => ({ number, url: found.url.replace(/\/pull\/\d+$/, `/issues/${number}`), issue: issue.id === null ? null : issue })),
-    tasks: db.query("SELECT id, title, state FROM tasks WHERE id = ?1 OR feature_id = ?2 ORDER BY id").all(found.task_id, found.feature_id) as Named[],
+    tasks: tasksOf(found.task_id, found.feature_id),
   };
 }
 

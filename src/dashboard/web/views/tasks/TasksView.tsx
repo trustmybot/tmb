@@ -115,7 +115,7 @@ function PullRequestLine({ pullRequest }: { pullRequest: TaskPullRequest }) {
 }
 
 const RUNS_COUNTED =
-  "the task's own agent runs, its reviews and the reviews of its whole feature branch. A branch review is counted in each task of its branch, so the totals of a branch's tasks add up to more than the branch used.";
+  "the task's own agent runs, its reviews and the reviews of its feature branch that covered it. A branch review is counted in each task it covered, so the totals of a branch's tasks add up to more than the branch used.";
 
 export const TASK_COLUMNS: Column[] = [
   { key: 'state', header: 'State', sortValue: stateRank, cell: (r) => <StateCell task={r} /> },
