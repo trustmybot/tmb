@@ -88,7 +88,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | `title`, `body` | Title and text | `pull_requests.title`, `pull_requests.body` |
 | `state`, `merged_at` | Open, merged or closed | `pull_requests.state` |
 | `draft` | Still a draft | `pull_requests.draft` |
-| `user.login` | Who opened it | `pull_requests.author`, empty on one of tmb's own work |
+| `user.login` | Who opened it | `pull_requests.author`, on tmb's own work too: [what makes one tmb's own](TRAJECTORY.md#pull_requests) is not an empty author |
 | `author_association` | The opener's role | `pull_requests.author_association` |
 | `base.ref`, `head.ref` | The branch it merges into, and its own | `pull_requests.base_branch`, `pull_requests.head_branch` |
 | `head.sha` | Commit at its tip | `pull_requests.head_commit` |
