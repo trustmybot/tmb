@@ -101,8 +101,11 @@ const KEY_RUN = new RegExp(`${KEY_PART}*`, "y");
 const END_LINE = new RegExp(PRIVATE_END, "y");
 /** After a piece of a key: the end of its line, or a mark such as a quote. A commit's hash or a word has more text after it, and an address's scheme a colon. */
 const LINE_DONE = /(?!:)(?![ \t]+\S)/y;
-/** The end of a run that a vendor's key without a boundary before it goes on from, and the rest of that key. */
-const VENDOR_START = /(?:AIza[A-Za-z0-9]*|eyJ[A-Za-z0-9]*|.(?:gh[pousr]|github|glpat|sk|xox[abeprs]|gsk|xai|hf))$/;
+/**
+ * Whether a run ends in the start of a vendor's key, with no boundary before it, and the rest of that key. The run's
+ * last word is cut out first: a pattern for a start and the word's end would read the word again from every start.
+ */
+const endsInVendorStart = (run: string): boolean => /AIza|eyJ/.test(run.split(/[+/=]/).at(-1)!) || /.(?:gh[pousr]|github|glpat|sk|xox[abeprs]|gsk|xai|hf)$/.test(run);
 const REST_OF_WORD = /(?:(?!-----)[_.-]+[A-Za-z0-9]+)*/y;
 
 /** Where `shape`, a sticky one, ends when it is read from `at`; `at` itself when it is not there. */
@@ -130,7 +133,7 @@ const isFirstLine = (run: string, encrypted: boolean, alone: boolean): boolean =
  */
 function endOfPrivateKey(text: string, start: number): number {
   // A vendor's key right after a run, with nothing between, goes with it.
-  const endOfRun = (run: string, at: number): number => (VENDOR_START.test(run) ? endOf(REST_OF_WORD, text, at) : at);
+  const endOfRun = (run: string, at: number): number => (endsInVendorStart(run) ? endOf(REST_OF_WORD, text, at) : at);
   const afterEnds = endOf(LINE_ENDS, text, start);
   const first = endOf(ENCRYPTION, text, afterEnds);
   const firstEnd = endOf(KEY_RUN, text, first);
@@ -209,8 +212,11 @@ const FIELD_PART = String.raw`[\w.~%[\]-]`;
 /** What a field of a query is named when its value is a credential. */
 const SECRET_FIELD = String.raw`(?:(?:token|secret|passw(?:or)?d|passphrase|credentials?|signature|(?:api|access|private)[-_.]?key)${FIELD_PART}*|(?<!${FIELD_PART})(?:key|sig|pass|pwd|auth|authorization|jwt|user|username|login))`;
 // A quote ends the value unless more of it follows, since an address is often printed in quotes. A private key's header stays whole.
-const CREDENTIAL = String.raw`${FIELD_PART}+=(?<=${SECRET_FIELD}=)(?:(?!-----BEGIN )(?:[^\s&#"'<>\\]|'(?=[A-Za-z0-9])))+`;
-const CREDENTIALS_IN_QUERY = new RegExp(String.raw`(?<=\S)([?&#])${CREDENTIAL}(?:&${CREDENTIAL})*(&)?`, "gi");
+// It is taken run by run, as each step is kept to go back to, though nothing after a value can fail and make it do so.
+const CREDENTIAL = String.raw`${FIELD_PART}+=(?<=${SECRET_FIELD}=)(?:[^\s&#"'<>\\-]+|-(?!----BEGIN )|'(?=[A-Za-z0-9]))+`;
+const CREDENTIALS_IN_QUERY = new RegExp(String.raw`([?&#])${CREDENTIAL}(?:&${CREDENTIAL})*(&)?`, "iy");
+/** The mark before the first of them, found without reading the values. */
+const QUERY_MARK = new RegExp(String.raw`(?<=\S)[?&#](?=${FIELD_PART}+=(?<=${SECRET_FIELD}=))`, "gi");
 /** A login of 16 characters or more in the short form of an ssh address, `login@host:path`. */
 const SHORT_FORM_LOGIN = new RegExp(String.raw`(?<![A-Za-z0-9_/@.:-])(${PART}{16,})@(?=[A-Za-z0-9.-]+:)`, "g");
 
@@ -220,13 +226,21 @@ function credentialsIn(text: string): Span[] {
   const logins = [...text.matchAll(SHORT_FORM_LOGIN)].filter(([, login]) => isTokenLogin(login!)).map(({ index: start, 0: found }): Span => ({ start, end: start + found.length, shown: "" }));
   const fields: Span[] = [];
   let user = 0;
-  CREDENTIALS_IN_QUERY.lastIndex = 0;
-  for (let found = CREDENTIALS_IN_QUERY.exec(text); found !== null; found = CREDENTIALS_IN_QUERY.exec(text)) {
-    const { index, 1: mark, 2: next } = found;
-    while (user < users.length && users[user]!.end <= index) user += 1;
-    // A password may hold what looks like a field, whose value would then take the host: the query is read on after it.
-    if (user < users.length && users[user]!.start <= index) CREDENTIALS_IN_QUERY.lastIndex = users[user]!.end;
-    else fields.push({ start: next === undefined ? index : index + mark!.length, end: index + found[0].length, shown: "" });
+  QUERY_MARK.lastIndex = 0;
+  for (let mark = QUERY_MARK.exec(text); mark !== null; mark = QUERY_MARK.exec(text)) {
+    const start = mark.index;
+    while (user < users.length && users[user]!.end <= start) user += 1;
+    // A password may hold what looks like a field, whose value would then take the host: the query is read on after it, and that field not at all, as its value may be the rest of the text.
+    if (user < users.length && users[user]!.start <= start) {
+      QUERY_MARK.lastIndex = users[user]!.end;
+      continue;
+    }
+    CREDENTIALS_IN_QUERY.lastIndex = start;
+    const found = CREDENTIALS_IN_QUERY.exec(text);
+    if (found === null) continue;
+    const end = start + found[0].length;
+    fields.push({ start: found[2] === undefined ? start : start + 1, end, shown: "" });
+    QUERY_MARK.lastIndex = end;
   }
   return [...users, ...logins, ...fields];
 }

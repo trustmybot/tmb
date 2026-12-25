@@ -781,4 +781,35 @@ describe("the shapes on a long text", () => {
         if (took >= 500) throw new Error(`${JSON.stringify(unit)} after ${starts.indexOf(start)} took ${took} ms`);
       }
   });
+
+  // Longer units, put together from the shapes' own starts and marks. A shape that reads on from each of them takes
+  // sixteen times as long for four times the text; one that reads each character a fixed number of times, four times.
+  const ADDRESS = "https://" + "a:b";
+  const JWT_START = "ey" + "J";
+  const PARTS = [JWT_START, "AI" + "za", ADDRESS, "ssh://a@", "@", "&token=x@", "'", ".aaaaaaaa", PEM, PRIVATE_BODY, BEGIN];
+  const UNITS = [...PARTS, ...PARTS.flatMap((one) => PARTS.map((two) => one + two))];
+  const took = (text: string): number => {
+    const began = performance.now();
+    withoutKeys(text);
+    withoutCredentials(text);
+    hasKeyShape(text);
+    return performance.now() - began;
+  };
+  test.each([
+    ["nothing", ""],
+    ["a private key's header", PEM],
+    ["an address", ADDRESS],
+    ["a query field", "https://h?token="],
+  ])("grow about linearly with units of several shapes after %s", (_, start) => {
+    for (const unit of UNITS)
+      for (const end of ["+", "@h"]) {
+        const text = (length: number): string => start + unit.repeat(Math.ceil(length / unit.length)).slice(0, length) + end;
+        // What takes half a second at 100,000 characters by growing with the square takes 30 ms at 25,000: only the slow ones are read at both lengths.
+        if (took(text(25_000)) < 15) continue;
+        const fastest = (length: number): number => Math.min(took(text(length)), took(text(length)));
+        const long = fastest(100_000);
+        const growth = long / fastest(25_000);
+        if (long > 100 && growth > 8) throw new Error(`${JSON.stringify(unit)} and ${JSON.stringify(end)} grow ${growth.toFixed(1)} times, to ${long.toFixed(0)} ms`);
+      }
+  }, 60_000);
 });
