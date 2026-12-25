@@ -138,6 +138,27 @@ describe("a stored amount as the reads answer it", () => {
   });
 });
 
+describe("an amount of a run whose provider is known", () => {
+  const insertRouted = () => db.run("INSERT INTO prices (vendor, model, kind, tier, amount, currency, valid_from, valid_from_basis, fetched_at, source) VALUES ('openrouter', 'maker/opus', 'input', 'standard', 6, 'USD', '2026-12-21T00:00:00Z', 'first_seen', '2026-12-22', 'https://example.test/prices')");
+  const servedBy = (provider: string, amount: Amount) => {
+    const id = run(amount);
+    db.query("UPDATE runs SET provider = ? WHERE id = ?").run(provider, id);
+    return queries.runs(100).find((row) => row.id === id)!;
+  };
+
+  test("is explained with the rows that made it, also when the vendor writes the model another way", () => {
+    insertRouted();
+    const row = servedBy("openrouter", whole(line(6, { prices: [5] })));
+    expect((row.amount as ShownAmount).prices).toEqual([{ model: "opus", kind: "input", conditions: "", amount: 6, currency: "USD", validFrom: "21 Dec 2026" }]);
+    expect(row).not.toHaveProperty("provider");
+  });
+
+  test("names the first price of that vendor, not of another", () => {
+    insertRouted();
+    expect((servedBy("openrouter", NOTHING_PRICED).amount as ShownAmount).gaps[0]!.reason).toBe("no price published before 21 Dec 2026 for opus");
+  });
+});
+
 describe("a task's amount", () => {
   test("is the same total whichever way its runs were billed, and a cost the host reported is not in it", () => {
     const id = task();
