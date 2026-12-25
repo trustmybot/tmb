@@ -87,7 +87,10 @@ test("a newer change takes the place of the older ones of its value once it is a
   expect(waits(onItsWay)).toEqual([["Other", "waiting"], ["Mine", "conflict"]]);
   const third = store.pendingChanges.keep(HUMAN, change(issue, { value: "Last", state: "sending", sendingUntil }));
   store.pendingChanges.update(HUMAN, third.id, { state: "waiting" });
-  expect(read()).toEqual([["Other", "waiting", null], ["Mine", "discarded", null], ["Newer", "discarded", null], ["Last", "waiting", null]]);
+  expect(read()).toEqual([["Other", "waiting", null], ["Mine", "discarded", null], ["Newer", "discarded", sendingUntil], ["Last", "waiting", sendingUntil]]);
+  // How a send ends is said of a settled row too, and changes nothing else of it.
+  store.pendingChanges.update(HUMAN, second.id, { sendingUntil: null });
+  expect(read()[2]).toEqual(["Newer", "discarded", null]);
   expect(store.pendingChanges.newest(issue).map(({ value }) => value)).toEqual(["Other", "Last"]);
   expectRebuildEqual(store);
 });
@@ -189,35 +192,6 @@ test.each(["applied_in_part", "refused"] as const)("a replaced change whose own 
   store.pendingChanges.keep(HUMAN, change(issue, { value: "Newer" }));
   store.pendingChanges.update(HUMAN, first.id, { state, why: "GitHub holds another" });
   expect(store.pendingChanges.get(first.id)!.state).toBe(state === "refused" ? "discarded" : state);
-});
-
-test.each([["applied", true], ["applied_in_part", true], ["refused", true], ["conflict", true], ["superseded", false], ["discarded", false]] as const)("a state named after a change counts as named since once it is %s: %s", (state, counts) => {
-  store = openTestStore();
-  const issue = mirroredIssue(store);
-  const named = (askedAt: string) => store!.pendingChanges.keep(HUMAN, change(issue, { field: "state", value: { state: "open" }, base: { state: "closed" }, askedAt }));
-  named("2026-12-24T09:00:00.000Z");
-  const body = store.pendingChanges.keep(HUMAN, change(issue, { field: "body", askedAt: "2026-12-24T10:00:00.000Z" }));
-  expect(store.pendingChanges.isStateNamedSince(body)).toBe(false);
-  // Later, though the clock was put back between the two.
-  const later = named("2026-12-24T09:30:00.000Z");
-  expect(store.pendingChanges.isStateNamedSince(body)).toBe(true);
-  store.pendingChanges.update(SYNCER, later.id, { state });
-  expect(store.pendingChanges.isStateNamedSince(body)).toBe(counts);
-});
-
-test.each(["sending", "waiting", "conflict", "applied", "applied_in_part", "refused"] as const)("a wish to close that is %s is no state named against tmb's close, and one that leaves the issue open is", (state) => {
-  store = openTestStore();
-  const issue = mirroredIssue(store);
-  const named = (value: { state: string; status?: string }) => {
-    const { id } = store!.pendingChanges.keep(HUMAN, change(issue, { field: "state", value, base: { state: "open" }, state: "sending" }));
-    store!.pendingChanges.update(SYNCER, id, { state });
-    return id;
-  };
-  named({ state: "closed" });
-  named({ state: "closed", status: "not_planned" });
-  expect(store.pendingChanges.statesNamed(issue)).toEqual([]);
-  const open = named({ state: "open", status: "in_review" });
-  expect(store.pendingChanges.statesNamed(issue).map(({ id }) => id)).toEqual([open]);
 });
 
 test("a settled row never changes, and an update that says nothing new writes no event", () => {

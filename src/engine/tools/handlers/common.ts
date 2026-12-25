@@ -119,6 +119,8 @@ export type HumanEditTarget = RemoteIssueAddress & {
   shown: Readonly<Record<string, unknown>> | undefined;
   /** The state with its status the person was shown and answered with a token: the value the edit is to replace, in place of `base`'s. Undefined with no such token. */
   shownState: FieldValue | undefined;
+  /** Whether the remote may ever have named a status of the issue: where it did not, an answer that names none is a server's that has none. */
+  isStatusRead: boolean;
 };
 
 /** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */
@@ -176,6 +178,8 @@ export type RemoteIssueState = {
   stateReason: string | null;
   /** The status the remote shows after the write, in the record's word for it, or null when it shows none. */
   status: string | null;
+  /** Set where the answer does not name the status at all: `status` is then null and is no word on it. */
+  statusLeftOut?: true;
   /** The category the remote puts that status in, by its key. */
   statusCategory: string | null;
   milestoneRemoteId: string | null;
@@ -203,21 +207,23 @@ export type WrittenValue = { field: RemoteIssueField; before: { value: FieldValu
  * The remote took the change, or it did not and `why` says so in plain words.
  * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`, or a `base`).
  * With `conflicts`, one for each field in conflict, nothing was sent. `temporary` marks a cause that can pass, such as no network or a
- * lost answer, so the same change may be taken later; `waitUntil` is when the remote said to ask again. `stopped`: the write was called
+ * lost answer, so the same change may be taken later; `everyIssue`: that cause is not of this issue alone, so no other one's change can go now either; `waitUntil` is when the remote said to ask again. `stopped`: the write was called
  * off right before it was sent. The priority is a write of its own, after the other fields: with `left` the remote took those, or held
  * them already, and not the priority, for `why`; `temporary` and `waitUntil` say of it what they say of a whole change. `unheard`: the
  * write may have reached the remote though no answer said so; without it the remote took none of it. `named`: the answer to a refused priority names the value the remote holds instead.
- * `wrote`: the values this write set on the remote, each with the one it replaced; absent or empty when nothing was sent.
+ * `wrote`: the values this write set on the remote, each with the one it replaced; empty when nothing was sent.
+ * `unsent`: the remote held the state of tmb's own move already, so somebody else set it.
  */
 export type RemoteIssueAnswer =
-  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; wrote?: readonly WrittenValue[]; left?: { field: "priority"; why: string; temporary?: true; waitUntil?: string; unheard?: true; named?: true } }
-  | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; waitUntil?: string; stopped?: true; unheard?: true; named?: true };
+  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; wrote?: readonly WrittenValue[]; unsent?: true; left?: { field: "priority"; why: string; temporary?: true; everyIssue?: true; waitUntil?: string; unheard?: true; named?: true } }
+  | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; everyIssue?: true; waitUntil?: string; stopped?: true; unheard?: true; named?: true };
 /**
  * What a write is about to do, as asked right before it: the remote repository the issue was just read from; each edited field whose
  * value there is not the one asked for, with what the write would replace it `over`, the token given for it, the record's value, or
- * neither; and the fields it sends now, none while it only asks.
+ * neither; the fields it sends now, none while it only asks; and the body
+ * the issue holds.
  */
-export type SendCheck = { remote: string; differing: readonly { field: RemoteIssueField; over: "token" | "base" | null }[]; sending: readonly RemoteIssueField[] };
+export type SendCheck = { remote: string; differing: readonly { field: RemoteIssueField; over: "token" | "base" | null }[]; sending: readonly RemoteIssueField[]; body?: string };
 /** Answers the fields in conflict, for which nothing is sent; false calls the write off. */
 export type BeforeSend = (check: SendCheck) => readonly RemoteIssueField[] | false;
 
