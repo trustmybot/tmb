@@ -470,12 +470,7 @@ export async function readDetails(options: ReadDetailsOptions): Promise<DetailsA
       const read = graphqlNodes(sent, now);
       if (read.refusesScope) lacksScope = true;
       else if ("nodes" in read && !without.has("projects")) lacksScope = false;
-      // Each time leaves out one group more at least, so this ends.
-      const lacked = "lacked" in read ? read.lacked.filter((group) => !without.has(group)) : [];
-      if (lacked.length > 0) {
-        for (const group of lacked) without.add(group);
-        return await askOnce(batch);
-      }
+      if ("lacked" in read && leaveOut(without, read.lacked).length > 0) return await askOnce(batch);
       if ("nodes" in read) {
         for (const id of batch) answered.add(id);
         for (const node of read.nodes) {
@@ -534,6 +529,16 @@ export async function readDetails(options: ReadDetailsOptions): Promise<DetailsA
 /** How many halves the split of a rejected batch of `size` ids asks at most: two at each level, enough to narrow it to one id. */
 function splitAsksMax(size: number): number {
   return size <= 1 ? 0 : 2 * Math.ceil(Math.log2(size));
+}
+
+/**
+ * Adds to `without` what an answer says the remote lacks, and returns what is new there. The caller asks again only
+ * when something is: each ask then leaves out one more at least, so the asking ends.
+ */
+export function leaveOut<Name>(without: Set<Name>, lacked: readonly Name[]): Name[] {
+  const added = lacked.filter((name) => !without.has(name));
+  for (const name of added) without.add(name);
+  return added;
 }
 
 /** A GraphQL answer's JSON, null when it is not JSON, with its errors, what they say in short, and the wait when one is a rate limit. */
