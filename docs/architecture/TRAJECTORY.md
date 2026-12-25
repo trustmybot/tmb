@@ -469,11 +469,11 @@ flowchart LR
 | The field | What is merged | A conflict |
 |---|---|---|
 | Labels, assignees | GitHub's list, with the names the user added and without those they took off, whatever the letter case | Never by itself |
-| Body | Line by line, as `git merge-file` does, without its attribution line and whatever its line endings | Where both changed the same line differently |
+| Body | Line by line, as `git merge-file` does, without its attribution line and whatever its line endings | Where both changed one block of lines differently, as said of neighbouring lines below |
 | Title, state with its status, type, priority, milestone | One value, so nothing | Where both changed it to different values |
 
-- **Neighbouring lines.** Git calls two edits that touch each other one conflict. Where such a block has as many lines in all three texts, tmb merges it line by line, so two neighbouring ticks both stand. Where the numbers of lines differ, the block is in conflict.
-- **What a body in conflict asks.** The user's side is the merged text: their own version of the lines in conflict, and GitHub's edits everywhere else. That one text is shown, kept, and sent when they keep theirs.
+- **Neighbouring lines.** Git calls two edits that touch each other one conflict. Where each side only ticked or unticked checkboxes in such a block, tmb merges it line by line, so two neighbouring ticks both stand. Any other such block is in conflict as a whole, also where each side reworded another line of it.
+- **What a body in conflict asks.** The user's side is the merged text: their own version of each block in conflict, and GitHub's edits everywhere else. That one text is shown, kept, and sent when they keep theirs.
 - **No side wins by time.** An edit made before or after GitHub's change is merged or asked about all the same.
 - **Example, different labels.** Over `bug`, the user adds `ui` and `ann` adds `api` on GitHub. `bug, api, ui` is sent.
 - **Example, assignees.** Over `ann, bob`, the user adds `cy` and GitHub's list loses `ann`. `bob, cy` is sent.
@@ -497,7 +497,7 @@ flowchart LR
 - **Example, an older token.** Both reword the first line and the user is asked. `ann` adds a last line, and a sync reads it. The user answers from a dialog opened before, with the token it showed. They are asked again, and theirs holds their first line and her last one.
 - **A token no conflict showed** names no base, so an edit of a list or a body with one is refused, nothing is sent, and the change that waits stays as it was.
 - **Limit.** A name or a line somebody sets to the value of the user's own older edit, whose send got no answer, cannot be told from that edit and may be replaced.
-- **Limit.** Where somebody changed lines in or beside such an older edit so that the numbers of lines differ, tmb cannot tell the two apart in that block. It takes the text the older edit replaced as GitHub's there, and merges the newest edit onto it. The user is asked, unless GitHub holds the outcome: theirs holds their newest text for that whole block, and GitHub's edits everywhere else.
+- **Limit.** Where somebody changed lines in or beside such an older edit, and the edits there are not ticks alone, tmb does not tell the two apart in that block. It takes the text the older edit replaced as GitHub's there, and merges the newest edit onto it. The user is asked, unless GitHub holds the outcome: theirs holds their newest text for that whole block, and GitHub's edits everywhere else.
 - **Limit.** Of two overlapping calls, the older may record the value it read before the newer one's write, until the next sync. An edit made over that value does not take off what the newer one added.
 
 **The comparison, the answers and what they leave open:**
