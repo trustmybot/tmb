@@ -2,9 +2,10 @@
 // with one mark per item. tmb writes it from the record, so the brief and the verdict at one tip
 // hold the same list.
 import type { Feature, Review, Store } from "../../record/index.ts";
+import { TOOL_ANSWER_CAP } from "../answer-cap.ts";
 import { HandlerError } from "../errors.ts";
 import { lastReviewBefore, mergeBaseOf } from "./review-brief.ts";
-import { type Finding, findingsOf, type ReportedFinding, type ReviewItemMark, type Verdict } from "./review-inputs.ts";
+import { type BriefList, type FeatureBrief, type Finding, findingsOf, type ReportedFinding, type ReviewItemMark, type Verdict } from "./review-inputs.ts";
 import { type CriterionMark, inItemOrder, markProblems } from "./task-checklist.ts";
 
 /**
@@ -80,6 +81,27 @@ export function reasonsOf(checklist: readonly ReviewItem[], given: readonly Revi
 /** The items as feature_brief shows them, each led by the number its mark names. */
 export function numbered(items: readonly ReviewItem[]): string[] {
   return items.map((item, index) => `${index + 1}. ${item.text}`);
+}
+
+/**
+ * The list of `brief` from entry `from` on, as many whole entries as one answer holds: its checklist, then the panel's notes
+ * numbered on, which take no mark. An entry too long for an answer of its own is cut and says so, so none is ever passed over.
+ */
+export function briefListOf(brief: FeatureBrief, from: number): BriefList {
+  const checklist = brief.checklist ?? [];
+  const notes = brief.panel !== undefined && "notes" in brief.panel ? brief.panel.notes : [];
+  const all = [...checklist, ...notes.map(({ by, text, answers }, index) => `${checklist.length + index + 1}. A note, which takes no mark (found by ${by}): ${text}${answeredBy(answers)}`)];
+  if (from > all.length) throw new HandlerError("invalid_input", all.length === 0 ? `the brief of ${brief.name} holds no list now, so there is nothing to read from ${from}` : `the list of ${brief.name} ends at ${all.length}, so there is nothing to read from ${from}`);
+  const upTo = (end: number, list = all.slice(from - 1, end)): BriefList => ({ feature: brief.name, commit: brief.tip, list, ...(end < all.length ? { next: end + 1 } : {}) });
+  const fits = (answer: BriefList): boolean => JSON.stringify(answer).length <= TOOL_ANSWER_CAP;
+  let end = from;
+  while (end < all.length && fits(upTo(end + 1))) end += 1;
+  if (fits(upTo(end))) return upTo(end);
+  const entry = all[from - 1]!;
+  const cutAt = (kept: number): BriefList => upTo(from, [`${entry.slice(0, kept)} [entry ${from} is too long for one answer: cut after ${kept} of its ${entry.length} characters]`]);
+  let kept = Math.min(entry.length, TOOL_ANSWER_CAP);
+  while (!fits(cutAt(kept))) kept -= 100;
+  return cutAt(kept);
 }
 
 /**
