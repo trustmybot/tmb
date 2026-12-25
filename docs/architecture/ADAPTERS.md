@@ -316,7 +316,7 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 - **Every verdict was a pass.** One was on a branch whose worker had replaced a test instead of adding one, which the review did not say; it had not read its brief, and marked items of the checklist as not applicable.
 - **A larger task.** On tmb's own code, a fix in one test file took 20 minutes, and left a commented-out line that a second run had to remove.
 - **`qwen3.8:27b`** was too slow on this machine for a role's many turns.
-- **Not tested:** any other server, llama.cpp among them, any other model that can call tools, Linux and Windows, and a planner on a local model.
+- **Not tested:** any other server, llama.cpp among them, any other model that can call tools, Linux and Windows, and a planner on a real local model ([what was tested of it](#the-planner-on-a-local-model)).
 
 ### The planner on a local model
 
@@ -329,6 +329,14 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 - **Every role on the local server.** The session carries `TMB_LOCAL_SERVER`, `TMB_LOCAL_MODEL` and optional `TMB_LOCAL_EFFORT` to its tool server, hooks and shell. Inside such a session, `task_start`, `task_brief`, `feature_brief` and `team_role_list` always return `startOn` on the session's own host with `--server`, `--model` and optional `--effort`, and a typed `tmb role start` with no `--server` uses the same rule: the role's own `role_models` pair on that host when it names a server, else the session's values (`role_hosts` never sends a role to a hosted model). Each role started gets `TMB_START_*` as usual and none of `TMB_LOCAL_*`, so it still starts no other role.
 - **Record.** The planner's session and its runs store the server's model (and effort on runs), `provider` set to `local`, and no price (`amount` missing with `no_price`), on both Claude Code and Codex.
 - **Adapter contract.** The interactive command is an optional second function on `HostAdapter` beside `roleCommand`, implemented by Claude Code and Codex; Antigravity takes no local server and is refused before it.
+- **What the server needs.** What a local role's server needs, a 64k window among it ([A role on a local model](#a-role-on-a-local-model), "What to give the server"). The planner's turns wait while a role it started runs, so one server is enough.
+
+**Tested with a scripted server, not with a real model (2026-12-25).** The real Claude Code 2.1.353 and codex-cli 0.179.0 ran in a terminal, on macOS, against a server that answered with fixed tool calls. On each host the planner's session made an issue, a feature branch and a task, started the worker, which committed and closed it, and started the reviewer, whose pass covered the branch. Every request named the local model, and no key, sign-in or custom header of the user was in one. This proves the wiring, not that a local model can plan.
+
+| Host | First request | Last request | Asked of the person |
+|---|---|---|---|
+| Claude Code | 61k characters | 76k | Nothing |
+| Codex | 74k characters | 89k | Two approvals, one per role start |
 
 ## Cold start
 
