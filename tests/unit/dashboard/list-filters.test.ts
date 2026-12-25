@@ -303,7 +303,7 @@ describe("the Pull Requests page", () => {
   const PULLS = [pull(1, { linked_to: "issue" }), pull(2, { state: "merged", checks: "success" }), pull(3, { checks: "failure", failed_checks: 2 })];
 
   test("lists newest first with its menus, and keeps in its address the choices that narrow it", async () => {
-    const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue only" }]);
+    const [loaded, failed, cleared, linked] = await render("views/pulls/PullRequestsView.tsx", "PullRequestList", { rows: PULLS }, "#/pulls", [{ menu: "failed_check", item: "Yes" }, { clear: true }, { menu: "linked_to", item: "Issue" }]);
     expect(loaded!.headers.map((h) => h.text)).toEqual(["State", "Title", "Remote", "Author", "Checks", "Linked to", "Opened"]);
     expect(cell(loaded!, "Title")).toEqual(["o/r#3", "o/r#2", "o/r#1"]);
     expect(Object.keys(loaded!.menus)).toEqual(["author"]);

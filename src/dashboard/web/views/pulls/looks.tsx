@@ -2,7 +2,7 @@ import type { Row } from '../../api/index.ts';
 import { capitalized, checksStatus, MUTED_DASH, statusLook, toneClass } from '../../shared/index.ts';
 import { remoteName } from '../issues/index.ts';
 
-export const NOTHING_LINKED = 'No task or feature branch recorded';
+export const NOTHING_LINKED = 'No task or issue recorded';
 export const NOT_READ = 'Not read yet';
 
 export const pullRequestName = (row: Row) => remoteName(String(row['url']));

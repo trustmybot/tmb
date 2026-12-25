@@ -88,9 +88,9 @@ describe("the Pull Requests list", () => {
     const shown = queries.pullRequests().map((row) => ["title", "state", "checks", "linked_to"].map((key) => cellWords(PULL_REQUEST_COLUMNS, key, row)));
     expect(shown).toEqual([
       ["o/r#11", "Open", "Failed|(2)", "Own pull request"],
-      ["o/r#12", "Draft", "Passed|1 failed check recorded", "feat/charts"],
-      ["o/r#13", "Merged", "Pending", "Issue only"],
-      ["o/r#14", "Closed", "—", "No task or feature branch recorded"],
+      ["o/r#12", "Draft", "Passed|1 failed check recorded", "Issue"],
+      ["o/r#13", "Merged", "Pending", "Issue"],
+      ["o/r#14", "Closed", "—", "No task or issue recorded"],
       ["o/r#15", "Open", "—", "Not read yet"],
     ]);
   });
@@ -119,10 +119,20 @@ describe("the Pull Requests list", () => {
     const kept = (choice: Record<string, string[]>) => applyFilters(queries.pullRequests(), PULL_REQUEST_FILTERS, choice).map((row: PullRequestRow) => row.id);
     for (const [state, id] of [["draft", ids.branch], ["merged", ids.issueOnly], ["closed", ids.nothing]]) expect(kept({ state: [state!] })).toEqual([id!]);
     expect(kept({ state: ["open"] })).toEqual([ids.task, ids.unread]);
-    for (const [linked, id] of [["task", ids.task], ["feature", ids.branch], ["issue", ids.issueOnly], ["unread", ids.unread], ["nothing", ids.nothing]]) expect(kept({ linked_to: [linked!] })).toEqual([id!]);
+    for (const [linked, id] of [["task", ids.task], ["unread", ids.unread], ["nothing", ids.nothing]]) expect(kept({ linked_to: [linked!] })).toEqual([id!]);
+    expect(kept({ linked_to: ["issue"] })).toEqual([ids.branch, ids.issueOnly]);
     expect(kept({ failed_check: ["yes"] })).toEqual([ids.task, ids.branch]);
     expect(kept({ failed_check: ["no"] })).toEqual([ids.issueOnly, ids.nothing, ids.unread]);
     expect(kept({ failed_check: ["yes"], state: ["draft"] })).toEqual([ids.branch]);
+  });
+
+  test("no cell, filter choice or search of the list names a feature branch", () => {
+    const rows = queries.pullRequests();
+    const cells = rows.flatMap((row) => PULL_REQUEST_COLUMNS.map((column: { cell: (row: AnyRow) => ReactElement }) => renderToStaticMarkup(createElement("p", null, column.cell(row))))).join("");
+    for (const gone of ["feat/charts", "feature=", "octicon-git-branch"]) expect(cells).not.toContain(gone);
+    const linkedTo = PULL_REQUEST_FILTERS.find((field: { key: string }) => field.key === "linked_to");
+    expect(linkedTo.order.map(linkedTo.name)).toEqual(["Task", "Issue", "Not read yet", "Nothing"]);
+    expect(rows.filter((row) => matchesPullRequest(row, "feat/charts"))).toEqual([]);
   });
 
   test("links each row to its page on GitHub, and no cell of any row is a control that changes the pull request", () => {
@@ -149,13 +159,28 @@ describe("a pull request's page", () => {
     for (const href of [`https://${REMOTE}/pull/11`, `https://${REMOTE}/issues/99`, "https://ci.example/lint", `#/tasks/${ids.ownTask}`, `#/issues/${ids.issue}`]) expect(markup).toContain(`href="${href}"`);
   });
 
-  test("shows its feature branch with that branch's tasks, and says so when it has neither", () => {
+  test("shows its tasks, and its head branch once, as plain text in the header; it says so when it has no task and no issue", () => {
     const markup = page(ids.branch);
-    expect(markup).toContain("feat/charts");
+    const titled = page(pullRequest(32, { feature_id: ids.feature, link_source: "tmb", head_branch: "feat/charts", base_branch: "dev" }));
+    for (const [html, text] of [[markup, "feat/charts"], [titled, "feat/charts → dev"]] as const) {
+      expect(html.split("feat/charts")).toHaveLength(2);
+      expect(html.slice(0, html.indexOf(">Description</h3>"))).toContain(`<span class="font-mono text-xs break-all">${text}</span>`);
+      for (const gone of ["data-feature-branch", "octicon-git-branch", "feature=", "Feature branch"]) expect(html).not.toContain(gone);
+    }
     for (const task of [ids.ownTask, ids.branchTask]) expect(markup).toContain(`href="#/tasks/${task}"`);
     expect(markup).not.toContain(`href="#/tasks/${ids.plainTask}"`);
-    expect(page(ids.nothing)).toContain("No task or feature branch recorded");
+    expect(page(ids.nothing)).toContain("No task or issue recorded");
     expect(queries.pullRequestDetail("no-such-id")).toBeNull();
+  });
+
+  test("draws no timeline without a linked issue or a task, its feature branch's included", () => {
+    const empty = store.createFeature(PLANNER, { name: "feat/empty", baseBranch: "dev", baseCommit: "base", repo: "tools" });
+    for (const id of [ids.nothing, ids.unread, pullRequest(33, { feature_id: empty, link_source: "tmb", closes_read: 1 })]) {
+      const section = page(id).split(">Linked issues</h3>")[1]!;
+      expect(section).not.toMatch(/<(ol|li)\b/);
+      expect(section).not.toContain("feat/empty");
+    }
+    expect(page(ids.issueOnly).split(">Linked issues</h3>")[1]).toContain("<ol>");
   });
 
   test("says its closing issues are not read yet until the record holds them as read, whatever list it holds", () => {
@@ -227,7 +252,7 @@ describe("a pull request's page", () => {
     const byName = pullRequest(23, { feature_id: ids.feature, link_source: "branch_name" });
     expect(page(ids.task)).toContain("Task, recorded by tmb");
     expect(page(byCommit)).toContain("Task, matched by commit");
-    expect(page(byName)).toContain("Feature branch, matched by branch name");
+    expect(page(byName)).toContain("Issue, matched by branch name");
     for (const id of [ids.nothing, ids.issueOnly]) expect(page(id)).not.toContain("Linked To");
   });
 
@@ -285,7 +310,7 @@ describe("a pull request's issues and tasks", () => {
     for (const gone of [">Feature Branch</h3>", ">Issues It Closes</h3>"]) expect(markup).not.toContain(gone);
   });
 
-  test("the section is a timeline: the branch, then each issue as an entry with the issue icon on the rail, named Issue by word, and beneath it its tasks as a timeline of their own, each named Task", () => {
+  test("the section is a timeline of issues alone, each an entry with the issue icon on the rail, named Issue by word, and beneath it its tasks as a timeline of their own, each named Task", () => {
     write("UPDATE issues SET state = 'closed' WHERE id = ?", ids.issue);
     const markup = page(ids.branch);
     const [entry] = entriesOf(markup);
@@ -299,7 +324,7 @@ describe("a pull request's issues and tasks", () => {
     expect([...body.matchAll(/<span data-entry-kind="true"[^>]*>Task<\/span>/g)]).toHaveLength(2);
     expect([...body.matchAll(/bg-\(--tmb-line\)/g)]).toHaveLength(1);
     expect(body).not.toContain("octicon-issue-");
-    expect(markup).toMatch(/<li class="flex gap-3" data-feature-branch="true"><div class="flex w-10 shrink-0 flex-col items-center"><span class="[^"]*"><svg[^>]*octicon-git-branch.*?<span aria-hidden="true" class="w-0\.5 flex-1 bg-\(--tmb-line\)">/s);
+    expect(markup.slice(markup.indexOf(">Linked issues</h3>"), markup.indexOf("data-issue-group"))).toEndWith('<ol><li class="flex gap-3" ');
   });
 
   test("an issue starts folded behind a button that names its tasks' body; a group of no task has no button and no body", () => {

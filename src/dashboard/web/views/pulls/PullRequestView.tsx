@@ -1,4 +1,4 @@
-import { GitBranchIcon, IssueClosedIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
+import { IssueClosedIcon, IssueOpenedIcon, TasklistIcon } from '@primer/octicons-react';
 import { type IssueTaskShare, type PullRequestDetail, type PullRequestTask, type Row, type TitledState, useApi } from '../../api/index.ts';
 import {
   Badge,
@@ -7,7 +7,6 @@ import {
   DataTable,
   endingStatus,
   ENTITY_LINK,
-  ENTRY_INSET,
   EntryKind,
   EntryTitleLink,
   exactCount,
@@ -21,7 +20,6 @@ import {
   MarkerTile,
   MUTED_DASH,
   pullRequestStatus,
-  RailEntry,
   RemoteLink,
   Sha,
   shaCell,
@@ -142,37 +140,40 @@ function IssueEntry({ group, share, rail, listsAsRecorded }: { group: IssueGroup
   );
 }
 
-/** The work a pull request belongs to, as a timeline: its feature branch, then each issue it cites as an entry that unfolds to the tasks the two share. */
+/** The issues a pull request cites, as a timeline: each is an entry that unfolds to the tasks the two share. With no issue and no task there is no timeline. */
 function LinkedIssues({ pull, issues, tasks, shares }: { pull: Row; issues: PullRequestDetail['issues']; tasks: PullRequestTask[]; shares: readonly IssueTaskShare[] }) {
   const groups = issueGroups(issues, tasks);
   const isUngrouped = groups.length <= 1 && tasks.length <= UNGROUPED_UP_TO;
   return (
     <Section title="Linked issues">
-      {!pull['task_id'] && !pull['feature_id'] ? <Muted>{NOTHING_LINKED}</Muted> : null}
-      {pull['feature_id'] && tasks.length === 0 ? <Muted>This feature branch has no task.</Muted> : null}
+      {!pull['task_id'] && pull['closes'] !== null && groups.length === 0 ? <Muted>{NOTHING_LINKED}</Muted> : null}
       {pull['closes'] === null ? <Muted>The issues it closes have not been read yet.</Muted> : issues.length === 0 ? <Muted>It closes no issue.</Muted> : null}
-      <ol className="empty:hidden">
-        {pull['feature_id'] ? (
-          <RailEntry data-feature-branch marker={<MarkerTile icon={GitBranchIcon} />} rail={groups.length > 0}>
-            <div className={`tmb-card ${ENTRY_INSET}`}>
-              <a href={hrefFor('feature', pull['feature_id'])} className={`${ENTITY_LINK} font-mono text-sm break-all`}>
-                {String(pull['feature_name'])}
-              </a>
-            </div>
-          </RailEntry>
-        ) : null}
-        {groups.map((group, i) => (
-          <IssueEntry key={group.key} group={group} share={shares.find((share) => share.issue.id === group.issue?.id)} rail={i < groups.length - 1} listsAsRecorded={isUngrouped} />
-        ))}
-      </ol>
+      {groups.length > 0 ? (
+        <ol>
+          {groups.map((group, i) => (
+            <IssueEntry key={group.key} group={group} share={shares.find((share) => share.issue.id === group.issue?.id)} rail={i < groups.length - 1} listsAsRecorded={isUngrouped} />
+          ))}
+        </ol>
+      ) : null}
     </Section>
   );
 }
 
 const LINK_SOURCE_WORDS: Readonly<Record<string, string>> = { tmb: 'recorded by tmb', commit: 'matched by commit', branch_name: 'matched by branch name' };
 
-function PullRequestSidebar({ pull }: { pull: Row }) {
+/** What it is linked to in words; null when it is tied to no task and no issue's task. */
+const linkedWork = (pull: Row, tasks: readonly PullRequestTask[]): string | null => (pull['task_id'] ? 'Task' : tasks.length > 0 ? 'Issue' : null);
+
+/** Its head and base branches; a pull request the syncer has not read is known by the branch tmb opened it from. */
+function branchesText(pull: Row): string | null {
+  const head = pull['head_branch'] ?? pull['feature_name'];
+  if (!head) return null;
+  return pull['base_branch'] ? `${String(head)} → ${String(pull['base_branch'])}` : String(head);
+}
+
+function PullRequestSidebar({ pull, tasks }: { pull: Row; tasks: readonly PullRequestTask[] }) {
   const labels = listValues('labels')(pull);
+  const linkedTo = linkedWork(pull, tasks);
   return (
     <aside aria-label="Pull request details" className="min-w-0 md:order-last">
       <DescriptionList
@@ -188,7 +189,7 @@ function PullRequestSidebar({ pull }: { pull: Row }) {
             detail: pull['labels'] === null ? <span className="text-fg-muted">{NOT_READ}</span> : labels.length === 0 ? MUTED_DASH : <span className="flex flex-wrap gap-1">{labels.map((label) => <Label key={label}>{label}</Label>)}</span>,
           },
           { term: 'Milestone', detail: pull['milestone'] ? String(pull['milestone']) : MUTED_DASH },
-          ...(pull['link_source'] ? [{ term: 'Linked To', detail: `${pull['task_id'] ? 'Task' : 'Feature branch'}, ${LINK_SOURCE_WORDS[String(pull['link_source'])] ?? String(pull['link_source'])}` }] : []),
+          ...(pull['link_source'] && linkedTo ? [{ term: 'Linked To', detail: `${linkedTo}, ${LINK_SOURCE_WORDS[String(pull['link_source'])] ?? String(pull['link_source'])}` }] : []),
           { term: 'Head Commit', detail: <Sha sha={pull['head_commit']} /> },
           { term: 'Opened', detail: <RelativeTime value={pull['opened_at']} /> },
           ...(pull['merged_at'] ? [{ term: 'Merged', detail: <RelativeTime value={pull['merged_at']} /> }] : []),
@@ -214,6 +215,7 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
   const { pull_request: pull, failed_checks: failed, issues, tasks, issue_tasks: shares } = detail;
   const url = String(pull['url']);
   const size = sizeText(pull);
+  const branches = branchesText(pull);
   const commitCount = pull['commit_count'];
   return (
     <div className="space-y-6">
@@ -231,7 +233,7 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
               merged <RelativeTime value={pull['merged_at']} />
             </span>
           ) : null}
-          {pull['head_branch'] && pull['base_branch'] ? <span className="font-mono text-xs break-all">{`${String(pull['head_branch'])} → ${String(pull['base_branch'])}`}</span> : null}
+          {branches ? <span className="font-mono text-xs break-all">{branches}</span> : null}
           {size ? <span>{size}</span> : null}
           {typeof commitCount === 'number' ? <RemoteLink href={`${url}/commits`}>{`${exactCount(commitCount)} ${commitCount === 1 ? 'commit' : 'commits'}`}</RemoteLink> : null}
           <span aria-hidden="true">·</span>
@@ -240,7 +242,7 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
         <p className="text-sm text-fg-muted">This page mirrors the pull request. To change it, open it on GitHub.</p>
       </div>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_256px]">
-        <PullRequestSidebar pull={pull} />
+        <PullRequestSidebar pull={pull} tasks={tasks} />
         <div className="min-w-0 space-y-8">
           <Section title="Description">
             <Description body={pull['body']} />

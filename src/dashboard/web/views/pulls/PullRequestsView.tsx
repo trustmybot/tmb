@@ -1,4 +1,4 @@
-import { GitBranchIcon, GitPullRequestIcon, IssueOpenedIcon, LinkIcon, PersonIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
+import { GitPullRequestIcon, IssueOpenedIcon, LinkIcon, PersonIcon, TasklistIcon, XCircleIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import {
@@ -39,8 +39,10 @@ import { ChecksCell, NOT_READ, NOTHING_LINKED, pullRequestName, pullRequestTitle
 const STATE_ORDER = ['open', 'draft', 'merged', 'closed'];
 const stateWord = (r: Row) => statusLook(pullRequestStatus(r)).word;
 const CHECKS_ORDER = ['failed', 'pending', 'passed'];
-const LINKED_NAME: Readonly<Record<string, string>> = { task: 'Task', feature: 'Feature branch', issue: 'Issue only', unread: NOT_READ, nothing: 'Nothing' };
+const LINKED_NAME: Readonly<Record<string, string>> = { task: 'Task', issue: 'Issue', unread: NOT_READ, nothing: 'Nothing' };
 const LINKED_ORDER = Object.keys(LINKED_NAME);
+/** What a row is linked to: one linked through a feature branch reads as linked to the issues that branch serves. */
+const linkedTo = (r: Row) => (r['linked_to'] === 'feature' ? 'issue' : String(r['linked_to']));
 
 export const PULL_REQUEST_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
 
@@ -51,7 +53,7 @@ const pullRequestFilters = (rows: readonly Row[], account: string | null): reado
   { key: 'state', label: 'State', icon: GitPullRequestIcon, values: (r) => [stateWord(r)], name: capitalized, order: STATE_ORDER },
   { key: 'author', label: 'Author', icon: PersonIcon, multi: 'any', values: textValues('author'), noneLabel: 'No author', defaults: account === null ? [] : startingAuthors(rows, account) },
   { key: 'failed_check', label: 'Has a failed check', icon: XCircleIcon, values: (r) => [Number(r['failed_checks']) > 0 ? 'yes' : 'no'], name: capitalized, order: ['yes', 'no'] },
-  { key: 'linked_to', label: 'Linked to', icon: LinkIcon, values: textValues('linked_to'), name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER },
+  { key: 'linked_to', label: 'Linked to', icon: LinkIcon, values: (r) => [linkedTo(r)], name: (v) => LINKED_NAME[v] ?? v, order: LINKED_ORDER },
   intentField(intentsIn(rows)),
 ];
 
@@ -66,7 +68,7 @@ export const PULL_REQUEST_FILTER_PAIRS: readonly FilterPair[] = [
 const rank = (order: readonly string[], value: string) => (order.includes(value) ? order.indexOf(value) : order.length);
 
 function LinkedCell({ row }: { row: Row }) {
-  const linked = String(row['linked_to']);
+  const linked = linkedTo(row);
   if (linked === 'nothing') return <span className="text-fg-muted">{NOTHING_LINKED}</span>;
   if (linked === 'unread') return <span className="text-fg-muted">{NOT_READ}</span>;
   if (linked === 'issue') {
@@ -77,13 +79,11 @@ function LinkedCell({ row }: { row: Row }) {
       </span>
     );
   }
-  const own = linked === 'task';
-  const name = String(own ? row['task_title'] || `Task ${String(row['task_id'])}` : row['feature_name']);
-  const LinkedIcon = own ? TasklistIcon : GitBranchIcon;
+  const name = String(row['task_title'] || `Task ${String(row['task_id'])}`);
   return (
     <span className="flex max-w-56 items-center gap-1.5">
-      <LinkedIcon size={16} className="shrink-0 text-fg-muted" aria-label={LINKED_NAME[linked]} />
-      <a href={own ? hrefFor('task', row['task_id']) : hrefFor('feature', row['feature_id'])} title={name} className={`${ENTITY_LINK} min-w-0 truncate ${own ? '' : 'font-mono text-xs'}`} onClick={(e) => e.stopPropagation()}>
+      <TasklistIcon size={16} className="shrink-0 text-fg-muted" aria-label={LINKED_NAME['task']} />
+      <a href={hrefFor('task', row['task_id'])} title={name} className={`${ENTITY_LINK} min-w-0 truncate`} onClick={(e) => e.stopPropagation()}>
         {name}
       </a>
     </span>
@@ -133,11 +133,11 @@ export const PULL_REQUEST_COLUMNS: Column[] = [
     emptyLast: true,
     cell: (r) => <ChecksCell row={r} />,
   },
-  { key: 'linked_to', header: 'Linked to', sortValue: (r) => rank(LINKED_ORDER, String(r['linked_to'])), cell: (r) => <LinkedCell row={r} /> },
+  { key: 'linked_to', header: 'Linked to', sortValue: (r) => rank(LINKED_ORDER, linkedTo(r)), cell: (r) => <LinkedCell row={r} /> },
   { key: 'opened_at', header: 'Opened', cell: time('opened_at') },
 ];
 
-export const matchesPullRequest = (r: Row, needle: string) => matchesSearch(needle, [r['id'], r['title'], pullRequestName(r), r['author'], r['task_title'], r['feature_name'], ...listValues('labels')(r)]);
+export const matchesPullRequest = (r: Row, needle: string) => matchesSearch(needle, [r['id'], r['title'], pullRequestName(r), r['author'], r['task_title'], ...listValues('labels')(r)]);
 
 /** `account` is the selected account, whose pull requests the Author filter starts on until the address names an author. */
 export function PullRequestList({ rows, account = null }: { rows: Row[]; account?: string | null }) {
@@ -147,7 +147,7 @@ export function PullRequestList({ rows, account = null }: { rows: Row[]; account
   const shown = applyFilters(searched, fields, query.choice);
   return (
     <div className="space-y-4" {...scrollspyStops('Pull request')}>
-      <FilterBar list={query} rows={searched} searchLabel="Search pull requests" searchPlaceholder="Search by title, repo, number, author, label, task or feature branch" pairs={PULL_REQUEST_FILTER_PAIRS} />
+      <FilterBar list={query} rows={searched} searchLabel="Search pull requests" searchPlaceholder="Search by title, repo, number, author, label or task" pairs={PULL_REQUEST_FILTER_PAIRS} />
       <p className="sr-only" aria-live="polite">
         {shown.length} {shown.length === 1 ? 'pull request' : 'pull requests'}
       </p>
