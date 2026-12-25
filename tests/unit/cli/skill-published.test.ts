@@ -77,6 +77,8 @@ describe("tmb skill vet", () => {
     expect(vetted.out).toContain("SKILL.md  ");
     expect(vetted.out).toContain("allowed-tools: Read Bash");
     expect(vetted.out).toContain(`skill draft --from ${url} --path pdf-forms --commit ${commit}`);
+    expect(vetted.out).toContain("read it there");
+    expect(vetted.out).not.toContain("Read the files first");
     const json = JSON.parse((await skill(["vet", "--from", url, "--path", "pdf-forms", "--json"])).out);
     expect(json).toMatchObject({ tier: "unlisted", name: "pdf-forms", commit, allowedTools: "Read Bash" });
     expect(skillRows()).toEqual([]);
@@ -182,6 +184,10 @@ describe("the user's yes", () => {
     for (const args of [["install", "pdf-forms", "--role", "worker"], ["install", "pdf-forms", "--role", "worker", "--", "--from"]]) {
       expect((await gated(args, false)).allowed).toBe(false);
     }
+    // With nothing to install, the command refuses in its own words, so there is no yes to ask for.
+    expect((await gated(["install", "pdf-forms", "--role", "worker"])).asked).toEqual([]);
+    await skill(["draft", "--from", url, "--path", "pdf-forms", "--commit", commit]);
+    record.set("host_roles", { "claude-code": "planner" });
     expect((await gated(["install", "pdf-forms", "--role", "worker"])).asked).toHaveLength(1);
   });
 
@@ -192,7 +198,7 @@ describe("the user's yes", () => {
     const { out } = await gated(install);
     expect(out).toContain("  .claude/skills/pdf-forms  (read by Claude Code)");
     expect(out).toContain("  .agents/skills/pdf-forms  (read by Codex)");
-    expect(out.slice(-4)).toEqual(["Files: the draft in .tmb/skills/pdf-forms", `Origin: ${url}#pdf-forms@${commit}`, "Roles: worker, reviewer", "Last evaluation: none, so it has no scores"]);
+    expect(out.slice(-5)).toEqual(["Files: the draft in .tmb/skills/pdf-forms", `Origin: ${url}#pdf-forms@${commit}`, expect.stringContaining("delete .tmb/skills/pdf-forms.origin.json first"), "Roles: worker, reviewer", "Last evaluation: none, so it has no scores"]);
 
     // A run as Claude Code's skill_eval leaves it.
     const run = path.join(project, ".tmb", "skill-evals", "20260102T030405000Z-abcdef");

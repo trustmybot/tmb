@@ -100,6 +100,17 @@ export function filesHash(folder: string, files: readonly SkillFileEntry[] = fil
   return hash.digest("hex");
 }
 
+/** Runs `read`, which reads files of the project; one that cannot be read is refused by its name. */
+export function refuseUnreadable<T>(projectDir: string, read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    const { code, path: file } = error as { code?: unknown; path?: unknown };
+    if (error instanceof ValueError || typeof code !== "string" || typeof file !== "string") throw error;
+    throw new ValueError(`${path.relative(projectDir, file)} cannot be read (${code}); make it readable, or move it away, then try again`);
+  }
+}
+
 /** `filesHash` of what is at `folder`; null when that is no folder, holds a link or cannot be read, so it equals no approved hash. */
 export function hashOnDisk(folder: string): string | null {
   try {
@@ -109,16 +120,54 @@ export function hashOnDisk(folder: string): string | null {
   }
 }
 
+/** A hash of parts, each framed by its length so that no two lists of parts share one. */
+function framedHash() {
+  const hash = createHash("sha256");
+  const add = (...parts: (string | Buffer)[]) => {
+    for (const part of parts) hash.update(`${Buffer.byteLength(part)}\0`).update(part);
+  };
+  return { add, digest: () => hash.digest("hex") };
+}
+
+/** Whether a file may be run, as git keeps it: the one part of its mode a skill's use depends on. */
+const executableMark = ({ mode }: Stats) => ((mode & 0o111) === 0 ? "" : "executable");
+
+/**
+ * The files of `folder` that an install copies, as one hash that also tells where each file ends and
+ * whether it is executable, which the recorded `filesHash` does not. For a yes, never for the record.
+ */
+export function exactFilesHash(folder: string): string {
+  const { add, digest } = framedHash();
+  for (const file of filesOf(folder)) {
+    const full = path.join(folder, ...file.path.split("/"));
+    add(file.path, executableMark(lstatSync(full)), readFileSync(full));
+  }
+  return digest();
+}
+
+/** The path `folder` resolves to through the links among its parents, itself not followed; parents that are not there yet count as plain folders. */
+export function resolvedPlace(folder: string): string {
+  const parent = path.dirname(folder);
+  if (parent === folder) return folder;
+  return path.join(resolvedFolder(parent), path.basename(folder));
+}
+
+function resolvedFolder(folder: string): string {
+  try {
+    return realpathSync(folder);
+  } catch {
+    const place = resolvedPlace(folder);
+    return isLink(folder) ? path.resolve(path.dirname(place), readlinkSync(folder)) : place;
+  }
+}
+
 /**
  * Everything at `folder` as one hash, links, git's own folder and empty folders included, so that any change
- * shows; null when nothing is there. Unlike `filesHash` it is for a folder to delete, never for one to copy.
+ * shows, a file made executable too; null when nothing is there. Unlike `filesHash` it is for a folder to delete, never for one to copy.
  */
 export function contentsHash(folder: string): string | null {
   if (!isThere(folder)) return null;
-  const hash = createHash("sha256");
-  const add = (...parts: (string | Buffer)[]) => {
-    for (const part of parts) hash.update(`${part.length}\0`).update(part);
-  };
+  const { add, digest } = framedHash();
   const walk = (full: string, shown: string) => {
     const stat = lstatSync(full);
     try {
@@ -127,7 +176,7 @@ export function contentsHash(folder: string): string | null {
       if (stat.isDirectory() || (shown === "" && isFolder(full))) {
         add("folder", shown);
         for (const entry of readdirSync(full).sort()) walk(path.join(full, entry), `${shown}/${entry}`);
-      } else if (stat.isFile()) add("file", shown, readFileSync(full));
+      } else if (stat.isFile()) add("file", shown, executableMark(stat), readFileSync(full));
       else if (!stat.isSymbolicLink()) add("other", shown);
     } catch (error) {
       // What cannot be read is told apart by when it last changed.
@@ -135,7 +184,7 @@ export function contentsHash(folder: string): string | null {
     }
   };
   walk(folder, "");
-  return hash.digest("hex");
+  return digest();
 }
 
 const isFolder = (file: string) => statSync(file, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -158,14 +207,15 @@ export function dropExcludeLine(projectDir: string, folder: string): void {
   removeExcludeLine(file, line);
 }
 
-/** Copies `files` of `from` into `to`; refuses when what landed there does not have the hash `expected`. */
-function copyFiles(from: string, to: string, files: readonly SkillFileEntry[], expected: string | undefined): void {
+/** Copies `files` of `from` into `to`; refuses when what landed there does not have the hash `hash`, or `from` no longer the hash `exact`. */
+function copyFiles(from: string, to: string, files: readonly SkillFileEntry[], { hash, exact }: Pick<Placing, "hash" | "exact">): void {
   for (const file of files) {
     const target = path.join(to, ...file.path.split("/"));
     mkdirSync(path.dirname(target), { recursive: true });
     copyFileSync(path.join(from, ...file.path.split("/")), target);
   }
-  if (expected !== undefined && filesHash(to) !== expected) throw new ValueError(`the files in ${from} changed while they were copied, so nothing was changed; run the command again`);
+  const changed = (hash !== undefined && filesHash(to) !== hash) || (exact !== undefined && exactFilesHash(from) !== exact);
+  if (changed) throw new ValueError(`the files in ${from} changed while they were copied, so nothing was changed; run the command again`);
 }
 
 /** Deletes `folder` and each parent folder from `topmost` down that was made for it and is empty again. */
@@ -185,11 +235,13 @@ export type Placing = {
   from: string;
   /** The hash its files must have; each copy made is checked against it. Left out, any files are copied. */
   hash?: string;
+  /** The `exactFilesHash` of `from` that the user's yes covers; it must still hold once each copy is made. */
+  exact?: string;
   /** Folders to make; one that is there by then is refused. */
   add: readonly string[];
   /** Unedited copies whose files make way for those of `from`. */
   replace?: readonly string[];
-  /** Folders that hold the files already and are held from now on. */
+  /** Folders that hold the files already, or are held already, and are held from now on. */
   joined?: readonly string[];
   /** Whether each folder made or joined gets its line in `.git/info/exclude`, as a published skill's does. */
   keepOutOfGit: boolean;
@@ -200,7 +252,7 @@ export type Placing = {
  * included, every folder and exclude line made here is taken back and every replaced copy is put
  * back, before the error is thrown.
  */
-export function placeCopies<T>({ projectDir, from, hash, add, replace = [], joined = [], keepOutOfGit }: Placing, record: () => T): T {
+export function placeCopies<T>({ projectDir, from, hash, exact, add, replace = [], joined = [], keepOutOfGit }: Placing, record: () => T): T {
   const undo: (() => void)[] = [];
   let backups: string | null = null;
   try {
@@ -214,7 +266,7 @@ export function placeCopies<T>({ projectDir, from, hash, add, replace = [], join
         const topmost = mkdirSync(folder, { recursive: true }) ?? folder;
         undo.push(() => takeBack(folder, topmost));
         made.add(realpathSync(folder));
-        copyFiles(from, folder, files, hash);
+        copyFiles(from, folder, files, { hash, exact });
       }
     }
     for (const { file, line } of excludes.values()) {
@@ -229,7 +281,7 @@ export function placeCopies<T>({ projectDir, from, hash, add, replace = [], join
         cpSync(backup, folder, { recursive: true });
       });
       rmSync(folder, { recursive: true, force: true });
-      copyFiles(from, folder, files, hash);
+      copyFiles(from, folder, files, { hash, exact });
     }
     const recorded = record();
     if (backups !== null) rmSync(backups, { recursive: true, force: true });

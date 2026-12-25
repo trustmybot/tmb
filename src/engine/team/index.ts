@@ -8,12 +8,12 @@ export { LOADED_FILES, parseRoleFolder, PLANNER_FILE, REVIEWER_FILE, ROLE_RULES_
 export { FORMER_SKILLS, type Skill, SKILLS, skillOf } from "./skills.ts";
 export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./prompt-headers.ts";
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./prompt-types.ts";
-export { detachRoleFromProjectSkills, type KeptSkillCopy, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillRemoval, projectSkillsOf, readSkillRemoval, removeSkill, shellWord, shownSource, skillInForce, type SkillRemovalReading } from "./project-skills.ts";
+export { detachRoleFromProjectSkills, type KeptSkillCopy, listProjectSkills, moveAwayStep, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillRemoval, projectSkillsOf, readSkillRemoval, removeSkill, shellWord, shownSource, skillInForce, type SkillRemovalReading } from "./project-skills.ts";
 export { hashOnDisk, type ProjectSkillHost, type SkillFileEntry, skillTargets } from "./skill-copies.ts";
 export { restoreSkills, type SkillRestoreResult } from "./skill-restore.ts";
 export { draftCommandOf, publishedSkillSource, publishedSourceOf, type PublishedSkillSource, type PublishedSkillVet, type SkillOrigin, vetPublishedSkill } from "./published-skills.ts";
 export { checkSkillFolder } from "./skill-check.ts";
-export { draftInstalledSkill, draftPublishedSkill, SKILL_DRAFTS_DIR, type SkillDraft } from "./skill-drafts.ts";
+export { draftInstalledSkill, draftPublishedSkill, originPath, SKILL_DRAFTS_DIR, type SkillDraft } from "./skill-drafts.ts";
 export { installSkill, readSkillInstall, type SkillInstall, type SkillInstallReading } from "./skill-install.ts";
-export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, foldersWithoutSkillFile, type HostAgentFile, isMissingDetail, markMissingProjectSkills, type MissingProjectSkills, noDrift, skillFolderStanding, type TeamFilesHost } from "./extension-drift.ts";
+export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, foldersWithoutSkillFile, type HostAgentFile, isMissingDetail, markMissingProjectSkills, type MissingProjectSkills, noDrift, skillFolderStanding, type TeamFilesHost, undecidedSkills } from "./extension-drift.ts";
 export { SKILL_NAME } from "./prompt-headers.ts";

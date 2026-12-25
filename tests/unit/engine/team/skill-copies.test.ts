@@ -5,7 +5,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
 import path from "node:path";
 import { draftPublishedSkill, markMissingProjectSkills, type ProjectSkillHost, restoreSkills } from "../../../../src/engine/index.ts";
 import { HUMAN } from "../../../../src/engine/record/index.ts";
-import { placeCopies } from "../../../../src/engine/team/skill-copies.ts";
+import { exactFilesHash, filesHash, placeCopies } from "../../../../src/engine/team/skill-copies.ts";
 import { excludeLines, git } from "../../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 import { addTestCase, skillText, writeSkillFolder } from "../../../lib/skill-folder.ts";
@@ -75,6 +75,20 @@ describe("an install that fails", () => {
     expect(existsSync(at(".two"))).toBe(false);
     expect(place({ add: [], replace: [at(".one/skills/tidy")] })).toThrow("changed while they were copied");
     expect(read(".one/skills/tidy/SKILL.md")).toBe(skillText("tidy", "v1"));
+  });
+
+  test("takes back a copy whose source no longer has the exact files the yes covers, though the recorded hash is the same", () => {
+    writeSkill("from", "v1");
+    write("from/run.sh", "echo hi\n");
+    const [hash, exact] = [filesHash(at("from")), exactFilesHash(at("from"))];
+    const place = () => placeCopies({ projectDir: project, from: at("from"), hash, exact, add: [at(".one/skills/tidy")], keepOutOfGit: false }, () => {});
+    chmodSync(at("from/run.sh"), 0o755);
+    expect(filesHash(at("from"))).toBe(hash);
+    expect(place).toThrow("changed while they were copied");
+    expect(existsSync(at(".one"))).toBe(false);
+    chmodSync(at("from/run.sh"), 0o644);
+    place();
+    expect(read(".one/skills/tidy/run.sh")).toBe("echo hi\n");
   });
 
   test("at a later folder takes the earlier ones back, and changes neither the row nor its neighbours", () => {

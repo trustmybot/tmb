@@ -1,11 +1,11 @@
 // A skill's draft (trustmybot/tmb#112): its folder in tmb's own folder, which no host reads and git does
 // not show, so nothing loads it before the user approves it. A published skill's draft has an origin,
 // kept in a file beside the folder so that it is no part of the skill's files or of their hash.
-import { lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME, runningName } from "../platform/index.ts";
 import { type Store, ValueError } from "../record/index.ts";
-import { heldFolders, sha256Of, shellWord, shownSource, skillInForce, skillNameOf, withFolders } from "./project-skills.ts";
+import { heldFolders, moveAwayStep, sha256Of, shellWord, shownSource, skillInForce, skillNameOf, undecidedFolders, withFolders } from "./project-skills.ts";
 import { draftCommandOf, type PublishedSkillSource, publishedSourceOf, type SkillOrigin, withPublishedSkill } from "./published-skills.ts";
 import { copyFolder, hashOnDisk, isFile, isThere, placeCopies, type ProjectSkillHost, skillTargets } from "./skill-copies.ts";
 
@@ -22,39 +22,27 @@ export type SkillDraft = {
 };
 
 const draftPath = (name: string) => `${SKILL_DRAFTS_DIR}/${name}`;
-/** A skill's name holds no dot, so no draft's folder has this name. */
-const originPath = (name: string) => `${draftPath(name)}.origin.json`;
+/** The origin file of the draft `name`, from the project. A skill's name holds no dot, so no draft's folder has this name. */
+export const originPath = (name: string) => `${draftPath(name)}.origin.json`;
 
-/** Which folder an origin was written for, so that one left behind is not taken for a folder made later under the same name. */
-type FolderIdentity = { inode: number; born?: number };
-
-function identityOf(folder: string): FolderIdentity {
-  const { ino, birthtimeMs, ctimeMs } = statSync(folder);
-  // A file system that keeps no time of birth gives the last change in its place, which an edit moves.
-  return { inode: ino, ...(birthtimeMs > 0 && birthtimeMs !== ctimeMs ? { born: birthtimeMs } : {}) };
-}
-
-function isSameFolder(folder: string, made: unknown): boolean {
-  const { inode, born } = (made ?? {}) as Partial<Record<keyof FolderIdentity, unknown>>;
-  const { ino, birthtimeMs } = lstatSync(folder);
-  return inode === ino && (born === undefined || born === birthtimeMs);
-}
-
+/**
+ * What the origin file beside the draft says, whatever the folder's inode or dates, which a copy or a
+ * restored backup changes. One left behind counts for a folder written later under the name: the lines
+ * before the yes name the origin and the file.
+ */
 function originOf(projectDir: string, name: string): SkillOrigin | null {
   const file = copyFolder(projectDir, originPath(name));
   if (!isThere(file)) return null;
+  const text = readFileSync(file, "utf8");
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(file, "utf8"));
+    parsed = JSON.parse(text);
   } catch {
     parsed = null;
   }
-  const { url, path: folder, commit, folder: made } = (parsed ?? {}) as Record<string, unknown>;
-  if (made !== undefined && !isSameFolder(copyFolder(projectDir, draftPath(name)), made)) {
-    throw new ValueError(`${originPath(name)} is of an earlier draft, not of the folder ${draftPath(name)} that is there now; delete that file when the skill is written in the project, or delete both and make the draft again`);
-  }
+  const { url, path: folder, commit } = (parsed ?? {}) as Record<string, unknown>;
   if (typeof url === "string" && typeof folder === "string" && typeof commit === "string") return { url, path: folder, commit };
-  throw new ValueError(`${originPath(name)} does not say where the draft came from; delete it and ${draftPath(name)}, then make the draft again`);
+  throw new ValueError(`${originPath(name)} does not say where the draft came from; delete it and move ${draftPath(name)} away, make the draft again, then copy the fitted files back into it`);
 }
 
 /** The draft of the skill `name`; null when there is none. */
@@ -71,7 +59,7 @@ export function deleteSkillDraft(projectDir: string, name: string): void {
   rmSync(copyFolder(projectDir, originPath(name)), { force: true });
 }
 
-/** Copies the files of `from` into the draft folder of `name`, with its origin. Refuses a draft that is there, and leaves nothing behind when it fails. */
+/** Copies the files of `from` into the draft folder of `name`, with its origin. Refuses a draft or an origin file that is there, and leaves nothing behind when it fails. */
 function makeDraft(projectDir: string, name: string, from: string, origin: SkillOrigin | null, hash?: string): SkillDraft {
   const relative = draftPath(name);
   const folder = copyFolder(projectDir, relative);
@@ -79,16 +67,12 @@ function makeDraft(projectDir: string, name: string, from: string, origin: Skill
     throw new ValueError(`there is a draft of ${name} already in ${relative}; install it, or discard it with \`rm -rf ${shellWord(relative)} ${shellWord(originPath(name))}\`, then make the draft again`);
   }
   const file = copyFolder(projectDir, originPath(name));
+  if (isThere(file)) throw new ValueError(`${originPath(name)} is there without its draft folder ${relative}; put the folder back if you moved it, or delete ${originPath(name)}, then make the draft again`);
   mkdirSync(path.dirname(file), { recursive: true });
-  const writeOrigin = (of?: FolderIdentity) => writeFileSync(file, `${JSON.stringify({ ...origin, ...(of === undefined ? {} : { folder: of }) }, null, 2)}\n`);
-  // One left behind by a draft whose folder is gone says nothing of this one.
-  rmSync(file, { force: true });
   // Written first, so a draft cut short is never taken for a skill written in the project.
-  if (origin !== null) writeOrigin();
+  if (origin !== null) writeFileSync(file, `${JSON.stringify(origin, null, 2)}\n`);
   try {
-    placeCopies({ projectDir, from, add: [folder], keepOutOfGit: false, ...(hash === undefined ? {} : { hash }) }, () => {
-      if (origin !== null) writeOrigin(identityOf(folder));
-    });
+    placeCopies({ projectDir, from, add: [folder], keepOutOfGit: false, ...(hash === undefined ? {} : { hash }) }, () => {});
   } catch (error) {
     rmSync(file, { force: true });
     throw error;
@@ -118,6 +102,8 @@ export function draftInstalledSkill(store: Store, hosts: readonly ProjectSkillHo
   const install = `\`${runningName()} skill install ${skill} --role <role>\``;
   if (approved === null) throw new ValueError(`an older tmb installed ${skill} and recorded no hash of its files, so no copy is known to be the approved one; the user runs ${install} once, which records it, then make the draft`);
   const targets = skillTargets(hosts, projectDir, skill);
+  const undecided = undecidedFolders(row, targets);
+  if (undecided.length > 0) throw new ValueError(`no copy of ${skill} is known to be the approved one; ${moveAwayStep(undecided)}, then the user runs ${install} to approve it, then make the draft`);
   const holding = heldFolders(row, targets);
   const from = withFolders(holding, targets.map(({ relative }) => relative)).map((relative) => copyFolder(projectDir, relative)).find((folder) => hashOnDisk(folder) === approved);
   if (from === undefined) {

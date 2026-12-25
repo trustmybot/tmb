@@ -2,8 +2,8 @@
 // project skills whose skill file is gone, and skill folders or agent files the record does not
 // hold, which no work is routed to. It reads only and is a warning at most.
 import path from "node:path";
-import { extensionDrift, foldersWithoutSkillFile, hostsSetUp, type ExtensionDiskHost, isMissingDetail, noDrift, PROJECT_SKILL_SOURCE, type ProjectSkillHost, publishedSourceOf, type Settings, shellWord, shownSource, SKILLS, type Store } from "../../../engine/index.ts";
-import { skillFolderAdvice } from "../skill-advice.ts";
+import { extensionDrift, foldersWithoutSkillFile, hostsSetUp, type ExtensionDiskHost, isMissingDetail, noDrift, PROJECT_SKILL_SOURCE, type ProjectSkillHost, publishedSourceOf, type Settings, shellWord, shownSource, SKILLS, type Store, undecidedSkills } from "../../../engine/index.ts";
+import { skillFolderAdvice, undecidedAdvice } from "../skill-advice.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural } from "./use.ts";
 
@@ -50,15 +50,17 @@ export function extensionsCheck(env: DoctorEnv, projectDir: string, store: Store
     // A folder named as a skill of tmb's own is a host file: that check names it and what settles it.
     return { ...drift, untrackedSkills: drift.untrackedSkills.filter(({ name }) => !SHIPPED_SKILLS.has(name)) };
   });
-  if (drifts.every(noDrift)) return finding(CHECK, { status: "ok", summary: "the record's extensions and the files on disk agree" });
+  const readers = hosts.map(({ skills }) => skills);
+  const undecided = undecidedSkills(store, readers, projectDir);
+  if (undecided.length === 0 && drifts.every(noDrift)) return finding(CHECK, { status: "ok", summary: "the record's extensions and the files on disk agree" });
   const tmb = env.program.name;
   const shown = (file: string) => path.relative(projectDir, file);
-  const readers = hosts.map(({ skills }) => skills);
   const folderAdvice = (name: string, folder: string) => skillFolderAdvice(store, readers, projectDir, name, shown(folder).split(path.sep).join("/"));
   const missingAdvice = (name: string, file: string) =>
     foldersWithoutSkillFile(readers, projectDir, name).includes(shown(path.dirname(file)).split(path.sep).join("/")) ? folderAdvice(name, path.dirname(file)) : `run \`${tmb} skill restore\``;
   // A broken row is the record's own, so each host's check names it: it is listed once.
   const details = [
+    ...undecided.map(({ name, folders }) => `nothing tells which of ${folders.join(" and ")} is the copy of ${name} that an older tmb installed: ${undecidedAdvice(name, folders)}`),
     ...new Set(
       drifts.flatMap((drift) => [
         ...drift.missingSkills.map(({ name, file }) => `project skill ${name} is installed but ${shown(file)} is missing: ${missingAdvice(name, file)}, or run \`${tmb} skill remove ${name}\``),

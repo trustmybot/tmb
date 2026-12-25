@@ -12,6 +12,7 @@ import {
   installSkill,
   listProjectSkills,
   openProjectStore,
+  originPath,
   type ProjectSkill,
   type ProjectSkillHost,
   type ProjectSkillRemoval,
@@ -41,7 +42,7 @@ import {
 } from "../../engine/index.ts";
 import { type Approved, HUMAN, listed, parseWithJson, ParsedCommand, UsageError } from "../program/index.ts";
 import { cannotOpenLine, JSON_NOTE, type RecordContext } from "./record.ts";
-import { installCommandOf, skillFolderAdvice } from "./skill-advice.ts";
+import { installCommandOf, skillFolderAdvice, undecidedAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
 
 type SkillRequest =
@@ -69,7 +70,7 @@ function vetLines(vet: PublishedSkillVet): string {
     `  files:`,
     ...files,
     `  allowed-tools: ${vet.allowedTools ?? "(none)"}`,
-    "Read the files first. To make a draft of it, pinned to this commit, which the planner fits to tmb and the project's hosts before you install it:",
+    "The vet keeps none of these files. Make a draft of it, pinned to this commit, and read it there; the planner then fits it to tmb and the project's hosts before you install it:",
     `  ${vet.draft}`,
   ].join("\n");
 }
@@ -87,8 +88,9 @@ function restoreLines({ restored, left, unrestorable }: SkillRestoreResult, advi
   const lines = [
     ...restored.map(({ name, copied, reinstalled }) => `Restored ${name}${copied.length === 0 ? "" : ` into ${copied.join(", ")}`}${reinstalled ? " (installed again)" : ""}.`),
     ...left.map(({ name, folder }) => `Left ${folder}: its files are not the approved ones of ${name}; ${adviceFor(name, folder)}.`),
-    ...unrestorable.map(({ name, source, reason, error }) => {
+    ...unrestorable.map(({ name, source, reason, folders = [], error }) => {
       if (reason === "failed") return `Could not restore ${name}: ${error}`;
+      if (reason === "undecided") return `Could not restore ${name}: nothing tells which of ${folders.join(" and ")} is the copy an older tmb installed; ${undecidedAdvice(name, folders)}.`;
       const why = reason === "no_hash" ? "an older tmb installed it and recorded no hash of its files" : "no copy has the approved files";
       // Its approved files are the fitted ones, which its commit does not hold.
       const origin = publishedSourceOf(source ?? "");
@@ -142,6 +144,7 @@ function installPlanLines(projectDir: string, { name, roles, from, draft, hash, 
   return [
     `Files: ${draft ? "the draft in " : ""}${from}`,
     `Origin: ${origin === null ? "written in the project" : publishedSkillSource(origin.url, origin.path, origin.commit)}`,
+    ...(draft && origin !== null ? [`  as ${originPath(name)} says; if the draft was written in the project instead, delete ${originPath(name)} first`] : []),
     `Roles: ${roles.join(", ")}`,
     `Last evaluation: ${evaluated}`,
   ];
@@ -243,7 +246,7 @@ export class SkillCommand extends ParsedCommand<SkillRequest> {
   tmb skill remove <name>   Delete each copy tmb holds and mark the skill removed; a copy edited
                             since it was approved is kept and named. The copy of an older tmb
                             that recorded no hash is deleted as it is, which the lines before
-                            the yes say (the user only, on a terminal)
+                            the yes say; when several folders differ, all are kept (the user only, on a terminal)
 ${JSON_NOTE}`;
   }
 

@@ -10,7 +10,7 @@ import { rmSync } from "node:fs";
 import { withoutCredentials } from "../platform/index.ts";
 import { type Actor, type Extension, ROLES, type Store, ValueError } from "../record/index.ts";
 import { SKILL_NAME } from "./prompt-headers.ts";
-import { contentsHash, copyFolder, dropExcludeLine, hashOnDisk, isThere, type ProjectSkillHost, type SkillTarget, skillTargets } from "./skill-copies.ts";
+import { contentsHash, copyFolder, dropExcludeLine, hashOnDisk, isThere, type ProjectSkillHost, resolvedPlace, type SkillTarget, skillTargets } from "./skill-copies.ts";
 
 /** The source an installed project skill is recorded under: written in the project, not published. */
 export const PROJECT_SKILL_SOURCE = "project";
@@ -79,18 +79,35 @@ function copiesOf(extension: Extension): string[] | null {
 }
 
 /**
+ * The folders of `targets` among which nothing tells an older build's one copy from a folder of the
+ * user's own, as its row names no folder: several are there, and none has the approved files or, with
+ * no hash recorded, they differ. Empty when the copy is known.
+ */
+export function undecidedFolders(extension: Extension, targets: readonly SkillTarget[]): string[] {
+  if (copiesOf(extension) !== null) return [];
+  const there = targets.filter((target) => isThere(target.folder));
+  if (there.length < 2) return [];
+  const approved = sha256Of(extension);
+  const hashes = there.map((target) => hashOnDisk(target.folder));
+  const known = approved === null ? !hashes.includes(null) && new Set(hashes).size === 1 : hashes.includes(approved);
+  return known ? [] : there.map(({ relative }) => relative);
+}
+
+/** What settles the undecided `folders`: with one left, it is the skill's copy. */
+export const moveAwayStep = (folders: readonly string[]): string => `move away each of ${folders.join(" and ")} that is not the skill`;
+
+/**
  * The folders the record holds copies of `extension` in. An older build's row names none: it placed
  * one, for the first host set up. A host added since can come first, so a target with the approved
- * files is taken before one that is only there. With a hash, and several there of which none has the
- * approved files, nothing tells the edited copy from a folder of the user's own, so none is held.
+ * files is taken before one that is only there. While that copy is undecided, none is held.
  */
 export function heldFolders(extension: Extension, targets: readonly SkillTarget[]): string[] {
   const copies = copiesOf(extension);
   if (copies !== null) return copies;
   const there = targets.filter((target) => isThere(target.folder));
   const approved = sha256Of(extension);
+  if (undecidedFolders(extension, targets).length > 0) return [];
   const intact = approved === null ? undefined : there.find((target) => hashOnDisk(target.folder) === approved);
-  if (intact === undefined && approved !== null && there.length > 1) return [];
   const placed = intact ?? there[0] ?? targets[0];
   return placed === undefined ? [] : [placed.relative];
 }
@@ -207,8 +224,8 @@ export type SkillRemovalReading = {
   published: boolean;
   /** Whether the record holds the approved hash; with none, nothing tells whether a copy was edited, so it is deleted as it is. */
   hashed: boolean;
-  /** The folders deleted, each with the hash of all it holds; null for one that is not there. */
-  deletes: { folder: string; contents: string | null }[];
+  /** The folders deleted, each with the path it resolves to and the hash of all it holds; null for one that is not there. */
+  deletes: { folder: string; place: string; contents: string | null }[];
   /** The folders kept. */
   keeps: KeptSkillCopy[];
 };
@@ -231,7 +248,7 @@ export function readSkillRemoval(store: Store, hosts: readonly ProjectSkillHost[
     const folder = copyFolder(projectDir, relative);
     const reason = !holding.includes(relative) ? "not_held" : approved !== null && hashOnDisk(folder) !== approved ? "edited" : null;
     if (reason !== null && isThere(folder)) keeps.push({ folder: relative, reason, delete: `rm -rf ${shellWord(relative)}` });
-    else if (reason !== "not_held") deletes.push({ folder: relative, contents: contentsHash(folder) });
+    else if (reason !== "not_held") deletes.push({ folder: relative, place: resolvedPlace(folder), contents: contentsHash(folder) });
   }
   return { action: "remove", name: skill, id: held.id, published: held.source !== PROJECT_SKILL_SOURCE, hashed: approved !== null, deletes, keeps };
 }

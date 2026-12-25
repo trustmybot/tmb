@@ -6,7 +6,7 @@
 // file names no host path.
 import path from "node:path";
 import type { Actor, ExtensionKind, Store } from "../record/index.ts";
-import { brokenDetail, heldFolders, listProjectSkills, sha256Of, shownSource, skillInForce, withFolders } from "./project-skills.ts";
+import { brokenDetail, heldFolders, listProjectSkills, sha256Of, shownSource, skillInForce, undecidedFolders, withFolders } from "./project-skills.ts";
 import { copyFolder, hashOnDisk, isFile, isThere, type ProjectSkillHost, skillTargets } from "./skill-copies.ts";
 import { publishedSourceOf, type SkillOrigin } from "./published-skills.ts";
 import { MISSING_DETAIL } from "./skill-restore.ts";
@@ -128,9 +128,19 @@ export type SkillFolderStanding = {
   intactElsewhere: boolean;
   /** Whether another copy the record holds was edited, which the user may approve. */
   editedElsewhere: boolean;
+  /** The folders among which nothing tells the skill's copy, when that is so. */
+  undecided: string[];
   /** Where a published skill came from; null for one written in the project. */
   origin: SkillOrigin | null;
 };
+
+/** The installed skills with several folders of `hosts` there, among which nothing tells the skill's copy. */
+export function undecidedSkills(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string): { name: string; folders: string[] }[] {
+  return store
+    .listExtensions({ kind: "skill", state: "installed" })
+    .map((row) => ({ name: row.name, folders: undecidedFolders(row, skillTargets(hosts, projectDir, row.name)) }))
+    .filter(({ folders }) => folders.length > 0);
+}
 
 /** How the folder `relative` of the skill `name` stands. Reads only. */
 export function skillFolderStanding(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, relative: string): SkillFolderStanding {
@@ -146,6 +156,7 @@ export function skillFolderStanding(store: Store, hosts: readonly ProjectSkillHo
     held: holding.includes(relative),
     intactElsewhere: others.some(intact),
     editedElsewhere: targets.some((target) => target.relative !== relative && holding.includes(target.relative) && hasFile(target.relative) && !intact(target.relative)),
+    undecided: row === undefined ? [] : undecidedFolders(row, targets),
     origin: publishedSourceOf((row === undefined ? null : shownSource(row)) ?? ""),
   };
 }

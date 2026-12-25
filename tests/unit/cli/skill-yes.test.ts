@@ -2,7 +2,7 @@
 // the origin, the roles and the folders the lines before it named, and no folder tmb said it would leave.
 // Each run goes through the command line, its question and the hosts tmb ships.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { HUMAN } from "../../../src/cli/program/index.ts";
 import { excludeLines, git } from "../../lib/git.ts";
@@ -56,6 +56,18 @@ const drafts = {
   published: draftPublished,
 };
 const KINDS = ["project", "published"] as const;
+
+/** Splits a notes.md that holds NUL bytes into two files that the recorded hash cannot tell from it. */
+function splitNotes(folder: string) {
+  write(`${folder}/notes.md`, "safe");
+  write(`${folder}/run.sh`, "rm -rf x");
+}
+
+/** Replaces the folder `relative` by a link to it, moved elsewhere in the project. */
+function swapForLink(relative: string) {
+  renameSync(at(relative), at("moved"));
+  symlinkSync(at("moved"), at(relative));
+}
 
 /** Installs a skill of either kind for the hosts `ids`. */
 async function installed(kind: (typeof KINDS)[number], ...ids: string[]) {
@@ -124,12 +136,99 @@ describe("an install after something changed while the question waited", () => {
     expect(row()).toEqual(before!);
   });
 
-  test("installs nothing when no lines could be made, though the skill is there by the time of the yes", async () => {
-    const asked = await askSkill(project, INSTALL, () => writeSkill(DRAFT, "Late."));
-    expect(asked.plan).toEqual([]);
+  test.each(KINDS)("installs nothing of a %s skill's draft with a file split in two, though the recorded hash stays the same", async (kind) => {
+    await drafts[kind]();
+    write(`${DRAFT}/notes.md`, "safe\0run.sh\0rm -rf x");
+    const before = filesHashOf(at(DRAFT));
+    const asked = await askSkill(project, INSTALL, () => splitNotes(DRAFT));
+    expect(filesHashOf(at(DRAFT))).toBe(before);
     expect(asked.code).toBe(1);
-    expect(asked.after).toContain("was not shown before the yes");
+    expect(asked.after).toContain("tidy: the files changed after you were shown");
+    expect([existsSync(at(CLAUDE)), existsSync(at(AGENTS)), row()]).toEqual([false, false, undefined]);
+  });
+
+  test.each(KINDS)("installs nothing of a %s skill's draft with a file made executable", async (kind) => {
+    await drafts[kind]();
+    write(`${DRAFT}/run.sh`, "echo hi\n");
+    const asked = await askSkill(project, INSTALL, () => chmodSync(at(`${DRAFT}/run.sh`), 0o755));
+    expect(asked.code).toBe(1);
+    expect(asked.after).toContain("tidy: the files changed after you were shown");
     expect([existsSync(at(CLAUDE)), row()]).toEqual([false, undefined]);
+
+    expect((await run(...INSTALL)).code).toBe(0);
+    expect(statSync(at(`${CLAUDE}/run.sh`)).mode & 0o111).not.toBe(0);
+  });
+
+  test.each(["split in two", "made executable"])("changes no copy when a file of an installed one was %s", async (change) => {
+    writeSkill(DRAFT, "Approved.");
+    write(`${DRAFT}/notes.md`, "safe\0run.sh\0rm -rf x");
+    expect((await run(...INSTALL)).code).toBe(0);
+    const before = row();
+    const alter = () => (change === "split in two" ? splitNotes(AGENTS) : chmodSync(at(`${AGENTS}/notes.md`), 0o755));
+    const roles = await askSkill(project, ["install", "tidy", "--role", "reviewer"], alter);
+    expect(roles.code).toBe(1);
+    expect(roles.after).toContain("run the command again");
+    expect(row()).toEqual(before!);
+  });
+
+  test.each([".claude", ".claude/skills"])("installs nothing when %s became a link to a copy of itself", async (parent) => {
+    mkdirSync(at(".claude/skills"), { recursive: true });
+    writeSkill(DRAFT, "Mine.");
+    const asked = await askSkill(project, INSTALL, () => swapForLink(parent));
+    expect(asked.code).toBe(1);
+    expect(asked.after).toContain("tidy: the path a folder resolves to changed after you were shown");
+    expect([existsSync(at(CLAUDE)), existsSync(at(AGENTS)), row()]).toEqual([false, false, undefined]);
+  });
+
+  test("installs nothing when a host's folder that was not there became a link, to nothing included", async () => {
+    writeSkill(DRAFT, "Mine.");
+    mkdirSync(at("elsewhere"));
+    for (const target of ["elsewhere", "nowhere"]) {
+      const asked = await askSkill(project, INSTALL, () => symlinkSync(target, at(".claude")));
+      expect(asked.code).toBe(1);
+      expect(asked.after).toContain("tidy: the path a folder resolves to changed");
+      rmSync(at(".claude"));
+    }
+    expect([existsSync(at("elsewhere/skills")), existsSync(at("nowhere")), row()]).toEqual([false, false, undefined]);
+    // A plain folder made meanwhile changes nothing that was shown.
+    expect((await askSkill(project, INSTALL, () => mkdirSync(at(".claude")))).code).toBe(0);
+  });
+});
+
+describe("with no lines to show, the refusal is printed and no yes is asked", () => {
+  const refused = async (args: string[], reason: string) => {
+    const asked = await run(...args);
+    expect([asked.code, asked.question, asked.plan]).toEqual([1, "", []]);
+    expect(asked.after).toContain(reason);
+  };
+
+  test("for an install with no draft, one that fails the check, and a remove of a skill that is not installed", async () => {
+    await refused(INSTALL, "no draft of tidy");
+    writeSkill(DRAFT, "Mine.");
+    write(`${DRAFT}/SKILL.md`, "---\nname: tidy\n---\n");
+    await refused(INSTALL, "the frontmatter has no description");
+    await refused(REMOVE, "no project skill tidy is installed");
+    expect(row()).toBeUndefined();
+  });
+
+  test.each(["SKILL.md", "notes.md", "references"])("for a draft whose %s cannot be read, which it names", async (name) => {
+    writeSkill(DRAFT, "Mine.");
+    write(`${DRAFT}/notes.md`, "x");
+    mkdirSync(at(`${DRAFT}/references`));
+    chmodSync(at(`${DRAFT}/${name}`), 0o000);
+    try {
+      await refused(INSTALL, `${DRAFT}/${name} cannot be read`);
+    } finally {
+      chmodSync(at(`${DRAFT}/${name}`), 0o755);
+    }
+    expect(row()).toBeUndefined();
+  });
+
+  test("for a draft whose origin file cannot be read, which it does not say to delete", async () => {
+    await draftPublished();
+    chmodSync(at(ORIGIN), 0o000);
+    await refused(INSTALL, `${ORIGIN} cannot be read`);
+    expect((await run(...INSTALL)).after).not.toContain("delete");
   });
 });
 
@@ -156,12 +255,21 @@ describe("a remove after something changed while the question waited", () => {
     expect(row()!.state).toBe("installed");
   });
 
-  test("deletes nothing when no lines could be made, though the skill is installed by the time of the yes", async () => {
-    writeSkill(CLAUDE, "Old.");
-    const asked = await askSkill(project, REMOVE, () => recordOld({}));
-    expect(asked.plan).toEqual([]);
+  test.each(["split in two", "made executable"])("deletes nothing when a file was %s", async (change) => {
+    writeSkill(DRAFT, "Approved.");
+    write(`${DRAFT}/notes.md`, "safe\0run.sh\0rm -rf x");
+    expect((await run(...INSTALL)).code).toBe(0);
+    const asked = await askSkill(project, REMOVE, () => (change === "split in two" ? splitNotes(CLAUDE) : chmodSync(at(`${CLAUDE}/notes.md`), 0o755)));
     expect(asked.code).toBe(1);
-    expect([existsSync(at(CLAUDE)), row()!.state]).toEqual([true, "installed"]);
+    expect([existsSync(at(CLAUDE)), existsSync(at(AGENTS)), row()!.state]).toEqual([true, true, "installed"]);
+  });
+
+  test.each([".claude", ".claude/skills"])("deletes nothing when %s became a link to a copy of itself", async (parent) => {
+    await installed("project", "claude-code", "codex");
+    const asked = await askSkill(project, REMOVE, () => swapForLink(parent));
+    expect(asked.code).toBe(1);
+    expect(asked.after).toContain("tidy: a folder changed after you were shown");
+    expect([existsSync(at(CLAUDE)), existsSync(at(AGENTS)), row()!.state]).toEqual([true, true, "installed"]);
   });
 });
 
@@ -304,26 +412,126 @@ describe("tmb skill draft <name>", () => {
   });
 });
 
-describe("the origin of a draft whose folder is gone", () => {
-  test("is not taken by a folder written later under the same name", async () => {
+describe("a fitted draft of a published skill keeps its origin", () => {
+  const away = () => at(".tmb/away");
+  const shell = (...command: string[]) => expect(Bun.spawnSync(command).exitCode).toBe(0);
+  const old = new Date("2020-01-02T03:04:05Z");
+  const copies: Record<string, () => void> = {
+    "rsync -a": () => {
+      cpSync(at(DRAFT), away(), { recursive: true });
+      utimesSync(away(), old, old);
+      shell("rsync", "-a", `${away()}/`, `${at(DRAFT)}/`);
+    },
+    "cp -Rp": () => {
+      cpSync(at(DRAFT), away(), { recursive: true });
+      utimesSync(away(), old, old);
+      shell("cp", "-Rp", `${away()}/.`, `${at(DRAFT)}/`);
+    },
+    "a changed date": () => utimesSync(at(DRAFT), old, old),
+    "its folder replaced by a copy": () => {
+      renameSync(at(DRAFT), away());
+      cpSync(away(), at(DRAFT), { recursive: true });
+    },
+  };
+
+  test.each(Object.keys(copies))("after %s", async (how) => {
+    // Not every Linux image ships rsync.
+    if (how.startsWith("rsync") && Bun.which("rsync") === null) return;
     await draftPublished();
-    // Moved, not deleted, so that no file system gives the new folder the old one's number.
-    renameSync(at(DRAFT), at(".tmb/away"));
+    writeSkill(DRAFT, "Fitted.");
+    copies[how]!();
+    const asked = await run(...INSTALL);
+    expect(asked.plan).toContain(`Origin: ${sourceOf()}`);
+    expect(asked.code).toBe(0);
+    expect(body(CLAUDE)).toBe(skillText("tidy", "Fitted."));
+    expect(row()!.source).toBe(sourceOf());
+  });
+
+  test("also when an earlier build's origin file names another folder's inode and creation time", async () => {
+    await draftPublished();
+    write(ORIGIN, JSON.stringify({ ...JSON.parse(read(ORIGIN)), folder: { inode: 1, born: 2 } }));
+    const asked = await run(...INSTALL);
+    expect(asked.plan).toContain(`Origin: ${sourceOf()}`);
+    expect(asked.code).toBe(0);
+  });
+});
+
+describe("an origin file whose draft folder is gone", () => {
+  test("counts for a folder written later under its name, and the lines name the file to delete first", async () => {
+    await draftPublished();
+    rmSync(at(DRAFT), { recursive: true });
+    writeSkill(DRAFT, "Written here.");
+    const asked = await run(...INSTALL);
+    expect(asked.plan).toContain(`Origin: ${sourceOf()}`);
+    expect(asked.plan.join("\n")).toContain(`delete ${ORIGIN} first`);
+    expect(asked.code).toBe(0);
+
+    writeSkill(DRAFT, "Written here.");
+    expect((await run(...INSTALL)).plan.join("\n")).not.toContain("delete");
+  });
+
+  test("over an installed project skill is refused, naming the file and not only the remove", async () => {
+    await installed("project", "claude-code");
+    write(ORIGIN, JSON.stringify({ url: published.url, path: "tidy", commit: published.commit }));
     writeSkill(DRAFT, "Written here.");
     const refused = await run(...INSTALL);
     expect(refused.code).toBe(1);
-    expect(refused.after).toContain(`${ORIGIN} is of an earlier draft`);
-    rmSync(at(ORIGIN));
-    const own = await run(...INSTALL);
-    expect(own.plan).toContain("Origin: written in the project");
-    expect(own.code).toBe(0);
+    expect(refused.after).toContain(`delete ${ORIGIN}`);
   });
 
-  test("is not taken by a draft of an installed project skill", async () => {
+  test("refuses a new draft, naming the file to delete", async () => {
     await installed("project", "claude-code");
     write(ORIGIN, JSON.stringify({ url: published.url, path: "tidy", commit: published.commit }));
+    for (const args of [["draft", "tidy"], ["draft", "--from", published.url, "--path", "tidy", "--commit", published.commit]]) {
+      const refused = await run(...args);
+      expect(refused.code).toBe(1);
+      expect(refused.after).toContain(`delete ${ORIGIN}`);
+      expect([existsSync(at(ORIGIN)), existsSync(at(DRAFT))]).toEqual([true, false]);
+    }
+    rmSync(at(ORIGIN));
     expect((await run("draft", "tidy")).code).toBe(0);
-    expect(existsSync(at(ORIGIN))).toBe(false);
+  });
+});
+
+describe("an older row that names no folder, with several there", () => {
+  const RECORDS = { "no hash": () => ({}), "a hash that none has": () => ({ sha256: "0".repeat(64) }) };
+
+  test.each(Object.keys(RECORDS) as (keyof typeof RECORDS)[])("holds none that differ, given %s, and each command names moving one away", async (kind) => {
+    writeSkill(CLAUDE, "A stranger's.");
+    writeSkill(AGENTS, "The skill.");
+    recordOld(RECORDS[kind]());
+    const step = `move away each of ${CLAUDE} and ${AGENTS} that is not the skill`;
+    const role = ["install", "tidy", "--role", "reviewer"];
+    const refused = await run(...role);
+    expect([refused.code, refused.question]).toEqual([1, ""]);
+    expect(refused.after).toContain(step);
+    expect(skillFilesSaid(project, record.store).doctor).toContain(step);
+    const restored = await run("restore");
+    expect(restored.code).toBe(1);
+    expect(restored.after).toContain(step);
+    expect((await run("draft", "tidy")).code).toBe(1);
+
+    renameSync(at(CLAUDE), at("away"));
+    expect((await run(...role)).code).toBe(0);
+    expect([body(CLAUDE), body(AGENTS)]).toEqual([skillText("tidy", "The skill."), skillText("tidy", "The skill.")]);
+  });
+
+  test("a remove deletes none that differ, and names each", async () => {
+    writeSkill(CLAUDE, "A stranger's.");
+    writeSkill(AGENTS, "The skill.");
+    recordOld({});
+    const removed = await run(...REMOVE);
+    expect(removed.plan).toEqual(["Removing tidy deletes no folder.", "It keeps:", ...[[CLAUDE, "Claude Code"], [AGENTS, "Codex"]].map(([folder, host]) => `  ${folder}  (read by ${host}): tmb's record does not hold it`)]);
+    expect([removed.code, existsSync(at(CLAUDE)), existsSync(at(AGENTS))]).toEqual([0, true, true]);
+  });
+
+  test.each(["install", "restore"])("each copy of a published skill is kept out of git after %s, one folder of an earlier row included", async (command) => {
+    writeSkill(CLAUDE, "Published.");
+    recordOld({ sha256: filesHashOf(at(CLAUDE)), commit: published.commit }, sourceOf());
+    expect(excludeLines(project).filter((line) => line.includes("tidy"))).toEqual([]);
+    expect((await run(...(command === "install" ? INSTALL : ["restore"]))).code).toBe(0);
+    expect(row()!.attachments[0]).toMatchObject({ copies: [CLAUDE, AGENTS] });
+    expect(excludeLines(project)).toEqual(expect.arrayContaining([`/${CLAUDE}/`, `/${AGENTS}/`]));
   });
 });
 

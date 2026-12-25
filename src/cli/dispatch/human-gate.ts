@@ -54,8 +54,10 @@ export class HumanGate {
       return REFUSED;
     }
     // An install or a remove of a skill names each folder it writes or deletes and the hosts that read it, an install also what the user approves.
-    // With nothing to show, the command refuses in its own words.
-    const skill = step.permission === "extension.install" || step.permission === "extension.remove" ? skillPlan(this.runtime.cwd(), argv) : null;
+    const isSkillStep = step.permission === "extension.install" || step.permission === "extension.remove";
+    const skill = isSkillStep ? skillPlan(this.runtime.cwd(), argv) : null;
+    // With nothing to show there is no yes to ask for: the command refuses in its own words, as it does whatever was not shown.
+    if (isSkillStep && skill === null) return ALLOWED;
     if (skill !== null) plan = skill.lines;
     for (const line of plan) this.runtime.out(line);
     const terminal = this.runtime.openTerminal();
