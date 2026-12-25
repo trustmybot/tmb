@@ -3,7 +3,7 @@
 // a test says that it runs.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type CodeGraphPorts, codeGraphStanding, type Install, newerCodeGraph, recentFailure, standingLines } from "../../../../src/cli/code-graph-command/bring.ts";
@@ -383,6 +383,60 @@ describe("the check, in a process of its own", () => {
     const dir = path.join(root, "copy");
     layOutInstalledCodeGraph(dir);
     expect(await checkInOwnProcess(TMB, dir)).toBeNull();
+  });
+
+  describe("whatever the user's git settings are", () => {
+    const SET = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_TEMPLATE_DIR", "GIT_DEFAULT_HASH", "GIT_AUTHOR_NAME", "XDG_CONFIG_HOME"];
+    const before = Object.fromEntries(SET.map((name) => [name, process.env[name]]));
+    afterEach(() => {
+      for (const name of SET) {
+        if (before[name] === undefined) delete process.env[name];
+        else process.env[name] = before[name];
+      }
+    });
+
+    /** A file under `root`; a hook of git's when `mode` lets it run. */
+    function file(name: string, text: string, mode = 0o644): string {
+      const at = path.join(root, name);
+      mkdirSync(path.dirname(at), { recursive: true });
+      writeFileSync(at, text);
+      chmodSync(at, mode);
+      return at;
+    }
+    const FAILS = "#!/bin/sh\necho refused by the hook >&2\nexit 1\n";
+    const IGNORES = "*.sql\n*.ts\n*.f90\ndb/\nsrc/\n";
+
+    test.each<[string, () => void]>([
+      ["ignore rules, line endings, signing, a failing hook and no name", () => {
+        const hooks = path.dirname(file("hooks/pre-commit", FAILS, 0o755));
+        const settings = [
+          "[user]\n\tuseConfigOnly = true",
+          `[core]\n\texcludesFile = ${JSON.stringify(file("ignored", IGNORES))}\n\tautocrlf = true\n\tsafecrlf = true\n\thooksPath = ${JSON.stringify(hooks)}`,
+          "[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = no-such-gpg",
+          "[init]\n\tdefaultObjectFormat = sha256",
+        ];
+        process.env.GIT_CONFIG_GLOBAL = file("gitconfig", `${settings.join("\n")}\n`);
+      }],
+      ["ignore rules and attributes at git's default places", () => {
+        file("xdg/git/ignore", IGNORES);
+        file("xdg/git/attributes", "*.ts working-tree-encoding=no-such-encoding\n");
+        process.env.XDG_CONFIG_HOME = path.join(root, "xdg");
+      }],
+      ["a template with a failing hook, ignore rules and settings", () => {
+        file("template/hooks/pre-commit", FAILS, 0o755);
+        file("template/info/exclude", IGNORES);
+        file("template/config", "[commit]\n\tgpgSign = true\n");
+        process.env.GIT_TEMPLATE_DIR = path.join(root, "template");
+      }],
+      ["variables that set ignore rules, another hash and an empty name", () => {
+        Object.assign(process.env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.excludesFile", GIT_CONFIG_VALUE_0: file("ignored", IGNORES), GIT_DEFAULT_HASH: "sha256", GIT_AUTHOR_NAME: "" });
+      }],
+    ])("%s", async (_, set) => {
+      const dir = path.join(root, "copy");
+      layOutInstalledCodeGraph(dir);
+      set();
+      expect(await checkInOwnProcess(TMB, dir)).toBeNull();
+    });
   });
 
   test.each<[string, () => string, RegExp]>([

@@ -2,7 +2,9 @@
 // a full answer to, and the fields tmb reads of that answer. A code-graph that renamed one offers the same
 // names (names.ts) and breaks each reader, so check-copy.ts asks every question here before a copy is used.
 // When a reader in src/engine, src/cli or src/dashboard takes another field, add it here. Left out, as an
-// answer, or that of a copy tmb can use, may lack them: a callee's `own`, a card's `callsNote`, a tool's `title` and `description`, and what installTool, which downloads, answers.
+// answer, or that of a copy tmb can use, may lack them: a callee's `own`, a card's `callsNote`, a tool's `title` and
+// `description`, and what installTool, which downloads, answers. A question that has an answer only while
+// code-graph lacks something is marked `mayBeEmpty`, so a later copy that lacks it no more is not refused.
 import type { Database } from "bun:sqlite";
 import { runningName } from "../platform/index.ts";
 import type { CodeGraphModules } from "./copy.ts";
@@ -36,8 +38,15 @@ export type Question = {
    * call with no target is, has no fields to lack. One that ends in `?` is there only on some items.
    */
   fields: readonly string[];
+  /**
+   * A copy that supports more may rightly have nothing to answer: an answer, or a part of it that holds
+   * fields, that is null, an empty list or, for a part that is no list, left out lacks no field.
+   */
+  mayBeEmpty?: true;
 };
 
+/** The sample's function, as a concept's anchor is written. */
+const ANCHOR = `${SYMBOL_FILE}#${SYMBOL}`;
 const placed = [{ path: SYMBOL_FILE, qualifiedName: SYMBOL }];
 
 /** The reads as tmb makes them, so a copy that answers former field names is asked as tmb asks it. */
@@ -47,7 +56,7 @@ const area = (sample: Sample, include: string[], { cg, db } = sample) =>
   named(sample).upsertArea(db, ACTOR, { name: AREA, purpose: "Says hello.", include, exclude: [], symbols: placed }, cg.layerRow(db, cg.BASE_LAYER)!.commit_sha);
 
 const concept = ({ cg, db, repoDir }: Sample, name: string) =>
-  cg.upsertConcept(db, ACTOR, { name, kind: "flow", body: "Says hello.", anchors: placed }, { repoDir, commit: cg.layerRow(db, cg.BASE_LAYER)!.commit_sha });
+  cg.upsertConcept(db, ACTOR, { name, kind: "flow", body: "Says hello.", anchors: [ANCHOR].map(cg.parseAnchor) }, { repoDir, commit: cg.layerRow(db, cg.BASE_LAYER)!.commit_sha });
 
 const database = ({ cg, db }: Sample, purpose: string) => cg.upsertDatabase(db, ACTOR, { name: DATABASE, purpose, include: ["db"], exclude: [] });
 
@@ -60,6 +69,13 @@ async function toolAnswer({ mcp, cg, db, repoDir }: Sample, name: string, input:
   return JSON.parse(text);
 }
 const tool = (name: string, input: Record<string, unknown>, fields: readonly string[]): Question => ({ name, ask: (sample) => toolAnswer(sample, name, input), fields });
+
+/** The copy of a language's tool, unless it is of the other kind: tmb takes a library or a program for any language. */
+function toolCopy({ cg }: Sample, language: string, kind: "library" | "program"): unknown {
+  const copy = cg.languageNamed(language)?.tool?.copy ?? null;
+  const otherKind = kind === "library" ? "program" : "library";
+  return copy !== null && otherKind in copy ? null : copy;
+}
 
 /** No program on the PATH, so each tool is missing and none is started. */
 const nowhere = ({ stateDir }: Sample) => ({ searchPath: "", stateDir });
@@ -85,16 +101,20 @@ export const QUESTIONS: readonly Question[] = [
     fields: ["commit_sha", "extractor", "built_at", "built_with", "files", "symbols", "strategy", "strategy_note", "actionable_note"],
   },
   { name: "layerNotRead", ask: ({ cg, db }) => cg.layerNotRead(db, cg.BASE_LAYER), fields: ["statements"] },
-  { name: "notReadNote", ask: ({ cg, db }) => cg.notReadNote(db, cg.BASE_LAYER, UNREAD_FILE), fields: ["unreadFile.language"] },
+  { name: "notReadNote", ask: ({ cg, db }) => cg.notReadNote(db, cg.BASE_LAYER, UNREAD_FILE), fields: ["unreadFile.language"], mayBeEmpty: true },
+  { name: "layerNoteParts", ask: ({ cg }) => cg.layerNoteParts(null), fields: ["[]"] },
   { name: "languageCounts", ask: ({ cg, db }) => cg.languageCounts(db, cg.BASE_LAYER), fields: ["[].language", "[].files"] },
 
   { name: "upsertArea", ask: (sample) => area(sample, ["src"]), fields: under("area", AREA_FIELDS) },
   { name: "upsertArea", ask: (sample) => area(sample, ["no-such-folder"]), fields: ["reason"] },
   { name: "listAreas", ask: (sample) => named(sample).listAreas(sample.db).filter((each) => !each.builtin), fields: under("[]", AREA_FIELDS) },
+  { name: "mainAreasOfPaths", ask: ({ cg, db }) => ({ area: cg.mainAreasOfPaths(db, [SYMBOL_FILE])[0] }), fields: ["area"] },
   { name: "removeArea", ask: ({ cg, db }) => cg.removeArea(db, "no such area"), fields: ["reason"] },
   { name: "unplacedFiles", ask: ({ cg, db }) => cg.unplacedFiles(db, cg.BASE_LAYER, 1), fields: ["count", "files"] },
   { name: "areaFlags", ask: ({ cg, db }) => cg.areaFlags(db, cg.BASE_LAYER), fields: ["unplaced", "broken", "review"] },
 
+  // Its answer goes whole to upsertConcept, so the anchors of the concept below show that it holds what it must.
+  { name: "parseAnchor", ask: ({ cg }) => cg.parseAnchor(ANCHOR), fields: [] },
   { name: "upsertConcept", ask: (sample) => concept(sample, "hello"), fields: ["missing", "pageGone", ...under("concept", CONCEPT_FIELDS)] },
   { name: "upsertConcept", ask: (sample) => concept(sample, "hello again"), fields: ["concept"] },
   { name: "listConcepts", ask: ({ cg, db }) => cg.listConcepts(db), fields: under("[]", CONCEPT_FIELDS) },
@@ -106,6 +126,8 @@ export const QUESTIONS: readonly Question[] = [
   { name: "upsertDatabase", ask: (sample) => database(sample, "Holds the sales."), fields: under("database", DATABASE_FIELDS) },
   { name: "upsertDatabase", ask: (sample) => database(sample, "two\nlines"), fields: ["reason"] },
   { name: "listDatabases", ask: ({ cg, db }) => cg.listDatabases(db), fields: under("[]", DATABASE_FIELDS) },
+  // tmb asks only whether there is one.
+  { name: "getDatabase", ask: ({ cg, db }) => ({ database: cg.getDatabase(db, DATABASE) ?? undefined }), fields: ["database"] },
   { name: "removeDatabase", ask: ({ cg, db }) => cg.removeDatabase(db, "no such database"), fields: ["reason"] },
   {
     name: "databaseOverview",
@@ -144,10 +166,11 @@ export const QUESTIONS: readonly Question[] = [
     fields: ["[].path", "[].tests"],
   },
 
-  { name: "languageNamed", ask: ({ cg }) => cg.languageNamed("typescript"), fields: ["name", "tool.name", "tool.copy.library", "tool.copy.what"] },
-  { name: "languageNamed", ask: ({ cg }) => cg.languageNamed("go"), fields: ["tool.copy.program", "tool.copy.programInstalls"] },
-  { name: "toolRows", ask: (sample) => sample.cg.toolRows(["typescript"], nowhere(sample), sample.repoDir), fields: under("[]", ["language", "tool", "whose", "version", "path"]) },
-  { name: "missingTools", ask: (sample) => sample.cg.missingTools(["typescript"], nowhere(sample), sample.repoDir), fields: ["notes", ...under("offers[]", ["tool", "languages", "copy", "why"])] },
+  { name: "languageNamed", ask: ({ cg }) => cg.languageNamed("typescript"), fields: ["name", "tool.name", "tool.copy.what"], mayBeEmpty: true },
+  { name: "languageNamed", ask: (sample) => toolCopy(sample, "typescript", "library"), fields: ["library"], mayBeEmpty: true },
+  { name: "languageNamed", ask: (sample) => toolCopy(sample, "go", "program"), fields: ["program", "programInstalls"], mayBeEmpty: true },
+  { name: "toolRows", ask: (sample) => sample.cg.toolRows(["typescript"], nowhere(sample), sample.repoDir), fields: under("[]", ["language", "tool", "whose", "version", "path"]), mayBeEmpty: true },
+  { name: "missingTools", ask: (sample) => sample.cg.missingTools(["typescript"], nowhere(sample), sample.repoDir), fields: ["notes", ...under("offers[]", ["tool", "languages", "copy", "why"])], mayBeEmpty: true },
 
   {
     name: "listTools",
@@ -163,25 +186,33 @@ export const QUESTIONS: readonly Question[] = [
   tool("code_graph_edges", {}, ["edges", "rows[].from", "rows[].to", "rows[].count"]),
 ];
 
-/** Those of `fields` that `answer` lacks: for one below a field that is itself missing, that field, once. */
-export function fieldsLacking(answer: unknown, fields: readonly string[]): string[] {
-  return [...new Set(fields.flatMap((field) => lackingAt([answer], field) ?? []))];
+/**
+ * Those of `fields` that `answer` lacks: for one below a field that is itself missing, that field, once.
+ * With `mayBeEmpty`, as Question says, what is empty lacks none.
+ */
+export function fieldsLacking(answer: unknown, fields: readonly string[], mayBeEmpty = false): string[] {
+  return [...new Set(fields.flatMap((field) => lackingAt([answer], field, mayBeEmpty) ?? []))];
 }
 
-function lackingAt(answers: readonly unknown[], field: string): string | null {
+function lackingAt(answers: readonly unknown[], field: string, mayBeEmpty: boolean): string | null {
   const isOnSome = field.endsWith("?");
   let reached = answers;
   const walked: string[] = [];
-  for (const step of field.replace("?", "").split(".")) {
+  const steps = field.replace("?", "").split(".");
+  for (const [index, step] of steps.entries()) {
     const name = step.replace("[]", "");
     if (name !== "") {
       walked.push(name);
       const holders = reached.filter((each) => each !== null);
+      if (mayBeEmpty && holders.length === 0) return null;
       const holding = holders.filter((each) => typeof each === "object" && (each as Record<string, unknown>)[name] !== undefined);
-      if (holding.length === 0 || (!isOnSome && holding.length < holders.length)) return walked.join(".");
+      const holdsFields = index < steps.length - 1 && !step.endsWith("[]");
+      const mayBeLeftOut = mayBeEmpty && holdsFields && holders.every((each) => typeof each === "object");
+      if (!mayBeLeftOut && (holding.length === 0 || (!isOnSome && holding.length < holders.length))) return walked.join(".");
       reached = holding.map((each) => (each as Record<string, unknown>)[name]);
     }
     if (step.endsWith("[]")) {
+      if (mayBeEmpty) reached = reached.filter((each) => each !== null);
       if (!reached.every(Array.isArray)) return walked.join(".") || "a list";
       reached = reached.flat();
     }
@@ -191,7 +222,7 @@ function lackingAt(answers: readonly unknown[], field: string): string | null {
 
 /** Asks `sample` every question. Throws at the first answer that fails or lacks a field, naming the function. */
 export async function checkAnswers(sample: Sample): Promise<void> {
-  for (const { name, ask, fields } of QUESTIONS) {
+  for (const { name, ask, fields, mayBeEmpty } of QUESTIONS) {
     let answer: unknown;
     try {
       answer = await ask(sample);
@@ -200,7 +231,7 @@ export async function checkAnswers(sample: Sample): Promise<void> {
       // The code tells the caller whether the machine failed, not code-graph.
       throw Object.assign(new Error(`its ${name} fails: ${String(message ?? error)}`, { cause: error }), { code });
     }
-    const lacking = fieldsLacking(answer, fields);
+    const lacking = fieldsLacking(answer, fields, mayBeEmpty);
     if (lacking.length > 0) throw new Error(`its ${name} answers lack ${lacking.join(", ")}, which tmb reads`);
   }
 }
