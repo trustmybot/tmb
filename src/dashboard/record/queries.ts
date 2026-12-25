@@ -352,19 +352,21 @@ const CHECK_RUN_SQL = `
 SELECT c.id, c.task_id, t.title AS task_title, t.feature_id, f.name AS feature_name, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
 FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id = t.feature_id`;
 
-/** The runs each task's totals add up, once each: the agent runs on it, the runs that reviewed it, and those of ?2, pairs of a task and the run of a branch review that covered it. */
+/** The runs each task's totals add up, once each: the agent runs on it, the runs that reviewed it, those of every panel report of its feature branch, and those of ?2, pairs of a task and the run of a branch review that covered it. */
 const TASK_RUNS_SQL = `
 SELECT u.task_id, r.id, r.cost, r.usage_source, r.amount FROM (
   SELECT task_id, id AS run_id FROM runs
   UNION SELECT task_id, run_id FROM reviews
+  UNION SELECT t.id, v.run_id FROM tasks t JOIN reviews v ON v.feature_id = t.feature_id AND v.verdict = '${PANEL_REPORT}'
   UNION SELECT value ->> 0, value ->> 1 FROM json_each(?2)
 ) u JOIN runs r ON r.id = u.run_id
 WHERE u.task_id IN (SELECT value FROM json_each(?1))`;
 
-/** The reviews of a task and the branch reviews of ?2, the ids of those that covered it. */
+/** The reviews of a task, the branch reviews of ?2, the ids of those that covered it, and every panel report of its feature branch, each report with how many tasks the branch has. */
 const TASK_REVIEW_SQL = `
-SELECT v.* FROM reviews v
+SELECT v.*, CASE WHEN v.verdict = '${PANEL_REPORT}' THEN (SELECT nullif(count(*), 0) FROM tasks n WHERE n.feature_id = v.feature_id) END AS shared_with FROM reviews v
 WHERE v.task_id = ?1 OR v.id IN (SELECT value FROM json_each(?2))
+  OR (v.verdict = '${PANEL_REPORT}' AND v.feature_id = (SELECT feature_id FROM tasks WHERE id = ?1))
 ORDER BY v.id`;
 
 /** The branch reviews that covered each task, each with how many tasks it covered. */
@@ -1303,7 +1305,7 @@ export class RecordQueries {
       task: this.withTotals(withPullRequests(this.db, [taskRow(task)]), branchReviews)[0],
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow)),
-      reviews: this.all(TASK_REVIEW_SQL, id, JSON.stringify([...sharedWith.keys()])).map((r) => ({ ...shape(r, { findings: [] }), shared_with: sharedWith.get(String(r.id)) ?? null, run: this.runById(r.run_id) })),
+      reviews: this.all(TASK_REVIEW_SQL, id, JSON.stringify([...sharedWith.keys()])).map((r) => ({ ...shape(r, { findings: [] }), shared_with: sharedWith.get(String(r.id)) ?? r.shared_with, run: this.runById(r.run_id) })),
       failed_checks: checks.filter((check) => names(check.may_come_from)),
       fixes: checks.filter((check) => names(check.fixed_by)),
     };

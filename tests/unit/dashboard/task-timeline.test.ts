@@ -6,7 +6,7 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
-import type { Actor, Store } from "../../../src/engine/index.ts";
+import { type Actor, PANEL_REPORT, type Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { foldTask } from "./record-fixtures.ts";
@@ -321,6 +321,17 @@ describe("the reviews a task's read answers", () => {
     const after = reviewed("13:00", { featureId: branch }, null, "earlier-b");
     expect(reviewsOf(later).map((r) => [r.id, r.shared_with])).toEqual([[after, 2]]);
     expect(reviewsOf(first).map((r) => [r.id, r.shared_with])).toEqual([[before, 1], [after, 2]]);
+  });
+
+  test("keep every panel report of the branch, on a task the verdict review at its commit did not cover too", () => {
+    const branch = feature("feat/panel");
+    const first = folded(branch, "panel-a");
+    const report = store.backdated(at("09:00"), () => store.appendReview(REVIEWER, { featureId: branch, commitSha: "panel-a", verdict: PANEL_REPORT, findings: [], runId: store.appendRun(REVIEWER, { role: "reviewer", startedAt: at("08:50") }) }));
+    const verdict = reviewed("09:30", { featureId: branch }, null, "panel-a");
+    const later = folded(branch, "panel-b");
+    expect(reviewsOf(first).map((r) => [r.id, r.shared_with])).toEqual([[report, 2], [verdict, 1]]);
+    expect(reviewsOf(later).map((r) => [r.id, r.shared_with])).toEqual([[report, 2]]);
+    expect((queries.taskDetail(later)!.task as Row).tokens).toMatchObject({ runs: 1 });
   });
 
   test("say how many tasks each branch review covered, and none for a review of the task", () => {
