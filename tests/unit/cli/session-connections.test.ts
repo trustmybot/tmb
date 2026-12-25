@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { namingHostsOf } from "../../../src/cli/commands/dashboard.ts";
 import { SESSIONS_DIR } from "../../../src/cli/updates/builds.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
 
@@ -87,6 +88,67 @@ describe("the sessions a project's running tool servers name", () => {
     tmb.startSession(project, pid, { hostSession: { host: "claude-code", id: "one" } });
     tmb.updateSession(pid, { build: "0.1.0-dev.3", waitReason: "a check is running" });
     expect(tmb.connections(project)!.sessions).toEqual([{ host: "claude-code", id: "one" }]);
+  });
+
+  test("a lease with only hostSession and one with neither session field both read without error, and only the latter is unnamed", () => {
+    const tmb = updater();
+    const neither = liveProcess().pid!;
+    const onlyStart = liveProcess().pid!;
+    mkdirSync(path.dirname(leaseFile(neither)), { recursive: true });
+    writeFileSync(leaseFile(neither), JSON.stringify({ pid: neither, project, startedAt: new Date().toISOString(), build: "0.1.0-dev.1" }));
+    writeFileSync(leaseFile(onlyStart), JSON.stringify({ pid: onlyStart, project, startedAt: new Date().toISOString(), build: "0.1.0-dev.1", hostSession: { host: "claude-code", id: "start-only" } }));
+    expect(tmb.connections(project)).toEqual({ sessions: [{ host: "claude-code", id: "start-only" }], unnamed: true });
+  });
+
+  test("addHostSession records sessions once, keeps every lease update before and after, and deduplicates across both fields", () => {
+    const tmb = updater();
+    const pid = liveProcess().pid!;
+    tmb.startSession(project, pid, { build: "0.1.0-dev.2", codeGraphs: ["cg-1"] });
+    tmb.updateSession(pid, { build: "0.1.0-dev.3", waitReason: "waiting for version", moveError: "boom", codeGraph: "cg-1", codeGraphs: ["cg-1", "cg-2"] });
+    expect(tmb.connections(project)).toEqual({ sessions: [], unnamed: true });
+
+    tmb.addHostSession(pid, { host: "codex", id: "c-1" });
+    tmb.addHostSession(pid, { host: "codex", id: "c-1" });
+    tmb.addHostSession(pid, { host: "codex", id: "c-2" });
+    tmb.updateSession(pid, { build: "0.1.0-dev.4", waitReason: null, moveError: "second error", codeGraph: "cg-2", codeGraphs: ["cg-2"] });
+
+    const lease = tmb.leases(-1).find((held) => held.pid === pid)!;
+    expect(lease).toMatchObject({
+      build: "0.1.0-dev.4",
+      waitReason: null,
+      moveError: "second error",
+      codeGraph: "cg-2",
+      codeGraphs: ["cg-2"],
+      hostSessions: [
+        { host: "codex", id: "c-1" },
+        { host: "codex", id: "c-2" },
+      ],
+    });
+    expect(tmb.connections(project)).toEqual({
+      sessions: [
+        { host: "codex", id: "c-1" },
+        { host: "codex", id: "c-2" },
+      ],
+      unnamed: false,
+    });
+
+    // A lease with both hostSession and hostSessions deduplicates repeats across both fields.
+    const second = liveProcess().pid!;
+    tmb.startSession(project, second, { hostSession: { host: "codex", id: "c-1" } });
+    tmb.addHostSession(second, { host: "codex", id: "c-1" });
+    tmb.addHostSession(second, { host: "antigravity", id: "a-1" });
+    expect(tmb.connections(project)).toEqual({
+      sessions: [
+        { host: "codex", id: "c-1" },
+        { host: "codex", id: "c-2" },
+        { host: "antigravity", id: "a-1" },
+      ],
+      unnamed: false,
+    });
+  });
+
+  test("the dashboard's namingHosts holds claude-code, codex and antigravity", () => {
+    expect(namingHostsOf().toSorted()).toEqual(["antigravity", "claude-code", "codex"]);
   });
 
   test("a tmb that keeps no lease for a session, as one run from source, tells nothing", () => {

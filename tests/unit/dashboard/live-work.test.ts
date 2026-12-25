@@ -145,6 +145,25 @@ describe("the Live read", () => {
     expect(live(undefined, undefined, leases([])).sessions.map((s) => [s.id, s.live, s.live_by])).toEqual([[session, false, null]]);
   });
 
+  test("named Codex and Antigravity sessions with an old last event read live by connection, and unnamed ones read not live when every lease names a session", () => {
+    const namingHosts = ["claude-code", "codex", "antigravity"];
+    const codex = openSession("codex");
+    const agy = openSession("antigravity");
+    // Recent events, but no lease names either session and every lease is named: not live.
+    expect(live(undefined, undefined, leases([], { namingHosts })).sessions.map((s) => [s.host, s.live, s.live_by]).sort()).toEqual([
+      ["antigravity", false, null],
+      ["codex", false, null],
+    ]);
+    // Old last events, but running leases name both sessions: live by connection.
+    clock += 30 * LATER;
+    expect(live(undefined, undefined, leases(["codex", "antigravity"], { namingHosts })).sessions.map((s) => [s.id, s.host, s.live, s.live_by]).sort()).toEqual(
+      [
+        [agy.session, "antigravity", true, "connection"],
+        [codex.session, "codex", true, "connection"],
+      ].sort(),
+    );
+  });
+
   test("with a running lease that names no session, as an older build's, or with no lease kept at all, the record's rule judges every host", () => {
     openSession("claude-code");
     expect(live(undefined, undefined, leases([], { unnamed: true })).sessions[0]!.live_by).toBe("recent_event");

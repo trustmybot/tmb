@@ -32,6 +32,8 @@ export type Lease = {
   codeGraphs?: string[];
   /** The host and its own id for the session that started the tool server, when the host names it at the server's start; the record's session is the one of that pair. A lease from an older build, or of a host that names none then, has none. */
   hostSession?: HostSession;
+  /** The host sessions named by tool calls on this server, when the host names no session at the server's start. Absent on a lease from an older build or before the first named call. */
+  hostSessions?: HostSession[];
   /** The title the Human gave the session, when the host passes it. */
   title?: string | null;
   /** The processes above the tool server, nearest first, so a hook of the same session can find it. */
