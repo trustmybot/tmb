@@ -24,7 +24,7 @@ beforeEach(() => set("sync", { issues: { state: "all", direction: "bidirectional
 const ORDERS = Number(process.env.ORDERS ?? 400);
 const SEED = Number(process.env.SEED ?? 1);
 /** Orders that showed a wrong end while the rule was being built, played beside the first ones. */
-const FOUND = process.env.ORDERS === undefined ? [409, 489, 626, 2051, 2098, 2426, 2692, 3985, 6964, 20614, 21656, 36020, 38749, 40212, 42361, 50677, 56605, 56662, 61373, 78935] : [];
+const FOUND = process.env.ORDERS === undefined ? [409, 489, 626, 2051, 2098, 2426, 2692, 3985, 6964, 20614, 21656, 36020, 38749, 40212, 42361, 50677, 56605, 56662, 61373, 78935, 96820, 107686] : [];
 const HUMAN = { kind: "human" } as const;
 const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
 const START = Date.parse("2026-12-01T00:00:00Z");
@@ -262,6 +262,8 @@ class Play {
           if (request.graphql !== undefined) return ok({ data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: [] }, fieldTimeline: { nodes: [] } }] } });
           const answer = ok(this.raw());
           this.answers(this.world.github.body);
+          // Read to be there already, by the call that asks for it alone: nothing is sent, so nothing can refuse it.
+          if (!isClose && Object.values(edit).filter((value) => value !== undefined).length === 1) for (const ask of this.world.bodies) if (ask.isLive && ask.text === edit.body && ask.text === this.world.github.body) ask.may = true;
           if (!isRead) await this.besides(run, "read");
           isRead = true;
           return answer;

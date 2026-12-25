@@ -1,7 +1,7 @@
 // What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The Human's edit and the syncer's
 // later try of one that waited both go through here, so the record reads the same whichever of them sent it.
 import { isDeepStrictEqual } from "node:util";
-import { type Actor, attributionColumns, attributionOf, type FieldValue, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, writeAttribution } from "../../record/index.ts";
+import { type Actor, attributionColumns, attributionOf, type FieldValue, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, SYNCER, writeAttribution } from "../../record/index.ts";
 import { loginsOf, settingsByRepo } from "../../workspace/index.ts";
 import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, wantedState, type WrittenValue } from "./common.ts";
 
@@ -38,6 +38,12 @@ export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, field
   // Read again after the wait: a poll may have brought the same change in meanwhile.
   const now = store.mirror.rowOf("issue", row.id) ?? row;
   if (fields.has("priority") && held.fields !== undefined) Object.assign(after, priorityColumns(now, held.fields));
+  // An open issue that was reopened before this write, which only its reason tells: somebody else did, whoever wrote now.
+  const before = answer.wrote?.find(({ field }) => field === "state")?.before.value as StateWithStatus | undefined;
+  if (answer.wrote !== undefined && after.state === "open" && after.state_reason === "reopened" && now.state === "open" && now.state_reason !== "reopened" && before?.state !== "closed") {
+    store.mirror.updateMirrored(SYNCER, "issue", row.id, { state_reason: after.state_reason });
+    now.state_reason = after.state_reason;
+  }
   // A list or an object is stored as JSON text, so it is compared by what it says.
   const same = (stored: unknown, value: unknown) => (typeof value === "object" && value !== null ? typeof stored === "string" && isDeepStrictEqual(JSON.parse(stored), value) : (stored ?? null) === value);
   const data = Object.fromEntries(Object.entries(after).filter(([column, value]) => !same(now[column], value)));
