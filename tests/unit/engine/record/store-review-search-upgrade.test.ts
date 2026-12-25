@@ -3,6 +3,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { upgradeReviewSearch } from "../../../../src/engine/record/upgrade-review-search.ts";
 import { dbPath, downgradeReviewSearchToV61, expectRebuildEqual, HUMAN, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -71,7 +72,7 @@ test("a v61 record upgraded equals a fresh one, in its rows, its search index an
   expectFound(store, ids);
 });
 
-test("an edited review is found by its new words only, and one marked gone or re-read unchanged keeps its entry", () => {
+test("an edited review is found by its new words only", () => {
   store = openTestStore();
   const { alone } = seed(store);
   store.pullRequestReviews.recordReviews(SYNCER, alone, [review("R2", "an axolotl of a change")], true, () => SYNCER);
@@ -96,4 +97,81 @@ test("an issue answers one hit for its own text and its pull request's review, c
   const hits = store.search("zeppelin");
   expect(hits).toHaveLength(1);
   expect(hits[0]).toMatchObject({ issueId: issue, more: 1 });
+});
+
+test("a review marked gone is not found, after a rebuild too, and is found again by its text when it returns", () => {
+  store = openTestStore();
+  const { alone } = seed(store);
+  const kept = review("R3", "");
+  store.pullRequestReviews.recordReviews(SYNCER, alone, [kept], true, () => SYNCER);
+  expect(store.search("quokka")).toEqual([]);
+  expectRebuildEqual(store);
+  expect(store.search("quokka")).toEqual([]);
+  // Back with its text unchanged, so the event that brings it back holds no body.
+  store.pullRequestReviews.recordReviews(SYNCER, alone, [review("R2", "a quokka of a change"), kept], true, () => SYNCER);
+  expect(store.search("quokka")).toHaveLength(1);
+  expectRebuildEqual(store);
+  expect(store.search("quokka")).toHaveLength(1);
+  // Gone again, and back with a new text.
+  store.pullRequestReviews.recordReviews(SYNCER, alone, [kept], true, () => SYNCER);
+  store.pullRequestReviews.recordReviews(SYNCER, alone, [review("R2", "an axolotl of a change"), kept], true, () => SYNCER);
+  expect(store.search("quokka")).toEqual([]);
+  expect(store.search("axolotl")).toHaveLength(1);
+  expectRebuildEqual(store);
+});
+
+test("the step that indexes the reviews held leaves one row per review when it runs again, and none for one gone", () => {
+  store = openTestStore();
+  const { alone } = seed(store);
+  store.pullRequestReviews.recordReviews(SYNCER, alone, [review("R3", "")], true, () => SYNCER);
+  store.close();
+  store = undefined;
+  const fresh = peek(snapshot);
+  const db = new Database(dbPath);
+  try {
+    downgradeReviewSearchToV61(db);
+    for (const _ of [1, 2]) {
+      upgradeReviewSearch(db);
+      expect(snapshot(db).search).toEqual(fresh.search!);
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test("each review leads to the oldest issue whose pull requests hold its own, by task, feature branch or closed number", () => {
+  const current = (store = openTestStore());
+  const repoId = current.mirror.repoId(SYNCER, ".");
+  const mirrored = (remote: string, n: number) => current.mirror.createMirrored(SYNCER, "issue", { title: `Remote ${n}`, body: "", state: "open", repo_id: repoId, ...REMOTE, remote, remote_id: `${remote}-I${n}`, remote_url: `https://${remote}/issues/${n}` });
+  // A repo named `issues` has that word twice in its addresses, and 12 ends as 2 does.
+  const [two, twelve, elsewhere, named] = [mirrored("github.com/o/r", 2), mirrored("github.com/o/r", 12), mirrored("github.com/o/other", 3), mirrored("github.com/o/issues", 5)];
+  const feature = current.createFeature(HUMAN, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
+  const [worked, workedLater] = [current.createIssue(HUMAN, { title: "Worked" }), current.createIssue(HUMAN, { title: "Worked later" })];
+  const task = current.appendTask(HUMAN, { issueId: worked, title: "t", state: "in_progress", featureId: null });
+  for (const issueId of [workedLater, worked]) current.appendTask(HUMAN, { issueId, title: "t", state: "in_progress", featureId: feature });
+  const cases: [Record<string, unknown>, string | null][] = [
+    [{ closes: [12] }, twelve],
+    [{ closes: [12, 2, 2] }, two],
+    [{ closes: [3] }, null],
+    [{ closes: [3], remote: "github.com/o/other" }, elsewhere],
+    [{ closes: [5], remote: "github.com/o/issues" }, named],
+    [{ closes: [] }, null],
+    [{}, null],
+    [{ task_id: task }, worked],
+    [{ feature_id: feature }, worked],
+    [{ task_id: task, closes: [12] }, twelve],
+  ];
+  const expected = cases.map(([link, issueId], i) => {
+    const id = current.mirror.createMirrored(SYNCER, "pull_request", { url: `https://github.com/o/r/pull/${100 + i}`, repo_id: repoId, state: "open", ...REMOTE, remote_id: `P${i}`, ...link });
+    current.pullRequestReviews.recordReviews(SYNCER, id, [review(`R${i}`, `word${i}`), review(`S${i}`, `word${i} again`)], false, () => SYNCER);
+    const holding = [two, twelve, elsewhere, named, worked, workedLater].filter((issue) => current.pullRequestsOf(issue).some((each) => each.id === id)).sort();
+    expect(holding[0] ?? null).toBe(issueId);
+    return issueId;
+  });
+  expect(cases.map((_, i) => current.search(`word${i}`)[0]!.issueId)).toEqual(expected);
+  // Two reviews on one issue are one hit; on none, each is its own.
+  expect(cases.map((_, i) => current.search(`word${i}`).length)).toEqual(expected.map((issueId) => (issueId === null ? 2 : 1)));
+  // Searched together, they lead to the same issues.
+  const together = current.search(cases.map((_, i) => `word${i}`), 50);
+  expect(new Set(together.flatMap((hit) => hit.issueId ?? []))).toEqual(new Set(expected.filter((issueId) => issueId !== null)));
 });

@@ -383,20 +383,38 @@ export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "i
 }
 
 /**
- * What a search for the pull requests a login reviewed found, by number. `left` is null once all was read, else the
- * time the next search goes on from, whose `since` is null for the start. `refusal` says why it stopped, when the remote did.
+ * Where a search for reviews goes on: from the time of change `since`, null for the start. `created` is there only while
+ * more pull requests changed in that one second than a search gives: those are read by when they were opened, from `created`.
  */
-export type ReviewedAnswer = { numbers: number[]; left: { since: string | null } | null; refusal: Refusal | null; forGood: boolean };
+export type SearchPlace = { since: string | null; created?: string | null };
 
-/** Searches for the pull requests of `repo` that `login` reviewed, changed at or after `since`, `pageLimit` pages at most. */
-export async function readReviewed(options: { repo: Repo; ask: Ask; login: string; state: "open" | "closed" | "all"; since: string | null; now: Date; pageLimit?: number }): Promise<ReviewedAnswer> {
-  const { repo, ask, now } = options;
+/**
+ * What a search for the pull requests a login reviewed found, by number. `left` is null once all was read, else the
+ * place the next search goes on from. `refusal` says why it stopped, when the remote did.
+ */
+export type ReviewedAnswer = { numbers: number[]; left: SearchPlace | null; refusal: Refusal | null; forGood: boolean };
+
+/** `2026-12-24T10:00:00Z`: a time as GitHub writes it, in whole seconds. */
+export const inSeconds = (time: number): string => new Date(time).toISOString().replace(/\.\d+Z$/, "Z");
+
+/**
+ * Searches for the pull requests of `repo` that `login` reviewed, from the place given. It stops after `pageLimit` pages, but
+ * only once its place moved, as a next search from the same place would read the same pages again; GitHub gives
+ * SEARCH_RESULTS_MAX results a search, so it always ends.
+ */
+export async function readReviewed(options: { repo: Repo; ask: Ask; login: string; state: "open" | "closed" | "all"; now: Date; pageLimit?: number } & SearchPlace): Promise<ReviewedAnswer> {
+  const { repo, ask, now, since, created } = options;
   const numbers: number[] = [];
-  let since = options.since;
-  const stopped = (refusal: Refusal | null, forGood = false): ReviewedAnswer => ({ numbers, left: { since }, refusal, forGood });
-  let path: string | null = reviewedPath(repo, options.login, options.state, since);
+  const within = since !== null && created !== undefined;
+  const start = within ? created : since;
+  let at = start;
+  const place = (): SearchPlace => (within ? { since, created: at } : { since: at });
+  const stopped = (refusal: Refusal | null, forGood = false): ReviewedAnswer => ({ numbers, left: place(), refusal, forGood });
+  let path: string | null = reviewedPath(repo, options.login, options.state, since, within ? created : undefined);
   for (let pages = 0; path !== null; pages += 1) {
-    if (pages >= (options.pageLimit ?? PAGE_LIMIT)) return stopped(null);
+    if (pages >= (options.pageLimit ?? PAGE_LIMIT) && at !== start) return stopped(null);
+    // GitHub refuses a page past its last result.
+    if (numbers.length >= SEARCH_RESULTS_MAX) break;
     let body: Raw | null;
     let next: string | null;
     try {
@@ -414,10 +432,19 @@ export async function readReviewed(options: { repo: Repo; ask: Ask; login: strin
     numbers.push(...items.map((item) => Number(item.number)).filter((number) => Number.isInteger(number)));
     // A search the remote gave up on may have left out any item, so its place does not move.
     if (body.incomplete_results === true) return stopped({ cannot: "failed", why: "the remote's search ran out of time", waitUntil: null });
-    for (const { updated_at: at } of items) if (typeof at === "string" && (since === null || at > since)) since = at;
+    for (const item of items) {
+      const time: unknown = within ? item.created_at : item.updated_at;
+      if (typeof time === "string" && (at === null || time > at)) at = time;
+    }
     path = next;
   }
-  return numbers.length >= SEARCH_RESULTS_MAX ? stopped(null) : { numbers, left: null, refusal: null, forGood: false };
+  const cut = numbers.length >= SEARCH_RESULTS_MAX;
+  if (cut && at !== start) return stopped(null);
+  // A search full of one second's changes: the next one tells them apart by when they were opened.
+  if (cut && !within && since !== null) return { numbers, left: { since, created: null }, refusal: null, forGood: false };
+  // That second is read. More than a full search also opened in one second cannot be told apart, so the rest of those is left.
+  if (within) return { numbers, left: { since: inSeconds(Date.parse(since) + 1000) }, refusal: null, forGood: false };
+  return { numbers, left: cut ? place() : null, refusal: null, forGood: false };
 }
 
 /**
