@@ -30,9 +30,17 @@ function clip(text: string, length: number): string {
   return text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`;
 }
 
+const MARKS = { both: " (stored now, recommended)", stored: " (stored now)", recommended: " (Recommended)" } as const;
+
 function labelOf(option: QuestionOption): string {
-  const mark = option.stored && option.recommended ? " (stored now, recommended)" : option.stored ? " (stored now)" : option.recommended ? " (Recommended)" : "";
-  return `${clip(option.label, ASK_TOOL.labelLength - mark.length)}${mark}`;
+  const mark = option.stored && option.recommended ? MARKS.both : option.stored ? MARKS.stored : option.recommended ? MARKS.recommended : "";
+  return `${option.whole ? option.label : clip(option.label, ASK_TOOL.labelLength - mark.length)}${mark}`;
+}
+
+/** A picked label without the mark labelOf put on it: the options may have changed since the cards were laid out. */
+function unmarked(label: string): string {
+  const mark = Object.values(MARKS).find((each) => label.toLowerCase().endsWith(each.toLowerCase()));
+  return mark === undefined ? label : label.slice(0, -mark.length);
 }
 
 function header(topic: string, part: number, parts: number): string {
@@ -108,6 +116,15 @@ function cardPartFor(parts: Part[], key: string): Part | undefined {
   return { id: key, card: byId[0]!.card, values: new Map(byId.flatMap((candidate) => [...candidate.values])) };
 }
 
+/**
+ * The id of the one question whose own sentence `key` holds: what tmb found and the number of parts,
+ * which a card's text also says, may differ by the time its answer comes.
+ */
+function idAsked(questionnaire: Questionnaire, key: string): string | undefined {
+  const asked = questionnaire.questions.filter((question) => key.includes(question.question));
+  return asked.length === 1 ? asked[0]!.id : undefined;
+}
+
 export const askUserQuestion: QuestionUi = {
   layOut(questionnaire: Questionnaire): AskUserQuestionLayout {
     const { parts, typed } = layOutParts(questionnaire);
@@ -126,12 +143,14 @@ export const askUserQuestion: QuestionUi = {
     const { parts, typed } = layOutParts(questionnaire);
     const questions = new Map(questionnaire.questions.map((question) => [question.id, question]));
     const lists = new Map<string, string[]>();
-    for (const [key, answer] of Object.entries(given)) {
+    const exact = new Set([...questions.keys(), ...parts.map((part) => part.card.question), ...typed.map(({ question }) => question)]);
+    for (const [under, answer] of Object.entries(given)) {
+      const key = exact.has(under) ? under : (idAsked(questionnaire, under) ?? under);
       const part = cardPartFor(parts, key);
       if (part !== undefined) {
         const values = picked(questions.get(part.id)!, part, answer)
           .filter((label) => label.trim().toLowerCase() !== NOT_HERE.toLowerCase())
-          .map((label) => part.values.get(label.trim().toLowerCase()) ?? label.trim());
+          .map((label) => part.values.get(label.trim().toLowerCase()) ?? unmarked(label.trim()));
         lists.set(part.id, [...(lists.get(part.id) ?? []), ...values]);
         continue;
       }

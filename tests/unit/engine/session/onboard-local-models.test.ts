@@ -51,7 +51,7 @@ describe("local models in onboardQuestionnaire", () => {
   const SERVER_A = "http://127.0.0.1:11434";
   const SERVER_B = "http://127.0.0.1:1234";
 
-  test("adds local options after hosted ones, never recommended, disambiguates duplicate names across servers, notes unknown tool support, and lists excluded models in found", () => {
+  test("adds local options after hosted ones, never recommended, labelled with their server, notes unknown tool support, and lists excluded models in found", () => {
     registerHostModels("host-local", { takesServer: true });
     try {
       const localModels: FoundLocalServer[] = [
@@ -77,9 +77,9 @@ describe("local models in onboardQuestionnaire", () => {
         { value: "model-a:mid", label: "Model A, mid effort", detail: "A fair pair for most work.", recommended: true },
         { value: "model-b", label: "Model B", detail: "A cheaper model for light work.", recommended: false },
         { value: "session", label: "Same as this session", detail: "The starting session's model, maybe the dearest", recommended: false },
-        { value: `qwen3:8b at ${SERVER_A}`, label: "qwen3:8b (Ollama)", detail: "On this machine, through Ollama; free, slower", recommended: false },
-        { value: `qwen3:8b at ${SERVER_B}`, label: "qwen3:8b (LM Studio)", detail: "On this machine, through LM Studio; tools not reported", recommended: false },
-        { value: `mistral-7b at ${SERVER_B}`, label: "mistral-7b", detail: "On this machine, through LM Studio; tools not reported", recommended: false },
+        { value: `qwen3:8b at ${SERVER_A}`, label: `qwen3:8b at ${SERVER_A}`, detail: "On this machine, through Ollama; free, slower", recommended: false },
+        { value: `qwen3:8b at ${SERVER_B}`, label: `qwen3:8b at ${SERVER_B}`, detail: "On this machine, through LM Studio; tools not reported", recommended: false },
+        { value: `mistral-7b at ${SERVER_B}`, label: `mistral-7b at ${SERVER_B}`, detail: "On this machine, through LM Studio; tools not reported", recommended: false },
       ]);
       expect(worker.found).toEqual(["gemma:2b (cannot call tools)"]);
     } finally {
@@ -96,9 +96,9 @@ describe("local models in onboardQuestionnaire", () => {
         localModels: [{ name: "Ollama", url: SERVER_A, models, excluded: [] }],
       });
       const worker = whole.questions.find((q) => q.id === "role_model:worker")!;
-      // 1 "Keep default" + MAX_LOCAL_MODEL_OPTIONS local options
+      // The host's default + MAX_LOCAL_MODEL_OPTIONS local options
       expect(worker.options).toHaveLength(1 + MAX_LOCAL_MODEL_OPTIONS);
-      expect(worker.options.slice(1).map((o) => o.label)).toEqual(Array.from({ length: MAX_LOCAL_MODEL_OPTIONS }, (_, i) => `m-${i}`));
+      expect(worker.options.slice(1).map((o) => o.label)).toEqual(Array.from({ length: MAX_LOCAL_MODEL_OPTIONS }, (_, i) => `m-${i} at ${SERVER_A}`));
       expect(worker.found).toHaveLength(1);
       expect(worker.found[0]).toContain(`m-${MAX_LOCAL_MODEL_OPTIONS} at ${SERVER_A}`);
       expect(worker.found[0]).toContain(`m-${MAX_LOCAL_MODEL_OPTIONS + 2} at ${SERVER_A}`);
@@ -107,7 +107,7 @@ describe("local models in onboardQuestionnaire", () => {
     }
   });
 
-  test("asks on a host without ModelAdvice when local models are found, with keep-default first and recommended, and never on a host that takes no local server", () => {
+  test("asks on a host without ModelAdvice when local models are found, with the host's default first, recommended and marked as stored, and never on a host that takes no local server", () => {
     registerHostModels("host-no-advice", { takesServer: true });
     registerHostName("host-no-advice", "HostNoAdvice");
     registerHostModels("host-no-server", { takesServer: false });
@@ -117,8 +117,8 @@ describe("local models in onboardQuestionnaire", () => {
       ];
       const asked = onboardQuestionnaire(project, readSettings(store), { host: "host-no-advice", localModels }).questions.filter((q) => q.id.startsWith("role_model:"));
       expect(asked.map((q) => q.id)).toEqual(["role_model:worker", "role_model:reviewer"]);
-      expect(asked[0]!.options[0]).toMatchObject({ value: HOST_DEFAULT_MODEL, label: "Keep HostNoAdvice's default", recommended: true });
-      expect(asked[0]!.options[1]).toMatchObject({ value: `qwen3:8b at ${SERVER_A}`, label: "qwen3:8b" });
+      expect(asked[0]!.options[0]).toMatchObject({ value: HOST_DEFAULT_MODEL, label: "Use HostNoAdvice's default", recommended: true, stored: true });
+      expect(asked[0]!.options[1]).toMatchObject({ value: `qwen3:8b at ${SERVER_A}`, label: `qwen3:8b at ${SERVER_A}` });
 
       const skipped = onboardQuestionnaire(project, readSettings(store), { host: "host-no-server", localModels }).questions.filter((q) => q.id.startsWith("role_model:"));
       expect(skipped).toEqual([]);
@@ -181,7 +181,7 @@ describe("settings_questions and settings_answer with local servers", () => {
     }
   });
 
-  test("answering by label or value works after the stub server has stopped, keep-default stores nothing, and role start names that server", async () => {
+  test("answering by label or value works after the stub server has stopped, the host's default is no pair, and role start names that server", async () => {
     registerHostModels("host-a", { takesServer: true });
     registerHostName("host-a", "HostA");
     registerRoleCommand("host-a", (role, prompt) => ({ argv: ["host-a", role.model ?? "", role.server ?? ""], stdin: prompt }));
@@ -200,7 +200,7 @@ describe("settings_questions and settings_answer with local servers", () => {
       const asked = (await onboardQuestions(store, PLANNER, {}, ctx)).ask as Question[];
       const workerQ = asked.find((q) => q.id === "role_model:worker")!;
       const reviewerQ = asked.find((q) => q.id === "role_model:reviewer")!;
-      expect(workerQ.options.map((o) => o.label)).toEqual(["Keep HostA's default", "qwen3:8b"]);
+      expect(workerQ.options.map((o) => o.label)).toEqual(["Use HostA's default", `qwen3:8b at ${stub.url}`]);
       expect(workerQ.found).toEqual(["gemma:2b (cannot call tools)"]);
       expect(reviewerQ.found).toEqual(["gemma:2b (cannot call tools)"]);
       expect(JSON.stringify(workerQ)).not.toContain("nomic-embed-text");
@@ -208,8 +208,8 @@ describe("settings_questions and settings_answer with local servers", () => {
       // Stop the stub server BEFORE answering.
       await stub.close();
 
-      // Answer worker by label and reviewer with Keep HostA's default.
-      const res1 = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "qwen3:8b", "role_model:reviewer": "Keep HostA's default" } }, ctx);
+      // Answer worker by label and reviewer with the host's default.
+      const res1 = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": `qwen3:8b at ${stub.url}`, "role_model:reviewer": "Use HostA's default" } }, ctx);
       expect(res1).toEqual({ stored: ["Worker model"], unchanged: ["Review model"] });
       expect(readSettings(store).role_models).toEqual({
         "host-a": { worker: { model: "qwen3:8b", server: stub.url } },
@@ -268,19 +268,51 @@ describe("settings_questions and settings_answer with local servers", () => {
       };
       const layout = (await onboardQuestions(store, PLANNER, {}, ctx)).ask as { cards: { questions: { header: string; question: string; options: { label: string }[] }[] }[] };
       const workerCard = layout.cards.flatMap((c) => c.questions).find((q) => q.header === "Worker model")!;
-      expect(workerCard.options.map((o) => o.label)).toContain("qwen3:8b");
-      expect(workerCard.options.map((o) => o.label)).not.toContain("gemma:2b");
-      expect(workerCard.options.map((o) => o.label)).not.toContain("nomic-embed-text");
+      expect(workerCard.options.map((o) => o.label)).toContain(`qwen3:8b at ${stub.url}`);
+      expect(workerCard.options.map((o) => o.label).join()).not.toContain("gemma:2b");
+      expect(workerCard.options.map((o) => o.label).join()).not.toContain("nomic-embed-text");
 
       await stub.close();
 
-      const res = onboardAnswer(store, PLANNER, { answers: { [workerCard.question]: "qwen3:8b" } }, ctx);
+      const res = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": `qwen3:8b at ${stub.url}` } }, ctx);
       expect(res).toEqual({ stored: ["Worker model"], unchanged: [] });
       expect(readSettings(store).role_models).toEqual({
         "host-a": { worker: { model: "qwen3:8b", server: stub.url } },
       });
     } finally {
       await stub.close().catch(() => {});
+      registerHostModels("host-a", {});
+    }
+  });
+
+  test("the host's default removes a stored pair and leaves the other roles' and hosts', and changes nothing with none stored", () => {
+    registerHostModels("host-a", { takesServer: true });
+    registerHostName("host-a", "HostA");
+    try {
+      const answer = (given: string) => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": given } }, context({ ui: false }));
+      expect(answer("Use HostA's default")).toEqual({ stored: [], unchanged: ["Worker model"] });
+      expect(readSettings(store).role_models).toBeNull();
+      const pair = { model: "qwen3:8b", server: "http://127.0.0.1:11434" };
+      writeSetting(store, HUMAN, "role_models", { "host-a": { worker: pair, reviewer: pair }, "host-b": { worker: { model: "m" } } });
+      expect(answer("Use HostA's default")).toEqual({ stored: ["Worker model"], unchanged: [] });
+      expect(readSettings(store).role_models).toEqual({ "host-a": { reviewer: pair }, "host-b": { worker: { model: "m" } } });
+      expect(answer(HOST_DEFAULT_MODEL)).toEqual({ stored: [], unchanged: ["Worker model"] });
+    } finally {
+      registerHostModels("host-a", {});
+    }
+  });
+
+  test("a model named with no server is stored with a word on naming one, unless the host offers it or knows it", () => {
+    const answer = (given: string) => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": given } }, { ...context({ ui: false }), modelAdvice: ADVICE });
+    try {
+      registerHostModels("host-a", { takesServer: true });
+      expect(answer("qwen3:8b").next).toContain("answer again with <model> at <server>");
+      expect(answer("qwen3:8b")).toEqual({ stored: [], unchanged: ["Worker model"] });
+      for (const known of ["Model B", "session", "qwen3:8b at http://127.0.0.1:11434"]) expect(answer(known)).toEqual({ stored: ["Worker model"], unchanged: [] });
+      registerHostModels("host-a", { takesServer: true, knownModels: ["model-c"] });
+      expect(answer("model-c").next).toBeUndefined();
+      expect(() => answer("qwen3:8b")).toThrow("host-a knows the models model-c");
+    } finally {
       registerHostModels("host-a", {});
     }
   });
@@ -305,6 +337,19 @@ describe("settings_questions and settings_answer with local servers", () => {
     }
   });
 
+  test("marks a stored pair as stored when the server was found under its other loopback name", () => {
+    registerHostModels("host-a", { takesServer: true });
+    try {
+      const stored = { model: "qwen3:8b", server: "http://localhost:11434" };
+      writeSetting(store, HUMAN, "role_models", { "host-a": { worker: stored } });
+      const localModels = [{ name: "Ollama", url: "http://127.0.0.1:11434", models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }];
+      const worker = onboardQuestionnaire(project, readSettings(store), { host: "host-a", localModels }).questions.find((q) => q.id === "role_model:worker")!;
+      expect(worker.options.map((o) => [o.value, o.stored ?? false])).toEqual([["qwen3:8b at http://localhost:11434", true], [HOST_DEFAULT_MODEL, false]]);
+    } finally {
+      registerHostModels("host-a", {});
+    }
+  });
+
   test("marks a stored local model as stored without duplicating it when the server lists it again", () => {
     registerHostModels("host-a", { takesServer: true });
     try {
@@ -318,7 +363,7 @@ describe("settings_questions and settings_answer with local servers", () => {
       const worker = whole.questions.find((q) => q.id === "role_model:worker")!;
       const matching = worker.options.filter((o) => o.value === `qwen3:8b at ${server}`);
       expect(matching).toHaveLength(1);
-      expect(matching[0]).toMatchObject({ label: "qwen3:8b", stored: true });
+      expect(matching[0]).toMatchObject({ label: `qwen3:8b at ${server}`, stored: true });
       expect(worker.options[0]).toBe(matching[0]);
     } finally {
       registerHostModels("host-a", {});

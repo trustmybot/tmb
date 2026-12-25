@@ -50,8 +50,8 @@ export type OnboardAnswers = {
   issue_sync?: SyncPreset;
   mentions_from?: MentionsFrom;
   lists?: ListsAnswer;
-  /** Each role's model by the role's name: its pair, the session's included; the handler records them under the host that offered them. */
-  role_models: Record<string, RoleModel>;
+  /** Each role's model by the role's name: its pair, the session's included, or null for the host's default, which is no pair; the handler records them under the host that offered them. */
+  role_models: Record<string, RoleModel | null>;
   /** How each answered host is billed, by its id. */
   host_billing: HostBillings;
   /** In a workspace: each repo's answers, by the repo's name. */
@@ -72,7 +72,7 @@ export function onboardAnswers(answers: Answers): OnboardAnswers {
       continue;
     }
     if (kind === "role_model") {
-      if (about !== null && answer !== HOST_DEFAULT_MODEL) sorted.role_models[about] = parseRoleModel(answer as string);
+      if (about !== null) sorted.role_models[about] = answer === HOST_DEFAULT_MODEL ? null : parseRoleModel(answer as string);
       continue;
     }
     if (kind === "host_billing") {

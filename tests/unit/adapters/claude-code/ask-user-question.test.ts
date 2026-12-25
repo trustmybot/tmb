@@ -94,6 +94,28 @@ describe("laying a questionnaire out for AskUserQuestion", () => {
   });
 });
 
+describe("a label that is read back as its answer", () => {
+  const LOCAL = "hf.co/an-owner/a-model-with-a-long-name-GGUF:Q4_K_M at http://127.0.0.1:11434";
+  const asked = (more: Partial<Question>): Questionnaire => ({ name: "test", questions: [question("model", { other: "a model", ...more }), question("other")] });
+  const offered = asked({ found: ["a model tmb leaves out"], options: [option(LOCAL, { label: LOCAL, whole: true, stored: true }), ...["a", "b", "c", "d"].map((value) => option(value))] });
+  const later = asked({});
+
+  test("is shown whole, where another is cut", () => {
+    const labels = (one: Questionnaire) => (askUserQuestion.layOut(one) as AskUserQuestionLayout).cards[0]!.questions[0]!.options.map((each) => each.label);
+    expect(labels(offered)[0]).toBe(`${LOCAL} (stored now)`);
+    expect(labels(asked({ options: [option("long", { label: LOCAL }), option("b")] }))[0]).toHaveLength(60);
+  });
+
+  test("answers without its mark once the options and the card's text have changed, whatever part it was on", () => {
+    const [first, second] = (askUserQuestion.layOut(offered) as AskUserQuestionLayout).cards[0]!.questions;
+    expect(askUserQuestion.readAnswers(later, { [first!.question]: `${LOCAL} (stored now)`, [second!.question]: "None of these" })).toEqual({ model: LOCAL });
+  });
+
+  test("a text that holds two questions' sentences is under neither", () => {
+    expect(() => askUserQuestion.readAnswers(later, { "Which model? Which other?": "a" })).toThrow(/under neither the text nor the id/);
+  });
+});
+
 describe("reading AskUserQuestion's answers", () => {
   test("gives each answer by question id, a label as its option's value", () => {
     const answers = askUserQuestion.readAnswers(LONG, {

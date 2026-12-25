@@ -19,6 +19,8 @@ export type QuestionOption = {
   reason?: string;
   /** The value stored now, on a second run. */
   stored?: true;
+  /** The label is read back as the answer without the option it came from, so a question UI shows it whole, never cut. */
+  whole?: true;
   /** In a pick-several question: the option that means none of the others, picked alone. */
   clears?: true;
 };

@@ -109,6 +109,11 @@ export function interactiveCommandOf(id: string): RoleCommand | null {
 
 /** An effort's name: a word, so a model's name that holds a colon followed by a number is kept whole. */
 const EFFORT_NAME = /^[A-Za-z][A-Za-z-]*$/;
+/**
+ * The efforts read after a local model's name. Local servers use words as tags too, such as
+ * `llama3.1:latest`, so there any other word stays part of the name.
+ */
+const LOCAL_EFFORTS: ReadonlySet<string> = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 /** The separator between a model (with optional effort) and its local server, as `roleModelText` writes it. */
 const SERVER_SEPARATOR = " at ";
 const HTTP_SCHEME = /^https?:\/\//i;
@@ -116,7 +121,8 @@ const HTTP_SCHEME = /^https?:\/\//i;
 /**
  * Reads `<model>`, `<model>:<effort>`, `<model> at <server>` or `<model>:<effort> at <server>` as a pair,
  * or the session word as the session's pair, matching `roleModelText`. Names are kept as typed; a model
- * whose part after the last colon is no effort word keeps that colon. Throws SettingError for an empty
+ * whose part after the last colon is no effort word keeps that colon, and so does a local server's model
+ * whose part is a word tag such as `latest`. Throws SettingError for an empty
  * model or effort, an invalid server address, or an effort or server on the session.
  */
 export function parseRoleModel(text: string): RoleModel {
@@ -132,7 +138,8 @@ export function parseRoleModel(text: string): RoleModel {
   }
   const at = base.lastIndexOf(":");
   const effort = at === -1 ? "" : base.slice(at + 1).trim();
-  if (at !== -1 && (effort === "" || EFFORT_NAME.test(effort))) {
+  const isEffort = server === undefined ? EFFORT_NAME.test(effort) : LOCAL_EFFORTS.has(effort.toLowerCase());
+  if (at !== -1 && (effort === "" || isEffort || base.slice(0, at).trim().toLowerCase() === SESSION_MODEL)) {
     const model = base.slice(0, at).trim();
     if (model === "" || effort === "") throw new SettingError(`a model is given as <model> or <model>:<effort>, got ${JSON.stringify(text)}`);
     if (model.toLowerCase() === SESSION_MODEL) throw new SettingError(`${SESSION_MODEL} takes no effort: the role runs on the session's own, got ${JSON.stringify(text)}`);

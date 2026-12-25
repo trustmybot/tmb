@@ -273,6 +273,27 @@ describe("findLocalModels", () => {
     ]);
   });
 
+  test("one server under localhost and 127.0.0.1 is one candidate, by the first address role_models names, keeping its name and place", () => {
+    const pair = (server: string) => ({ model: "a", server });
+    expect(localServerCandidates({ "host-a": { worker: pair("http://localhost:11434"), reviewer: pair("http://127.0.0.1:11434") }, "host-b": { worker: pair("https://localhost:1234") } })).toEqual([
+      { name: "Ollama", url: "http://localhost:11434" },
+      { name: "LM Studio", url: "http://127.0.0.1:1234" },
+      { name: "llama.cpp", url: "http://127.0.0.1:8080" },
+      { name: "localhost:1234", url: "https://localhost:1234" },
+    ]);
+  });
+
+  test("[::1] and 127.0.0.1 at one port are one server when both list the same models, by the address role_models names, else two", async () => {
+    const found = (atIpv6: string) =>
+      findLocalModels({
+        roleModels: { "host-a": { worker: { model: "a", server: "http://[::1]:11434" } } },
+        candidates: [{ name: "Ollama", url: "http://127.0.0.1:11434" }],
+        fetch: async (url) => (url.endsWith("/v1/models") ? jsonResponse({ data: [{ id: url.includes("[::1]") ? atIpv6 : "a" }] }) : new Response(null, { status: 404 })),
+      });
+    expect((await found("a")).map(({ name, url }) => [name, url])).toEqual([["Ollama", "http://[::1]:11434"]]);
+    expect((await found("b")).map(({ url }) => url)).toEqual(["http://127.0.0.1:11434", "http://[::1]:11434"]);
+  });
+
   test("classifies models with tools, without tools, without capabilities (unknown), and embedding models (no completion)", async () => {
     const fetcher: LocalServerFetch = async (url, init) => {
       expect(init?.redirect).toBe("manual");

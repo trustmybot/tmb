@@ -28,6 +28,8 @@ export type OnboardInputs = {
   logins?: readonly string[];
   /** Local model servers found on this machine, offered for each subagent role on hosts that take a local server. */
   localModels?: readonly FoundLocalServer[];
+  /** Set to read answers: each role's model question is there on a host that takes a local server, though nothing was searched. */
+  answering?: boolean;
 };
 
 /**
@@ -55,7 +57,7 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings, inp
   const lists = listsQuestion(inputs.lists ?? []);
   const mentions = mentionsQuestion(settings.sync, inputs.accountBelongs ?? null);
   const account = settings.account === null ? accountQuestion(inputs.logins ?? []) : null;
-  questions.push(...(account === null ? [] : [account]), issueSyncQuestion(settings.sync), ...(mentions === null ? [] : [mentions]), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null), { host: inputs.host, localModels: inputs.localModels }), ...hostBillingQuestions(settings));
+  questions.push(...(account === null ? [] : [account]), issueSyncQuestion(settings.sync), ...(mentions === null ? [] : [mentions]), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null), { host: inputs.host, localModels: inputs.localModels, answering: inputs.answering }), ...hostBillingQuestions(settings));
   // A hook in another language is left alone, so it takes no question.
   for (const hook of foreignHooks(projectDir, repos)) if (hook.program === null) questions.push(pushGateQuestion(hook.dir, hook.file));
   return { name: ONBOARD, questions };

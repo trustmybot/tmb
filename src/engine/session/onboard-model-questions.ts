@@ -3,13 +3,13 @@
 import type { Question, QuestionOption } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { inOrder } from "./onboard-options.ts";
-import { type FoundLocalServer, isSessionModel, type ModelAdvice, SESSION_MODEL, sameRoleModel, SUBAGENT_ROLES } from "../team/index.ts";
+import { type FoundLocalServer, isSessionModel, type ModelAdvice, SESSION_MODEL, sameLocalServer, sameRoleModel, SUBAGENT_ROLES } from "../team/index.ts";
 import { hostNameOf, hostTakesServer, type RoleModel, roleModelText, type RoleModels } from "../workspace/index.ts";
 
 /** The card's topic for each subagent role tmb ships; a role not here is named alone. */
 const ROLE_TOPIC: Readonly<Record<string, string>> = { worker: "Worker model", reviewer: "Review model" };
 
-/** Sentinel answer value for keeping the host's own default on a host without hosted model advice; stores nothing. */
+/** The answer that a role has no model of its own on a host without hosted model advice: it removes the role's stored pair. */
 export const HOST_DEFAULT_MODEL = "host-default";
 
 /** Maximum number of local model options shown directly on a role's model question; any beyond this are named as typed answers. */
@@ -20,26 +20,23 @@ const MAX_OVERFLOW_NAMED = 5;
 
 type FlatLocalModel = {
   readonly pair: RoleModel;
-  readonly model: string;
   readonly toolsKnown: boolean;
   readonly serverName: string;
 };
 
 type PreparedLocal = {
-  readonly offered: readonly (FlatLocalModel & { readonly label: string; readonly detail: string })[];
+  readonly offered: readonly { readonly pair: RoleModel; readonly detail: string }[];
   readonly found: readonly string[];
 };
 
 /** Prepares local model options (capped at MAX_LOCAL_MODEL_OPTIONS) and `found` lines for excluded and overflow models. */
 function prepareLocalModels(servers: readonly FoundLocalServer[]): PreparedLocal {
   const flat: FlatLocalModel[] = [];
-  const modelCounts = new Map<string, number>();
   const excludedCounts = new Map<string, number>();
 
   for (const server of servers) {
     for (const entry of server.models) {
-      flat.push({ pair: { model: entry.model, server: server.url }, model: entry.model, toolsKnown: entry.toolsKnown, serverName: server.name });
-      modelCounts.set(entry.model, (modelCounts.get(entry.model) ?? 0) + 1);
+      flat.push({ pair: { model: entry.model, server: server.url }, toolsKnown: entry.toolsKnown, serverName: server.name });
     }
     for (const entry of server.excluded) {
       excludedCounts.set(entry.model, (excludedCounts.get(entry.model) ?? 0) + 1);
@@ -50,8 +47,7 @@ function prepareLocalModels(servers: readonly FoundLocalServer[]): PreparedLocal
   const overflow = flat.slice(MAX_LOCAL_MODEL_OPTIONS);
 
   const offered = shown.map((entry) => ({
-    ...entry,
-    label: (modelCounts.get(entry.model) ?? 0) > 1 ? `${entry.model} (${entry.serverName})` : entry.model,
+    pair: entry.pair,
     detail: entry.toolsKnown
       ? `On this machine, through ${entry.serverName}; free, slower`
       : `On this machine, through ${entry.serverName}; tools not reported`,
@@ -73,11 +69,22 @@ function prepareLocalModels(servers: readonly FoundLocalServer[]): PreparedLocal
   return { offered, found };
 }
 
+/** Whether an offered local model is the stored pair, whichever loopback name each gives their server. */
+function isStoredLocal(offered: RoleModel, stored: RoleModel): boolean {
+  return offered.server !== undefined && stored.server !== undefined && sameLocalServer(offered.server, stored.server) && sameRoleModel({ ...offered, server: stored.server }, stored);
+}
+
+/** A local pair's option: its label is its value, which holds the model and its server, so either is read back without the search that found it. */
+function localOption(pair: RoleModel, detail: string, stored: boolean): QuestionOption {
+  return { value: roleModelText(pair), label: roleModelText(pair), detail, whole: true, ...(stored ? { stored: true as const } : {}) };
+}
+
 /**
  * The model and effort a subagent role runs on: the pairs the host's adapter offers, its recommended
  * one first, then the session's own, then any usable local models found on this machine. On a host
  * without hosted model advice that can run on a local server, the question is asked when local
- * models are found, with keeping the host's own default as the first and recommended option.
+ * models are found, with the host's own default, which is no stored pair, as the recommended option.
+ * `answering` builds the question to read an answer, when nothing was searched.
  */
 function roleModelQuestion(
   role: string,
@@ -85,9 +92,10 @@ function roleModelQuestion(
   stored: RoleModel | undefined,
   host: string | undefined,
   local: PreparedLocal,
+  answering: boolean,
 ): Question | null {
   const choices = advice?.choices(role) ?? [];
-  if (choices.length === 0 && local.offered.length === 0) return null;
+  if (choices.length === 0 && local.offered.length === 0 && !answering) return null;
 
   const options: QuestionOption[] = [];
   if (choices.length > 0) {
@@ -103,25 +111,26 @@ function roleModelQuestion(
   } else {
     options.push({
       value: HOST_DEFAULT_MODEL,
-      label: `Keep ${host === undefined ? "the host" : hostNameOf(host)}'s default`,
+      label: `Use ${host === undefined ? "the host" : hostNameOf(host)}'s default`,
       detail: "Use the host's own model for this role",
       recommended: true as const,
-      reason: "it keeps your host's own default for this work",
+      reason: "it is the model your host gives this work",
+      ...(stored === undefined ? { stored: true as const } : {}),
     });
   }
 
   const onSession = choices.length > 0 && stored !== undefined && isSessionModel(stored);
   const storedInOffered =
     stored !== undefined &&
-    (choices.some((choice) => sameRoleModel(choice, stored)) || local.offered.some((entry) => sameRoleModel(entry.pair, stored)));
+    (choices.some((choice) => sameRoleModel(choice, stored)) || local.offered.some((entry) => isStoredLocal(entry.pair, stored)));
   // A pair the Human typed, which neither the host nor local discovery offers, is offered too, so Enter keeps it.
   if (stored !== undefined && !onSession && !storedInOffered) {
-    options.push({
-      value: roleModelText(stored),
-      label: stored.effort === undefined ? stored.model : `${stored.model}, ${stored.effort} effort`,
-      detail: "The model you typed earlier",
-      stored: true,
-    });
+    const detail = "The model you typed earlier";
+    options.push(
+      stored.server === undefined
+        ? { value: roleModelText(stored), label: stored.effort === undefined ? stored.model : `${stored.model}, ${stored.effort} effort`, detail, stored: true }
+        : localOption(stored, detail, true),
+    );
   }
 
   if (choices.length > 0) {
@@ -134,12 +143,8 @@ function roleModelQuestion(
   }
 
   for (const entry of local.offered) {
-    options.push({
-      value: roleModelText(entry.pair),
-      label: entry.label,
-      detail: entry.detail,
-      ...(stored !== undefined && sameRoleModel(entry.pair, stored) ? { stored: true as const } : {}),
-    });
+    const isStored = stored !== undefined && isStoredLocal(entry.pair, stored);
+    options.push(localOption(isStored ? stored : entry.pair, entry.detail, isStored));
   }
 
   return {
@@ -158,15 +163,17 @@ function roleModelQuestion(
 
 /**
  * The questions on the models of the subagent roles tmb ships, as the host's adapter offers them
- * plus any local models found on this machine when the host can run on a local server.
+ * plus any local models found on this machine when the host can run on a local server. With
+ * `answering`, such a host's questions are there with no local model found, so an answer is read
+ * whichever session asked.
  */
 export function roleModelQuestions(
   advice: ModelAdvice | undefined,
   stored: RoleModels | null,
-  options: { host?: string; localModels?: readonly FoundLocalServer[] } = {},
+  options: { host?: string; localModels?: readonly FoundLocalServer[]; answering?: boolean } = {},
 ): Question[] {
-  const usableServers = options.host !== undefined && hostTakesServer(options.host) ? (options.localModels ?? []) : [];
-  const local = prepareLocalModels(usableServers);
-  if (advice === undefined && local.offered.length === 0) return [];
-  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, stored?.[role.name], options.host, local)).filter((question): question is Question => question !== null);
+  const takesServer = options.host !== undefined && hostTakesServer(options.host);
+  const local = prepareLocalModels(takesServer ? (options.localModels ?? []) : []);
+  const answering = takesServer && options.answering === true;
+  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, stored?.[role.name], options.host, local, answering)).filter((question): question is Question => question !== null);
 }

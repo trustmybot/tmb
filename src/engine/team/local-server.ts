@@ -182,32 +182,42 @@ export function isLoopbackServerUrl(raw: string): boolean {
   }
 }
 
+/** A server's address with `localhost` read as 127.0.0.1, and with `[::1]` too when `ipv6` is set. */
+function loopbackKey(raw: string, ipv6 = false): string {
+  const { protocol, hostname, port, pathname } = new URL(raw);
+  const host = hostname === "localhost" || (ipv6 && hostname === "[::1]") ? "127.0.0.1" : hostname;
+  return `${protocol}//${host}:${port}${pathname.replace(/\/+$/, "")}`;
+}
+
+/** Whether two addresses name one server: the same address, or `localhost` and 127.0.0.1 at one port. */
+export function sameLocalServer(a: string, b: string): boolean {
+  return loopbackKey(a) === loopbackKey(b);
+}
+
 /**
  * The candidate local servers to ask: the named defaults plus any loopback server already named in
- * `roleModels`, deduplicated by base address with trailing slashes removed. Non-loopback addresses
- * are never included.
+ * `roleModels`, each server once, by the address `roleModels` names when it names one. Non-loopback
+ * addresses are never included.
  */
 export function localServerCandidates(roleModels?: HostRoleModels | null, base: readonly LocalServerCandidate[] = LOCAL_SERVER_CANDIDATES): LocalServerCandidate[] {
-  const seen = new Set<string>();
-  const list: LocalServerCandidate[] = [];
-  const add = (name: string, rawUrl: string) => {
-    if (!isLoopbackServerUrl(rawUrl)) return;
-    const url = rawUrl.replace(/\/+$/, "");
-    if (seen.has(url)) return;
-    seen.add(url);
-    list.push({ name, url });
-  };
-  for (const candidate of base) add(candidate.name, candidate.url);
+  const servers = new Map<string, LocalServerCandidate>();
+  for (const { name, url } of base) {
+    if (isLoopbackServerUrl(url) && !servers.has(loopbackKey(url))) servers.set(loopbackKey(url), { name, url: url.replace(/\/+$/, "") });
+  }
+  const named = new Set<string>();
   if (roleModels !== null && roleModels !== undefined) {
     for (const hostRoles of Object.values(roleModels)) {
       for (const pair of Object.values(hostRoles)) {
         if (pair.server !== undefined && isLoopbackServerUrl(pair.server)) {
-          add(new URL(pair.server).host, pair.server);
+          const key = loopbackKey(pair.server);
+          if (named.has(key)) continue;
+          named.add(key);
+          servers.set(key, { name: servers.get(key)?.name ?? new URL(pair.server).host, url: pair.server.replace(/\/+$/, "") });
         }
       }
     }
   }
-  return list;
+  return [...servers.values()];
 }
 
 /**
@@ -388,6 +398,23 @@ async function probeServer(
 }
 
 /**
+ * The servers with one that answers at both `[::1]` and 127.0.0.1 kept once, by the later address,
+ * which `role_models` named. Two programs can each hold one of these addresses at the same port, so
+ * both are asked and only the same models at both count as one server.
+ */
+function oncePerServer(found: readonly FoundLocalServer[]): FoundLocalServer[] {
+  const kept: FoundLocalServer[] = [];
+  for (const server of found) {
+    const twin = kept.findIndex(
+      (other) => loopbackKey(other.url, true) === loopbackKey(server.url, true) && Bun.deepEquals([other.models, other.excluded], [server.models, server.excluded]),
+    );
+    if (twin === -1) kept.push(server);
+    else kept[twin] = { ...server, name: kept[twin]!.name };
+  }
+  return kept;
+}
+
+/**
  * Finds local models on this machine across all candidate servers in parallel under one time limit.
  * Never contacts non-loopback addresses, sends no credentials, follows no redirects, and bypasses
  * proxy environment variables. Closed, slow or non-conforming servers are skipped silently.
@@ -407,7 +434,7 @@ export async function findLocalModels(options: FindLocalModelsOptions = {}): Pro
   });
   try {
     const probed = await Promise.all(candidates.map((candidate) => probeServer(candidate, fetcher, stop.signal, late)));
-    return probed.filter((server): server is FoundLocalServer => server !== null);
+    return oncePerServer(probed.filter((server): server is FoundLocalServer => server !== null));
   } finally {
     clearTimeout(timer);
   }

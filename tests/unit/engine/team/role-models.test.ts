@@ -28,6 +28,7 @@ describe("a role's model as typed", () => {
     for (const pair of pairs) {
       expect(parseRoleModel(roleModelText(pair))).toEqual(pair);
     }
+    expect(parseRoleModel("llama3.1:latest at http://127.0.0.1:11434")).toEqual({ model: "llama3.1:latest", server: "http://127.0.0.1:11434" });
     expect(parseRoleModel("gpt-oss:20b at https://127.0.0.1:11434/")).toEqual({ model: "gpt-oss:20b", server: "https://127.0.0.1:11434" });
   });
 
