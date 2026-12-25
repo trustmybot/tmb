@@ -95,6 +95,7 @@ describe("onboard's questionnaire", () => {
     expect(checks.options.filter((option) => option.stored).map((option) => option.value)).toEqual(["make check"]);
     const folders = byId("shared_folders");
     expect(folders.options[0]).toMatchObject({ label: "No shared folders", stored: true });
+    expect(folders.options[0]!.clears).toBe(true);
   });
 
   test("a consent question recommends nothing", () => {
