@@ -1,6 +1,7 @@
 name: windows-hook
 
-# The line tmb adds to another tool's pre-push hook, run by Git for Windows' sh (trustmybot/tmb#221).
+# Windows-only checks: the line tmb adds to another tool's pre-push hook, run by Git for Windows' sh
+# (trustmybot/tmb#221), and running a .cmd host program through cmd.exe (trustmybot/tmb#903).
 # Runs on version tags (rc and stable), never on a pull request; workflow_dispatch runs it on any
 # branch. Needs no secret.
 
@@ -21,4 +22,4 @@ jobs:
         with:
           bun-version: "1.4"
       - run: bun install --frozen-lockfile
-      - run: bun test tests/unit/engine/gates/push-gate-line.test.ts
+      - run: bun test tests/unit/engine/gates/push-gate-line.test.ts tests/unit/adapters/common/batch-file.test.ts tests/unit/adapters/common/detect.test.ts
