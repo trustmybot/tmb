@@ -6,7 +6,7 @@
 import { emptySyncRow, type Store, type SyncRow, type SyncState } from "../engine/index.ts";
 import type { DetailsWanted, Folder, OwedItem, OwedReason } from "./fold.ts";
 import { type Repo, remoteName } from "./github.ts";
-import { readItem, readItemComments, readReviewed } from "./reader.ts";
+import { inSeconds, readItem, readItemComments, readReviewed } from "./reader.ts";
 import type { Ask } from "./transport.ts";
 import type { DetailsAnswer, Kept, RemoteIssue, RemotePullRequest } from "./types.ts";
 
@@ -41,6 +41,9 @@ const SEARCH_OVERLAP_MS = 10 * 60_000;
 const rowOf = (store: Store, remote: string, list: string): SyncRow | undefined => store.mirror.syncRows(remote).find((each) => each.list === list);
 const isWaiting = (row: SyncRow, clock: () => Date): boolean => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime();
 
+/** An owed entry's `oldBefore`, left out when there is none. */
+const oldMark = (oldBefore: string | null | undefined): { oldBefore?: string } => (oldBefore == null ? {} : { oldBefore });
+
 /** The items the batched ask missed last time, from its row; none when the row is missing or unreadable. */
 export function missedOf(row: SyncRow | undefined): DetailsWanted[] {
   try {
@@ -62,8 +65,9 @@ export function mergeWanted(entries: readonly DetailsWanted[]): DetailsWanted[] 
     const before = merged.get(entry.remoteId);
     const { comments, details, ...plain } = before ?? entry;
     const owed = comments ?? entry.comments;
+    const oldBefore = before?.oldBefore ?? entry.oldBefore;
     const answered = details === false && entry.details === false;
-    merged.set(entry.remoteId, { ...plain, close: entry.close || (before?.close ?? false), ...(owed === undefined ? {} : { comments: owed }), ...(answered ? { details: false as const } : {}) });
+    merged.set(entry.remoteId, { ...plain, close: entry.close || (before?.close ?? false), ...(owed === undefined ? {} : { comments: owed }), ...(oldBefore === undefined ? {} : { oldBefore }), ...(answered ? { details: false as const } : {}) });
   }
   return [...merged.values()];
 }
@@ -94,7 +98,7 @@ export function oweComments(store: Store, remote: string, folder: Folder, kept: 
   const owed = folder.taken.flatMap((item): DetailsWanted[] => {
     const places = [comments?.since, ...(item.kind === "pull_request" ? [review?.since] : [])];
     if (!places.some((place) => place != null && item.createdAt < place)) return [];
-    return [{ kind: item.kind, remoteId: item.remoteId, close: false, comments: item.number, details: false }];
+    return [{ kind: item.kind, remoteId: item.remoteId, close: false, comments: item.number, details: false, ...oldMark(item.oldBefore) }];
   });
   if (owed.length > 0) changeMissed(store, remote, (entries) => mergeWanted([...entries, ...owed]));
 }
@@ -108,7 +112,7 @@ export function takeOwing(store: Store, remote: string, folder: Folder, take: ()
   store.transaction(() => {
     const before = folder.taken.length;
     take();
-    const owed = folder.taken.slice(before).map(({ kind, remoteId, number }): DetailsWanted => ({ kind, remoteId, close: false, comments: number }));
+    const owed = folder.taken.slice(before).map(({ kind, remoteId, number, oldBefore }): DetailsWanted => ({ kind, remoteId, close: false, comments: number, ...oldMark(oldBefore) }));
     if (owed.length > 0) changeMissed(store, remote, (entries) => mergeWanted([...entries, ...owed]));
   });
 }
@@ -123,7 +127,7 @@ export async function askOwedComments({ store, remote, repo, ask, folder, clock 
   const row = detailsRowOf(store, remote);
   if (row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime()) return;
   const owed = missedOf(row).filter((entry) => entry.comments !== undefined && kinds[entry.kind]).slice(0, COMMENT_ASKS_MAX);
-  for (const { kind, remoteId, comments: number } of owed) {
+  for (const { kind, remoteId, comments: number, oldBefore } of owed) {
     // A transferred item's comments are in the repository it moved to.
     const [host, owner, name] = String(store.mirror.findMirrored(kind, remoteId)?.remote ?? remote).split("/") as [string, string, string];
     const read = await readItemComments({ repo: { host, owner, name }, ask, kind, number: number!, now: clock() });
@@ -134,11 +138,12 @@ export async function askOwedComments({ store, remote, repo, ask, folder, clock 
       continue;
     }
     store.transaction(() => {
+      folder.oldBefore = oldBefore ?? null;
       folder.fold({ issues: [], comments: read.comments, pullRequests: [], milestones: [] });
       changeMissed(store, remote, (entries) =>
         entries.flatMap((entry) => {
           if (entry.remoteId !== remoteId) return [entry];
-          const { comments: _, ...rest } = entry;
+          const { comments: _, oldBefore: __, ...rest } = entry;
           return rest.details === false ? [] : [rest];
         }),
       );
@@ -280,6 +285,7 @@ export async function takeOwedItems({ store, remote, repo, ask, folder, clock }:
     // One that moved to another repository is that repository's item.
     if (item !== null && item.remote.toLowerCase() === remote.toLowerCase()) {
       folder.takeAsOwed(item.remoteId, entry);
+      folder.oldBefore = entry.oldBefore ?? null;
       const changes = kind === "issue" ? { issues: [item as RemoteIssue], pullRequests: [] } : { issues: [], pullRequests: [item as RemotePullRequest] };
       takeOwing(store, remote, folder, () => folder.fold({ ...changes, comments: [], milestones: [] }));
     }
@@ -289,8 +295,8 @@ export async function takeOwedItems({ store, remote, repo, ask, folder, clock }:
   if (!failed && (row.lastError !== null || row.waitUntil !== null)) changeOwed(store, remote, (entries) => entries, { lastError: null, waitUntil: null });
 }
 
-/** A login whose reviewed pull requests are still to search for: those changed since `from`, or all when it is null. `refused` is why the remote refused the search for good, as for a login it does not know: it is not made again until `oweReviewSearch` drops it. */
-type SearchOwed = { login: string; from: string | null; refused?: string };
+/** A login whose reviewed pull requests are still to search for: those changed since `from`, or all when it is null. `refused` is why the remote refused the search for good, as for a login it does not know: it is not made again until `oweReviewSearch` drops it. `created` is the reader's SearchPlace's; `oldBefore`, of a whole read's search, goes with what it finds. */
+type SearchOwed = { login: string; from: string | null; created?: string | null; refused?: string; oldBefore?: string };
 
 /** The searches still to make, from the reviewed row; none when the row is missing or unreadable. */
 function searchesOf(row: SyncRow | undefined): SearchOwed[] {
@@ -303,17 +309,14 @@ function searchesOf(row: SyncRow | undefined): SearchOwed[] {
   }
 }
 
-/** `2026-12-24T10:00:00Z`: the time as GitHub writes it, in whole seconds. */
-const inSeconds = (time: number): string => new Date(time).toISOString().replace(/\.\d+Z$/, "Z");
-
 /**
  * Keeps a search for the pull requests each login of `logins` reviewed, when one `came` that the record
  * lacks: those changed since the last search, or all on a `whole` read and the first time. Kept
  * in the fold's transaction, so a poll given up before the search still makes it. `logins` null says
  * the filter does not take `commented`, so what was still to search for goes. A search refused for good waits
- * for a `whole` read or an account that `changed`.
+ * for a `whole` read or an account that `changed`. `oldBefore` is the folder's, of a whole read.
  */
-export function oweReviewSearch(store: Store, remote: string, logins: ReadonlySet<string> | null, { came, whole, changed, now }: { came: boolean; whole: boolean; changed: boolean; now: Date }): void {
+export function oweReviewSearch(store: Store, remote: string, logins: ReadonlySet<string> | null, { came, whole, changed, now, oldBefore = null }: { came: boolean; whole: boolean; changed: boolean; now: Date; oldBefore?: string | null }): void {
   const row = rowOf(store, remote, REVIEWED_ROW);
   const before = searchesOf(row)
     .filter((entry) => logins?.has(entry.login) === true)
@@ -322,7 +325,10 @@ export function oweReviewSearch(store: Store, remote: string, logins: ReadonlySe
   const from = all ? null : inSeconds(Date.parse(row.since!) - SEARCH_OVERLAP_MS);
   const searches = !came || logins === null ? before : [...logins].map((login): SearchOwed => {
     const kept = before.find((entry) => entry.login === login);
-    return { ...kept, login, from: kept === undefined || (from !== null && kept.from !== null && kept.from > from) ? from : from === null ? null : kept.from };
+    const next = kept === undefined || (from !== null && kept.from !== null && kept.from > from) ? from : from === null ? null : kept.from;
+    const { created, ...rest } = kept ?? {};
+    // A place inside one second holds only while the search goes on from that second.
+    return { ...rest, login, from: next, ...(created === undefined || next !== kept?.from ? {} : { created }), ...oldMark(oldBefore) };
   });
   const resume = searches.length === 0 ? null : JSON.stringify(searches);
   const since = came && logins !== null ? now.toISOString() : (row?.since ?? null);
@@ -341,16 +347,16 @@ export async function searchReviewed({ store, remote, repo, ask, clock }: Late, 
   const row = rowOf(store, remote, REVIEWED_ROW);
   if (row === undefined || isWaiting(row, clock)) return;
   let refused = false;
-  for (const { login, from } of searchesOf(row).filter((entry) => entry.refused === undefined)) {
-    const { numbers, left, refusal, forGood } = await readReviewed({ repo, ask, login, state, since: from, now: clock(), pageLimit });
+  for (const { login, from, created, oldBefore } of searchesOf(row).filter((entry) => entry.refused === undefined)) {
+    const { numbers, left, refusal, forGood } = await readReviewed({ repo, ask, login, state, since: from, created, now: clock(), pageLimit });
     refused ||= refusal !== null && !forGood;
     const said = refusal === null ? null : `${refusal.cannot}: the pull requests ${login} reviewed: ${refusal.why}`.slice(0, 1000);
     store.transaction(() => {
-      const found = numbers.filter((number) => store.mirror.pullRequestIdOn(remote, number) === null).map((number): OwedItem => ({ kind: "pull_request", number, reasons: ["commented"] }));
+      const found = numbers.filter((number) => store.mirror.pullRequestIdOn(remote, number) === null).map((number): OwedItem => ({ kind: "pull_request", number, reasons: ["commented"], ...oldMark(oldBefore) }));
       // All a login ever reviewed waits behind what is new.
       if (found.length > 0) changeOwed(store, remote, (entries) => mergeOwed(from === null ? [...entries, ...found] : [...found, ...entries]));
       const now = rowOf(store, remote, REVIEWED_ROW) ?? row;
-      const searches = searchesOf(now).flatMap((entry) => (entry.login !== login ? [entry] : left === null ? [] : [{ login, from: left.since, ...(forGood && said !== null ? { refused: said } : {}) }]));
+      const searches = searchesOf(now).flatMap((entry) => (entry.login !== login ? [entry] : left === null ? [] : [{ login, from: left.since, ...(left.created === undefined ? {} : { created: left.created }), ...oldMark(oldBefore), ...(forGood && said !== null ? { refused: said } : {}) }]));
       const error = refusal === null ? {} : { lastError: said, waitUntil: refusal.waitUntil };
       store.mirror.putSyncRow({ ...now, resume: searches.length === 0 ? null : JSON.stringify(searches), ...error });
     });

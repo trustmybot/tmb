@@ -431,6 +431,19 @@ function isOwnPost(store: Store, { event, data }: Change, logins: LoginsByRepo):
   return eventWriter(store, event, logins)?.row === 1;
 }
 
+/** Whether an event only brings in an old item, which a whole read of the remote found: the syncer marks it `past`. Finished checks on it are news all the same. */
+const isOldItem = ({ recordKind, type, data }: StoredEvent, checked: boolean): boolean =>
+  type === "created" && data.past === true && !checked && (recordKind === "issue" || recordKind === "comment" || recordKind === "pull_request");
+
+/** The old items of a telling as one line, which counts each kind. */
+function oldItemsLine(old: readonly Change[]): string {
+  const counted = ([["issue", "issue"], ["pull_request", "pull request"], ["comment", "comment"]] as const).flatMap(([kind, name]) => {
+    const count = old.filter(({ event }) => event.recordKind === kind).length;
+    return count === 0 ? [] : [`${count} ${name}${count === 1 ? "" : "s"}`];
+  });
+  return `- A whole read of the remote brought in ${counted.join(", ").replace(/, ([^,]*)$/, " and $1")} that the record lacked, unchanged there since before the last poll, so none is news; issue_list and issue_get show them.`;
+}
+
 /** Who merges a pull request: the rule where one `pr_merger` holds for the workspace and every repo, else each side with its repos. */
 function whoMerges(settings: Settings): string {
   const mergerOf = ({ pr_merger }: Settings): PrMerger => pr_merger ?? DEFAULT_PR_MERGER;
@@ -471,11 +484,14 @@ export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
       // A pull request new to the record is told only for its finished checks, a mention of the account or its team, or a review asked of its team, and a review only for its verdict.
       .filter(({ event, words }) => words.length > 0 || checked(event) || (event.recordKind !== "pull_request" && event.recordKind !== "pull_request_review" && event.type === "created"));
     const named = new Set(changed.filter(({ event }) => checked(event) && event.data.checks !== CHECKS_PASSED).flatMap(({ event }) => failedOnHead(store, event).map((check) => check.id)));
-    const events = changed.filter(({ event }) => event.recordKind !== "failed_check" || newFailedCheck(store, event, named));
+    const news = changed.filter(({ event }) => event.recordKind !== "failed_check" || newFailedCheck(store, event, named));
+    const old = news.filter(({ event }) => isOldItem(event, checked(event)));
+    const events = news.filter((change) => !old.includes(change));
     store.setPlannerToldThrough(newest);
-    if (events.length === 0) return "";
+    if (events.length === 0 && old.length === 0) return "";
     const lines = events.slice(0, max).map((change) => changeLine(store, change, logins));
     if (events.length > max) lines.push(`- …and ${events.length - max} more changes; issue_get shows the issues.`);
+    if (old.length > 0) lines.push(oldItemsLine(old));
     return (
       `${OUTSIDE_CHANGES_HEADING}\n\n` +
       "These issues, pull requests, comments and finished checks on pull requests changed outside this chat since you were last told, so what you read of them earlier may be out of date. " +

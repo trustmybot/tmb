@@ -4,8 +4,10 @@
 // And what the account itself wrote: with `commented` in a filter, its comment or review is one too.
 // A made-up remote that answers as GitHub does; no network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import { takeOutsideChanges } from "../../../src/engine/index.ts";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { MENTION_TAKES_MAX } from "../../../src/syncer/late.ts";
+import { readReviewed, type ReviewedAnswer, type SearchPlace } from "../../../src/syncer/reader.ts";
 import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { dir, emptySyncRow, queryRecord, rawPullFields, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { syncRowOf } from "../../lib/record.ts";
@@ -62,7 +64,7 @@ const UNKNOWN_LOGIN = "The listed users cannot be searched either because the us
 
 type Comment = ReturnType<typeof comment>;
 type World = {
-  issues: ReturnType<typeof issue>[];
+  issues: (Omit<ReturnType<typeof issue>, "assignees"> & { assignees: { login: string }[] })[];
   pulls: (Omit<ReturnType<typeof pull>, "requested_reviewers"> & { requested_reviewers: { login: string }[]; requested_teams?: { slug: string }[] })[];
   comments: Comment[];
   review: Comment[];
@@ -129,10 +131,14 @@ function remote(held: World) {
     const term = (name: string): string | undefined => terms.find((each) => each.startsWith(name))?.slice(name.length);
     if (term("repo:") !== "trustmybot/tmb" || !terms.includes("is:pr")) return { sent: true, status: 422, headers: {}, body: "{}" };
     if (held.unknown.includes(term("reviewed-by:")!)) return { sent: true, status: 422, headers: {}, body: JSON.stringify({ message: UNKNOWN_LOGIN }) };
+    const within = /^(\S+)\.\.\1$/.exec(terms.find((each) => /^updated:[^>]/.test(each))?.slice("updated:".length) ?? "")?.[1];
+    const order = url.searchParams.get("sort") === "created" ? "created_at" : "updated_at";
     const found = held.pulls
-      .filter((each) => (held.reviewed[term("reviewed-by:")!] ?? []).includes(each.number) && each.updated_at >= (term("updated:>=") ?? "") && (!terms.includes("is:open") || each.state === "open"))
-      .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+      .filter((each) => (held.reviewed[term("reviewed-by:")!] ?? []).includes(each.number) && each.updated_at >= (term("updated:>=") ?? "") && (within === undefined || each.updated_at === within) && each.created_at >= (term("created:>=") ?? "") && (!terms.includes("is:open") || each.state === "open"))
+      .sort((a, b) => a[order].localeCompare(b[order]));
     const page = Number(url.searchParams.get("page") ?? 1);
+    // As GitHub does, a search gives its first thousand results alone.
+    if ((page - 1) * held.searchPage >= 1000) return { sent: true, status: 422, headers: {}, body: "{}" };
     const items = found.slice((page - 1) * held.searchPage, page * held.searchPage);
     url.searchParams.set("page", String(page + 1));
     const headers: Record<string, string> = found.length > page * held.searchPage ? { link: `<${url.href}>; rel="next"` } : {};
@@ -487,6 +493,63 @@ describe("commented in a filter", () => {
     expect(reviewedRow()!.resume).toBeNull();
   });
 
+  test("a search cut short while every result has the same second goes on at the next poll, and ends", async () => {
+    sync(both);
+    const there = world({ pulls: [5, 6, 7].map((n) => pull(n)), reviewed: { zax: [5, 6, 7] }, searchPage: 1 });
+    await poll(there, { pageLimit: 1 });
+    expect(held()).toEqual(["P_5"]);
+    await poll(there, { pageLimit: 1 });
+    expect(held()).toEqual(["P_5", "P_6", "P_7"]);
+    expect(reviewedRow()!.resume).toBeNull();
+    expect((await poll(there, { pageLimit: 1 })).searches).toEqual([]);
+  });
+
+  test("more reviews changed in one second than a search gives are read by when they were opened, then the search goes on after that second", async () => {
+    const opened = (n: number): string => new Date(Date.parse(at(1)) + n * 1000).toISOString().replace(".000Z", "Z");
+    const pulls = [...Array.from({ length: 2100 }, (_, n) => ({ ...pull(n + 1), created_at: opened(n) })), pull(3000, { day: 11 })];
+    const { ask } = remote(world({ pulls, reviewed: { zax: pulls.map((each) => each.number) } }));
+    const found = new Set<number>();
+    let left: SearchPlace | null = { since: null };
+    for (let searches = 0; left !== null; searches += 1) {
+      expect(searches).toBeLessThan(10);
+      const answer: ReviewedAnswer = await readReviewed({ repo: { host: "github.com", owner: "trustmybot", name: "tmb" }, ask, login: "zax", state: "all", now: new Date(clock), ...left });
+      expect(answer.refusal).toBeNull();
+      for (const number of answer.numbers) found.add(number);
+      left = answer.left;
+    }
+    expect(found.size).toBe(2101);
+  });
+
+  test("more than a search gives, changed and opened in one second, does not hold the search there for ever", async () => {
+    const pulls = [...Array.from({ length: 1001 }, (_, n) => pull(n + 1)), pull(3000, { day: 11 })];
+    const { ask } = remote(world({ pulls, reviewed: { zax: pulls.map((each) => each.number) } }));
+    const found = new Set<number>();
+    let left: SearchPlace | null = { since: null };
+    for (let searches = 0; left !== null; searches += 1) {
+      expect(searches).toBeLessThan(10);
+      const answer: ReviewedAnswer = await readReviewed({ repo: { host: "github.com", owner: "trustmybot", name: "tmb" }, ask, login: "zax", state: "all", now: new Date(clock), ...left });
+      for (const number of answer.numbers) found.add(number);
+      left = answer.left;
+    }
+    expect(found.has(3000)).toBe(true);
+  });
+
+  test("a place inside one second is kept on the row, and a whole read's search drops it", async () => {
+    sync(both);
+    const there = world({ pulls: [pull(5)], reviewed: { zax: [5] } });
+    await poll(there);
+    const keep = () => withStore((store) => store.mirror.putSyncRow({ ...syncRowOf(store, REMOTE, "reviewed")!, resume: JSON.stringify([{ login: "zax", from: at(10), created: at(1) }]) }));
+    keep();
+    const ofSecond = `repo:trustmybot/tmb is:pr reviewed-by:zax updated:${at(10)}..${at(10)} created:>=${at(1)}`;
+    // The search of that second ends, and the next goes on after it.
+    expect((await poll(there)).searches).toEqual([ofSecond]);
+    expect((await poll(there)).searches).toEqual(["repo:trustmybot/tmb is:pr reviewed-by:zax updated:>=2026-11-10T00:00:01Z"]);
+    expect(reviewedRow()!.resume).toBeNull();
+    keep();
+    tick(FULL);
+    expect((await poll({ ...there, pulls: [pull(5), pull(6)] })).searches).toEqual(["repo:trustmybot/tmb is:pr reviewed-by:zax"]);
+  });
+
   test("a search the remote did not finish keeps what it found, and is made again from the same place", async () => {
     sync(both);
     const there = world({ pulls: [pull(5), pull(6, { day: 11 })], reviewed: { zax: [6] } });
@@ -687,12 +750,9 @@ describe("the teams the account is in", () => {
     expect(snapshot()).toEqual(before);
   });
 
-  test("the first read of the teams starts one whole read, and a team newly joined another; one left starts none", async () => {
+  test("the first poll reads the teams with its whole read, and a team newly joined starts another; one left starts none", async () => {
     sync({ preset: "participating" });
     const there = (teams: World["teams"]) => world({ teams, issues: [issue(1), issue(2)], pulls: [askedOf(5, ["core"]), askedOf(6, ["docs"])], comments: [comment(11, "issues/2", { body: CORE })] });
-    // Nothing is known of the teams at the poll that first reads them.
-    expect(await poll(there({ zax: ["core"] }))).toMatchObject({ outcome: { fullPass: true }, single: [] });
-    expect(held()).toEqual([]);
     expect((await poll(there({ zax: ["core"] }))).outcome).toMatchObject({ fullPass: true });
     expect(held()).toEqual(["C_11", "I_2", "P_5"]);
     expect((await poll(there({ zax: ["core"] }))).outcome).toMatchObject({ fullPass: false });
@@ -705,6 +765,41 @@ describe("the teams the account is in", () => {
     hour();
     await poll(there({ zax: ["docs"] }));
     expect((await poll(there({ zax: ["docs"] }))).outcome).toMatchObject({ fullPass: false });
+  });
+
+  /** As the tmb before the teams kept it: the lists read past every item, filters without the new values, no teams. */
+  const asBefore = (without: string[]) =>
+    withStore((store) => {
+      const row = syncRowOf(store, REMOTE, "settings")!;
+      const kept = JSON.parse(row.resume!);
+      for (const kind of ["issues", "pull_requests"]) kept.sync[kind].filter = kept.sync[kind].filter.filter((value: string) => !without.includes(value));
+      delete kept.teams;
+      store.mirror.putSyncRow({ ...row, since: null, resume: JSON.stringify(kept) });
+      store.mirror.putSyncRow({ ...syncRowOf(store, REMOTE, "teams")!, resume: null });
+    });
+
+  test("a project on participating from before the teams makes one whole read after the update, which counts them", async () => {
+    sync({ preset: "participating" });
+    const there = world({ teams: { zax: ["core"] }, issues: [issue(1), issue(2)], pulls: [askedOf(5, ["core"])], comments: [comment(11, "issues/2", { body: CORE })] });
+    await poll({ ...there, teams: {} });
+    asBefore(["commented", "team-mentioned"]);
+    const reads = [];
+    for (let polls = 0; polls < 3; polls += 1) reads.push((await poll(there)).outcome);
+    expect(reads).toMatchObject([{ fullPass: true }, { fullPass: false }, { fullPass: false }]);
+    expect(held()).toEqual(["C_11", "I_2", "P_5"]);
+  });
+
+  test("with no answer from the lists the teams are not asked for, so they keep their turn", async () => {
+    sync({ preset: "participating" });
+    tick();
+    let teamAsks = 0;
+    const offline = async (request: Request): Promise<Answer> => {
+      if (request.graphql !== undefined) teamAsks += 1;
+      return { sent: false, why: "no_network", said: "offline" };
+    };
+    expect(await syncProject(dir, { askFor: () => offline })).toMatchObject([{ ok: false }]);
+    expect(teamAsks).toBe(0);
+    expect(teamsRow()).toBeUndefined();
   });
 
   test("the teams are asked for once an hour, and at once for a login newly added", async () => {
@@ -765,5 +860,78 @@ describe("the teams the account is in", () => {
     await known();
     expect(teamsRow()!.lastError).toBeNull();
     expect((await known()).outcome).toMatchObject({ fullPass: false });
+  });
+});
+
+describe("what a whole read tells the planner", () => {
+  const told = (): string[] => withStore((store) => takeOutsideChanges(store)).split("\n").filter((line) => line.startsWith("- "));
+  const range = (count: number) => Array.from({ length: count }, (_, n) => n + 1);
+  const now = (): string => new Date(clock).toISOString().replace(/\.\d+Z$/, "Z");
+  const LINE = (what: string): string => `- A whole read of the remote brought in ${what} that the record lacked, unchanged there since before the last poll, so none is news; issue_list and issue_get show them.`;
+  /** A poll that takes none of `there`, after which the planner is told of what comes. */
+  const before = async (there: World, value: SyncSettings) => {
+    sync(value);
+    await poll(there);
+    told();
+  };
+
+  test.each([
+    ["a filter an update widened", () => sync({ issues: { filter: ["authored", "assigned"] } })],
+    ["a login added to account", () => set("account", ["ann", "bob"])],
+  ] as [string, () => void][])("%s: ninety old issues are one counted line, beside an issue really new, told by itself", async (why, widen) => {
+    set("account", "ann");
+    const isLogin = why.startsWith("a login");
+    const assignees = [{ login: isLogin ? "bob" : "ann" }];
+    const old = range(90).map((n) => ({ ...issue(n), assignees }));
+    await before(world({ issues: old }), { issues: { filter: [isLogin ? "assigned" : "authored"] } });
+    expect(held()).toEqual([]);
+    widen();
+    const fresh = { ...issue(200), assignees, created_at: now(), updated_at: now() };
+    expect((await poll(world({ issues: [...old, fresh] }))).outcome).toMatchObject({ fullPass: true });
+    const lines = told();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('recorded, opened by "octocat"');
+    expect(lines[1]).toBe(LINE("90 issues"));
+  });
+
+  test("a team newly read: old items come in over several polls as one line each, their old comments too, and a new comment on one by itself", async () => {
+    set("account", "zax");
+    const teams = { zax: ["core"] };
+    const there = world({ teams: {}, issues: range(25).map((n) => issue(n)), pulls: [{ ...pull(50), requested_teams: [{ slug: "core" }] }], comments: range(25).map((n) => comment(100 + n, `issues/${n}`, { body: "cc @trustmybot/core" })) });
+    await before(there, { preset: "participating" });
+    expect(held()).toEqual([]);
+    tick(61 * 60_000);
+    await poll({ ...there, teams });
+    expect(told()).toEqual([]);
+    const commented = { ...issue(25), updated_at: now() };
+    const news = { ...comment(900, "issues/25", { body: "any word, @trustmybot/core?" }), created_at: now(), updated_at: now() };
+    const later = { ...there, teams, issues: [...there.issues.slice(0, 24), commented], comments: [...there.comments, news] };
+    expect((await poll(later)).outcome).toMatchObject({ fullPass: true });
+    expect(told()).toEqual([LINE("20 issues, 1 pull request and 20 comments")]);
+    expect((await poll(later)).outcome).toMatchObject({ fullPass: false });
+    const lines = told();
+    expect(lines).toHaveLength(3);
+    expect(lines.filter((line) => line.includes("recorded"))).toHaveLength(1);
+    expect(lines.filter((line) => line.includes("any word"))).toHaveLength(0);
+    expect(lines.filter((line) => line.includes("comment added"))).toHaveLength(1);
+    expect(lines[2]).toBe(LINE("4 issues and 5 comments"));
+  });
+
+  test("a whole read cut short at the page limit goes on as one at the next poll", async () => {
+    set("account", "ann");
+    await before(world(), { issues: { filter: ["assigned"] } });
+    withStore((store) => {
+      const issues = syncRowOf(store, REMOTE, "issues")!;
+      store.mirror.putSyncRow({ ...issues, since: null, resume: JSON.stringify({ page: 1, until: null }) });
+    });
+    expect((await poll(world({ issues: [{ ...issue(1), assignees: [{ login: "ann" }] }] }))).outcome).toMatchObject({ fullPass: false });
+    expect(told()).toEqual([LINE("1 issue")]);
+  });
+
+  test("an old issue that an ordinary poll brings in, since someone assigned it now, is told by itself", async () => {
+    set("account", "ann");
+    await before(world({ issues: [issue(1)] }), { issues: { filter: ["assigned"] } });
+    expect((await poll(world({ issues: [{ ...issue(1), assignees: [{ login: "ann" }], updated_at: now() }] }))).outcome).toMatchObject({ fullPass: false });
+    expect(told()).toEqual([expect.stringContaining('recorded, opened by "octocat"')]);
   });
 });
