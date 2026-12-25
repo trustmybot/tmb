@@ -11,7 +11,7 @@ import { openRecord, type TestRecord } from "../../lib/record.ts";
 setDefaultTimeout(30_000);
 
 const INSIGHTS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "insights");
-const web = Object.fromEntries(await Promise.all(["mappings", "rework", "remoteFailures", "workMix", "prompts", "explore"].map(async (name) => [name, await import(path.join(INSIGHTS, `${name}.ts`))])));
+const web = Object.fromEntries(await Promise.all(["mappings", "rework", "remoteFailures", "workMix", "prompts", "explore", "cost"].map(async (name) => [name, await import(path.join(INSIGHTS, `${name}.ts`))])));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };
 const WORKER: Actor = { kind: "agent", role: "worker", host: "h" };
@@ -140,7 +140,9 @@ describe.each([["by the commits each holds", true], ["by time, with no commit li
     const priced = new Database(record.path);
     priced.run("UPDATE runs SET amount = ? WHERE task_id IS NOT NULL", [JSON.stringify({ lines: [{ model: "opus", day: DAY, currency: "USD", low: 1, high: 1, prices: [1] }], missing: [] })]);
     priced.close();
-    expect(queries.insightCost(SCOPE).pullRequests.pullRequests.map(({ id, tasks, amount }) => [id, tasks, amount.totals[0]!.low])).toEqual([[second, 3, 3], [first, 2, 2]]);
+    const cost = queries.insightCost(SCOPE);
+    expect(cost.pullRequests.pullRequests.map(({ id, tasks, amount }) => [id, tasks, amount.totals[0]!.low])).toEqual([[second, 3, 3], [first, 2, 2]]);
+    expect(web.cost.amountPerPullRequest(cost).note).toBe("2 tasks with a run in this period not in a pull request yet, left out");
     const pivot = explored("pivot_measure=runs&pivot_group=pull_request");
     expect(new Map(pivot.cells.map(({ group, value }) => [group, value]))).toEqual(new Map([[second, 6], [first, 4], [null, 3]]));
     expect(web.explore.pivotModel(pivot).items.map(({ label }: { label: string }) => label).sort()).toEqual(["Dashboard work #1068", "Engine work #1063", "no pull request"]);

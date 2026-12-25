@@ -2868,6 +2868,7 @@ export class RecordQueries {
       .filter((task) => worked.has(task.id));
     const issues = new Map(this.workIssues(scope.repo).map((issue) => [issue.id, issue]));
     const turns = this.taskTurns(scope.repo);
+    const works = this.workBindings();
     const sessions = this.sessionsInWindow(window, scope.repo).map(({ role, used, amount }, session) => ({ session, role, outputTokens: tokensOf(used.flatMap(({ cost }) => cost))?.output ?? 0, amount: heldAmountOf(amount) }));
     return {
       minSample: MIN_SAMPLE,
@@ -2876,7 +2877,7 @@ export class RecordQueries {
       amount: usageAmountOf(runs.map((run) => useOfRun(run.amount))),
       models: modelCostsOf(runs),
       tasks: taskCostsOf(tasks, ownRuns, issues),
-      pullRequests: pullRequestCostsOf(this.mergedPullRequests(window, scope.repo), ownRuns),
+      pullRequests: pullRequestCostsOf(this.mergedPullRequests(window, scope.repo, works), ownRuns, tasks.filter((task) => works.pullRequestOf(task.id) === null).length),
       rework: reworkCostsOf(runs, turns),
       roles: roleCostsOf([...runs.map(({ role, outputTokens, amount }) => ({ ...useOfRun(amount), role, outputTokens })), ...sessions]),
     };
@@ -2929,8 +2930,7 @@ export class RecordQueries {
    * the remote's merge time, else when the record learned of the merge. With sync off, a merge written
    * on the feature branch alone counts for its newest pull request.
    */
-  private mergedPullRequests(window: InsightWindow, repo: string | undefined): MergedPullRequest[] {
-    const works = this.workBindings();
+  private mergedPullRequests(window: InsightWindow, repo: string | undefined, works: WorkBindings): MergedPullRequest[] {
     return this.allIn(
       repo,
       `SELECT p.id, p.url, p.title, p.link_source, COALESCE(p.remote_merged_at, CASE WHEN p.state = 'merged' THEN ${mergeLearnedAt("p.id")} ELSE ${mergeLearnedAt("f.id")} END) AS at

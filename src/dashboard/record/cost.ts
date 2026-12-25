@@ -112,9 +112,11 @@ export type PullRequestCosts = {
   pullRequests: PullRequestCost[];
   /** Merged pull requests that hold no recorded task, or none with a run. */
   withoutRuns: number;
+  /** Tasks with a run in the period that belong to no pull request yet. */
+  notInPullRequest: number;
 };
 
-export function pullRequestCostsOf(merged: readonly MergedPullRequest[], runs: ReadonlyMap<string, readonly CostRun[]>): PullRequestCosts {
+export function pullRequestCostsOf(merged: readonly MergedPullRequest[], runs: ReadonlyMap<string, readonly CostRun[]>, notInPullRequest: number): PullRequestCosts {
   const held = merged.map(({ taskIds, ...pull }) => ({ pull, tasks: taskIds.length, runs: taskIds.flatMap((id) => runs.get(id) ?? []) }));
   const withRuns = held.filter((of) => of.runs.length > 0);
   return {
@@ -124,6 +126,7 @@ export function pullRequestCostsOf(merged: readonly MergedPullRequest[], runs: R
       .map(({ pull, tasks, runs: own }) => ({ ...pull, tasks, amount: usageAmountOf(usesOf(own)) }))
       .sort((a, b) => b.mergedOn.localeCompare(a.mergedOn) || b.id.localeCompare(a.id)),
     withoutRuns: held.length - withRuns.length,
+    notInPullRequest,
   };
 }
 

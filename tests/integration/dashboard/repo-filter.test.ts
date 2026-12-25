@@ -21,7 +21,7 @@ const REPOS = ["shop", "tools/lint"] as const;
 type RepoName = (typeof REPOS)[number];
 
 /** One repo's rows, as the seed made them. */
-type RepoRows = { issue: string; closedIssue: string; feature: string; task: string; failedTask: string; run: string; check: string; gate: string; recentRun: string; recentCheck: string };
+type RepoRows = { issue: string; closedIssue: string; pullRequest: string; task: string; failedTask: string; run: string; check: string; gate: string; recentRun: string; recentCheck: string };
 
 /** An instant `daysAgo` days before now, so the Insights reads' ranges hold it. */
 const recently = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
@@ -38,6 +38,9 @@ function seedRepo(store: Store, repo: RepoName, sessionActor: Actor): RepoRows {
   const closedIssue = store.createIssue(PLANNER, { title: `Closed issue of ${repo}`, repoId });
   store.updateIssue(HUMAN, closedIssue, { state: "closed" });
   const feature = store.createFeature(PLANNER, { name: `feat-${repo.replace("/", "-")}`, baseBranch: "main", baseCommit: COMMIT, repo });
+  const prUrl = `https://github.com/o/${repo.replace("/", "-")}/pull/1`;
+  store.updateFeature(PLANNER, feature, { state: "pr_open", prUrl, prHeadCommit: COMMIT });
+  const pullRequest = String(store.mirror.pullRequestAt(prUrl)!.id);
   const task = store.appendTask(PLANNER, { issueId: issue, title: `Task of ${repo}`, state: "in_progress", featureId: feature, kind: "code", repo });
   store.appendTask(PLANNER, { issueId: closedIssue, title: `Closed issue's task of ${repo}`, state: "done", kind: "code", repo });
   const failedTask = store.appendTask(PLANNER, { issueId: issue, title: `Failed task of ${repo}`, state: "in_progress", kind: "code", repo });
@@ -56,7 +59,7 @@ function seedRepo(store: Store, repo: RepoName, sessionActor: Actor): RepoRows {
   const recentCheck = store.appendCheckRun(WORKER, { taskId: task, commitSha: COMMIT, startedAt: recently(1) });
   store.endCheckRun(WORKER, recentCheck, { result: "passed", commands: [{ command: `check-of-${repo}`, status: "passed", exitCode: 0, startedAt: recently(1), endedAt: recently(1), outputTail: "" }] });
   store.appendReview(WORKER, { featureId: feature, commitSha: COMMIT, verdict: "pass" });
-  return { issue, closedIssue, feature, task, failedTask, run, check, gate, recentRun, recentCheck };
+  return { issue, closedIssue, pullRequest, task, failedTask, run, check, gate, recentRun, recentCheck };
 }
 
 beforeAll(async () => {
@@ -101,12 +104,12 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
     expect(ids(await read<Row[]>("issues", repo))).toEqual(sorted([mine().issue, mine().closedIssue]));
   });
 
-  test("Tasks: its tasks and feature branches by their repo_id", async () => {
+  test("Tasks: its tasks and pull requests by their repo", async () => {
     const tasks = await read<Row[]>("tasks", repo);
     expect(tasks).toHaveLength(3);
     expect(tasks.map((t) => t["id"])).toContain(mine().task);
     expect(tasks.map((t) => t["id"])).not.toContain(other().task);
-    expect(ids(await read<Row[]>("features", repo))).toEqual([mine().feature]);
+    expect(ids(await read<Row[]>("pull-requests", repo))).toEqual([mine().pullRequest]);
   });
 
   test("Runs & Gates: runs, check runs and gate decisions through their task", async () => {
@@ -128,7 +131,7 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
 
   test("Overview: its counts, its needs attention and its live activity", async () => {
     const summary = await read<Row>("summary", repo);
-    expect(summary).toMatchObject({ issues: { open: 1, closed: 1 }, tasks_in_no_pull_request: 3, open_runs: 1 });
+    expect(summary).toMatchObject({ issues: { open: 1, closed: 1 }, tasks_in_no_pull_request: 2, open_runs: 1 });
     expect(summary["tasks_by_state"]).toEqual([
       { state: "done", count: 1 },
       { state: "failed", count: 1 },
@@ -144,7 +147,7 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
     const models = (await read<{ buckets: Array<{ models: Array<{ model: string }> }> }>("insights/tokens", repo)).buckets.flatMap((d) => d.models.map((m) => m.model));
     expect(models).toEqual([`model-of-${repo}`]);
     expect((await read<{ roles: Array<{ role: string; runs: number }> }>("insights/time", repo)).roles).toMatchObject([{ role: "worker", runs: 1 }]);
-    expect(await read<Row>("insights/quality", repo)).toMatchObject({ reviewed: 1, passedFirst: 1, checkRuns: 1, checksPassed: 1, attempts: [{ kind: "feature", id: mine().feature }] });
+    expect(await read<Row>("insights/quality", repo)).toMatchObject({ reviewed: 1, passedFirst: 1, checkRuns: 1, checksPassed: 1, attempts: [{ kind: "pull_request", id: mine().pullRequest }] });
     const closed = (await read<{ buckets: Array<{ closed: number }> }>("insights/throughput", repo)).buckets.reduce((n, d) => n + d.closed, 0);
     expect(closed).toBe(1);
     expect((await read<{ tools: Array<{ tool: string }> }>("insights/tools", repo)).tools.map((t) => t.tool)).toEqual([`tool-of-${repo}`]);
@@ -162,12 +165,12 @@ describe("without a repo", () => {
   test("every read answers every repo's rows and those of no repo", async () => {
     expect(ids(await read<Row[]>("issues"))).toEqual(sorted([...all("issue"), ...all("closedIssue"), unattributed.folderIssue]));
     expect(await read<Row[]>("tasks")).toHaveLength(6);
-    expect(ids(await read<Row[]>("features"))).toEqual(sorted(all("feature")));
+    expect(ids(await read<Row[]>("pull-requests"))).toEqual(sorted(all("pullRequest")));
     expect(ids(await read<Row[]>("runs?limit=50"))).toEqual(sorted([...all("run"), ...all("recentRun"), unattributed.plannerRun]));
     expect(ids(await read<Row[]>("checks?limit=50"))).toEqual(sorted([...all("check"), ...all("recentCheck")]));
     expect(ids(await read<Row[]>("gate-decisions?limit=50"))).toEqual(sorted([...all("gate"), unattributed.gate]));
     expect(await read<Row>("run-totals")).toMatchObject({ runs: 5, checks: 4, failedChecks: 0, gateDecisions: 3 });
-    expect(await read<Row>("summary")).toMatchObject({ issues: { open: 3, closed: 2 }, tasks_in_no_pull_request: 6, open_runs: 3 });
+    expect(await read<Row>("summary")).toMatchObject({ issues: { open: 3, closed: 2 }, tasks_in_no_pull_request: 4, open_runs: 3 });
     expect((await read<Array<{ work_id: string }>>("needs-attention")).map((e) => e.work_id).sort()).toEqual(sorted(all("failedTask")));
     expect(await read<Row[]>("live-activity")).toHaveLength(5);
     expect((await read<{ tools: Array<{ tool: string }> }>("insights/tools")).tools.map((t) => t.tool)).toEqual(REPOS.map((repo) => `tool-of-${repo}`));
@@ -185,7 +188,7 @@ describe("without a repo", () => {
 const INSIGHTS = ["summary", "flow", "tokens", "time", "quality", "throughput", "tools", "outcomes", "checks", "work-mix", "models", "hosts", "prompts"].map((read) => `insights/${read}`);
 
 test("a repo the workspace does not have is refused, with its repos named", async () => {
-  for (const route of ["issues", "tasks", "features", "runs", "run-list", "run-totals", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {
+  for (const route of ["issues", "tasks", "pull-requests", "runs", "run-list", "run-totals", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {
     const res = await fetch(new URL(`api/${route}?repo=nope`, dashboard.url));
     expect(res.status).toBe(404);
     expect(((await res.json()) as { message: string }).message).toContain("its repos are shop, tools/lint");

@@ -135,8 +135,7 @@ describe("the API reads the record", () => {
     expect((await realFetch(new URL("api/tasks?delivery=shipped", base))).status).toBe(400);
   });
 
-  test("features, runs, checks and gate decisions, and no audit feed", async () => {
-    expect((await api<Row[]>("features"))[0]).toMatchObject({ id: ids.featureId, name: SEED.featureName, task_count: 1, open_task_count: 1 });
+  test("runs, checks and gate decisions, and no audit feed or feature branch list", async () => {
     const runs = await api<Row[]>("runs");
     expect(runs.map((r) => r.role).sort()).toEqual(["planner", "reviewer", "worker"]);
     // A worker's run names its feature branch through its task (trustmybot/tmb#135).
@@ -146,7 +145,7 @@ describe("the API reads the record", () => {
     expect(await api<Row[]>("runs?limit=1")).toHaveLength(1);
     expect((await api<Row[]>("checks"))[0]).toMatchObject({ task_id: ids.taskId, result: "failed", feature_id: ids.featureId, feature_name: SEED.featureName });
     expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
-    expect((await realFetch(new URL("api/audit", base))).status).toBe(404);
+    for (const gone of ["api/audit", "api/features"]) expect((await realFetch(new URL(gone, base))).status).toBe(404);
     expect(typeof (await api<{ data_version: number }>("version")).data_version).toBe("number");
   });
 });

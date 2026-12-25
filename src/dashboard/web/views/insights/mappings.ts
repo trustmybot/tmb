@@ -4,7 +4,7 @@
 import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, ReviewedThing, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, ToolUses, UsageAmount, WaitingGroup, WaitingItem, WaitingWork } from '../../api/index.ts';
 import { hrefFor, pageHref, runModelText, statusLook } from '../../shared/index.ts';
 import { type BarListItem, type ChartLink, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
-import { bucketAxis, bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS } from './format.ts';
+import { bucketAxis, bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS, PULL_REQUESTS } from './format.ts';
 import { closedTasksLink, type DrillScope, runsLink } from './drill.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, grouped, medianAmountTip, medianTokensTip, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
@@ -83,7 +83,6 @@ const REVIEWS: BasisWords = { one: 'review', many: 'reviews', few: TOO_FEW };
 const COMMAND_RUNS: BasisWords = { one: 'command run', many: 'command runs', few: TOO_FEW };
 const MEASURED_TASKS: BasisWords = { one: 'task with measured runs', many: 'tasks with measured runs', few: TOO_FEW };
 const REFUSALS: BasisWords = { one: 'refusal', many: 'refusals', few: TOO_FEW };
-const PULL_REQUESTS: BasisWords = { one: 'pull request', many: 'pull requests', few: TOO_FEW };
 const WAITING_ITEMS: BasisWords = { one: 'item waiting now', many: 'items waiting now', few: TOO_FEW };
 const ISSUES_CHANGED: BasisWords = { one: 'issue opened or closed', many: 'issues opened or closed', few: TOO_FEW };
 const MEASURED_ISSUES: BasisWords = { one: 'closed issue with measured runs', many: 'closed issues with measured runs', few: TOO_FEW };

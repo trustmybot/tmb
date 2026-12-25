@@ -5,14 +5,13 @@ import type { InsightCost, InsightTokens, TaskCostGroup, TaskCostGrouping, Usage
 import { hrefFor, moneyFormat } from '../../shared/index.ts';
 import type { BarListItem, BoxPlotRow, ColumnPanel, ScatterPoint } from '../../ui/index.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, TOO_FEW, withoutFullStop, TASKS, NOT_PRICED } from './format.ts';
-import { type BarListModel, bucketColumn, type CardModel, perWords, pullRequestRowLink } from './mappings.ts';
+import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, TOO_FEW, withoutFullStop, TASKS, NOT_PRICED, PULL_REQUESTS } from './format.ts';
+import { type BarListModel, bucketColumn, type CardModel, joined, perWords, pullRequestRowLink } from './mappings.ts';
 import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, medianTokensTip, NO_AMOUNT, restsOn } from './measure.ts';
 import { FIGURE_NAMES, FIGURES, figureCell, modelName } from './models.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 import { labelName, typeName } from './workMix.ts';
 
-const PULL_REQUESTS = { one: 'pull request', many: 'pull requests', few: TOO_FEW };
 
 interface CostCard extends CardModel {
   format: (value: number) => string;
@@ -191,7 +190,7 @@ export function amountPerTask(read: InsightCost, by: TaskCostGrouping): AmountBo
 const medianTokensOfEveryKind = (median: number | null) => medianTokensTip(median).replace('output tokens', 'tokens of every kind');
 
 export function amountPerPullRequest(read: InsightCost): AmountBoxModel {
-  const { amount, pullRequests, withoutRuns } = read.pullRequests;
+  const { amount, pullRequests, withoutRuns, notInPullRequest } = read.pullRequests;
   const { format, ...state } = costState(amount.tally, read.minSample);
   return {
     rows: amount.count === 0 ? [] : [boxOf('merged', 'Merged pull requests', amount, plural(amount.count, 'pull request'))],
@@ -210,7 +209,10 @@ export function amountPerPullRequest(read: InsightCost): AmountBoxModel {
     ...state,
     empty: state.empty || amount.count === 0,
     basis: measuredWords(amount.count, PULL_REQUESTS, read.minSample),
-    note: amount.notMeasured > 0 ? `${plural(amount.notMeasured, 'pull request')} with a run that has no price left out` : undefined,
+    note: joined(
+      amount.notMeasured > 0 ? `${plural(amount.notMeasured, 'pull request')} with a run that has no price left out` : undefined,
+      notInPullRequest > 0 ? `${plural(notInPullRequest, 'task')} with a run in this period not in a pull request yet, left out` : undefined,
+    ),
   };
 }
 

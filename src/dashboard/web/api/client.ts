@@ -1045,6 +1045,7 @@ export interface InsightCost extends Sampled, WithSessions {
     amount: WithTally<MeasureSummary>;
     pullRequests: Array<{ id: string; url: string; name: string; mergedOn: string; tasks: number; amount: UsageAmount }>;
     withoutRuns: number;
+    notInPullRequest: number;
   };
   rework: { amount: UsageAmount; firstAttempt: CostShare; rework: CostShare; withoutTask: number };
   roles: { amount: UsageAmount; roles: RoleCost[] };
