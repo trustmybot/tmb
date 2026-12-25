@@ -173,6 +173,7 @@ export { githubGuardsOf, type GithubGuards } from "./platform/index.ts";
 export { DAY_MS, MINUTE_MS } from "./platform/index.ts";
 export { GH_TIMEOUT_MS } from "./platform/index.ts";
 export { isObject, messageOf } from "./platform/index.ts";
+export { isLocked, isProcessRunning, takeLock } from "./platform/index.ts";
 export { HUMAN, REVIEWER, WORKER } from "./record/index.ts";
 export { ABANDONED, IN_PROGRESS, IN_REVIEW, PANEL_REPORT } from "./record/index.ts";
 export { TRIAGE_LABEL } from "./workspace/index.ts";

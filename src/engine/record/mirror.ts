@@ -13,6 +13,7 @@ import type { EventLog } from "./event-log.ts";
 import { assertCommentParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
 import { LinkEvidence, type TaskLinkCandidate } from "./pull-request-links.ts";
+import { ownPullRequest } from "./pull-requests.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
 import { ValueError } from "./values.ts";
 
@@ -22,9 +23,9 @@ export type MirrorKind = "issue" | "comment" | "milestone" | "pull_request";
 /** A mirrored row as stored: its columns by name. */
 export type MirroredRow = Record<string, string | number | null> & { id: string };
 
-/** A pull request as the rule that links by evidence reads it, the remote account that opened it, and whether its commit list was read (`commits_cut` is null until then). */
-export type HeldPullRequest = TaskLinkCandidate & { url: string; author: string | null; commits_cut: number | null };
-const HELD_PULL_REQUEST = `SELECT id, url, author, repo_id, feature_id, task_id, link_source, head_commit, head_branch, head_remote, base_branch, commits_cut,
+/** A pull request as the rule that links by evidence reads it, the remote account that opened it, whether it is tmb's own work (`ours` is 1), and whether its commit list was read (`commits_cut` is null until then). */
+export type HeldPullRequest = TaskLinkCandidate & { url: string; author: string | null; ours: number; commits_cut: number | null };
+const HELD_PULL_REQUEST = `SELECT id, url, author, ${ownPullRequest()} AS ours, repo_id, feature_id, task_id, link_source, head_commit, head_branch, head_remote, base_branch, commits_cut,
   coalesce(remote_created_at, created_at) AS opened_at, CASE WHEN state = 'open' THEN NULL ELSE coalesce(remote_merged_at, remote_closed_at) END AS ended_at FROM pull_requests`;
 
 /** One list of one remote, as the syncer keeps it between polls. */
@@ -166,6 +167,11 @@ export class MirrorRepository {
     return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.url = ?`).get(url) as MirroredRow | null;
   }
 
+  /** Whether the pull request with this record id is tmb's own work, whoever its author is; false for one the record does not hold. */
+  isOwnPullRequest(id: string): boolean {
+    return this.log.db.query(`SELECT 1 FROM pull_requests WHERE id = ? AND ${ownPullRequest()}`).get(id) !== null;
+  }
+
   /** The feature branch's current pull request row, the newest tmb linked to it; null when it has none. */
   currentPullRequestOf(featureId: string): MirroredRow | null {
     return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.feature_id = ? AND pull_requests.link_source = 'tmb' ORDER BY pull_requests.id DESC LIMIT 1`).get(featureId) as MirroredRow | null;
@@ -251,7 +257,7 @@ export class MirrorRepository {
   /**
    * The issues and pull requests of one repo, not gone from their remote, whose fields that only the syncer's
    * batched ask gives were never read, the newest pull requests first and then the newest issues, each with who
-   * wrote it; `ours` is a pull request of tmb's own work, whose row names no author. Every GitHub answers a pull
+   * wrote it; `ours` is a pull request of tmb's own work. Every GitHub answers a pull
    * request's commit count and commit list; an older GitHub Enterprise Server gives no pin, so there an issue asked for stays here.
    */
   detailsUnread(repoId: string): { kind: "issue" | "pull_request"; remoteId: string; author: string | null; ours: boolean }[] {
@@ -262,7 +268,7 @@ export class MirrorRepository {
           .all(repoId) as { remoteId: string; author: string | null; ours: number }[]
       ).map((row) => ({ ...row, kind, ours: row.ours === 1 }));
     return [
-      ...unread("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours", "(commit_count IS NULL OR commits_cut IS NULL)"),
+      ...unread("pull_request", `author, ${ownPullRequest()} AS ours`, "(commit_count IS NULL OR commits_cut IS NULL)"),
       ...unread("issue", "remote_author AS author, 0 AS ours", "pinned IS NULL"),
     ];
   }
@@ -273,7 +279,8 @@ export class MirrorRepository {
    * writes and that it holds nothing in. A pull request: `locked`, to which a fold and this kind's fill write a boolean. Its
    * title and branches do not mark it, as the version 52 step copied them from its events, nor does its text, which stays
    * NULL when the description is empty; and when the remote says it was opened marks no further row, as it was kept before
-   * version 52 and a fold writes it with the lock. An issue: its lock and its author's role, or when the remote says it was
+   * version 52 and a fold writes it with the lock. One of tmb's own work with no author is such a row too: the fold left it
+   * out until it stopped being the mark of that work. An issue: its lock and its author's role, or when the remote says it was
    * opened. An issue from before names no author in its row, so who wrote it is the account its first event names.
    */
   listFieldsLacking(repoId: string): ReturnType<MirrorRepository["detailsUnread"]> {
@@ -286,7 +293,7 @@ export class MirrorRepository {
     };
     const opener = "(SELECT events.actor_remote FROM events WHERE events.record_id = issues.id AND events.type = 'created' LIMIT 1)";
     return [
-      ...lacking("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours", "locked IS NULL"),
+      ...lacking("pull_request", `author, ${ownPullRequest()} AS ours`, "locked IS NULL OR (author IS NULL AND link_source IS 'tmb')"),
       ...lacking("issue", `coalesce(remote_author, ${opener}) AS author, 0 AS ours`, "(author_association IS NULL AND locked IS NULL) OR remote_created_at IS NULL"),
     ];
   }
@@ -307,7 +314,7 @@ export class MirrorRepository {
         .all(repoId, JSON.stringify(columns)) as { remoteId: string; author: string | null; ours: number }[];
       return rows.map((row) => ({ ...row, kind, ours: row.ours === 1 }));
     };
-    return [...unnamed("pull_request", "author, (author IS NULL AND link_source IS 'tmb') AS ours"), ...unnamed("issue", "remote_author AS author, 0 AS ours")];
+    return [...unnamed("pull_request", `author, ${ownPullRequest()} AS ours`), ...unnamed("issue", "remote_author AS author, 0 AS ours")];
   }
 
   /** The pull requests of one repo not gone from their remote, linked or not, oldest first. */

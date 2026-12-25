@@ -25,10 +25,10 @@ function repoOfPost(store: Store, row: MirroredRow): unknown {
 export function writerOf(store: Store, kind: "issue" | "comment" | "pull_request", id: string, logins: LoginsByRepo): Writer | null {
   const row = store.mirror.rowOf(kind, id);
   if (row === null || row.remote_id === null || (kind === "comment" && row.kind !== "comment")) return null;
+  // The feature branch or task says whose tmb's own work is, whichever account opened it.
+  if (kind === "pull_request" && store.mirror.isOwnPullRequest(id)) return null;
   const login = textOf(kind === "pull_request" ? row.author : row.remote_author);
   const role = textOf(row.author_association);
-  // A pull request of tmb's own work names no author: the feature branch or task says whose it is.
-  if (kind === "pull_request" && login === null && row.link_source === "tmb") return null;
   // Login and role both NULL were never read, as on a row mirrored before schema version 52 that no
   // poll has read since, so it is treated as before. A new row always carries a role, so a stranger
   // cannot produce this.

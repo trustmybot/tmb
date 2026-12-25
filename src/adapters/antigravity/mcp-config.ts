@@ -4,22 +4,22 @@ import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { clearCreated, readCreated, recordCreated } from "./created-marker.ts";
-import { FILES, HOST_ID, SERVER_KEY, SERVERS_KEY } from "./host.ts";
+import { FILES, HOST_ID, SERVER_KEY, SERVERS_KEY, TOOL_TIMEOUT_SECONDS } from "./host.ts";
 
 /** The words tmb's entry puts after the tmb command: its tool server for this host. */
 const SERVER_WORDS = ["mcp", "--host", HOST_ID] as const;
 
 /** tmb's entry, as agy reads it. */
-export type ServerEntry = { command: string; args: string[]; cwd: string };
+export type ServerEntry = { command: string; args: string[]; cwd: string; timeoutSeconds: number };
 
 /**
  * tmb's entry: the tmb command, then its tool server for this host, started in the project folder.
  * `tmb mcp` finds its project from the working folder, and the Antigravity app starts a server in / unless `cwd` says otherwise.
  */
-export function serverEntry(projectDir: string, tmbCommand: readonly string[]): ServerEntry {
+export function serverEntry(projectDir: string, tmbCommand: readonly string[], timeoutSeconds: number = TOOL_TIMEOUT_SECONDS): ServerEntry {
   const [command, ...rest] = tmbCommand;
   if (command === undefined || command === "") throw new Error("the tmb command is empty; tmb cannot register a tool server without a program to run");
-  return { command, args: [...rest, ...SERVER_WORDS], cwd: path.resolve(projectDir) };
+  return { command, args: [...rest, ...SERVER_WORDS], cwd: path.resolve(projectDir), timeoutSeconds };
 }
 
 function serversOf(config: JsonObject, file: string): JsonObject {
@@ -65,9 +65,11 @@ export class AntigravityMcpConfig {
     const existed = existsSync(file);
     const config = read(file);
     const servers = serversOf(config, file);
-    const entry = serverEntry(projectDir, tmbCommand);
+    const existing = servers[SERVER_KEY];
+    const timeoutSeconds = isObject(existing) && typeof existing.timeoutSeconds === "number" ? existing.timeoutSeconds : TOOL_TIMEOUT_SECONDS;
+    const entry = serverEntry(projectDir, tmbCommand, timeoutSeconds);
 
-    const changed = JSON.stringify(servers[SERVER_KEY]) !== JSON.stringify(entry);
+    const changed = JSON.stringify(existing) !== JSON.stringify(entry);
     if (changed) {
       config[SERVERS_KEY] = { ...servers, [SERVER_KEY]: entry };
       writeJsonObject(file, config);

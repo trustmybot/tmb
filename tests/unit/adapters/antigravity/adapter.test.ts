@@ -92,7 +92,7 @@ describe("the tool server", () => {
   test("setup on an empty project writes .agents/mcp_config.json with mcpServers.tmb, and a second setup changes nothing", () => {
     const lines = adapter.setup(dir, COMMAND);
     expect(lines).toContain("Created .agents/mcp_config.json with the tmb tool server.");
-    expect(readConfig()).toEqual({ mcpServers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir } } });
+    expect(readConfig()).toEqual({ mcpServers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir, timeoutSeconds: 3600 } } });
     expect(adapter.wiredCommand(dir)).toEqual(COMMAND);
 
     const after = snapshot(dir);
@@ -108,7 +108,7 @@ describe("the tool server", () => {
       writeFileSync(configFile(), JSON.stringify({ mcpServers: { mine, tmb } }));
       expect(adapter.wiredCommand(dir)).toEqual(COMMAND);
       expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .agents/mcp_config.json.");
-      expect(readConfig()).toEqual({ mcpServers: { mine, tmb: { ...older, cwd: dir } } });
+      expect(readConfig()).toEqual({ mcpServers: { mine, tmb: { ...older, cwd: dir, timeoutSeconds: 3600 } } });
       expect(adapter.wiredCommand(dir)).toEqual(COMMAND);
     }
   });
@@ -135,7 +135,7 @@ describe("the tool server", () => {
     const before = snapshot(dir);
 
     expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .agents/mcp_config.json.");
-    expect(readConfig()).toEqual({ mcpServers: { mine: { command: "my-server", args: ["--x"] }, tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir } } });
+    expect(readConfig()).toEqual({ mcpServers: { mine: { command: "my-server", args: ["--x"] }, tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir, timeoutSeconds: 3600 } } });
     expect(adapter.ownFiles(dir)).toEqual(expect.arrayContaining([".agents/agents/worker.md", ".agents/skills/tmb-planning/SKILL.md", ".agents/mcp_config.json"]));
 
     const lines = adapter.remove(dir);
@@ -164,6 +164,45 @@ describe("the tool server", () => {
     expect(() => adapter.setup(dir, COMMAND)).toThrow(/mcp_config\.json is not a JSON object/);
     expect(readFileSync(configFile(), "utf8")).toBe("[1]\n");
     expect(adapter.wiredCommand(dir)).toBeNull();
+  });
+
+  test("an entry without timeoutSeconds gets 3600 on setup/refresh as a change, and a second run changes nothing", () => {
+    adapter.setup(dir, COMMAND);
+    writeFileSync(configFile(), JSON.stringify({ mcpServers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir } } }, null, 2) + "\n");
+
+    const first = adapter.setup(dir, COMMAND);
+    expect(first).toContain("Registered the tmb tool server in .agents/mcp_config.json.");
+    expect(readConfig()).toEqual({ mcpServers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir, timeoutSeconds: 3600 } } });
+
+    const afterFirst = snapshot(dir);
+    const second = adapter.setup(dir, COMMAND);
+    expect(second).toContain(".agents/mcp_config.json already registers the tmb tool server; nothing to add.");
+    expect(snapshot(dir)).toEqual(afterFirst);
+  });
+
+  test("an entry whose timeoutSeconds is another number keeps it through setup, and other servers and keys stay; a non-number is replaced", () => {
+    const mine = { command: "my-server", args: ["--x"] };
+    mkdirSync(path.join(dir, ".agents"));
+    writeFileSync(
+      configFile(),
+      JSON.stringify({ extra: { kept: true }, mcpServers: { mine, tmb: { command: "/old/tmb", args: ["mcp", "--host", "antigravity"], cwd: "/moved/from", timeoutSeconds: 600 } } }, null, 2) + "\n",
+    );
+
+    expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .agents/mcp_config.json.");
+    expect(readConfig()).toEqual({
+      extra: { kept: true },
+      mcpServers: { mine, tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir, timeoutSeconds: 600 } },
+    });
+
+    const after = snapshot(dir);
+    expect(adapter.setup(dir, COMMAND)).toContain(".agents/mcp_config.json already registers the tmb tool server; nothing to add.");
+    expect(snapshot(dir)).toEqual(after);
+
+    for (const bad of ["600", null]) {
+      writeFileSync(configFile(), JSON.stringify({ mcpServers: { mine, tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir, timeoutSeconds: bad } } }));
+      expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .agents/mcp_config.json.");
+      expect(readConfig()).toEqual({ mcpServers: { mine, tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir, timeoutSeconds: 3600 } } });
+    }
   });
 });
 
