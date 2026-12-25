@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { addExcludeLine, ExcludeError, excludeFileOf, excludeLineOf, gitFailure, removeExcludeLine, runGit, runningName, GIT_ENV, withoutCredentials } from "../platform/index.ts";
-import { type Actor, type Store, ValueError } from "../record/index.ts";
+import { type Actor, type Extension, type Store, ValueError } from "../record/index.ts";
 import {
   attachableRoles,
   isSkillName,
@@ -253,6 +253,14 @@ function copyFiles(from: string, to: string, files: readonly PublishedSkillFile[
   }
 }
 
+/** The row in force of the skill `name` from `url` at `place`, its folder and commit; the two addresses are compared without their credentials. */
+function heldFrom(store: Store, name: string, url: string, place: string): Extension | undefined {
+  const address = withoutCredentials(url);
+  return store
+    .listExtensions({ kind: "skill" })
+    .find(({ name: held, state, source }) => held === name && state !== "removed" && source !== null && source.endsWith(place) && withoutCredentials(source.slice(0, -place.length)) === address);
+}
+
 /**
  * Installs the published skill `name` from `from`, pinned to its commit, and attaches it to `roles`.
  * Fetches that commit, checks the folder as the vet does and that its name is `name`, copies it into
@@ -268,9 +276,11 @@ export function installPublishedSkill(store: Store, host: ProjectSkillHost, proj
   const inRepo = folderOf(from.path);
   const commit = commitOf(from.commit);
   const source = publishedSkillSource(url, inRepo, commit);
-  refuseHeldName(store, skill, source);
-  const held = store.findExtension("skill", skill, source);
-  if (held !== null && held.state === "installed") {
+  const held = heldFrom(store, skill, url, `#${inRepo}@${commit}`);
+  // An older tmb recorded the address as it was typed; its row stays the skill's one row.
+  const recorded = held?.source ?? source;
+  refuseHeldName(store, skill, recorded);
+  if (held !== undefined && held.state === "installed") {
     store.setExtensionAttachments(held.id, withRoles(held, attached), actor);
     return viewOf(store.getExtension(held.id)!);
   }
@@ -295,7 +305,7 @@ export function installPublishedSkill(store: Store, host: ProjectSkillHost, proj
       copied = true;
       copyFiles(checked.dir, folder, checked.files);
       added = addExcludeLine(excludeFile, excludeLine);
-      return viewOf(store.recordExtensionInstall({ kind: "skill", name: skill, source, attachments: [{ roles: attached, commit, sha256 }] }, actor));
+      return viewOf(store.recordExtensionInstall({ kind: "skill", name: skill, source: recorded, attachments: [{ roles: attached, commit, sha256 }] }, actor));
     } catch (error) {
       if (copied) rmSync(folder, { recursive: true, force: true });
       if (added) removeExcludeLine(excludeFile, excludeLine);
