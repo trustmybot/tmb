@@ -3,7 +3,6 @@
 // only from an open session, its stop hooks stop it once no other session of the project is open, and
 // an adapter without the part never runs one. Every process is a stand-in: no real gh, no detached process.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-// // import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
@@ -29,7 +28,7 @@ const T0 = new Date("2026-12-06T10:00:00.000Z");
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
 let project: string;
 
-  beforeEach(() => {
+beforeEach(() => {
     // The host's own variable would name the project this test runs in, not the one under test.
     delete process.env.CLAUDE_PROJECT_DIR;
     project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-hook-listener-")));
