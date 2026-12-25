@@ -3446,7 +3446,7 @@ export class RecordQueries {
 
   /** The open sessions and those `named` by a run without an end, newest activity first. */
   private liveSessions(named: ReadonlySet<string>, liveBy: ReturnType<typeof sessionLiveness>, repo?: string): LiveSession[] {
-    const rows = this.all("SELECT id, host, role, cost, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
+    const rows = this.all("SELECT id, host, role, cost, launch_folder, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
     const ids = JSON.stringify(rows.map((s) => s.id));
     const lastEvents = new Map(this.all("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session", ids).map((e) => [e.id, String(e.at)]));
     const repos = Map.groupBy(this.all(SESSION_REPOS_SQL, ids), (r) => r.session_id);
