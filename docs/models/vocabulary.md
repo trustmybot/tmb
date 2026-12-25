@@ -40,6 +40,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | tool:team_role_delete |  | role_delete |
 | tool:code_search | search by topic |  |
 | tool:code_graph_concept_set | record a concept | graph_concept_upsert |
+| tool:code_graph_concept_remove | removes a concept |  |
 | tool:code_graph_concept_list |  |  |
 | tool:code_graph_area_set |  | graph_area_upsert |
 | tool:code_graph_area_remove | removes an area |  |
@@ -237,7 +238,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | cmd:sync | tmb sync |  |
 | cmd:tools | tmb tools, tmb tools install |  |
 | cmd:dashboard | tmb dashboard |  |
-| cmd:update | tmb update |  |
+| cmd:update | tmb update, tmb update mode |  |
 | cmd:doctor | tmb doctor |  |
 | cmd:feedback | tmb feedback |  |
 | cmd:help | tmb help |  |

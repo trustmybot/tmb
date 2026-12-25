@@ -21,7 +21,7 @@ import { writeSettings } from "../lib/config.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
 import { git } from "../lib/git.ts";
 import { commitFiles, gitRepo } from "../lib/project.ts";
-import { buildTmb, cleanup, installedVersion, movesOnceCodeGraphIsThere, openTask, prepareInstall, runUpdate, type Scenario, startSession, updatesItself } from "../install/update-scenario.ts";
+import { buildTmb, cleanup, installedVersion, lastLookWas, movesOnceCodeGraphIsThere, openSessionInstalls, openTask, prepareInstall, runUpdate, type Scenario, setMode, startSession, updatesItself } from "../install/update-scenario.ts";
 import { projectDbPath } from "../../src/engine/workspace/project.ts";
 import { SCHEMA_VERSION } from "../../src/engine/record/index.ts";
 
@@ -122,6 +122,12 @@ describe("an install updates itself", () => {
       }
     }, 120_000);
   }
+
+  test("an open session installs a build published since its start, with no command, and its next tool call runs on it", async () => {
+    const steps: string[] = [];
+    await openSessionInstalls(install(CHANNELS.dev.old, releaseEnv()), CHANNELS.dev.next, (line) => steps.push(line));
+    expect(steps).toHaveLength(3);
+  }, 240_000);
 });
 
 /** Runs the installed tmb in the scenario's project; asynchronous, since it downloads from this process. */
@@ -168,7 +174,7 @@ describe("an install with no code-graph (trustmybot/tmb#959)", () => {
     await session.end();
 
     const dir = path.join(scenario.stateDir, "code-graph", VERSION);
-    expect(readdirSync(path.join(scenario.stateDir, "code-graph")).sort()).toEqual([VERSION, "in-use.json", "last-look.json"]);
+    expect(readdirSync(path.join(scenario.stateDir, "code-graph")).sort()).toEqual([VERSION, "in-use.json"]);
     if (process.platform !== "win32") expect(realpathSync(path.join(path.dirname(scenario.installed), "code-graph"))).toBe(realpathSync(path.join(dir, "code-graph")));
     // The tools load that folder, and nothing else: without it, the next command brings it again.
     rmSync(dir, { recursive: true });
@@ -264,8 +270,12 @@ describe("a new code-graph with no new tmb build (trustmybot/tmb#959)", () => {
     releases.files.set(version, files);
     releases.versions.push(version);
   }
-  /** An install that is the newest on the dev channel. */
-  const newestInstall = (env: Record<string, string> = {}) => install(CHANNELS.dev.next, { ...releaseEnv(), ...releases.env(), ...env });
+  /** An install that is the newest on the dev channel, whose sessions look for nothing by themselves. */
+  function newestInstall(env: Record<string, string> = {}): Scenario {
+    const scenario = install(CHANNELS.dev.next, { ...releaseEnv(), ...releases.env(), ...env });
+    setMode(scenario, "off");
+    return scenario;
+  }
   const inUseFile = (scenario: Scenario) => path.join(scenario.stateDir, "code-graph", "in-use.json");
   const readInUse = (scenario: Scenario) => JSON.parse(readFileSync(inUseFile(scenario), "utf8")) as { version: string; left: Record<string, string> };
   const copies = (scenario: Scenario) => readdirSync(path.dirname(inUseFile(scenario))).filter((name) => name.startsWith("0.")).sort();
@@ -337,13 +347,17 @@ describe("a new code-graph with no new tmb build (trustmybot/tmb#959)", () => {
     expect(lease(scenario, session.pid)).toMatchObject({ codeGraph: THIRD, moveError: null });
   }, 240_000);
 
-  test("a session start looks for one once the last look is an hour old, and the session moves to it; to an older one chosen by name too, which only a later release replaces", async () => {
+  test("a session start looks for one once a look is due, and the session moves to it; to an older one chosen by name too, which only a later release replaces", async () => {
     const scenario = newestInstall();
-    const lastLook = path.join(scenario.stateDir, "code-graph", "last-look.json");
-    const lookIsDue = () => writeFileSync(lastLook, JSON.stringify({ at: new Date(Date.now() - 2 * 60 * 60_000).toISOString() }));
-    const looked = () => Date.now() - Date.parse((JSON.parse(readFileSync(lastLook, "utf8")) as { at: string }).at) < 60 * 60_000;
+    const lastCheck = path.join(scenario.stateDir, "last-check.json");
+    const lookIsDue = () => {
+      rmSync(lastCheck, { force: true });
+      lastLookWas(scenario, 24 * 60);
+    };
     await (await startSession(scenario)).end();
+    await until("the first code-graph is there", () => existsSync(inUseFile(scenario)));
     publish(SECOND);
+    setMode(scenario, "auto");
     lookIsDue();
     const session = await startSession(scenario);
     await until("the new one is in use", () => readInUse(scenario).version === SECOND);
@@ -357,7 +371,7 @@ describe("a new code-graph with no new tmb build (trustmybot/tmb#959)", () => {
     expect((await runUpdate(scenario)).output).toContain(`code-graph ${FIRST} was chosen by name`);
     lookIsDue();
     const other = await startSession(scenario);
-    await until("the session start has looked", looked);
+    await until("the session start has looked", () => existsSync(lastCheck));
     expect(readInUse(scenario).version).toBe(FIRST);
     await other.end();
 

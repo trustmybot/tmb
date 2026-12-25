@@ -123,6 +123,8 @@ export type CodeAnchor = { path: string; qualifiedName: string; present: boolean
 export type AreaEntry = {
   name: string;
   purpose: string;
+  /** The everyday words it is searched by, "" when it has none; never shown. */
+  askedAs: string;
   parent: string | null;
   include: { pattern: string; place: GraphPlace | null }[];
   exclude: string[];

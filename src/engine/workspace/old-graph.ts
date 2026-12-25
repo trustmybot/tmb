@@ -8,7 +8,8 @@ import type { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME, runningName } from "../platform/index.ts";
-import { type Actor, BASE_LAYER, checkUndamaged, GRAPH_SCHEMA_VERSION, graphDbPath, hasOlderSchema, layerRow, listAreas, listConcepts, listDatabases, oldGraphDbPath, olderTestsAreaId, openGraphDbReadOnly, openOldGraphDb, openOldGraphDbReadOnly, recordMiss, TESTS_AREA, upsertArea, upsertConcept, upsertDatabase } from "../graph/index.ts";
+import { type Actor, BASE_LAYER, checkUndamaged, GRAPH_SCHEMA_VERSION, graphDbPath, hasOlderSchema, layerRow, listAreas, listConcepts, listDatabases, listStoredAreas, oldGraphDbPath, olderTestsAreaId, openGraphDbReadOnly, openOldGraphDb, openOldGraphDbReadOnly, recordMiss, TESTS_AREA, upsertArea, upsertConcept, upsertDatabase } from "../graph/index.ts";
+import { splitAskedAs } from "../../topic-search.ts";
 import type { Repo } from "./repos.ts";
 
 /** A declaration a graph holds: the key that names it, and everything it says. */
@@ -91,17 +92,18 @@ type MissRow = { actor: string; lookup: string; query: string; detail: string };
 /** All that `db` declares, parents before the areas nested in them. */
 function declared(db: Database): Declared[] {
   const actor: Actor = { kind: "program", source: runningName() };
-  const areas = listAreas(db)
+  const areas = listStoredAreas(db)
     // An area that says nothing of its own, as the built-in tests area does until someone writes it, is no declaration.
     .filter((area) => !(area.name === TESTS_AREA && area.builtin && area.include.length === 0 && area.exclude.length === 0 && area.placements.length === 0))
     .sort((a, b) => Number(a.parent !== null) - Number(b.parent !== null))
     .map(({ name, purpose, parent, include, exclude, placements }): Declared => {
+      const { shown, askedAs } = splitAskedAs(purpose);
       const placed = placements.map(({ path, qualifiedName }) => ({ path, qualifiedName }));
       return {
         key: `area:${name}`,
         what: `area ${name}`,
         said: JSON.stringify([purpose, parent, include, exclude, placed]),
-        reads: readable([["purpose", purpose], ["parent", parent], ["include", include], ["exclude", exclude], ["placed", symbols(placed)]]),
+        reads: readable([["purpose", shown], ["also asked as", askedAs], ["parent", parent], ["include", include], ["exclude", exclude], ["placed", symbols(placed)]]),
         write: (to, _repoDir, commit) => {
           const result = upsertArea(to, actor, { name, purpose, include, exclude, parent: parent ?? undefined, placements: placed }, commit);
           return "reason" in result ? result.reason : null;

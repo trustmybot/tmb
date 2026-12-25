@@ -1,7 +1,7 @@
 // `tmb search`: search the areas, concepts and code by topic, and the issues, notes, decisions and pull request reviews.
 import { existsSync } from "node:fs";
-import { baseBranchOf, baseCommit, baseLayerState, cleanMessageOf, type CodeSearchAnswer, graphDbPath, graphProblem, HandlerError, hasOlderSchema, repoOf, resolveRepo, SEARCHED_KINDS, type SearchedKind, type ShownHit } from "../../engine/index.ts";
-import { count, listed, type Output, ParsedCommand, parseWithJson, UsageError, words } from "../program/index.ts";
+import { baseBranchOf, baseCommit, baseLayerState, cleanMessageOf, type CodeSearchAnswer, graphDbPath, graphProblem, HandlerError, hasOlderSchema, repoOf, resolveRepo, runningName, SEARCHED_KINDS, type SearchedKind, searchWhole, type ShownHit } from "../../engine/index.ts";
+import { count, HUMAN, listed, type Output, ParsedCommand, parseWithJson, UsageError, words } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
 import { asTyped, inRecord, JSON_NOTE, type OpenedRecord, type RecordContext } from "./record.ts";
 
@@ -21,8 +21,8 @@ type SearchRequest = {
 /** What a search found; a part not searched is left out. */
 type Found = CodeFound & { issues?: ShownHit[] };
 
-/** code_search's answer, with the code graph's warning when it is incomplete. */
-type CodeFound = { warning?: string } & CodeSearchAnswer;
+/** code_search's answer, with the code graph's warning when it is incomplete, and a notice when a newer reader wrote it, so it may be behind. */
+type CodeFound = { warning?: string; newerReader?: string } & CodeSearchAnswer;
 
 export class SearchCommand extends ParsedCommand<SearchRequest> {
   readonly name = "search";
@@ -35,13 +35,14 @@ export class SearchCommand extends ParsedCommand<SearchRequest> {
 
   usage(): string {
     return `  tmb search <words> [--area <name>] [--type concept|area|code|issue] [--limit <n>] [--repo <name>]
-                            Search by topic: the areas and concepts, then the code,
-                            then the issues, notes, decisions and pull request
-                            reviews; --area keeps to one area and those nested in
-                            it, without issues; --type searches one of them;
-                            --limit is the most of each;
-                            --repo names the repo whose code is searched, in a
-                            workspace, when it is not the one you are in
+                            Search by topic: up to three concepts and three areas,
+                            then the code, then the issues, notes, decisions and
+                            pull request reviews; --area keeps to one area and
+                            those nested in it, without issues; --type searches one
+                            of them; --limit is the most of each, concepts and
+                            areas counted apart; --repo names the repo whose code
+                            is searched, in a workspace, when it is not the one
+                            you are in
 ${JSON_NOTE}`;
   }
 
@@ -73,14 +74,14 @@ ${JSON_NOTE}`;
         }
       }
       const found: Found = { ...code, ...issues };
-      if (!request.json && found.warning !== undefined) output.err(found.warning);
+      if (!request.json) for (const said of [found.warning, found.newerReader]) if (said !== undefined) output.err(said);
       output.out(request.json ? JSON.stringify(found, null, 2) : formatFound(found, area));
     });
   }
 }
 
 /** code_search's answer for the repo the command names or was typed in; refused while that repo has no built graph, which a search never waits for. Says so first when the graph is to be brought up to date. */
-async function searchedCode({ store, projectDir, cwd, run }: OpenedRecord, { query, area, limit, repo }: SearchRequest, type: SearchedKind | undefined, output: Output): Promise<CodeFound> {
+async function searchedCode({ store, projectDir, cwd }: OpenedRecord, { query, area, limit, repo }: SearchRequest, type: SearchedKind | undefined, output: Output): Promise<CodeFound> {
   const searched = resolveRepo(store, projectDir, repo ?? repoOf(store, projectDir, cwd)?.name ?? undefined);
   const commit = baseCommit(searched.dir, baseBranchOf(searched));
   const problem = graphProblem(projectDir, searched.name);
@@ -98,9 +99,11 @@ async function searchedCode({ store, projectDir, cwd, run }: OpenedRecord, { que
     );
   }
   if (commit !== null && !held.current) output.err(`Bringing ${graph} up to date first, which can take a while.`);
-  const answer = (await run("code_search", { query, area, limit, types: type === undefined ? undefined : [type], repo: searched.name ?? undefined })) as CodeSearchAnswer & { freshness: { warning: string | null } };
+  const answer = await searchWhole(store, HUMAN, { query, area, limit, types: type === undefined ? undefined : [type], repo: searched.name ?? undefined }, { projectDir });
   const { freshness, topics, code, note, outside } = answer;
-  return { warning: freshness.warning ?? undefined, topics, code, note, outside };
+  const program = runningName();
+  const newerReader = freshness.newerReader === null ? undefined : `A newer ${program} or code-graph wrote ${graph}. This ${program} leaves it as it is, so its answers may be behind; update ${program} to settle it.`;
+  return { warning: freshness.warning ?? undefined, newerReader, topics, code, note, outside };
 }
 
 function formatFound({ topics = [], code = [], issues = [], note, outside = [] }: Found, area: string | undefined): string {

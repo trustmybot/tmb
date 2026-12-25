@@ -244,7 +244,7 @@ export class CodexHookTranslator {
     const main = hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
     const session = hostSessionIdOf(input);
     const { usage: cost, provider } = readRollout(main && session !== undefined ? stringField(input, "transcript_path") : null);
-    return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost, provider, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start } : {}) }).context;
+    return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost, provider, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, updateNotice: run.updateNotice } : {}) }).context;
   }
 
   /** The end of the main agent's turn, which ends the run its session claimed. Codex takes no answer. */

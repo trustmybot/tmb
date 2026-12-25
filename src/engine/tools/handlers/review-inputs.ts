@@ -76,9 +76,10 @@ export type PanelReplacement = PanelStart & { runs: string[]; when: string };
 
 /**
  * The panel as whoever is no reviewer reads it. `settled` says that the planner's ruling is recorded, null until then;
- * `waitsFor` what that ruling waits for, or that the base moved so none is taken, null once it waits for nothing and in a settled panel.
+ * `waitsFor` what that ruling waits for, null once it waits for nothing and in a settled panel.
  * With only answers never started left, it says both ways on, and the ruling is open: the brief's checklist asks why each is missing.
- * `missingAnswers` is empty until the reports are in, and `notes` until the ruling is open.
+ * `missingAnswers` is empty until the reports are in, and `notes` until the ruling is open. `baseMoved` says that the tip no longer
+ * holds the base and what that asks before the pull request; it holds nothing in the panel up, and is absent when the tip holds it or git cannot read the base.
  */
 export type PanelStatus = {
   hosts: string[];
@@ -91,6 +92,7 @@ export type PanelStatus = {
   notes: PanelNote[];
   settled: string | null;
   waitsFor: string | null;
+  baseMoved?: string;
   starts: PanelStart[];
   replacements: PanelReplacement[];
 };
@@ -174,6 +176,12 @@ export type FeatureBrief = {
   notLinkedStale?: string;
 };
 
+/**
+ * What feature_brief answers with `from`: the brief's own list from that entry on, its checklist and then the panel's notes,
+ * each led by its number, as many whole ones as one answer holds; `next` is the entry to read on from, absent when none is left.
+ */
+export type BriefList = { feature: string; commit: string; list: string[]; next?: number };
+
 /** A check command's newest run as the brief shows it: its result, never its output. */
 export type BriefCheck = {
   command: string;
@@ -215,6 +223,7 @@ export const featureBriefSchema: InputSchema = {
     feature: FEATURE_FIELD,
     review: { type: "string", enum: [...REVIEW_STRATEGIES, PANEL_REVIEW], description: "The review startOn asks for, when you changed the pick. panel opens a panel review at this tip; standard or deep ends one." },
     approval: { type: "string", description: "With panel: the Human's yes to it, in one line. Ask the Human first.", pattern: NOT_BLANK },
+    from: { type: "integer", description: "Reads on in a list too long for one answer, as answer_cut says: returns only the checklist's items, then panel.notes numbered on, from this entry; next is the from after it. With feature alone.", minimum: 1, maximum: 100_000 },
   },
   required: ["feature"],
   additionalProperties: false,

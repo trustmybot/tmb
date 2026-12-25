@@ -1,11 +1,11 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
 import { type CodeGraphPorts, newerCodeGraph, placeCodeGraph, standingLines } from "../code-graph-command/index.ts";
-import { applyUpdate, formatBytes, type OnUpdateProgress, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
-import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
+import { applyUpdate, formatBytes, installOutcome, type OnUpdateProgress, setUpdateMode, UPDATE_MODES, updateModeText, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
 
-/** Whether the call only reports, or also applies a newer build. */
-type UpdateOptions = { readonly checkOnly: boolean };
+/** Whether the call only reports, or also applies a newer build; or the update mode to set, null to show it. */
+type UpdateOptions = { readonly checkOnly: boolean } | { readonly mode: string | null };
 
 export class UpdateCommand extends ParsedCommand<UpdateOptions> {
   readonly name = "update";
@@ -25,16 +25,28 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
                             it, with the newest code-graph it takes; a running session moves
                             to it at its next tool call. With --check, only report both.
                             tmb follows stable, tmb-rc rc and tmb-dev dev; tmb-<version>
-                            never updates`;
+                            never updates
+  tmb update mode [auto|notify|off]
+                            Set what tmb does by itself on this machine while a session is
+                            open: auto installs a newer build at once, notify keeps it and
+                            tells you once, off never looks. Without a value, shows the mode`;
   }
 
   protected parse(args: readonly string[]): UpdateOptions {
     const { values, positionals } = parseArgs({ args: [...args], options: { check: { type: "boolean" } }, allowPositionals: true, strict: true });
-    if (positionals.length > 0) throw new Error(`update takes no arguments, got ${positionals.join(" ")}`);
+    if (positionals[0] === "mode" && values.check !== true) {
+      if (positionals.length > 2) throw new UsageError(`update mode takes at most one value, got ${positionals.slice(1).join(" ")}`);
+      const mode = positionals[1] ?? null;
+      if (mode !== null && !(UPDATE_MODES as readonly string[]).includes(mode)) throw new UsageError(`update mode takes one of ${UPDATE_MODES.join(", ")}, got '${mode}'`);
+      return { mode };
+    }
+    if (positionals.length > 0) throw new Error(`update takes only mode as an argument, got ${positionals.join(" ")}`);
     return { checkOnly: values.check === true };
   }
 
-  protected async execute({ checkOnly }: UpdateOptions): Promise<number> {
+  protected async execute(options: UpdateOptions): Promise<number> {
+    if ("mode" in options) return this.mode(options.mode);
+    const { checkOnly } = options;
     const { out, err, version } = this.runtime;
     const updater = this.runtime.updater();
     const name = updater.program.name;
@@ -46,8 +58,9 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     }
     updater.tidy();
     const stages = new StageLines(this.runtime.ports.stderr);
-    const checked = await updater.check({ force: true, onProgress: stages.onProgress });
+    const checked = await updater.check({ onProgress: stages.onProgress });
     stages.end();
+    if (checked.outcome !== "staged" || checkOnly) updater.keepOutcome(checked);
     if (checked.outcome === "failed") {
       err(`${name} update: could not reach the ${updater.channel} channel: ${checked.error}`);
       // Its releases are elsewhere, so they may be reached all the same.
@@ -66,6 +79,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
       return 0;
     }
     const applied = applyUpdate(updater, { onProgress: stages.onProgress, trustVerified: true }, this.runtime.env);
+    updater.keepOutcome(installOutcome(applied));
     if (applied.outcome === "applied") {
       out(`Updated ${name} from ${version} to ${applied.version}.`);
       if (applied.codeGraph.done !== null) out(applied.codeGraph.done);
@@ -84,6 +98,17 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     err(`${name} update: could not apply ${applied.version}: ${applied.reason}`);
     this.sayStanding(updater);
     return 1;
+  }
+
+  private mode(mode: string | null): number {
+    const updater = this.runtime.updater();
+    const { stateDir } = updater.options;
+    if (mode !== null) setUpdateMode(stateDir, mode);
+    this.runtime.out(`The update mode of ${updater.program.name} on this machine is ${updateModeText(stateDir)}.`);
+    if (!updater.active) this.runtime.out(this.inactiveLine(updater));
+    const staged = updater.staged();
+    if (updater.active && staged !== null) this.runtime.out(`${updater.program.name} ${staged.version} is downloaded and not installed; \`${updater.program.name} update\` installs it.`);
+    return 0;
   }
 
   /** Brings the newest code-graph this program takes and puts its command back when it is not in place, then says which one is in use; with `checkOnly`, says that and whether there is a newer one, and changes nothing. */

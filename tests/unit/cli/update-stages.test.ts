@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { applyAtSessionEnd, checkAtSessionStart } from "../../../src/cli/commands/mcp.ts";
+import { applyAtSessionEnd } from "../../../src/cli/commands/mcp.ts";
 import { PlaceCodeGraphCommand } from "../../../src/cli/commands/place-code-graph.ts";
 import { UpdateCommand } from "../../../src/cli/commands/update.ts";
 import type { CodeGraphPorts } from "../../../src/cli/code-graph-command/index.ts";
@@ -246,7 +246,7 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     // Too short for its own shebang line, so the system cannot run it.
     serveRelease({ version: NEXT.dev, build: new Uint8Array([0, 1, 2, 3]) });
     const tmb = updater();
-    await tmb.check({ force: true });
+    await tmb.check();
     const lines: string[] = [];
     applyAtSessionEnd(tmb, process.env, (line) => lines.push(line));
     expect(lines).toEqual([`tmb: updated to ${NEXT.dev}; the next session runs it`]);
@@ -255,7 +255,7 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
   test("a session's end hands the program just installed the environment it was given", async () => {
     serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
     const tmb = updater();
-    await tmb.check({ force: true });
+    await tmb.check();
     applyAtSessionEnd(tmb, { PATH: process.env.PATH, PLACE_LOG: log() }, () => {});
     // It runs on its own.
     for (const stop = Date.now() + 10_000; !existsSync(log()) && Date.now() < stop; ) await Bun.sleep(20);
@@ -381,7 +381,7 @@ describe("the updater streams the build to disk", () => {
     serveRelease({ version: NEXT.dev, build, chunks });
     const reports: UpdateProgress[] = [];
     const tmb = updater();
-    const checked = await tmb.check({ force: true, onProgress: (progress) => reports.push(progress) });
+    const checked = await tmb.check({ onProgress: (progress) => reports.push(progress) });
     expect(checked).toEqual({ outcome: "staged", version: NEXT.dev });
     expect(reports[0]).toEqual({ stage: "checking", channel: "dev" });
     expect(reports[1]).toEqual({ stage: "downloading", version: NEXT.dev, totalBytes: null });
@@ -401,31 +401,11 @@ describe("the updater streams the build to disk", () => {
     served[100] = served[100]! ^ 0xff;
     serveRelease({ version: NEXT.dev, build, served });
     const tmb = updater();
-    const checked = await tmb.check({ force: true });
+    const checked = await tmb.check();
     expect(checked.outcome).toBe("failed");
     expect(checked.error).toContain("checksum mismatch");
     expect(tmb.staged()).toBeNull();
     expect(partFiles(path.join(scratch, "state"))).toEqual([]);
-  });
-
-  test("the session-start check passes no hook and stays silent", async () => {
-    serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
-    const tmb = updater();
-    // Records the options mcp.ts's own session path hands the updater.
-    const received: { check: unknown[]; apply: unknown[] } = { check: [], apply: [] };
-    const realCheck = tmb.check.bind(tmb);
-    const realApply = tmb.apply.bind(tmb);
-    tmb.check = (options) => (received.check.push(options), realCheck(options));
-    tmb.apply = (options) => (received.apply.push(options), realApply(options));
-    const lines: string[] = [];
-    await checkAtSessionStart(tmb, new AbortController().signal);
-    expect(tmb.staged()?.version).toBe(NEXT.dev);
-    applyAtSessionEnd(tmb, process.env, (line) => lines.push(line));
-    expect(received.check).toHaveLength(1);
-    expect(received.check[0]).not.toHaveProperty("onProgress");
-    expect(received.apply).toHaveLength(1);
-    expect(received.apply[0] ?? {}).not.toHaveProperty("onProgress");
-    expect(lines).toEqual([`tmb: updated to ${NEXT.dev}; the next session runs it`]);
   });
 });
 
@@ -433,7 +413,7 @@ describe("apply() hashes a build unless tmb update says it just verified it", ()
   test("with no options, a build this process just downloaded and verified is hashed again, and a changed one refused and dropped", async () => {
     serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
     const tmb = updater();
-    await tmb.check({ force: true });
+    await tmb.check();
     // Changed behind the updater's back, as in the hours between a session's start and its end.
     writeFileSync(tmb.staged()!.file, "changed after the check");
     const applied = tmb.apply();
@@ -447,7 +427,7 @@ describe("apply() hashes a build unless tmb update says it just verified it", ()
   test("with trustVerified, a build this process just downloaded and verified is not hashed again", async () => {
     serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
     const tmb = updater();
-    await tmb.check({ force: true });
+    await tmb.check();
     // Only a second hash would notice this change.
     writeFileSync(tmb.staged()!.file, "changed after the check");
     expect(tmb.apply({ trustVerified: true })).toEqual({ outcome: "applied", version: NEXT.dev });
@@ -477,7 +457,7 @@ describe("apply() hashes a build unless tmb update says it just verified it", ()
 
   test("a build kept from an earlier run is still checked, even with trustVerified", async () => {
     serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
-    await updater().check({ force: true });
+    await updater().check();
     const later = new Updater({ version, target: path.join(scratch, "bin", "tmb-dev"), stateDir: path.join(scratch, "state"), ...releaseUrls(), enabled: true });
     writeFileSync(later.staged()!.file, "changed after the check");
     const applied = later.apply({ trustVerified: true });
@@ -491,7 +471,7 @@ describe("apply() says it installs only once it holds the lock", () => {
   test("while another running tmb holds update.lock, it reports no installing stage and waits", async () => {
     serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
     const tmb = updater();
-    await tmb.check({ force: true });
+    await tmb.check();
     // This test's own process is running, so the lock counts as held by another live tmb.
     writeFileSync(path.join(scratch, "state", "update.lock"), String(process.ppid));
     const reports: UpdateProgress[] = [];
@@ -503,7 +483,7 @@ describe("apply() says it installs only once it holds the lock", () => {
   test("when it takes the lock and installs, it reports installing once", async () => {
     serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
     const tmb = updater();
-    await tmb.check({ force: true });
+    await tmb.check();
     const reports: UpdateProgress[] = [];
     expect(tmb.apply({ onProgress: (progress) => reports.push(progress) })).toEqual({ outcome: "applied", version: NEXT.dev });
     expect(reports).toEqual([{ stage: "installing", version: NEXT.dev }]);
@@ -520,7 +500,6 @@ describe("doctor and a download under way", () => {
     const seen: { file: string[]; whileRunning: string[]; onceGone: string[] }[] = [];
     const tmb = updater();
     const checked = await tmb.check({
-      force: true,
       onProgress: (progress) => {
         if (progress.stage !== "bytes" || seen.length > 0) return;
         seen.push({ file: partFiles(stateDir).map((name) => path.join(stateDir, name)), whileRunning: leftovers((pid) => pid === process.pid), onceGone: leftovers(() => false) });
