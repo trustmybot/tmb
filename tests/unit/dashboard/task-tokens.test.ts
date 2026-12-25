@@ -10,7 +10,7 @@ import { NO_RUN_FILTERS } from "../../../src/dashboard/record/run-filters.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { appendProgressTask, appendPassReview } from "./record-fixtures.ts";
+import { appendProgressTask, appendPassReview, foldTask } from "./record-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -57,7 +57,14 @@ const work = (taskId: string, cost: unknown, source: string | null = null) => {
   setCost(id, cost, source);
   return id;
 };
-const reviewed = (target: { taskId?: string; featureId?: string }, runId: string | null) => appendPassReview(store, REVIEWER, COMMIT, target, runId);
+const reviewed = (target: { taskId?: string; featureId?: string }, runId: string | null) => appendPassReview(store, REVIEWER, target.featureId === undefined ? COMMIT : tip, target, runId);
+let folds = 0;
+let tip = COMMIT;
+/** A task folded into the feature branch at a commit of its own, which reviews of the branch then judge. */
+const folded = (featureId: string) => {
+  tip = `fold${++folds}`;
+  return foldTask(store, PLANNER, task(featureId), tip);
+};
 const reviewRun = (cost: unknown) => {
   const id = store.appendRun(REVIEWER, { role: "reviewer", startedAt: STARTED });
   setCost(id, cost);
@@ -67,9 +74,9 @@ const listed = (id: string) => queries.tasks().find((row) => row.id === id)!.tok
 const detailOf = (id: string) => queries.taskDetail(id)! as { task: Row; runs: Row[]; reviews: Array<Row & { run: Row | null }> };
 
 describe("a task's total", () => {
-  test("sums every kind of its own runs and of the reviews of its feature branch, each counted in every task of the branch", () => {
+  test("sums every kind of its own runs and of the reviews of its feature branch, each counted in every task it covered and in no later one", () => {
     const branch = feature("feat/one");
-    const [first, second, elsewhere] = [task(branch), task(branch), task(feature("feat/other"))];
+    const [first, second, elsewhere] = [folded(branch), folded(branch), task(feature("feat/other"))];
     work(first, [used(1, 2, 3, 4), used(10, 0, 0, 0, "haiku")]);
     work(first, [used(100)]);
     work(second, [used(5)]);
@@ -78,13 +85,13 @@ describe("a task's total", () => {
     const unstarted = task(branch);
     expect(listed(first)).toEqual({ total: 1120, runs: 3, notMeasured: 0 });
     expect(listed(second)).toEqual({ total: 1005, runs: 2, notMeasured: 0 });
-    expect(listed(unstarted)).toEqual({ total: 1000, runs: 1, notMeasured: 0 });
+    expect(listed(unstarted)).toEqual({ total: null, runs: 0, notMeasured: 0 });
     expect(listed(elsewhere)).toEqual({ total: 7, runs: 1, notMeasured: 0 });
   });
 
   test("counts a run once however many reviews it wrote, one on the task that reviewed its branch too, and a review of the task itself", () => {
     const branch = feature("feat/one");
-    const id = task(branch);
+    const id = folded(branch);
     work(id, [used(1)]);
     const twice = reviewRun([used(10)]);
     reviewed({ featureId: branch }, twice);
@@ -97,7 +104,7 @@ describe("a task's total", () => {
 
   test("counts a branch review made before the task's first run, which its timeline lists too", () => {
     const branch = feature("feat/one");
-    const id = task(branch);
+    const id = folded(branch);
     work(id, [used(5)]);
     store.backdated("2026-01-01T09:00:00.000Z", () => reviewed({ featureId: branch }, reviewRun([used(1000)])));
     expect(listed(id)).toEqual({ total: 1005, runs: 2, notMeasured: 0 });
@@ -106,7 +113,7 @@ describe("a task's total", () => {
 
   test("is what the entries of its timeline add up to, for every task, each run's tokens shown once", () => {
     const branch = feature("feat/one");
-    const [first, second, unstarted] = [task(branch), task(branch), task(branch)];
+    const [first, second, unstarted] = [folded(branch), folded(branch), folded(branch)];
     store.backdated("2026-01-01T09:00:00.000Z", () => reviewed({ featureId: branch }, reviewRun([used(1000)])));
     const builder = work(first, [used(1)]);
     work(second, [used(20)]);
@@ -130,7 +137,7 @@ describe("a task's total", () => {
 
   test("counts an unmeasured branch review among the runs left out", () => {
     const branch = feature("feat/one");
-    const id = task(branch);
+    const id = folded(branch);
     work(id, [used(5)]);
     reviewed({ featureId: branch }, reviewRun(null));
     expect(listed(id)).toEqual({ total: 5, runs: 2, notMeasured: 1 });
@@ -150,7 +157,7 @@ describe("a task's total", () => {
 
   test("is the same on the task's page and on its pinned row", () => {
     const branch = feature("feat/one");
-    const id = task(branch);
+    const id = folded(branch);
     work(id, [used(8_000, 563)]);
     reviewed({ featureId: branch }, reviewRun([used(40_000)]));
     work(id, null);

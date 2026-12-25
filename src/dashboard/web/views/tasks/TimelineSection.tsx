@@ -1,8 +1,8 @@
-import { ChecklistIcon, CloudIcon, type Icon } from '@primer/octicons-react';
+import { ChecklistIcon, CloudIcon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
-import type { Actor, CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
-import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, pageHref, RUN_COLUMNS, RunAmount, runModelText, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
-import { CodeBlock, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
+import type { CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
+import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, EntryRow, hostAndModel, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
+import { CodeBlock, DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
 import { PANEL_REPORT_NAME, taskTimeline, type TimelineEntry } from './timeline.ts';
@@ -10,8 +10,6 @@ import { PANEL_REPORT_NAME, taskTimeline, type TimelineEntry } from './timeline.
 const OUTPUT_LINES = 20;
 /** A review's verdict under the status whose word a reader knows. */
 const VERDICT_STATUS: Record<string, string> = { pass: 'passed', fail: 'failed' };
-/** Every entry's marker size: `tile` and `icon` repeat the medium Avatar's, for the marker that is not a role's. */
-const MARKER = { avatar: 'medium', tile: 'size-10 rounded-control', icon: 20 } as const;
 const RUN_DETAILS = RUN_COLUMNS.filter((c) => c.key !== 'task_title');
 
 const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -66,12 +64,6 @@ function RunDetails({ run }: { run: Row }) {
 
 /** What an entry is drawn from: its marker, its name and status, the short facts after them, the run whose tokens it shows, and what opening it shows. */
 type Drawn = { marker: ReactNode; head: ReactNode; facts: (string | null)[]; run?: Row | null; details: ReactNode };
-
-function hostAndModel(run: Row): (string | null)[] {
-  const actor = run['created_by'] as Actor | null | undefined;
-  const host = run['host'] ?? (actor?.kind === 'agent' ? actor.host : null);
-  return [host ? String(host) : null, runModelText(run['model'], run['requested_model'])];
-}
 
 function drawnRun(name: string, marker: ReactNode, run: Row): Drawn {
   return {
@@ -151,17 +143,11 @@ function CheckDetails({ check }: { check: TaskDetail['check_runs'][number] }) {
   );
 }
 
-const CheckMarker = ({ icon: MarkerIcon }: { icon: Icon }) => (
-  <span className={`grid shrink-0 place-items-center tmb-control text-fg-muted ${MARKER.tile}`}>
-    <MarkerIcon size={MARKER.icon} aria-hidden="true" />
-  </span>
-);
-
 function drawnCheck(check: TaskDetail['check_runs'][number]): Drawn {
   const failed = check.commands.filter((c) => c.status === 'failed').length;
   const commands = counted(check.commands.length, 'command');
   return {
-    marker: <CheckMarker icon={ChecklistIcon} />,
+    marker: <MarkerTile icon={ChecklistIcon} />,
     head: (
       <>
         <span>Check run</span>
@@ -177,7 +163,7 @@ function drawnCheck(check: TaskDetail['check_runs'][number]): Drawn {
 function drawnRemoteCheck(check: FailedRemoteCheck, taskId: string): Drawn {
   const others = check.may_come_from.filter((task) => task.id !== taskId);
   return {
-    marker: <CheckMarker icon={CloudIcon} />,
+    marker: <MarkerTile icon={CloudIcon} />,
     head: (
       <>
         <span>Failed remote check</span>
@@ -213,30 +199,25 @@ function Entry({ entry, taskId, last }: { entry: TimelineEntry; taskId: string; 
   const { marker, head, facts, run, details } = drawn(entry, taskId);
   const amount = run ? amountOf(run) : null;
   return (
-    <li className="flex gap-3" data-timeline={entry.kind}>
-      <div className="flex w-10 shrink-0 flex-col items-center">
-        {marker}
-        {last ? null : <span aria-hidden="true" className="w-0.5 flex-1 bg-(--tmb-line)" />}
-      </div>
-      <div className={`min-w-0 flex-1 ${last ? '' : 'pb-3'}`}>
-        <Disclosure
-          summary={
-            <>
-              {head}
-              <Meta>
-                {facts.filter((fact) => fact !== null).map((fact) => `${fact} · `)}
-                <RelativeTime value={entry.startedAt} />
-                {entry.endedAt ? ` · took ${durationText(Date.parse(entry.endedAt) - Date.parse(entry.startedAt))}` : null}
-                {run ? <> · <TokenFigure total={runTokenTotal(run)} named /></> : null}
-                {amount && amount.totals.length > 0 ? <> · <RunAmount amount={amount} /></> : null}
-              </Meta>
-            </>
-          }
-        >
-          {details}
-        </Disclosure>
-      </div>
-    </li>
+    <EntryRow
+      data-timeline={entry.kind}
+      marker={marker}
+      rail={!last}
+      summary={
+        <>
+          {head}
+          <Meta>
+            {facts.filter((fact) => fact !== null).map((fact) => `${fact} · `)}
+            <RelativeTime value={entry.startedAt} />
+            {entry.endedAt ? ` · took ${durationText(Date.parse(entry.endedAt) - Date.parse(entry.startedAt))}` : null}
+            {run ? <> · <TokenFigure total={runTokenTotal(run)} named /></> : null}
+            {amount && amount.totals.length > 0 ? <> · <RunAmount amount={amount} /></> : null}
+          </Meta>
+        </>
+      }
+    >
+      {details}
+    </EntryRow>
   );
 }
 

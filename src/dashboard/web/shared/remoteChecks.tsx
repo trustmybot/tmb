@@ -3,6 +3,7 @@ import type { LinkedTask } from '../api/index.ts';
 import { Disclosure } from '../ui/index.ts';
 import { ENTITY_LINK, hrefFor } from './columns.tsx';
 import { statusLook } from './status.ts';
+import { SmallTaskRow } from './TaskRow.tsx';
 
 const NOT_KNOWN = 'not_known';
 
@@ -69,7 +70,11 @@ export function MayComeFrom({ tasks }: { tasks: readonly LinkedTask[] }) {
   if (tasks.length === 0) return null;
   return (
     <Disclosure size="small" defaultOpen={tasks.length <= CANDIDATES_SHOWN} summary={`It may come from ${tasks.length === 1 ? 'one task' : `any of ${tasks.length} tasks`}`}>
-      <TaskLinks tasks={tasks} />
+      <ul className="space-y-1">
+        {tasks.map((task) => (
+          <SmallTaskRow key={task.id} task={task} />
+        ))}
+      </ul>
     </Disclosure>
   );
 }

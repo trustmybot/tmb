@@ -158,9 +158,8 @@ import {
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
-import { type PullRequestCommits, pullRequestCommits } from "./pull-request-commits.ts";
 import { type Connections, latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork, runSigns, sessionLiveness } from "./live-work.ts";
-import { MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, pullRequestRows, withPullRequests } from "./pull-request-reads.ts";
+import { MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, withPullRequests } from "./pull-request-reads.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
 export type Row = Record<string, unknown>;
@@ -343,25 +342,35 @@ SELECT w.session_id, p.path FROM (
   UNION SELECT r.session_id, COALESCE(t.repo_id, vt.repo_id, f.repo_id)${RUN_FROM} WHERE r.session_id IS NOT NULL
 ) w JOIN repos p ON p.id = w.repo_id WHERE w.session_id IN (SELECT value FROM json_each(?)) ORDER BY p.path`;
 
+/** The runs of one role on the tasks given, oldest first. */
+const WORKER_RUNS_SQL = `
+SELECT r.task_id, ${RUN_HOST} AS host, r.model, r.requested_model, r.started_at, r.ended_at FROM runs r
+WHERE r.role = ?1 AND r.task_id IN (SELECT value FROM json_each(?2)) ORDER BY r.started_at, r.id`;
+
 // A check run's row names no feature branch, so it is its task's.
 const CHECK_RUN_SQL = `
 SELECT c.id, c.task_id, t.title AS task_title, t.feature_id, f.name AS feature_name, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
 FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id = t.feature_id`;
 
-/** The runs each task's totals add up, once each: the agent runs on it, and the runs that reviewed it or its feature branch. */
+/** The runs each task's totals add up, once each: the agent runs on it, the runs that reviewed it, those of every panel report of its feature branch, and those of ?2, pairs of a task and the run of a branch review that covered it. */
 const TASK_RUNS_SQL = `
 SELECT u.task_id, r.id, r.cost, r.usage_source, r.amount FROM (
   SELECT task_id, id AS run_id FROM runs
   UNION SELECT task_id, run_id FROM reviews
-  UNION SELECT t.id, v.run_id FROM tasks t JOIN reviews v ON v.feature_id = t.feature_id
+  UNION SELECT t.id, v.run_id FROM tasks t JOIN reviews v ON v.feature_id = t.feature_id AND v.verdict = '${PANEL_REPORT}'
+  UNION SELECT value ->> 0, value ->> 1 FROM json_each(?2)
 ) u JOIN runs r ON r.id = u.run_id
-WHERE u.task_id IN (SELECT value FROM json_each(?))`;
+WHERE u.task_id IN (SELECT value FROM json_each(?1))`;
 
-/** The reviews of a task and every review of its feature branch, as TASK_RUNS_SQL counts them, each of the latter with how many tasks the branch has. */
+/** The reviews of a task, the branch reviews of ?2, the ids of those that covered it, and every panel report of its feature branch, each report with how many tasks the branch has. */
 const TASK_REVIEW_SQL = `
-SELECT v.*, (SELECT nullif(count(*), 0) FROM tasks n WHERE n.feature_id = v.feature_id) AS shared_with FROM reviews v
-WHERE v.task_id = ?1 OR v.feature_id = (SELECT feature_id FROM tasks WHERE id = ?1)
+SELECT v.*, CASE WHEN v.verdict = '${PANEL_REPORT}' THEN (SELECT nullif(count(*), 0) FROM tasks n WHERE n.feature_id = v.feature_id) END AS shared_with FROM reviews v
+WHERE v.task_id = ?1 OR v.id IN (SELECT value FROM json_each(?2))
+  OR (v.verdict = '${PANEL_REPORT}' AND v.feature_id = (SELECT feature_id FROM tasks WHERE id = ?1))
 ORDER BY v.id`;
+
+/** The branch reviews that covered each task, each with how many tasks it covered. */
+type BranchReviewsOfTasks = Map<string, { id: string; runId: string | null; sharedWith: number }[]>;
 
 /** A run's or a day's token counts, summed over its models; never money (trustmybot/tmb#133). */
 type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };
@@ -603,7 +612,7 @@ export type StoppedRun = { runId: string; taskId: string | null; taskTitle: stri
 /** The period's stopped runs, newest first, `stopped` of the `ended` ones. */
 export type StoppedRuns = { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
 /** One refused gate decision; `reason` is its reason's first line, and `task` the task of the run it stopped, null when it names none. */
-export type GateRefusal = { id: string; gate: string; reason: string; by: string | null; task: LinkedTask | null; at: string };
+export type GateRefusal = { id: string; gate: string; reason: string; by: string | null; task: Pick<LinkedTask, "id" | "title"> | null; at: string };
 /** The gate's refusals, newest first, over its answered decisions; `withoutRepo` counts the refusals a read of one repo leaves out as they name none. */
 export type GateRefusals = { refusals: Listed<GateRefusal>; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
 
@@ -1249,10 +1258,19 @@ export class RecordQueries {
     });
   }
 
-  /** The tasks given, each with the tokens and the amount of its runs, the reviews of its whole feature branch included. */
-  private withTotals(tasks: Row[]): Row[] {
+  private branchReviewsOfTasks(): BranchReviewsOfTasks {
+    const reviewsOf: BranchReviewsOfTasks = new Map();
+    for (const { review, tasks } of tasksOfBranchReviews(this.store)) {
+      for (const task of tasks) reviewsOf.set(task.id, [...(reviewsOf.get(task.id) ?? []), { id: review.id, runId: review.runId, sharedWith: tasks.length }]);
+    }
+    return reviewsOf;
+  }
+
+  /** The tasks given, each with the tokens and the amount of its runs, those of the branch reviews that covered it included. */
+  private withTotals(tasks: Row[], branchReviews = this.branchReviewsOfTasks()): Row[] {
     const runsOf = new Map<unknown, Row[]>(tasks.map((task) => [task.id, []]));
-    for (const run of this.all(TASK_RUNS_SQL, JSON.stringify([...runsOf.keys()]))) runsOf.get(run.task_id)!.push(run);
+    const reviewerRuns = tasks.flatMap((task) => (branchReviews.get(String(task.id)) ?? []).map((review) => [task.id, review.runId]));
+    for (const run of this.all(TASK_RUNS_SQL, JSON.stringify([...runsOf.keys()]), JSON.stringify(reviewerRuns))) runsOf.get(run.task_id)!.push(run);
     const shown = this.amountReader();
     return tasks.map((task) => {
       const runs = runsOf.get(task.id)!;
@@ -1281,11 +1299,13 @@ export class RecordQueries {
     if (!task) return null;
     const checks = failedRemoteChecks(this.store);
     const names = (tasks: LinkedTask[]) => tasks.some((each) => each.id === id);
+    const branchReviews = this.branchReviewsOfTasks();
+    const sharedWith = new Map((branchReviews.get(id) ?? []).map((review) => [review.id, review.sharedWith]));
     return {
-      task: this.withTotals(withPullRequests(this.db, [taskRow(task)]))[0],
+      task: this.withTotals(withPullRequests(this.db, [taskRow(task)]), branchReviews)[0],
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow)),
-      reviews: this.all(TASK_REVIEW_SQL, id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
+      reviews: this.all(TASK_REVIEW_SQL, id, JSON.stringify([...sharedWith.keys()])).map((r) => ({ ...shape(r, { findings: [] }), shared_with: sharedWith.get(String(r.id)) ?? r.shared_with, run: this.runById(r.run_id) })),
       failed_checks: checks.filter((check) => names(check.may_come_from)),
       fixes: checks.filter((check) => names(check.fixed_by)),
     };
@@ -1301,11 +1321,38 @@ export class RecordQueries {
   }
 
   pullRequestDetail(id: string): PullRequestDetail | null {
-    return pullRequestDetail(this.db, this.store, id);
+    return pullRequestDetail(this.db, this.store, id, (taskId, featureId) => this.pullRequestTasks(taskId, featureId));
   }
 
-  pullRequestCommits(projectDir: string, id: string): Promise<PullRequestCommits | null> {
-    return pullRequestCommits(this.db, projectDir, id);
+  /** A pull request's task, or its feature branch's tasks, from the rows the Tasks page lists, each with its issue, its newest worker run's host and model and how long its ended worker runs took. */
+  private pullRequestTasks(taskId: string | null, featureId: string | null): PullRequestTask[] {
+    const listed = this.all(`${TASK_LIST_SQL} WHERE t.id = ?1 OR t.feature_id = ?2 ORDER BY t.id`, taskId as string, featureId as string).map(taskRow);
+    const ids = JSON.stringify(listed.map((task) => task.id));
+    const workOf = Map.groupBy(this.all(WORKER_RUNS_SQL, WORKER, ids), (run) => run.task_id);
+    const issueStates = new Map(this.all("SELECT i.id, i.state FROM issues i WHERE i.id IN (SELECT t.issue_id FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?)))", ids).map((issue) => [issue.id, String(issue.state)]));
+    return this.listedTasks(listed, [], this.closings(undefined)).map((task): PullRequestTask => {
+      const work = workOf.get(task.id) ?? [];
+      const newest = work.at(-1);
+      const ended = work.filter((run) => run.ended_at !== null);
+      const intent = (task.spec as { intent?: unknown } | null)?.intent;
+      return {
+        id: String(task.id),
+        title: String(task.title),
+        state: String(task.state),
+        kind: task.kind as string | null,
+        intent: typeof intent === "string" && intent !== "" ? intent : null,
+        commit_sha: task.commit_sha as string | null,
+        agent_runs: Number(task.agent_runs),
+        tokens: task.tokens as TaskTokenTotal,
+        amount: task.amount as TaskAmountTotal,
+        closed_at: task.closed_at as string | null,
+        host: (newest?.host ?? null) as string | null,
+        model: (newest?.model ?? null) as string | null,
+        requested_model: (newest?.requested_model ?? null) as string | null,
+        work_ms: ended.length === 0 ? null : ended.reduce((sum, run) => sum + Date.parse(String(run.ended_at)) - Date.parse(String(run.started_at)), 0),
+        issue: { id: String(task.issue_id), title: String(task.issue_title), state: issueStates.get(task.issue_id)! },
+      };
+    });
   }
 
   features(repo?: string): Row[] {

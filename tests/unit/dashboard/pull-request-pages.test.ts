@@ -8,17 +8,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { type PullRequestRow, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { textOf } from "./html-text.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const VIEWS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views");
 const { PULL_REQUEST_COLUMNS, PULL_REQUEST_FILTERS, matchesPullRequest } = await import(path.join(VIEWS, "pulls", "PullRequestsView.tsx"));
-const { CommitList, PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
+const { issueGroups, PullRequestPage } = await import(path.join(VIEWS, "pulls", "PullRequestView.tsx"));
+const { TimelineSection } = await import(path.join(VIEWS, "tasks", "TimelineSection.tsx"));
 const { Markdown } = await import(path.join(VIEWS, "..", "ui", "index.ts"));
 const { TaskSidebar } = await import(path.join(VIEWS, "tasks", "TaskSidebar.tsx"));
 const { TASK_COLUMNS } = await import(path.join(VIEWS, "tasks", "TasksView.tsx"));
-const { applyFilters } = await import(path.join(VIEWS, "..", "shared", "index.ts"));
+const { applyFilters, MayComeFrom } = await import(path.join(VIEWS, "..", "shared", "index.ts"));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -26,7 +28,7 @@ const HUMAN: Actor = { kind: "human" };
 const REMOTE = "github.com/o/r";
 
 type AnyRow = Record<string, unknown>;
-const words = (element: ReactElement) => renderToStaticMarkup(element).replaceAll(/<[^>]*>/g, "|").replaceAll(/\|+/g, "|");
+const words = (element: ReactElement) => textOf(renderToStaticMarkup(element), "|").replaceAll(/\|+/g, "|");
 const cellWords = (columns: Array<{ key: string; cell: (row: AnyRow) => unknown }>, key: string, row: AnyRow) =>
   words(createElement("p", null, columns.find((c) => c.key === key)!.cell(row) as ReactElement)).replace(/^\||\|$/g, "");
 
@@ -71,9 +73,13 @@ afterEach(() => {
   record.close();
 });
 
-/** The commits before their own read has answered. */
-const READING = { data: undefined, error: null };
-const page = (id: string) => renderToStaticMarkup(createElement(PullRequestPage, { detail: queries.pullRequestDetail(id), commits: READING }));
+const page = (id: string) => renderToStaticMarkup(createElement(PullRequestPage, { detail: queries.pullRequestDetail(id) }));
+/** Sets what no store operation of these tests sets, such as a run's model or a task's commit. */
+function write(sql: string, ...params: string[]): void {
+  const writable = new Database(record.path);
+  writable.query(sql).run(...params);
+  writable.close();
+}
 const taskRow = (id: string) => queries.tasks().find((task) => task.id === id)!;
 
 describe("the Pull Requests list", () => {
@@ -191,12 +197,12 @@ describe("a pull request's page", () => {
     const markup = page(pullRequest(25, { body }));
     expect(markup).toContain(renderToStaticMarkup(createElement(Markdown, null, body)));
     expect(markup.indexOf(">Description</h3>")).toBeGreaterThan(-1);
-    expect(markup.indexOf(">Description</h3>")).toBeLessThan(markup.indexOf(">Commits</h3>"));
+    expect(markup.indexOf(">Description</h3>")).toBeLessThan(markup.indexOf(">Failed Checks</h3>"));
     expect(markup).not.toContain("No description provided.");
   });
 
   test("says in one sentence that no description is stored, for a missing, empty or blank one, and names no backfill command", () => {
-    const shown = (id: string) => words(createElement(PullRequestPage, { detail: queries.pullRequestDetail(id), commits: READING }));
+    const shown = (id: string) => words(createElement(PullRequestPage, { detail: queries.pullRequestDetail(id) }));
     const NONE_STORED = "|No description is stored for this pull request. Either it has none on GitHub, or tmb has not read it since it began keeping descriptions.|";
     for (const markup of [shown(ids.nothing), shown(pullRequest(26, { body: "" })), shown(pullRequest(27, { body: " \n" }))]) {
       expect(markup).toContain(NONE_STORED);
@@ -215,35 +221,6 @@ describe("a pull request's page", () => {
     for (const row of queries.pullRequests()) expect(row).not.toHaveProperty("body");
   });
 
-  const listed = (read: AnyRow) => words(createElement(CommitList, { read: { commits: [], total: 0, stored_count: null, missing: null, ...read } }));
-  const commit = (fields: AnyRow) => ({ sha: "0123456789abcdef0123456789abcdef01234567", subject: "Draw it", author: "Ada", committed_at: "2026-12-20T10:00:00Z", task_id: null, task_title: null, ...fields });
-
-  test("lists its commits with hash, subject, author, time and task, and says so for one with no task", () => {
-    const read = { commits: [commit({ task_id: ids.ownTask, task_title: "Own pull request" }), commit({ subject: "By hand" })], total: 2, stored_count: 2, missing: null };
-    const markup = renderToStaticMarkup(createElement(CommitList, { read }));
-    for (const text of ["0123456", "Draw it", "Ada", "2026-12-20T10:00:00Z", `href="#/tasks/${ids.ownTask}"`, "By hand", "No task recorded"]) expect(markup).toContain(text);
-    expect(markup).not.toContain("Showing the first");
-  });
-
-  test("says how many of its commits a cut list shows", () => {
-    expect(listed({ commits: [commit({})], total: 1300 })).toContain("Showing the first 1 of 1,300");
-  });
-
-  test("says in words why there are no commits, with the stored count when there is one", () => {
-    expect(listed({ missing: "not_stored" })).toBe("|Commits are not stored for this pull request.|");
-    expect(listed({ missing: "not_in_clone", stored_count: 12 })).toBe("|Commits are not in the local clone of this repository.|GitHub counts 12 commits.|");
-    expect(listed({ missing: "not_in_clone", stored_count: 1 })).toContain("GitHub counts 1 commit.");
-    expect(listed({})).toContain("The base branch already holds every commit");
-  });
-
-  test("renders the rest while its commits load and when their read fails", () => {
-    const detail = queries.pullRequestDetail(ids.task);
-    for (const [commits, shown] of [[READING, "Loading…"], [{ data: undefined, error: new Error("no answer") }, "no answer"]] as const) {
-      const text = words(createElement(PullRequestPage, { detail, commits }));
-      for (const part of [shown, "Failed Checks", "The goal"]) expect(text).toContain(part);
-    }
-  });
-
   test("says how it was linked to its work, and nothing when it is linked to none", () => {
     const byCommit = pullRequest(22, { task_id: ids.plainTask, link_source: "commit" });
     const byName = pullRequest(23, { feature_id: ids.feature, link_source: "branch_name" });
@@ -255,14 +232,142 @@ describe("a pull request's page", () => {
 
   test("says auto-merge is on with its method, and nothing when it is off or not stored", () => {
     const on = pullRequest(24, { auto_merge: "squash" });
-    expect(words(createElement(PullRequestPage, { detail: queries.pullRequestDetail(on), commits: READING }))).toContain("Auto-merge|on (squash)|");
+    expect(words(createElement(PullRequestPage, { detail: queries.pullRequestDetail(on) }))).toContain("Auto-merge|on (squash)|");
     expect(page(ids.task)).not.toContain("Auto-merge");
   });
 
-  test("offers no control that changes it: its only buttons sort the failed checks", () => {
-    const markup = page(ids.task);
-    expect(markup).not.toMatch(/<(input|textarea|select|form)\b/);
-    expect([...markup.matchAll(/<button\b[^>]*>/g)].every(([button]) => button.includes("data-sort-target"))).toBe(true);
+  test("offers no control that changes it: its only buttons sort the failed checks or show the rest of a long group", () => {
+    const long = store.createFeature(PLANNER, { name: "feat/long", baseBranch: "dev", baseCommit: "base", repo: "tools" });
+    for (let n = 0; n < 12; n++) store.appendTask(PLANNER, { issueId: ids.issue, title: `Done ${n}`, featureId: long, state: "done", repo: "tools" });
+    for (const markup of [page(ids.task), page(pullRequest(40, { feature_id: long, link_source: "tmb" }))]) {
+      expect(markup).not.toMatch(/<(input|textarea|select|form)\b/);
+      const buttons = [...markup.matchAll(/<button\b[^>]*>(.*?)<\/button>/gs)];
+      expect(buttons.every(([button, label]) => button.includes("data-sort-target") || textOf(label!) === "Show all 12")).toBe(true);
+    }
+  });
+});
+
+describe("a pull request's commits", () => {
+  test("are not listed: the page gives the stored count as a link to them on GitHub, and nothing when no count is stored", () => {
+    const counted = page(pullRequest(41, { commit_count: 1234 }));
+    expect(counted).toMatch(new RegExp(`<a\\b[^>]*href="${RegExp.escape(`https://${REMOTE}/pull/41/commits`)}"[^>]*>1,234 commits<`));
+    expect(page(pullRequest(42, { commit_count: 1 }))).toContain(">1 commit<");
+    for (const markup of [counted, page(ids.task)]) for (const gone of [">Commits</h3>", "Subject", "No task recorded", "local clone"]) expect(markup).not.toContain(gone);
+    expect(page(ids.task)).not.toContain("/commits");
+    expect(queries).not.toHaveProperty("pullRequestCommits");
+  });
+});
+
+describe("a pull request's issues and tasks", () => {
+  const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
+  /** A running state's word, which the badge also draws letter by letter to shimmer. */
+  const IN_PROGRESS = ["in progress", ..."in progress"].join("|");
+  const groupsOf = (markup: string) => markup.split(/<div data-issue-group[^>]*>/).slice(1).map((group) => textOf(group.slice(0, group.indexOf("</h4>")), "|").replaceAll(/\|+/g, "|"));
+  const rowsOf = (markup: string) => [...markup.matchAll(/<li class="flex gap-3" data-task-row="([^"]*)">.*?<summary[^>]*>(.*?)<\/summary>/gs)].map(([, state, summary]) => ({ state, text: textOf(summary!, "|").replaceAll(/\|+/g, "|") }));
+  const branchOf = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "dev", baseCommit: "base", repo: "tools" });
+  const taskOn = (featureId: string, title: string, state: string, issueId = ids.issue) => store.appendTask(PLANNER, { issueId, title, featureId, state, repo: "tools" });
+
+  test("each issue it serves heads its tasks, with the issue's state in icon and word and a link to it; one it closes says so, and one not in the record keeps its link to GitHub", () => {
+    const second = store.mirror.createMirrored(SYNCER, "issue", { title: "A second goal", body: "", repo_id: store.registerRepo(HUMAN, "tools"), state: "open", remote: REMOTE, remote_id: "I6", remote_url: `https://${REMOTE}/issues/6` });
+    taskOn(ids.feature, "For the second goal", "in_progress", second);
+    const markup = page(pullRequest(43, { feature_id: ids.feature, link_source: "tmb", closes: JSON.stringify([5, 99]), closes_read: 1 }));
+    expect(groupsOf(markup)).toEqual(["|The goal|open|this pull request closes it · 2 tasks|", "|Issue #99, not in this record|this pull request closes it|", "|A second goal|open|1 task|"]);
+    const [goal, , other] = markup.split("data-issue-group").slice(1);
+    expect(goal).toContain(`href="#/issues/${ids.issue}"`);
+    expect(goal).toContain("octicon-issue-opened");
+    for (const task of [ids.ownTask, ids.branchTask]) expect(goal).toContain(`href="#/tasks/${task}"`);
+    expect(other).toContain(`href="#/issues/${second}"`);
+    expect(other).toContain("For the second goal");
+    for (const gone of [">Feature Branch</h3>", ">Issues It Closes</h3>"]) expect(markup).not.toContain(gone);
+  });
+
+  test("tasks of no issue come in a last group, Other tasks", () => {
+    const detail = queries.pullRequestDetail(ids.branch)!;
+    const [first, second] = detail.tasks;
+    const groups = issueGroups(detail.issues, [{ ...first!, issue: null }, second!]);
+    expect(groups.map((group: { key: string; tasks: unknown[] }) => [group.key, group.tasks.length])).toEqual([[ids.issue, 1], ["Other tasks", 1]]);
+    const markup = renderToStaticMarkup(createElement(PullRequestPage, { detail: { ...detail, tasks: [{ ...first!, issue: null }, second!] } }));
+    expect(groupsOf(markup)).toEqual(["|The goal|open|1 task|", "|Other tasks|1 task|"]);
+  });
+
+  test("its read answers each task with what the Tasks page lists of it, its issue and its newest worker run", () => {
+    store.appendRun(WORKER, { taskId: ids.branchTask, role: "worker", startedAt: "2026-12-20T10:00:00.000Z" });
+    const newest = store.appendRun({ ...WORKER, host: "antigravity" }, { taskId: ids.branchTask, role: "worker", startedAt: "2026-12-20T11:00:00.000Z" });
+    store.appendRun({ kind: "agent", role: "reviewer", host: "codex" }, { taskId: ids.branchTask, role: "reviewer", startedAt: "2026-12-20T12:00:00.000Z" });
+    write("UPDATE runs SET model = 'opus', requested_model = 'best', ended_at = '2026-12-20T11:06:00.000Z' WHERE id = ?", newest);
+    write("UPDATE tasks SET commit_sha = 'abcdef1234567' WHERE id = ?", ids.branchTask);
+    const listed = queries.tasks().find((task) => task.id === ids.branchTask)!;
+    const [own, onBranch] = queries.pullRequestDetail(ids.branch)!.tasks;
+    expect(onBranch).toEqual({
+      id: ids.branchTask, title: "On the branch", state: "in_progress", kind: listed.kind, intent: null, commit_sha: "abcdef1234567", agent_runs: 3, tokens: listed.tokens, amount: listed.amount, closed_at: null,
+      host: "antigravity", model: "opus", requested_model: "best", work_ms: 360_000, issue: { id: ids.issue, title: "The goal", state: "open" },
+    } as never);
+    expect(own).toMatchObject({ id: ids.ownTask, agent_runs: 0, host: null, model: null, requested_model: null, work_ms: null, commit_sha: null });
+  });
+
+  test("each task is one row in the Timeline's entry: marker tile, truncated title linking to the task, state in icon and word, then the facts the record holds and no other", () => {
+    const run = store.appendRun(WORKER, { taskId: ids.branchTask, role: "worker", startedAt: "2026-12-20T11:00:00.000Z" });
+    write("UPDATE runs SET model = 'opus', ended_at = '2026-12-20T11:06:00.000Z' WHERE id = ?", run);
+    write("UPDATE tasks SET commit_sha = 'abcdef1234567', spec = ? WHERE id = ?", JSON.stringify({ intent: "On the branch. The whole intent, at length." }), ids.branchTask);
+    const markup = page(ids.branch);
+    expect(rowsOf(markup)).toEqual([
+      { state: "in_progress", text: `|Own pull request|${IN_PROGRESS}|` },
+      { state: "in_progress", text: `|On the branch|${IN_PROGRESS}|Claude Code · opus · took 6 min · 1 run · |abcdef1|` },
+    ]);
+    const row = markup.slice(markup.lastIndexOf('data-task-row="in_progress"'));
+    expect(row).toMatch(new RegExp(`<a href="#/tasks/${ids.branchTask}" title="On the branch" class="[^"]*\\btruncate\\b[^"]*">On the branch</a>`));
+    expect(row).toContain("octicon-");
+    expect(row).toContain(">On the branch. The whole intent, at length.</p>");
+    for (const absent of ["not applicable", "not measured", "not priced", "—"]) expect(textOf(markup.slice(markup.indexOf("data-issue-group")))).not.toContain(absent);
+    const entry = (html: string, attribute: string) => new RegExp(`<li class="flex gap-3" ${attribute}="[^"]*"><div class="flex w-10 shrink-0 flex-col items-center">`).test(html);
+    const timeline = renderToStaticMarkup(createElement(TimelineSection, { detail: queries.taskDetail(ids.branchTask) }));
+    expect([entry(markup, "data-task-row"), entry(timeline, "data-timeline")]).toEqual([true, true]);
+    expect(markup).not.toContain("bg-(--tmb-line)");
+  });
+
+  test("a row prints the tokens and the amount of a task whose runs were measured", () => {
+    const [task] = queries.pullRequestDetail(ids.branch)!.tasks;
+    const measured = { ...task!, agent_runs: 2, tokens: { total: 1_500_000, runs: 2, notMeasured: 0 }, amount: { totals: [{ currency: "USD", low: 4.85, high: 4.85 }], partial: false, runs: 2, priced: 2 } };
+    const markup = renderToStaticMarkup(createElement(PullRequestPage, { detail: { ...queries.pullRequestDetail(ids.branch)!, tasks: [measured] } }));
+    expect(rowsOf(markup)).toEqual([{ state: "in_progress", text: `|Own pull request|${IN_PROGRESS}|2 runs · |1.5M tokens| · |USD 4.85 |` }]);
+  });
+
+  test("five tasks or fewer of one issue are listed as recorded, with nothing folded", () => {
+    const small = branchOf("feat/small");
+    for (const [title, state] of [["Done first", "done"], ["Dropped", "abandoned"], ["Working", "in_progress"]] as const) taskOn(small, title, state);
+    const markup = page(pullRequest(44, { feature_id: small, link_source: "tmb" }));
+    expect(rowsOf(markup).map((row) => row.state)).toEqual(["done", "abandoned", "in_progress"]);
+    for (const folded of ["Abandoned (", "Show all"]) expect(markup).not.toContain(folded);
+  });
+
+  test("a long group puts the tasks that need attention first, shows ten settled tasks with a Show all button, and folds the abandoned ones in a closed disclosure", () => {
+    const long = branchOf("feat/long");
+    for (let n = 1; n <= 12; n++) taskOn(long, `Done ${n}`, "done");
+    for (const [title, state] of [["Dropped a", "abandoned"], ["Dropped b", "abandoned"], ["Failed", "failed"], ["Reviewing", "in_review"], ["Working", "in_progress"]] as const) taskOn(long, title, state);
+    const markup = page(pullRequest(45, { feature_id: long, link_source: "tmb" }));
+    const [open, folded] = markup.split(/<details class="tmb-card group"><summary[^>]*>(?:(?!<\/summary>).)*Abandoned \(2\)/s);
+    expect(rowsOf(open!).map((row) => row.state)).toEqual(["failed", "in_review", "in_progress", ...Array.from({ length: 10 }, () => "done")]);
+    expect(rowsOf(open!)[3]!.text).toContain("|Done 12|");
+    expect(textOf(/<button\b[^>]*>(.*?)<\/button>/s.exec(open!)![1]!)).toBe("Show all 12");
+    expect(rowsOf(folded!).map((row) => row.text)).toEqual(["|Dropped a|abandoned|", "|Dropped b|abandoned|"]);
+    expect(markup).not.toMatch(/<details[^>]*\bopen\b/);
+  });
+});
+
+describe("the tasks a failed check may come from", () => {
+  test("are drawn by the task row at small size: a one-line title linking to the task and its state in icon and word", () => {
+    const tasks = [{ id: "t1", title: "First candidate", state: "done" }, { id: "t2", title: "Second candidate", state: "failed" }];
+    const markup = renderToStaticMarkup(createElement(MayComeFrom, { tasks }));
+    expect(words(createElement(MayComeFrom, { tasks }))).toBe("|It may come from any of 2 tasks|First candidate|done|Second candidate|failed|");
+    expect([...markup.matchAll(/<li data-task-row="([^"]*)"/g)].map(([, state]) => state)).toEqual(["done", "failed"]);
+    expect(markup).toMatch(/<a href="#\/tasks\/t1" title="First candidate" class="[^"]*\btruncate\b[^"]*">First candidate<\/a><span data-status-tone="[^"]*"[^>]*><svg/);
+  });
+
+  test("carry each task's state in the read", () => {
+    store.recordFailedChecks(SYNCER, ids.task, [{ remoteId: "types", name: "types", headCommit: "abc", conclusion: "failure", endedAt: null, url: null }]);
+    const candidates = queries.pullRequestDetail(ids.task)!.failed_checks.flatMap((check) => check.may_come_from);
+    expect(candidates.length).toBeGreaterThan(0);
+    for (const task of candidates) expect(task).toEqual({ id: ids.ownTask, title: "Own pull request", state: "in_progress" });
   });
 });
 

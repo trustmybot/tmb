@@ -9,6 +9,7 @@ import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { foldTask } from "./record-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -289,32 +290,60 @@ describe("the reviews a task's read answers", () => {
 
   const task = (featureId?: string) => store.appendTask(PLANNER, { issueId, title: "A task", state: "in_progress", kind: "code", ...(featureId === undefined ? {} : { featureId }) });
   const feature = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT });
-  const reviewed = (time: string, target: { taskId?: string; featureId?: string }, runId: string | null = null) =>
-    store.backdated(at(time), () => store.appendReview(REVIEWER, { ...target, commitSha: COMMIT, verdict: "fail", findings: [{ text: "Broken.", blocking: true }], runId }));
+  /** A task folded into the feature branch at `commitSha`, which becomes the branch's tip. */
+  const folded = (featureId: string, commitSha: string) => foldTask(store, PLANNER, task(featureId), commitSha);
+  const reviewed = (time: string, target: { taskId?: string; featureId?: string }, runId: string | null = null, commitSha = COMMIT) =>
+    store.backdated(at(time), () => store.appendReview(REVIEWER, { ...target, commitSha, verdict: "fail", findings: [{ text: "Broken.", blocking: true }], runId }));
   const reviewsOf = (taskId: string) => queries.taskDetail(taskId)!.reviews as Row[];
 
-  test("are its own and every one of its branch's, an earlier one included, not another branch's", () => {
+  test("are its own and those of its branch at a commit that holds its work, not another branch's", () => {
     const branch = feature("feat/one");
-    const taskId = task(branch);
-    const early = reviewed("09:00", { featureId: branch });
+    const taskId = folded(branch, "one-a");
     store.appendRun(WORKER, { taskId, role: "worker", startedAt: at("10:00") });
-    const onBranch = reviewed("11:00", { featureId: branch });
+    const onBranch = reviewed("11:00", { featureId: branch }, null, "one-a");
     reviewed("11:30", { featureId: feature("feat/other") });
     const onTask = reviewed("12:00", { taskId });
-    expect(reviewsOf(taskId).map((r) => r.id).sort()).toEqual([early, onBranch, onTask].sort());
+    expect(reviewsOf(taskId).map((r) => r.id).sort()).toEqual([onBranch, onTask].sort());
   });
 
-  test("say how many tasks the branch of each branch review has, and none for a review of the task", () => {
+  test("leave out a branch review made before the task, whose commit does not hold the task's work, as its total does", () => {
+    const branch = feature("feat/earlier");
+    const first = folded(branch, "earlier-a");
+    const before = reviewed("09:00", { featureId: branch }, store.appendRun(REVIEWER, { role: "reviewer", startedAt: at("08:50") }), "earlier-a");
+    const later = folded(branch, "earlier-b");
+    const unfolded = task(branch);
+    expect(reviewsOf(first).map((r) => [r.id, r.shared_with])).toEqual([[before, 1]]);
+    for (const id of [later, unfolded]) {
+      expect(reviewsOf(id)).toEqual([]);
+      expect((queries.taskDetail(id)!.task as Row).tokens).toMatchObject({ runs: 0 });
+    }
+    expect((queries.taskDetail(first)!.task as Row).tokens).toMatchObject({ runs: 1 });
+    const after = reviewed("13:00", { featureId: branch }, null, "earlier-b");
+    expect(reviewsOf(later).map((r) => [r.id, r.shared_with])).toEqual([[after, 2]]);
+    expect(reviewsOf(first).map((r) => [r.id, r.shared_with])).toEqual([[before, 1], [after, 2]]);
+  });
+
+  test("keep every panel report of the branch, on a task the verdict review at its commit did not cover too", () => {
+    const branch = feature("feat/panel");
+    const first = folded(branch, "panel-a");
+    const report = store.backdated(at("09:00"), () => store.appendReview(REVIEWER, { featureId: branch, commitSha: "panel-a", verdict: "panel", findings: [], runId: store.appendRun(REVIEWER, { role: "reviewer", startedAt: at("08:50") }) }));
+    const verdict = reviewed("09:30", { featureId: branch }, null, "panel-a");
+    const later = folded(branch, "panel-b");
+    expect(reviewsOf(first).map((r) => [r.id, r.shared_with])).toEqual([[report, 2], [verdict, 1]]);
+    expect(reviewsOf(later).map((r) => [r.id, r.shared_with])).toEqual([[report, 2]]);
+    expect((queries.taskDetail(later)!.task as Row).tokens).toMatchObject({ runs: 1 });
+  });
+
+  test("say how many tasks each branch review covered, and none for a review of the task", () => {
     const branch = feature("feat/shared");
-    const [early, late] = [task(branch), task(branch)];
+    const early = folded(branch, "shared-a");
+    reviewed("11:00", { featureId: branch }, null, "shared-a");
+    const late = folded(branch, "shared-b");
     task(branch);
-    store.appendRun(WORKER, { taskId: early, role: "worker", startedAt: at("10:00") });
-    store.appendRun(WORKER, { taskId: late, role: "worker", startedAt: at("12:00") });
-    reviewed("11:00", { featureId: branch });
-    reviewed("13:00", { featureId: branch });
+    reviewed("13:00", { featureId: branch }, null, "shared-b");
     reviewed("14:00", { taskId: early });
-    expect(reviewsOf(early).map((r) => r.shared_with)).toEqual([3, 3, null]);
-    expect(reviewsOf(late).map((r) => r.shared_with)).toEqual([3, 3]);
+    expect(reviewsOf(early).map((r) => r.shared_with)).toEqual([1, 2, null]);
+    expect(reviewsOf(late).map((r) => r.shared_with)).toEqual([2]);
   });
 
   test("hold their findings and the reviewer's run", () => {
@@ -326,8 +355,8 @@ describe("the reviews a task's read answers", () => {
 
   test("hold the branch's while the task has no run, as its total does", () => {
     const branch = feature("feat/unstarted");
-    const taskId = task(branch);
-    const onBranch = reviewed("11:00", { featureId: branch });
+    const taskId = folded(branch, "unstarted-a");
+    const onBranch = reviewed("11:00", { featureId: branch }, null, "unstarted-a");
     expect(reviewsOf(taskId).map((r) => r.id)).toEqual([onBranch]);
   });
 });
