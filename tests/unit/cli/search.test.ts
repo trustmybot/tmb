@@ -69,7 +69,7 @@ describe("tmb search in a project with a code graph", () => {
 
   beforeEach(async () => {
     const { dir, store } = record;
-    gitRepo(dir, { ".gitignore": ".tmb/\n", "src/pricing/discount.ts": "export function applyDiscount(total: number) {\n  return total;\n}\n", "src/mail.ts": "export function sendMail() {}\n" }, "main", OWN_IDENTITY);
+    gitRepo(dir, { ".gitignore": ".tmb/\n", "src/pricing/discount.ts": "export function applyDiscount(total: number) {\n  return total;\n}\n", "src/mail.ts": "export function postLetter() {}\n" }, "main", OWN_IDENTITY);
     record.set("base_branch", "main");
     const planner = (tool: string, input: Record<string, unknown>) => runTool(tool, store, PLANNER, input, { projectDir: dir });
     await planner("code_graph_area_set", { name: "pricing", purpose: "Prices and discounts.", include: ["src/pricing/**"] });
@@ -89,7 +89,7 @@ describe("tmb search in a project with a code graph", () => {
   });
 
   test("leaves out an empty group, and says when all are", async () => {
-    expect(headingsOf((await search("sendMail")).out)).toEqual(["Code:"]);
+    expect(headingsOf((await search("postLetter")).out)).toEqual(["Code:"]);
     expect((await search("zzqqxx")).out).toBe("No matches.");
   });
 
