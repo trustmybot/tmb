@@ -7,16 +7,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as newest from "@trustmybot/code-graph";
 import { readsInNewNames } from "../../../../src/engine/graph/former-field-names.ts";
+import { FORMER_FIELD_NAMES } from "../../../lib/former-field-names.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 
-const FORMER: Readonly<Record<string, string>> = { codeType: "lane", symbols: "placements", possibleCallers: "mayCallers", possibleCallees: "mayCallees" };
-
 function inFormerNames(answer: unknown): unknown {
   if (Array.isArray(answer)) return answer.map(inFormerNames);
   if (answer === null || typeof answer !== "object") return answer;
-  return Object.fromEntries(Object.entries(answer).map(([name, value]) => [FORMER[name] ?? name, inFormerNames(value)]));
+  return Object.fromEntries(Object.entries(answer).map(([name, value]) => [FORMER_FIELD_NAMES[name] ?? name, inFormerNames(value)]));
 }
 
 const answersFormerNames = (read: (...given: never[]) => unknown) => (...given: never[]) => inFormerNames(read(...given));

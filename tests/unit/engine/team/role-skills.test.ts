@@ -1,11 +1,11 @@
 // An installed project skill reaches the roles it is attached to, in their SubagentRole.skills, and a
 // deleted created role leaves every skill's roles (trustmybot/tmb#437).
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, type Store, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
-import { detachRoleFromProjectSkills, projectSkillsOf, SUBAGENT_ROLES } from "../../../../src/engine/team/index.ts";
+import { createdSubagentRole, detachRoleFromProjectSkills, projectSkillsOf, registerSkillFile, roleSkillsText, SUBAGENT_ROLES } from "../../../../src/engine/team/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { usingStore } from "../../../lib/record.ts";
 
@@ -90,5 +90,27 @@ describe("a deleted created role leaves every skill's roles", () => {
       ).toThrow("the delete failed");
       expect(store.getExtension(id)!.attachments).toEqual([{ roles: ["worker", "designer"] }]);
     });
+  });
+});
+
+describe("roleSkillsText with a former skill name", () => {
+  test("a created role whose stored prompt names a former skill gets the current skill's file listed, while the stored prompt stays unchanged", () => {
+    const host = "test-codex-renames";
+    const fileOf = (dir: string, name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");
+    registerSkillFile(host, fileOf);
+    const cleanupFile = fileOf(project, "tmb-code-cleanup");
+    mkdirSync(path.dirname(cleanupFile), { recursive: true });
+    writeFileSync(cleanupFile, "---\nname: tmb-code-cleanup\n---\n");
+
+    const prompt = "Load tmb-codebase-upkeep before tidying.";
+    withStore((store) => store.createRole(PLANNER, { name: "janitor", purpose: "Tidies code", prompt }));
+    const stored = withStore((store) => store.listRoles().find((each) => each.name === "janitor")!);
+    const text = roleSkillsText(project, host, createdSubagentRole(stored));
+    expect(text).toContain(`- tmb-code-cleanup: ${cleanupFile}`);
+    expect(text).not.toContain("tmb-codebase-upkeep");
+    expect(stored.prompt).toBe(prompt);
+
+    const partial = createdSubagentRole({ ...stored, prompt: "See my-tmb-codebase-upkeep and tmb-codebase-upkeep-extra." });
+    expect(roleSkillsText(project, host, partial)).toBe("");
   });
 });
