@@ -1,0 +1,36 @@
+// The words that say where an amount comes from. The reads carry the source the engine named; these only write it.
+import type { AmountSource, ShownAmount, TaskAmountTotal, UsageAmount } from '../api/index.ts';
+
+/** The short form of an estimate, after its figure. */
+export const ESTIMATE_MARK = 'est.';
+export const REPORTED_BY_VENDOR = 'reported by the vendor';
+
+/** What the three sources mean, as a table's Amount column explains them. */
+export const AMOUNT_SOURCES_HELP = `An amount is computed when the run was billed by the token, an estimate, marked "${ESTIMATE_MARK}", when it was on a subscription or its billing is not known, and marked "${REPORTED_BY_VENDOR}" when the figure is the vendor's own.`;
+
+const AT_LIST_PRICES: Record<AmountSource, string> = {
+  computed: "Computed: these tokens at the vendor's list prices.",
+  estimate: "An estimate: these tokens at the vendor's list prices.",
+};
+const billingWords = (billing: ShownAmount['billing']) =>
+  billing === null ? 'How this run was billed is not known.' : billing === 'api' ? 'The run was billed by the token.' : 'The run was on a subscription.';
+
+/** Where a run's figure comes from, in full; null when it has none. */
+export function runSourceWords({ source, billing, vendorReported }: ShownAmount): string | null {
+  if (source !== null) return `${AT_LIST_PRICES[source]} ${billingWords(billing)}`;
+  return vendorReported === null ? null : `This figure is ${REPORTED_BY_VENDOR}; tmb has none of its own for this run.`;
+}
+
+type Summed = Pick<TaskAmountTotal, 'priced' | 'estimates'> & Partial<Pick<UsageAmount, 'pricedSessions' | 'estimatedSessions'>>;
+
+/** How many of the runs and main sessions a sum adds up are estimates. */
+export const estimatesIn = ({ estimates, estimatedSessions = 0 }: Summed) => estimates + estimatedSessions;
+
+/** Whether a sum is an estimate, and how many of what it adds up are; null when none is. */
+export function sumSourceWords(sum: Summed): string | null {
+  const count = estimatesIn(sum);
+  if (count === 0) return null;
+  const { priced, estimates, pricedSessions = 0, estimatedSessions = 0 } = sum;
+  const part = (of: number, whole: number, noun: string) => (whole === 0 ? [] : [`${of.toLocaleString('en-US')} of ${whole.toLocaleString('en-US')} priced ${whole === 1 ? noun : `${noun}s`}`]);
+  return `An estimate: ${[...part(estimates, priced, 'run'), ...part(estimatedSessions, pricedSessions, 'main session')].join(' and ')} ${count === 1 ? 'is an estimate' : 'are estimates'}`;
+}

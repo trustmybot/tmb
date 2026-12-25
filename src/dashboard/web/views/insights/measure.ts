@@ -3,7 +3,7 @@
 // words. The reads decide which runs an amount covers; these only write it.
 import { Coins, Hash } from 'lucide-react';
 import type { MeasureSummary, UsageAmount, WithTally } from '../../api/index.ts';
-import { amountWords, exactAmountWords, moneyFormat } from '../../shared/index.ts';
+import { amountWords, ESTIMATE_MARK, estimatesIn, exactAmountWords, moneyFormat, sumSourceWords } from '../../shared/index.ts';
 import { exactCount, plural, shortCount, TOO_FEW } from './format.ts';
 
 export type UsageMeasure = 'tokens' | 'amount';
@@ -50,16 +50,31 @@ export function restsOn(amount: UsageAmount, minSample: number): string {
 
 const hasAmount = (amount: UsageAmount) => amount.totals.length > 0;
 
-/** An amount and what it covers, as a tooltip says it: "amount USD 4.85, 5 of 12 runs priced". */
-export const amountTip = (amount: UsageAmount) => `${hasAmount(amount) ? `amount ${amountWords(amount)}` : NO_AMOUNT}, ${coverageWords(amount)}`;
-export const amountCells = (amount: UsageAmount) => [hasAmount(amount) ? exactAmountWords(amount) : NO_AMOUNT, coverageWords(amount)];
+/** An amount's words, marked when any run or main session in it is an estimate. */
+export const marked = (words: string, amount: UsageAmount) => (estimatesIn(amount) > 0 ? `${words} ${ESTIMATE_MARK}` : words);
+
+/** What an amount covers and how many of what it adds up are estimates, for a table or a tile, which has no card's remark to say it. */
+export function sourcedCoverage(amount: UsageAmount): string {
+  const count = estimatesIn(amount);
+  return `${coverageWords(amount)}${count === 0 ? '' : `, ${exactCount(count)} of them ${count === 1 ? 'an estimate' : 'estimates'}`}`;
+}
+
+const tipOf = (words: string, amount: UsageAmount) => `${hasAmount(amount) ? `amount ${words}` : NO_AMOUNT}, ${coverageWords(amount)}`;
+/** An amount and what it covers, as a tooltip says it: "amount USD 4.85, 5 of 12 runs priced"; for a card whose remark names the source. */
+export const amountTip = (amount: UsageAmount) => tipOf(amountWords(amount), amount);
+/** The same marked when it is an estimate, where no remark says so. */
+export const markedAmountTip = (amount: UsageAmount) => tipOf(marked(amountWords(amount), amount), amount);
+export const amountCells = (amount: UsageAmount) => [hasAmount(amount) ? exactAmountWords(amount) : NO_AMOUNT, sourcedCoverage(amount)];
 
 const isRange = ({ totals }: UsageAmount) => totals.some(({ low, high }) => low !== high);
+
+/** A card's words on what its amounts cover, then once for the whole card whether they are estimates. */
+export const sourcedRemark = (coverage: string, amount: UsageAmount) => [coverage, sumSourceWords(amount)].filter((words) => words !== null).join('. ');
 
 /** What a card drawn in amounts says of what they cover, and the words it shows instead of a chart when none has a price or they are in several currencies. */
 export function amountState(amount: UsageAmount, minSample = 0) {
   const { totals, runs, sessions } = amount;
-  const coverage = restsOn(amount, minSample);
+  const coverage = sourcedRemark(restsOn(amount, minSample), amount);
   if (runs + sessions === 0) return { basis: undefined, note: undefined, empty: true };
   if (totals.length === 0) return { basis: undefined, note: undefined, coverage, empty: true, emptyText: 'No amount to show: nothing here has a price' };
   if (totals.length > 1) {
@@ -123,8 +138,8 @@ export function usageView(measure: UsageMeasure, whole: UsageAmount, minSample?:
       exact: wholeCount,
       valueOf: (used) => used.outputTokens,
       shareOf: (used) => used.share ?? null,
-      other: (used) => amountTip(used.amount),
-      otherBesideCoverage: (used) => amountTip(used.amount),
+      other: (used) => markedAmountTip(used.amount),
+      otherBesideCoverage: (used) => markedAmountTip(used.amount),
       otherPerRun: ({ amount }) => medianAmountTip(amount),
       state: {},
     };
@@ -152,14 +167,13 @@ export const medianTokensTip = (median: number | null) => (median === null ? 'to
 
 /** What a card over several periods says of their amounts: each period's, since a run can be in more than one, and what it shows instead of a chart. */
 export function periodsState(amounts: readonly UsageAmount[]): Partial<ReturnType<typeof amountState>> {
-  const sum = (key: 'runs' | 'priced' | 'sessions' | 'pricedSessions') => amounts.reduce((total, amount) => total + amount[key], 0);
-  const all: UsageAmount = { totals: addedTotals(amounts), partial: amounts.some(({ partial }) => partial), runs: sum('runs'), priced: sum('priced'), sessions: sum('sessions'), pricedSessions: sum('pricedSessions') };
-  return { ...amountState(all), coverage: amounts.map((amount, i) => `Period ${i + 1}: ${amountTip(amount)}`).join('; ') };
+  const all = addedUp(amounts);
+  return { ...amountState(all), coverage: amounts.map((amount, i) => `Period ${i + 1}: ${markedAmountTip(amount)}`).join('; ') };
 }
 
 /** A median amount per run and what it covers, as a tooltip says it. */
 export function medianAmountTip({ median, tally }: { median: number | null; tally: UsageAmount }): string {
-  if (median !== null) return `median amount ${moneyFormat(tally.totals[0]!.currency)(median)}, ${coverageWords(tally)}`;
+  if (median !== null) return `median amount ${markedFigure(median, tally)}, ${coverageWords(tally)}`;
   return `${noFigure(tally)}, ${coverageWords(tally)}`;
 }
 
@@ -168,19 +182,28 @@ const noFigure = ({ totals }: UsageAmount) => (totals.length > 1 ? 'several curr
 /** A statistic of an amount, in its currency; words where there is none. */
 export const amountFigure = (value: number | null, tally: UsageAmount) => (value === null ? noFigure(tally) : moneyFormat(tally.totals[0]!.currency)(value));
 
+/** The same marked when it is an estimate, where no remark says so. */
+export const markedFigure = (value: number | null, tally: UsageAmount) => (value === null ? amountFigure(value, tally) : marked(amountFigure(value, tally), tally));
+
 /** The amounts of several figures added per currency, for a mark that stands for all of them; it covers what its column does, since a run can be in more than one. */
 function addedTotals(all: readonly UsageAmount[]): UsageAmount['totals'] {
   const byCurrency = grouped(all.flatMap(({ totals }) => totals), ({ currency }) => currency);
   return [...byCurrency].map(([currency, held]) => ({ currency, low: held.reduce((sum, { low }) => sum + low, 0), high: held.reduce((sum, { high }) => sum + high, 0) }));
 }
 
+/** Several figures as one: what a run in more than one of them covers counts in each. */
+function addedUp(amounts: readonly UsageAmount[]): UsageAmount {
+  const sum = (key: 'runs' | 'priced' | 'estimates' | 'sessions' | 'pricedSessions' | 'estimatedSessions') => amounts.reduce((total, amount) => total + amount[key], 0);
+  return { totals: addedTotals(amounts), partial: amounts.some(({ partial }) => partial), runs: sum('runs'), priced: sum('priced'), estimates: sum('estimates'), sessions: sum('sessions'), pricedSessions: sum('pricedSessions'), estimatedSessions: sum('estimatedSessions') };
+}
+
 /** What a stacked mark that stands for `parts` adds to its tooltip, `column` being what its whole column covers. */
 export function stackedTip(view: UsageView, parts: readonly Used[], column: UsageAmount): string {
   if (parts.length === 1) return view.other(parts[0]!);
   const tokens = parts.reduce((sum, part) => sum + (part.outputTokens ?? 0), 0);
-  const totals = addedTotals(parts.map(({ amount }) => amount));
   const covers = `column ${coverageWords(column)}`;
-  return view.measure === 'tokens' ? `${totals.length === 0 ? NO_AMOUNT : `amount ${amountWords({ totals })}`}, ${covers}` : `${covers}, ${tokensWords(tokens)}`;
+  const all = addedUp(parts.map(({ amount }) => amount));
+  return view.measure === 'tokens' ? `${hasAmount(all) ? `amount ${marked(amountWords(all), all)}` : NO_AMOUNT}, ${covers}` : `${covers}, ${tokensWords(tokens)}`;
 }
 
 /** Figures by the measure drawn, most first, those without it last and every other order kept. */

@@ -68,3 +68,22 @@ test("the read of session usage answers only the sessions of the days it is give
   expect(read.length).toBeGreaterThan(0);
   expect(new Set(read)).toEqual(new Set([INSIDE]));
 });
+
+test("a main session's amount is an estimate until the record says it was billed by the token", () => {
+  const amount = { lines: [{ model: "opus", day: INSIDE.slice(0, 10), currency: "USD", low: 2, high: 2, prices: [1] }], missing: [] };
+  const write = new Database(record.path);
+  const bill = (stored: object | null, billing: string | null) => write.query("UPDATE sessions SET amount = ?, billing = ? WHERE host_session_id = 'inside'").run(stored && JSON.stringify(stored), billing);
+  const estimated = () => {
+    const { pricedSessions, estimatedSessions } = queries.insightTokens(MARCH).amount;
+    return { pricedSessions, estimatedSessions };
+  };
+  try {
+    bill(amount, null);
+    expect(estimated()).toEqual({ pricedSessions: 1, estimatedSessions: 1 });
+    bill(amount, "api");
+    expect(estimated()).toEqual({ pricedSessions: 1, estimatedSessions: 0 });
+  } finally {
+    bill(null, null);
+    write.close();
+  }
+});

@@ -5,7 +5,6 @@ import type { Database } from "bun:sqlite";
 import {
   type ActivitySource,
   type Actor,
-  type Amount,
   DONE,
   type ExceptionCause,
   type FeatureTipOf,
@@ -32,7 +31,6 @@ import {
   runCostOf,
   STOP_CAUSES,
   type StopCause,
-  storedAmountOf,
   STOPPED,
   Store,
   tasksOfBranchReviews,
@@ -48,7 +46,7 @@ import {
   TRIAGE_LABEL,
   WORKER,
 } from "../../engine/index.ts";
-import { type HeldAmount, heldAmountOf, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
+import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, heldAmountOf, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
 import { type ChangeImpact, changeImpactOf, type ExploredRun, type Pivot, type PivotMeasure, pivotOf, type PivotResult } from "./explore.ts";
 import { type Intent, intentFilter, keepsIntents, type WorkIntents, workIntents, type WorkRef } from "./intents.ts";
@@ -323,7 +321,7 @@ const ISSUE_KEY_COLUMNS = `r.id AS key_run_id, ${RUN_ISSUE} AS key_issue_id, f.i
 const issueKeyOf = (run: Row) => String(run.key_issue_id ?? run.key_feature_id ?? run.key_run_id);
 const RUN_SQL = `
 SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name, ${RUN_ISSUE_COLUMNS},
-  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.amount, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
+  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.amount, r.billing, r.host_report, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
   r.created_by, r.created_at${RUN_FROM}`;
 /** A run is in its task's repo, else in the repo of the task its review judged, else in its feature branch's. */
 const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
@@ -361,7 +359,7 @@ FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id 
 
 /** The runs each task's totals add up, once each: the agent runs on it, the runs that reviewed it, those of every panel report of its feature branch, and those of ?2, pairs of a task and the run of a branch review that covered it. */
 const TASK_RUNS_SQL = `
-SELECT u.task_id, r.id, r.cost, r.usage_source, r.amount FROM (
+SELECT u.task_id, r.id, r.cost, r.usage_source, r.amount, r.billing FROM (
   SELECT task_id, id AS run_id FROM runs
   UNION SELECT task_id, run_id FROM reviews
   UNION SELECT t.id, v.run_id FROM tasks t JOIN reviews v ON v.feature_id = t.feature_id AND v.verdict = '${PANEL_REPORT}'
@@ -491,7 +489,7 @@ class CountedTokens {
   }
 }
 
-const storedAmount = (row: Row): Amount | null => storedAmountOf(row.amount as string | null);
+const storedAmount = (row: Row): BilledAmount | null => billedAmountOf(row as AmountRow);
 /** What a run was priced at, whichever models it used. */
 const runAmount = (run: Row): HeldAmount => heldAmountOf(storedAmount(run));
 const usesOfRuns = (runs: readonly Row[]): AmountUse[] => runs.map((run) => useOfRun(runAmount(run)));
@@ -505,7 +503,7 @@ const STOP_CAUSE_SLOTS = slotsOf(STOP_CAUSES);
 
 /** The sessions that started or were read between two times, each with all its usage readings, a row per reading, or one with none. */
 const SESSION_USAGE_SQL = `
-SELECT s.id, s.host, s.role, s.started_at, s.cost, s.amount, e.at, json_extract(e.data, '$.usage_delta') AS delta
+SELECT s.id, s.host, s.role, s.started_at, s.cost, s.amount, s.billing, e.at, json_extract(e.data, '$.usage_delta') AS delta
 FROM sessions s LEFT JOIN events e ON e.record_kind = 'session' AND e.record_id = s.id
   AND json_type(e.data, '$.usage_delta') = 'array'
 WHERE (s.started_at >= ?1 AND s.started_at < ?2)
@@ -513,14 +511,14 @@ WHERE (s.started_at >= ?1 AND s.started_at < ?2)
 ORDER BY s.id, e.id`;
 
 /** A main session as the token figures count it: what it used on each of a period's days, nothing when it was not measured, and its amount on those days. */
-type SessionUsage = SessionValues & { host: string; startDay: string | null; used: Array<{ day: string; cost: ModelUsage[] }>; amount: Amount };
+type SessionUsage = SessionValues & { host: string; startDay: string | null; used: Array<{ day: string; cost: ModelUsage[] }>; amount: BilledAmount };
 
 /**
  * A session's amount on the days it used each model: an amount is kept by UTC day and usage by the
  * local one, so a part goes to its own day, or else to the local day beside it that its UTC day
  * reaches into, on the first hour used of it where the places are hours. A part whose usage fell on none of `used` is left out; one that names no day is on the model's first.
  */
-function amountOnDays(amount: Amount | null, used: SessionUsage["used"], tzOffset: number): Amount {
+function amountOnDays(amount: BilledAmount | null, used: SessionUsage["used"], tzOffset: number): BilledAmount {
   const daysOf = (model: string) => used.filter(({ cost }) => cost.some((usage) => usage.model === model)).map(({ day }) => day).sort();
   const placed = <P extends { model: string; day?: string }>(parts: readonly P[]): Array<P & { day: string }> =>
     parts.flatMap((part) => {
@@ -529,7 +527,7 @@ function amountOnDays(amount: Amount | null, used: SessionUsage["used"], tzOffse
       const day = utcDay === undefined ? days[0] : [utcDay, ...(tzOffset === 0 ? [] : [addDays(utcDay, Math.sign(tzOffset))])].flatMap((near) => days.find((place) => dayOfPlace(place) === near) ?? [])[0];
       return day === undefined ? [] : [{ ...part, day }];
     });
-  return { lines: placed(amount?.lines ?? []), missing: placed(amount?.missing ?? []) };
+  return { lines: placed(amount?.lines ?? []), missing: placed(amount?.missing ?? []), billing: amount?.billing ?? null };
 }
 
 const totalOf = (usage: ModelUsage) => usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
@@ -862,7 +860,7 @@ const dimensionValues = (row: Row): DimensionValues => {
 /** The values of a JSON list given as a parameter. */
 const LISTED = "(SELECT value FROM json_each(?))";
 const RUN_FILTER_SQL = `
-SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, t.title AS task_title, ${INTENT_ISSUE},
+SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, r.billing, t.title AS task_title, ${INTENT_ISSUE},
   NULLIF(COALESCE(r.host, json_extract(r.created_by, '$.host')), '') AS host${RUN_FROM}`;
 /** A run as the Runs & Gates list shows it: running until it ends, on its own host or else its creator's, its id after its kind. */
 const listedRunOf = (run: Row, intents: WorkIntents): ListedRun => ({
@@ -1339,27 +1337,29 @@ export class RecordQueries {
     const runsOf = new Map<unknown, Row[]>(tasks.map((task) => [task.id, []]));
     const reviewerRuns = tasks.flatMap((task) => (branchReviews.get(String(task.id)) ?? []).map((review) => [task.id, review.runId]));
     for (const run of this.all(TASK_RUNS_SQL, JSON.stringify([...runsOf.keys()]), JSON.stringify(reviewerRuns))) runsOf.get(run.task_id)!.push(run);
-    const shown = this.amountReader();
     return tasks.map((task) => {
       const runs = runsOf.get(task.id)!;
-      return { ...task, tokens: tokenTotalOf(runs), amount: taskAmountOf(runs.map((run) => shown(run.amount as string | null))) };
+      return { ...task, tokens: tokenTotalOf(runs), amount: taskAmountOf(runs.map(runAmount)) };
     });
   }
 
-  /** The runs given, each with its stored amount as the pages show it in place of the column's text. */
+  /** The runs given, each with its amount as the pages show it in place of the columns it is read from. */
   private withAmounts(runs: Row[]): Row[] {
     const shown = this.amountReader();
-    return runs.map((run) => ({ ...run, amount: shown(run.amount as string | null) }));
+    return runs.map((run) => {
+      const { billing: _billing, host_report: _report, ...rest } = run;
+      return { ...rest, amount: shown(run) };
+    });
   }
 
   /** Reads stored amounts as the pages show them, each model's prices read once. */
-  private amountReader(): (stored: string | null) => ShownAmount | null {
+  private amountReader(): (run: Row) => ShownAmount | null {
     const held = new Map<string, PriceRow[]>();
     const pricesOfModel = (model: string): PriceRow[] => {
       if (!held.has(model)) held.set(model, this.store.prices.pricesOf([model]));
       return held.get(model)!;
     };
-    return (stored) => shownAmountOf(stored, pricesOfModel);
+    return (run) => shownAmountOf(run as AmountRow & { host_report: string | null }, pricesOfModel);
   }
 
   taskDetail(id: string): Row | null {
@@ -1738,7 +1738,7 @@ export class RecordQueries {
     const { filters } = window;
     if (repo !== undefined || filters.effort.length > 0) return [];
     const rows = this.all(SESSION_USAGE_SQL, window.since, window.until);
-    const recorded = new Map<string, { host: string; role: string; startedAt: string; cost: ModelUsage[] | null; amount: Amount | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
+    const recorded = new Map<string, { host: string; role: string; startedAt: string; cost: ModelUsage[] | null; amount: BilledAmount | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
     for (const row of rows) {
       const id = String(row.id);
       let session = recorded.get(id);
@@ -1841,7 +1841,7 @@ export class RecordQueries {
     const window = this.insightWindow(scope);
     const held = window.buckets.map((bucket) => ({ bucket, runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0, toolUses: { calls: 0, runs: 0, notMeasured: 0 }, ofRuns: new CountedTokens(), ofSessions: new Map<string, CountedTokens>(), uses: [] as RoleUse[], amounts: [] as AmountUse[] }));
     const heldOn = (day: string) => held[window.bucketOf.get(day)!]!;
-    for (const run of this.runsInWindow(window, scope.repo, "r.cost, r.usage_source, r.amount, r.tool_calls")) {
+    for (const run of this.runsInWindow(window, scope.repo, "r.cost, r.usage_source, r.amount, r.billing, r.tool_calls")) {
       const into = heldOn(run.day);
       if (typeof run.tool_calls === "number") {
         into.toolUses.runs += 1;
@@ -1910,7 +1910,7 @@ export class RecordQueries {
       return held;
     };
     let notMeasured = 0;
-    for (const run of this.runsInWindow(window, scope.repo, "r.id, r.task_id, t.title AS task_title, r.role, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source, r.amount")) {
+    for (const run of this.runsInWindow(window, scope.repo, "r.id, r.task_id, t.title AS task_title, r.role, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source, r.amount, r.billing")) {
       const held = measuresOf(String(run.role));
       held.runs += 1;
       held.amounts.push(useOfRun(runAmount(run)));
@@ -2057,7 +2057,7 @@ export class RecordQueries {
     const byTask = new Map<string, Omit<ExpensiveTask, "amount"> & { amounts: AmountUse[] }>();
     let notMeasured = 0;
     let withoutTask = 0;
-    for (const run of this.runsInWindow(window, repo, "r.task_id, t.title AS task_title, r.cost, r.usage_source, r.amount")) {
+    for (const run of this.runsInWindow(window, repo, "r.task_id, t.title AS task_title, r.cost, r.usage_source, r.amount, r.billing")) {
       if (run.task_id === null) {
         withoutTask += 1;
         continue;
@@ -2240,7 +2240,7 @@ export class RecordQueries {
     const reopened = new Set(this.reworkMoves(repo).map((move) => move.taskId));
     const outcomeOf = (id: string): TaskOutcome => (reopened.has(id) || passedFirst.get(id) === false ? "reworked" : passedFirst.has(id) ? "passed_first" : "not_checked");
     const byTask = Map.groupBy(
-      this.runsInWindow(window, repo, "r.task_id, t.title AS task_title, r.cost, r.usage_source, r.amount").filter((run) => run.task_id !== null),
+      this.runsInWindow(window, repo, "r.task_id, t.title AS task_title, r.cost, r.usage_source, r.amount, r.billing").filter((run) => run.task_id !== null),
       (run) => String(run.task_id),
     );
     const tasks = [...byTask].flatMap(([id, runs]) => {
@@ -2330,7 +2330,7 @@ export class RecordQueries {
       }),
     );
     const window = this.insightWindow(scope);
-    const runs = this.runsInWindow(window, scope.repo, `r.id, r.host, r.tmb_version, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, ${ISSUE_KEY_COLUMNS}`).map((run): PromptRun => {
+    const runs = this.runsInWindow(window, scope.repo, `r.id, r.host, r.tmb_version, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, r.billing, ${ISSUE_KEY_COLUMNS}`).map((run): PromptRun => {
       const { role, model } = dimensionValues(run);
       return {
         version: (run.tmb_version as string | null) || null,
@@ -2680,7 +2680,7 @@ export class RecordQueries {
       const last = timeline.at(-1)!;
       if (last.state === "closed" && window.bucketOf.has(last.day)) closed.set(id, { id, day: last.day, runs: 0, notMeasured: 0, outputTokens: 0, amounts: [] });
     }
-    for (const run of this.all(`SELECT t.issue_id, r.cost, r.usage_source, r.amount, ${dimensionColumns("r")} FROM runs r JOIN tasks t ON t.id = r.task_id`)) {
+    for (const run of this.all(`SELECT t.issue_id, r.cost, r.usage_source, r.amount, r.billing, ${dimensionColumns("r")} FROM runs r JOIN tasks t ON t.id = r.task_id`)) {
       const held = closed.get(String(run.issue_id));
       if (held === undefined || !passesFilters(dimensionValues(run), window.filters)) continue;
       held.runs += 1;
@@ -2844,7 +2844,7 @@ export class RecordQueries {
   insightWorkMix(scope: InsightScope, labelGroup: string = DEFAULT_LABEL_GROUP): InsightWorkMix {
     const works = this.workBindings();
     const unboundOf = Map.groupBy((works.tasksOf.get(null) ?? []).filter((task) => task.feature_id !== null), (task) => task.feature_id);
-    const held = this.runsInWindow(this.insightWindow(scope), scope.repo, `r.task_id, r.role, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, t.issue_id, f.id AS feature_id, ${RUN_WORK} AS bound_work, CASE WHEN v.feature_id IS NULL THEN vt.issue_id END AS reviewed_issue_id`).map((run) => {
+    const held = this.runsInWindow(this.insightWindow(scope), scope.repo, `r.task_id, r.role, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, r.billing, t.issue_id, f.id AS feature_id, ${RUN_WORK} AS bound_work, CASE WHEN v.feature_id IS NULL THEN vt.issue_id END AS reviewed_issue_id`).map((run) => {
       const tokens = tokensOf(measuredCost(run));
       const work: WorkRun = {
         issueId: run.issue_id as string | null,
@@ -2903,7 +2903,7 @@ export class RecordQueries {
 
   /** Every run the filters keep, whenever it ran, under the task it is an own run of: the one it worked on, or the one its review judged. */
   private costRuns({ repo, filters }: InsightScope, keeps: InsightWindow["keeps"]): Array<CostRun & { outputTokens: number }> {
-    return this.allIn(repo, `SELECT r.started_at, r.cost, r.usage_source, r.amount, COALESCE(r.task_id, vt.id) AS own_task_id, ${INTENT_ISSUE}, ${dimensionColumns("r")}${RUN_FROM}`, RUN_IN_REPO, [], "ORDER BY r.id")
+    return this.allIn(repo, `SELECT r.started_at, r.cost, r.usage_source, r.amount, r.billing, COALESCE(r.task_id, vt.id) AS own_task_id, ${INTENT_ISSUE}, ${dimensionColumns("r")}${RUN_FROM}`, RUN_IN_REPO, [], "ORDER BY r.id")
       .filter((run) => passesFilters(dimensionValues(run), filters) && keeps({ issue: run.intent_issue_id }))
       .map((run) => {
         const { role, model } = dimensionValues(run);
@@ -3022,7 +3022,7 @@ export class RecordQueries {
   }
 
   private exploredRuns(window: InsightWindow, repo: string | undefined, issues: ReadonlyMap<string, WorkIssue>, intents: WorkIntents, works: WorkBindings): ExploredRun[] {
-    const columns = `r.task_id, r.host, r.tmb_version, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source, r.amount, ${RUN_WORK} AS bound_work, vt.id AS reviewed_task_id,
+    const columns = `r.task_id, r.host, r.tmb_version, r.started_at, r.ended_at, r.tool_calls, r.cost, r.usage_source, r.amount, r.billing, ${RUN_WORK} AS bound_work, vt.id AS reviewed_task_id,
       (SELECT path FROM repos WHERE id = COALESCE(t.repo_id, vt.repo_id, f.repo_id)) AS repo_path`;
     return this.runsInWindow(window, repo, columns).map((run): ExploredRun => {
       const tokens = tokensOf(measuredCost(run));
@@ -3076,7 +3076,7 @@ export class RecordQueries {
   }
 
   private modelRuns(window: InsightWindow, repo: string | undefined): ModelRun[] {
-    return this.runsInWindow(window, repo, `r.host, r.task_id, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, ${ISSUE_KEY_COLUMNS}`).map((run) => {
+    return this.runsInWindow(window, repo, `r.host, r.task_id, r.started_at, r.ended_at, r.cost, r.usage_source, r.amount, r.billing, ${ISSUE_KEY_COLUMNS}`).map((run) => {
       const tokens = tokensOf(measuredCost(run));
       const { role, model } = dimensionValues(run);
       return {
@@ -3235,7 +3235,7 @@ export class RecordQueries {
     const measuredLeads = leads.flatMap(({ id, day, leadMs }) => (leadMs === null ? [] : [{ day, issueKey: id, value: leadMs }]));
     const issues = this.closedIssues(window, timelines).filter((issue) => issue.runs > 0);
     const measuredIssues = issues.filter(tokensMeasured).map(({ id, day, outputTokens }) => ({ day, issueKey: id, value: outputTokens }));
-    const runs = this.runsInWindow(window, repo, `r.cost, r.usage_source, r.amount, ${ISSUE_KEY_COLUMNS}`);
+    const runs = this.runsInWindow(window, repo, `r.cost, r.usage_source, r.amount, r.billing, ${ISSUE_KEY_COLUMNS}`);
     const measuredRuns = runs.flatMap((run) => {
       const tokens = tokensOf(measuredCost(run));
       return tokens === null ? [] : [{ day: run.day, issueKey: issueKeyOf(run), value: tokens.output }];
@@ -3262,7 +3262,7 @@ export class RecordQueries {
     const quality = this.reviewQuality(scope, works);
     const window = this.insightWindow(scope);
     const closed = totalValue(this.closedTasks(window, scope.repo).tasks.map(({ issueKey }) => ({ issueKey, value: 1 })));
-    const runs = this.runsInWindow(window, scope.repo, `r.ended_at, r.cost, r.usage_source, r.amount, r.tools, ${ISSUE_KEY_COLUMNS}`).map((run) => ({
+    const runs = this.runsInWindow(window, scope.repo, `r.ended_at, r.cost, r.usage_source, r.amount, r.billing, r.tools, ${ISSUE_KEY_COLUMNS}`).map((run) => ({
       issueKey: issueKeyOf(run),
       ms: durationMs(run.at, run.ended_at),
       tokens: tokensOf(measuredCost(run)),

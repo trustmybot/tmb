@@ -456,9 +456,10 @@ describe("a pull request's issues and tasks", () => {
     expect(later).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
     expect(later.some((name) => name.endsWith("shrink-0"))).toBe(false);
     const [task] = queries.pullRequestDetail(ids.branch)!.tasks;
-    const partlyPriced = { totals: [{ currency: "USD", low: 3.71, high: 3.71 }], partial: false, runs: 5, priced: 2 };
+    const partlyPriced = { totals: [{ currency: "USD", low: 3.71, high: 3.71 }], partial: false, runs: 5, priced: 2, estimates: 1 };
     const priced = renderToStaticMarkup(createElement(TaskRow, { task: { ...task!, amount: partlyPriced } }));
-    expect(textOf(priced)).toContain("USD 3.71 2 of 5 runs, 3 not priced");
+    expect(textOf(priced).replaceAll("\u00a0", " ")).toContain("USD 3.71 est. estimate 2 of 5 runs, 3 not priced");
+    expect(priced).toContain("An estimate: 1 of 2 priced runs is an estimate");
     expect(/<span data-amount="true"[^>]*>/.exec(priced)![0]).not.toContain("class=");
     expect(row.indexOf("data-task-worker")).toBeLessThan(row.indexOf("data-task-later"));
     expect(markup.slice(0, markup.lastIndexOf('data-task-row="in_progress"'))).not.toContain("data-task-worker");
@@ -521,9 +522,9 @@ describe("a pull request's issues and tasks", () => {
 
   test("a row prints the tokens and the amount of a task whose runs were measured", () => {
     const [task] = queries.pullRequestDetail(ids.branch)!.tasks;
-    const measured = { ...task!, agent_runs: 2, tokens: { total: 1_500_000, runs: 2, notMeasured: 0 }, amount: { totals: [{ currency: "USD", low: 4.85, high: 4.85 }], partial: false, runs: 2, priced: 2 } };
+    const measured = { ...task!, agent_runs: 2, tokens: { total: 1_500_000, runs: 2, notMeasured: 0 }, amount: { totals: [{ currency: "USD", low: 4.85, high: 4.85 }], partial: false, runs: 2, priced: 2, estimates: 0 } };
     const markup = renderToStaticMarkup(createElement(PullRequestPage, { detail: { ...queries.pullRequestDetail(ids.branch)!, tasks: [measured] } }));
-    expect(rowsOf(markup)).toEqual([{ state: "in_progress", text: `|Task|Own pull request|${IN_PROGRESS}|2 runs · |1.5M tokens| · |USD 4.85 |` }]);
+    expect(rowsOf(markup)).toEqual([{ state: "in_progress", text: `|Task|Own pull request|${IN_PROGRESS}|2 runs · |1.5M tokens| · |USD 4.85| |` }]);
   });
 
   test("five tasks or fewer of one issue are listed as recorded, with nothing folded", () => {

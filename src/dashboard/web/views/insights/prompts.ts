@@ -4,7 +4,7 @@ import type { InsightPrompts, PromptMeasure, PromptValue, PromptVersion, UsageAm
 import { type LinePoint, shortNames } from '../../ui/index.ts';
 import { changeLook, NO_CLEAR_DIFFERENCE } from './compare.ts';
 import { durationWords, exactCount, intervalWords, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW, NOT_MEASURED } from './format.ts';
-import { amountFigure, coverageWords, medianAmountTip, medianTokensTip, usageView } from './measure.ts';
+import { amountFigure, coverageWords, medianAmountTip, medianTokensTip, sourcedCoverage, usageView } from './measure.ts';
 import { type CardModel, unboundReviewsNote } from './mappings.ts';
 import { hostName, modelName } from './models.ts';
 import { dayWords } from './period.ts';
@@ -123,7 +123,7 @@ export function promptPanels(read: InsightPrompts, measure: PromptMeasure): Prom
         versions.map((held) => {
           const { value, interval, basis: count } = held[measure];
           const cell = value === null ? missingCell : `${words.exact(value)}${count < read.minSample ? ` (${words.basis.few})` : ''}`;
-          return [role, versionName(held.version), held.runs, count, cell, value === null ? missingCell : interval === null ? NO_INTERVAL : `${words.exact(interval.low)} to ${words.exact(interval.high)}`, versionChange(held[measure]) ?? 'none before it', ...(usage ? [measure === 'amount' ? (held.outputTokens.value === null ? NOT_MEASURED : exactCount(Math.round(held.outputTokens.value))) : amountFigure(held.amount.value, held.amount.tally), coverageWords(held.amount.tally)] : []), held.hosts.map(hostName).join(', '), held.models.map(modelName).join(', ')];
+          return [role, versionName(held.version), held.runs, count, cell, value === null ? missingCell : interval === null ? NO_INTERVAL : `${words.exact(interval.low)} to ${words.exact(interval.high)}`, versionChange(held[measure]) ?? 'none before it', ...(usage ? [measure === 'amount' ? (held.outputTokens.value === null ? NOT_MEASURED : exactCount(Math.round(held.outputTokens.value))) : amountFigure(held.amount.value, held.amount.tally), sourcedCoverage(held.amount.tally)] : []), held.hosts.map(hostName).join(', '), held.models.map(modelName).join(', ')];
         }),
       ),
     },

@@ -7,7 +7,7 @@ import type { BarListItem, BoxPlotRow, ColumnPanel, ScatterPoint } from '../../u
 import { sessionsLeftOutWords } from './filters.ts';
 import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, TOO_FEW, withoutFullStop, TASKS, NOT_PRICED, PULL_REQUESTS } from './format.ts';
 import { type BarListModel, bucketColumn, type CardModel, joined, perWords, pullRequestRowLink } from './mappings.ts';
-import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, medianTokensTip, NO_AMOUNT, restsOn } from './measure.ts';
+import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, markedAmountTip, medianTokensTip, NO_AMOUNT, restsOn, sourcedCoverage } from './measure.ts';
 import { FIGURE_NAMES, FIGURES, figureCell, modelName } from './models.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 import { labelName, typeName } from './workMix.ts';
@@ -158,7 +158,7 @@ export interface AmountBoxModel extends CostCard {
 }
 
 const boxOf = (key: string, label: string, { median, mean, q1, q3, p10, p90, values, tally }: TaskCostGroup['amount'], tip: string): BoxPlotRow => ({ key, label, median, mean, q1, q3, p10, p90, values, basis: coverageWords(tally), tip });
-const figureCells = (summary: TaskCostGroup['amount'], format: (value: number) => string) => [summary.count, summary.notMeasured, ...FIGURES.map((figure) => (summary.count > 0 && summary[figure] === null ? TOO_FEW : figureCell(summary, summary[figure], format, NOT_PRICED))), coverageWords(summary.tally)];
+const figureCells = (summary: TaskCostGroup['amount'], format: (value: number) => string) => [summary.count, summary.notMeasured, ...FIGURES.map((figure) => (summary.count > 0 && summary[figure] === null ? TOO_FEW : figureCell(summary, summary[figure], format, NOT_PRICED))), sourcedCoverage(summary.tally)];
 const figureColumns = (things: string) => [`${things} priced`, `${things} not priced`, ...FIGURE_NAMES, AMOUNT_COLUMNS[1]!];
 
 export function amountPerTask(read: InsightCost, by: TaskCostGrouping): AmountBoxModel {
@@ -256,7 +256,7 @@ export function roleAmount(read: InsightCost): CostBarsModel {
     label: top === undefined || top.share === null ? 'No role has an amount' : `${top.role} took the most, ${percentWords(top.share)} of the priced amount.`,
     table: {
       columns: ['Role', 'Share of the priced amount', 'Output tokens', ...AMOUNT_COLUMNS, 'Of it main sessions'],
-      rows: roles.map((role) => [role.role, shareCell(role.share), role.outputTokens, ...amountCells(role.amount), role.mainSessions === null ? 'none' : amountTip(role.mainSessions)]),
+      rows: roles.map((role) => [role.role, shareCell(role.share), role.outputTokens, ...amountCells(role.amount), role.mainSessions === null ? 'none' : markedAmountTip(role.mainSessions)]),
     },
     remarks: ["Main sessions, where the planner works, count as the planner's."],
     format,

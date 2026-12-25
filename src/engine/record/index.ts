@@ -127,7 +127,8 @@ export { isPinKind, isPinList, type Pin, PIN_KINDS, PIN_LISTS, type PinKind, typ
 export { isConsultant } from "./extensions.ts";
 export { DURATION_WINDOW_DAYS, type UsualDuration, windowStart } from "./run-durations.ts";
 export { hasTokens, mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
-export { type Amount, type AmountLine, amountOf, type ListPriceSource, type MissingAmount, type PriceRow, storedAmountOf } from "./amounts.ts";
+export { type Amount, type AmountLine, amountOf, amountSourceOf, type ListPriceSource, type MissingAmount, type PriceRow, storedAmountOf } from "./amounts.ts";
+export { vendorReportedCostOf } from "./host-report.ts";
 export { issueWorkDone, tasksMergedAt } from "./issue-work.ts";
 export { type OutcomeState, outcomeState, type RequiredOutcomes, requiredOutcomes } from "./required-outcomes.ts";
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";

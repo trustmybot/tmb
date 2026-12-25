@@ -13,7 +13,7 @@ type El = { click(): void; hidden: boolean; id: string; getAttribute(name: strin
 const task = (id: string, issue: { id: string; title: string; state: string } | null) => ({
   id, title: `Task ${id}`, state: "done", kind: "code", intent: null, commit_sha: null, agent_runs: 0, closed_at: null, host: null, model: null, requested_model: null, work_ms: null, issue,
   tokens: { total: null, runs: 0, notMeasured: 0 },
-  amount: { totals: [], partial: false, runs: 0, priced: 0 },
+  amount: { totals: [], partial: false, runs: 0, priced: 0, estimates: 0 },
 });
 
 async function main(): Promise<void> {

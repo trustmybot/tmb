@@ -17,8 +17,8 @@ const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "we
 const cost = await import(path.join(WEB, "views", "insights", "cost.ts"));
 const { ColumnPanels } = await import(path.join(WEB, "ui", "index.ts"));
 
-const NONE: HeldAmount = { totals: [], partial: false };
-const usd = (low: number, partial = false, currency = "USD"): HeldAmount => ({ totals: [{ currency, low, high: low }], partial });
+const NONE: HeldAmount = { totals: [], partial: false, source: null };
+const usd = (low: number, partial = false, currency = "USD"): HeldAmount => ({ totals: [{ currency, low, high: low }], partial, source: "computed" });
 const run = (of: Partial<CostRun> & { tokens?: number } = {}): CostRun => {
   const { tokens = 1_000_000, model = "opus", amount = NONE, ...rest } = of;
   return { startedAt: "2026-12-10T00:00:00.000Z", role: "worker", model, taskId: "t1", usage: [{ model: model!, tokens, amount }], amount, ...rest };
