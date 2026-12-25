@@ -3,7 +3,7 @@
 import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
-import { registerHostName, registerRoleCommand } from "../engine/index.ts";
+import { registerHostName, registerInteractiveCommand, registerRoleCommand } from "../engine/index.ts";
 import type { ActivityProbe, EndedUsage, SplitReader } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
@@ -22,6 +22,9 @@ export const DEFAULT_HOST_ID: string = registry.defaultId;
 // A planner on one host asks the engine for the command of another, so every adapter registers its own.
 for (const host of HOST_ADAPTERS) {
   registerRoleCommand(host.id, (role, startLine, folder, projectDir) => host.roleCommand(role, startLine, folder, projectDir));
+  if (host.interactiveCommand !== undefined) {
+    registerInteractiveCommand(host.id, (role, prompt, folder, projectDir) => host.interactiveCommand!(role, prompt, folder, projectDir));
+  }
   registerHostName(host.id, host.name);
 }
 

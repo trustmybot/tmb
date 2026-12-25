@@ -3,7 +3,7 @@
 // process itself.
 import { spawnSync } from "node:child_process";
 import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
-import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, ghApi, type Program, roleStartOf, runningProgram, UNATTENDED_VARIABLE, version, versionLine, withoutKeys } from "../../engine/index.ts";
+import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, ghApi, localSessionOf, type Program, roleStartOf, runningProgram, UNATTENDED_VARIABLE, version, versionLine, withoutKeys } from "../../engine/index.ts";
 import type { CodeGraphPorts } from "../code-graph-command/index.ts";
 import type { Output } from "./command.ts";
 import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, refreshProject, Updater, type UpdaterOptions, updaterOptions, type WiredProgram, wiredProgramAt } from "../updates/index.ts";
@@ -109,7 +109,12 @@ export class Runtime {
   hookRun(): HookRun {
     // Only this entry point reads the environment; the adapter and the engine get plain values.
     const start = roleStartOf(this.ports.env);
-    return { unattended: this.ports.env[UNATTENDED_VARIABLE] === "1", ...(start === undefined ? {} : { start }) };
+    const localSession = localSessionOf(this.ports.env);
+    return {
+      unattended: this.ports.env[UNATTENDED_VARIABLE] === "1",
+      ...(start === undefined ? {} : { start }),
+      ...(localSession === undefined ? {} : { localSession }),
+    };
   }
 
   updaterOptions(): UpdaterOptions {

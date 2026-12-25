@@ -6,8 +6,8 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_ROLE_TOOLS, localRoleInstruction, type RoleRun, type SubagentRole } from "../../engine/index.ts";
-import { MarkedFiles, TmbMark } from "../common/index.ts";
+import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_ROLE_TOOLS, LOCAL_SESSION_VARIABLES, localRoleInstruction, ROLE_START_VARIABLES, type RoleRun, type SubagentRole } from "../../engine/index.ts";
+import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
 import { CodexConfigFile, type ConfigTable, tomlString } from "./config-toml.ts";
 import { foldersRead, outsideProjectWarning, projectRootOverride } from "./project-hooks.ts";
 import { commitRootsOverride } from "./sandbox.ts";
@@ -66,6 +66,25 @@ function tmbServerLoaded(userConfig: ConfigTable, folder: string, projectDir: st
   return foldersRead(folder).some((dir) => projectConfig.registers(dir));
 }
 
+/** The `env_vars` strings already listed on `mcp_servers.tmb` in a config Codex reads for this run, in load order. */
+function tmbServerEnvVars(userConfig: ConfigTable, folder: string, projectDir: string | undefined, projectRoot: string | null): string[] {
+  const projectConfig = new CodexConfigFile();
+  const configs: JsonObject[] = [userConfig.settings()];
+  if (projectRoot !== null && projectDir !== undefined) configs.push(projectConfig.settings(projectDir));
+  for (const dir of foldersRead(folder)) configs.push(projectConfig.settings(dir));
+  const vars: string[] = [];
+  for (const config of configs) {
+    const servers = config[SERVERS_TABLE];
+    if (!isObject(servers)) continue;
+    const entry = servers[SERVER_KEY];
+    if (!isObject(entry) || !Array.isArray(entry[LOCAL_RUN.envVarsKey])) continue;
+    for (const name of entry[LOCAL_RUN.envVarsKey] as unknown[]) {
+      if (typeof name === "string" && name !== "") vars.push(name);
+    }
+  }
+  return vars;
+}
+
 /** `-c` overrides that point Codex at a local server with a short prompt and no sign-in. */
 function localOverrides(
   role: RoleRun & { readonly server: string },
@@ -73,6 +92,7 @@ function localOverrides(
   folder: string,
   projectDir: string | undefined,
   projectRoot: string | null,
+  envVars: readonly string[] = [],
 ): string[] {
   const base = role.server.replace(/\/+$/, "");
   const providerId = `${LOCAL_RUN.providerPrefix}_${randomBytes(8).toString("hex")}`;
@@ -83,11 +103,49 @@ function localOverrides(
     ...LOCAL_RUN.shortPrompt,
     `model_context_window=${LOCAL_RUN.contextWindow}`,
   ];
+  const loaded = tmbServerLoaded(userConfig, folder, projectDir, projectRoot);
   const tools = LOCAL_ROLE_TOOLS[role.name];
-  if (tools !== undefined && tmbServerLoaded(userConfig, folder, projectDir, projectRoot)) {
+  if (tools !== undefined && loaded) {
     overrides.push(`${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.enabledToolsKey}=[${tools.map(tomlString).join(",")}]`);
   }
+  if (envVars.length > 0 && loaded) {
+    const merged = [...new Set([...tmbServerEnvVars(userConfig, folder, projectDir, projectRoot), ...envVars])];
+    overrides.push(`${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.envVarsKey}=[${merged.map(tomlString).join(",")}]`);
+  }
   return overrides.flatMap((override) => [ROLE_RUN.config, override]);
+}
+
+/**
+ * Interactive `codex` for a local planner session (trustmybot/tmb#1117): shares `localOverrides` and the
+ * project-root override with `roleCommand`, forwards `TMB_LOCAL_*` to `mcp_servers.tmb` via `env_vars` when
+ * tmb's server is registered, sets no `developer_instructions` (the planner's local instruction comes from
+ * tmb's SessionStart hook, so Codex reads the user's and project's own values by its own trust rule), uses
+ * `workspace-write` with the same writable git folders as a worker and `approval_policy="on-request"`, and
+ * always places the opening prompt last after `--`.
+ */
+export function interactiveCommand(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand {
+  if (role.server === undefined) throw new Error("interactiveCommand requires a local server");
+  const model = role.model;
+  const effort = role.effort?.trim() || undefined;
+  const userConfig = new UserWideWiring().config;
+  const roots = commitRootsOverride(folder, userConfig.settings());
+  const projectRoot = projectRootOverride(folder, projectDir);
+  const warning = projectDir === undefined ? null : outsideProjectWarning(folder, projectDir);
+  const promptArgs = prompt.trim() === "" ? [] : ["--", prompt];
+  const argv = [
+    HOST_COMMAND,
+    ...(model === undefined ? [] : [ROLE_RUN.model, model]),
+    ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
+    ...localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, LOCAL_SESSION_VARIABLES),
+    ROLE_RUN.config,
+    ROLE_RUN.interactiveApproval,
+    ROLE_RUN.sandbox,
+    ROLE_RUN.writes,
+    ...(roots === null ? [] : [ROLE_RUN.config, roots]),
+    ...(projectRoot === null ? [] : [ROLE_RUN.config, projectRoot]),
+    ...promptArgs,
+  ];
+  return { argv, ...(warning === null ? {} : { warning }) };
 }
 
 /** The prompt on stdin for a role on a local server: the given prompt, a blank line, then its role's instruction. */
@@ -122,7 +180,7 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
     ROLE_RUN.output,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
-    ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot) : []),
+    ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, ROLE_START_VARIABLES) : []),
     ROLE_RUN.config,
     ROLE_RUN.approval,
     ROLE_RUN.sandbox,

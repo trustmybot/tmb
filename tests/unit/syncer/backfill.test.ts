@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { LIST_FIELDS_ROW } from "../../../src/syncer/backfill.ts";
 import { detailsQuery, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type BackfillOptions, type BackfillOutcome, Folder, GITHUB_FIELDS_ROW, listBackfills, type RemoteComment, type Request, runBackfill, syncProject } from "../../../src/syncer/index.ts";
+import { writeOldPublishedRecord } from "../../lib/old-publish.ts";
 import { syncRowOf } from "../../lib/record.ts";
 import { batchedAsks, changes, dir, emptySyncRow, eventCount, graphqlStandIn, item, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
@@ -273,9 +274,15 @@ describe("list-fields", () => {
   const SYNCER = { kind: "tmb", source: "syncer" } as const;
   const AT = "2026-12-01T00:00:00Z";
   const OPENED = "2026-10-31T00:00:00Z";
-  /** Holds an issue as a record from before version 52 did: with the columns of then alone, and its author named by its first event only. */
+  /** Holds an issue as a record from before version 52 did: with the columns of then alone, when the remote says it was opened among them, and its author named by its first event only. */
   const oldIssue = (remoteId: string, number: number, login: string | null = "ann"): void =>
-    withStore((store) => void store.mirror.createMirrored(login === null ? SYNCER : { ...SYNCER, remote: login }, "issue", { title: "t", body: "words", state: "closed", remote: REMOTE, remote_id: remoteId, remote_url: `https://${REMOTE}/issues/${number}`, remote_updated_at: AT }));
+    withStore((store) => void store.mirror.createMirrored(login === null ? SYNCER : { ...SYNCER, remote: login }, "issue", { title: "t", body: "words", state: "closed", remote: REMOTE, remote_id: remoteId, remote_url: `https://${REMOTE}/issues/${number}`, remote_updated_at: AT, remote_created_at: OPENED }));
+  /** Holds an issue as an older tmb that published it itself did: made here, and naming no account in its row nor in its first event. */
+  const publishedIssue = (): void =>
+    withStore((store) => {
+      const { issueId } = writeOldPublishedRecord({ store, path: join(dir, ".tmb", "trajectory.db") });
+      store.mirror.updateMirrored(SYNCER, "issue", issueId, { title: "Changed there since", remote_updated_at: AT, remote_created_at: OPENED });
+    });
   /** Holds a merged pull request the same way: with when the remote says it was opened, kept since before; the version 52 step copied its title and branches from its events, and no fold since read it, so it holds no description and no lock. */
   const oldPull = (remoteId: string, number: number, login = "ann"): void =>
     withStore((store) => void store.mirror.createMirrored({ ...SYNCER, remote: login }, "pull_request", { repo_id: store.mirror.repoId(SYNCER, "."), url: `https://${REMOTE}/pull/${number}`, state: "merged", draft: false, head_commit: "abc1234", author: login, remote: REMOTE, remote_id: remoteId, remote_updated_at: AT, number, remote_created_at: OPENED, title: "As its events left it", base_branch: "main", head_branch: "feat/old" }));
@@ -304,7 +311,7 @@ describe("list-fields", () => {
     expect(await fill(asks)).toEqual({ remote: REMOTE, read: 2, requests: 1, left: 0, owed: 0, everyAuthor: false, stopped: null });
     const filled = held();
     expect(filled.pulls).toMatchObject([{ title: "As its events left it", body: "What it does.", base_branch: "main", head_branch: "feat/old", author: "ann", author_association: "OWNER", remote_created_at: OPENED, remote_closed_at: "2026-11-03T00:00:00Z", remote_merged_at: "2026-11-03T00:00:00Z", merge_commit: "fedcba9", auto_merge: null, locked: 0, lock_reason: null, requested_reviewers: '["bob"]', requested_teams: '["core"]', state: "merged", head_commit: "abc1234", remote_updated_at: AT, commit_count: null, closes_read: null }]);
-    expect(filled.issues).toMatchObject([{ title: "t", body: "words", remote_author: "ann", author_association: "MEMBER", remote_created_at: "2026-11-01T00:00:00Z", remote_closed_at: "2026-11-02T00:00:00Z", locked: 1, lock_reason: "too heated", reactions: '{"+1":2}', sub_issues: '{"total":3,"completed":1}', remote_updated_at: AT, pinned: null }]);
+    expect(filled.issues).toMatchObject([{ title: "t", body: "words", remote_author: "ann", author_association: "MEMBER", remote_created_at: OPENED, remote_closed_at: "2026-11-02T00:00:00Z", locked: 1, lock_reason: "too heated", reactions: '{"+1":2}', sub_issues: '{"total":3,"completed":1}', remote_updated_at: AT, pinned: null }]);
     const { query } = asks.asked[0]!.graphql!;
     expect(query).toContain("baseRefName");
     expect(query).toContain("subIssuesSummary");
@@ -355,6 +362,38 @@ describe("list-fields", () => {
     expect(held()).toMatchObject({ pulls: [{ head_branch: "held", title: "As its events left it", body: "What it does.", requested_reviewers: null, requested_teams: null }], issues: [{ author_association: null }, { author_association: null }] });
     expect(await fill(asks)).toMatchObject({ read: 0, requests: 0, owed: 0 });
     expect(asks.asked).toHaveLength(1);
+  });
+
+  test("an issue tmb published itself is the user's in each kind, whichever account GitHub names for it then", async () => {
+    mine();
+    publishedIssue();
+    const asks = stand({ I1: issueNode({ author: { login: "tmb-bot" } }) });
+    const owes = async () => ((await listBackfills(dir, dir)) as { kind: string; owed: number }[]).filter(({ owed }) => owed > 0).map(({ kind }) => kind);
+    expect(await owes()).toEqual([KIND, "change-accounts", "list-fields"]);
+    expect(await fill(asks)).toMatchObject({ read: 1, left: 0, owed: 0 });
+    expect(held().issues).toMatchObject([{ remote_author: "tmb-bot", author_association: "MEMBER" }]);
+    expect(await run(asks, { dryRun: true })).toMatchObject({ owed: 1, left: 0 });
+  });
+
+  test("filling an issue's author adds nothing to what github-fields owes: it counted the issue by its first event", async () => {
+    mine();
+    oldIssue("I1", 1);
+    oldIssue("I2", 2, "bob");
+    const asks = stand({ I1: issueNode() });
+    expect(await owed()).toBe(1);
+    expect(await fill(asks)).toMatchObject({ read: 1 });
+    expect(await owed()).toBe(1);
+    expect(await run(asks)).toMatchObject({ read: 1, left: 1, owed: 0 });
+  });
+
+  test("a description already held keeps its attribution as it is, though GitHub's now ends with the account's line", async () => {
+    mine();
+    oldPull("P1", 2);
+    oldPull("P2", 3);
+    const words = "What it does.\n\nPosted by Claude via [Trust My Bot](https://trustmy.bot)";
+    withStore((store) => store.mirror.updateMirrored(SYNCER, "pull_request", held().pulls[0]!.id as string, { body: "Held words" }));
+    expect(await fill(stand({ P1: pullNode({ body: words }), P2: pullNode({ body: words }) }))).toMatchObject({ read: 2 });
+    expect(held().pulls).toMatchObject([{ body: "Held words", decided_by: null, agent_family: null, author_association: "OWNER" }, { body: "What it does.", decided_by: "planner", agent_family: "Claude" }]);
   });
 
   test("covers the account's items and each author named, an old issue's by its first event, and counts the rest as left", async () => {

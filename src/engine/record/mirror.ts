@@ -17,6 +17,13 @@ import { ownPullRequest } from "./pull-requests.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
 import { ValueError } from "./values.ts";
 
+/**
+ * Who wrote an issue, for a query of `issues`: `author`, else the account its first event names, as a row from before version 52 holds
+ * none; and `ours`, one made in the record, which an older tmb then published by the project's account and named no author of.
+ */
+const ISSUE_WRITER = `coalesce(issues.remote_author, (SELECT events.actor_remote FROM events WHERE events.record_id = issues.id AND events.type = 'created' LIMIT 1)) AS author,
+  EXISTS (SELECT 1 FROM events WHERE events.record_id = issues.id AND events.type = 'created' AND events.actor_source IS NOT 'syncer') AS ours`;
+
 /** The record kinds that mirror an item on the remote. */
 export type MirrorKind = "issue" | "comment" | "milestone" | "pull_request";
 
@@ -118,6 +125,21 @@ export class MirrorRepository {
   rowOf(kind: MirrorKind, id: string): MirroredRow | null {
     const table = tableOf(kind);
     return this.log.db.query(`${withRemoteText(table)} WHERE ${table}.id = ?`).get(id) as MirroredRow | null;
+  }
+
+  /**
+   * Whether an event names a status of the issue since the one that mirrored it. Where none does, as of an issue an older tmb published, the
+   * status it holds is the record's own from before, which the remote named at most as the same one.
+   */
+  isStatusMirrored(id: string): boolean {
+    return (
+      this.log.db
+        .query(
+          `SELECT 1 FROM events WHERE record_id = ?1 AND json_extract(data, '$.status') IS NOT NULL
+             AND id >= (SELECT min(id) FROM events WHERE record_id = ?1 AND json_extract(data, '$.remote_id') IS NOT NULL) LIMIT 1`,
+        )
+        .get(id) !== null
+    );
   }
 
   /** The milestone mirrored from this remote under this title and not gone from it; null when there is none. */
@@ -257,7 +279,7 @@ export class MirrorRepository {
   /**
    * The issues and pull requests of one repo, not gone from their remote, whose fields that only the syncer's
    * batched ask gives were never read, the newest pull requests first and then the newest issues, each with who
-   * wrote it; `ours` is a pull request of tmb's own work. Every GitHub answers a pull
+   * wrote it (`ISSUE_WRITER`); `ours` is also a pull request of tmb's own work. Every GitHub answers a pull
    * request's commit count and commit list; an older GitHub Enterprise Server gives no pin, so there an issue asked for stays here.
    */
   detailsUnread(repoId: string): { kind: "issue" | "pull_request"; remoteId: string; author: string | null; ours: boolean }[] {
@@ -269,7 +291,7 @@ export class MirrorRepository {
       ).map((row) => ({ ...row, kind, ours: row.ours === 1 }));
     return [
       ...unread("pull_request", `author, ${ownPullRequest()} AS ours`, "(commit_count IS NULL OR commits_cut IS NULL)"),
-      ...unread("issue", "remote_author AS author, 0 AS ours", "pinned IS NULL"),
+      ...unread("issue", ISSUE_WRITER, "pinned IS NULL"),
     ];
   }
 
@@ -281,7 +303,7 @@ export class MirrorRepository {
    * NULL when the description is empty; and when the remote says it was opened marks no further row, as it was kept before
    * version 52 and a fold writes it with the lock. One of tmb's own work with no author is such a row too: the fold left it
    * out until it stopped being the mark of that work. An issue: its lock and its author's role, or when the remote says it was
-   * opened. An issue from before names no author in its row, so who wrote it is the account its first event names.
+   * opened.
    */
   listFieldsLacking(repoId: string): ReturnType<MirrorRepository["detailsUnread"]> {
     const lacking = (kind: "issue" | "pull_request", who: string, neverStored: string) => {
@@ -291,10 +313,9 @@ export class MirrorRepository {
         .all(repoId) as { remoteId: string; author: string | null; ours: number }[];
       return rows.map((row) => ({ ...row, kind, ours: row.ours === 1 }));
     };
-    const opener = "(SELECT events.actor_remote FROM events WHERE events.record_id = issues.id AND events.type = 'created' LIMIT 1)";
     return [
       ...lacking("pull_request", `author, ${ownPullRequest()} AS ours`, "locked IS NULL OR (author IS NULL AND link_source IS 'tmb')"),
-      ...lacking("issue", `coalesce(remote_author, ${opener}) AS author, 0 AS ours`, "(author_association IS NULL AND locked IS NULL) OR remote_created_at IS NULL"),
+      ...lacking("issue", ISSUE_WRITER, "(author_association IS NULL AND locked IS NULL) OR remote_created_at IS NULL"),
     ];
   }
 
@@ -314,7 +335,7 @@ export class MirrorRepository {
         .all(repoId, JSON.stringify(columns)) as { remoteId: string; author: string | null; ours: number }[];
       return rows.map((row) => ({ ...row, kind, ours: row.ours === 1 }));
     };
-    return [...unnamed("pull_request", `author, ${ownPullRequest()} AS ours`), ...unnamed("issue", "remote_author AS author, 0 AS ours")];
+    return [...unnamed("pull_request", `author, ${ownPullRequest()} AS ours`), ...unnamed("issue", ISSUE_WRITER)];
   }
 
   /** The pull requests of one repo not gone from their remote, linked or not, oldest first. */

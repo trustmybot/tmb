@@ -244,17 +244,17 @@ describe("closeIssuesIfDone", () => {
       expect(store.history(id).at(-1)).toMatchObject({ actor: LIFECYCLE, data: { state: "closed" } });
     });
 
-    test("missing remote freshness prevents a write and records the reason", async () => {
+    test("one whose update time is missing is read first, and no close is sent where that read fails, which is recorded", async () => {
       const id = store.mirror.createMirrored(SYNCER, "issue", { title: "missing time", body: SETTLED, state: "open", remote: "github.com/o/r", remote_id: "I4", remote_url: "https://github.com/o/r/issues/4", remote_updated_at: null });
       closeBy(task(id, "in_progress", { reviewMode: "truest" }), "merged");
-      let calls = 0;
-      const writer: RemoteIssueWriter = async () => {
-        calls++;
+      const asked: RemoteIssueEdit[] = [];
+      const writer: RemoteIssueWriter = async (_target, edit) => {
+        asked.push(edit);
         return { ok: false, why: "unexpected" };
       };
       const lines = await closeIssuesIfDone(store, LIFECYCLE, [id], writer);
-      expect(calls).toBe(0);
-      expect(lines[0]).toContain("update time is missing");
+      expect(asked).toEqual([{}]);
+      expect(lines[0]).toContain("could not read it on github.com/o/r: unexpected");
       expect(store.listComments(id).map((comment) => comment.body)).toContain(lines[0]!);
     });
 

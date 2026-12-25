@@ -2,7 +2,7 @@
 // briefs, and team_role_list for a role the project created, carry the tmb command that runs the role there, in place of the hints for starting a subagent
 // (ADAPTERS.md, "A worker or reviewer on another host"). role-start.ts says what that command runs.
 import { runningName } from "../../platform/index.ts";
-import { roleCommandOf, shellWord } from "../../team/index.ts";
+import { type LocalSession, roleCommandOf, shellWord } from "../../team/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { hostsSetUp, readSettings, roleHostRefusal } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -39,16 +39,60 @@ export function roleHostOf(store: Store, role: string, host: string, namedBy = "
 }
 
 /**
+ * The local server, model and optional effort `role` runs on in a local planner session on `host`:
+ * the role's own `role_models` pair on that host when it names a server, else the session's pair.
+ * Shared by `startOn` in briefs and by a typed `tmb role start` with no `--server`.
+ */
+export function localSessionPair(
+  roleModels: ReturnType<typeof readSettings>["role_models"],
+  host: string,
+  role: string,
+  localSession: LocalSession,
+): LocalSession {
+  const configured = roleModels?.[host]?.[role];
+  if (configured?.server !== undefined) {
+    return { server: configured.server, model: configured.model, ...(configured.effort === undefined ? {} : { effort: configured.effort }) };
+  }
+  return localSession;
+}
+
+/**
  * How `role` starts on the host `role_hosts` names, or on the caller's own host when `role_hosts`
  * leaves the role out (or names the caller's host) and the role's pair on that host names a local
  * server (a subagent runs on its session's own server, so a local model starts through `tmb role start`).
+ * In a local planner session (`localSession` given), always gives `startOn` on the caller's own host
+ * with `--server`, `--model` and optional `--effort` from the role's own local `role_models` pair on
+ * that host when it has a server, else from `localSession`, so `role_hosts` never sends a role to a
+ * hosted model.
  * Null when the role runs as the caller's own subagent, when the caller is already that role, or when
  * the caller is no agent. Refuses a host that is not set up or has no adapter.
  * `tmbCommand` runs this tmb; its name when not given.
  */
-export function hostStartOf(store: Store, actor: Actor, role: string, tmbCommand: readonly string[] = [runningName()]): HostStart | null {
+export function hostStartOf(
+  store: Store,
+  actor: Actor,
+  role: string,
+  tmbCommand: readonly string[] = [runningName()],
+  localSession?: LocalSession,
+): HostStart | null {
   if (actor.kind !== "agent") return null;
   const settings = readSettings(store);
+  if (localSession !== undefined) {
+    if (actor.role === role) return null;
+    roleHostOf(store, role, actor.host);
+    const pair = localSessionPair(settings.role_models, actor.host, role, localSession);
+    const localFlags = [
+      "--host",
+      actor.host,
+      "--server",
+      pair.server,
+      "--model",
+      pair.model,
+      ...(pair.effort === undefined ? [] : ["--effort", pair.effort]),
+    ];
+    return (startLine, folder, review) =>
+      startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...localFlags], tmbCommand);
+  }
   const named = settings.role_hosts?.[role];
   if (named !== undefined && named !== actor.host) {
     roleHostOf(store, role, named);
@@ -60,8 +104,16 @@ export function hostStartOf(store: Store, actor: Actor, role: string, tmbCommand
     startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", actor.host] : [])], tmbCommand);
 }
 
+/** The fixed subcommand words every `startOn` command puts after the tmb program. */
+const ROLE_START_WORDS = ["role", "start"] as const;
+
+/** The shell-quoted prefix every `startOn` command opens with: `<command> role start`. */
+export function startOnCommandPrefix(tmbCommand: readonly string[] = [runningName()]): string {
+  return [...tmbCommand, ...ROLE_START_WORDS].map(shellWord).join(" ");
+}
+
 /** The command that starts `role` on `host` in `folder`: `flags` follow its start line. */
 export function startOnOf(host: string, role: string, startLine: string, folder: string, flags: readonly string[], tmbCommand: readonly string[] = [runningName()]): StartOn {
-  const argv = [...tmbCommand, "role", "start", role, startLine, ...flags];
+  const argv = [...tmbCommand, ...ROLE_START_WORDS, role, startLine, ...flags];
   return { host, command: argv.map(shellWord).join(" "), argv, folder };
 }

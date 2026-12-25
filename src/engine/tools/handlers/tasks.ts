@@ -141,7 +141,7 @@ export class TaskService {
     requireNotFrozen(store, "task_start");
     const review = reviewPickOf(request);
     // Read before anything is written, so a worker's host that cannot be started refuses the start.
-    const hostStart = hostStartOf(store, actor, "worker", this.context?.tmbCommand);
+    const hostStart = hostStartOf(store, actor, "worker", this.context?.tmbCommand, this.context?.localSession);
     if (request.reopen !== undefined) return this.reopen(request, request.reopen, hostStart);
     if (request.note !== undefined) throw new HandlerError("invalid_input", "note says why a task is reopened: pass it with reopen, or leave it out to start a new task");
     if (!isNewTaskRequest(request)) {
@@ -294,7 +294,7 @@ export class TaskService {
 
   brief(input: unknown): TaskBrief {
     const { id } = validateInput<{ id: string }>("task_brief", taskBriefSchema, input);
-    return withWorkerStart(briefOf(this.store, requireTask(this.store, id), this.projectDir()), this.context?.spawnName, hostStartOf(this.store, this.actor, "worker", this.context?.tmbCommand));
+    return withWorkerStart(briefOf(this.store, requireTask(this.store, id), this.projectDir()), this.context?.spawnName, hostStartOf(this.store, this.actor, "worker", this.context?.tmbCommand, this.context?.localSession));
   }
 
   list(input: unknown): TaskSummary[] {

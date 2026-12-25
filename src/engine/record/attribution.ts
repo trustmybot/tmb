@@ -14,7 +14,9 @@ export type Attribution = { decidedBy: DecidedBy; family: string | null };
 
 const LINK = "[Trust My Bot](https://trustmy.bot)";
 const HUMAN_LINE = `Powered by ${LINK}`;
+const FAMILY_MAX = 24;
 const FAMILY = /^[A-Za-z][A-Za-z0-9-]{0,23}$/;
+const LOCAL_FAMILY = "Local";
 const PLANNER_LINE = /^Posted by ([A-Za-z][A-Za-z0-9-]{0,23}) via \[Trust My Bot\]\(https:\/\/trustmy\.bot\)$/;
 /** The lines a host adds under a post by itself. */
 const HOST_LINES: readonly RegExp[] = [
@@ -100,11 +102,26 @@ export function agentFamilyOf<Host extends string | null>(model: string | null |
   return FAMILY_BY_VENDOR[vendor] ?? hostFamily;
 }
 
+/**
+ * The short family name for a model on a local server: the part after the last `/` and before `:`,
+ * each character `FAMILY` does not take turned into `-`, cut to its length with no trailing `-`,
+ * or `Local` when nothing valid is left. Never maps to a hosted vendor's family.
+ */
+export function localAgentFamilyOf(model: string | null | undefined): string {
+  if (model == null) return LOCAL_FAMILY;
+  const afterSlash = model.slice(model.lastIndexOf("/") + 1);
+  const colon = afterSlash.indexOf(":");
+  const base = (colon === -1 ? afterSlash : afterSlash.slice(0, colon)).trim();
+  const cleaned = base.replace(/[^A-Za-z0-9-]/g, "-").slice(0, FAMILY_MAX).replace(/-+$/, "");
+  return FAMILY.test(cleaned) ? cleaned : LOCAL_FAMILY;
+}
+
 /** The two lines a planner session posts with: the user's, and its own naming the family of `model`. */
-export function attributionLines(model: string | undefined, hostFamily: string): { human: string; planner: string } {
+export function attributionLines(model: string | undefined, hostFamily: string, local = false): { human: string; planner: string } {
+  const family = local ? localAgentFamilyOf(model) : agentFamilyOf(model, hostFamily);
   return {
     human: writeAttribution("", { decidedBy: "human", family: null }),
-    planner: writeAttribution("", { decidedBy: "planner", family: agentFamilyOf(model, hostFamily) }),
+    planner: writeAttribution("", { decidedBy: "planner", family }),
   };
 }
 

@@ -571,3 +571,36 @@ describe("the end of a turn on a host with no session end event", () => {
     expect(session()).toMatchObject({ endedAt: expect.any(String), cost: null });
   });
 });
+
+describe("a local planner session", () => {
+  const localSession = { server: "http://127.0.0.1:11434", model: "gpt-oss:20b", effort: "medium" } as const;
+
+  test("stores provider local from session-start, relabels usage to the server's model and leaves no price", () => {
+    const usedAt = new Date().toISOString();
+    const cost = [
+      {
+        model: "claude-opus-4-6",
+        inputTokens: 150,
+        outputTokens: 60,
+        cacheReadTokens: 20,
+        cacheWriteTokens: 0,
+        firstUsedAt: usedAt,
+        lastUsedAt: usedAt,
+        parts: [{ firstUsedAt: usedAt, inputTokens: 150, outputTokens: 60, cacheReadTokens: 20, cacheWriteTokens: 0, tier: "standard", region: null, promptOver: null, promptUpTo: null }],
+      },
+    ];
+    handleEvent({ type: "session-start", projectDir: project, unattended: false, host: HOST, hostSessionId: SESSION, folder: project, localSession });
+    expect(session()).toMatchObject({ role: "planner", provider: "local" });
+
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder: project, prompt: "hi", cost, provider: "anthropic", localSession });
+    expect(session()).toMatchObject({ role: "planner", provider: "local", amountSource: null });
+    expect(session().cost).toEqual([expect.objectContaining({ model: "gpt-oss:20b", inputTokens: 150, outputTokens: 60, cacheReadTokens: 20 })]);
+    expect(session().amount).toEqual({ lines: [], missing: [{ model: "gpt-oss:20b", day: usedAt.slice(0, 10), why: "no_price" }] });
+
+    const finalCost = [{ ...cost[0]!, inputTokens: 250, outputTokens: 90, parts: [{ ...cost[0]!.parts![0]!, inputTokens: 250, outputTokens: 90 }] }];
+    handleEvent({ type: "session-end", projectDir: project, host: HOST, hostSessionId: SESSION, cost: finalCost, provider: "anthropic", localSession });
+    expect(session()).toMatchObject({ role: "planner", provider: "local", amountSource: null, endedAt: expect.any(String) });
+    expect(session().cost).toEqual([expect.objectContaining({ model: "gpt-oss:20b", inputTokens: 250, outputTokens: 90 })]);
+    expect(session().amount).toEqual({ lines: [], missing: [{ model: "gpt-oss:20b", day: usedAt.slice(0, 10), why: "no_price" }] });
+  });
+});

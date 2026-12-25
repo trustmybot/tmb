@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
+import { LOCAL_RUN, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
@@ -100,6 +100,59 @@ describe("the session start", () => {
       process.chdir(before);
     }
     expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ endedAt: null, launchFolder: null });
+  });
+
+  test("in a local session, gives the planner's local instruction at the very start of the output, inside the first 5,000 characters even in a project with 20 issues, 14 folders and 10 issues added since the last start, at startup, resume and compaction", () => {
+    const localRun = { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } };
+    const human = { kind: "human" } as const;
+    const record = openRecord({}, project);
+    try {
+      for (let i = 1; i <= 20; i++) record.store.createIssue(human, { title: `Existing issue ${i} with enough detail to look like a real project item` });
+      record.builtAt("a".repeat(40));
+      const graph = record.openGraph();
+      try {
+        for (let i = 1; i <= 14; i++) {
+          graph
+            .query("INSERT INTO dirs (layer, path, parent, depth, file_count, summary) VALUES ('base', ?, 'src', 2, 5, ?)")
+            .run(`src/module-${String(i).padStart(2, "0")}`, `Handles module ${i} responsibilities in the project.`);
+        }
+      } finally {
+        graph.close();
+      }
+    } finally {
+      record.store.close();
+    }
+    // Baseline start so subsequent issues are "added since the last start".
+    adapter.answerHook("session-start", sessionStart(), localRun);
+
+    const endSentence = "Leave out each optional input of a tool that you do not need.";
+    for (const source of ["startup", "resume", "compact"]) {
+      withStore((store) => {
+        for (let i = 1; i <= 10; i++) store.createIssue(human, { title: `New ${source} issue ${i} added since the last session start` });
+      });
+      const input = JSON.stringify({ ...JSON.parse(sessionStart()), source });
+      const localText = adapter.answerHook("session-start", input, localRun) as string;
+      // Large enough that Codex's 5,000-character head + 5,000-character tail window cuts the middle.
+      expect(localText.length).toBeGreaterThan(10_000);
+      const head = localText.slice(0, 5_000);
+      expect(head).toStartWith("tmb's tools are named ");
+      expect(head).toContain("mcp__tmb__issue_create");
+      expect(head).toContain("mcp__tmb__code_graph_find");
+      expect(head).toContain('pass role "planner"');
+      expect(head).toContain(LOCAL_RUN.plannerStartNote);
+      expect(head).toContain(endSentence);
+      expect(localText.indexOf(endSentence)).toBeLessThan(localText.indexOf("# You are bro"));
+      expect(localText).not.toContain(START_SUBAGENT_NOTE);
+      expect(localText).not.toContain("spawn_agent");
+    }
+  });
+
+  test("in a hosted session, keeps START_SUBAGENT_NOTE under the host note heading after the role, unchanged", () => {
+    const hostedText = adapter.answerHook("session-start", sessionStart(), RUN) as string;
+    expect(hostedText).toStartWith("# You are bro");
+    expect(hostedText).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
+    expect(hostedText.indexOf("# You are bro")).toBeLessThan(hostedText.indexOf(`## On this host\n\n${START_SUBAGENT_NOTE}`));
+    expect(hostedText).not.toContain(LOCAL_RUN.plannerStartNote);
   });
 });
 
@@ -559,5 +612,45 @@ describe("the session start's attribution lines", () => {
     expect(given("gpt-6-luna")).toContain("\nPowered by [Trust My Bot](https://trustmy.bot)\n");
     expect(given("gpt-6-luna")).toContain("\nPosted by Codex via [Trust My Bot](https://trustmy.bot)\n");
     expect(given("anthropic/claude-sonnet-5-5")).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
+  });
+
+  test.each([
+    ["gpt-oss:20b", "gpt-oss"],
+    ["qwen3.8:27b", "qwen3-8"],
+    ["hf.co/x/Llama-3:Q4", "Llama-3"],
+    ["7b", "Local"],
+    ["claude-opus-4-6", "claude-opus-4-6"],
+  ])("in a local planner session on %s names %s, never Codex or a hosted vendor", (localModel, family) => {
+    const localRun = { ...RUN, localSession: { server: "http://127.0.0.1:11434", model: localModel } };
+    const context = adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), model: "gpt-6-luna" }), localRun) as string;
+    expect(context).toContain(`\nPosted by ${family} via [Trust My Bot](https://trustmy.bot)\n`);
+    expect(context).not.toContain("\nPosted by Codex via [Trust My Bot](https://trustmy.bot)\n");
+  });
+});
+
+describe("a local planner session on Codex", () => {
+  test("records the server's model, effort, provider local and no price on the planner's session and its runs", () => {
+    const localRun = { ...RUN, localSession: { server: "http://127.0.0.1:11434", model: "qwen3:8b", effort: "medium" } };
+    const rollout = path.join(project, "local-planner-rollout.jsonl");
+    const usedAt = "2026-12-25T10:00:00.000Z";
+    writeFileSync(
+      rollout,
+      [
+        JSON.stringify({ type: "session_meta", payload: { id: SESSION, model_provider: "openai" } }),
+        JSON.stringify({ type: "turn_context", timestamp: usedAt, payload: { model: "gpt-6.2-sol", effort: "high" } }),
+        JSON.stringify({ type: "event_msg", timestamp: usedAt, payload: { type: "token_count", info: { total_token_usage: { input_tokens: 200, cached_input_tokens: 40, output_tokens: 50 } } } }),
+      ].join("\n") + "\n",
+    );
+
+    adapter.answerHook("session-start", sessionStart(), localRun);
+    adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), transcript_path: rollout }), localRun);
+    adapter.answerHook("session-end", JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: "SessionEnd", transcript_path: rollout }), localRun);
+
+    const row = withStore((store) => store.sessionOf("codex", SESSION))!;
+    expect(row.role).toBe("planner");
+    expect(row.provider).toBe("local");
+    expect(row.amountSource).toBeNull();
+    expect(row.cost).toEqual([expect.objectContaining({ model: "qwen3:8b", inputTokens: 160, cacheReadTokens: 40, outputTokens: 50, cacheWriteTokens: 0 })]);
+    expect(row.amount).toEqual({ lines: [], missing: [{ model: "qwen3:8b", day: "2026-12-25", why: "no_price" }] });
   });
 });

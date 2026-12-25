@@ -303,4 +303,68 @@ describe("whose decision an entry recorded in tmb carries", () => {
     expect(columns("issues", create(PLANNER, `Goal\n\n${HUMAN_LINE}`).id)).toEqual(row("Goal", "human", null));
     expect(note(PLANNER, "Seen").author).toBe("planner (Claude)");
   });
+
+  test.each([
+    ["gpt-oss:20b", "gpt-oss"],
+    ["qwen3.8:27b", "qwen3-8"],
+    ["hf.co/x/Llama-3:Q4", "Llama-3"],
+    ["7b", "Local"],
+    ["claude-opus-4-6", "claude-opus-4-6"],
+  ])("an unsigned note in a local planner session on %s is stored with %s, never the host's family", (localModel, family) => {
+    const id = issue("An issue");
+    const said = discussionAppend(
+      store,
+      PLANNER,
+      { issue_id: id, kind: "note", body: "Seen" },
+      { projectDir: project, hostFamily: "Claude", localSession: { server: "http://127.0.0.1:11434", model: localModel } },
+    );
+    expect(columns("comments", said.id)).toEqual(row("Seen", "planner", family));
+    expect(said.author).toBe(`planner (${family})`);
+  });
+
+  test("an unsigned note by a local worker or reviewer names the local model, from its localRoleStart or recorded provider local", () => {
+    const id = issue("An issue");
+    // Via localRoleStart with no session id (e.g. TMB_START_* in tool server env).
+    const worker: Actor = { kind: "agent", role: "worker", host: "host-a" };
+    const fromEnv = discussionAppend(
+      store,
+      worker,
+      { issue_id: id, kind: "note", body: "From worker" },
+      { projectDir: project, hostFamily: "Claude", localRoleStart: { id: "start-1", model: "qwen3.8:27b" } },
+    );
+    expect(fromEnv.author).toBe("planner (qwen3-8)");
+
+    // Via localRoleStart matching the session's own claimed run, and NOT when another session claimed that start.
+    const reviewerSession = store.sessions.openSession({ host: "host-a", hostSessionId: "rev-1", role: "reviewer" });
+    const otherSession = store.sessions.openSession({ host: "host-a", hostSessionId: "other-1", role: "planner" });
+    const reviewer: Actor = { kind: "agent", role: "reviewer", host: "host-a", session: reviewerSession };
+    const runId = store.appendRun(reviewer, { role: "reviewer", requestedModel: "hf.co/x/Llama-3:Q4" });
+    store.bindRunAgent(reviewer, runId, "rev-1", "start-2");
+    const fromOwnStart = discussionAppend(
+      store,
+      reviewer,
+      { issue_id: id, kind: "note", body: "From reviewer" },
+      { projectDir: project, hostFamily: "Codex", localRoleStart: { id: "start-2", model: "hf.co/x/Llama-3:Q4" } },
+    );
+    expect(fromOwnStart.author).toBe("planner (Llama-3)");
+
+    // Another session that inherited start-2's TMB_START_* variables does NOT get start-2's local model.
+    const inherited = discussionAppend(
+      store,
+      { ...PLANNER, session: otherSession },
+      { issue_id: id, kind: "note", body: "From other" },
+      { projectDir: project, hostFamily: "Codex", localRoleStart: { id: "start-2", model: "hf.co/x/Llama-3:Q4" } },
+    );
+    expect(inherited.author).toBe("planner (Codex)");
+
+    // Via recorded provider "local" on the session (even with no localSession or localRoleStart in context).
+    store.setSessionProvider("host-a", "rev-1", "local");
+    const fromProvider = discussionAppend(
+      store,
+      reviewer,
+      { issue_id: id, kind: "note", body: "From provider" },
+      { projectDir: project, hostFamily: "Codex" },
+    );
+    expect(fromProvider.author).toBe("planner (Llama-3)");
+  });
 });

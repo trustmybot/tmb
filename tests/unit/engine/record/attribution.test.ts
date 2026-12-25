@@ -1,6 +1,6 @@
 // The attribution line: reading it from a post's text and writing it back.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readAttribution, writeAttribution } from "../../../../src/engine/record/index.ts";
+import { attributionLines, localAgentFamilyOf, readAttribution, writeAttribution } from "../../../../src/engine/record/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -59,5 +59,31 @@ describe("writing a post's attribution line", () => {
   test("a planner with no one-word family is refused", () => {
     expect(() => writeAttribution("Body", { decidedBy: "planner", family: null })).toThrow("one short word");
     expect(() => writeAttribution("Body", { decidedBy: "planner", family: "two words" })).toThrow("one short word");
+  });
+});
+
+describe("local model family names", () => {
+  test.each([
+    ["gpt-oss:20b", "gpt-oss"],
+    ["qwen3.8:27b", "qwen3-8"],
+    ["hf.co/x/Llama-3:Q4", "Llama-3"],
+    ["7b", "Local"],
+    ["claude-opus-4-6", "claude-opus-4-6"],
+    ["gpt-6", "gpt-6"],
+    ["gemini-3", "gemini-3"],
+    ["registry:5000/org/qwen3.8:27b", "qwen3-8"],
+    ["a".repeat(30), "a".repeat(24)],
+    [`${"a".repeat(23)}.b`, "a".repeat(23)],
+    ["model-name-", "model-name"],
+    ["a b:latest", "a-b"],
+    ["", "Local"],
+    ["   ", "Local"],
+    [":20b", "Local"],
+    ["_foo", "Local"],
+    [null, "Local"],
+    [undefined, "Local"],
+  ])("localAgentFamilyOf(%p) is %s", (model, expected) => {
+    expect(localAgentFamilyOf(model)).toBe(expected);
+    expect(readAttribution(attributionLines(model ?? undefined, "Claude", true).planner)?.family).toBe(expected);
   });
 });

@@ -72,12 +72,12 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 |---|---|
 | The project's layout | `code_graph_map` |
 | Which areas depend on which, by calls and imports | `code_graph_edges` |
-| How something works, or which part does it | `code_search` |
+| How something works, or which part does it | `code_search`, `queries` in two or three different wordings |
 | Where a thing lives | `code_graph_find` |
 | What calls, imports and tests a symbol or file | `code_graph_symbol` |
 | What a change may break: callers at every depth and their tests | `code_graph_impact` |
-| The tests to run for the symbols a change touches | `code_graph_tests_for` |
-| How far to trust the graph, when an answer looks thin | `code_graph_stats` |
+| The tests to run for a change | `code_graph_tests_for` |
+| How far to trust a thin answer | `code_graph_stats` |
 
 Something you learned here that no concept says: record it now (tmb-code-graph-knowledge).
 
