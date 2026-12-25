@@ -1,6 +1,6 @@
 // The entry point to what a session is told. Other engine folders import this folder only through this file.
 export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
-export { fitted, joined, type ListSizes, listSizes } from "./fit.ts";
+export { cutNote, fitted, joined, type ListSizes, listSizes, sliceToSize, textSize, type TextUnit } from "./fit.ts";
 export { frozenLine } from "./freeze-line.ts";
 export { EXCEPTION_CAUSES, type ExceptionCause, type FeatureBaseHeldBy, type FeatureTip, type FeatureTipOf, type FeatureTips, memoisedTipOf, needsAttention, type PendingException, pendingExceptions } from "./needs-attention.ts";
 export { lacking, type RequiredFacts } from "./lacks.ts";

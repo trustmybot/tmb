@@ -9,7 +9,7 @@ import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, f
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, unreadTeamsNote, takeOutsideChanges, takePendingNews, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, cutNote, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, takeOutsideChanges, takePendingNews, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
@@ -151,16 +151,17 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
 
 /**
  * How the host takes the session start. `withRole` puts the role in the same text as the state;
- * without it the host takes the role apart, from `sessionRole`. `budget` is the most characters
- * the state's text may have, below the host's cap on one text: tmb shortens its own lists to fit,
- * so the host never cuts it. `opening` is the adapter's own text that opens the whole session
- * start, before the unattended section, the role and the state, so a host that cuts the middle of
- * a long text never cuts it. `hostNote` is the adapter's own line for the planner, which the
- * state's text opens with. `hostFamily` is the model family the planner's attribution line names
- * when `model`, the one the host names at this start, is absent or unknown; with no `hostFamily`
- * the lines are not given. The adapter names them; with no budget nothing is cut.
+ * without it the host takes the role apart, from `sessionRole`. `budget` is the most `budgetUnit`
+ * (characters by default, or UTF-8 bytes) the text may have, below the host's cap on one text:
+ * tmb shortens its own lists to fit, so the host never cuts it. `opening` is the adapter's own
+ * text that opens the whole session start, before the unattended section, the role and the state,
+ * so a host that cuts the middle of a long text never cuts it. `hostNote` is the adapter's own
+ * line for the planner, which the state's text opens with. `hostFamily` is the model family the
+ * planner's attribution line names when `model`, the one the host names at this start, is absent
+ * or unknown; with no `hostFamily` the lines are not given. The adapter names them; with no budget
+ * nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean };
+export type SessionStartTexts = { withRole: boolean; budget?: number; budgetUnit?: TextUnit; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
@@ -375,6 +376,19 @@ type SessionStartOptions = {
   readonly activity: ActivityProbe | undefined;
 };
 
+/**
+ * Fits the state candidates to the remaining budget. When the fixed text before the state
+ * (opening, head and role) alone is over the whole budget and the state is non-empty, nothing
+ * before the role is dropped and the state still gives its line saying it was cut.
+ */
+function fitState(candidates: readonly string[], budget: number | undefined, wholeBudget: number | undefined, unit: TextUnit, overBudget: boolean): string {
+  const sent = fitted(candidates, budget, unit);
+  if (sent === "" && overBudget && wholeBudget !== undefined && candidates.some((text) => text !== "")) {
+    return cutNote(wholeBudget, unit);
+  }
+  return sent;
+}
+
 /** One session start: the texts its host is given, built from the options it was started with. */
 class SessionStart {
   /** The record's id of the session this start opened, once the record is read; null when it opened none. */
@@ -393,10 +407,14 @@ class SessionStart {
     const opening = texts.opening === undefined || texts.opening.trim() === "" ? "" : texts.opening.trim();
     const head = unattended ? UNATTENDED_SECTION : "";
     const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
+    const unit = texts.budgetUnit ?? "characters";
+    const overBudget = texts.budget !== undefined && textSize(joined([opening, head, role]), unit) > texts.budget;
     // The opening, the head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
-    const taken = [opening, head, role].reduce((sum, text) => sum + (text === "" ? 0 : text.length + 2), 0);
+    const taken = [opening, head, role].reduce((sum, text) => sum + (text === "" ? 0 : textSize(text, unit) + 2), 0);
     const budget = texts.budget === undefined ? undefined : Math.max(0, texts.budget - taken);
-    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId, this.options.launchFolder), this.hostFilesSection()])], budget) : this.plannerState(budget, texts);
+    const state = reviewer
+      ? fitState([joined([reviewerState(projectDir, host!, this.options.hostSessionId, this.options.launchFolder), this.hostFilesSection()])], budget, texts.budget, unit, overBudget)
+      : this.plannerState(budget, texts, unit, overBudget);
     return joined([opening, head, role, state]);
   }
 
@@ -406,7 +424,7 @@ class SessionStart {
    * step with an effect runs once. Never throws: a missing record gives no state, a bad one a line
    * naming the problem.
    */
-  private plannerState(budget: number | undefined, texts: SessionStartTexts): string {
+  private plannerState(budget: number | undefined, texts: SessionStartTexts, unit: TextUnit, overBudget: boolean): string {
     const { hostNote } = texts;
     const { unattended, feedback } = this.options;
     const record = this.recordStates(budget === undefined ? [listSizes()[0]!] : listSizes(), texts);
@@ -415,9 +433,12 @@ class SessionStart {
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
     // The style is kept in the program's state folder, which the feedback environment names.
     const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
-    const sent = fitted(
+    const sent = fitState(
       record.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told])),
       budget,
+      texts.budget,
+      unit,
+      overBudget,
     );
     this.markToldNotice(told, sent);
     this.markRemoteTold(sent);

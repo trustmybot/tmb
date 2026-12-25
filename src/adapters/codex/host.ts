@@ -32,6 +32,15 @@ export const toolName = (tool: string): string => `mcp__${SERVER_KEY}__${tool}`;
 export const DENY_EXIT_CODE = 2;
 
 /**
+ * Codex's cap on one text a hook gives a session, in UTF-8 bytes: at most 2,500 tokens, counted as
+ * UTF-8 bytes / 4 rounded up, so 10,000 bytes; over it, Codex keeps the two ends and cuts the middle
+ * (codex-rs/hooks/src/output_spill.rs at rust-v0.179.0).
+ */
+export const HOOK_TEXT_CAP_BYTES = 10_000;
+/** The most Codex's session-start text may have, in UTF-8 bytes: below the cap, so Codex never cuts it. */
+export const SESSION_TEXT_BUDGET_BYTES = 9_500;
+
+/**
  * The user's Codex folder, which every project shares: the one CODEX_HOME names, else .codex in the home
  * folder. Codex reads its config and hooks beside a project's own, and tmb keeps its list of the projects there.
  */

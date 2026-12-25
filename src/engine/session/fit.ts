@@ -23,15 +23,47 @@ export function listSizes(): ListSizes[] {
   return sizes;
 }
 
+/** What a session-start budget counts: UTF-16 code units ("characters") or UTF-8 bytes ("bytes"). */
+export type TextUnit = "characters" | "bytes";
+
+const GRAPHEME_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** The size of `text` in `unit`. */
+export function textSize(text: string, unit: TextUnit = "characters"): number {
+  return unit === "bytes" ? Buffer.byteLength(text, "utf8") : text.length;
+}
+
+/** The longest prefix of `text` whose size in `unit` is at most `limit`, never splitting a character. */
+export function sliceToSize(text: string, limit: number, unit: TextUnit = "characters"): string {
+  if (limit <= 0) return "";
+  if (textSize(text, unit) <= limit) return text;
+  let size = 0;
+  let end = 0;
+  for (const { segment, index } of GRAPHEME_SEGMENTER.segment(text)) {
+    const next = size + textSize(segment, unit);
+    if (next > limit) break;
+    size = next;
+    end = index + segment.length;
+  }
+  return text.slice(0, end);
+}
+
+/** The line appended when tmb cuts a session-start text to its budget. */
+export function cutNote(budget: number, unit: TextUnit = "characters"): string {
+  return `\n\n…cut to fit tmb's budget of ${budget} ${unit} for this text; issue_list, task_list, settings_get and code_graph_map show the rest.\n`;
+}
+
 /**
  * The first text, longest first, within the budget. When even the shortest is over, tmb cuts it
- * at the budget and says so, so the host never cuts it and the agent knows which tools list the rest.
- * When the budget is shorter than that note, the answer is empty: the budget is a hard limit.
+ * at the budget without splitting a character and says so, so the host never cuts it and the agent
+ * knows which tools list the rest. When the budget is shorter than that note, the answer is empty:
+ * the budget is a hard limit.
  */
-export function fitted(texts: readonly string[], budget: number | undefined): string {
-  const fit = budget === undefined ? texts[0] : texts.find((text) => text.length <= budget);
+export function fitted(texts: readonly string[], budget: number | undefined, unit: TextUnit = "characters"): string {
+  const fit = budget === undefined ? texts[0] : texts.find((text) => textSize(text, unit) <= budget);
   if (fit !== undefined || budget === undefined) return fit ?? "";
-  const note = `\n\n…cut to fit tmb's budget of ${budget} characters for this text; issue_list, task_list, settings_get and code_graph_map show the rest.\n`;
-  if (note.length > budget) return "";
-  return `${texts[0]!.slice(0, budget - note.length).trimEnd()}${note}`;
+  const note = cutNote(budget, unit);
+  const noteSize = textSize(note, unit);
+  if (noteSize > budget) return "";
+  return `${sliceToSize(texts[0]!, budget - noteSize, unit).trimEnd()}${note}`;
 }

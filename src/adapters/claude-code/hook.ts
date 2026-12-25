@@ -123,7 +123,7 @@ export class HookTranslator {
     const projectDir = projectDirOf(input);
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
-    const texts = { withRole, budget: SESSION_TEXT_BUDGET, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model") };
+    const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model") };
     const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession });
     return addedText(answer.context);
   }

@@ -2,12 +2,13 @@
 // gate on tmb's tool calls answered as Codex reads a deny, the turn's and the end's hooks, and the
 // session a tool call's _meta names. The inputs are Codex's own, as codex-cli 0.179.0 sends them.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { LOCAL_RUN, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
+import { HOOK_TEXT_CAP_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGENT_NOTE, startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
 import type { Store } from "../../../../src/engine/index.ts";
+import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
@@ -102,7 +103,7 @@ describe("the session start", () => {
     expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ endedAt: null, launchFolder: null });
   });
 
-  test("in a local session, gives the planner's local instruction at the very start of the output, inside the first 5,000 characters even in a project with 20 issues, 14 folders and 10 issues added since the last start, at startup, resume and compaction", () => {
+  test("in a local session, fits Codex's byte budget with the planner's local instruction first, then the whole role and what was left out, at startup, resume and compaction", () => {
     const localRun = { unattended: false, localSession: { server: "http://127.0.0.1:11434", model: "gpt-oss:20b" } };
     const human = { kind: "human" } as const;
     const record = openRecord({}, project);
@@ -125,6 +126,19 @@ describe("the session start", () => {
     // Baseline start so subsequent issues are "added since the last start".
     adapter.answerHook("session-start", sessionStart(), localRun);
 
+    const roleOf = (name: "planner" | "reviewer"): string => {
+      const file = readFileSync(path.join(REPO_ROOT, "prompts", "roles", name, "ROLE.md"), "utf8");
+      return file.slice(file.indexOf("\n---\n", 3) + 5).trim();
+    };
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-role-")));
+    const wholeRole = (() => {
+      try {
+        return (adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: emptyDir }), RUN) as string).trim();
+      } finally {
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })();
+    expect(wholeRole).toStartWith(roleOf("planner"));
     const endSentence = "Leave out each optional input of a tool that you do not need.";
     for (const source of ["startup", "resume", "compact"]) {
       withStore((store) => {
@@ -132,16 +146,17 @@ describe("the session start", () => {
       });
       const input = JSON.stringify({ ...JSON.parse(sessionStart()), source });
       const localText = adapter.answerHook("session-start", input, localRun) as string;
-      // Large enough that Codex's 5,000-character head + 5,000-character tail window cuts the middle.
-      expect(localText.length).toBeGreaterThan(10_000);
-      const head = localText.slice(0, 5_000);
-      expect(head).toStartWith("tmb's tools are named ");
-      expect(head).toContain("mcp__tmb__issue_create");
-      expect(head).toContain("mcp__tmb__code_graph_find");
-      expect(head).toContain('pass role "planner"');
-      expect(head).toContain(LOCAL_RUN.plannerStartNote);
-      expect(head).toContain(endSentence);
+      expect(Buffer.byteLength(localText, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
+      expect(Buffer.byteLength(localText, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+      expect(localText).toStartWith("tmb's tools are named ");
+      expect(localText).toContain("mcp__tmb__issue_create");
+      expect(localText).toContain("mcp__tmb__code_graph_find");
+      expect(localText).toContain('pass role "planner"');
+      expect(localText).toContain(LOCAL_RUN.plannerStartNote);
+      expect(localText).toContain(endSentence);
+      expect(localText).toContain(wholeRole);
       expect(localText.indexOf(endSentence)).toBeLessThan(localText.indexOf("# You are bro"));
+      expect(localText).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, task_list, settings_get and code_graph_map show the rest\./);
       expect(localText).not.toContain(START_SUBAGENT_NOTE);
       expect(localText).not.toContain("spawn_agent");
     }
@@ -153,6 +168,55 @@ describe("the session start", () => {
     expect(hostedText).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
     expect(hostedText.indexOf("# You are bro")).toBeLessThan(hostedText.indexOf(`## On this host\n\n${START_SUBAGENT_NOTE}`));
     expect(hostedText).not.toContain(LOCAL_RUN.plannerStartNote);
+  });
+
+  test("with many issues including Chinese and emoji titles, fits Codex's 10,000-byte limit with the whole planner role, the subagent note and what was left out, at startup, resume and compaction", () => {
+    const human = { kind: "human" } as const;
+    withStore((store) => {
+      for (let i = 1; i <= 40; i++) {
+        const title = i % 2 === 0 ? `修复会话启动截断问题 ${i} 🚀🔧 中文标题测试` : `Issue ${i} with enough detail to exceed Codex's hook text cap in a busy project`;
+        store.createIssue(human, { title });
+      }
+    });
+    const emptyDir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-role-")));
+    const wholeRole = (() => {
+      try {
+        return (adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), cwd: emptyDir }), RUN) as string).trim();
+      } finally {
+        rmSync(emptyDir, { recursive: true, force: true });
+      }
+    })();
+
+    for (const source of ["startup", "resume", "compact"]) {
+      const input = JSON.stringify({ ...JSON.parse(sessionStart()), source });
+      const text = adapter.answerHook("session-start", input, RUN) as string;
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+      expect(text).toContain(wholeRole);
+      expect(text).toContain(`## On this host\n\n${START_SUBAGENT_NOTE}`);
+      expect(text.indexOf(wholeRole)).toBeLessThan(text.indexOf(`## On this host\n\n${START_SUBAGENT_NOTE}`));
+      expect(text).toMatch(/…and \d+ older open issues; issue_list shows them all\.|…cut to fit tmb's budget of \d+ bytes for this text; issue_list, task_list, settings_get and code_graph_map show the rest\./);
+      expect(text).not.toContain("\uFFFD");
+      expect(text.isWellFormed()).toBe(true);
+    }
+  });
+
+  test("as a reviewer host, fits the same byte budget and keeps the whole reviewer role", () => {
+    const reviewerProject = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-reviewer-")));
+    try {
+      openRecord({ host_roles: { codex: "reviewer" } }, reviewerProject).close();
+      const file = readFileSync(path.join(REPO_ROOT, "prompts", "roles", "reviewer", "ROLE.md"), "utf8");
+      const reviewerBody = file.slice(file.indexOf("\n---\n", 3) + 5).trim();
+      const input = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: reviewerProject });
+      const text = adapter.answerHook("session-start", input, { ...RUN, refresh: () => "中文🚀".repeat(2_000) }) as string;
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(SESSION_TEXT_BUDGET_BYTES);
+      expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
+      expect(text).toContain(reviewerBody);
+      expect(text).toMatch(/…cut to fit tmb's budget of \d+ bytes for this text; issue_list, task_list, settings_get and code_graph_map show the rest\./);
+      expect(text.isWellFormed()).toBe(true);
+    } finally {
+      rmSync(reviewerProject, { recursive: true, force: true });
+    }
   });
 });
 

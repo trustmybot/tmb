@@ -72,7 +72,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
     namesAgentOnToolCall: true,
     events: TMB_EVENT_TYPES,
   };
-  readonly sessionText: SessionTextLimit = { cap: HOOK_TEXT_CAP, budget: SESSION_TEXT_BUDGET };
+  readonly sessionText: SessionTextLimit = { cap: HOOK_TEXT_CAP, budget: SESSION_TEXT_BUDGET, unit: "characters" };
   readonly writeMarkers: readonly string[] = WRITE_MARKERS;
   readonly askHuman: AskHuman = { ...askUserQuestion, inSession };
   readonly recommendModels: ModelAdvice = claudeCodeModels;

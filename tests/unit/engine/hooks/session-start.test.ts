@@ -108,6 +108,39 @@ describe("session start", () => {
     expect(fitted.length).toBeLessThanOrEqual(budget);
   });
 
+  test("measures opening, head, role and state in UTF-8 bytes when budgetUnit is bytes", () => {
+    withStore((store) => {
+      for (let i = 1; i <= 30; i++) store.createIssue({ kind: "human" }, { title: `中文任务 ${i} 🚀 ${"详细说明".repeat(20)}` });
+    });
+    const opening = "启动提示 🚀 中文说明";
+    const budget = 2_000;
+    const text = handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: true,
+      texts: { withRole: false, budget, budgetUnit: "bytes", opening, hostNote: "Host line." },
+    }).context;
+    expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(budget);
+    expect(text).toStartWith(`${opening}\n\n## Unattended run`);
+    expect(text).toContain(`${HOST_NOTE_HEADING}\n\nHost line.`);
+    expect(text.isWellFormed()).toBe(true);
+  });
+
+  test("when opening and role alone are over the budget, keeps opening, head and role whole and still includes the state's cut line", () => {
+    withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
+    const opening = "Local planner instruction that must never be dropped.";
+    const budget = 5_000;
+    const text = handleEvent({
+      type: "session-start",
+      projectDir: project,
+      unattended: true,
+      texts: { withRole: true, budget, budgetUnit: "bytes", opening },
+    }).context;
+    expect(text).toStartWith(`${opening}\n\n## Unattended run`);
+    expect(text).toContain(namingProgram(plannerRole));
+    expect(text).toContain(`…cut to fit tmb's budget of ${budget} bytes for this text; issue_list, task_list, settings_get and code_graph_map show the rest.`);
+  });
+
   // trustmybot/tmb#268: the doctor heading names the program that runs, as the line under it does.
   test("names the running program in the doctor heading", () => {
     expect(namingProgram(DOCTOR_HEADING, "tmb-dev")).toBe("## What `tmb-dev doctor` finds");
