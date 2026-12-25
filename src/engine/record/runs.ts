@@ -309,11 +309,19 @@ function effortData(effort: string | null | undefined, source: EffortSource): { 
   return effort === undefined || effort === null ? {} : { effort, effort_source: source };
 }
 
+/** The provider stored on a run and its session when a local model server served it (trustmybot/tmb#1089). */
+export const LOCAL_PROVIDER = "local";
+
 /** The tokens a host reported as the record keeps them; a host that names no model gives them to `ranOn`, and to none when that is not known either. */
 function reportedCost({ usage }: HostRunReading, ranOn: string | null): ModelUsage[] | null {
   if (usage === null) return null;
   const cost = usage.flatMap(({ model, ...tokens }): ModelUsage[] => ((model ?? ranOn) === null ? [] : [{ model: (model ?? ranOn)!, ...tokens }]));
   return cost.length === 0 ? null : cost;
+}
+
+/** `cost` with every usage entry's model renamed to `model`, for a local server run whose host reported another model's name. */
+function costUnderModel(cost: readonly ModelUsage[], model: string): ModelUsage[] {
+  return cost.map((entry) => ({ ...entry, model }));
 }
 
 function addedTools(counted: HostToolCounts, more: HostToolCounts): HostToolCounts {
@@ -550,27 +558,34 @@ export class RunRepository {
    * report, and in each of the run's own columns only what the host's hooks and transcript left NULL. Calls
    * made inside another tool's call are added to the counted ones, as no transcript counts them. A stopped run
    * with no cause yet gets one: `failed` when the host failed, else `stuck` when its work is still open (`workOpen`).
+   * When `localModel` is given (a run served by a local server), every usage entry and the run's model are
+   * stored under `localModel`, its provider is `local` whatever the host called it, and `vendorReportedCost`
+   * is stripped from the stored report.
    */
-  setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen = false): void {
+  setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen = false, localModel?: string): void {
     this.log.transaction(() => {
       const run = this.getRun(id);
       if (run === null) throw new ValueError(`no run ${id}`);
-      const rawCost = run.cost === null ? reportedCost(reading, run.model) : null;
-      const cost = rawCost === null ? null : costNotBefore(rawCost, run.startedAt);
-      const model = run.model ?? reading.model ?? (cost === null ? null : mainModelOf(cost));
+      const isLocal = localModel !== undefined;
+      const rawCost = run.cost === null ? reportedCost(reading, isLocal ? localModel : run.model) : null;
+      const reported = rawCost === null ? null : costNotBefore(isLocal ? costUnderModel(rawCost, localModel) : rawCost, run.startedAt);
+      const relabeled = isLocal && run.cost !== null ? costUnderModel(run.cost, localModel) : null;
+      const cost = reported ?? relabeled;
+      const model = isLocal ? localModel : (run.model ?? reading.model ?? (reported === null ? null : mainModelOf(reported)));
+      const provider = isLocal ? LOCAL_PROVIDER : (run.provider ?? reading.provider);
       const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
       const failure = failureOf(reading.report, process);
-      const report: HostReport & HostProcess = { ...process, ...reading.report };
+      const report: HostReport & HostProcess = { ...process, ...reading.report, ...(isLocal ? { vendorReportedCost: null } : {}) };
       const stop = failure !== null ? { stop_cause: "failed", stop_detail: failure } : workOpen ? { stop_cause: "stuck", stop_detail: unfinishedDetail(reading.answer) } : {};
       this.log.update(actor, "run", id, {
         host_report: report,
-        ...(run.model === null ? modelData(model) : {}),
-        ...(run.provider === null && reading.provider !== null ? this.prices.providerData(reading.provider, run.cost) : {}),
-        ...(cost === null ? {} : { ...this.costData(cost, run.provider ?? reading.provider), usage_source: "host_report" }),
+        ...(isLocal || run.model === null ? modelData(model) : {}),
+        ...(isLocal ? this.prices.providerData(LOCAL_PROVIDER, cost ?? run.cost) : run.provider === null && reading.provider !== null ? this.prices.providerData(reading.provider, run.cost) : {}),
+        ...(reported !== null ? { ...this.costData(reported, provider), usage_source: "host_report" } : relabeled !== null ? this.costData(relabeled, LOCAL_PROVIDER) : {}),
         ...(tools === null ? {} : { tool_calls: tools.toolCalls, tools: tools.tools }),
         ...(run.outcome === STOPPED_OUTCOME && run.stopCause === null ? stop : {}),
       });
-      this.endAfterUsage(actor, id, cost);
+      this.endAfterUsage(actor, id, reported);
     });
   }
 

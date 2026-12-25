@@ -3,7 +3,6 @@
 // only from an open session, its stop hooks stop it once no other session of the project is open, and
 // an adapter without the part never runs one. Every process is a stand-in: no real gh, no detached process.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
@@ -33,8 +32,8 @@ beforeEach(() => {
   // The host's own variable would name the project this test runs in, not the one under test.
   delete process.env.CLAUDE_PROJECT_DIR;
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-hook-listener-")));
-  spawnSync("git", ["init", "-q", project]);
-  spawnSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git"]);
+  git(project, "init", "-q");
+  git(project, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git");
   openRecord({}, project).close();
 });
 
@@ -356,7 +355,7 @@ describe("the hook all projects share, for a role tmb started on Codex in a work
   const SHARED = ["--host", "codex", "--shared"];
   const planner = { kind: "agent", role: "planner", host: "codex" } as const;
   let worktree: string;
-  let started: Record<string, string>;
+  let started: Record<string, string> = {};
 
   beforeEach(() => {
     worktree = path.join(project, ".tmb", "worktrees", "a");

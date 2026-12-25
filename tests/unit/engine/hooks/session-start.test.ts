@@ -6,6 +6,7 @@ import path from "node:path";
 import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
+import { areaLine, BROKEN_CONCEPTS_MAX } from "../../../../src/engine/session/project-map.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
 import { graphConceptUpsert } from "../../../../src/engine/tools/handlers/graph-concepts.ts";
@@ -301,6 +302,15 @@ describe("the session start's area line", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toStartWith("Areas: 4 files are in no area. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them. ");
     expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite each from the current code with code_graph_concept_set, or remove it with code_graph_concept_remove; code_graph_concept_list shows why each broke.");
+  });
+
+  test(`names at most ${BROKEN_CONCEPTS_MAX} broken concepts and counts the rest`, () => {
+    const names = Array.from({ length: BROKEN_CONCEPTS_MAX + 2 }, (_, i) => `rule ${i + 1}`);
+    const line = (count: number) => areaLine({ unplaced: 0, broken: [], review: [] }, names.slice(0, count));
+    const ten = names.slice(0, BROKEN_CONCEPTS_MAX).join(", ");
+    expect(BROKEN_CONCEPTS_MAX).toBe(10);
+    expect(line(BROKEN_CONCEPTS_MAX)).toStartWith(`Concepts broken for review: ${ten}. Rewrite`);
+    expect(line(BROKEN_CONCEPTS_MAX + 2)).toStartWith(`Concepts broken for review: ${ten}, and 2 more, which code_graph_concept_list has. Rewrite`);
   });
 
   test("has no line when no area is flagged and every concept is verified", async () => {

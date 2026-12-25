@@ -211,3 +211,30 @@ describe("settings: remove", () => {
     expect(readFileSync(settingsFile.path(project), "utf8")).toBe(text);
   });
 });
+
+describe("settings: tmbHooks", () => {
+  test("returns only tmb's own hook groups with their matchers and commands, leaving out env, permissions and user hooks", () => {
+    settingsFile.install(project, BINARY);
+    const settings = readJson(settingsFile.path(project)) as { hooks: Record<string, { matcher?: string; hooks: unknown[] }[]>; [key: string]: unknown };
+    settings.env = { API_KEY: "secret" };
+    settings.permissions = { allow: ["Bash(ls)"] };
+    settings.hooks.SessionStart!.unshift({ matcher: "startup", hooks: [{ type: "command", command: "echo hi" }] });
+    settings.hooks.PreToolUse![0]!.hooks.push({ type: "command", command: "guard.sh" });
+    settings.hooks.Notification = [{ hooks: [{ type: "command", command: "notify.sh" }] }];
+    writeFileSync(settingsFile.path(project), JSON.stringify(settings));
+
+    expect(settingsFile.tmbHooks(project)).toEqual(tmbHooks(BINARY));
+  });
+
+  test("returns null and writes nothing when the file is absent, has no tmb hooks, or is not valid JSON", () => {
+    expect(settingsFile.tmbHooks(project)).toBeNull();
+    expect(existsSync(settingsFile.path(project))).toBe(false);
+
+    mkdirSync(path.join(project, ".claude"));
+    writeFileSync(settingsFile.path(project), JSON.stringify({ env: { FOO: "bar" }, hooks: { SessionStart: [{ hooks: [{ type: "command", command: "echo hi" }] }] } }));
+    expect(settingsFile.tmbHooks(project)).toBeNull();
+
+    writeFileSync(settingsFile.path(project), "{ not json");
+    expect(settingsFile.tmbHooks(project)).toBeNull();
+  });
+});

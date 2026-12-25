@@ -152,7 +152,7 @@ Take the skill's examples from another field than the test, or they give answers
 
 ### When to stop
 
-Stop when a round changes the cost and not the measure. Then build the text that will ship, whole and unchanged, on the second scope, once also with a smaller model. Report the numbers of the skill as it was beside the new ones, for both scopes, with the number of builds and what was not tested.
+Stop when a round changes the cost and not the measure. Then build the text that will ship, whole and unchanged, on the second scope, once also with a smaller model. Then use it once on a real project at its full size: a list of 64 entries found 99% of the answers in its first ten, and one of 972 found 85% of the same. Report the numbers of the skill as it was beside the new ones, for both scopes, with the number of builds and what was not tested.
 
 ### What it costs to get wrong
 
@@ -162,4 +162,5 @@ Stop when a round changes the cost and not the measure. Then build the text that
 | Questions that share words with the result | The first set of questions flattered the search it was meant to test |
 | One build a version | The same skill scored 65% and 75% |
 | A rule that saves work, not scored on what it loses | "Leave out small helpers" left a whole topic out |
+| A warning in the text, taken for a cure | Writers told to check every "all" and "only" still got one entry in four wrong; a second agent that reads each one found them |
 | "When in doubt, add" with no size | Two to three times the entries, and nothing more found |

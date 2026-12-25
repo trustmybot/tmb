@@ -39,16 +39,25 @@ export function roleHostOf(store: Store, role: string, host: string, namedBy = "
 }
 
 /**
- * How `role` starts on the host role_hosts names, or null when it is the caller's own subagent: the
- * role is left out, its host is the caller's, or the caller is no agent. Refuses a host that is not set up or has no adapter.
+ * How `role` starts on the host `role_hosts` names, or on the caller's own host when `role_hosts`
+ * leaves the role out (or names the caller's host) and the role's pair on that host names a local
+ * server (a subagent runs on its session's own server, so a local model starts through `tmb role start`).
+ * Null when the role runs as the caller's own subagent, when the caller is already that role, or when
+ * the caller is no agent. Refuses a host that is not set up or has no adapter.
  * `tmbCommand` runs this tmb; its name when not given.
  */
 export function hostStartOf(store: Store, actor: Actor, role: string, tmbCommand: readonly string[] = [runningName()]): HostStart | null {
   if (actor.kind !== "agent") return null;
-  const host = readSettings(store).role_hosts?.[role];
-  if (host === undefined || host === actor.host) return null;
-  roleHostOf(store, role, host);
-  return (startLine, folder, review) => startOnOf(host, role, startLine, folder, review === undefined ? [] : ["--review", review], tmbCommand);
+  const settings = readSettings(store);
+  const named = settings.role_hosts?.[role];
+  if (named !== undefined && named !== actor.host) {
+    roleHostOf(store, role, named);
+    return (startLine, folder, review) => startOnOf(named, role, startLine, folder, review === undefined ? [] : ["--review", review], tmbCommand);
+  }
+  if (actor.role === role || settings.role_models?.[actor.host]?.[role]?.server === undefined) return null;
+  roleHostOf(store, role, actor.host);
+  return (startLine, folder, review) =>
+    startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", actor.host] : [])], tmbCommand);
 }
 
 /** The command that starts `role` on `host` in `folder`: `flags` follow its start line. */

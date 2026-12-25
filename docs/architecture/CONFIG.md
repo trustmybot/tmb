@@ -102,7 +102,7 @@ host_billing.claude-code = "subscription"
 host_billing.codex = "api"
 role_hosts.worker = "codex" # each role: the id of the host that runs it
 
-# each role: a model, and an effort or none
+# each role: a model, an effort or none, and a server or none
 [role_models.claude-code]
 worker = { model = "claude-sonnet-5-5", effort = "medium" }
 
@@ -134,10 +134,13 @@ base_branch = "main" # a branch name
 
 - **On every way in:** `settings_set`, onboarding's cards, the dashboard, the command line and a read of `config.toml`, whose old names and [ignored keys](#retired-keys) count too. Nothing is stored, in the file or the record.
 - **The refusal** names the setting, and the line for the file, says where a key belongs and never repeats it: `/home/ana/shop/.tmb/config.toml:4: checks has the shape of a key`. A card's refusal names its question.
-- **The shape** is a vendor's prefix, such as `sk-`, `AIza`, `gsk_`, `xai-`, `ghp_`, `github_pat_` or `AKIA`, followed by enough characters, never a length alone, so a commit hash or a long branch name is taken. Names such as `sk-llama-3-8b-instruct` start with `sk-` too, so it counts only before a vendor's word, as in `sk-ant-`, or before one run of 32 characters or more that holds a digit and no hyphen: the branch `users/sk-add_retry_to_uploader` is taken. **Limit:** `sk-` and a whole commit hash is such a run, so a branch of that name is refused.
+- **The shape** is a vendor's prefix, such as `sk-`, `AIza`, `gsk_`, `xai-`, `ghp_`, `github_pat_` or `AKIA`, followed by enough characters, never a length alone, so a commit hash or a long branch name is taken. Names such as `sk-llama-3-8b-instruct` start with `sk-` too, so it counts only before a vendor's word, as in `sk-ant-`, or before one run of 32 characters or more that holds a digit and no hyphen: the branch `users/sk-add_retry_to_uploader` is taken. `sk-` and a commit's whole hash, 40 or 64 characters of `0-9a-f`, is a name and is taken. **Limit:** where a name and a key cannot be told apart, the key wins: `sk-` and any other such run is refused, 32 characters of `0-9a-f` included, as some vendors' keys have that form.
 - **A private key** counts once the key itself follows its header line. The header alone is taken, so a check may scan for it: `! git grep -e '-----BEGIN RSA PRIVATE KEY-----'`.
 - **Example.** A check that needs a key reads it from the environment: `test -n "$API_KEY" && bun test` is taken, and `API_KEY=<the key itself> bun test` is refused.
 - **If `config.toml` already holds a key**, stored before tmb refused it, every read of the settings is refused, and so every write through tmb. Take the key out of that line by hand, then revoke it with its vendor, as it stood in a plain file.
+- **A key in a comment** of `config.toml` stops no read, since a comment is no setting. `tmb doctor` warns and names its line, never the key.
+- **An address loses its credentials in messages and in the record.** Where the text before a `?`, `#`, `"`, `<` or `>` can be a host, with or without a port, it is one; everything else before the last `@` is credentials and goes. **Limit:** three forms cannot be told from an address with a host, so what follows the mark stays: a password that starts with a port's digits and then a mark, as in `https://ana:123?rest@host`; a login with no colon and a mark in it, as in `https://ana?rest@host`; and a password with an `@` and then a mark after text that can be a host, as in `https://ana:pa@part#rest@host`. Write such a character as its percent code, such as `%3F` for `?`.
+- **In messages** tmb is stricter, as a word lost costs less than a key shown: `sk-` and 16 characters or more is taken out, unless it is a commit's whole hash or plain words in small letters, such as `sk-add-retry-to-uploader`. Each shape reads the text as it came, and all that any of them finds is taken out.
 - **Known limit: a key with no known prefix is not caught.** Nor is an `sk-` key with hyphens in it and no vendor's word, since it looks like a name.
 - **Known limit: a key stored before stays in the setting history**, in the record. tmb takes no old row out, which is one more reason to revoke it.
 
@@ -377,25 +380,33 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 ### `role_hosts`
 
 - **Type:** object: `{"<role>": "<host id>"}`, each role: the id of the host that runs it; the role is `worker`, `reviewer` or one the project created
-- **Default:** unset: each role is the planner's own subagent, as is a role left out, so the planner starts only its own host's agents
+- **Default:** unset: each role is the planner's own subagent, as is a role left out, unless its pair in `role_models` names a server, when `tmb role start` runs it ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model))
 - **Set by:** the planner via `settings_set` only when the Human asks for a role on another host, or the Human by hand in `config.toml`. The map given replaces the old one; `{}` names no host
-- **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host, the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it, which is `tmb role start` with the role, its start line and, for the reviewer, the review picked, the same command as a list in `argv`, and the `folder` to run it in. tmb then runs the host's own command, on the role's model and effort on that host, from [`role_models`](#role_models), and records what the host reports. A docs task has no worker, so its brief carries none. No brief starts a created role: `team_role_list` carries its `startOn`, with the project's main folder as the `folder`. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand. To run one start on another host without changing `role_hosts`, pass `--host <id>` to `tmb role start`, only on the Human's word: it wins over `role_hosts` for that start alone, writes no setting, and refuses any host not set up in the project.
+- **Effect:** The host that runs each role ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). When it is not the calling session's host — or when the role's pair in [`role_models`](#role_models) names a `server`, on the planner's own host as well ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)) — the briefs of `task_start` and `task_brief` (worker) and of `feature_brief` (reviewer) carry `startOn`: the `host`, the `command` that starts it, which is `tmb role start` with the role, its start line and, for the reviewer, the review picked, the same command as a list in `argv`, and the `folder` to run it in. tmb then runs the host's own command, on the role's model and effort on that host, from [`role_models`](#role_models), and records what the host reports. A docs task has no worker, so its brief carries none. No brief starts a created role: `team_role_list` carries its `startOn` under the same rule, with the project's main folder as the `folder`. A host must be set up in the project, a key of [`host_roles`](#host_roles): `settings_set` refuses another, such as `the role worker's host must be a host set up in the project, claude-code or codex, got "cursor"`, and a start refuses one named by hand. To run one start on another host without changing `role_hosts`, pass `--host <id>` to `tmb role start`, only on the Human's word: it wins over `role_hosts` for that start alone, writes no setting, and refuses any host not set up in the project.
 
 ### `role_models`
 
-- **Type:** object: `{"<host id>": {"<role>": {"model": string, "effort"?: string}}}`, each role: a model, and an effort or none; in the file one `[role_models.<host>]` table per host
+- **Type:** object: `{"<host id>": {"<role>": {"model": string, "effort"?: string, "server"?: string}}}`, each role: a model, an effort or none, and a server or none; in the file one `[role_models.<host>]` table per host
 - **Default:** unset: each role runs on its header's default pair, or on the host's counterpart when the host does not know the header's model: for `opus`, `gpt-6.2-sol` in Codex and, in Antigravity, `gemini-4-neon` in tmb's own command and `pro` in a subagent started inside agy ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)). Onboarding offers the pairs the host's adapter recommends
 - **Set by:** the Human, by the planner's card, which records each answer under the host whose models it offered; the planner via `settings_set` on the Human's word, which replaces the maps of the hosts it names and leaves the others
-- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex and Antigravity do, refuses a pair naming another, at its line; Antigravity knows `flash`, `pro` and the ids `agy models` lists, whose effort is part of the id; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. The model `session` runs the role on the session's model and effort. A role left out runs on the default above, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
+- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex and Antigravity do, refuses a pair naming another, at its line; Antigravity knows `flash`, `pro` and the ids `agy models` lists, whose effort is part of the id; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. `server` is optional: the base `http` or `https` address of a local model server, with no user, password, query or hash, stored without a trailing `/`, refused beside `session` and on a host whose adapter takes no server ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). A pair with a server is not checked against the host's known models, is left out of the host's agent files (a subagent runs on its session's own server), and runs through `tmb role start`. The model `session` runs the role on the session's model and effort. A role left out runs on the default above, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
 
 ```toml
-# each role: a model, and an effort or none
+# each role: a model, an effort or none, and a server or none
 [role_models.claude-code]
 worker = { model = "claude-sonnet-5-5", effort = "medium" }
 reviewer = { model = "claude-opus-5-5", effort = "high" }
 
 [role_models.codex]
 worker = { model = "gpt-6.2-sol", effort = "medium" }
+```
+
+With a local server on a host whose adapter takes one:
+
+```toml
+# each role: a model, an effort or none, and a server or none
+[role_models.claude-code]
+worker = { model = "qwen3:8b", server = "http://127.0.0.1:11434" }
 ```
 
 ## Dashboard

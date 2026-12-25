@@ -19,8 +19,8 @@ import { sessionReadingOf } from "./rollout.ts";
 import { sandboxChange } from "./sandbox.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 
-// A role's model on this host is one Codex knows: a pair naming another is refused where it is read or written.
-registerHostModels(HOST_ID, { knownModels: CODEX_MODELS });
+// A role's model on this host is one Codex knows, unless a local server serves it: a pair naming another without a server is refused where it is read or written.
+registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, takesServer: true });
 registerCommandPair(HOST_ID, commandPair);
 // Codex looks for skills from the folder it runs in up to its git root, which for a worktree is the worktree itself.
 registerSkillFile(HOST_ID, (projectDir, name) => path.join(projectDir, FILES.skillsDir, name, FILES.skillFile));

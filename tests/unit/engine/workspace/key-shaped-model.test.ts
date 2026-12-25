@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { hasKeyShape, withoutKeys } from "../../../../src/engine/platform/index.ts";
+import { hasKeyShape, withoutCredentials, withoutKeys } from "../../../../src/engine/platform/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { configFilePath, readProjectSettings, readSettings, registerHostModels, removeRetiredKey, SETTING_NAMES, type SettingName, settingsFromRemoteLists, validateSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
@@ -361,6 +361,14 @@ describe("a key in any setting", () => {
     expect(readSettings(store).checks).toEqual(["bun test"]);
   });
 
+  test("in a comment of config.toml stops no read and no write", () => {
+    writeFileSync(configFilePath(store.folder), `# old: ${KEY}\nbase_branch = "main" # ${KEY}\n`);
+    expect(readSettings(store).base_branch).toBe("main");
+    expect(readProjectSettings(project).base_branch).toBe("main");
+    writeSetting(store, HUMAN, "pr_merger", "human");
+    expect(readSettings(store).pr_merger).toBe("human");
+  });
+
   test("in a row from before config.toml is not copied into the file by another setting's write", () => {
     const old = mkdtempSync(path.join(tmpdir(), "tmb-key-row-"));
     const opened = openCopiedProjectStore(old);
@@ -398,6 +406,8 @@ describe("an ordinary value of a setting", () => {
     ["base_branch", "main"],
     ["base_branch", `release/${HASH}`],
     ["base_branch", HASH.slice(0, 40)],
+    ["base_branch", `users/sk-${HASH.slice(0, 40)}`],
+    ["base_branch", `sk-${HASH}`],
     ["base_branch", "feat/sk-learn-pipeline-for-the-nightly-classifier-and-its-many-reports"],
     ["base_branch", "task-sk-refactor-the-settings-reader-and-every-one-of-its-callers"],
     ["checks", ['test -n "$API_KEY" && bun test', "OPENAI_API_KEY=$OPENAI_API_KEY bun test", "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:?} make e2e", `git diff ${HASH.slice(0, 40)} --stat`, "pytest -k sk-llama-3-8b-instruct", `docker run app@sha256:${HASH}`]],
@@ -457,6 +467,22 @@ describe("the shape of a key in a setting", () => {
     expect(hasKeyShape(`KEY='${key}'`)).toBe(true);
   });
 
+  test.each([
+    ["as many small letters and digits as some vendors' keys have", "0a1b2c3d".repeat(4)],
+    ["one character more than a hash", `${"0a1b2c3d".repeat(5)}0`],
+    ["a hash's length, with a letter no hash has", "0a1b2c3z".repeat(5)],
+    ["a hash's length, with a capital", "0A1b2c3d".repeat(5)],
+  ])("is known after sk- for %s", (_, run) => {
+    const key = ["sk", run].join("-");
+    expect(hasKeyShape(key)).toBe(true);
+    expect(withoutKeys(`it is ${key}.`)).toBe("it is <removed>.");
+  });
+
+  test.each([`sk-${"0a1b2c3d".repeat(5)}`, `sk-${"0a1b2c3d".repeat(8)}`, "sk-add-retry-to-the-uploader", "sk-add_oauth_2_to_uploader"])("is not a name that starts with sk-, which stays in a message (%#)", (name) => {
+    expect(hasKeyShape(`users/${name}`)).toBe(false);
+    expect(withoutKeys(`on users/${name}, pushed`)).toBe(`on users/${name}, pushed`);
+  });
+
   test("a private key's header alone has none", () => {
     expect(hasKeyShape(PRIVATE_HEADER)).toBe(false);
   });
@@ -497,6 +523,135 @@ describe("a private key in a text that is cleaned", () => {
     expect(clean).not.toContain(PIECE);
     expect(clean).toStartWith(`a header, ${PRIVATE_HEADER}, then a key:\n<removed>`);
     expect(clean).toEndWith(AFTER);
+  });
+});
+
+describe("a private key that is cut off", () => {
+  const QUOTED = (text: string): string => text.replaceAll("\n", "\n> ");
+  const SMALL = "ab3cde";
+
+  test.each([
+    ["with a last piece of small letters and digits", `\n${PRIVATE_BODY}\n${SMALL}`],
+    ["with a last piece of small letters", `\n${PRIVATE_BODY}\n${PRIVATE_BODY}\nabcde`],
+    ["quoted, after a line", QUOTED(`\n${PRIVATE_BODY}\n${PRIVATE_BODY}`)],
+    ["quoted, within a line", QUOTED(`\n${PRIVATE_BODY}\n${PIECE}`)],
+    ["quoted, with a last piece of small letters", QUOTED(`\n${PRIVATE_BODY}\n${SMALL}`)],
+    ["with its line ends escaped", `\\n${PRIVATE_BODY}\\n${SMALL}`],
+    ["on one line", ` ${PRIVATE_BODY} ${SMALL}`],
+    ["within its first line, after six letters", "\nMIIEvQ"],
+    ["within its first line, with no digit", "\nMIIEvQIBADANBg"],
+    ["after two letters", "\nMI"],
+    ["encrypted, within its first line", `\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${"0A".repeat(16)}\n\n${SMALL}`],
+    ["encrypted and quoted", QUOTED(`\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${"0A".repeat(16)}\n\n${PRIVATE_BODY}\n${SMALL}`)],
+  ])("leaves none of its characters: %s", (_, body) => {
+    for (const after of ["", "\n", "\n  1a2b3c4 fix the parser\nThen push again.", '"', "…"]) expect(withoutKeys(`it holds ${PRIVATE_HEADER}${body}${after}`)).toBe(`it holds <removed>${after}`);
+  });
+
+  test.each([
+    ["words on the next line", "\nthen push again"],
+    ["a commit's line", "\n1a2b3c4 fix the parser"],
+    ["a quoted line of words", "\n> then push again"],
+  ])("leaves the text after it: %s", (_, after) => {
+    expect(withoutKeys(`${PRIVATE_HEADER}\n${PRIVATE_BODY}${after}`)).toBe(`<removed>${after}`);
+  });
+
+  test.each(["\n> then push again", "\nMain branch first", " > out.txt", "\ndone"])("a header alone stays, with the text after it (%#)", (after) => {
+    expect(withoutKeys(`${PRIVATE_HEADER}${after}`)).toBe(`${PRIVATE_HEADER}${after}`);
+  });
+});
+
+// A key of made-up characters with no order, so a piece of it is in no other text here.
+const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+let state = 7;
+const line = (length: number): string => Array.from({ length }, () => ALPHABET[(state = (state * 1103515245 + 12345) & 0x7fffffff) >>> 25]!).join("");
+
+describe("two secrets, one right after the other", () => {
+  const word = (length: number): string => line(length).replace(/[+/]/g, "7");
+  const VENDORS: [string, () => string][] = [
+    ...["gh" + "p_", "github" + "_pat_", "gl" + "pat-", "s" + "k-", "s" + "k-ant-", "s" + "k-proj-", "s" + "k-kimi-", "xo" + "xb-", "AI" + "za", "gs" + "k_", "xa" + "i-", "h" + "f_"].map((prefix): [string, () => string] => [prefix, () => `${prefix}${word(40)}`]),
+    ["AK" + "IA", () => `${"AK" + "IA"}${word(16).toUpperCase()}`],
+    ["a JSON Web Token", () => `${"ey" + "J"}${word(20)}.${word(20)}.${word(12)}_${word(12)}`],
+    ["a JSON Web Token with a long header", () => `${"ey" + "J"}${word(12)}-${word(20)}.${word(20)}.${word(24)}`],
+  ];
+  const LINE_ENDS = ["\n", "\r\n", "\\n", " ", "\n> "];
+  const body = (lineEnd: string): string => [PRIVATE_HEADER, `MIIE${line(60)}`, line(64), ""].join(lineEnd);
+  const PRIVATE: [string, () => string][] = LINE_ENDS.flatMap((lineEnd): [string, () => string][] => [
+    [`whole, ${JSON.stringify(lineEnd)}`, () => `${body(lineEnd)}${line(20)}==${lineEnd}${PRIVATE_HEADER.replace("BEGIN", "END")}`],
+    [`cut after a line, ${JSON.stringify(lineEnd)}`, () => body(lineEnd).slice(0, -lineEnd.length)],
+    [`cut in its last line, ${JSON.stringify(lineEnd)}`, () => `${body(lineEnd)}${line(8)}B`],
+    [`cut in a long line, ${JSON.stringify(lineEnd)}`, () => `${body(lineEnd)}${line(30)}`],
+  ]);
+  const BETWEEN = [" ", "\n", "\r\n", "\\n", "\\\\n", "\\r\\n", '"', "'", "> ", "\n> "];
+  // A token's shape may take the letter of an escape before it.
+  const ONLY_MARKS = /^(?:<removed>|\s|\\[nr]?|["'>])*$/;
+
+  /** Every ordered pair of `first` and `second`, with each of `between`: nothing of either stays. */
+  function expectNothingLeft(first: readonly [string, () => string][], second: readonly [string, () => string][], between: readonly string[]): void {
+    for (const [a, one] of first)
+      for (const [b, two] of second)
+        for (const mark of between) {
+          const left = withoutKeys(`${one()}${mark}${two()}`);
+          if (!ONLY_MARKS.test(left)) throw new Error(`${a}, then ${JSON.stringify(mark)}, then ${b}: ${left.length} characters stay`);
+        }
+  }
+
+  test("a vendor's key after or before a private key goes whole, with nothing between them too", () => {
+    expectNothingLeft(PRIVATE, VENDORS, ["", ...BETWEEN]);
+    expectNothingLeft(VENDORS, PRIVATE, ["", ...BETWEEN]);
+  });
+
+  test("two private keys, and two vendors' keys, go whole", () => {
+    expectNothingLeft(PRIVATE, PRIVATE, ["", ...BETWEEN]);
+    expectNothingLeft(VENDORS, VENDORS, BETWEEN);
+  });
+
+  test("an address keeps its host beside any key", () => {
+    const ADDRESSES: [string, string][] = [
+      [`https://ana:p?key=${PIECE}@h.example/r`, "https://h.example/r"],
+      [`https://ana@corp.example:pa#${PIECE}@h.example/r`, "https://h.example/r"],
+      [`https://h.example/r?token=${PIECE}&b=2`, "https://h.example/r?b=2"],
+      [`ssh://git:${PIECE}@h.example/r`, "ssh://git@h.example/r"],
+    ];
+    for (const [address, clean] of ADDRESSES)
+      for (const [, secret] of [...PRIVATE, ...VENDORS])
+        for (const mark of [" ", "\n", '"']) {
+          expect(withoutKeys(`${address}${mark}${secret()}`)).toBe(`${clean}${mark}<removed>`);
+          expect(withoutKeys(`${secret()}${mark}${address}`)).toBe(`<removed>${mark}${clean}`);
+        }
+  });
+
+  test("the last piece of a cut-off key goes whatever stands after it", () => {
+    for (const lineEnd of LINE_ENDS)
+      for (const piece of ["Ab", "Ab1cAb1cAb1", "ab3cde", `${line(18)}B`])
+        for (const after of ["_name", "-name", ".md", ".md holds it", "@h", "--", "...", "_", "."]) expect(withoutKeys(`${body(lineEnd)}${piece}${after}`)).toBe(`<removed>${after}`);
+  });
+});
+
+describe("a private key as a value", () => {
+  const LINES = [`MIIE${line(60)}`, line(64), line(30)];
+  const PLACES: [string, string, string][] = [
+    ["a query's private_key", "at https://h.example/r?private_key=", "&b=2"],
+    ["a query's key, at the end", "at https://h.example/r?a=1&key=", ""],
+    ["a form's token", "a=1&token=", "&b=2"],
+    ["a form's first field", "private_key=", "&b=2"],
+    ["a quoted address", "'https://h.example/r?private_key=", "' failed"],
+    ["JSON", '{"key":"', '","b":1}'],
+  ];
+
+  test.each(PLACES)("leaves none of its characters, whole or cut off anywhere: %s", (_, before, after) => {
+    for (const lineEnd of ["\n", "\r\n", "\\n", "\n> ", " "]) {
+      const body = LINES.join(lineEnd);
+      const whole = `${PRIVATE_HEADER}${lineEnd}${body}${lineEnd}${PRIVATE_HEADER.replace("BEGIN", "END")}`;
+      expect(withoutKeys(`${before}${whole}${after}`)).toBe(`${before}<removed>${after}`);
+      expect(withoutKeys(withoutCredentials(`${before}${whole}${after}`))).toBe(`${before}<removed>${after}`);
+      for (let length = 1; length <= body.length; length += 1) {
+        // Only a line end may follow what is taken out: a cut can fall within one.
+        const clean = withoutKeys(`${before}${PRIVATE_HEADER}${lineEnd}${body.slice(0, length)}${after}`);
+        expect(clean).toStartWith(`${before}<removed>`);
+        expect(clean).toEndWith(after);
+        expect(clean.slice(before.length + "<removed>".length, clean.length - after.length)).toMatch(/^(?:\s|\\n?|>)*$/);
+      }
+    }
   });
 });
 
@@ -595,6 +750,12 @@ describe("the shapes on a long text", () => {
     ["a private key's header, then line ends", PEM + filled("\n")],
     ["a private key's header, then backslashes", PEM + filled("\\")],
     ["sk- before letters with no digit", "sk-" + filled("a")],
+    ["a private key's header, then quote marks", PEM + filled("> ")],
+    ["a private key's lines, quoted", PEM + filled(`\n> ${PRIVATE_BODY}`)],
+    ["sk- before words", "sk-" + filled("ab-")],
+    ["an address with no end", "https://" + filled("a?b@")],
+    ["an address of backslashes", `https://${filled("\\")}@h`],
+    ...["://", "?token", "?token=", "&a=", "&token=a&", "a@", "aaaaaaaaaaaaaaaaaaaa@", "ssh://a@"].map((unit) => [`${unit}, repeated`, filled(unit)]),
     ["a private key whose end never closes", PEM + filled("-----END PRIVATE KEY ")],
   ])("are read in linear time (%s)", (_, text) => {
     const start = performance.now();
@@ -603,4 +764,61 @@ describe("the shapes on a long text", () => {
     // About 50 ms on a laptop; the room is for a busy machine.
     expect(performance.now() - start).toBeLessThan(5_000);
   });
+
+  test("take under half a second for 100,000 characters of any kind after any shape's start", () => {
+    const line = `${PEM}\n${PRIVATE_BODY}`;
+    const encrypted = `${PEM}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES`;
+    const starts = [BEGIN, PEM, line, `${line}\nab3`, `${line} ab3`, `${PEM}\nMI`, encrypted, `${encrypted}\nab`, "sk-", "sk-or-v1", "xoxb-", "AIza", "eyJaaaaaaaa.", "https://", "ssh://a:", "https://a?", "https://h?token=", "x&key", `${"a".repeat(20)}@`];
+    const units = [" ", "\n", "\r\n", "\t", ">", "\n> ", "\\", "\\n", "a", "A", "1", "-", "=", ".", "@", "?", "&", '"', "'", "a@", "&a="];
+    for (const start of starts)
+      for (const unit of units) {
+        const text = `${start}${filled(unit).slice(0, 100_000)}!`;
+        const began = performance.now();
+        withoutKeys(text);
+        withoutCredentials(text);
+        hasKeyShape(text);
+        const took = performance.now() - began;
+        if (took >= 500) throw new Error(`${JSON.stringify(unit)} after ${starts.indexOf(start)} took ${took} ms`);
+      }
+  });
+
+  test("hide no credential from a query's cleaning by their length", () => {
+    expect(withoutCredentials(`https://h/r?token=${filled("a")}`)).toBe("https://h/r");
+    expect(withoutCredentials(`https://h/r?a=b${"&token=x".repeat(LENGTH / 5)}`)).toBe("https://h/r?a=b");
+  });
+
+  // Longer units, put together from the shapes' own starts and marks. A shape that reads on from each of them takes
+  // sixteen times as long for four times the text; one that reads each character a fixed number of times, four times.
+  const ADDRESS = "https://" + "a:b";
+  const JWT_START = "ey" + "J";
+  const PARTS = [JWT_START, "AI" + "za", ADDRESS, "ssh://a@", "@", "&token=x@", "'", ".aaaaaaaa", PEM, PRIVATE_BODY, BEGIN];
+  const UNITS = [...PARTS, ...PARTS.flatMap((one) => PARTS.map((two) => one + two))];
+  const took = (text: string): number => {
+    const began = performance.now();
+    withoutKeys(text);
+    withoutCredentials(text);
+    hasKeyShape(text);
+    return performance.now() - began;
+  };
+  test.each([
+    ["nothing", ""],
+    ["a private key's header", PEM],
+    ["an address", ADDRESS],
+    ["a query field", "https://h?token="],
+  ])("grow about linearly with units of several shapes after %s", (_, start) => {
+    for (const unit of UNITS)
+      for (const end of ["+", "@h"]) {
+        const text = (length: number): string => start + unit.repeat(Math.ceil(length / unit.length)).slice(0, length) + end;
+        // What takes half a second at 100,000 characters by growing with the square takes 30 ms at 25,000: only the slow ones are read at both lengths.
+        if (took(text(25_000)) < 15) continue;
+        // A busy machine can hold up one reading, so the fastest of up to five counts.
+        let [short, long] = [Infinity, Infinity];
+        const grows = (): boolean => {
+          short = Math.min(short, took(text(25_000)));
+          long = Math.min(long, took(text(100_000)));
+          return long > 250 && long / short > 8;
+        };
+        if ([1, 2, 3, 4, 5].every(grows)) throw new Error(`${JSON.stringify(unit)} and ${JSON.stringify(end)} grow ${(long / short).toFixed(1)} times, to ${long.toFixed(0)} ms`);
+      }
+  }, 60_000);
 });

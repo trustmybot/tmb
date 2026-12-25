@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { adapter, roleFiles, settingsFile, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
-import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
-import { isTmbFile, roleFileLimits, roleFileText, tmbToolNames, type ToolServerInstall } from "../../../../src/adapters/claude-code/role-files.ts";
+import { CHECKSUM_LINE_PREFIX, LOCAL_RUN, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
+import { isTmbFile, roleCommand, roleFileLimits, roleFileText, tmbToolNames, type ToolServerInstall } from "../../../../src/adapters/claude-code/role-files.ts";
 import { isKeptGap } from "../../../../src/adapters/index.ts";
 import type { SubagentRole } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
@@ -499,5 +499,290 @@ describe("adapter setup and remove with roles", () => {
     expect(adapter.wiringGaps!(project, BINARY)).toContain(`${path.join(".claude", "agents", "worker.md")} is not this version's worker role`);
     adapter.setup(project, BINARY);
     expect(readFileSync(roleFiles.filePath(project, "worker"), "utf8")).toMatch(/^isolation: "worktree"$/m);
+  });
+});
+
+describe("roleCommand", () => {
+  const WORKER = { name: "worker", model: "claude-opus-5-5", effort: "medium" } as const;
+  const BASE_HEAD = ["claude", "-p", "task_id=1", "--agent", "worker", "--model", "claude-opus-5-5", "--effort", "medium"];
+  const BASE_TAIL = ["--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "mcp__tmb"];
+
+  function flagValue(argv: readonly string[], flag: string): string | undefined {
+    const index = argv.indexOf(flag);
+    return index === -1 ? undefined : argv[index + 1];
+  }
+
+  test("in a workspace folder in no git work tree, names the project folder, tmb's hooks alone and tmb's tool server for a role in a worktree", () => {
+    adapter.setup(project, BINARY);
+    const settingsPath = settingsFile.path(project);
+    const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks: Record<string, { matcher?: string; hooks: unknown[] }[]>; [key: string]: unknown };
+    raw.env = { SECRET_TOKEN: "keep-out" };
+    raw.permissions = { allow: ["Bash(ls)"] };
+    raw.hooks.SessionStart!.unshift({ matcher: "startup", hooks: [{ type: "command", command: "echo human-session" }] });
+    raw.hooks.PreToolUse![0]!.hooks.push({ type: "command", command: "echo human-guard" });
+    raw.hooks.Notification = [{ hooks: [{ type: "command", command: "echo human-notify" }] }];
+    writeFileSync(settingsPath, JSON.stringify(raw, null, 2));
+
+    const worktree = path.join(project, ".tmb", "worktrees", "a");
+    mkdirSync(worktree, { recursive: true });
+
+    const { argv } = adapter.roleCommand(WORKER, "task_id=1", worktree, project);
+    expect(argv.slice(0, BASE_HEAD.length)).toEqual(BASE_HEAD);
+    expect(argv.slice(-BASE_TAIL.length)).toEqual(BASE_TAIL);
+    expect(flagValue(argv, "--add-dir")).toBe(project);
+
+    const settingsJson = flagValue(argv, "--settings");
+    expect(settingsJson).toBeDefined();
+    expect(settingsJson).not.toContain("SECRET_TOKEN");
+    expect(settingsJson).not.toContain("human-session");
+    expect(settingsJson).not.toContain("human-guard");
+    expect(settingsJson).not.toContain("human-notify");
+    const parsedSettings = JSON.parse(settingsJson!) as Record<string, unknown>;
+    expect(Object.keys(parsedSettings)).toEqual(["hooks"]);
+    const hooks = parsedSettings.hooks as Record<string, { matcher?: string; hooks: { command: string }[] }[]>;
+    expect(hooks.Notification).toBeUndefined();
+    expect(hooks.SessionStart).toHaveLength(2);
+    expect(hooks.PreToolUse).toHaveLength(1);
+    expect(hooks.PreToolUse![0]!.matcher).toBe(raw.hooks.PreToolUse![0]!.matcher);
+    expect(hooks.PreToolUse![0]!.hooks).toHaveLength(1);
+
+    const mcpJson = flagValue(argv, "--mcp-config");
+    expect(mcpJson).toBeDefined();
+    expect(JSON.parse(mcpJson!)).toEqual({
+      mcpServers: { tmb: { command: BINARY[0], args: ["mcp", "--host", "claude-code"] } },
+    });
+  });
+
+  test("in a project of one repo, for a role in the project folder, or with no projectDir, the command is unchanged", () => {
+    const expected = [...BASE_HEAD, ...BASE_TAIL];
+    // No projectDir given.
+    expect(roleCommand(WORKER, "task_id=1").argv).toEqual(expected);
+
+    // Workspace folder, but role runs in the project folder itself (such as a created agent).
+    adapter.setup(project, BINARY);
+    expect(adapter.roleCommand(WORKER, "task_id=1", project, project).argv).toEqual(expected);
+
+    // Project of one repo: project folder is a git work tree.
+    expect(spawnSync("git", ["init", "-q"], { cwd: project, timeout: 10_000 }).status).toBe(0);
+    const worktree = path.join(project, ".tmb", "worktrees", "a");
+    mkdirSync(worktree, { recursive: true });
+    expect(adapter.roleCommand(WORKER, "task_id=1", worktree, project).argv).toEqual(expected);
+  });
+
+  test("writes no file and leaves out --settings or --mcp-config when its file is absent or cannot be read", () => {
+    const worktree = path.join(project, ".tmb", "worktrees", "a");
+    mkdirSync(worktree, { recursive: true });
+
+    // Neither file exists yet.
+    const empty = adapter.roleCommand(WORKER, "task_id=1", worktree, project).argv;
+    expect(empty).toEqual([...BASE_HEAD, "--add-dir", project, ...BASE_TAIL]);
+    expect(readdirSync(worktree)).toEqual([]);
+    expect(existsSync(settingsFile.path(project))).toBe(false);
+    expect(existsSync(path.join(project, ".mcp.json"))).toBe(false);
+
+    // Both files exist but cannot be read as JSON.
+    mkdirSync(path.dirname(settingsFile.path(project)), { recursive: true });
+    writeFileSync(settingsFile.path(project), "{ not json");
+    writeFileSync(path.join(project, ".mcp.json"), "{ not json");
+    const broken = adapter.roleCommand(WORKER, "task_id=1", worktree, project).argv;
+    expect(broken).toEqual([...BASE_HEAD, "--add-dir", project, ...BASE_TAIL]);
+    expect(readdirSync(worktree)).toEqual([]);
+    expect(readFileSync(settingsFile.path(project), "utf8")).toBe("{ not json");
+    expect(readFileSync(path.join(project, ".mcp.json"), "utf8")).toBe("{ not json");
+  });
+
+  describe("on a local model server", () => {
+    const SERVER = "http://127.0.0.1:11434";
+    const LIST_FLAGS = new Set(["--add-dir", "--mcp-config", "--tools", "--disallowedTools", "--allowedTools"]);
+    const WORKER_TOOLS = ["task_brief", "task_close", "code_graph_find", "code_graph_symbol"];
+    const REVIEWER_TOOLS = ["feature_brief", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"];
+
+    function flagCount(argv: readonly string[], flag: string): number {
+      return argv.filter((arg) => arg === flag).length;
+    }
+
+    /** Verifies no two variadic list flags sit adjacent in `argv` and `--allowedTools` is last. */
+    function expectSafeListFlags(argv: readonly string[]): void {
+      const flags = argv.filter((arg) => arg.startsWith("--") || arg === "-p");
+      for (let i = 0; i < flags.length - 1; i++) {
+        expect(LIST_FLAGS.has(flags[i]!) && LIST_FLAGS.has(flags[i + 1]!)).toBe(false);
+      }
+      expect(flags.at(-1)).toBe("--allowedTools");
+    }
+
+    test("leaves a role with no server with no env", () => {
+      expect(roleCommand(WORKER, "task_id=1").env).toBeUndefined();
+    });
+
+    test("for a worker in a single-repo project, maps the older model name, sets the effort, limits tools and scrubs env", () => {
+      expect(spawnSync("git", ["init", "-q"], { cwd: project, timeout: 10_000 }).status).toBe(0);
+      adapter.setup(project, BINARY);
+      const worktree = path.join(project, ".tmb", "worktrees", "a");
+      mkdirSync(worktree, { recursive: true });
+
+      const role = {
+        name: "worker",
+        model: "gpt-oss:20b",
+        effort: "low",
+        server: SERVER,
+        capabilities: ["read-files", "edit-files", "run-commands"] as const,
+      };
+      const { argv, env } = adapter.roleCommand(role, "task_id=1", worktree, project);
+
+      expectSafeListFlags(argv);
+      const workerPrompt = flagValue(argv, "-p");
+      expect(workerPrompt).toBe(
+        `task_id=1\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
+      );
+      expect(workerPrompt?.split("\n")[0]).toBe("task_id=1");
+      expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
+      expect(flagValue(argv, "--effort")).toBe("low");
+      expect(argv).not.toContain("--add-dir");
+      expect(argv).toContain("--disable-slash-commands");
+      expect(argv).toContain("--strict-mcp-config");
+      expect(flagValue(argv, "--tools")).toBe("Read,Edit,Write,Bash");
+
+      expect(flagCount(argv, "--settings")).toBe(1);
+      const parsedSettings = JSON.parse(flagValue(argv, "--settings")!) as Record<string, unknown>;
+      const blankedEnv = Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, ""]));
+      expect(parsedSettings).toEqual({
+        customHeadersHelper: "",
+        modelOverrides: { [LOCAL_RUN.model]: "gpt-oss:20b" },
+        env: {
+          ...blankedEnv,
+          ANTHROPIC_BASE_URL: SERVER,
+          ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
+          ANTHROPIC_API_KEY: "",
+          CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+        },
+      });
+
+      expect(flagCount(argv, "--mcp-config")).toBe(1);
+      expect(JSON.parse(flagValue(argv, "--mcp-config")!)).toEqual({
+        mcpServers: { tmb: { type: "stdio", command: BINARY[0], args: ["mcp", "--host", "claude-code"], env: {} } },
+      });
+
+      const disallowed = new Set(flagValue(argv, "--disallowedTools")!.split(","));
+      for (const tool of WORKER_TOOLS) expect(disallowed.has(`mcp__tmb__${tool}`)).toBe(false);
+      for (const extra of ["feature_brief", "feature_review", "feature_start", "issue_get", "task_start", "code_graph_impact", "code_graph_map", "settings_set"]) {
+        expect(disallowed.has(`mcp__tmb__${extra}`)).toBe(true);
+      }
+
+      expect(env).toEqual({
+        ANTHROPIC_BASE_URL: SERVER,
+        ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
+        ANTHROPIC_API_KEY: "",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+        CLAUDE_CODE_ENTRYPOINT: undefined,
+        CLAUDE_CODE_OAUTH_TOKEN: undefined,
+        CLAUDE_CODE_USE_BEDROCK: undefined,
+        CLAUDE_CODE_USE_VERTEX: undefined,
+        CLAUDE_CODE_USE_FOUNDRY: undefined,
+        ANTHROPIC_CUSTOM_HEADERS: undefined,
+        ANTHROPIC_MODEL: undefined,
+        ANTHROPIC_DEFAULT_OPUS_MODEL: undefined,
+        ANTHROPIC_DEFAULT_SONNET_MODEL: undefined,
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: undefined,
+        CLAUDE_CODE_SUBAGENT_MODEL: undefined,
+      });
+    });
+
+    test("for a reviewer in a multi-repo workspace, merges hooks into one --settings, keeps one --mcp-config, omits --effort when absent, and uses reviewer tools", () => {
+      adapter.setup(project, BINARY);
+      const settingsPath = settingsFile.path(project);
+      const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks: Record<string, { matcher?: string; hooks: unknown[] }[]>; [key: string]: unknown };
+      raw.env = { SECRET_TOKEN: "keep-out" };
+      raw.hooks.SessionStart!.unshift({ matcher: "startup", hooks: [{ type: "command", command: "echo human-session" }] });
+      writeFileSync(settingsPath, JSON.stringify(raw, null, 2));
+
+      const worktree = path.join(project, ".tmb", "worktrees", "review");
+      mkdirSync(worktree, { recursive: true });
+
+      const role = {
+        name: "reviewer",
+        model: "qwen3:32b",
+        server: SERVER,
+        capabilities: ["read-files", "run-commands"] as const,
+      };
+      const { argv } = adapter.roleCommand(role, "feature=feat/x", worktree, project);
+
+      expectSafeListFlags(argv);
+      const reviewerPrompt = flagValue(argv, "-p");
+      expect(reviewerPrompt).toBe(
+        `feature=feat/x\n\nDo the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
+      );
+      expect(reviewerPrompt?.split("\n")[0]).toBe("feature=feat/x");
+      expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
+      expect(argv).not.toContain("--effort");
+      expect(flagValue(argv, "--add-dir")).toBe(project);
+      expect(flagValue(argv, "--tools")).toBe("Read,Bash");
+      expect(argv).toContain("--strict-mcp-config");
+      expect(argv).toContain("--disable-slash-commands");
+
+      expect(flagCount(argv, "--settings")).toBe(1);
+      const settingsRaw = flagValue(argv, "--settings")!;
+      expect(settingsRaw).not.toContain("SECRET_TOKEN");
+      expect(settingsRaw).not.toContain("human-session");
+      const parsedSettings = JSON.parse(settingsRaw) as { customHeadersHelper?: unknown; hooks?: unknown; modelOverrides?: unknown; env?: unknown };
+      expect(Object.keys(parsedSettings).sort()).toEqual(["customHeadersHelper", "env", "hooks", "modelOverrides"]);
+      expect(parsedSettings.customHeadersHelper).toBe("");
+      expect(parsedSettings.modelOverrides).toEqual({ [LOCAL_RUN.model]: "qwen3:32b" });
+      expect(parsedSettings.env).toEqual({
+        ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, ""])),
+        ANTHROPIC_BASE_URL: SERVER,
+        ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
+        ANTHROPIC_API_KEY: "",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "64000",
+      });
+
+      expect(flagCount(argv, "--mcp-config")).toBe(1);
+      expect(JSON.parse(flagValue(argv, "--mcp-config")!)).toEqual({
+        mcpServers: { tmb: { command: BINARY[0], args: ["mcp", "--host", "claude-code"] } },
+      });
+
+      const disallowed = new Set(flagValue(argv, "--disallowedTools")!.split(","));
+      for (const tool of REVIEWER_TOOLS) expect(disallowed.has(`mcp__tmb__${tool}`)).toBe(false);
+      for (const extra of ["task_brief", "task_close", "task_start", "feature_start", "code_graph_map", "settings_set"]) {
+        expect(disallowed.has(`mcp__tmb__${extra}`)).toBe(true);
+      }
+    });
+
+    test("for a created role, keeps every tmb tool its permissions allow and passes empty --tools when it has no capabilities", () => {
+      adapter.setup(project, BINARY);
+      const designer = {
+        name: "designer",
+        model: "gpt-oss:20b",
+        effort: "medium",
+        server: SERVER,
+        capabilities: ["read-files", "edit-files", "run-commands"] as const,
+        permissions: ["record.read", "code_graph.read"] as const,
+      };
+      const { argv } = adapter.roleCommand(designer, "agent=designer\nDraw it.", project, project);
+
+      expectSafeListFlags(argv);
+      const designerPrompt = flagValue(argv, "-p");
+      expect(designerPrompt).toBe(
+        `agent=designer\nDraw it.\n\nDo the whole work now, without asking anything. On each call to a tool of tmb's, pass role "designer". Leave out each optional input of a tool that you do not need.`,
+      );
+      expect(designerPrompt?.split("\n")[0]).toBe("agent=designer");
+      expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
+      expect(flagValue(argv, "--effort")).toBe("medium");
+      expect(flagValue(argv, "--tools")).toBe("Read,Edit,Write,Bash");
+      expect(flagCount(argv, "--settings")).toBe(1);
+      expect(flagCount(argv, "--mcp-config")).toBe(1);
+
+      const disallowed = new Set(flagValue(argv, "--disallowedTools")!.split(","));
+      // Permitted tools stay available to the created role.
+      for (const allowed of ["task_brief", "issue_get", "feature_list", "code_graph_find", "code_graph_impact"]) {
+        expect(disallowed.has(`mcp__tmb__${allowed}`)).toBe(false);
+      }
+      // Unpermitted tools are disallowed.
+      for (const denied of ["task_close", "feature_start", "feature_review", "feature_waive"]) {
+        expect(disallowed.has(`mcp__tmb__${denied}`)).toBe(true);
+      }
+
+      const noCaps = adapter.roleCommand({ ...designer, capabilities: [] }, "agent=designer", project, project);
+      expect(flagValue(noCaps.argv, "--tools")).toBe("");
+    });
   });
 });

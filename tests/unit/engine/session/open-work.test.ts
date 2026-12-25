@@ -90,6 +90,13 @@ describe("broken extensions at session start (trustmybot/tmb#468)", () => {
     expect(lines).toEqual(["- agent designer (source written in the project)", "- tool_server db (source npm:db-mcp@2.1.0)"]);
   });
 
+  test("leaves the credentials out of a source an older tmb recorded with them", () => {
+    store.recordExtensionInstall({ kind: "skill", name: "pdf-forms", source: "https://ana:made-up-secret@example.com/o/r.git#pdf@abc", broken: true }, HUMAN);
+    const told = openWork(store, OPEN_WORK_MAX);
+    expect(told).toContain("- skill pdf-forms (source https://example.com/o/r.git#pdf@abc)");
+    expect(told).not.toContain("made-up-secret");
+  });
+
   test("says nothing of extensions when none is broken", () => {
     const none = openWork(store, OPEN_WORK_MAX);
     store.recordExtensionInstall({ kind: "agent", name: "designer", source: null }, HUMAN);
