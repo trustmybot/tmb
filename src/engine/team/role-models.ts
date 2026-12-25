@@ -1,7 +1,9 @@
 // The model and effort each subagent role runs on. The project stores a pair per role; the host's
 // adapter names the pairs it offers and writes each role's pair into the host's role definitions.
 // The engine names no host and no model: it stores what it is given.
+import type { Permission } from "../gates/index.ts";
 import { type HostRoleModels, type RoleModel, SESSION_MODEL, SettingError } from "../workspace/index.ts";
+import type { Capability } from "./prompt-types.ts";
 
 /**
  * The model a role stores to run on the session's model and effort, whatever the role's header names.
@@ -39,8 +41,15 @@ export type ModelAdvice = {
   readonly startOn: string;
 };
 
-/** What a host's run of a role is built from: the role's name, its model and effort on that host, and the local server's base address when a local server serves it. */
-export type RoleRun = { readonly name: string; readonly model?: string; readonly effort?: string; readonly server?: string };
+/** What a host's run of a role is built from: the role's name, its model and effort on that host, the local server's base address when a local server serves it, and its capabilities and permissions when known. */
+export type RoleRun = {
+  readonly name: string;
+  readonly model?: string;
+  readonly effort?: string;
+  readonly server?: string;
+  readonly capabilities?: readonly Capability[];
+  readonly permissions?: readonly Permission[];
+};
 
 /**
  * A host's command: its argv, what it reads on stdin (which is ended at once when there is none),

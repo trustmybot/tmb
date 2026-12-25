@@ -3,9 +3,9 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, type RoleRun, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, LOCAL_ROLE_TOOLS, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
-import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
 import { ToolServer } from "./tool-server.ts";
 
@@ -152,10 +152,90 @@ function workspaceContextFlags(projectDir: string, settings: SettingsFile, toolS
 }
 
 /**
+ * Claude Code's own built-in tools for a role running on a local model: a short list keeps a small
+ * model fast and focused (Read; Edit and Write; Bash).
+ */
+const LOCAL_CAPABILITY_TOOLS: Readonly<Record<Capability, readonly string[]>> = {
+  "read-files": ["Read"],
+  "edit-files": ["Edit", "Write"],
+  "run-commands": ["Bash"],
+};
+
+function localBuiltInTools(capabilities: readonly Capability[] = []): string[] {
+  return CAPABILITIES.filter((capability) => capabilities.includes(capability)).flatMap((capability) => LOCAL_CAPABILITY_TOOLS[capability]);
+}
+
+function localDisallowedTmbTools(role: RoleRun): string[] {
+  const allTools = [...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()];
+  const permissions = new Set(role.permissions ?? defaultPermissions(role.name));
+  const outOfReach = new Set(toolsOutOfReach(permissions));
+  const needed = LOCAL_ROLE_TOOLS[role.name];
+  const keep = needed === undefined ? null : new Set(needed);
+  return allTools
+    .filter((tool) => outOfReach.has(tool) || (keep !== null && !keep.has(tool)))
+    .flatMap((tool) => tmbToolNames(tool, { kind: "project" }));
+}
+
+function localRoleCommand(
+  role: RoleRun & { readonly server: string },
+  prompt: string,
+  workspaceOutside: boolean,
+  projectDir: string | undefined,
+  settings: SettingsFile,
+  toolServer: ToolServer,
+): HostCommand {
+  const localEnv: Record<string, string> = {
+    ANTHROPIC_BASE_URL: role.server,
+    ANTHROPIC_AUTH_TOKEN: LOCAL_RUN.authToken,
+    ANTHROPIC_API_KEY: "",
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(LOCAL_RUN.autoCompactWindow),
+  };
+  const env: Record<string, string | undefined> = {
+    ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])),
+    ...localEnv,
+  };
+  const hooks = workspaceOutside && projectDir !== undefined ? settings.tmbHooks(projectDir) : null;
+  const inlineSettings: Record<string, unknown> = {
+    ...(hooks === null ? {} : { hooks }),
+    ...(role.model === undefined ? {} : { modelOverrides: { [LOCAL_RUN.model]: role.model } }),
+    env: localEnv,
+  };
+  const entry = projectDir === undefined ? null : toolServerEntry(toolServer, projectDir);
+  const builtInTools = localBuiltInTools(role.capabilities);
+  const disallowed = localDisallowedTmbTools(role);
+
+  // List flags (--add-dir, --mcp-config, --tools, --disallowedTools, --allowedTools) take every
+  // word after them, so each is separated by a non-list flag and --allowedTools stays last.
+  const argv = [
+    HOST_COMMAND,
+    ROLE_RUN.print,
+    prompt,
+    ROLE_RUN.agent,
+    role.name,
+    ROLE_RUN.model,
+    LOCAL_RUN.model,
+    ...(role.effort === undefined ? [] : [ROLE_RUN.effort, role.effort]),
+    ...(workspaceOutside && projectDir !== undefined ? [ROLE_RUN.addFolder, projectDir] : []),
+    ROLE_RUN.settings,
+    JSON.stringify(inlineSettings),
+    ...(entry === null ? [] : [ROLE_RUN.mcpConfig, JSON.stringify({ mcpServers: { [SERVER_KEY]: entry } })]),
+    ROLE_RUN.strictMcpConfig,
+    ROLE_RUN.tools,
+    builtInTools.join(","),
+    ROLE_RUN.disableSlashCommands,
+    ...(disallowed.length === 0 ? [] : [ROLE_RUN.disallowedTools, disallowed.join(",")]),
+    ...ROLE_RUN.output,
+    ...ROLE_RUN.permissions,
+  ];
+  return { argv, env };
+}
+
+/**
  * `claude -p` as the role, telling its run as JSON lines, on its model and effort; the session's pair
  * names neither, so Claude Code picks its own. In a workspace folder in no git work tree, a role running
  * in another folder (such as a repo's worktree) gets the project folder's agents and skills via `--add-dir`,
- * tmb's own hooks via `--settings`, and tmb's tool server via `--mcp-config`.
+ * tmb's own hooks via `--settings`, and tmb's tool server via `--mcp-config`. When `role.server` is set,
+ * the command points Claude Code at that local server with a short tool list and scrubbed credentials.
  */
 export function roleCommand(
   role: RoleRun,
@@ -164,11 +244,21 @@ export function roleCommand(
   projectDir?: string,
   parts: { settings?: SettingsFile; toolServer?: ToolServer } = {},
 ): HostCommand {
+  const workspaceOutside = projectDir !== undefined && folder !== undefined && !sameFolder(folder, projectDir) && !inGitWorkTree(projectDir);
+  if (role.server !== undefined) {
+    return localRoleCommand(
+      role as RoleRun & { readonly server: string },
+      prompt,
+      workspaceOutside,
+      projectDir,
+      parts.settings ?? new SettingsFile(),
+      parts.toolServer ?? new ToolServer(),
+    );
+  }
   const { model, effort } = commandPair(role);
-  const workspaceFlags =
-    projectDir !== undefined && folder !== undefined && !sameFolder(folder, projectDir) && !inGitWorkTree(projectDir)
-      ? workspaceContextFlags(projectDir, parts.settings ?? new SettingsFile(), parts.toolServer ?? new ToolServer())
-      : [];
+  const workspaceFlags = workspaceOutside
+    ? workspaceContextFlags(projectDir, parts.settings ?? new SettingsFile(), parts.toolServer ?? new ToolServer())
+    : [];
   const argv = [
     HOST_COMMAND,
     ROLE_RUN.print,

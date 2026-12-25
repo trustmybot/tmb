@@ -1,6 +1,6 @@
 // Pre-flight check of a local model server before a host starts, and pair comparison with `server`.
 import { describe, expect, test } from "bun:test";
-import { checkLocalModel, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, registerHostModels, sameRoleModel, subagentRolesOf, withRoleModels } from "../../../../src/engine/index.ts";
+import { checkLocalModel, LOCAL_ROLE_TOOLS, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, OPERATIONS, registerHostModels, sameRoleModel, servedCodeGraphToolNames, subagentRolesOf, withRoleModels } from "../../../../src/engine/index.ts";
 import { openRecord } from "../../../lib/record.ts";
 
 const SERVER = "http://127.0.0.1:11434";
@@ -107,6 +107,19 @@ describe("sameRoleModel and withRoleModels with server", () => {
       unsetRecord.close();
       localRecord.close();
       registerHostModels("host-local-files", {});
+    }
+  });
+});
+
+describe("LOCAL_ROLE_TOOLS", () => {
+  test("names the short tool lists for the worker and the reviewer, each a served tmb tool, and leaves created roles out", () => {
+    expect(LOCAL_ROLE_TOOLS).toEqual({
+      worker: ["task_brief", "task_close", "code_graph_find", "code_graph_symbol"],
+      reviewer: ["feature_brief", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
+    });
+    const allTools = new Set([...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()]);
+    for (const tools of Object.values(LOCAL_ROLE_TOOLS)) {
+      for (const tool of tools) expect(allTools.has(tool)).toBe(true);
     }
   });
 });

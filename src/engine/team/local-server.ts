@@ -5,6 +5,16 @@
 /** How long each request to the local server waits before timing out. */
 export const LOCAL_SERVER_TIMEOUT_MS = 3_000;
 
+/**
+ * The tmb tools each shipped role needs when running on a local model: a long tool list slows
+ * down and confuses a small model (trustmybot/tmb#1089). A created role is not listed here and
+ * keeps every tool its permissions allow.
+ */
+export const LOCAL_ROLE_TOOLS: Readonly<Record<string, readonly string[]>> = {
+  worker: ["task_brief", "task_close", "code_graph_find", "code_graph_symbol"],
+  reviewer: ["feature_brief", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
+};
+
 /** The fetch function used to reach a local server; injected in tests. */
 export type LocalServerFetch = (input: string, init?: RequestInit) => Promise<Response>;
 

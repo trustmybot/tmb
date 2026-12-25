@@ -20,7 +20,7 @@ import { providerOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile
 import { WorktreeLinks } from "./worktree-links.ts";
 
 // A role_models of roles straight to pairs is the shape this host's files had before one table per host; it names no model list, as Claude Code takes a full ID or an alias.
-registerHostModels(HOST_ID, { readsOldRoleModels: true });
+registerHostModels(HOST_ID, { readsOldRoleModels: true, takesServer: true });
 registerCommandPair(HOST_ID, commandPair);
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */

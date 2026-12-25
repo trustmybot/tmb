@@ -100,10 +100,11 @@ export function hostStartPlan(store: Store, projectDir: string, request: RoleSta
   if (run === undefined) throw refused(`this project has no role ${role}`);
   const local = localStartOf(host, role, request, settings);
   const folder = folderOf(store, projectDir, host, request);
+  const { effort: _effort, ...withoutEffort } = run;
   const target: RoleRun =
     local === undefined
       ? run
-      : { name: run.name, model: local.model, ...(local.effort === undefined ? {} : { effort: local.effort }), server: local.server };
+      : { ...withoutEffort, model: local.model, ...(local.effort === undefined ? {} : { effort: local.effort }), server: local.server };
   return {
     host,
     ...roleCommandOf(host)!(target, review === undefined ? prompt : `${prompt}\n\nReview: ${review}.`, folder, projectDir),

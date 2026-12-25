@@ -2,7 +2,7 @@
 // through the real `tmb hook` and writes a recorded run, and the record then holds what the host reported.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapterById, HOST_ADAPTERS, type HostAdapter, type HostRunReader, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
@@ -632,7 +632,16 @@ describe("a role on a local model server through RoleStarter", () => {
 
     const code = await starter.start(project, { role: "worker", prompt: `task_id=${task}`, host: LOCAL_HOST });
     expect({ code, out, err }).toEqual({ code: 0, out: ["Done locally."], err: [] });
-    expect(seenRuns).toEqual([{ name: "worker", model: "qwen3:8b", effort: "low", server: serverUrl() }]);
+    expect(seenRuns).toEqual([
+      expect.objectContaining({
+        name: "worker",
+        model: "qwen3:8b",
+        effort: "low",
+        server: serverUrl(),
+        capabilities: ["read-files", "edit-files", "run-commands"],
+        permissions: expect.arrayContaining(["record.read", "task.close", "code_graph.read"]),
+      }),
+    ]);
     expect(JSON.parse(readFileSync(seenFile, "utf8"))).toEqual({
       start: { line: `task_id=${task}`, id: expect.any(String), requestedModel: "qwen3:8b", effort: "low" },
       added: serverUrl(),
@@ -693,5 +702,84 @@ describe("a role on a local model server through RoleStarter", () => {
       expect(run!.amount).toEqual({ lines: [], missing: [{ model: "qwen3:latest", day: usedAt.slice(0, 10), why: "no_price" }] });
       expect(store.sessionOf(LOCAL_HOST, hostSessionId)?.provider).toBe("local");
     });
+  });
+
+  test.skipIf(!POSIX)("through `tmb role start` on claude-code, strips CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_OAUTH_TOKEN and ANTHROPIC_API_KEY and passes the server address", async () => {
+    const task = withStore((store) => {
+      writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
+      return appendOpenTask(store, project, PLANNER);
+    });
+    adapterById("claude-code").setup(project, [process.execPath, CLI_ENTRY]);
+    const settingsPath = path.join(project, ".claude", "settings.local.json");
+    const settingsBefore = readFileSync(settingsPath, "utf8");
+
+    const seenFile = path.join(project, "claude-local-seen.json");
+    const binDir = path.join(project, "local-claude-bin");
+    mkdirSync(binDir, { recursive: true });
+    const runnerScript = path.join(binDir, "stand-in.ts");
+    const outputFile = hostRunFile("claude-code");
+    const session = hostRunSession("claude-code");
+    writeFileSync(
+      runnerScript,
+      `
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+const cwd = process.cwd();
+const hook = (name: string, payload: Record<string, unknown>) =>
+  spawnSync(${JSON.stringify(process.execPath)}, [${JSON.stringify(CLI_ENTRY)}, "hook", name, "--host", "claude-code"], { cwd, input: JSON.stringify(payload), encoding: "utf8" });
+hook("session-start", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "SessionStart", transcript_path: "/none", source: "startup" });
+hook("stop", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "Stop", transcript_path: "/none" });
+writeFileSync(${JSON.stringify(seenFile)}, JSON.stringify({
+  args: process.argv.slice(2),
+  hasEntrypoint: Object.hasOwn(process.env, "CLAUDE_CODE_ENTRYPOINT"),
+  hasOauthToken: Object.hasOwn(process.env, "CLAUDE_CODE_OAUTH_TOKEN"),
+  apiKey: process.env.ANTHROPIC_API_KEY ?? null,
+  baseUrl: process.env.ANTHROPIC_BASE_URL ?? null,
+  authToken: process.env.ANTHROPIC_AUTH_TOKEN ?? null,
+  compactWindow: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ?? null,
+}));
+process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
+`,
+    );
+    const claudeBin = path.join(binDir, "claude");
+    writeFileSync(claudeBin, `#!/bin/sh\nexec '${process.execPath}' '${runnerScript}' "$@"\n`);
+    chmodSync(claudeBin, 0o755);
+
+    const callerEnv = withParentClimb({
+      ...process.env,
+      PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+      CLAUDE_CODE_ENTRYPOINT: "claude-desktop",
+      CLAUDE_CODE_OAUTH_TOKEN: "oauth-user-secret",
+      ANTHROPIC_API_KEY: "sk-ant-user-secret",
+    }) as Record<string, string>;
+    // Async spawn so this process's Bun.serve answers the child's pre-flight /v1/models check.
+    const child = Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", "worker", `task_id=${task}`, "--host", "claude-code", "--server", serverUrl(), "--model", "qwen3:8b"], {
+      cwd: project,
+      env: callerEnv,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+
+    const seen = JSON.parse(readFileSync(seenFile, "utf8")) as {
+      args: string[];
+      hasEntrypoint: boolean;
+      hasOauthToken: boolean;
+      apiKey: string | null;
+      baseUrl: string | null;
+      authToken: string | null;
+      compactWindow: string | null;
+    };
+    expect(seen.hasEntrypoint).toBe(false);
+    expect(seen.hasOauthToken).toBe(false);
+    expect(seen.apiKey).toBe("");
+    expect(seen.baseUrl).toBe(serverUrl());
+    expect(seen.authToken).toBe("tmb-local");
+    expect(seen.compactWindow).toBe("64000");
+    expect(seen.args[seen.args.indexOf("--model") + 1]).toBe("claude-opus-4-6");
+    expect(seen.args).not.toContain("--effort");
+    expect(readFileSync(settingsPath, "utf8")).toBe(settingsBefore);
   });
 });

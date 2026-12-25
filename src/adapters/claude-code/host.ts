@@ -116,8 +116,45 @@ export const ROLE_RUN = {
   addFolder: "--add-dir",
   settings: "--settings",
   mcpConfig: "--mcp-config",
+  strictMcpConfig: "--strict-mcp-config",
+  tools: "--tools",
+  disableSlashCommands: "--disable-slash-commands",
+  disallowedTools: "--disallowedTools",
   output: ["--output-format", "stream-json", "--verbose"],
   permissions: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", `mcp__${SERVER_KEY}`],
+} as const;
+
+/**
+ * Claude Code flags and environment for a role running on a model a local server serves (trustmybot/tmb#1089).
+ */
+export const LOCAL_RUN = {
+  /**
+   * Claude Code sends system messages in mid-conversation to a model it does not know, and each
+   * makes the server read the last turns again; to this older name it sends none and still sends
+   * the effort. `modelOverrides` in the inline `--settings` maps this name to the server's model.
+   */
+  model: "claude-opus-4-6",
+  /** A fixed word that is no secret, so Claude Code sends no real credential to the local server. */
+  authToken: "tmb-local",
+  /** The context length the docs tell the user to give the server, for `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. */
+  autoCompactWindow: 64_000,
+  /**
+   * Environment variables removed from the started process. Started from the Claude desktop app with
+   * `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, Claude Code ignores the given token and sends the user's
+   * own sign-in token to the server; the rest are sign-in tokens, cloud providers and model overrides.
+   */
+  unsetEnv: [
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "CLAUDE_CODE_SUBAGENT_MODEL",
+  ],
 } as const;
 
 /**
