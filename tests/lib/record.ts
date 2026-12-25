@@ -24,6 +24,8 @@ import { madeOnce } from "./made-once.ts";
 
 /** An agent's tool call, for a test that compares a command with its tool. */
 export { runTool } from "../../src/engine/index.ts";
+/** What a sync does with the Human's waiting changes once it read the issues, for a test that plays one step by step. */
+export { sendPendingChanges } from "../../src/engine/index.ts";
 /** Takes a setting out, for a test of what holds without it. */
 export { syncOf, unsetSetting } from "../../src/engine/index.ts";
 /** The command a host runs a role with, for a test of a start on a stand-in host. */

@@ -28,7 +28,7 @@ export type PendingChange = {
   /** Why it waits, or how it was settled, in plain words; null when the state says it all. */
   why: string | null;
   theirs: Theirs | null;
-  /** The token of the remote's value the Human was shown, once a sync read a newer one into `theirs`; null while `theirs` is what was shown. */
+  /** The token of the remote's value the Human was last shown, once a sync read a newer one into `theirs`, or on a waiting change whose edit did not answer it; null while `theirs`, or the record's value, is what was shown. */
   shownToken: string | null;
   /** Until when a send of it that has started may still reach the remote; null when none has. */
   sendingUntil: string | null;

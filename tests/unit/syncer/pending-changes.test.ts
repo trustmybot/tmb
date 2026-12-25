@@ -922,6 +922,47 @@ describe("a send whose answer was lost", () => {
       expect(remote.sent).toHaveLength(1);
     });
 
+    test("a close taken back, of which only the state was sent as GitHub's status was Done already: the reopening since is shown, and nothing is sent", async () => {
+      const remote = await synced();
+      remote.change({ status: { name: "Todo" } }, "2026-11-27T00:00:00Z");
+      await poll(remote);
+      remote.change({ status: { name: "Done" } }, "2026-11-28T00:00:00Z");
+      lost(remote, "after");
+      await edit(remote.writer, { status: "done" });
+      back(remote);
+      expect(remote.sent).toEqual([{ state: "closed" }]);
+      expect(await shown()).toMatchObject([{ field: "state", inDoubt: true }, { field: "status", inDoubt: true }]);
+      await edit(remote.writer, { take_remote: ["state"] });
+      const at = later(60);
+      remote.change({ state: "open" }, at, "ReopenedEvent");
+      expect((await refusal(edit(remote.writer, { status: "done" }))).conflicts).toMatchObject([{ field: "state", theirs: "open", changedAt: at, changedBy: "bo" }]);
+      await poll(remote);
+      expect(remote.sent).toHaveLength(1);
+    });
+
+    test("the refusal says what it would replace: a value set since the lost send, one the record had not read, or both", async () => {
+      const SET_SINCE = "a value that may have been set on GitHub since an earlier send of yours, whose answer never came";
+      const UNREAD = "a value on GitHub that the record had not read";
+      const remote = await synced();
+      lost(remote, "after");
+      await edit(remote.writer, { title: "New" });
+      back(remote);
+      remote.change({ title: "Old" }, later(60), "RenamedTitleEvent");
+      expect((await refusal(edit(remote.writer, { title: "New" }))).message).toContain(`was not changed: it would replace ${SET_SINCE}, so nothing was sent.`);
+      remote.change({ body: "Theirs" }, later(120));
+      expect((await refusal(edit(remote.writer, { body: "Mine" }))).message).toContain(`was not changed: it would replace ${UNREAD}, so nothing was sent.`);
+
+      await edit(remote.writer, { take_remote: ["title", "body"] });
+      await poll(remote);
+      lost(remote, "after");
+      await edit(remote.writer, { title: "New" });
+      back(remote);
+      remote.change({ title: "Old", body: "Theirs again" }, later(180), "RenamedTitleEvent");
+      const both = await refusal(edit(remote.writer, { title: "New", body: "Mine" }));
+      expect(both.message).toContain(`was not changed: it would replace ${UNREAD}, and ${SET_SINCE}, so nothing was sent.`);
+      expect(both.conflicts.every((each: object) => !("setAgain" in each))).toBe(true);
+    });
+
     test("while GitHub is out of reach, the next sync still judges the earlier send, a status in place of the state too", async () => {
       const remote = await synced();
       remote.change({ status: { name: "Todo" } }, "2026-11-27T00:00:00Z");
@@ -1052,6 +1093,36 @@ describe("a send whose answer was lost", () => {
     keep("labels", ["b"], ["a"]);
     const besides = await edit(remote.writer, { body: "Text", take_remote: ["labels"] });
     expect(besides).toMatchObject({ changed: ["body"], dropped: "Your earlier change to its labels is dropped, as you asked." });
+  });
+
+  test("then taken back with issue sync off sends the Human to GitHub, as no sync shows what it holds", async () => {
+    const remote = await synced();
+    lost(remote, "after");
+    await edit(remote.writer, { title: "New" });
+    back(remote);
+    set("sync", { issues: { enabled: false } });
+    expect((await edit(remote.writer, { take_remote: ["title"] })).dropped).toBe(
+      "Your earlier change to its title is dropped, as you asked. GitHub may already hold it, as the answer to a send of it never came: issue sync is off for this project, so look on GitHub for what it holds.",
+    );
+  });
+
+  test.each(["poll", "edit"] as const)("is in doubt no more once GitHub's answer names the value it holds instead (%s)", async (by) => {
+    const remote = await ready();
+    const priorityHigh = remote.issue().issue_field_values;
+    for (const asked of [{ labels: ["area/tests"] }, { priority: "low" }]) {
+      const [field, value] = Object.entries(asked)[0]!;
+      lost(remote, "before");
+      await edit(remote.writer, asked);
+      expect(await shown()).toMatchObject([{ field, inDoubt: true }]);
+      remote.inTheWay.write = () => ok(field === "labels" ? remote.issue() : priorityHigh);
+      if (by === "poll") await poll(remote);
+      else await refusal(edit(remote.writer, asked));
+      const [kept] = await shown();
+      expect(kept).toMatchObject({ field, value });
+      expect(kept).not.toHaveProperty("inDoubt");
+      back(remote);
+      await edit(remote.writer, { take_remote: [field] });
+    }
   });
 
   test("a refusal GitHub gave for sure is no lost answer: the next sync sends it, whatever else changed", async () => {

@@ -98,15 +98,19 @@ function shownValue(value: FieldConflict["mine"]): string {
 }
 
 /** The refusal of a change that would replace a value on the remote nobody here has seen: both values of each field, and how to keep one's own. `given` holds the tokens this change already carried, which it needs again, and `pending` is the change as it is kept, `waiting` its other fields, with what becomes of them. `outcomes` says what else became of the call, each as a sentence. */
-function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], given: Readonly<Record<string, unknown>>, pending: readonly ShownPendingChange[], waiting: ReturnType<typeof outlooks>, outcomes: readonly string[]): ConflictError {
+function conflictRefusal(id: string, remote: string, conflicts: readonly FieldConflict[], setAgain: ReadonlySet<string>, given: Readonly<Record<string, unknown>>, pending: readonly ShownPendingChange[], waiting: ReturnType<typeof outlooks>, outcomes: readonly string[]): ConflictError {
   const lines = conflicts.map(({ field, mine, theirs, changedAt, changedBy }) => {
     const when = changedBy === null ? `changed at ${changedAt} or before, GitHub does not say by whom` : `changed at ${changedAt} by ${changedBy}`;
     return `- ${field}: yours is ${shownValue(mine)}; GitHub's is ${shownValue(theirs)}, ${when}.`;
   });
   const tokens = JSON.stringify({ ...given, ...Object.fromEntries(conflicts.map(({ field, token }) => [field, token])) });
+  const replaced = [
+    ...(conflicts.every(({ field }) => setAgain.has(field)) ? [] : ["a value on GitHub that the record had not read"]),
+    ...(setAgain.size === 0 ? [] : ["a value that may have been set on GitHub since an earlier send of yours, whose answer never came"]),
+  ].join(", and ");
   return new ConflictError(
     [
-      `issue ${id} is mirrored from ${remote} and was not changed: it would replace a value on GitHub that the record had not read, so nothing was sent. The issue in the record is unchanged, and your change is kept as pending until you answer.`,
+      `issue ${id} is mirrored from ${remote} and was not changed: it would replace ${replaced}, so nothing was sent. The issue in the record is unchanged, and your change is kept as pending until you answer.`,
       ...lines,
       ...waiting.map(({ fields, sent, text }) => `Your change to its ${fields.join(", ")} is not in conflict: it is kept too, ${sent ? "and" : "but"} ${text}.`),
       ...outcomes,
@@ -1019,18 +1023,19 @@ export class IssueService {
       if (answer.stopped) return refuse("an earlier change to it is being sent to GitHub now; try again in a minute");
       if (answer.conflicts !== undefined && answer.conflicts.length > 0) {
         const mineOf = (field: RemoteIssueConflict["field"]): FieldConflict["mine"] => (field === "status" ? wantedStatus : changes[field]) ?? null;
-        const conflicts = answer.conflicts.map(({ field, ...theirs }) => ({ field, mine: mineOf(field), ...theirs }));
+        const conflicts = answer.conflicts.map(({ field, setAgain: _setAgain, ...theirs }) => ({ field, mine: mineOf(field), ...theirs }));
         settling(() => keepEdit(this.store, asked, `it was held back with its ${conflicts.map(({ field }) => field).join(", ")}`, { conflicts: answer.conflicts }));
         const doubted = conflicts.map(({ field }) => field).filter((field) => target.sentAfter?.[field] !== undefined);
         const inDoubt = doubted.length === 0 ? [] : [`The answer to an earlier send of its ${doubted.join(", ")} never came, so GitHub may have held your value and been changed since.`];
         const outcomes = [...inDoubt, ...dropped, ...(linksPending ? ["Its links were not written."] : [])];
-        throw conflictRefusal(id, remote, conflicts, replaceRemote ?? {}, shownPending(this.store, id, editedFields(edit)), outlooks(this.store, row, editedFields(edit)), outcomes);
+        const setAgain = new Set<string>(answer.conflicts.filter((each) => each.setAgain).map(({ field }) => field));
+        throw conflictRefusal(id, remote, conflicts, setAgain, replaceRemote ?? {}, shownPending(this.store, id, editedFields(edit)), outlooks(this.store, row, editedFields(edit)), outcomes);
       }
       if (answer.temporary) {
         settling(() => keepEdit(this.store, asked, answer.why, { unheard: answer.unheard }));
         return answerWith(...SENT_FIELDS);
       }
-      releaseClaim(this.store, asked);
+      releaseClaim(this.store, asked, answer.named);
       return refuse(answer.why);
     }
     const held = answer.issue;
@@ -1045,7 +1050,7 @@ export class IssueService {
       recordAnswer(this.store, this.actor, row, new Set(fields), answer);
       settleEdit(this.store, answered, untaken);
       if (left?.temporary) keepEdit(this.store, priorityAlone, left.why, { unheard: left.unheard });
-      else if (left !== undefined) releaseClaim(this.store, priorityAlone);
+      else if (left !== undefined) releaseClaim(this.store, priorityAlone, left.named);
     }));
     // What the same call did change, and what of an earlier change to a field the remote did not take still waits.
     const taken = editedFields(answered.edit).filter((field) => !untaken.some((each) => each.field === field));

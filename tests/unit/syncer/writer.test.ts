@@ -67,7 +67,7 @@ function takingRemote(): { send: Send; ask: Ask; sent: Change[]; asked: string[]
 const NOW = new Date("2026-11-28T00:00:00Z");
 /** What the record holds of the issue as `rawIssue` gives it, read at the last sync. */
 const BASE = { title: "Mirror the remote", body: "bring it in", state: "open", status: null, milestone: "M1", type: null, labels: [], assignees: [] };
-const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z", base: BASE, logins: null, shown: undefined, lastShown: undefined, sentAfter: undefined };
+const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z", base: BASE, logins: null, shown: undefined, lastShown: undefined, sentAfter: undefined, statusCameWithState: undefined };
 
 describe("a change written to the remote", () => {
   test("a close and a reopen send exactly the state, to the issue's own address", async () => {

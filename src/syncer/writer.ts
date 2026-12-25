@@ -166,7 +166,7 @@ async function sendPriority(options: { ask: Ask; send: Send }, repo: Repo, path:
     held = undefined;
   }
   if (typeof held !== "string") return { ok: false, why: "GitHub's answer does not say what the priority is now; the change may have reached GitHub", temporary: true, unheard };
-  return held === option ? null : { ok: false, why: `GitHub did not take the priority: it holds ${JSON.stringify(held)}` };
+  return held === option ? null : { ok: false, why: `GitHub did not take the priority: it holds ${JSON.stringify(held)}`, named: true };
 }
 
 /** What the remote holds of an issue, in the columns the syncer folds. */
@@ -267,11 +267,11 @@ function reachesBack(details: RemoteDetails | undefined, field: RemoteIssueField
 /**
  * Judges the fields whose earlier send may have reached the remote, though it holds the value from before it. A change of the field since
  * then means it was set back, or changed twice, so the write would undo a newer change: a conflict, dated by that change. No change
- * since means the send never arrived: the field is `write`n. A field the timeline does not tell of is a conflict in doubt; but a status,
- * always sent with its state, never arrived where the state did not. A priority whose newest change since set the value asked for did arrive,
+ * since means the send never arrived: the field is `write`n. A field the timeline does not tell of is a conflict in doubt; but a status
+ * sent together with its state never arrived where the state did not. A priority whose newest change since set the value asked for did arrive,
  * though the issue was read before it: it is neither written nor in conflict, and comes back in `arrived` as GitHub words it.
  */
-function settleDoubts(held: RemoteIssue, doubted: Compared["doubted"], details: RemoteDetails | undefined): { write: RemoteIssueField[]; conflicts: RemoteIssueConflict[]; arrived?: string | null } {
+function settleDoubts(held: RemoteIssue, doubted: Compared["doubted"], details: RemoteDetails | undefined, statusCameWithState: boolean): { write: RemoteIssueField[]; conflicts: RemoteIssueConflict[]; arrived?: string | null } {
   const write = new Set<RemoteIssueField>();
   const conflicts: RemoteIssueConflict[] = [];
   let arrived: string | null | undefined;
@@ -281,10 +281,10 @@ function settleDoubts(held: RemoteIssue, doubted: Compared["doubted"], details: 
     const change =
       field === "priority" ? priorityChangeSince(value as string | null, details?.timeline, after) : column === undefined ? null : newestChange({ [column]: value }, details?.timeline, after, held.remoteUpdatedAt);
     if (change !== null && field === "priority" && didSet(change, wanted as string | null)) arrived = change.value;
-    else if (change !== null) conflicts.push({ ...conflict, changedAt: changeTime(change, held.remoteUpdatedAt), changedBy: change.account });
+    else if (change !== null) conflicts.push({ ...conflict, changedAt: changeTime(change, held.remoteUpdatedAt), changedBy: change.account, setAgain: true });
     // `state` comes before `status` in every edit compared.
-    else if (reachesBack(details, field, after) || (field === "status" && write.has("state"))) write.add(field);
-    else conflicts.push({ ...conflict, changedAt: held.remoteUpdatedAt, changedBy: null, inDoubt: true });
+    else if (reachesBack(details, field, after) || (field === "status" && statusCameWithState && write.has("state"))) write.add(field);
+    else conflicts.push({ ...conflict, changedAt: held.remoteUpdatedAt, changedBy: null, inDoubt: true, setAgain: true });
   }
   return { write: [...write], conflicts, arrived };
 }
@@ -343,7 +343,7 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     const compared = compareFields(target, edit, held, typeof raw.milestone?.title === "string" ? raw.milestone.title : null);
     const dated = [...compared.unseen, ...compared.doubted];
     const details = dated.length === 0 ? undefined : await timelineFor(ask, repo, held, dated, now);
-    const settled = settleDoubts(held, compared.doubted, details);
+    const settled = settleDoubts(held, compared.doubted, details, target.statusCameWithState === true);
     const conflicts = [...datedConflicts(target, held, compared.unseen, details), ...settled.conflicts];
     if (conflicts.length > 0) {
       return { ok: false, why: `its ${conflicts.map(({ field }) => field).join(", ")} on GitHub is not what the record last read`, conflicts };

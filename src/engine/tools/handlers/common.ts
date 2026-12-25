@@ -113,8 +113,13 @@ export type HumanEditTarget = RemoteIssueAddress & {
   shown: Readonly<Record<string, unknown>> | undefined;
   /** By field of a conflict the person did not answer, the token of the value they were last shown: `base` counts only while the remote holds that value too. */
   lastShown: Readonly<Record<string, string>> | undefined;
-  /** By field, the remote's update time of the issue right before the earliest send of a change of it that may have reached it unheard. */
+  /**
+   * By field, the remote's update time of the issue right before the earliest send of its unit, a state with its status, that may have
+   * reached it unheard.
+   */
   sentAfter: Readonly<Record<string, string>> | undefined;
+  /** Whether each send of the status in doubt carried its state too, so where the state never arrived the status did not. */
+  statusCameWithState: true | undefined;
 };
 
 /** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */
@@ -126,9 +131,10 @@ export type RemoteIssueTarget = HumanEditTarget | OwnMoveTarget;
  * An edited field whose value on the remote is neither the record's nor the one asked for. `theirs` is that value, a milestone by its
  * title; `changedAt` when it was set, or the issue's update time when the remote does not say; `changedBy` the login that set it, null
  * when the remote names none; `token` stands for the value, to replace it once shown. With a `sentAfter`, a field that holds the record's
- * value is one too when it was changed since that send; `inDoubt` when the remote does not say whether it was.
+ * value is one too when it was changed since that send; `inDoubt` when the remote does not say whether it was. `setAgain` on both: the
+ * value reads as the one the person was shown.
  */
-export type RemoteIssueConflict = { field: RemoteIssueField; theirs: string | readonly string[] | null; changedAt: string; changedBy: string | null; token: string; inDoubt?: true };
+export type RemoteIssueConflict = { field: RemoteIssueField; theirs: string | readonly string[] | null; changedAt: string; changedBy: string | null; token: string; inDoubt?: true; setAgain?: true };
 
 /** A list of label names or logins as one text, whatever its order and letter case, as GitHub reads a label's name and a login. */
 export const namesKey = (names: readonly string[]): string => JSON.stringify([...new Set(names.map((name) => name.toLowerCase()))].sort());
@@ -194,11 +200,11 @@ export function recordableStatus({ status, statusCategory }: Pick<RemoteIssueSta
  * off right before it was sent. The priority is a write of its own, after the other fields: with `left` the remote took those, or held
  * them already, and not the priority, for `why`; `temporary` and `waitUntil` say of it what they say of a whole change. `unheard` names
  * the fields whose write may have reached the remote though no answer said so, and the issue's update time there right before it; without
- * it the remote took none of them.
+ * it the remote took none of them. `named`: the answer to a refused priority names the value the remote holds instead.
  */
 export type RemoteIssueAnswer =
-  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; left?: { field: "priority"; why: string; temporary?: true; waitUntil?: string; unheard?: UnheardSend } }
-  | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; waitUntil?: string; stopped?: true; unheard?: UnheardSend };
+  | { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"]; left?: { field: "priority"; why: string; temporary?: true; waitUntil?: string; unheard?: UnheardSend; named?: true } }
+  | { ok: false; why: string; conflicts?: readonly RemoteIssueConflict[]; temporary?: true; waitUntil?: string; stopped?: true; unheard?: UnheardSend; named?: true };
 /** A write with no answer that says whether the remote took it: its fields, and the issue's update time there right before it. */
 export type UnheardSend = { fields: readonly RemoteIssueField[]; after: string };
 
