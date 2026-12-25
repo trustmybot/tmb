@@ -54,6 +54,12 @@ describe("the Live read", () => {
     expect(live()).toEqual({ project: "shop", frozen: null, tasks_in_no_pull_request: 0, sessions: [], runs: [], tasks: [], last_run_at: null });
   });
 
+  test("each session has the folder it was launched in, null when the record has none", () => {
+    for (const [hostSessionId, launchFolder] of [["root", "."], ["inside", "shop"], ["none", null]] as const) store.openSession({ host: "codex", hostSessionId, role: "planner", launchFolder });
+    const byId = new Map(live().sessions.map((s) => [s.id, s.launch_folder]));
+    expect(["root", "inside", "none"].map((id) => byId.get(store.sessionOf("codex", id)!.id))).toEqual([".", "shop", null]);
+  });
+
   test("sessions of two hosts come together, each with its host, its latest model and its running run on a task", () => {
     const first = openSession("claude-code");
     const second = openSession("codex");
