@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -24,8 +24,8 @@ export type HostLimits = {
   readonly events: readonly TmbEventType[];
 };
 
-/** The host's cap on one text a hook gives a session, in characters, and the budget tmb fits each session-start text to, below the cap. */
-export type SessionTextLimit = { readonly cap: number; readonly budget: number };
+/** The host's cap on one text a hook gives a session, the budget tmb fits each session-start text to, below the cap, and the unit both count. */
+export type SessionTextLimit = { readonly cap: number; readonly budget: number; readonly unit: TextUnit };
 
 /**
  * A hook's answer for a host that reads more than stdout: the text for stdout and for stderr, each

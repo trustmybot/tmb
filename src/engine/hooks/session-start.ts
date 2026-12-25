@@ -9,7 +9,7 @@ import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, f
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, unreadTeamsNote, takeOutsideChanges, takePendingNews, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, cutNote, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, markOutsideChangesTold, markPendingNewsTold, memoisedTipOf, missingRequiredSection, oneLineText, openWork, type OutsideChangesPlan, type PendingNewsPlan, projectMapSection, readOutsideChanges, readPendingNews, reviewsHere, skippedGatesEnded, sliceToSize, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
@@ -29,18 +29,26 @@ export const ATTRIBUTION_HEADING = "## Attribution lines";
 export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
 export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 
+/** The one-line questions the Human has not answered yet: issue sync, issue lists, and host billing. */
+function unansweredQuestionLines(store: Store, projectDir: string): string[] {
+  const settings = readSettings(store);
+  const sync = syncAnswered(settings.sync) ? [] : [issueSyncUnansweredLine(settings.sync)];
+  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNANSWERED_LINE] : [];
+  const billing = billingUnansweredLines(settings);
+  return [...sync, ...lists, ...billing];
+}
+
 /**
  * When the project's settings are not set, as `tmb init` leaves them: which are not set and what tmb
  * found in the project. Facts only; what the planner does with them is the onboarding skill's. When
  * all are set, only the lines of the questions the Human has not answered, else empty.
  */
-function emptySettingsSection(store: Store, projectDir: string): string {
+function emptySettingsSection(store: Store, projectDir: string, includeQuestions: boolean = true): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
+  const unanswered = includeQuestions ? unansweredQuestionLines(store, projectDir) : [];
+  if (empty.length === 0) return unanswered.map((line) => `\n\n${line}`).join("");
   const sync = syncAnswered(settings.sync) ? [] : [issueSyncUnansweredLine(settings.sync)];
-  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNANSWERED_LINE] : [];
-  const billing = billingUnansweredLines(settings);
-  if (empty.length === 0) return [...sync, ...lists, ...billing].map((line) => `\n\n${line}`).join("");
   const detected = detectedSettings(projectDir);
   const checks = detected.checks.length === 0 ? "none found" : detected.checks.map((check) => `\`${oneLineText(check)}\``).join(", ");
   const branch = (name: string | null) => (name === null ? "none found" : `\`${oneLineText(name)}\``);
@@ -50,8 +58,7 @@ function emptySettingsSection(store: Store, projectDir: string): string {
       : Object.entries(detected.repos).map(([name, repo]) => `repo ${oneLineText(name)}: base branch ${branch(repo.base_branch)}`)),
     ...(sync.length === 0 ? [] : [ISSUE_SYNC_FACT]),
   ];
-  const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
-  facts.push(...sync, ...lists, ...billing);
+  const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`, ...unanswered];
   facts.push("The planner changes the settings when the user asks, or the user edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
@@ -151,16 +158,17 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
 
 /**
  * How the host takes the session start. `withRole` puts the role in the same text as the state;
- * without it the host takes the role apart, from `sessionRole`. `budget` is the most characters
- * the state's text may have, below the host's cap on one text: tmb shortens its own lists to fit,
- * so the host never cuts it. `opening` is the adapter's own text that opens the whole session
- * start, before the unattended section, the role and the state, so a host that cuts the middle of
- * a long text never cuts it. `hostNote` is the adapter's own line for the planner, which the
- * state's text opens with. `hostFamily` is the model family the planner's attribution line names
- * when `model`, the one the host names at this start, is absent or unknown; with no `hostFamily`
- * the lines are not given. The adapter names them; with no budget nothing is cut.
+ * without it the host takes the role apart, from `sessionRole`. `budget` is the most `budgetUnit`
+ * (characters by default, or UTF-8 bytes) the text may have, below the host's cap on one text:
+ * tmb shortens its own lists to fit, so the host never cuts it. `opening` is the adapter's own
+ * text that opens the whole session start, before the unattended section, the role and the state,
+ * so a host that cuts the middle of a long text never cuts it. `hostNote` is the adapter's own
+ * line for the planner, which the state's text opens with. `hostFamily` is the model family the
+ * planner's attribution line names when `model`, the one the host names at this start, is absent
+ * or unknown; with no `hostFamily` the lines are not given. The adapter names them; with no budget
+ * nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean };
+export type SessionStartTexts = { withRole: boolean; budget?: number; budgetUnit?: TextUnit; opening?: string; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
@@ -375,6 +383,35 @@ type SessionStartOptions = {
   readonly activity: ActivityProbe | undefined;
 };
 
+/**
+ * Fits the state candidates to the remaining budget. When the fixed text before the state
+ * (opening, head and role) leaves less room than the cut line needs and the state is non-empty,
+ * nothing before the role is dropped and the state still gives its line saying it was cut; the
+ * room between the host's budget and its cap holds it.
+ */
+function fitState(candidates: readonly string[], budget: number | undefined, wholeBudget: number | undefined, unit: TextUnit): string {
+  const sent = fitted(candidates, budget, unit);
+  if (sent === "" && wholeBudget !== undefined && candidates.some((text) => text !== "")) {
+    return cutNote(wholeBudget, unit);
+  }
+  return sent;
+}
+
+/** The record's normal-order state candidates and, when the record opened, the pieces for the prioritized fallback and one-time news marking. */
+type RecordStates = {
+  states: string[];
+  news?: {
+    pending: PendingNewsPlan;
+    outside: OutsideChangesPlan;
+    pendingFull: { text: string; through: string | null };
+    outsideFull: { text: string; through: string | null };
+    frozen: string;
+    attribution: string;
+    questions: string;
+    shortestRest: string;
+  };
+};
+
 /** One session start: the texts its host is given, built from the options it was started with. */
 class SessionStart {
   /** The record's id of the session this start opened, once the record is read; null when it opened none. */
@@ -393,20 +430,27 @@ class SessionStart {
     const opening = texts.opening === undefined || texts.opening.trim() === "" ? "" : texts.opening.trim();
     const head = unattended ? UNATTENDED_SECTION : "";
     const role = texts.withRole ? namingProgram(reviewer ? reviewerRole : plannerRole) : "";
+    const unit = texts.budgetUnit ?? "characters";
     // The opening, the head and the role go out in the same text as the state, so the state's budget is what they leave (trustmybot/tmb#558).
-    const taken = [opening, head, role].reduce((sum, text) => sum + (text === "" ? 0 : text.length + 2), 0);
+    const taken = [opening, head, role].reduce((sum, text) => sum + (text === "" ? 0 : textSize(text, unit) + 2), 0);
     const budget = texts.budget === undefined ? undefined : Math.max(0, texts.budget - taken);
-    const state = reviewer ? fitted([joined([reviewerState(projectDir, host!, this.options.hostSessionId, this.options.launchFolder), this.hostFilesSection()])], budget) : this.plannerState(budget, texts);
+    const state = reviewer
+      ? fitState([joined([reviewerState(projectDir, host!, this.options.hostSessionId, this.options.launchFolder), this.hostFilesSection()])], budget, texts.budget, unit)
+      : this.plannerState(budget, texts, unit);
     return joined([opening, head, role, state]);
   }
 
   /**
-   * The planner's state, fitted to the budget: the host's own line, then the open work, the pull
-   * requests that ended, empty settings and the map, at each list size, then the findings. Each
-   * step with an effect runs once. Never throws: a missing record gives no state, a bad one a line
-   * naming the problem.
+   * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
+   * the normal order; when not even the shortest fits, the host's note, freeze line, attribution
+   * lines, refreshed files, doctor, unanswered questions, then whole pending news and outside
+   * changes that fit come first, and the shortest version's lists take what is left (without
+   * repeating the questions in the settings section). Each step with an effect runs once, and
+   * one-time news is marked told only after fitting, in a second transaction, so two starts at the
+   * same moment may tell an item twice and never lose one. Never throws: a missing record gives no
+   * state, a bad one a line naming the problem.
    */
-  private plannerState(budget: number | undefined, texts: SessionStartTexts): string {
+  private plannerState(budget: number | undefined, texts: SessionStartTexts, unit: TextUnit): string {
     const { hostNote } = texts;
     const { unattended, feedback } = this.options;
     const record = this.recordStates(budget === undefined ? [listSizes()[0]!] : listSizes(), texts);
@@ -415,21 +459,76 @@ class SessionStart {
     const told = unattended || feedback === undefined ? "" : feedbackSection(feedback);
     // The style is kept in the program's state folder, which the feedback environment names.
     const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
-    const sent = fitted(
-      record.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told])),
-      budget,
-    );
+    const candidates = record.states.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told]));
+
+    let pendingThrough: string | null = null;
+    // On the first start (or when only quiet events exist), there is nothing to tell, so the cursor still initializes.
+    let outsideThrough: string | null = record.news !== undefined && record.news.outsideFull.text === "" ? record.news.outsideFull.through : null;
+    let sent: string;
+
+    const wholeFit = budget === undefined ? candidates[0] : candidates.find((text) => textSize(text, unit) <= budget);
+    if (wholeFit !== undefined || budget === undefined) {
+      sent = wholeFit ?? "";
+      if (record.news !== undefined) {
+        pendingThrough = record.news.pendingFull.through;
+        outsideThrough = record.news.outsideFull.through;
+      }
+    } else {
+      const note = cutNote(budget, unit);
+      const noteSize = textSize(note, unit);
+      if (noteSize > budget) {
+        sent = texts.budget !== undefined && candidates.some((text) => text !== "") ? cutNote(texts.budget, unit) : "";
+      } else if (record.news === undefined) {
+        sent = fitState(candidates, budget, texts.budget, unit);
+      } else {
+        const contentLimit = budget - noteSize;
+        const priority = joined([hostNoteSection(hostNote), record.news.frozen, record.news.attribution, ...findings, record.news.questions]).trimEnd();
+        const parts: string[] = priority === "" ? [] : [priority];
+        let used = priority === "" ? 0 : textSize(priority, unit);
+        const roomForNext = () => (parts.length === 0 ? contentLimit : contentLimit - used - 2);
+
+        const pendingRoom = roomForNext();
+        if (pendingRoom > 0) {
+          const fittedPending = record.news.pending.fit(pendingRoom, unit, false);
+          if (fittedPending.text !== "") {
+            used += (parts.length === 0 ? 0 : 2) + textSize(fittedPending.text, unit);
+            parts.push(fittedPending.text);
+          }
+          if (fittedPending.through !== null) pendingThrough = fittedPending.through;
+        }
+
+        const outsideRoom = roomForNext();
+        if (outsideRoom > 0) {
+          const fittedOutside = record.news.outside.fit(outsideRoom, unit, false);
+          if (fittedOutside.text !== "") {
+            used += (parts.length === 0 ? 0 : 2) + textSize(fittedOutside.text, unit);
+            parts.push(fittedOutside.text);
+          }
+          if (fittedOutside.through !== null) outsideThrough = fittedOutside.through;
+        }
+
+        const rest = joined([record.news.shortestRest, explanation, told]).trimEnd();
+        if (rest !== "") parts.push(rest);
+        sent = `${sliceToSize(parts.join("\n\n"), contentLimit, unit).trimEnd()}${note}`;
+      }
+    }
+
     this.markToldNotice(told, sent);
-    this.markRemoteTold(sent);
+    this.markRecordTold(sent, pendingThrough, outsideThrough);
     return sent;
   }
 
-  /** Marks what is said of the remote as told where the text sent holds its line. Never throws. */
-  private markRemoteTold(sent: string): void {
-    const opened = this.markRemoteNotes === null ? null : openProjectStore(this.options.projectDir, { create: false });
-    if (opened === null || !opened.ok) return;
+  /** Marks what is said of the remote, pending news and outside changes as told where the text sent holds them whole. Never throws. */
+  private markRecordTold(sent: string, pendingThrough: string | null, outsideThrough: string | null): void {
+    if (this.markRemoteNotes === null && pendingThrough === null && outsideThrough === null) return;
+    const opened = openProjectStore(this.options.projectDir, { create: false });
+    if (!opened.ok) return;
     try {
-      this.markRemoteNotes!(opened.store, sent);
+      opened.store.transaction(() => {
+        this.markRemoteNotes?.(opened.store, sent);
+        markPendingNewsTold(opened.store, pendingThrough);
+        markOutsideChangesTold(opened.store, outsideThrough);
+      });
     } catch {
       // A session start must not fail; the lines are then told again next time.
     } finally {
@@ -453,10 +552,10 @@ class SessionStart {
   }
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
-  private recordStates(sizes: readonly ListSizes[], texts: SessionStartTexts): string[] {
+  private recordStates(sizes: readonly ListSizes[], texts: SessionStartTexts): RecordStates {
     const { projectDir, host, hostSessionId, launchFolder, activity } = this.options;
     const opened = openProjectStore(projectDir, { create: false });
-    if (!opened.ok) return [opened.error.failure === "missing" ? "" : unopenedLine(opened.error)];
+    if (!opened.ok) return { states: [opened.error.failure === "missing" ? "" : unopenedLine(opened.error)] };
     try {
       const session = startedSession(opened.store, host, hostSessionId, launchFolder);
       this.openedSession = session;
@@ -469,37 +568,50 @@ class SessionStart {
       const drift = taskDriftSection(opened.store, projectDir, runningName());
       const changed = drift === "" ? "" : `\n\n${drift}`;
       const settings = emptySettingsSection(opened.store, projectDir);
+      const questions = unansweredQuestionLines(opened.store, projectDir).join("\n\n");
+      const unsetSettings = emptySettingsSection(opened.store, projectDir, false);
       const notes = [newRemoteNames(opened.store, projectDir), unreadTeamsNote(opened.store, projectDir)].filter(({ text }) => text !== "");
       this.markRemoteNotes = notes.length === 0 ? null : (open, sent) => notes.forEach((note) => note.mark(open, sent));
       const fromRemote = notes.map(({ text }) => `\n\n${text}`).join("");
       const missingData = backfillsSection(opened.store, projectDir);
       const backfills = missingData === "" ? "" : `\n\n${namingProgram(missingData)}`;
-      // Last, as it changes most often: what changed outside the chat since the planner was last told.
-      const outside = takeOutsideChanges(opened.store);
-      const told = outside === "" ? "" : `\n\n${outside}`;
+      // Read without marking told yet: only what fits whole in the sent text is marked told.
+      const outside = readOutsideChanges(opened.store);
+      const outsideFull = outside.fit();
+      const told = outsideFull.text === "" ? "" : `\n\n${outsideFull.text}`;
       // First, as it refuses the work the rest of the state lists (trustmybot/tmb#64).
       const frozen = frozenLine(opened.store);
       // Near the top too: the planner is to tell the Human before it works from the graph.
       const gaps = incompleteGraphSection(projectDir, opened.store);
       // Near the top, so a cut at the budget never reaches the lines the planner's role refers to.
       const attribution = attributionSection(opened.store, projectDir, texts);
-      // Near the top too: a line a cut dropped would be marked told, and an edit that was not applied is told once.
-      const pending = takePendingNews(opened.store, true);
-      const head = [frozen, attribution, gaps, pending].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
+      // Read without marking told yet: what does not fit whole spills to the next turn.
+      const pending = readPendingNews(opened.store, true);
+      const pendingFull = pending.fit();
+      const head = [frozen, attribution, gaps, pendingFull.text].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
       // The same git readers as feature_list's order, so the start and `tmb feature order` agree on each tip.
       const tipOf = memoisedTipOf(opened.store, featureTipReader(opened.store, projectDir), baseHeldReader(opened.store, projectDir));
       // By the host's session id, so a compaction, a resume and a restart keep the session's areas.
       const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
       const missingAt = missingRequiredSection(opened.store, areas);
       const missing = (size: number) => (missingAt(size) === "" ? "" : `\n\n${missingAt(size)}`);
-      return sizes.map((size) => {
+      const renderWork = (size: ListSizes) => {
         const work = `${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}`;
         // Before the titles it speaks of, where a cut at the budget never reaches it.
         const withheld = hasWithheldTitle(work) ? `${TITLES_WITHHELD_LINE}\n\n` : "";
-        return `${head}${withheld}${work}${settings}${fromRemote}${backfills}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`;
-      });
+        return { work, withheld, map: projectMapSection(projectDir, opened.store, size.dirs) };
+      };
+      const rendered = sizes.map(renderWork);
+      const states = rendered.map(({ work, withheld, map }) => `${head}${withheld}${work}${settings}${fromRemote}${backfills}${map}${told}`);
+      const shortest = rendered.at(-1)!;
+      const shortestHead = gaps === "" ? "" : `${gaps}\n\n`;
+      const shortestRest = `${shortestHead}${shortest.withheld}${shortest.work}${unsetSettings}${fromRemote}${backfills}${shortest.map}`;
+      return {
+        states,
+        news: { pending, outside, pendingFull, outsideFull, frozen, attribution, questions, shortestRest },
+      };
     } catch (error) {
-      return [`tmb could not read the record: ${oneLine(error)}`];
+      return { states: [`tmb could not read the record: ${oneLine(error)}`] };
     } finally {
       opened.store.close();
     }
