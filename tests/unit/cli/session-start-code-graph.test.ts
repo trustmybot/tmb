@@ -57,7 +57,7 @@ async function until(done: () => boolean): Promise<void> {
 
 describe.skipIf(process.platform === "win32")("a session start", () => {
   test("answers the host, and ends, while the installed program is still putting the command in place", async () => {
-    install(`while [ ! -e '${release()}' ]; do sleep 0.05; done\necho done >>'${log()}'`);
+    install(`while [ -e "$0" ] && [ ! -e '${release()}' ]; do sleep 0.05; done\necho done >>'${log()}'`);
     try {
       const running = await session();
       await until(() => existsSync(log()));
@@ -98,7 +98,7 @@ describe.skipIf(process.platform === "win32")("a session start", () => {
 
   test("has the installed program look for a newer one and a newer build once a look is due, waiting for nothing", async () => {
     await inPlace(61);
-    writeFileSync(installed, `#!/bin/sh\necho "$*" >>'${log()}'\nwhile [ ! -e '${release()}' ]; do sleep 0.05; done\n`);
+    writeFileSync(installed, `#!/bin/sh\necho "$*" >>'${log()}'\nwhile [ -e "$0" ] && [ ! -e '${release()}' ]; do sleep 0.05; done\n`);
     try {
       const running = await session({ env: UPDATES_ON });
       await until(() => existsSync(log()));

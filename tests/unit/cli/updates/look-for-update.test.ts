@@ -519,7 +519,7 @@ describe.skipIf(process.platform === "win32")("a prompt", () => {
     const log = path.join(scratch, "started.log");
     const release = path.join(scratch, "release");
     // The hook does not wait for it.
-    install(`#!/bin/sh\necho "$*" >>'${log}'\nwhile [ ! -e '${release}' ]; do sleep 0.05; done\n`);
+    install(`#!/bin/sh\necho "$*" >>'${log}'\nwhile [ -e "$0" ] && [ ! -e '${release}' ]; do sleep 0.05; done\n`);
     mkdirSync(stateDir, { recursive: true });
     anIntervalLater();
     try {
