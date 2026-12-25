@@ -43,6 +43,25 @@ describe("the attribution lines", () => {
     expect(read(start({ hostFamily, model }))).toEqual(lines(family));
   });
 
+  test.each([
+    ["gpt-oss:20b", "Claude", "gpt-oss"],
+    ["qwen3.8:27b", "Claude", "qwen3-8"],
+    ["hf.co/x/Llama-3:Q4", "Codex", "Llama-3"],
+    ["7b", "Claude", "Local"],
+    ["claude-opus-4-6", "Codex", "claude-opus-4-6"],
+  ])("in a local planner session the planner's line for %s on a %s host names %s, never the host's or vendor's family", (localModel, hostFamily, family) => {
+    withStore(onboarded);
+    const context = handleEvent({
+      type: "session-start",
+      projectDir: shared.project,
+      unattended: false,
+      host: "test",
+      texts: { withRole: false, hostFamily, model: "claude-opus-4-6" },
+      localSession: { server: "http://127.0.0.1:11434", model: localModel },
+    }).context;
+    expect(read(context)).toEqual(lines(family));
+  });
+
   test("with attribution false both are given, for tmb's own record alone", () => {
     withStore(onboarded);
     withStore((store) => writeSetting(store, HUMAN, "attribution", false));

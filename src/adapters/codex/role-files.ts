@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_ROLE_TOOLS, LOCAL_SESSION_VARIABLES, localRoleInstruction, type RoleRun, type SubagentRole } from "../../engine/index.ts";
+import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_ROLE_TOOLS, LOCAL_SESSION_VARIABLES, localRoleInstruction, ROLE_START_VARIABLES, type RoleRun, type SubagentRole } from "../../engine/index.ts";
 import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
 import { CodexConfigFile, type ConfigTable, tomlString } from "./config-toml.ts";
 import { foldersRead, outsideProjectWarning, projectRootOverride } from "./project-hooks.ts";
@@ -190,7 +190,7 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
     ROLE_RUN.output,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
-    ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot) : []),
+    ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, ROLE_START_VARIABLES) : []),
     ROLE_RUN.config,
     ROLE_RUN.approval,
     ROLE_RUN.sandbox,

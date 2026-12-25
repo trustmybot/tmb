@@ -92,7 +92,7 @@ export {
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, stalledRunLine, stalledRuns } from "./session/index.ts";
 export { MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./record/index.ts";
-export { attributionColumns, CODE_FENCE, attributionLines, attributionOf, readAttribution, readOwnAttribution, writeAttribution } from "./record/index.ts";
+export { attributionColumns, CODE_FENCE, attributionLines, attributionOf, localAgentFamilyOf, readAttribution, readOwnAttribution, writeAttribution } from "./record/index.ts";
 export { outcomeState } from "./record/index.ts";
 export { DURATION_WINDOW_DAYS, windowStart } from "./record/index.ts";
 export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf, type PendingException, pendingExceptions } from "./session/index.ts";
@@ -104,7 +104,7 @@ export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, counted, declineBa
 export { unreadTeamsFound } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
-export { inLocalRoleStart, recordHostRun, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole } from "./hooks/index.ts";
+export { inLocalRoleStart, recordHostRun, ROLE_START_VARIABLES, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole } from "./hooks/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
 export { linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";

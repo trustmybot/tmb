@@ -158,7 +158,7 @@ function reviewerState(projectDir: string, host: string, hostSessionId: string |
  * when `model`, the one the host names at this start, is absent or unknown; with no `hostFamily`
  * the lines are not given. The adapter names them; with no budget nothing is cut.
  */
-export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string };
+export type SessionStartTexts = { withRole: boolean; budget?: number; hostNote?: string; writeMarkers?: readonly string[]; hostFamily?: string; model?: string; local?: boolean };
 
 /** The heading of the host's own line in the planner's state. */
 export const HOST_NOTE_HEADING = "## On this host";
@@ -172,12 +172,12 @@ function hostNoteSection(hostNote: string | undefined): string {
  * The two lines an entry recorded in tmb and a post on the remote end with, each under what it is for; empty when the adapter
  * names no family. Posts take none where the `attribution` setting is off; where repos differ, it names those.
  */
-function attributionSection(store: Store, projectDir: string, { hostFamily, model }: SessionStartTexts): string {
+function attributionSection(store: Store, projectDir: string, { hostFamily, model, local }: SessionStartTexts): string {
   const by = reposByValue(readSettings(store), attributionOn);
   if (hostFamily === undefined) return "";
   const without = by.has(false) ? `; one posted to ${by.get(false)!.join(" or ")} ends with none` : "";
   const posts = by.has(true) ? `so does a body posted to the remote${without}` : "a body posted to the remote ends with none";
-  const { human, planner } = attributionLines(model, hostFamily);
+  const { human, planner } = attributionLines(model, hostFamily, local);
   return `${ATTRIBUTION_HEADING}\n\nAn issue's body, a note and a decision recorded in tmb end with one of these as the last line, and ${posts}.\n\nThe Human agreed the text or asked for it:\n${human}\n\nOtherwise, the planner's own:\n${planner}`;
 }
 
@@ -210,7 +210,7 @@ export function sessionStartContext(
 ): string {
   const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, folderIsFallback: main.folderIsFallback, start: main.start, localSession: main.localSession }, { prompt: main.prompt, requestedModel: main.requestedModel });
   if (own !== null) return own;
-  const effectiveTexts = main.localSession === undefined ? texts : { ...texts, model: main.localSession.model };
+  const effectiveTexts = main.localSession === undefined ? texts : { ...texts, model: main.localSession.model, local: true };
   return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity }).context(effectiveTexts);
 }
 

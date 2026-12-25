@@ -7,7 +7,7 @@ import type { ActivityProbe, QuestionUi } from "../session/index.ts";
 import type { LocalSession, ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
@@ -199,6 +199,8 @@ export class ToolSession {
     private readonly localSession?: LocalSession,
     /** The family of the host's own models: the command line hands it the adapter's. */
     private readonly hostFamily?: string,
+    /** The start id and model of a local role start, when the server runs in one. */
+    private readonly localRoleStart?: LocalRoleStart,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -285,6 +287,7 @@ export class ToolSession {
         spawnName: this.spawnName,
         tmbCommand: this.tmbCommand,
         localSession: this.localSession,
+        localRoleStart: this.localRoleStart,
         activity: this.activity,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
@@ -456,6 +459,8 @@ export async function serveTools(options: {
   tmbCommand?: readonly string[];
   /** The local server, model and optional effort of a local planner session, when the server runs in one. */
   localSession?: LocalSession;
+  /** The start id and model of a local role start, when the server runs in one. */
+  localRoleStart?: LocalRoleStart;
   /** The family of the host's own models, such as Claude, which its adapter names; none when not given. */
   hostFamily?: string;
   /** When a host's agent last did something, which the adapters read; no host can tell when not given. */
@@ -487,6 +492,7 @@ export async function serveTools(options: {
     options.tmbCommand,
     options.localSession,
     options.hostFamily,
+    options.localRoleStart,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

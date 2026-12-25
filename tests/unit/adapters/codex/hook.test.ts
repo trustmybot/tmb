@@ -560,6 +560,19 @@ describe("the session start's attribution lines", () => {
     expect(given("gpt-6-luna")).toContain("\nPosted by Codex via [Trust My Bot](https://trustmy.bot)\n");
     expect(given("anthropic/claude-sonnet-5-5")).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
   });
+
+  test.each([
+    ["gpt-oss:20b", "gpt-oss"],
+    ["qwen3.8:27b", "qwen3-8"],
+    ["hf.co/x/Llama-3:Q4", "Llama-3"],
+    ["7b", "Local"],
+    ["claude-opus-4-6", "claude-opus-4-6"],
+  ])("in a local planner session on %s names %s, never Codex or a hosted vendor", (localModel, family) => {
+    const localRun = { ...RUN, localSession: { server: "http://127.0.0.1:11434", model: localModel } };
+    const context = adapter.answerHook("session-start", JSON.stringify({ ...JSON.parse(sessionStart()), model: "gpt-6-luna" }), localRun) as string;
+    expect(context).toContain(`\nPosted by ${family} via [Trust My Bot](https://trustmy.bot)\n`);
+    expect(context).not.toContain("\nPosted by Codex via [Trust My Bot](https://trustmy.bot)\n");
+  });
 });
 
 describe("a local planner session on Codex", () => {

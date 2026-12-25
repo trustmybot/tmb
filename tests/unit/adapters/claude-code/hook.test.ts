@@ -459,3 +459,30 @@ describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", (
     });
   });
 });
+
+describe("the session start's attribution lines on Claude Code", () => {
+  const startText = (model: string, localModel?: string): string => {
+    adapter.parts.settings.install(project, ["tmb"]);
+    const run = localModel === undefined ? ATTENDED : { ...ATTENDED, localSession: { server: "http://127.0.0.1:11434", model: localModel } };
+    const out = adapter.answerHook("session-start", JSON.stringify({ cwd: project, model }), run) as string;
+    return JSON.parse(out).hookSpecificOutput.additionalContext as string;
+  };
+
+  test("a hosted session names Claude for claude-opus-4-6", () => {
+    createRecord();
+    expect(startText("claude-opus-4-6")).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
+  });
+
+  test.each([
+    ["gpt-oss:20b", "gpt-oss"],
+    ["qwen3.8:27b", "qwen3-8"],
+    ["hf.co/x/Llama-3:Q4", "Llama-3"],
+    ["7b", "Local"],
+    ["claude-opus-4-6", "claude-opus-4-6"],
+  ])("a local planner session on %s names %s even when Claude Code reports claude-opus-4-6", (localModel, family) => {
+    createRecord();
+    const context = startText("claude-opus-4-6", localModel);
+    expect(context).toContain(`\nPosted by ${family} via [Trust My Bot](https://trustmy.bot)\n`);
+    expect(context).not.toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
+  });
+});

@@ -163,7 +163,7 @@ function openOwnSession(store: Store, session: MainSession): void {
   try {
     if (host === undefined || hostSessionId === undefined) return;
     store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), launchFolder: launchFolderOf(session), billing: billingOf(store, host), ...startedIn(store, session) });
-    if (session.localSession !== undefined) saveProvider(store, session, LOCAL_PROVIDER);
+    if (session.localSession !== undefined || ownStart(store, session)?.requestedModel !== undefined) saveProvider(store, session, LOCAL_PROVIDER);
   } catch {
     // The claim below opens the row itself.
   }
@@ -227,7 +227,7 @@ export function recordTurnUsage(session: MainSession, cost: ModelUsage[] | null 
   const { projectDir, host, hostSessionId } = session;
   const recordedCost = localCostOf(cost, session.localSession);
   onRecord(projectDir, undefined, (store) => {
-    if (session.localSession !== undefined) saveProvider(store, session, LOCAL_PROVIDER);
+    if (session.localSession !== undefined || ownStart(store, session)?.requestedModel !== undefined) saveProvider(store, session, LOCAL_PROVIDER);
     if (!idle) return saveTurnUsage(store, session, recordedCost);
     if (host !== undefined && hostSessionId !== undefined) store.endSessionTurn(host, hostSessionId, runOf(store, session) === null ? recordedCost : null);
   });
