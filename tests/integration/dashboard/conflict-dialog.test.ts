@@ -179,6 +179,36 @@ describe("a conflict", () => {
     expect(last.sections["Labels"]).not.toContain("Not saved");
   });
 
+  test("a choice made while another field's meets a conflict is saved while the dialog asks, and Keep mine takes its turn after it", async () => {
+    onRecord((store) => writeSetting(store, HUMAN, "account", "mona"));
+    remote.change({ labels: [{ name: "theirs" }] }, "LabeledEvent");
+    let running = 0;
+    let mostAtOnce = 0;
+    const slow: RemoteIssueWriter = async (...asked) => {
+      mostAtOnce = Math.max(mostAtOnce, ++running);
+      await Bun.sleep(400);
+      return remote.writer(...asked).finally(() => (running -= 1));
+    };
+    const { posts, last } = await onPage(
+      [
+        { press: "[data-choice-menu=Labels] button" },
+        { press: "[data-choice-menu=Labels] [role=menuitemcheckbox]" },
+        { press: "[data-choice-menu=Assignees] button" },
+        { press: "[data-choice-menu=Assignees] [role=menuitemcheckbox]" },
+        { shows: DIALOG },
+        keep("mine", "labels"),
+        { gone: DIALOG },
+      ],
+      slow,
+    );
+    expect(posts.map(({ body: { updated_at: _, replace_remote: __, ...fields } }) => Object.keys(fields))).toEqual([["labels"], ["assignees"], ["labels"]]);
+    expect(remote.sent.map((fields) => Object.keys(fields))).toEqual([["assignees"], ["labels"]]);
+    expect(mostAtOnce).toBe(1);
+    expect(last).toMatchObject({ waiting: {}, sync: ["Synced"], alerts: [] });
+    expect(last.sections["Assignees"]).toContain("mona");
+    expect(changesLeft()).toEqual([]);
+  });
+
   test("a close that meets a value nobody read opens it too, and Keep mine closes the issue", async () => {
     onRecord((store) => (issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "Old", body: "", remote: "github.com/o/r", remote_id: "I2", remote_url: "https://github.com/o/r/issues/2" })));
     const { views, posts } = await onPage([{ press: "[data-close-issue]" }, { shows: DIALOG }, keep("mine", "state"), { gone: DIALOG }]);

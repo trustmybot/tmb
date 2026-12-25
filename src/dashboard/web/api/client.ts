@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
-import { keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
+import { type ChoiceFieldName, type FieldChoice, issueWrites, sameValues, valuesOf } from './issueWrites.ts';
 
 export type Row = Record<string, unknown>;
 
@@ -1468,16 +1469,68 @@ export function useIssueCreate() {
 
 export type IssueAction = 'edit' | 'comment' | 'close' | 'reopen';
 
-/** Changes an issue. `onRefused` is told of each refused change once the page has read the record again, also when a later change was sent meanwhile. */
+const issueRead = (id: string) => `issues/${id}`;
+
+/** The issue as its page last read it; undefined when it never did. */
+const issueLastRead = (client: QueryClient, id: string): Row | undefined => client.getQueryData<IssueDetail>([issueRead(id)])?.issue;
+
+/** Sends one change of an issue over the `updated_at` its page read, brought forward over the page's own writes since, and ends once the record is read again. */
+async function sendIssueChange(client: QueryClient, id: string, action: IssueAction, body: Row): Promise<Row> {
+  const writes = issueWrites(id);
+  const readAt = typeof body['updated_at'] === 'string' ? writes.current(body['updated_at']) : null;
+  const read = issueLastRead(client, id);
+  try {
+    const answer = await postJson(`${issueRead(id)}/${action}`, readAt === null ? body : { ...body, updated_at: readAt });
+    if (readAt !== null && answer['issue']) writes.landed(readAt, read?.['updated_at'] === readAt ? read : undefined, answer['issue'] as Row);
+    return answer;
+  } finally {
+    // Once the person left the issue's page nothing shows its read, and a choice still waiting is made over it.
+    await Promise.all([refetchRecordReads(client), client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' })]);
+  }
+}
+
+/** Changes an issue, once the writes of its page asked for before have ended. `onRefused` is told of each refused change once the page has read the record again, also when a later change was sent meanwhile. */
 export function useIssueWrite(id: string, action: IssueAction, onRefused?: (error: Error) => void) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: Row) => postJson(`issues/${id}/${action}`, body),
-    onSettled: async (_answer, error) => {
-      await refetchRecordReads(client);
-      if (error) onRefused?.(error);
-    },
+    mutationFn: (body: Row) => issueWrites(id).run(() => sendIssueChange(client, id, action, body)),
+    onError: (error) => onRefused?.(error),
   });
+}
+
+/** Whether `issue` changed elsewhere than on this page since it was read as `before`. */
+export const changedElsewhere = (before: Row, issue: Row): boolean => issueWrites(String(issue['id'])).current(String(before['updated_at'])) !== issue['updated_at'];
+
+export interface IssueChoices {
+  of: (field: ChoiceFieldName) => FieldChoice;
+  /** Takes the values chosen for a field; `isList` for one that holds several. */
+  choose: (field: ChoiceFieldName, values: string[], isList: boolean) => void;
+}
+
+/** The choices made in an issue's sidebar: each is taken at once and saved in its turn, over the issue as last read. `onRefused` is as for `useIssueWrite`. */
+export function useIssueChoices(issue: Row, onRefused?: (error: Error) => void): IssueChoices {
+  const client = useQueryClient();
+  const id = String(issue['id']);
+  const writes = issueWrites(id);
+  // The query client tells the page of a new read a moment after it holds it: a choice's end told before that would show the old value again.
+  const subscribe = useCallback((listener: () => void) => writes.subscribe(notifyManager.batchCalls(listener)), [writes]);
+  useSyncExternalStore(subscribe, writes.snapshot, writes.snapshot);
+  useEffect(() => () => writes.forgetOutcomes(), [writes]);
+
+  const send = async (field: ChoiceFieldName, { values, over, isList }: { values: string[]; over: readonly string[]; isList: boolean }) => {
+    const newest = issueLastRead(client, id) ?? issue;
+    try {
+      if (!sameValues(over, valuesOf(newest, field))) throw new ApiError(409, { error: 'stale', message: `the issue's ${field} changed since this choice was made` });
+      await sendIssueChange(client, id, 'edit', { updated_at: newest['updated_at'], [field]: isList ? values : (values[0] ?? '') });
+    } catch (error) {
+      onRefused?.(error as Error);
+      throw error;
+    }
+  };
+  return {
+    of: (field) => writes.choice(field),
+    choose: (field, values, isList) => writes.choose(field, { values, saved: valuesOf(issue, field), isList, send: (choice) => send(field, choice) }),
+  };
 }
 
 /** Records a new milestone as the Human; a refusal comes back as the mutation's error. */
@@ -1513,13 +1566,12 @@ export interface IssueLinkChange {
   stage?: string;
 }
 
-/** Adds or removes a link on `holder`, the issue at the link's own end, as the page read it. */
-export function useIssueLinkWrite() {
+/** Adds or removes a link on `holder`, the issue at the link's own end, as the page read it, in the line of the page of issue `id`. */
+export function useIssueLinkWrite(id: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ holder, ...change }: { holder: Row | LinkedIssue; link: IssueLinkChange[] } | { holder: Row | LinkedIssue; unlink: IssueLinkChange[] }) =>
-      postJson(`issues/${String(holder.id)}/edit`, { updated_at: holder.updated_at, ...change }),
-    onSettled: () => refetchRecordReads(client),
+      issueWrites(id).run(() => sendIssueChange(client, String(holder.id), 'edit', { updated_at: holder.updated_at, ...change })),
   });
 }
 

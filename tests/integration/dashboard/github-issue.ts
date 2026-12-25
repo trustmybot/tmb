@@ -22,7 +22,7 @@ export function github() {
       ask: async (request) => answer(request.graphql === undefined ? issue : { data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: timeline } }] } }),
       send: async ({ fields }) => {
         sent.push(fields);
-        change({ ...fields, ...(Array.isArray(fields.labels) ? { labels: fields.labels.map((name) => ({ name })) } : {}) });
+        change({ ...fields, ...(Array.isArray(fields.labels) ? { labels: fields.labels.map((name) => ({ name })) } : {}), ...(Array.isArray(fields.assignees) ? { assignees: fields.assignees.map((login) => ({ login })) } : {}) });
         return answer(issue);
       },
     });

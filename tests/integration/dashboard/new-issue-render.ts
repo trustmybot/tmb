@@ -24,7 +24,7 @@ type El = {
   dispatchEvent(event: Event): boolean;
   click(): void;
 };
-type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; window: { location: { hash: string } } };
+type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; window: { location: { hash: string }; confirm: () => boolean } };
 
 async function main(): Promise<void> {
   const [base, hash, actionsJson] = process.argv.slice(2);
@@ -46,6 +46,8 @@ async function main(): Promise<void> {
   const app = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "App.tsx");
   const [{ App }, { createRoot }, { QueryClient, QueryClientProvider }, react] = await Promise.all([import(app), import("react-dom/client"), import("@tanstack/react-query"), import("react")]);
   const dom = globalThis as unknown as Dom;
+  // Close Issue asks first, and the person says yes.
+  dom.window.confirm = () => true;
   dom.window.location.hash = hash;
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
@@ -68,7 +70,7 @@ async function main(): Promise<void> {
     const label = all("label").find((l) => (el.id !== "" && l.getAttribute("for") === el.id) || l.querySelector("input, textarea") === el);
     return el.getAttribute("aria-label") ?? text(label?.getAttribute("for") ? label : (label?.querySelector("span") ?? el));
   };
-  const fields = () => all("form[aria-label] input:not([type=checkbox]), form[aria-label] textarea, [data-sidebar-section] input");
+  const fields = () => all("form[aria-label] input:not([type=checkbox]), form[aria-label] textarea, [data-sidebar-section] input, form label > input:not([type=checkbox])");
   const menu = (label: string) => all("[data-choice-menu]").find((el) => el.getAttribute("data-choice-menu") === label);
   const names = (el: El) => Array.from(el.querySelectorAll("[role^=menuitem]"), text);
 

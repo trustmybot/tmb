@@ -1,4 +1,4 @@
-import { type IssueDetail, type IssueOptions, useIssueWrite } from '../../api/index.ts';
+import { type IssueDetail, type IssueOptions, useIssueChoices } from '../../api/index.ts';
 import { actorText, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, listValues, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
@@ -40,8 +40,8 @@ export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused:
   const { repos, ready } = useRepoFilter();
   const repo = chosenRepo(detail.repo, repos);
   const { data: options, error: optionsError } = useAccountRead<IssueOptions>(repoRead('issues/new', repo), { enabled: ready });
-  const write = useIssueWrite(String(issue['id']), 'edit', onRefused);
-  const choice = { issue, changedOnRemote: detail.changed_on_remote, write, pending: detail.pending };
+  const made = useIssueChoices(issue, onRefused);
+  const choice = { issue, changedOnRemote: detail.changed_on_remote, made, pending: detail.pending };
   const milestones = issue['remote_url'] ? options?.milestones.filter((m) => m.on_remote) : options?.milestones;
   const participants = [...new Set([issue, ...comments].map((row) => String(row['author'] ?? '')).filter((name) => name !== ''))];
   return (

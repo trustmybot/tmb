@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { keptIn, useIssueWrite, type IssueDetail, type Row } from '../../api/index.ts';
+import { changedElsewhere, keptIn, useIssueWrite, type IssueDetail, type Row } from '../../api/index.ts';
 import { FIELD } from '../../shared/index.ts';
 import { Button, Flash } from '../../ui/index.ts';
 import { WriteError } from './WriteError.tsx';
 
 export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; detail: IssueDetail; onRefused: (error: Error) => void; onDone: () => void }) {
   const [base] = useState(() => detail.issue);
-  const changedElsewhere = detail.issue['updated_at'] !== base['updated_at'];
   const title0 = String(base['title'] ?? '');
   const body0 = String(base['body'] ?? '');
   const milestone0 = String(base['milestone'] ?? '');
@@ -33,7 +32,7 @@ export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; det
         save();
       }}
     >
-      {changedElsewhere && (
+      {changedElsewhere(base, detail.issue) && (
         <div role="status">
           <Flash variant="warning">This issue changed since you started editing. Cancel and reopen the editor to see it; saving now is refused as stale.</Flash>
         </div>

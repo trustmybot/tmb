@@ -66,7 +66,7 @@ function AddLink({ issue, repo, onDone }: { issue: Row; repo: string | null; onD
   const [stage, setStage] = useState('');
   const [search, setSearch] = useState('');
   const issues = useApi<Row[]>(repoRead('issues', repo));
-  const write = useIssueLinkWrite();
+  const write = useIssueLinkWrite(String(issue['id']));
   const needle = search.trim().toLowerCase();
   const matches = needle === '' ? [] : (issues.data ?? []).filter((i) => i['id'] !== issue['id'] && matchesSearch(needle, [i['title']]));
   const blocking = kind === 'blocked_by' || kind === 'blocks';
@@ -112,7 +112,7 @@ function AddLink({ issue, repo, onDone }: { issue: Row; repo: string | null; onD
 /** The issues this one is linked to. A sub-issue and an issue it blocks hold the link themselves, so adding or removing one here changes that issue. */
 export function Relationships({ issue, repo, relationships: { links, linked } }: { issue: Row; repo: string | null; relationships: IssueDetail['relationships'] }) {
   const [adding, setAdding] = useState<boolean>();
-  const unlink = useIssueLinkWrite();
+  const unlink = useIssueLinkWrite(String(issue['id']));
   const remove = (link: LinkedIssue) => unlink.mutate({ holder: issue, unlink: [{ kind: link.kind, target: link.id }] });
   const removeHeld = (link: LinkedIssue) => unlink.mutate({ holder: link, unlink: [{ kind: link.kind, target: String(issue['id']) }] });
   const own = (kind: IssueLinkKind, title: string) => {
