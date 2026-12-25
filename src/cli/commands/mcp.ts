@@ -242,11 +242,21 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     // This process loaded one too, whose files it holds until it ends or is replaced.
     const loaded = loadedCodeGraph();
     const codeGraphs = loaded === null ? [] : [loaded];
+    const hostSessionId = adapter?.toolServerSessionId?.(runtime.env) ?? null;
     if (takeOver === undefined) {
       if (updater.active) updater.tidy();
-      const hostSessionId = adapter?.toolServerSessionId?.(runtime.env) ?? null;
       updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors(), codeGraphs, ...(hostSessionId === null ? {} : { hostSession: { host, id: hostSessionId } }) });
     } else updater.updateSession(pid, { build: takeOver.engineVersion, front: runtime.version, codeGraph: null, codeGraphs, moveError: null, waitReason: null, frontError: null });
+    const writtenSessions = new Set<string>();
+    const onToolCallMeta =
+      hostSessionId === null && adapter?.toolCallSessionId !== undefined
+        ? (meta: unknown) => {
+            const id = adapter.toolCallSessionId!(meta)?.trim() ?? "";
+            if (id === "" || writtenSessions.has(id)) return;
+            updater.addHostSession(pid, { host, id });
+            writtenSessions.add(id);
+          }
+        : undefined;
     const abort = new AbortController();
     const checking = takeOver === undefined ? checkAtSessionStart(updater, abort.signal) : Promise.resolve();
     let ended = false;
@@ -279,6 +289,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
         onVersion: (running) => updater.updateSession(pid, { build: running, moveError: null }),
         onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),
         onMoveFailed: (reason) => updater.updateSession(pid, { moveError: reason }),
+        onToolCallMeta,
         restartHost: adapter?.restartHost ?? RESTART_HOST_FALLBACK,
         reloadTools: adapter?.reloadTools ?? RELOAD_TOOLS_FALLBACK,
         program: updater.program.name,

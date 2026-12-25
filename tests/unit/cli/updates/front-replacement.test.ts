@@ -4,18 +4,18 @@
 // What a real process adds is proven here, in both protocols where the hand-over differs; when the
 // front replaces itself, and how it goes on when it cannot, is in hand-over.test.ts, in one process.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY, SUBSCRIPTION_ID_META_KEY } from "@modelcontextprotocol/server";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
+import { installStandIn, readEngines, until } from "./front-helpers.ts";
 import { endLeftovers, eventuallyEnded } from "./process-end.ts";
 
 setDefaultTimeout(30_000);
 
-const PROGRAM = path.join(import.meta.dir, "session-program.ts");
 const OWN = "1.0.0";
 const INSTALLED = "2.0.0";
 const MODERN = "2026-07-28";
@@ -48,39 +48,13 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** What tmb's own `mcp --takes-over 1` answers, by build: asked once each, since every start of tmb's source is slow. */
-const takesOverAnswers = new Map<string, string>();
-function takesOver(version: string): string {
-  let answer = takesOverAnswers.get(version);
-  if (answer === undefined) {
-    answer = spawnSync(process.execPath, [PROGRAM, version, "mcp", "--takes-over", "1"], { encoding: "utf8" }).stdout.trim();
-    takesOverAnswers.set(version, answer);
-  }
-  return answer;
-}
-
-/** Puts a build at the installed file, by a rename as an update does; `refuses` makes one that takes no front over. */
-function install(version: string, refuses = false): void {
-  const next = `${installed}.next`;
-  const asked = refuses ? 'echo "Unknown option" >&2; exit 2' : `echo '${takesOver(version)}'; exit 0`;
-  writeFileSync(next, `#!/bin/sh\ncase "$*" in *'--takes-over 1'*) ${asked};; esac\nexec '${process.execPath}' '${PROGRAM}' ${version} "$@"\n`);
-  chmodSync(next, 0o755);
-  renameSync(next, installed);
-}
-
-async function until(what: string, holds: () => boolean): Promise<void> {
-  const limit = Date.now() + 25_000;
-  while (!holds()) {
-    if (Date.now() > limit) throw new Error(`timed out waiting until ${what}`);
-    await Bun.sleep(10);
-  }
-}
+const install = (version: string, refuses = false) => installStandIn(installed, version, refuses);
 
 /** The versions of the engines whose input closed, ended or not. */
 const closing = () => (existsSync(path.join(scratch, "closing")) ? readFileSync(path.join(scratch, "closing"), "utf8").trim().split("\n") : []);
 
 /** The process ids of the engines started, ended or not. */
-const engines = () => (existsSync(path.join(scratch, "engines")) ? readFileSync(path.join(scratch, "engines"), "utf8").trim().split("\n").map(Number) : []);
+const engines = () => readEngines(path.join(scratch, "engines"));
 
 const text = (message: Message) => message.result?.content?.[0]?.text;
 

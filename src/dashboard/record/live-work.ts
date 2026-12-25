@@ -27,7 +27,7 @@ export type LiveSignal = "connection" | "recent_event";
 
 /**
  * The tool servers running on this machine for the project: the `sessions` their leases name, whether one is `unnamed`
- * (an older build's, or one whose host gave no id), and the hosts whose servers name their session when they start.
+ * (an older build's, one before its first tool call, or one whose host gave no id), and the hosts whose servers name their session.
  */
 export type Connections = { sessions: readonly { host: string; hostSessionId: string }[]; unnamed: boolean; namingHosts: readonly string[] };
 

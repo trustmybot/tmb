@@ -123,10 +123,13 @@ It looks in the `.codex/hooks.json` files Codex reads for the session: those fro
 | Codex | Each tool call's metadata: `sessionId`, with the turn and the model beside it | At the first call |
 | Antigravity | Each tool call's metadata: `antigravity.google/root_conversation_id`, the main agent's conversation, beside `antigravity.google/conversation_id` and `antigravity.google/parent_conversation_id`; a subagent's call names its own conversation and the same root | At the first call |
 
+The tool server's front also writes the session into its own lease: at its start when the environment names one, or when a tool call arrives whose metadata names a session id this front has not written yet (so later calls of the same session write nothing). Before its first named call, such a lease names no session.
+
 - **Example 1.** Claude Code starts tmb's tool server for a session. The adapter reads the session id from the environment, and every call is recorded under it.
 - **Example 2.** Codex starts tmb's tool server with no session in its environment. The first tool call carries the session id in its metadata. The adapter reads it there, and that call and each later one are recorded under it.
+- **Example 3.** Antigravity starts tmb's tool server with no session in its environment; its lease names none until the first tool call arrives. That call's metadata names the root conversation, the front adds it to the lease once, and the dashboard reads that session as live by its connection.
 - **Edge case 1.** A host gives the id in neither place. The adapter names no source, and tmb cannot tie a call to a session of the host.
-- **Edge case 2.** A call's metadata names another session than the one before it, on the same server. The server records each call under the id that call carries.
+- **Edge case 2.** A call's metadata names another session than the one before it, on the same server. The server records each call under the id that call carries, and the front adds each session to the server's lease and keeps every one until the server ends; a closed conversation on a server still running therefore reads as live.
 
 ## What a host needs before its first session
 
