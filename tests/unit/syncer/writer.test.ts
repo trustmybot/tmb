@@ -112,6 +112,21 @@ describe("a change written to the remote", () => {
   });
 });
 
+describe("tmb's own close", () => {
+  test("of an issue GitHub shows closed sends nothing, so the reason it was closed with stays", async () => {
+    const sent: Change[] = [];
+    const updated_at = "2026-11-27T00:00:00Z";
+    const own = { remote: REMOTE, url: URL1, remoteUpdatedAt: updated_at };
+    const close = (issue: Record<string, unknown>) =>
+      writeIssue({ ask: async () => printed(200, rawIssue({ updated_at, ...issue })), send: async (change) => (sent.push(change), printed(200, rawIssue({ state: "closed", state_reason: "completed" }))), target: own, edit: { state: "closed" }, now: NOW });
+    // Closed within the second of the last sync's read, so GitHub's time is the same.
+    expect(await close({ state: "closed", state_reason: "not_planned" })).toMatchObject({ ok: true, unsent: true, wrote: [], issue: { state: "closed", stateReason: "not_planned" } });
+    expect(sent).toEqual([]);
+    expect(await close({ state: "open" })).toMatchObject({ ok: true, issue: { state: "closed" } });
+    expect(sent.map(({ fields }) => fields)).toEqual([{ state: "closed" }]);
+  });
+});
+
 describe("a status written to a mirrored issue", () => {
   const target = { remote: REMOTE, url: URL1, remoteUpdatedAt: null };
   const now = new Date("2026-11-28T00:00:00Z");
@@ -131,9 +146,12 @@ describe("a status written to a mirrored issue", () => {
     const edit = { status: "in_review" as const, onlyFrom: ["todo", "in_progress", null] };
     const first = await writeIssue({ ask: asking(rawIssue({ status: { name: "In progress" } }), paths), send: sending(sent, rawIssue({ status: { name: "In review" } })), target, edit, now });
     expect(first).toMatchObject({ ok: true, issue: { status: "in_review" } });
-    await writeIssue({ ask: asking(rawIssue(), paths), send: sending(sent, rawIssue()), target, edit, now });
+    await writeIssue({ ask: asking(rawIssue({ status: null }), paths), send: sending(sent, rawIssue({ status: null })), target, edit, now });
     expect(sent.map((change) => change.fields)).toEqual([{ status: "In review" }, { status: "In review" }]);
     expect(paths).toEqual(["repos/trustmybot/tmb/issues/1", "repos/trustmybot/tmb/issues/1"]);
+    // An answer that leaves the status out says nothing of it, so one set by hand is not replaced.
+    await writeIssue({ ask: asking(rawIssue()), send: sending(sent, rawIssue()), target, edit, now });
+    expect(sent).toHaveLength(2);
   });
 
   test("with onlyFrom, sends nothing for a status off the list, and answers what the remote holds", async () => {
@@ -167,7 +185,7 @@ describe("a status written to a mirrored issue", () => {
     for (const onlyFrom of [["todo"], ["backlog"]]) {
       const answer = await writeIssue({
         ask: asking(rawIssue({ status: { name: "Todo" }, updated_at: before })),
-        send: sending([], rawIssue({ updated_at: "2026-11-28T00:00:00Z" })),
+        send: sending([], rawIssue({ status: { name: "In progress" }, updated_at: "2026-11-28T00:00:00Z" })),
         target,
         edit: { status: "in_progress", onlyFrom },
         now,

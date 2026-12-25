@@ -56,6 +56,9 @@ export function theirsIn(url: string, held: RemoteIssue, field: RemoteIssueField
   };
 }
 
+/** Whether the remote's answer leaves out the status of an issue that is `known` to have one: then it says nothing of the state with its status. A remote with no statuses never names one, so there is nothing it leaves out. */
+export const isStatusUnsaid = (held: RemoteIssue, known: unknown): boolean => held.statusLeftOut === true && typeof known === "string";
+
 /** The state a value of the field `state` says, kept as a text by an older tmb; undefined when it says none. */
 const stateIn = (value: FieldValue | undefined): string | undefined => (typeof value === "string" ? value : ((value as StateWithStatus | null | undefined)?.state ?? undefined));
 
@@ -67,17 +70,18 @@ const syncer = { kind: "tmb", source: "syncer" } as const;
  * before a guard was set, or at a time not known, says nothing of that value. `before` is the row as it was until this read.
  */
 export function followRead(store: Store, row: MirroredRow, before: MirroredRow, held: RemoteIssue, logins: ReadonlySet<string> | null, timeline: readonly TimelineItem[] | undefined, began: string | null): void {
+  const leftOut: RemoteIssueField[] = [...(held.fields === null ? (["priority"] as const) : []), ...(isStatusUnsaid(held, before.status) ? (["state"] as const) : [])];
   for (const change of store.pendingChanges.live(row.id)) {
     const field = change.field as RemoteIssueField;
     const guard = store.remoteGuards.get(row.id, field);
-    if (change.state !== "conflict" || (guard !== null && !(began !== null && began > guard.setAt)) || (field === "priority" && held.fields === null)) continue;
+    if (change.state !== "conflict" || (guard !== null && !(began !== null && began > guard.setAt)) || leftOut.includes(field)) continue;
     const url = String(row.remote_url ?? "");
     const { theirs: value, ...theirs } = theirsIn(url, held, field, milestoneTitle(store, held.milestoneRemoteId), logins, timeline, before.remote_updated_at, change.theirs?.value ?? change.base);
     if (theirs.token === (change.theirs === null ? change.base !== undefined && tokenOf(url, field, change.base) : change.theirs.token)) continue;
     store.pendingChanges.update(syncer, change.id, { theirs: { value, ...theirs } });
     if (guard === null || guard.sent) store.remoteGuards.set(row.id, field, { setAt: began ?? new Date().toISOString(), sent: false, read: false });
   }
-  if (began !== null) store.remoteGuards.readSince(row.id, began, held.fields === null ? "priority" : null);
+  if (began !== null) store.remoteGuards.readSince(row.id, began, ...leftOut);
 }
 
 const milestoneTitle = (store: Store, remoteId: string | null): string | null => (remoteId === null ? null : ((store.mirror.findMirrored("milestone", remoteId)?.title as string | undefined) ?? null));

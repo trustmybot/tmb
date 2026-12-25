@@ -16,10 +16,11 @@ describe("GitHub's names for a status", () => {
     expect(statusFromGithub("Blocked on legal")).toBe("Blocked on legal");
   });
 
-  test("the REST reader takes the status's name, and a missing or null status is none", () => {
+  test("the REST reader takes the status's name, a null status is none, and a missing one is no word on it", () => {
     expect(toIssue(rawIssue({ status: { name: "In review" } }), REMOTE).status).toBe("in_review");
-    expect(toIssue(rawIssue(), REMOTE).status).toBeNull();
+    expect(toIssue(rawIssue(), REMOTE)).toMatchObject({ status: null, statusLeftOut: true });
     expect(toIssue(rawIssue({ status: null }), REMOTE).status).toBeNull();
+    expect(toIssue(rawIssue({ status: null }), REMOTE)).not.toHaveProperty("statusLeftOut");
     expect(toIssue(rawIssue({ status: {} }), REMOTE).status).toBeNull();
   });
 
@@ -52,6 +53,20 @@ describe("folding an issue's status into the record", () => {
     withStore((store) => expect(store.getIssue(store.listIssues()[0]!.id)!.status).toBe("in_progress"));
     withStore((store) => new Folder(store, ".").fold(withStatus(null, "2026-11-28T00:00:00Z")));
     withStore((store) => expect(store.getIssue(store.listIssues()[0]!.id)!.status).toBeNull());
+  });
+
+  test("an answer that leaves the status out keeps the one held, but none once the state is another one", () => {
+    const read = (over: Record<string, unknown>, at: string) => {
+      const next = changes();
+      next.issues[0] = { ...next.issues[0]!, ...(({ state, status, statusCategory, statusLeftOut }) => ({ state, status, statusCategory, ...(statusLeftOut ? { statusLeftOut } : {}) }))(toIssue(rawIssue(over), REMOTE)), remoteUpdatedAt: at };
+      withStore((store) => new Folder(store, ".").fold(next));
+      return withStore((store) => store.getIssue(store.listIssues()[0]!.id)!);
+    };
+    expect(read({ status: { name: "In review" } }, "2026-11-27T00:00:00Z").status).toBe("in_review");
+    expect(read({}, "2026-11-28T00:00:00Z").status).toBe("in_review");
+    expect(read({ state: "closed" }, "2026-11-29T00:00:00Z")).toMatchObject({ state: "closed", status: null });
+    expect(read({ state: "open", status: { name: "Todo" } }, "2026-11-30T00:00:00Z").status).toBe("todo");
+    expect(read({ state: "open", status: null }, "2026-12-01T00:00:00Z").status).toBeNull();
   });
 
   test("the category comes in with the status, follows a change of it, for a name off the list too, and goes when the status goes", () => {

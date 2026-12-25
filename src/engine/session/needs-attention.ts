@@ -5,7 +5,7 @@
 // stands in place of the old, and an entry is gone once its condition stops holding: that is its
 // resolution. A run that never ended is no cause here: whether it stalled is a judgment that rests on no
 // commit or event, so the session start tells it apart (stalled-runs.ts).
-import { APPROVED, type Feature, OPEN, OPEN_FEATURE_STATES, type Store, type StoredEvent, type Task, outcomeState, tasksMergedAt } from "../record/index.ts";
+import { APPROVED, type Feature, OPEN, OPEN_FEATURE_STATES, type Store, type Task, outcomeState, reopenedBy, tasksMergedAt } from "../record/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";
 import { titleOf } from "./post-author.ts";
 
@@ -170,21 +170,8 @@ function openIssues(store: Store, tasks: Task[]): PendingException[] {
     const history = store.history(issue.id);
     const { state } = outcomeState(issue.body);
     // Someone who reopens a merged issue means it to stay open.
-    if (state === "settled" && reopenedAfter(history, mergedAt)) return [];
+    if (state === "settled" && (reopenedBy(history)?.id ?? "") > mergedAt) return [];
     const cause = state === "settled" ? "close_missed" : state === "unmet" ? "outcomes_unmet" : "outcomes_missing";
     return [entry(issue.id, issue.title, cause, history.at(-1)?.id ?? issue.id)];
   });
-}
-
-/** Whether the newest change of state in `history` took the record from closed to open, after the event `since`. */
-function reopenedAfter(history: StoredEvent[], since: string): boolean {
-  let state: string | undefined;
-  let reopenedAt: string | undefined;
-  for (const event of history) {
-    const next = event.data.state;
-    if (typeof next !== "string" || next === state) continue;
-    reopenedAt = state === "closed" && next === "open" ? event.id : undefined;
-    state = next;
-  }
-  return reopenedAt !== undefined && reopenedAt > since;
 }

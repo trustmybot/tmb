@@ -175,6 +175,29 @@ describe("a change to a mirrored issue's priority", () => {
     }
   });
 
+  test("the one set in tmb, set again, is sent where GitHub's was empty at the last read, and one GitHub holds is no change", async () => {
+    const id = prioritized({}, "urgent");
+    const { writer, edits } = taking({ fields: { Priority: "Urgent" } });
+    expect(await run("issue_update", HUMAN, { id, priority: "urgent" }, writer)).toMatchObject({ changed: ["priority"] });
+    expect(edits).toEqual([{ priority: "urgent" } as RemoteIssueEdit]);
+    expect(row(id)).toMatchObject({ priority: "urgent", fields: { Priority: "Urgent" } });
+    expect(await run("issue_update", HUMAN, { id, priority: "urgent" }, writer)).toMatchObject({ changed: [] });
+    expect(edits).toHaveLength(1);
+  });
+
+  test("emptied is sent where GitHub held one at the last read, though the issue shows none", async () => {
+    const id = prioritized(FIELDS, null);
+    const { writer, edits } = taking({ fields: { Effort: "5" } });
+    expect(await run("issue_update", HUMAN, { id, priority: "" }, writer)).toMatchObject({ changed: ["priority"] });
+    expect(edits).toEqual([{ priority: null } as RemoteIssueEdit]);
+  });
+
+  test("set again to what the issue shows is refused by no setting, as where tmb sends no fields it is no change", async () => {
+    const id = prioritized({}, "urgent");
+    writeSetting(store, HUMAN, "sync", { issues: { direction: "pull" } });
+    expect(await run("issue_update", HUMAN, { id, priority: "urgent" })).toMatchObject({ changed: [] });
+  });
+
   test("the next sync finds the row as it left it, and the project's required fields count it", async () => {
     const id = prioritized({}, null);
     writeSetting(store, HUMAN, "required", { fields: ["Priority"] });

@@ -2,11 +2,12 @@
 // The engine asks for it whoever holds the issue permission, the Human on the dashboard or the planner
 // through its tool. The answer is what the remote holds afterwards, or why it did not take the
 // change, in plain words. No note or decision is sent from here.
+import { isDeepStrictEqual } from "node:util";
 import { type BeforeSend, type FieldValue, PRIORITY_FIELD, priorityIn, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, type StateWithStatus, wantedState, type WrittenValue } from "../engine/index.ts";
 import { numberInUrl } from "./fold.ts";
 import { ALL_BUT_TIMELINE, githubStatusName, type Repo, remoteName, toIssue } from "./github.ts";
 import { readDetails } from "./reader.ts";
-import { COLUMN_OF, keyOf, textOf, theirsIn, tokenOf, valueIn } from "./remote-values.ts";
+import { COLUMN_OF, isStatusUnsaid, keyOf, textOf, theirsIn, tokenOf, valueIn } from "./remote-values.ts";
 import { type Answer, type Ask, askThroughGh, nextPage, type Send, sendThroughGh, waitAsked } from "./transport.ts";
 import type { RemoteIssue, TimelineItem } from "./types.ts";
 
@@ -56,12 +57,13 @@ export function refusalOf(answer: Answer, repo: Repo, now: Date): string | null 
   return `GitHub answered ${status}${said === "" ? "" : `: ${said}`}`;
 }
 
-/** What the answer of a call that was refused with `why` says: whether the cause can pass, and until when the remote asks to wait. The words of `why` are never read for it. */
+/** What the answer of a call that was refused with `why` says: whether the cause can pass, whether it holds for every issue, and until when the remote asks to wait. The words of `why` are never read for it. */
 function refused(why: string, answer: Answer, now: Date): Refused {
-  if (!answer.sent) return { ok: false, why, temporary: true };
+  if (!answer.sent) return { ok: false, why, temporary: true, ...(answer.why === "failed" ? {} : { everyIssue: true }) };
   const waitUntil = waitAsked(answer, now);
-  if (waitUntil !== null) return { ok: false, why, temporary: true, waitUntil };
-  const lasting = answer.status >= 400 && answer.status < 500 && answer.status !== 401 && answer.status !== 408;
+  if (waitUntil !== null) return { ok: false, why, temporary: true, everyIssue: true, waitUntil };
+  if (answer.status === 401) return { ok: false, why, temporary: true, everyIssue: true };
+  const lasting = answer.status >= 400 && answer.status < 500 && answer.status !== 408;
   return lasting ? { ok: false, why } : { ok: false, why, temporary: true };
 }
 
@@ -182,6 +184,7 @@ const stateOf = (issue: ReturnType<typeof toIssue>): RemoteIssueState => ({
   stateReason: issue.stateReason,
   status: issue.status,
   statusCategory: issue.statusCategory,
+  ...(issue.statusLeftOut ? { statusLeftOut: true as const } : {}),
   milestoneRemoteId: issue.milestoneRemoteId,
   type: issue.type,
   labels: issue.labels,
@@ -240,6 +243,31 @@ async function timelineFor(ask: Ask, repo: Repo, held: RemoteIssue, fields: read
   return (await readDetails({ repo, ask, ids: [held.remoteId], now, without: ALL_BUT_TIMELINE })).found.get(held.remoteId)?.timeline;
 }
 
+/**
+ * The issue's update time once tmb wrote its priority, read anew; null when it cannot be read, or when anything else of the issue is not as
+ * tmb's own writes left it: somebody then changed it meanwhile, which the next sync is to read. `after` is the answer to the write of the
+ * other fields, `sent` the columns of it; a column that write did not send may read as before it, as an answer can leave some out.
+ */
+async function timeOfOwnWrite(ask: Ask, repo: Repo, path: string, { before, after, sent }: { before: RemoteIssue; after: RemoteIssue; sent: readonly string[] }, option: string | null): Promise<string | null> {
+  try {
+    const answer = await ask({ host: repo.host, path });
+    if (!answer.sent || answer.status !== 200) return null;
+    const now = toIssue(JSON.parse(answer.body), remoteName(repo));
+    const { [PRIORITY_FIELD]: priority, ...others } = now.fields ?? {};
+    const { [PRIORITY_FIELD]: _before, ...othersBefore } = before.fields ?? {};
+    if ((priority ?? null) !== option || !isDeepStrictEqual(others, othersBefore)) return null;
+    const isOwn = (Object.keys(now) as (keyof RemoteIssue)[]).every((column) => {
+      if (column === "fields" || column === "remoteUpdatedAt" || column === "remote") return true;
+      return isDeepStrictEqual(now[column], after[column]) || (!sent.includes(COLUMN_SENT[column] ?? column) && isDeepStrictEqual(now[column], before[column]));
+    });
+    return isOwn ? now.remoteUpdatedAt : null;
+  } catch {
+    return null;
+  }
+}
+/** The name a column of an issue is sent under, where it is another. */
+const COLUMN_SENT: Partial<Record<keyof RemoteIssue, string>> = { milestoneRemoteId: "milestone" };
+
 /** That a write which got this answer may have reached the remote all the same, where it is no answer, or an error of the remote's own. */
 const unheardOf = (answer: Answer): { unheard?: true } => ((answer.sent ? answer.status >= 500 || answer.status === 408 : answer.why === "no_network" || answer.why === "failed") ? { unheard: true } : {});
 
@@ -279,12 +307,16 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   // GitHub takes each of these lists whole, so one its answer leaves out could be replaced unseen.
   const unsaid = (["labels", "assignees"] as const).filter((list) => edit[list] !== undefined && !Array.isArray(raw[list]));
   if (unsaid.length > 0) return { ok: false, why: `GitHub's answer leaves out its ${unsaid.join(" and ")}, so tmb cannot tell what the change would replace; try again`, temporary: true };
+  // The state and its status are one value, so one whose status is not said could be replaced unseen.
+  const statusRead = [target.base?.state, target.shownState].map((value) => (value as StateWithStatus | null | undefined)?.status).find((status) => typeof status === "string");
+  const asksState = edit.status !== undefined || (edit.state !== undefined && edit.state !== held.state);
+  if (asksState && isStatusUnsaid(held, statusRead)) return { ok: false, why: "GitHub's answer leaves out its status, so tmb cannot tell what the change would replace; try again", temporary: true };
   if (edit.priority !== undefined && held.fields === null) return { ok: false, why: `GitHub's answer gives no issue fields for it, so its priority has no field ${PRIORITY_FIELD} to be written to: the repository has none, or its server is too old` };
   let differing: Differing[] | null = null;
   let remoteUpdatedAtBeforeWrite: RemoteIssueState["remoteUpdatedAt"] | undefined;
   if (edit.onlyFrom !== undefined) {
     remoteUpdatedAtBeforeWrite = held.remoteUpdatedAt;
-    if (held.state === "closed" || !edit.onlyFrom.includes(held.status)) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite };
+    if (held.state === "closed" || held.statusLeftOut || !edit.onlyFrom.includes(held.status)) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite };
   }
   if (target.base !== undefined || (target.remoteUpdatedAt === null && edit.onlyFrom === undefined)) {
     remoteUpdatedAtBeforeWrite = held.remoteUpdatedAt;
@@ -292,6 +324,9 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     if (differing.length === 0) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite };
   } else if (target.remoteUpdatedAt !== null && raw.updated_at !== target.remoteUpdatedAt) {
     return { ok: false, why: "the issue changed on GitHub since the last sync; reload after the next sync, then make the change again" };
+  } else if (edit.state === held.state && Object.keys(edit).length === 1) {
+    // Sent again, a state would carry tmb's reason in place of the one it was set with.
+    return { ok: true, issue: stateOf(held), wrote: [], unsent: true };
   }
   /** Asks whether these fields may be sent now: null when they may, else why nothing is sent. */
   const check = async (sending: RemoteIssueField[]): Promise<Refused | null> => {
@@ -332,6 +367,9 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   }
   let issue = stateOf(held);
   let wrote: WrittenValue[] = [];
+  /** The whole issue as the remote last answered it. */
+  let last = held;
+  const sentFields = Object.keys(fields);
   if (priority === null || Object.keys(fields).length > 0) {
     const sending = [...new Set(Object.keys(fields).map((field) => (field === "status" ? "state" : field) as RemoteIssueField))];
     const heldUp = await check(sending);
@@ -347,12 +385,15 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     try {
       const said = JSON.parse((answer as Sent).body) as Record<string, unknown>;
       const unsaid = sending.filter((field) => !(field in said));
-      const unknown = unsaid.filter((field) => !(["type", "labels", "assignees"] as RemoteIssueField[]).includes(field));
-      if (unknown.length > 0) return { ok: false, why: `GitHub's answer leaves out its ${unknown.join(", ")}; the change may have reached GitHub, and the next sync brings in what it holds`, temporary: true, unheard: true };
       const after = toIssue(said, target.remote);
+      // A remote that named no status before the write either has none, so the status was not taken.
+      const isStatusLost = after.statusLeftOut === true && !held.statusLeftOut;
+      const unknown = [...unsaid.filter((field) => !(["type", "labels", "assignees"] as RemoteIssueField[]).includes(field)), ...(isStatusLost && "status" in fields ? ["status"] : [])];
+      if (unknown.length > 0) return { ok: false, why: `GitHub's answer leaves out its ${unknown.join(", ")}; the change may have reached GitHub, and the next sync brings in what it holds`, temporary: true, unheard: true };
       issue = Object.fromEntries(Object.entries(stateOf(after)).filter(([field]) => !(unsaid as string[]).includes(field))) as RemoteIssueState;
       // Of a field its answer leaves out nothing is known.
-      wrote = writtenValues(target, sending.filter((field) => field in said), held, after);
+      wrote = writtenValues(target, sending.filter((field) => field in said && !(field === "state" && isStatusLost)), held, after);
+      last = after;
     } catch {
       return { ok: false, why: "GitHub's answer could not be read; the change may have reached GitHub, and the next sync brings in what it holds", temporary: true, unheard: true };
     }
@@ -362,6 +403,8 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   const untaken = heldUp ?? (await sendPriority(options, repo, path, priority, now));
   if (untaken === null) {
     issue = withPriority(issue, held.fields!, priority.option);
+    // That answer names no update time, and with the one from before it the issue would look as if somebody changed it since. Only tmb's own close, which a new body can lead to, needs to know at once.
+    if (sentFields.includes("body")) issue.remoteUpdatedAt = (await timeOfOwnWrite(ask, repo, path, { before: held, after: last, sent: sentFields }, priority.option)) ?? issue.remoteUpdatedAt;
     return { ok: true, issue, remoteUpdatedAtBeforeWrite, wrote: [...wrote, ...writtenValues(target, ["priority"], held, { ...held, fields: issue.fields! })] };
   }
   // With nothing else asked for, the whole change was not taken.

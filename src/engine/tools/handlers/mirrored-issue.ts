@@ -131,7 +131,7 @@ export function notTaken(store: Store, edit: RemoteIssueEdit, held: TakenAnswer[
   const found: NotTaken[] = [];
   const named = (value: string | null) => (value === null ? [] : [value]);
   const refuse = (field: RemoteIssueField, names: NotTaken["names"]) => void found.push({ field, names });
-  if (edit.status !== undefined && recordableStatus(held).status !== edit.status) refuse("status", named(held.status));
+  if (edit.status !== undefined && recordableStatus(held).status !== edit.status) refuse("status", held.statusLeftOut ? null : named(held.status));
   const state = wantedState(edit)?.state;
   if (state !== undefined && held.state !== state) refuse("state", [held.state]);
   if (edit.title !== undefined && held.title.trim() !== edit.title.trim()) refuse("title", ["another title"]);

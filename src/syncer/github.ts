@@ -194,6 +194,7 @@ export function toIssue(raw: Json, remote: string): RemoteIssue {
     state: raw.state === "closed" ? "closed" : "open",
     stateReason: textOrNull(raw.state_reason),
     ...statusOf(raw.status),
+    ...(raw.status === undefined ? { statusLeftOut: true as const } : {}),
     type: textOrNull(raw.type?.name),
     labels: Array.isArray(raw.labels) ? raw.labels.map((label: unknown) => (typeof label === "string" ? label : text((label as Json)?.name))).filter((name: string) => name !== "") : [],
     labelDetails: labelsOf(raw.labels),

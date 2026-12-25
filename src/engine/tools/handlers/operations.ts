@@ -39,6 +39,7 @@ import {
   changeField,
   changeLabel,
   type MirroredRow,
+  priorityIn,
   SEARCH_LIMIT_DEFAULT,
   SEARCH_LIMIT_MAX,
   type Store,
@@ -77,7 +78,7 @@ import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
-import { changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, humanEdit, keepEdit, nameShownState, notKept, olderOver, outlooks, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
+import { changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -681,6 +682,7 @@ export class IssueService {
     for (const field of FIELDS) {
       if (wanted[field] !== undefined && JSON.stringify(wanted[field]) !== JSON.stringify(current[field])) Object.assign(changes, { [field]: wanted[field] });
     }
+    if (wanted.priority !== undefined && changes.priority === undefined && mirrored !== null && this.actor.kind === "human" && this.differsOnRemote(mirrored, wanted.priority)) changes.priority = wanted.priority;
     if (request.state !== undefined || request.status !== undefined) {
       // The record's own rule decides what the two come to, and refuses a state and a status that disagree.
       const after = this.stateAndStatusAfter(current, request.state, request.status);
@@ -722,11 +724,14 @@ export class IssueService {
       current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target && (link.stage === undefined || live.stage === link.stage));
     const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
     const changed: IssueUpdateResult["changed"] = [...fields, ...(linksChanged ? (["links"] as const) : [])];
-    const takenBack = this.changesTakenBack(request, current, mirrored, changes);
+    const isSetBack = this.fieldsSetBack(request, mirrored, changes);
+    const takenBack = this.changesTakenBack(request, current, mirrored, changes, isSetBack);
+    const back = this.setBackEdit(mirrored, request, isSetBack);
     /** For a call that sends nothing: a state it names is then one the issue shows already. */
     const settleTakenBack = () =>
       this.store.transaction(() => {
         const said = takeBack(this.store, this.actor, takenBack);
+        if (mirrored !== null) setBack(this.store, this.actor, mirrored, back);
         if (mirrored !== null && this.actor.kind === "human") nameShownState(this.store, this.actor, mirrored, wantedState({ state: request.state, status: request.status }));
         return said;
       });
@@ -778,7 +783,15 @@ export class IssueService {
           if (!(error instanceof TrialRollback)) throw error;
         }
       });
-      const { kept, dropped } = await this.updateMirrored(mirrored, changes, changes.state === undefined && changes.status === undefined ? undefined : request.status, linksChanged, request.replace_remote, takenBack, request);
+      const status = changes.state === undefined && changes.status === undefined ? undefined : request.status;
+      let answered: Awaited<ReturnType<typeof this.updateMirrored>>;
+      try {
+        answered = await this.updateMirrored(mirrored, changes, status, linksChanged, request.replace_remote, { changes: takenBack, back }, request);
+      } finally {
+        // The remote may have taken the body and not another field of the call, which then is refused.
+        await this.closeIfSettled(current, request, changes);
+      }
+      const { kept, dropped } = answered;
       // The record may have changed during the remote write, so the links can still be refused here.
       try {
         recordWrite(() => this.store.transaction(writeLinks));
@@ -793,7 +806,6 @@ export class IssueService {
         ];
         throw new HandlerError(error.code, `${error.message}\n${outcomes.join("; ")}; its links were not written.${dropped === null ? "" : ` ${dropped}`}`);
       }
-      if (!kept.has("body")) await this.closeIfSettled(current, request, changes);
       return { issue: this.requireIssue(current.id), changed: changed.filter((field) => field === "links" || !kept.has(field)), dropped };
     }
     let dropped: string | null = null;
@@ -806,11 +818,33 @@ export class IssueService {
     return { issue: this.requireIssue(current.id), changed, dropped };
   }
 
+  /** Whether a priority the issue shows already is not the one GitHub had at the last read: one set in tmb before the issue was mirrored never went there. False where tmb writes no fields to it. */
+  private differsOnRemote(row: MirroredRow, priority: string | null): boolean {
+    if (typeof row.fields !== "string" || priorityIn(JSON.parse(row.fields) as Record<string, unknown>) === priority) return false;
+    return fieldsNotSent(path.dirname(this.store.folder), readSettings(this.store), this.store.repoNameById(String(row.repo_id)), String(row.remote)) === null;
+  }
+
+  /** The fields the Human sets to the value the issue already shows while a change of them is on its way to the remote, which may be about to replace that value. */
+  private fieldsSetBack(request: IssueUpdateRequest, mirrored: MirroredRow | null, changes: IssueChanges): RemoteIssueField[] {
+    if (mirrored === null || this.actor.kind !== "human") return [];
+    const changing = new Set(SENT_FIELDS.filter((field) => changes[field] !== undefined).map(changeField));
+    return fieldsUnderWay(this.store, mirrored.id, SENT_FIELDS.filter((field) => request[field] !== undefined && !changing.has(changeField(field))));
+  }
+
+  /** The edit that sets these fields to what the request names. */
+  private setBackEdit(row: MirroredRow | null, request: IssueUpdateRequest, fields: readonly RemoteIssueField[]): RemoteIssueEdit {
+    const edit: Record<string, unknown> = {};
+    for (const field of fields) edit[field] = ["milestone", "priority", "type"].includes(field) ? noneIfBlank(request[field] as string) : request[field];
+    // The issue shows this milestone, so its row names it by the remote's own id.
+    if (typeof edit.milestone === "string") edit.milestone = { remoteId: String(this.store.mirror.rowOf("milestone", String(row!.milestone_id))!.remote_id) };
+    return edit as RemoteIssueEdit;
+  }
+
   /**
    * The pending changes this call takes back: those `take_remote` names, and those of a field the Human sets to the value the issue
-   * already shows. Only the Human takes one back; `take_remote` is refused for a field with none, and beside a new value of that field.
+   * already shows, but for `isSetBack`, whose change is on its way. Only the Human takes one back; `take_remote` is refused for a field with none, and beside a new value of that field.
    */
-  private changesTakenBack(request: IssueUpdateRequest, current: Issue, mirrored: MirroredRow | null, changes: IssueChanges): PendingChange[] {
+  private changesTakenBack(request: IssueUpdateRequest, current: Issue, mirrored: MirroredRow | null, changes: IssueChanges, isSetBack: readonly RemoteIssueField[]): PendingChange[] {
     const taken = request.take_remote ?? [];
     if (taken.length > 0 && this.actor.kind === "agent") throw new HandlerError("refused", `only the Human answers a pending change, so take_remote is not an agent's to pass; nothing was written.`);
     const asked = new Set(SENT_FIELDS.filter((field) => request[field] !== undefined).map(changeField));
@@ -823,21 +857,18 @@ export class IssueService {
     const none = taken.filter((field) => changesTakenBack(this.store, current.id, [field]).length === 0);
     if (none.length > 0) throw new HandlerError("refused", `issue ${current.id} has no pending change of its ${none.join(", ")}; nothing was written.`);
     const changing = new Set(SENT_FIELDS.filter((field) => changes[field] !== undefined).map(changeField));
-    const unchanged = SENT_FIELDS.filter((field) => request[field] !== undefined && !changing.has(changeField(field)));
+    const unchanged = SENT_FIELDS.filter((field) => request[field] !== undefined && !changing.has(changeField(field)) && !isSetBack.includes(field));
     return changesTakenBack(this.store, current.id, [...taken, ...unchanged]);
   }
 
   /**
-   * Closes the issue when this edit settled its required outcomes and its work is merged. Judged
+   * Closes the issue when this edit settled its required outcomes, in the record by now, and its work is merged. Judged
    * before against after, so an issue someone reopened stays open on an edit that settles nothing; a
-   * call that names a state or a status has the last word.
+   * call that names a state or a status has the last word, and so has a later one (isKeptOpen).
    */
   private async closeIfSettled(before: Issue, request: IssueUpdateRequest, changes: IssueChanges): Promise<void> {
     if (changes.body === undefined || request.state !== undefined || request.status !== undefined) return;
-    if (outcomeState(before.body).state === "settled" || outcomeState(changes.body).state !== "settled") return;
-    // The Human may have named a state in another call while this one was on its way to the remote.
-    const asked = this.store.pendingChanges.list(before.id).findLast(({ field, value }) => field === "body" && value === changes.body);
-    if (asked !== undefined && this.store.pendingChanges.isStateNamedSince(asked)) return;
+    if (outcomeState(before.body).state === "settled" || outcomeState(this.requireIssue(before.id).body).state !== "settled") return;
     await closeIssuesIfDone(this.store, lifecycleActor(this.actor), [before.id], this.remoteIssues);
   }
 
@@ -983,8 +1014,8 @@ export class IssueService {
    * The writer compares each edited field with what the record holds of it, so a value on the remote the record has not
    * read is replaced only when `replaceRemote` holds its token; else the change is refused whole as a conflict, and kept until the
    * Human answers. A change the remote could not take now is kept too (pending-changes.ts), and the answer holds each field that waits so:
-   * all of them, or the priority alone, whose write is its own and comes last. `takenBack` are
-   * the pending changes the same call takes back: settled before the remote is asked, so no other process sends one meanwhile, and
+   * all of them, or the priority alone, whose write is its own and comes last. `earlier` holds
+   * the pending changes the same call takes back, and as `back` the values it sets back while a change of them is on its way: settled, and kept, before the remote is asked, so no other process sends one meanwhile, and
    * whatever the call then comes to. The answer and every refusal say which they are, as `dropped`. A refusal says what of the call was done
    * and what is kept.
    */
@@ -994,7 +1025,7 @@ export class IssueService {
     wantedStatus: IssueStatus | undefined,
     linksPending: boolean,
     replaceRemote: Record<string, unknown> | undefined,
-    takenBack: readonly PendingChange[],
+    earlier: { changes: readonly PendingChange[]; back: RemoteIssueEdit },
     named: Pick<IssueUpdateRequest, "state" | "status">,
   ): Promise<{ kept: ReadonlySet<keyof IssueChanges>; dropped: string | null }> {
     const id = row.id;
@@ -1023,8 +1054,11 @@ export class IssueService {
       if (milestone === null) refuse(`the remote has no milestone named ${JSON.stringify(changes.milestone)} that the record knows of; make it on the remote first, or pick one it has`);
       edit.milestone = { remoteId: String(milestone!.remote_id) };
     }
-    dropped = [takeBack(this.store, this.actor, takenBack)].filter((said) => said !== null);
-    const asked = humanEdit(this.store, this.actor, row, edit, replaceRemote, wantedState(named));
+    const asked = this.store.transaction(() => {
+      dropped = [takeBack(this.store, this.actor, earlier.changes)].filter((said) => said !== null);
+      setBack(this.store, this.actor, row, earlier.back);
+      return humanEdit(this.store, this.actor, row, edit, replaceRemote, wantedState(named));
+    });
     const answer = await this.remoteIssues!(asked.target, changes.body === undefined ? edit : { ...edit, body: sentBody(this.store, row, changes.body) }, checkEdit(asked));
     if (!answer.ok) {
       if (answer.conflicts !== undefined && answer.conflicts.length > 0) {

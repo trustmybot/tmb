@@ -7,7 +7,7 @@
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { accountTeams, attributionColumns, bodyInDoubt, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { accountTeams, attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
@@ -160,6 +160,14 @@ function priorityColumn(held: MirroredRow | null, listed: RemoteIssue["fields"])
   return priority !== null || (typeof held?.fields === "string" && priorityIn(JSON.parse(held.fields) as Record<string, unknown>) !== null) ? { priority } : {};
 }
 
+/**
+ * An issue's status and its category. An answer that leaves the status out changes neither, but where the state is another one: the
+ * remote moves the status with it, so the held one is over and none is known.
+ */
+function statusColumns(held: MirroredRow | null, { state, status, statusCategory, statusLeftOut }: RemoteIssue): { status?: string | null; status_category?: string | null } {
+  return statusLeftOut && held !== null && held.state === state ? {} : { status, status_category: statusCategory };
+}
+
 /** A link the syncer wrote, which the remote may take back; one written by anyone else stays. */
 const bySyncer = (actor: Actor): boolean => actor.kind === "tmb" && actor.source === "syncer";
 
@@ -240,8 +248,6 @@ export class Folder {
   /** The account's logins, in lower case; null when it is not set. */
   private readonly logins: ReadonlySet<string> | null;
   private readonly issuesToClose = new Set<string>();
-  /** By issue, the Human's change that set the body which settled its outcomes, where a send of it whose answer never came did. */
-  private readonly settledBy = new Map<string, NonNullable<ReturnType<typeof bodyInDoubt>>>();
   /** The issues of work a newly linked pull request puts in review. */
   private readonly issuesToReview = new Set<string>();
 
@@ -250,10 +256,8 @@ export class Folder {
     this.issuesToReview.clear();
     // Moved first and waited for, so a close that follows sees what the move wrote.
     await moveIssues(this.store, { kind: "tmb", source: "syncer" }, reviewing, "in_review", writer);
-    // A body the Human sent closes nothing against a state they named with it or since, judged only now, as they may have named one meanwhile.
-    const issues = [...this.issuesToClose].filter((id) => !this.settledBy.has(id) || !this.store.pendingChanges.isStateNamedSince(this.settledBy.get(id)!));
+    const issues = [...this.issuesToClose];
     this.issuesToClose.clear();
-    this.settledBy.clear();
     return closeIssuesIfDone(this.store, { kind: "tmb", source: "syncer" }, issues, writer);
   }
 
@@ -857,8 +861,7 @@ export class Folder {
       ...this.mentionColumns(issue, before),
       state: issue.state,
       state_reason: issue.stateReason,
-      status: issue.status,
-      status_category: issue.statusCategory,
+      ...statusColumns(before, issue),
       type: issue.type,
       labels: issue.labels,
       assignees: issue.assignees,
@@ -881,12 +884,9 @@ export class Folder {
     if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
-    // Read before the guard of that send ends with this read.
-    const sent = bodyInDoubt(this.store, held.id, String(held.body));
     if (before !== null) followRead(this.store, held, before, issue, this.logins, details?.timeline, this.began());
     // The edit that settles the last outcome closes the issue; one that settles nothing leaves a reopened issue open.
     const settled = before !== null && outcomeState(String(before.body)).state !== "settled" && outcomeState(String(held.body)).state === "settled";
-    if (settled && sent !== undefined) this.settledBy.set(held.id, sent);
     if (settled || pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
   }
 
