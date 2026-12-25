@@ -4,7 +4,6 @@
 // And what the account itself wrote: with `commented` in a filter, its comment or review is one too.
 // A made-up remote that answers as GitHub does; no network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { takeOutsideChanges } from "../../../src/engine/index.ts";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { MENTION_TAKES_MAX } from "../../../src/syncer/late.ts";
 import { readReviewed, type ReviewedAnswer, type SearchPlace } from "../../../src/syncer/reader.ts";
@@ -863,22 +862,31 @@ describe("the teams the account is in", () => {
   });
 });
 
-describe("what a whole read tells the planner", () => {
-  const told = (): string[] => withStore((store) => takeOutsideChanges(store)).split("\n").filter((line) => line.startsWith("- "));
+// What the planner is told of each: tests/unit/engine/session/outside-changes.test.ts.
+describe("the old items a whole read brings in", () => {
+  let through = "";
+  /** What came into the record since the last call: how many items marked old, by kind, and the remote ids of the others. */
+  const came = (): { old: Record<string, number>; news: string[] } => {
+    const events = queryRecord(`SELECT id, record_kind AS kind, data FROM events WHERE type = 'created' AND record_kind IN ('issue', 'comment', 'pull_request') AND id > '${through}' ORDER BY id`).map((row) => ({ id: String(row.id), kind: String(row.kind), data: JSON.parse(row.data) }));
+    through = events.at(-1)?.id ?? through;
+    const old: Record<string, number> = {};
+    for (const { kind } of events.filter(({ data }) => data.past === true)) old[kind] = (old[kind] ?? 0) + 1;
+    return { old, news: events.filter(({ data }) => data.past !== true).map(({ data }) => data.remote_id) };
+  };
+  beforeEach(() => void (through = ""));
   const range = (count: number) => Array.from({ length: count }, (_, n) => n + 1);
   const now = (): string => new Date(clock).toISOString().replace(/\.\d+Z$/, "Z");
-  const LINE = (what: string): string => `- A whole read of the remote brought in ${what} that the record lacked, unchanged there since before the last poll, so none is news; issue_list and issue_get show them.`;
-  /** A poll that takes none of `there`, after which the planner is told of what comes. */
+  /** A poll that takes none of `there`. */
   const before = async (there: World, value: SyncSettings) => {
     sync(value);
     await poll(there);
-    told();
+    expect(came()).toEqual({ old: {}, news: [] });
   };
 
   test.each([
     ["a filter an update widened", () => sync({ issues: { filter: ["authored", "assigned"] } })],
     ["a login added to account", () => set("account", ["ann", "bob"])],
-  ] as [string, () => void][])("%s: ninety old issues are one counted line, beside an issue really new, told by itself", async (why, widen) => {
+  ] as [string, () => void][])("%s: ninety old issues are marked old, and an issue really new is not", async (why, widen) => {
     set("account", "ann");
     const isLogin = why.startsWith("a login");
     const assignees = [{ login: isLogin ? "bob" : "ann" }];
@@ -888,13 +896,10 @@ describe("what a whole read tells the planner", () => {
     widen();
     const fresh = { ...issue(200), assignees, created_at: now(), updated_at: now() };
     expect((await poll(world({ issues: [...old, fresh] }))).outcome).toMatchObject({ fullPass: true });
-    const lines = told();
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain('recorded, opened by "octocat"');
-    expect(lines[1]).toBe(LINE("90 issues"));
+    expect(came()).toEqual({ old: { issue: 90 }, news: ["I_200"] });
   });
 
-  test("a team newly read: old items come in over several polls as one line each, their old comments too, and a new comment on one by itself", async () => {
+  test("a team newly read: what comes in over several polls is old, comments too, but for an issue commented on since and its new comment", async () => {
     set("account", "zax");
     const teams = { zax: ["core"] };
     const there = world({ teams: {}, issues: range(25).map((n) => issue(n)), pulls: [{ ...pull(50), requested_teams: [{ slug: "core" }] }], comments: range(25).map((n) => comment(100 + n, `issues/${n}`, { body: "cc @trustmybot/core" })) });
@@ -902,19 +907,14 @@ describe("what a whole read tells the planner", () => {
     expect(held()).toEqual([]);
     tick(61 * 60_000);
     await poll({ ...there, teams });
-    expect(told()).toEqual([]);
+    expect(came()).toEqual({ old: {}, news: [] });
     const commented = { ...issue(25), updated_at: now() };
     const news = { ...comment(900, "issues/25", { body: "any word, @trustmybot/core?" }), created_at: now(), updated_at: now() };
     const later = { ...there, teams, issues: [...there.issues.slice(0, 24), commented], comments: [...there.comments, news] };
     expect((await poll(later)).outcome).toMatchObject({ fullPass: true });
-    expect(told()).toEqual([LINE("20 issues, 1 pull request and 20 comments")]);
+    expect(came()).toEqual({ old: { issue: 20, pull_request: 1, comment: 20 }, news: [] });
     expect((await poll(later)).outcome).toMatchObject({ fullPass: false });
-    const lines = told();
-    expect(lines).toHaveLength(3);
-    expect(lines.filter((line) => line.includes("recorded"))).toHaveLength(1);
-    expect(lines.filter((line) => line.includes("any word"))).toHaveLength(0);
-    expect(lines.filter((line) => line.includes("comment added"))).toHaveLength(1);
-    expect(lines[2]).toBe(LINE("4 issues and 5 comments"));
+    expect(came()).toEqual({ old: { issue: 4, comment: 5 }, news: ["I_25", "C_900"] });
   });
 
   test("a whole read cut short at the page limit goes on as one at the next poll", async () => {
@@ -925,13 +925,13 @@ describe("what a whole read tells the planner", () => {
       store.mirror.putSyncRow({ ...issues, since: null, resume: JSON.stringify({ page: 1, until: null }) });
     });
     expect((await poll(world({ issues: [{ ...issue(1), assignees: [{ login: "ann" }] }] }))).outcome).toMatchObject({ fullPass: false });
-    expect(told()).toEqual([LINE("1 issue")]);
+    expect(came()).toEqual({ old: { issue: 1 }, news: [] });
   });
 
-  test("an old issue that an ordinary poll brings in, since someone assigned it now, is told by itself", async () => {
+  test("an old issue that an ordinary poll brings in, since someone assigned it now, is not marked old", async () => {
     set("account", "ann");
     await before(world({ issues: [issue(1)] }), { issues: { filter: ["assigned"] } });
     expect((await poll(world({ issues: [{ ...issue(1), assignees: [{ login: "ann" }], updated_at: now() }] }))).outcome).toMatchObject({ fullPass: false });
-    expect(told()).toEqual([expect.stringContaining('recorded, opened by "octocat"')]);
+    expect(came()).toEqual({ old: {}, news: ["I_1"] });
   });
 });

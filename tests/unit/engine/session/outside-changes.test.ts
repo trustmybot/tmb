@@ -219,6 +219,37 @@ describe("what the planner is told", () => {
     expect(takeOutsideChanges(store, 3)).toBe("");
   });
 
+  describe("old items a whole read brought in, which the syncer marks past", () => {
+    const REMOTE = { remote: "github.com/o/r" };
+    const add = (kind: "issue" | "pull_request", n: number, more: Record<string, unknown> = {}) =>
+      store.mirror.createMirrored(SYNCER, kind, { ...REMOTE, remote_id: `${kind}${n}`, title: `Item ${n}`, ...(kind === "issue" ? { remote_url: `https://github.com/o/r/issues/${n}` } : { url: `https://github.com/o/r/pull/${n}`, state: "open", repo_id: store.mirror.repoId(SYNCER, ".") }), ...more });
+    const lines = () => takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
+    const line = (what: string) => `- A whole read of the remote brought in ${what} that the record lacked, unchanged there since before the last poll, so none is news; issue_list and issue_get show them.`;
+
+    test("are one counted line, once, and take no place of the news beside them", () => {
+      takeOutsideChanges(store);
+      const id = add("issue", 1, { past: true });
+      for (let n = 2; n <= 90; n += 1) add("issue", n, { past: true });
+      add("pull_request", 91, { past: true, mentioned: true });
+      add("pull_request", 92, { past: true });
+      store.mirror.createMirrored(SYNCER, "comment", { ...REMOTE, issue_id: id, kind: "comment", body: "old words", remote_id: "C1", past: true });
+      for (let n = 100; n < 120; n += 1) add("issue", n);
+      const told = lines();
+      expect(told).toHaveLength(21);
+      expect(told.slice(0, 20).every((each) => each.includes(": recorded, "))).toBe(true);
+      expect(told[20]).toBe(line("90 issues, 1 pull request and 1 comment"));
+      expect(lines()).toEqual([]);
+    });
+
+    test("alone are that line, and a later change of one is told by itself", () => {
+      takeOutsideChanges(store);
+      const id = add("issue", 1, { past: true });
+      expect(lines()).toEqual([line("1 issue")]);
+      store.mirror.updateMirrored(SYNCER, "issue", id, { state: "closed" });
+      expect(lines()).toEqual([expect.stringContaining("closed")]);
+    });
+  });
+
   test("the section holds facts alone: what to do with a changed issue is the planner role's", () => {
     const id = store.createIssue(PLANNER, { title: "Facts" });
     takeOutsideChanges(store);
