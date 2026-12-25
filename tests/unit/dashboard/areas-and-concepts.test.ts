@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import type { Database } from "bun:sqlite";
 import path from "node:path";
 import { upsertArea, upsertConcept } from "@trustmybot/code-graph";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CodeGraphView } from "../../../src/dashboard/graph/index.ts";
@@ -11,13 +12,17 @@ import { literalStart } from "../../../src/dashboard/graph/code-graph.ts";
 import { commitFiles, gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { graphDashboard, heldRunner } from "./graph-dashboard.ts";
-import { type HandGraph, insertGraph, LAYER } from "./graph-rows.ts";
+import { type HandGraph, type HandFile, insertGraph, LAYER } from "./graph-rows.ts";
 import { textOf } from "./html-text.ts";
 
 setDefaultTimeout(30_000);
 
 const CODE = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code");
 const { Areas, areaTree, percentOf } = await import(path.join(CODE, "AreasView.tsx"));
+const { FileLevel } = await import(path.join(CODE, "FileLevel.tsx"));
+const { FunctionLevel } = await import(path.join(CODE, "FunctionLevel.tsx"));
+const { FolderListing } = await import(path.join(CODE, "FolderListing.tsx"));
+const { stepsText } = await import(path.join(CODE, "PassingConcepts.tsx"));
 const { Concepts } = await import(path.join(CODE, "ConceptsView.tsx"));
 
 const PLANNER = { kind: "agent", role: "planner", host: "h" } as never;
@@ -136,6 +141,115 @@ describe("the read of the concepts", () => {
     const rule = concepts.find((c) => c.name === "One total")!;
     expect(rule).toMatchObject({ status: "broken", statusReason: "refund is gone", designPage: null, areas: ["shop"] });
     expect(rule.steps.map((s) => s.present)).toEqual([true, false]);
+  });
+});
+
+describe("the concepts that pass through a file or a function", () => {
+  const CHECKOUT = { name: "Checkout", kind: "flow", status: "verified", of: 3 };
+  const ONE_TOTAL = { name: "One total", kind: "rule", status: "verified", of: 2 };
+
+  test("are those with an anchor on the file or in it, each once with its steps, in every read of the file", () => {
+    seed();
+    concept("Round trip", "flow", [["src/shop/cart.ts", "Cart.total"], ["src/api/routes.ts", "checkout"], ["src/shop/cart.ts", "Cart"]]);
+    const cart = [{ ...CHECKOUT, steps: [2] }, { ...ONE_TOTAL, steps: [1] }, { name: "Round trip", kind: "flow", status: "verified", steps: [1, 3], of: 3 }];
+    expect(read().file("src/shop/cart.ts")!.concepts).toEqual(cart);
+    expect(read().files().files.find((f) => f.path === "src/shop/cart.ts")!.concepts).toEqual(cart);
+    expect(read().tree("src/shop")!.children.find((c) => c.path === "src/shop/cart.ts")).toMatchObject({ concepts: cart });
+    expect(read().file("tools/seed.sh")!.concepts).toEqual([]);
+  });
+
+  test("of a function are those that name it, with its file's beside them", () => {
+    seed();
+    const total = read().functionByName("src/shop/cart.ts", "Cart.total")!;
+    expect(total.concepts).toEqual([{ ...CHECKOUT, steps: [2] }]);
+    expect(total.fileConcepts.map((c) => c.name)).toEqual(["Checkout", "One total"]);
+    expect(read().functionByName("src/shop/cart.ts", "Cart")!.concepts).toEqual([]);
+  });
+
+  test("keep one whose code is gone, with its state", () => {
+    seed();
+    breakSome();
+    expect(read().file("src/shop/pay/refund.ts")!.concepts).toEqual([{ ...ONE_TOTAL, status: "broken", steps: [2] }]);
+  });
+
+  test("cost the same number of queries however many files the graph holds", () => {
+    seed();
+    const queriesOf = (run: (view: CodeGraphView) => unknown): number => {
+      let count = 0;
+      const counted = new Proxy(db, {
+        get(target, key) {
+          const value = Reflect.get(target, key, target) as unknown;
+          if (typeof value !== "function") return value;
+          return (...args: unknown[]) => {
+            if (key === "query" || key === "prepare") count++;
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        },
+      });
+      run(new CodeGraphView(counted, LAYER));
+      return count;
+    };
+    const counts = () => [(v: CodeGraphView) => v.tree("src/shop"), (v: CodeGraphView) => v.files(), (v: CodeGraphView) => v.file("src/shop/cart.ts"), (v: CodeGraphView) => v.functionByName("src/shop/cart.ts", "Cart.total")].map(queriesOf);
+    const before = counts();
+    const more = Object.fromEntries(Array.from({ length: 40 }, (_, i): [string, HandFile] => [`src/shop/more${i}.ts`, { lang: "typescript", symbols: [{ name: `f${i}` }] }]));
+    insertGraph(db, { files: { ...GRAPH.files, ...more } });
+    expect(read().tree("src/shop")!.children).toHaveLength(42);
+    expect(counts()).toEqual(before);
+  });
+});
+
+describe("the Code graph view beside the code", () => {
+  const page = (hash: string, element: unknown) => {
+    at(hash);
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, element as never));
+  };
+  const filePage = (file: string) => {
+    const hash = `#/code?file=${file}`;
+    const html = page(hash, createElement(FileLevel, { data: { ...read().file(file)!, ...BASE } }));
+    return /<p data-file-summary[^]*?<\/p>/.exec(html)![0];
+  };
+  const functionPage = (file: string, fn: string) => page(`#/code?file=${file}&fn=${fn}`, createElement(FunctionLevel, { data: { ...read().functionByName(file, fn)!, ...BASE } }));
+  const sentence = (html: string) => textOf(html, "").replaceAll(/\s+/g, " ").trim();
+
+  test("opens a file's page with its areas and concepts, each linked, and names no concept when there is none", () => {
+    seed();
+    breakSome();
+    const cart = filePage("src/shop/cart.ts");
+    expect(sentence(cart)).toBe("1 function in this file (typescript), in the area shop, in the concepts One total (rule, broken), Checkout (flow).");
+    expect(hrefsIn(cart)).toEqual(["#/code/areas?area=shop", "#/code/concepts?concept=One+total", "#/code/concepts?concept=Checkout"]);
+    expect(sentence(filePage("tools/seed.sh"))).toBe("0 functions in this file.");
+  });
+
+  test("lists a function's concepts, and its file's apart only when they differ", () => {
+    seed();
+    const total = functionPage("src/shop/cart.ts", "Cart.total");
+    expect(words(total)).toContain("|Concepts:|Flow|Checkout|step 2 of 3|Concepts of its file:|Flow|Checkout|step 2 of 3|Rule|One total|");
+    expect(hrefsIn(total)).toContain("#/code/concepts?concept=One+total");
+    expect(functionPage("src/shop/pay/card.ts", "charge")).not.toContain("Concepts of its file");
+    expect(words(functionPage("src/shop/cart.ts", "Cart"))).toContain("|Concepts: none|Concepts of its file:|");
+  });
+
+  test("counts a file's concepts beside its area in the folder listing, and links the area", () => {
+    seed();
+    const html = page("#/code?dir=src/shop", createElement(FolderListing, { data: { ...read().tree("src/shop")!, ...BASE }, repo: null }));
+    const cart = partOf(html, 'data-path="src/shop/cart.ts"', 'data-path="');
+    expect(words(cart)).toContain("|shop|2 concepts|");
+    expect(cart).toContain("Flow: Checkout, step 2 of 3\nRule: One total");
+    expect(hrefsIn(cart)).toContain("#/code/areas?area=shop");
+  });
+
+  test("writes a flow's steps as numbers and runs", () => {
+    const text = (...steps: number[]) => stepsText({ name: "x", kind: "flow", status: "verified", steps, of: 9 });
+    expect([text(5), text(2, 3), text(3, 4, 5, 6), text(1, 3, 4, 5, 9)]).toEqual(["step 5 of 9", "steps 2 and 3 of 9", "steps 3 to 6 of 9", "steps 1, 3 to 5 and 9 of 9"]);
+    expect(stepsText({ name: "x", kind: "rule", status: "verified", steps: [1], of: 2 })).toBeNull();
+  });
+
+  test("draws a concept's name as text", () => {
+    concept("<b>Bold</b>", "rule", [["src/shop/cart.ts", "Cart.total"]]);
+    for (const html of [filePage("src/shop/cart.ts"), functionPage("src/shop/cart.ts", "Cart.total")]) {
+      expect(html).not.toContain("<b>Bold");
+      expect(html).toContain("&lt;b&gt;Bold&lt;/b&gt;");
+    }
   });
 });
 

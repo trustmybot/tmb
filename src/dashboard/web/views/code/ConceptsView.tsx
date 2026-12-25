@@ -7,11 +7,9 @@ import { useApi } from '../../api/index.ts';
 import { Badge, EntryKind, FoldEntry, joinedFacts, MarkerTile, RailEntry } from '../../shared/index.ts';
 import { Blankslate } from '../../ui/index.ts';
 import { GraphLoading } from './GraphBuild.tsx';
-import { AnchoredCode, anchorIcon, codeHref, CONCEPT_KINDS, entryId, NothingFound, useOpenEntries, usePartSearch } from './knowledge.tsx';
+import { AnchoredCode, anchorIcon, BROKEN, codeHref, CONCEPT_KINDS, entryId, NothingFound, useOpenEntries, usePartSearch } from './knowledge.tsx';
 import { GraphFooter, graphQuery, LINK, plural } from './navigation.tsx';
 import type { CodeAnchor, Concept, ConceptsData } from './types.ts';
-
-const BROKEN = 'broken';
 
 export function ConceptsView({ repo }: { repo: string | null }) {
   const q = useApi<ConceptsData>(`graph/concepts?${graphQuery({}, repo)}`);

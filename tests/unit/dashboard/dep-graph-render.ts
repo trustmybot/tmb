@@ -31,8 +31,20 @@ export type DepGraphReport = {
   /** The dash pattern the edge of each kind is drawn with, "" for a solid line. */
   dashes: Record<string, string>;
   legend: { label: string; dash: string }[];
+  /** The focus card's text, links and height, and the side panel's text and links. */
+  card: Named & { height: string };
+  panel: Named;
   tooltip: { classes: string[]; text: string; afterNodes: boolean } | null;
 };
+
+type Named = { text: string; links: { text: string; href: string; title: string }[]; icons: string[] };
+
+/** The concepts of the focused file, and more than the hover tip lists of every file that uses it. */
+export const FOCUS_CONCEPTS = [
+  { name: "Agent run lifecycle", kind: "flow", status: "verified", steps: [3, 4, 5, 6], of: 7 },
+  { name: "One writer", kind: "rule", status: "broken", steps: [1], of: 2 },
+];
+const CALLER_CONCEPTS = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"].map((name) => ({ name, kind: "flow", status: "verified", steps: [2], of: 3 }));
 
 type El = {
   className: string;
@@ -65,14 +77,14 @@ const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** 288 files in 48 folders that each use the focus, and one file the focus uses per kind of edge, each in its own folder. */
 function graph() {
-  const files = [{ path: FOCUS, purpose: "engine" }];
+  const files = [{ path: FOCUS, purpose: "engine", concepts: FOCUS_CONCEPTS as object[] }];
   const edges: Array<{ src: number; dst: number; kind: string; weight: number }> = [];
   for (let i = 0; i < DEPENDENTS; i++) {
-    files.push({ path: `src/part-${String(Math.floor(i / 6)).padStart(2, "0")}/caller-${i}.ts`, purpose: "" });
+    files.push({ path: `src/part-${String(Math.floor(i / 6)).padStart(2, "0")}/caller-${i}.ts`, purpose: "", concepts: CALLER_CONCEPTS });
     edges.push({ src: files.length - 1, dst: 0, kind: "imports", weight: 1 + (i % 7) });
   }
   for (const kind of USED_KINDS) {
-    files.push({ path: `src/lib-${kind}/used.ts`, purpose: "" });
+    files.push({ path: `src/lib-${kind}/used.ts`, purpose: "", concepts: [] });
     edges.push({ src: 0, dst: files.length - 1, kind, weight: 2 });
   }
   return { commit: "abc", baseBranch: "main", files, edges };
@@ -153,6 +165,12 @@ async function main(): Promise<void> {
   await act(() => settle());
   const tip = root.querySelector('[role="tooltip"]');
   const skin = fs.readFileSync(path.join(web, "theme", "skin.css"), "utf8");
+  const named = (el: El): Named => ({
+    text: el.textContent ?? "",
+    links: Array.from(el.querySelectorAll("a"), (a) => ({ text: a.textContent ?? "", href: a.getAttribute("href") ?? "", title: a.getAttribute("title") ?? "" })),
+    icons: Array.from(el.querySelectorAll("svg"), (icon) => /octicon-[\w-]+/.exec(icon.getAttribute("class") ?? "")?.[0] ?? ""),
+  });
+  const card = root.querySelector("[data-focus-card]")!;
   const report: DepGraphReport = {
     sectionClasses: section.className.split(/\s+/),
     viewportToken: /--tmb-graph-viewport:\s*([^;]+);/.exec(skin)?.[1] ?? "",
@@ -175,6 +193,8 @@ async function main(): Promise<void> {
     edgesScrolled,
     dashes,
     legend,
+    card: { ...named(card), height: card.style.height },
+    panel: named(root.querySelector("aside")!),
     tooltip: tip
       ? {
           classes: tip.className.split(/\s+/),

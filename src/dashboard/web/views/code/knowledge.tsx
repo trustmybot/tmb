@@ -20,6 +20,9 @@ export const CONCEPT_KINDS: Readonly<Record<Concept['kind'], { icon: Icon; word:
   rule: { icon: LawIcon, word: 'Rule', group: 'Rules', about: 'What must always hold, and the places in the code that keep it.', unit: 'place' },
 };
 
+/** The status of a concept that no longer holds. */
+export const BROKEN = 'broken';
+
 const SEARCH_PARAM = 'q';
 
 export function PartSearch({ label }: { label: string }) {

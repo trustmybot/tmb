@@ -2,12 +2,18 @@
 import type { CallCounts, DatabaseDiagram, LanguageCount, SymbolCard } from "../../engine/index.ts";
 
 /**
+ * A concept that passes through a file or a function: one of its anchors names it, or a function in
+ * the file. `steps` are the places of those anchors among the concept's `of`, in order, from 1.
+ */
+export type PassingConcept = { name: string; kind: string; status: string; steps: number[]; of: number };
+
+/**
  * A child's area is its main area: for a file the first of its areas, for a folder the one main
  * area every file under it shares, else null. The page draws each area as a box around its children.
  */
 export type TreeChild =
   | { kind: "dir"; path: string; name: string; files: number; functions: number; area: string | null }
-  | { kind: "file"; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null };
+  | { kind: "file"; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null; concepts: PassingConcept[] };
 
 /** Proven edges between two children of the folder: calls and imports, counted. */
 export type TreeEdge = { from: string; to: string; calls: number; imports: number };
@@ -27,8 +33,8 @@ export type FileEdgeKind = "calls" | "imports" | "runs" | "sources" | "instantia
 /** `src` and `dst` index `files`; `weight` counts the proven edges of `kind` from one file to the other. */
 export type FileGraphEdge = { src: number; dst: number; kind: FileEdgeKind; weight: number };
 
-/** Every file of the layer, its main area as its purpose ("" when none), and the edges between files. */
-export type FileGraphResult = { files: { path: string; purpose: string }[]; edges: FileGraphEdge[] };
+/** Every file of the layer, its main area as its purpose ("" when none) and the concepts that pass through it, and the edges between files. */
+export type FileGraphResult = { files: { path: string; purpose: string; concepts: PassingConcept[] }[]; edges: FileGraphEdge[] };
 
 export type FileSymbol = {
   id: number;
@@ -56,6 +62,7 @@ export type FileResult = {
   notParsed: string | null;
   /** The file's areas, its main one first; each of its functions is in them too. */
   areas: string[];
+  concepts: PassingConcept[];
   functions: number;
   symbols: FileSymbol[];
   /** Proven calls between the symbols of this file. */
@@ -73,6 +80,9 @@ export type FunctionResult = {
   /** The container's qualified name, to link it by name; null when it has none or is unnamed. */
   parentName: string | null;
   card: SymbolCard;
+  concepts: PassingConcept[];
+  /** The concepts that pass through its file. */
+  fileConcepts: PassingConcept[];
   /** The card's callers, each with the id to open it by; a caller at the top level of a file has no id. */
   callers: NodeRef[];
   /** The card's proven callees, each with its id. */

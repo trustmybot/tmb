@@ -1,9 +1,11 @@
 // The Code page's data types: what each graph read returns.
 export type Base = { commit: string; baseBranch: string };
 
+/** A concept that passes through a file or a function: `steps` are the places of its anchors there among the concept's `of`, from 1. */
+export type PassingConcept = { name: string; kind: ConceptKind; status: string; steps: number[]; of: number };
 export type TreeChild =
   | { kind: 'dir'; path: string; name: string; files: number; functions: number; area: string | null }
-  | { kind: 'file'; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null };
+  | { kind: 'file'; path: string; name: string; lang: string | null; lane: string; functions: number; notParsed: string | null; area: string | null; concepts: PassingConcept[] };
 export type TreeArea = { name: string; purpose: string; parent: string | null; status: string };
 export type TreeData = Base & {
   path: string;
@@ -46,6 +48,7 @@ export type FileData = Base & {
   lane: string;
   notParsed: string | null;
   areas: string[];
+  concepts: PassingConcept[];
   functions: number;
   symbols: FileSymbol[];
   edges: { from: number; to: number; count: number }[];
@@ -54,9 +57,9 @@ export type FileData = Base & {
 /** The kinds of a proven edge between two files: the code graph package's call edges and imports, which file-graph.test.ts holds this list to. */
 export const FILE_EDGE_KINDS = ['calls', 'imports', 'runs', 'sources', 'instantiates', 'references'] as const;
 export type FileEdgeKind = (typeof FILE_EDGE_KINDS)[number];
-/** Every file of the repo with its main area as its purpose ('' when none), and the edges between files; `src` and `dst` index `files`. */
+/** Every file of the repo with its main area as its purpose ('' when none) and the concepts that pass through it, and the edges between files; `src` and `dst` index `files`. */
 export type FileGraph = Base & {
-  files: { path: string; purpose: string }[];
+  files: { path: string; purpose: string; concepts: PassingConcept[] }[];
   edges: { src: number; dst: number; kind: FileEdgeKind; weight: number }[];
 };
 
@@ -74,6 +77,9 @@ export type FunctionData = Base & {
     calls: CallCounts;
     callsNote?: string;
   };
+  concepts: PassingConcept[];
+  /** The concepts that pass through its file. */
+  fileConcepts: PassingConcept[];
   callers: NodeRef[];
   callees: NodeRef[];
   /** How many distinct callers and callees were left out past the cap. */

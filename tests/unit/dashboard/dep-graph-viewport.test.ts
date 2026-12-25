@@ -120,6 +120,26 @@ describe("a fan of edges into one node", () => {
   });
 });
 
+describe("the focused file's area and concepts", () => {
+  const hrefs = ["#/code/areas?area=engine", "#/code/concepts?concept=Agent+run+lifecycle", "#/code/concepts?concept=One+writer"];
+
+  test("are on the focus card, which grows by their line, each cut short with its whole text as its title", () => {
+    const { card } = report;
+    expect(card.text).toContain("Area: engineConcepts: 2Agent run lifecycleOne writer(broken)");
+    expect(card.links.map((l) => l.href)).toEqual(hrefs);
+    expect(card.links.map((l) => l.title)).toEqual(["engine", "Flow: Agent run lifecycle, steps 3 to 6 of 7", "Rule: One writer, broken"]);
+    expect(card.icons).toEqual(["octicon-workflow", "octicon-law"]);
+    expect(card.height).toBe("118px");
+  });
+
+  test("are in the side panel with their kind, steps and state by icon and word", () => {
+    const { panel } = report;
+    expect(panel.text).toContain("Area: engineConcepts:FlowAgent run lifecyclesteps 3 to 6 of 7RuleOne writerbroken");
+    expect(panel.links.map((l) => l.href)).toEqual(hrefs);
+    expect(panel.icons).toEqual(["octicon-workflow", "octicon-law", "octicon-unlink"]);
+  });
+});
+
 describe("a node's hover card", () => {
   test("is drawn on the skin's popover surface, above every node", () => {
     expect(report.tooltip).not.toBeNull();
@@ -127,6 +147,13 @@ describe("a node's hover card", () => {
     expect(report.tooltip!.classes).not.toContain("bg-(--tmb-graph-node)");
     expect(report.tooltip!.afterNodes).toBe(true);
     expect(report.tooltip!.text).toContain("Used by");
+  });
+
+  test("names three of its concepts with their steps, then counts the rest", () => {
+    const { text } = report.tooltip!;
+    for (const name of ["Alpha", "Beta", "Gamma"]) expect(text).toContain(`Flow: ${name}, step 2 of 3`);
+    expect(text).toContain("and 2 more");
+    expect(text).not.toContain("Delta");
   });
 
   test("the popover surface is opaque by day and by night", () => {
