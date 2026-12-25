@@ -188,7 +188,7 @@ class IssueWrite {
   /**
    * A change merged with the value the remote holds, null where it cannot be. After an earlier send whose answer never came, that value may
    * hold the earlier change, which this one takes the place of. Where it does, this one is first brought onto what that send found
-   * (`unheardBefore`). Where that is not known, a value held that only reads as this change's merge may be the earlier one's, so the Human is asked.
+   * (`unheardBefore`). Where that is not known and the value is guarded, one held that only reads as this change's merge may be the earlier one's, so the Human is asked.
    */
   private mergeOnto(change: PendingChange, held: Value): Merged | null {
     const { field, value } = change;
@@ -198,7 +198,7 @@ class IssueWrite {
     const merged = first ? mergeValue(field, earlier!.value, first.value, held) : mergeValue(field, replacedBy(change), value, held);
     if (merged === null) return null;
     const wasSent = change.state === "waiting" && change.sendingUntil !== null;
-    const isInDoubt = !first && !wasSent && isUnheard(this.store, this.issueId, field) && isSameMerged(field, merged.value, held) && !isSameMerged(field, value, held);
+    const isInDoubt = !first && !wasSent && this.store.remoteGuards.get(this.issueId, field) !== null && isSameMerged(field, merged.value, held) && !isSameMerged(field, value, held);
     return isInDoubt ? { value, isConflict: true } : { ...merged, isConflict: merged.isConflict || first?.isConflict === true };
   }
 
@@ -561,9 +561,9 @@ export function shownChange(store: Store, { id, issueId, field, value, base, sta
   };
 }
 
-/** The labels GitHub was seen to hold by the issue's live changes, which the record may not have read yet. */
-export const labelsReadSince = (store: Store, issueId: string): string[] =>
-  store.pendingChanges.live(issueId).filter(({ field }) => field === "labels").flatMap(({ base, theirs }) => [base, theirs?.value].flatMap((names) => (Array.isArray(names) ? (names as string[]) : [])));
+/** The labels of the issue's live changes: those GitHub was seen to hold, which the record may not have read yet, and those asked for, which were checked then. */
+export const labelsInPlay = (store: Store, issueId: string): string[] =>
+  store.pendingChanges.live(issueId).filter(({ field }) => field === "labels").flatMap(({ value, base, theirs }) => [value, base, theirs?.value].flatMap((names) => (Array.isArray(names) ? (names as string[]) : [])));
 
 /** The issue's live changes as an answer gives them; with `fields`, only those of them. */
 export function shownPending(store: Store, issueId: string, fields?: Iterable<string>): ShownPendingChange[] {

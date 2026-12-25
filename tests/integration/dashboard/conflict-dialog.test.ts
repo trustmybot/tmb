@@ -177,7 +177,7 @@ describe("a conflict", () => {
     const { last } = await onPage([{ press: "[data-choice-menu=Labels] button" }, { press: "[data-choice-menu=Labels] [role=menuitemcheckbox]" }, { shows: DIALOG }]);
     const [mine] = changesLeft().map(({ value }) => (value as string[]).at(-1)!);
     expect(last.dialog!.fields["labels"]!.mine).toBe(`Your valuetheirs${mine}Added: ${mine}Keep mine`);
-    expect(last.dialog!.fields["labels"]!.theirs).toBe("GitHub's valuetheirsAdded: theirsKeep GitHub's");
+    expect(last.dialog!.fields["labels"]!.theirs).toBe("GitHub's valuetheirsNothing added or removedKeep GitHub's");
     expect(last.sections["Labels"]).toContain(`GitHub holds another value than yours: theirs, ${mine}`);
     expect(last.sections["Labels"]).not.toContain("Not saved");
   });

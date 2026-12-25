@@ -82,7 +82,7 @@ import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { type EntryContext, readEntry, UNSIGNED_BODY, unsignedDecision } from "./decided-by.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
-import { asSent, changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, labelsReadSince, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
+import { asSent, changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, labelsInPlay, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -786,7 +786,7 @@ export class IssueService {
       }
     }
     // The labels the remote already gave the issue stay, those a kept change was merged with too; a label this change adds is checked against the list in force, before anything is sent.
-    if (changes.labels !== undefined) this.checkLabels(listInForce(), changes.labels, [...current.labels, ...labelsReadSince(this.store, current.id)]);
+    if (changes.labels !== undefined) this.checkLabels(listInForce(), changes.labels, [...current.labels, ...labelsInPlay(this.store, current.id)]);
     // The remote's readers cannot open a record id; a local issue's text stays on this machine.
     const bareIds = findBareIds([changes.title, changes.body].filter((text) => text !== undefined).join("\n"));
     if (bareIds.length > 0) {
