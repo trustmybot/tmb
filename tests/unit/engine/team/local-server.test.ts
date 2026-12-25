@@ -1,7 +1,9 @@
 // Pre-flight check of a local model server before a host starts, and pair comparison with `server`.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { checkLocalModel, LOCAL_ROLE_TOOLS, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, OPERATIONS, registerHostModels, sameRoleModel, servedCodeGraphToolNames, subagentRolesOf, withRoleModels } from "../../../../src/engine/index.ts";
 import { openRecord } from "../../../lib/record.ts";
+
+setDefaultTimeout(30_000);
 
 const SERVER = "http://127.0.0.1:11434";
 

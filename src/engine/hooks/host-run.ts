@@ -2,7 +2,7 @@
 // environment, and what the host reported of the run, stored once its process ended.
 import { claimedRunOf, STOPPED } from "../team/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { type HostProcess, type HostRunReading, REVIEWER, type Run, type Store, WORKER } from "../record/index.ts";
+import { type HostProcess, type HostRunReading, LOCAL_PROVIDER, REVIEWER, type Run, type Store, WORKER } from "../record/index.ts";
 import { mainSessionEnd, type RoleStart, type SessionReading } from "./main-session.ts";
 
 const LINE_VARIABLE = "TMB_START_LINE";
@@ -10,7 +10,6 @@ const ID_VARIABLE = "TMB_START_ID";
 const PROJECT_VARIABLE = "TMB_START_PROJECT";
 const MODEL_VARIABLE = "TMB_START_MODEL";
 const EFFORT_VARIABLE = "TMB_START_EFFORT";
-const LOCAL_PROVIDER = "local";
 
 /** The variables tmb starts a host with, which the host's hooks inherit: the start (with its asked model and effort for a local server start), and the project folder tmb resolved for it when given. */
 export function roleStartEnvironment({ line, id, requestedModel, effort }: RoleStart, projectDir?: string): Record<string, string> {
