@@ -1,5 +1,6 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { ModelUsage } from "./record/index.ts";
+import type { LocalSession } from "./team/index.ts";
 import { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
 export { postRow } from "./session/index.ts";
 import type { ActivityProbe } from "./session/index.ts";
@@ -25,13 +26,13 @@ import type { ActivityProbe } from "./session/index.ts";
  * turn, which ends that run; `read` is called only when there is one.
  */
 export type EngineEvent =
-  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart }
+  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart; localSession?: LocalSession }
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
-  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; start?: RoleStart; updateNotice?: () => string | null }
+  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; start?: RoleStart; localSession?: LocalSession; updateNotice?: () => string | null }
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: () => SessionReading }
-  | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean }
+  | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean; localSession?: LocalSession }
   | { type: "session-in-use"; projectDir: string; host: string; hostSessionId?: string }
-  | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string } & Partial<SessionReading>);
+  | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string; localSession?: LocalSession } & Partial<SessionReading>);
 
 export type EngineAnswer = { context: string };
 
@@ -63,8 +64,8 @@ export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRole
 export { installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, removeProjectSkill, shownSource } from "./team/index.ts";
 export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, shellWord, vetPublishedSkill } from "./team/index.ts";
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./team/index.ts";
-export { checkLocalModel, LOCAL_ROLE_TOOLS, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch } from "./team/index.ts";
-export { type CommandPair, type HostCommand, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, registerCommandPair, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
+export { checkLocalModel, LOCAL_ROLE_TOOLS, LOCAL_SESSION_VARIABLES, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, withoutLocalSessionVariables } from "./team/index.ts";
+export { type CommandPair, type HostCommand, interactiveCommandOf, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, parseRoleModel, registerCommandPair, registerInteractiveCommand, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
 export { LOADED_FILES, parseRoleFolder, ROLE_RULES_HEADING, RULE_FILES, RULES, RULES_HEADING, rulesFor, withRules } from "./team/index.ts";
 export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.ts";
@@ -91,7 +92,7 @@ export {
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, stalledRunLine, stalledRuns } from "./session/index.ts";
 export { MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./record/index.ts";
-export { attributionColumns, CODE_FENCE, attributionLines, attributionOf, readAttribution, readOwnAttribution, writeAttribution } from "./record/index.ts";
+export { attributionColumns, CODE_FENCE, attributionLines, attributionOf, localAgentFamilyOf, readAttribution, readOwnAttribution, writeAttribution } from "./record/index.ts";
 export { outcomeState } from "./record/index.ts";
 export { DURATION_WINDOW_DAYS, windowStart } from "./record/index.ts";
 export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf, type PendingException, pendingExceptions } from "./session/index.ts";
@@ -103,7 +104,7 @@ export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, counted, declineBa
 export { unreadTeamsFound } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
-export { inLocalRoleStart, recordHostRun, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole } from "./hooks/index.ts";
+export { inLocalRoleStart, recordHostRun, ROLE_START_VARIABLES, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole } from "./hooks/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
 export { linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
@@ -145,7 +146,7 @@ export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCh
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeatureSummary, type GraphAnswer, type IssueDetail, isPullRequestDetail, type PullRequestDetail, type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, type IssueList, type IssueUpdateResult, markLine, type OperationName, type PanelStatus, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type WaiveResult } from "./tools/handlers/index.ts";
 export { type CodeSearchAnswer, type CodeSearchQuestion, SEARCHED_KINDS, type SearchedKind, searchCode, searchWhole, type TopicFound } from "./tools/handlers/index.ts";
-export { beginHostStart, hostStartPlan, type HostStartPlan, PANEL_REVIEW, REVIEW_STRATEGIES, type RoleStartRequest } from "./tools/handlers/index.ts";
+export { beginHostStart, hostStartPlan, type HostStartPlan, PANEL_REVIEW, REVIEW_STRATEGIES, type RoleStartRequest, startOnCommandPrefix } from "./tools/handlers/index.ts";
 export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";
@@ -176,7 +177,8 @@ export { DAY_MS, MINUTE_MS } from "./platform/index.ts";
 export { GH_TIMEOUT_MS } from "./platform/index.ts";
 export { cleanMessageOf, isObject, messageOf, stackOf, withoutKeys } from "./platform/index.ts";
 export { isLocked, isProcessRunning, takeLock } from "./platform/index.ts";
-export { HUMAN, REVIEWER, WORKER } from "./record/index.ts";
+export { HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./record/index.ts";
+export { costUnderModel, LOCAL_PROVIDER } from "./record/index.ts";
 export { ABANDONED, IN_PROGRESS, IN_REVIEW, PANEL_REPORT } from "./record/index.ts";
 export { TRIAGE_LABEL } from "./workspace/index.ts";
 export { SYNTHETIC_MODEL } from "./record/index.ts";

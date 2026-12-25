@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { beginHostStart, checkLocalModel, HandlerError, type HostProcess, hostStartPlan, type HostStartPlan, inLocalRoleStart, type LocalServerFetch, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables } from "../../engine/index.ts";
+import { beginHostStart, checkLocalModel, HandlerError, type HostProcess, hostStartPlan, type HostStartPlan, inLocalRoleStart, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables, withoutLocalSessionVariables } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -17,6 +17,9 @@ export type RoleStartPorts = {
   /** Reads all of stdin. */
   readonly readStdin: () => Promise<string>;
   readonly once: (signal: NodeJS.Signals, listener: () => void) => void;
+  /** Registers and removes a repeated signal listener (used for SIGINT during an interactive session); defaults to `process`. */
+  readonly on?: (signal: NodeJS.Signals, listener: () => void) => void;
+  readonly off?: (signal: NodeJS.Signals, listener: () => void) => void;
   /** Checks a local model server before the host starts; defaults to global fetch. */
   readonly fetch?: LocalServerFetch;
 };
@@ -41,7 +44,8 @@ export class RoleStarter {
       return NOT_STARTED;
     }
     const projectDir = projectRootOf(cwd);
-    const plan = this.planOf(projectDir, request, false);
+    const localSession = localSessionOf(this.ports.env);
+    const plan = this.planOf(projectDir, request, false, localSession);
     if (plan === null) return NOT_STARTED;
     if (plan.local !== undefined) {
       const refusal = await checkLocalModel(plan.local.server, plan.local.model, { fetch: this.ports.fetch });
@@ -50,8 +54,17 @@ export class RoleStarter {
         return NOT_STARTED;
       }
     }
-    if (request.role === REVIEWER && this.planOf(projectDir, request, true) === null) return NOT_STARTED;
     const adapter = this.adapters.find(({ id }) => id === plan.host)!;
+    if (plan.interactive) {
+      if (plan.warning !== undefined) this.error(plan.warning);
+      const ended = await this.runInteractive(plan, localSessionEnvironment(plan.local!));
+      if ("problem" in ended) {
+        this.error(`${adapter.name} could not start: ${ended.problem}`);
+        return NOT_STARTED;
+      }
+      return ended.exitCode;
+    }
+    if (request.role === REVIEWER && this.planOf(projectDir, request, true, localSession) === null) return NOT_STARTED;
     const reader = adapter.runReader();
     const start: RoleStart = {
       line: request.prompt,
@@ -96,14 +109,14 @@ export class RoleStarter {
     this.output.err(`tmb role start: ${text}`);
   }
 
-  private planOf(projectDir: string, request: RoleStartRequest, commit: boolean): HostStartPlan | null {
+  private planOf(projectDir: string, request: RoleStartRequest, commit: boolean, localSession?: LocalSession): HostStartPlan | null {
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) {
       this.output.err(cannotOpenLine(projectDir, opened.error));
       return null;
     }
     try {
-      return commit ? beginHostStart(opened.store, projectDir, request) : hostStartPlan(opened.store, projectDir, request);
+      return commit ? beginHostStart(opened.store, projectDir, request, localSession) : hostStartPlan(opened.store, projectDir, request, localSession);
     } catch (error) {
       if (!(error instanceof HandlerError)) throw error;
       this.error(error.message);
@@ -113,15 +126,56 @@ export class RoleStarter {
     }
   }
 
-  /** The host's process from its start to its end, with each line it writes on stdout read as it comes. */
-  private async run({ argv, stdin, folder, env: commandEnv }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
-    const began = Date.now();
-    const [program, ...args] = argv;
-    const env: NodeJS.ProcessEnv = { ...withoutHandOverVariables(this.ports.env), ...variables };
+  /** Builds the child's environment from `baseEnv`, `unsetEnvPrefixes`, `variables` and `commandEnv` (undefined values delete keys). */
+  private childEnv(
+    baseEnv: NodeJS.ProcessEnv,
+    variables: Record<string, string>,
+    commandEnv: HostStartPlan["env"],
+    unsetEnvPrefixes: HostStartPlan["unsetEnvPrefixes"],
+  ): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = { ...baseEnv };
+    if (unsetEnvPrefixes !== undefined && unsetEnvPrefixes.length > 0) {
+      for (const key of Object.keys(env)) {
+        if (unsetEnvPrefixes.some((prefix) => key.startsWith(prefix))) delete env[key];
+      }
+    }
+    Object.assign(env, variables);
     for (const [key, value] of Object.entries(commandEnv ?? {})) {
       if (value === undefined) delete env[key];
       else env[key] = value;
     }
+    return env;
+  }
+
+  /** Runs an interactive host session with inherited stdio; SIGINT goes to the host and tmb does not end on it. */
+  private async runInteractive({ argv, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>): Promise<{ exitCode: number } | { problem: string }> {
+    const [program, ...args] = argv;
+    // A nested local planner keeps no TMB_LOCAL_* of an outer local session; its own `variables` set what this start asked for.
+    const env = this.childEnv(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env)), variables, commandEnv, unsetEnvPrefixes);
+    const child = spawn(program!, args, { cwd: folder, env, stdio: "inherit" });
+    const on = this.ports.on ?? ((signal, listener) => void process.on(signal, listener));
+    const off = this.ports.off ?? ((signal, listener) => void process.off(signal, listener));
+    const ignoreSigint = () => {};
+    on("SIGINT", ignoreSigint);
+    this.ports.once("SIGTERM", () => child.kill("SIGTERM"));
+    return new Promise((resolve) => {
+      child.on("error", (error) => {
+        off("SIGINT", ignoreSigint);
+        if (child.pid === undefined) resolve({ problem: "code" in error && error.code === "ENOENT" ? `${program} is not installed, or not on PATH` : messageOf(error) });
+      });
+      child.on("exit", (code, signal) => {
+        off("SIGINT", ignoreSigint);
+        resolve({ exitCode: code ?? 128 + (signal === null ? 0 : constants.signals[signal]) });
+      });
+    });
+  }
+
+  /** The host's process from its start to its end, with each line it writes on stdout read as it comes. */
+  private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
+    const began = Date.now();
+    const [program, ...args] = argv;
+    // A started role gets TMB_START_* and never the local planner's TMB_LOCAL_* variables.
+    const env = this.childEnv(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env)), variables, commandEnv, unsetEnvPrefixes);
     const child = spawn(program!, args, { cwd: folder, env, stdio: ["pipe", "pipe", "inherit"] });
     // A host that ends before it read its prompt closes the pipe; its exit says why.
     child.stdin.on("error", () => {});

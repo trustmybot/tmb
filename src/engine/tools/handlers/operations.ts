@@ -79,7 +79,7 @@ import { ConflictError, type FieldConflict, HandlerError, NoRemoteWriterError, t
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, SEARCH_PHRASINGS_MAX, validateInput } from "../input.ts";
 import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
-import { readEntry, UNSIGNED_BODY, unsignedDecision } from "./decided-by.ts";
+import { type EntryContext, readEntry, UNSIGNED_BODY, unsignedDecision } from "./decided-by.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
 import { changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
@@ -456,8 +456,8 @@ export class IssueService {
     private readonly remoteIssues?: RemoteIssueWriter,
     /** The project folder, where each repo's code graph is; without it, no graph is read. */
     private readonly projectDir?: string,
-    /** The model family of the agent's host, for an entry whose agent's model the record does not hold. */
-    private readonly hostFamily?: string,
+    /** What the tool server knows of the host and any local model serving the call, for unsigned entries. */
+    private readonly entryContext?: EntryContext,
   ) {}
 
   create(input: unknown): CreatedIssue {
@@ -479,7 +479,7 @@ export class IssueService {
     // A named repo is resolved as issue_form_list resolves it; with none, the issue is the project's main repo's.
     const repo: GraphRepo = namedRepo === undefined ? { id: null } : { name: this.namedRepo(namedRepo) };
     const filled = formFile === undefined ? null : this.filledForm(formFile, givenBody, answers, namedRepo);
-    const { text: body, attribution } = readEntry(this.store, this.actor, "issue's body", filled?.body ?? givenBody ?? "", this.hostFamily);
+    const { text: body, attribution } = readEntry(this.store, this.actor, "issue's body", filled?.body ?? givenBody ?? "", this.entryContext);
     // The call's own type wins over the form's.
     const type = fields.type ?? filled?.type ?? undefined;
     const list = this.labelList(repo);
@@ -683,7 +683,7 @@ export class IssueService {
     const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
     // A mirrored issue's line is read as it is sent and answered (mirrored-issue.ts).
-    const entry = mirrored === null && request.body !== undefined ? readEntry(this.store, this.actor, "issue's body", request.body, this.hostFamily) : null;
+    const entry = mirrored === null && request.body !== undefined ? readEntry(this.store, this.actor, "issue's body", request.body, this.entryContext) : null;
     let list: LabelList | undefined;
     const listInForce = () => (list ??= this.labelList({ id: current.repoId }));
     const wanted: IssueChanges = {
@@ -1186,7 +1186,7 @@ export class IssueService {
     }
     const issueId = resolveIssueRef(this.store, named);
     this.requireIssue(issueId);
-    const { text: body, attribution, signed } = readEntry(this.store, this.actor, kind, written, this.hostFamily);
+    const { text: body, attribution, signed } = readEntry(this.store, this.actor, kind, written, this.entryContext);
     const id = this.store.appendComment(this.actor, { issueId, kind, body, attribution });
     const comment = this.store.listComments(issueId).find((each) => each.id === id)!;
     return kind === "decision" && !signed && this.actor.kind === "agent" ? { ...comment, unsigned: unsignedDecision(id) } : comment;
@@ -1238,15 +1238,15 @@ function recordWrite<T>(write: () => T): T {
 
 // The operations as the operation table and the command line call them.
 export const issueCreate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): CreatedIssue =>
-  new IssueService(store, actor, undefined, context?.projectDir, context?.hostFamily).create(input);
+  new IssueService(store, actor, undefined, context?.projectDir, context).create(input);
 export const issueList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): IssueList =>
   new IssueService(store, actor, undefined, context?.projectDir).list(input);
 export const issueGet = (store: Store, actor: Actor, input: unknown): IssueDetail => new IssueService(store, actor).get(input);
 /** issue_get: the issue, or the pull request the record holds when its `id` names no issue. */
 export const issueRead = (store: Store, actor: Actor, input: unknown): IssueDetail | PullRequestDetail => new IssueService(store, actor).read(input);
 export const issueUpdate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): Promise<IssueUpdateResult> =>
-  new IssueService(store, actor, context?.remoteIssues, context?.projectDir, context?.hostFamily).update(input);
+  new IssueService(store, actor, context?.remoteIssues, context?.projectDir, context).update(input);
 export const discussionAppend = (store: Store, actor: Actor, input: unknown, context?: OperationContext): RecordedComment =>
-  new IssueService(store, actor, undefined, context?.projectDir, context?.hostFamily).appendComment(input);
+  new IssueService(store, actor, undefined, context?.projectDir, context).appendComment(input);
 export const search = (store: Store, actor: Actor, input: unknown): ShownHit[] => new IssueService(store, actor).search(input);
 export const history = (store: Store, actor: Actor, input: unknown): ShownEvent[] => new IssueService(store, actor).history(input);

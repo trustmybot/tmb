@@ -118,8 +118,11 @@ export const ROLE_RUN = {
   mcpConfig: "--mcp-config",
   strictMcpConfig: "--strict-mcp-config",
   tools: "--tools",
+  appendSystemPrompt: "--append-system-prompt",
   disableSlashCommands: "--disable-slash-commands",
   disallowedTools: "--disallowedTools",
+  permissionMode: "--permission-mode",
+  allowedTools: "--allowedTools",
   output: ["--output-format", "stream-json", "--verbose"],
   permissions: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", `mcp__${SERVER_KEY}`],
 } as const;
@@ -142,15 +145,32 @@ export const LOCAL_RUN = {
   autoCompactPct: 55,
   /** `CLAUDE_CODE_MAX_OUTPUT_TOKENS`: caps one answer so the conversation and its answer fit in the server's 64k window. */
   maxOutputTokens: 12_000,
+  /** Claude Code's built-in tools for an interactive planner running on a local model (trustmybot/tmb#1117). */
+  plannerBuiltInTools: ["Read", "Edit", "Write", "Bash", "Skill"] as readonly string[],
+  /** Permission mode for a local interactive planner: manual avoids Claude Code's default auto mode stalling on the local server. */
+  plannerPermissionMode: "manual",
+  /** Pre-allowed tool rules for a local interactive planner, before the dynamic Bash role-start rule. */
+  plannerAllowedTools: [`mcp__${SERVER_KEY}`] as readonly string[],
+  /** Environment variable that trims Claude Code's default system prompt for a local interactive planner. */
+  simpleSystemPromptVar: "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT",
+  /** How a local planner on Claude Code starts a worker or reviewer: through Bash in the background. */
+  plannerStartNote:
+    "Start a worker or a reviewer only by running the startOn command of its brief with Bash in the background, then read task_brief or feature_brief when it ends.",
+  /**
+   * Prefixes of inherited environment variables removed from the started process before tmb sets
+   * its own variables, so any `ANTHROPIC_*` variable a later Claude Code adds is cleared too.
+   */
+  unsetEnvPrefixes: ["ANTHROPIC_"] as readonly string[],
   /**
    * Environment variables removed from the started process and blanked in the inline `--settings`'s
-   * `env`. Both are needed: removing them from the process environment stops inherited values, and
-   * blanking them in `--settings` (alongside `"customHeadersHelper": ""`) stops Claude Code from
-   * applying entries from the user's own settings file key by key after start. Started from the
-   * Claude desktop app with `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, Claude Code ignores the given
-   * token and sends the user's own sign-in token to the server; `ANTHROPIC_CUSTOM_HEADERS` can hold
-   * a key for the user's own gateway and is sent to whatever address Claude Code talks to; the rest
-   * are sign-in tokens, cloud providers and model overrides.
+   * `env`. Both are needed: removing them from the process environment (alongside `unsetEnvPrefixes`)
+   * stops inherited values, and blanking them in `--settings` (alongside `"apiKeyHelper": ""` and
+   * `"customHeadersHelper": ""`) stops Claude Code from applying entries from the user's or project's
+   * settings files key by key after start. Started from the Claude desktop app with
+   * `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, Claude Code ignores the given token and sends the user's
+   * own sign-in token to the server; `ANTHROPIC_CUSTOM_HEADERS` can hold a key for the user's own
+   * gateway and is sent to whatever address Claude Code talks to; the rest are sign-in tokens,
+   * host/cloud credentials, cloud/gateway providers and model overrides.
    */
   unsetEnv: [
     "CLAUDE_CODE_ENTRYPOINT",
@@ -158,12 +178,39 @@ export const LOCAL_RUN = {
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_USE_MANTLE",
+    "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+    "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+    "CLAUDE_CODE_USE_GATEWAY",
     "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_BETAS",
+    "CLAUDE_CODE_EXTRA_BODY",
+    "CLAUDE_CODE_EXTRA_METADATA",
+    "ANTHROPIC_UNIX_SOCKET",
+    "ANTHROPIC_PROFILE",
+    "ANTHROPIC_IDENTITY_TOKEN",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_AWS_API_KEY",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+    "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+    "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+    "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
+    "CLAUDE_CODE_HOST_CREDS_FILE",
+    "CLAUDE_CODE_HOST_GATEWAY_KEY_HELPER",
+    "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
     "ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_MODEL",
     "ANTHROPIC_DEFAULT_OPUS_MODEL",
     "ANTHROPIC_DEFAULT_SONNET_MODEL",
     "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION",
     "CLAUDE_CODE_SUBAGENT_MODEL",
+    "CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
   ],
 } as const;
 

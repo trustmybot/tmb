@@ -1,9 +1,10 @@
 // A role that role_hosts gives to another host starts as a tmb command, which the briefs carry in place of the
 // hints for a subagent, and what that command runs on the host. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { registerHostModels, registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
+import { type LocalSession, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath, readSettings } from "../../../../../src/engine/workspace/index.ts";
 import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { localSessionPair } from "../../../../../src/engine/tools/handlers/start-on.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -302,5 +303,180 @@ describe("a role on a local model server", () => {
     expect(refused({ role: "worker", prompt, host: LOCAL, server: "ftp://127.0.0.1:11434", model: "qwen3:8b" })).toContain("must be an http or https address");
     expect(refused({ role: "worker", prompt, host: LOCAL, server: SERVER, model: "session" })).toContain("cannot be used with the session model");
     expect(refused({ role: "worker", prompt, host: OTHER, server: SERVER, model: "qwen3:8b" })).toContain(`${OTHER} takes no local server`);
+  });
+
+  describe("in a local planner session", () => {
+    const SESSION: LocalSession = { server: SERVER, model: "gpt-oss:20b", effort: "medium" };
+    const localContext = () => ({ ...hostContext(), localSession: SESSION });
+
+    registerInteractiveCommand(LOCAL, (role, prompt, folder) => ({
+      argv: ["run-interactive", role.name, role.model ?? "-", role.effort ?? "-", role.server ?? "-", folder, prompt],
+    }));
+
+    test("task_start, task_brief, feature_brief and team_role_list give startOn on the session's host with server, model and effort even when role_hosts names another host", async () => {
+      roleCreate(store, LOCAL_PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });
+      roleHosts({ worker: OTHER, reviewer: OTHER, designer: OTHER });
+
+      const started = taskStart(store, LOCAL_PLANNER, spec(), localContext());
+      const workerLine = `task_id=${started.id}`;
+      const expectedWorker = {
+        host: LOCAL,
+        argv: [...TMB, "role", "start", "worker", workerLine, "--host", LOCAL, "--server", SERVER, "--model", "gpt-oss:20b", "--effort", "medium"],
+        command: `'/opt/my tmb' entry role start worker ${workerLine} --host ${LOCAL} --server ${SERVER} --model gpt-oss:20b --effort medium`,
+        folder: started.worktree,
+      };
+      expect(started.brief.startOn).toEqual(expectedWorker);
+      expect(taskBrief(store, LOCAL_PLANNER, { id: started.id }, localContext()).startOn).toEqual(expectedWorker);
+      // Worker reading its own brief gets no startOn.
+      expect("startOn" in taskBrief(store, { kind: "agent", role: "worker", host: LOCAL }, { id: started.id }, localContext())).toBe(false);
+
+      commitWork(started.worktree);
+      await taskClose(store, { kind: "agent", role: "worker", host: LOCAL }, allDone(store, started.id), context());
+      const reviewBrief = (await OPERATIONS.feature_brief.run(store, LOCAL_PLANNER, { feature: FEATURE }, localContext())) as FeatureBrief;
+      expect(reviewBrief.startOn).toEqual({
+        host: LOCAL,
+        argv: [...TMB, "role", "start", "reviewer", `feature=${FEATURE}`, "--review", "standard", "--host", LOCAL, "--server", SERVER, "--model", "gpt-oss:20b", "--effort", "medium"],
+        command: `'/opt/my tmb' entry role start reviewer feature=${FEATURE} --review standard --host ${LOCAL} --server ${SERVER} --model gpt-oss:20b --effort medium`,
+        folder: reviewBrief.worktree!,
+      });
+
+      const designer = roleList(store, LOCAL_PLANNER, {}, localContext()).find(({ role }) => role === "designer")!;
+      expect(designer.startOn).toMatchObject({
+        host: LOCAL,
+        argv: [...TMB, "role", "start", "designer", "agent=designer", "--host", LOCAL, "--server", SERVER, "--model", "gpt-oss:20b", "--effort", "medium"],
+        folder: project,
+      });
+
+      // A role whose pair in role_models on that host names a server uses that pair instead.
+      const altServer = "http://127.0.0.1:8080";
+      writeSetting(store, HUMAN, "role_models", { [LOCAL]: { worker: { model: "qwen3:14b", effort: "low", server: altServer } } });
+      expect(taskBrief(store, LOCAL_PLANNER, { id: started.id }, localContext()).startOn).toBeUndefined(); // closed task
+      const second = taskStart(store, LOCAL_PLANNER, spec(), localContext());
+      expect(second.brief.startOn?.argv).toEqual([
+        ...TMB, "role", "start", "worker", `task_id=${second.id}`, "--host", LOCAL, "--server", altServer, "--model", "qwen3:14b", "--effort", "low",
+      ]);
+
+      // Without localSession, role_hosts applies as before.
+      expect(taskBrief(store, LOCAL_PLANNER, { id: second.id }, hostContext()).startOn).toEqual({
+        host: OTHER,
+        argv: [...TMB, "role", "start", "worker", `task_id=${second.id}`],
+        command: `'/opt/my tmb' entry role start worker task_id=${second.id}`,
+        folder: second.worktree,
+      });
+    });
+
+    test("hostStartPlan and startOn share localSessionPair: a role_models pair naming another server wins over localSession, and a hosted pair falls back to localSession", () => {
+      const altServer = "http://127.0.0.1:8080";
+      expect(localSessionPair({ [LOCAL]: { worker: { model: "qwen3:14b", effort: "low", server: altServer } } }, LOCAL, "worker", SESSION)).toEqual({
+        server: altServer,
+        model: "qwen3:14b",
+        effort: "low",
+      });
+      expect(localSessionPair({ [LOCAL]: { worker: { model: "known-1", effort: "high" } } }, LOCAL, "worker", SESSION)).toEqual(SESSION);
+
+      writeSetting(store, HUMAN, "role_models", {
+        [LOCAL]: {
+          worker: { model: "qwen3:14b", effort: "low", server: altServer },
+          reviewer: { model: "known-1", effort: "high" },
+        },
+      });
+      const started = taskStart(store, LOCAL_PLANNER, spec(), localContext());
+      const prompt = `task_id=${started.id}`;
+      // Both startOn and a typed hostStartPlan with no --server pick the role_models local pair.
+      expect(started.brief.startOn?.argv).toEqual([
+        ...TMB, "role", "start", "worker", prompt, "--host", LOCAL, "--server", altServer, "--model", "qwen3:14b", "--effort", "low",
+      ]);
+      expect(hostStartPlan(store, project, { role: "worker", prompt, host: LOCAL }, SESSION)).toEqual({
+        host: LOCAL,
+        argv: ["run-local", "worker", "qwen3:14b", "low", altServer, started.worktree, prompt],
+        folder: started.worktree,
+        local: { server: altServer, model: "qwen3:14b", effort: "low" },
+      });
+
+      // Explicit --server/--model still wins over both role_models and localSession.
+      const explicitServer = "http://127.0.0.1:9090";
+      expect(hostStartPlan(store, project, { role: "worker", prompt, host: LOCAL, server: explicitServer, model: "llama3:8b" }, SESSION)).toEqual({
+        host: LOCAL,
+        argv: ["run-local", "worker", "llama3:8b", "-", explicitServer, started.worktree, prompt],
+        folder: started.worktree,
+        local: { server: explicitServer, model: "llama3:8b" },
+      });
+
+      // A hosted role_models pair (no server) falls back to localSession in both startOn and hostStartPlan.
+      commitWork(started.worktree);
+      return (async () => {
+        await taskClose(store, { kind: "agent", role: "worker", host: LOCAL }, allDone(store, started.id), context());
+        const reviewBrief = (await OPERATIONS.feature_brief.run(store, LOCAL_PLANNER, { feature: FEATURE }, localContext())) as FeatureBrief;
+        expect(reviewBrief.startOn?.argv).toEqual([
+          ...TMB, "role", "start", "reviewer", `feature=${FEATURE}`, "--review", "standard", "--host", LOCAL, "--server", SERVER, "--model", "gpt-oss:20b", "--effort", "medium",
+        ]);
+        expect(hostStartPlan(store, project, { role: "reviewer", prompt: `feature=${FEATURE}`, review: "standard", host: LOCAL }, SESSION)).toEqual({
+          host: LOCAL,
+          argv: ["run-local", "reviewer", "gpt-oss:20b", "medium", SERVER, reviewBrief.worktree!, `feature=${FEATURE}\n\nReview: standard.`],
+          folder: reviewBrief.worktree!,
+          local: SESSION,
+        });
+      })();
+    });
+
+    test("hostStartPlan uses localSession when no --server is given, and plans interactive planner starts", () => {
+      const { id, worktree } = taskStart(store, LOCAL_PLANNER, spec(), context());
+      const prompt = `task_id=${id}`;
+      expect(hostStartPlan(store, project, { role: "worker", prompt, host: LOCAL }, SESSION)).toEqual({
+        host: LOCAL,
+        argv: ["run-local", "worker", "gpt-oss:20b", "medium", SERVER, worktree, prompt],
+        folder: worktree,
+        local: SESSION,
+      });
+
+      expect(hostStartPlan(store, project, { role: "planner", prompt: "hello", host: LOCAL, server: SERVER, model: "gpt-oss:20b", effort: "high" })).toEqual({
+        host: LOCAL,
+        argv: ["run-interactive", "planner", "gpt-oss:20b", "high", SERVER, project, "hello"],
+        folder: project,
+        local: { server: SERVER, model: "gpt-oss:20b", effort: "high" },
+        interactive: true,
+      });
+
+      // Missing options, --review, and a host without interactiveCommand are refused.
+      expect(refused({ role: "planner", prompt: "" })).toContain("--host");
+      expect(refused({ role: "planner", prompt: "", host: LOCAL })).toContain("--server");
+      expect(refused({ role: "planner", prompt: "", host: LOCAL, server: SERVER, model: "gpt-oss:20b", review: "standard" })).toContain("only the reviewer takes a review");
+      expect(refused({ role: "planner", prompt: "", host: OTHER, server: SERVER, model: "gpt-oss:20b" })).toContain("takes no local server");
+    });
+
+    test("refuses a local planner on a host set up as the project's reviewer, while a non-reviewer host and a reviewer start on the reviewer host still plan", async () => {
+      const LOCAL_TWO = "host-local-two";
+      registerHostModels(LOCAL_TWO, { knownModels: ["known-2"], takesServer: true });
+      registerRoleCommand(LOCAL_TWO, (role, prompt, folder) => ({
+        argv: ["run-local-2", role.name, role.model ?? "-", role.effort ?? "-", role.server ?? "-", folder, prompt],
+      }));
+      registerInteractiveCommand(LOCAL_TWO, (role, prompt, folder) => ({
+        argv: ["run-interactive-2", role.name, role.model ?? "-", role.effort ?? "-", role.server ?? "-", folder, prompt],
+      }));
+
+      writeSetting(store, HUMAN, "host_roles", { [LOCAL]: "reviewer", [LOCAL_TWO]: "planner" });
+
+      const message = refused({ role: "planner", prompt: "", host: LOCAL, server: SERVER, model: "gpt-oss:20b" });
+      expect(message).toBe(`${LOCAL} is set up as this project's reviewer, so it cannot start the planner; start the planner on another host`);
+
+      // Starting the planner on a host that is not the reviewer still works.
+      expect(hostStartPlan(store, project, { role: "planner", prompt: "hi", host: LOCAL_TWO, server: SERVER, model: "gpt-oss:20b" })).toEqual({
+        host: LOCAL_TWO,
+        argv: ["run-interactive-2", "planner", "gpt-oss:20b", "-", SERVER, project, "hi"],
+        folder: project,
+        local: { server: SERVER, model: "gpt-oss:20b" },
+        interactive: true,
+      });
+
+      // Starting the reviewer on the reviewer host still works.
+      const started = taskStart(store, { kind: "agent", role: "planner", host: LOCAL_TWO }, spec(), context());
+      commitWork(started.worktree);
+      await taskClose(store, { kind: "agent", role: "worker", host: LOCAL_TWO }, allDone(store, started.id), context());
+      const reviewBrief = (await OPERATIONS.feature_brief.run(store, { kind: "agent", role: "planner", host: LOCAL_TWO }, { feature: FEATURE }, context())) as FeatureBrief;
+      expect(hostStartPlan(store, project, { role: "reviewer", prompt: `feature=${FEATURE}`, review: "standard", host: LOCAL })).toMatchObject({
+        host: LOCAL,
+        folder: reviewBrief.worktree!,
+      });
+    });
   });
 });
