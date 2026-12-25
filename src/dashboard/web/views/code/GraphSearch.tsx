@@ -6,7 +6,7 @@ import { splitAskedAs } from '../../../../topic-search.ts';
 import { useApi } from '../../api/index.ts';
 import { EntryKind } from '../../shared/index.ts';
 import { ExpandingSearch } from '../../ui/index.ts';
-import { areaHref, AREAS_PATH, CONCEPT_KINDS, conceptHref, CONCEPTS_PATH, searchHref } from './knowledge.tsx';
+import { areaHref, AREAS_PATH, CONCEPT_KINDS, conceptHref, CONCEPTS_PATH, SearchedWords, searchHref } from './knowledge.tsx';
 import { functionPlace, graphQuery, LINK, placeHref } from './navigation.tsx';
 import type { SearchData } from './types.ts';
 
@@ -98,6 +98,7 @@ export function GraphSearch({ repo }: { repo: string | null }) {
     >
       {groups === null ? null : (
         <div className="absolute top-full left-0 z-10 mt-1 max-h-[min(36rem,70vh)] w-full overflow-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) text-sm shadow-(--shadow-floating-small)">
+          <SearchedWords query={query} />
           {groups.length === 0 ? <NothingMatches query={query} /> : <Results id={listId} groups={groups} optionProps={optionProps} />}
         </div>
       )}

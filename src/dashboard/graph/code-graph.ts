@@ -346,7 +346,7 @@ export class CodeGraphView {
   search(query: string): SearchResult {
     const words = topicWords(query);
     if (words.length === 0) return { concepts: { first: [], total: 0 }, areas: { first: [], total: 0 }, hits: [] };
-    const concepts = rankByTopic(query, this.concepts().concepts, conceptTopic);
+    const concepts = rankByTopic(query, this.conceptTexts(), conceptTopic);
     const areas = rankByTopic(query, listAreas(this.db), ({ name, purpose, include }) => areaTopic({ name, purpose, include: include.map((pattern) => ({ pattern })) }));
     return {
       concepts: { first: concepts.slice(0, TOPIC_MAX).map(({ name, kind, body }) => ({ name, kind, body })), total: concepts.length },
@@ -381,15 +381,21 @@ export class CodeGraphView {
     }));
   }
 
-  private hasFile(path: string): boolean {
-    return this.db.query("SELECT 1 FROM files WHERE layer = ? AND path = ?").get(this.layer, path) !== null;
+  /** Those of `paths` that the graph holds as a file or as a folder, in one query. */
+  private held(table: "files" | "dirs", paths: readonly string[]): Set<string> {
+    const rows = this.db.query(`SELECT path FROM ${table} WHERE layer = ? AND path IN (SELECT value FROM json_each(?))`).all(this.layer, JSON.stringify(paths)) as { path: string }[];
+    return new Set(rows.map(({ path }) => path));
   }
 
-  /** Where a pattern opens: the file it names, or the folder it starts at; null when the graph holds neither. */
-  private placeOf(pattern: string): GraphPlace | null {
-    const path = literalStart(pattern);
-    if (this.db.query("SELECT 1 FROM dirs WHERE layer = ? AND path = ?").get(this.layer, path) !== null) return { dir: path };
-    return this.hasFile(path) ? { file: path } : null;
+  /** Where each pattern opens: the file it names, or the folder it starts at; null when the graph holds neither. */
+  private placesOf(patterns: readonly string[]): (pattern: string) => GraphPlace | null {
+    const starts = patterns.map(literalStart);
+    const [dirs, files] = [this.held("dirs", starts), this.held("files", starts)];
+    return (pattern) => {
+      const path = literalStart(pattern);
+      if (dirs.has(path)) return { dir: path };
+      return files.has(path) ? { file: path } : null;
+    };
   }
 
   /** The project's areas with where each pattern opens and the concepts that have a step in it, the built-in one last. */
@@ -398,16 +404,18 @@ export class CodeGraphView {
     const concepts = listConcepts(db);
     const areasByPath = areasOf(db, concepts.flatMap((c) => c.anchors.map((a) => a.path)));
     const { n: files } = db.query("SELECT count(*) AS n FROM files WHERE layer = ?").get(layer) as { n: number };
+    const areas = listAreas(db);
+    const placeOf = this.placesOf(areas.flatMap((a) => a.include));
     return {
       files,
       unplaced: unplacedFiles(db, layer, 1).count,
-      areas: listAreas(db)
+      areas: areas
         .sort((a, b) => Number(a.builtin) - Number(b.builtin))
         .map((a) => ({
           name: a.name,
           purpose: a.purpose,
           parent: a.parent,
-          include: a.include.map((pattern) => ({ pattern, place: this.placeOf(pattern) })),
+          include: a.include.map((pattern) => ({ pattern, place: placeOf(pattern) })),
           exclude: a.exclude,
           placements: a.placements.map(({ path, qualifiedName, present }) => ({ path, qualifiedName, present })),
           builtin: a.builtin,
@@ -420,24 +428,29 @@ export class CodeGraphView {
   }
 
   /** The project's flows and rules, each with its steps in the order stored and the main areas they touch. */
-  concepts(): ConceptsResult {
+  private conceptTexts() {
     const concepts = listConcepts(this.db);
     const areasByPath = areasOf(this.db, concepts.flatMap((c) => c.anchors.map((a) => a.path)));
-    return {
-      concepts: concepts.map((c) => {
-        const [page, heading] = c.designPage?.split("#", 2) ?? [];
-        return {
-          name: c.name,
-          kind: c.kind,
-          body: c.body,
-          designPage: page === undefined ? null : { path: page, heading: heading ?? null, present: this.hasFile(page) },
-          status: c.status,
-          statusReason: c.statusReason,
-          steps: c.anchors.map(({ path, qualifiedName, present }) => ({ path, qualifiedName, present })),
-          areas: [...new Set(c.anchors.flatMap((a) => (a.present ? (areasByPath.get(a.path)?.slice(0, 1) ?? []) : [])))],
-        };
-      }),
-    };
+    return concepts.map((c) => {
+      const [page, heading] = c.designPage?.split("#", 2) ?? [];
+      return {
+        name: c.name,
+        kind: c.kind,
+        body: c.body,
+        designPage: page === undefined ? null : { path: page, heading: heading ?? null },
+        status: c.status,
+        statusReason: c.statusReason,
+        steps: c.anchors.map(({ path, qualifiedName, present }) => ({ path, qualifiedName, present })),
+        areas: [...new Set(c.anchors.flatMap((a) => (a.present ? (areasByPath.get(a.path)?.slice(0, 1) ?? []) : [])))],
+      };
+    });
+  }
+
+  /** The project's flows and rules, and whether the graph holds each one's design page. */
+  concepts(): ConceptsResult {
+    const concepts = this.conceptTexts();
+    const pages = this.held("files", concepts.flatMap(({ designPage }) => (designPage === null ? [] : [designPage.path])));
+    return { concepts: concepts.map((c) => ({ ...c, designPage: c.designPage && { ...c.designPage, present: pages.has(c.designPage.path) } })) };
   }
 
   /** The project's named databases with their table counts, and how many tables are in no named database. */

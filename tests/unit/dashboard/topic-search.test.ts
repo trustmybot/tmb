@@ -17,6 +17,7 @@ setDefaultTimeout(30_000);
 const CODE = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code");
 const { Areas } = await import(path.join(CODE, "AreasView.tsx"));
 const { Concepts } = await import(path.join(CODE, "ConceptsView.tsx"));
+const { SearchedWords } = await import(path.join(CODE, "knowledge.tsx"));
 const { groupsOf } = await import(path.join(CODE, "GraphSearch.tsx"));
 
 const PLANNER = { kind: "agent", role: "planner", host: "h" } as never;
@@ -131,6 +132,13 @@ afterAll(() => {
 const search = (query: string) => new CodeGraphView(db, LAYER).search(query);
 const namesOf = (entries: { name: string }[]) => entries.map((entry) => entry.name);
 
+const BASE = { commit: "1234567890", baseBranch: "main" };
+const page = (part: "areas" | "concepts", query: string): string => {
+  global.window = { location: { hash: `#/code/${part}?${new URLSearchParams({ q: query })}` }, addEventListener() {}, removeEventListener() {} };
+  const view = new CodeGraphView(db, LAYER);
+  return renderToStaticMarkup(part === "areas" ? createElement(Areas, { data: { ...view.areas(), ...BASE } }) : createElement(Concepts, { data: { ...view.concepts(), ...BASE } }));
+};
+
 describe("the page's search", () => {
   test.each([
     ["sync", "Remote sync"],
@@ -189,13 +197,29 @@ describe("the page's search", () => {
   });
 });
 
+describe("a query of more words than are searched", () => {
+  const filler = Array.from({ length: 288 }, (_, i) => `zz${i}`);
+  const eleven = filler.slice(0, 11);
+  const NOTE = "Searched the first 12 words";
+
+  test("searches the first 12 distinct ones, in the matcher and in the functions' names", () => {
+    const kept = [...eleven, ...eleven, "syncProject", ...filler.slice(11), "mcp", "main"].join(" ");
+    expect(search(kept)).toEqual(search("syncProject"));
+    expect(search([...filler.slice(0, 12), "syncProject"].join(" "))).toEqual(search("zzz"));
+  });
+
+  test("says so, and a query of 12 words says nothing", () => {
+    const noteOf = (query: string) => textOf(renderToStaticMarkup(createElement(SearchedWords, { query })));
+    expect(noteOf(filler.join(" "))).toBe(NOTE);
+    expect(noteOf(filler.slice(0, 12).join(" "))).toBe("");
+    for (const part of ["areas", "concepts"] as const) {
+      expect(textOf(page(part, ["syncer", ...filler].join(" ")), " ")).toContain(NOTE);
+      expect(page(part, "syncer")).not.toContain(NOTE);
+    }
+  });
+});
+
 describe("the views' own search boxes", () => {
-  const BASE = { commit: "1234567890", baseBranch: "main" };
-  const page = (part: "areas" | "concepts", query: string): string => {
-    global.window = { location: { hash: `#/code/${part}?${new URLSearchParams({ q: query })}` }, addEventListener() {}, removeEventListener() {} };
-    const view = new CodeGraphView(db, LAYER);
-    return renderToStaticMarkup(part === "areas" ? createElement(Areas, { data: { ...view.areas(), ...BASE } }) : createElement(Concepts, { data: { ...view.concepts(), ...BASE } }));
-  };
   const shown = (part: "area" | "concept", query: string) => Array.from(page(`${part}s`, query).matchAll(new RegExp(`data-${part}="([^"]+)"`, "g")), (m) => m[1]);
 
   test("find Remote sync and syncer by a topic, as the page's search does", () => {

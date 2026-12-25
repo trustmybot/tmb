@@ -108,6 +108,23 @@ const entryOf = (html: string, name: string) => partOf(html, `data-concept="${na
 const areaOf = (html: string, name: string) => partOf(html, `data-area="${name}"`, 'data-area="');
 const hrefsIn = (html: string) => Array.from(html.matchAll(/href="([^"]*)"/g), (m) => decodeURIComponent(m[1]!.replaceAll("&amp;", "&")));
 
+/** How many queries `run` makes over the graph. */
+function queriesOf(run: (view: CodeGraphView) => unknown): number {
+  let count = 0;
+  const counted = new Proxy(db, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target) as unknown;
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        if (key === "query" || key === "prepare") count++;
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+  run(new CodeGraphView(counted, LAYER));
+  return count;
+}
+
 describe("the read of the areas", () => {
   test("gives each area its parent, files and concepts, the built-in one last, and counts the files in none", () => {
     seed();
@@ -144,6 +161,21 @@ describe("the read of the concepts", () => {
   });
 });
 
+describe("the reads of the areas, the concepts and the search", () => {
+  test("each make the same number of queries for 1 and for 30 areas and concepts", () => {
+    const add = (i: number) => {
+      area(`area ${i}`, ["src/shop", "src/shop/pay/*", "src/api/routes.ts"]);
+      concept(`Concept ${i}`, "flow", [["src/shop/cart.ts", "Cart.total"], ["src/api/routes.ts", "checkout"]], "docs/shop.md#paying");
+    };
+    const counts = () => ({ areas: queriesOf((v) => v.areas()), concepts: queriesOf((v) => v.concepts()), search: queriesOf((v) => v.search("concept area")) });
+    add(1);
+    const one = counts();
+    for (let i = 2; i <= 30; i++) add(i);
+    expect(read().concepts().concepts).toHaveLength(30);
+    expect(counts()).toEqual(one);
+  });
+});
+
 describe("the concepts that pass through a file or a function", () => {
   const CHECKOUT = { name: "Checkout", kind: "flow", status: "verified", of: 3 };
   const ONE_TOTAL = { name: "One total", kind: "rule", status: "verified", of: 2 };
@@ -174,21 +206,6 @@ describe("the concepts that pass through a file or a function", () => {
 
   test("cost the same number of queries however many files the graph holds", () => {
     seed();
-    const queriesOf = (run: (view: CodeGraphView) => unknown): number => {
-      let count = 0;
-      const counted = new Proxy(db, {
-        get(target, key) {
-          const value = Reflect.get(target, key, target) as unknown;
-          if (typeof value !== "function") return value;
-          return (...args: unknown[]) => {
-            if (key === "query" || key === "prepare") count++;
-            return (value as (...a: unknown[]) => unknown).apply(target, args);
-          };
-        },
-      });
-      run(new CodeGraphView(counted, LAYER));
-      return count;
-    };
     const counts = () => [(v: CodeGraphView) => v.tree("src/shop"), (v: CodeGraphView) => v.files(), (v: CodeGraphView) => v.file("src/shop/cart.ts"), (v: CodeGraphView) => v.functionByName("src/shop/cart.ts", "Cart.total")].map(queriesOf);
     const before = counts();
     const more = Object.fromEntries(Array.from({ length: 40 }, (_, i): [string, HandFile] => [`src/shop/more${i}.ts`, { lang: "typescript", symbols: [{ name: `f${i}` }] }]));

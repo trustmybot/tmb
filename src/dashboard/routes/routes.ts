@@ -211,10 +211,10 @@ export class DashboardRoutes {
       "/api/graph/builds": (req: RouteRequest) => this.graph.buildList(req),
       "/api/graph/build": { POST: this.write((_, body) => this.graph.builds.start(body), { build: true }) },
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),
-      // The whole layer's files and the proven edges between them, which the page lays out itself.
       // The named parts of the code, and the flows and rules that span its files; neither read asks for a build.
       "/api/graph/areas": this.graph.route((graph) => graph.areas(), { asksForBuild: false }),
       "/api/graph/concepts": this.graph.route((graph) => graph.concepts(), { asksForBuild: false }),
+      // The whole layer's files and the proven edges between them, which the page lays out itself.
       "/api/graph/files": this.graph.route((graph) => graph.files()),
       "/api/graph/file": this.graph.route((graph, req) => graph.file(param(req, "path") ?? "")),
       "/api/graph/function": this.graph.route((graph, req) => graph.functionByName(param(req, "path") ?? "", param(req, "name") ?? "")),

@@ -8,7 +8,7 @@ import { useApi } from '../../api/index.ts';
 import { Badge, EntryKind, FoldEntry, joinedFacts, MarkerTile, RailEntry } from '../../shared/index.ts';
 import { Blankslate } from '../../ui/index.ts';
 import { GraphLoading } from './GraphBuild.tsx';
-import { AnchoredCode, anchorIcon, BROKEN, codeHref, CONCEPT_KINDS, entryId, NothingFound, useOpenEntries, usePartSearch } from './knowledge.tsx';
+import { AnchoredCode, anchorIcon, BROKEN, codeHref, CONCEPT_KINDS, entryId, NothingFound, SearchedWords, useOpenEntries, usePartSearch } from './knowledge.tsx';
 import { GraphFooter, graphQuery, LINK, plural } from './navigation.tsx';
 import type { CodeAnchor, Concept, ConceptsData } from './types.ts';
 
@@ -23,6 +23,7 @@ export function Concepts({ data }: { data: ConceptsData }) {
   const shown = rankByTopic(search, data.concepts, conceptTopic);
   return (
     <>
+      <SearchedWords query={search} />
       {data.concepts.length === 0 ? (
         <Blankslate
           icon={WorkflowIcon}

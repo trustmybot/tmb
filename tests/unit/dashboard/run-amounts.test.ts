@@ -257,6 +257,16 @@ describe("the Amount column of Runs & Gates", () => {
     expect(runCells()).toEqual(["USD 3.71 est.", "USD 1.20 to 3.40 est.", "USD 2.00 est. partial", "USD 0.0012 est."]);
   });
 
+  test("keeps a currency, its figure and est. on one line, and lets a range wrap only before its high end", () => {
+    const id = task();
+    run(whole(line(1.29)), id);
+    run(whole(line(1.2, { high: 3.4 })), id);
+    const partsIn = (rows: Row[], columns: Array<{ key: string }>) =>
+      [...renderToStaticMarkup(createElement(DataTable, { rows, columns, filter: false })).matchAll(/<span data-amount-part="true" class="whitespace-nowrap">(.*?)<\/span> /gs)].map(([part]) => textOf(part));
+    expect(partsIn(runsAndChecks(queries.runs(100), []), RUN_LIST_COLUMNS)).toEqual(["USD 1.20", "to 3.40 est.", "USD 1.29 est."]);
+    expect(partsIn(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 2.49", "to 4.69 est."]);
+  });
+
   test("sorts by currency, then by the low end and the high end, with runs not priced last in both directions", () => {
     for (const amount of [whole(line(10)), null, whole(line(2)), whole(line(2, { high: 3 })), NOTHING_PRICED, whole(line(50, { currency: "CNY" }))]) run(amount);
     expect(runCells(false)).toEqual(["CNY 50.00 est.", "USD 2.00 est.", "USD 2.00 to 3.00 est.", "USD 10.00 est.", "not priced", "not priced"]);

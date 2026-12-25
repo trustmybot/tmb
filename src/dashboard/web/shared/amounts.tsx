@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { AmountTotal, Row, ShownAmount, TaskAmountTotal } from '../api/index.ts';
 import { AMOUNT_SOURCES_HELP, ESTIMATE_MARK, estimatesIn, REPORTED_BY_VENDOR, runSourceWords, sumSourceWords } from './amountSource.ts';
@@ -16,11 +16,13 @@ const shortFigure = (value: number) =>
 /** An amount with every digit the record holds. */
 const exactFigure = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 10 });
 
-/** Money with its currency's code: "USD 3.71", or "USD 1.20 to 3.40" when its two ends read apart. */
-function moneyText({ currency, low, high }: AmountTotal, figure: (value: number) => string): string {
+/** Money with its currency's code in the parts a line may break between: "USD 3.71", or "USD 1.20" and "to 3.40" when its two ends read apart. */
+function moneyParts({ currency, low, high }: AmountTotal, figure: (value: number) => string): string[] {
   const [from, to] = [figure(low), figure(high)];
-  return `${currency} ${from === to ? from : `${from} to ${to}`}`;
+  return [`${currency} ${from}`, ...(from === to ? [] : [`to ${to}`])];
 }
+
+const moneyText = (total: AmountTotal, figure: (value: number) => string) => moneyParts(total, figure).join(' ');
 
 const amountTitle = (totals: AmountTotal[], notes: string[]) => [totals.map((total) => moneyText(total, exactFigure)).join(', '), ...notes].join('\n');
 
@@ -39,8 +41,14 @@ function AmountFigure({ totals, estimate, notes, stacked, inline = false, title 
     <span data-amount title={amountTitle(totals, title)} className={inline ? undefined : stacked ? 'inline-flex max-w-32 flex-col items-end whitespace-normal' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>
       {totals.map((total) => (
         <span key={total.currency}>
-          <span className={MONEY}>{moneyText(total, shortFigure)}</span>
-          {estimate ? <EstimateMark /> : null}{' '}
+          {moneyParts(total, shortFigure).map((part, i, parts) => (
+            <Fragment key={part}>
+              <span data-amount-part className="whitespace-nowrap">
+                <span className={MONEY}>{part}</span>
+                {estimate && i === parts.length - 1 ? <EstimateMark /> : null}
+              </span>{' '}
+            </Fragment>
+          ))}
         </span>
       ))}
       {notes.length > 0 ? <span className="text-xs text-fg-muted">{notes.join(', ')}</span> : null}

@@ -45,12 +45,20 @@ export function splitAskedAs(body: string): { shown: string; askedAs: string } {
   return { shown: text.slice(0, start).trimEnd(), askedAs: last.replace(ASKED_AS, "").trim() };
 }
 
-/** The words of a query that name its topic, in lower case, each once. */
-export function topicWords(query: string): string[] {
+/** The most words of a query that are searched, so that a long pasted text costs no more than a sentence. */
+export const SEARCHED_WORDS_MAX = 12;
+
+function namedWords(query: string): string[] {
   const words = [...new Set(query.toLowerCase().split(/\s+/).map((word) => word.replace(PUNCTUATION_AROUND, "")))].filter((word) => word !== "");
   const named = words.filter((word) => !QUESTION_WORDS.has(word));
   return named.length > 0 ? named : words;
 }
+
+/** The words of a query that name its topic, in lower case, each once: the first `SEARCHED_WORDS_MAX` of them. */
+export const topicWords = (query: string): string[] => namedWords(query).slice(0, SEARCHED_WORDS_MAX);
+
+/** Says that a query has more words than are searched; null when all of them are. */
+export const searchedWordsNote = (query: string): string | null => (namedWords(query).length > SEARCHED_WORDS_MAX ? `Searched the first ${SEARCHED_WORDS_MAX} words` : null);
 
 /** The fewest letters two forms of a word share at their start, such as "merged" and "merging", and the most either adds after them. */
 const STEM_LETTERS = 4;

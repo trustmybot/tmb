@@ -2,6 +2,7 @@
 // that filters both, and a function or file the planner named, with its link.
 import { CodeIcon, FileCodeIcon, type Icon, LawIcon, SearchIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useEffect, useRef, useState } from 'react';
+import { searchedWordsNote } from '../../../../topic-search.ts';
 import { Badge, freshHref, hrefWith, replaceHash, useListParams } from '../../shared/index.ts';
 import { Blankslate, ExpandingSearch } from '../../ui/index.ts';
 import { LINK, placeParams, type Place } from './navigation.tsx';
@@ -35,6 +36,12 @@ export function PartSearch({ label }: { label: string }) {
 
 /** The search in the address. */
 export const usePartSearch = () => (useListParams().get(SEARCH_PARAM) ?? '').trim();
+
+/** Says above a search's results that only the first words of a long query were searched. */
+export function SearchedWords({ query }: { query: string }) {
+  const note = searchedWordsNote(query);
+  return note === null ? null : <p role="status" data-searched-words className="px-3 py-2 text-sm text-fg-muted">{note}</p>;
+}
 
 const SEARCHED_IN = {
   areas: 'The search looks in names, purposes and patterns.',

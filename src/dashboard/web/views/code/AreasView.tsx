@@ -8,7 +8,7 @@ import { useApi } from '../../api/index.ts';
 import { Badge, FoldCard, TITLE_LINE } from '../../shared/index.ts';
 import { Blankslate, ProgressBar } from '../../ui/index.ts';
 import { GraphLoading } from './GraphBuild.tsx';
-import { AnchoredCode, areaHref, codeHref, CONCEPT_KINDS, conceptHref, entryId, NothingFound, useOpenEntries, usePartSearch } from './knowledge.tsx';
+import { AnchoredCode, areaHref, codeHref, CONCEPT_KINDS, conceptHref, entryId, NothingFound, SearchedWords, useOpenEntries, usePartSearch } from './knowledge.tsx';
 import { GraphFooter, graphQuery, LINK, plural } from './navigation.tsx';
 import type { Area, AreasData } from './types.ts';
 
@@ -44,6 +44,7 @@ export function Areas({ data }: { data: AreasData }) {
   const tree = areaTree(data.areas, (area) => found.has(area));
   return (
     <>
+      <SearchedWords query={search} />
       {data.areas.every((area) => area.builtin) ? (
         <Blankslate
           icon={StackIcon}
