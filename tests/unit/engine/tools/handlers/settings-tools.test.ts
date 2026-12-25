@@ -511,7 +511,7 @@ describe("settings_set host_billing (trustmybot/tmb#838)", () => {
   test("a value that is no object is refused with the shape it takes", () => {
     for (const host_billing of [["api"], "api", 7, true, null]) {
       expect(refusal(() => settingsSet(store, PLANNER, { host_billing }, context())).message).toBe(
-        "host_billing must be an object of each host's billing, {<host id>: subscription | api | unknown}; what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key",
+        "host_billing must be an object of each host's billing, {<host id>: subscription | api | unknown}; what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no key",
       );
     }
   });

@@ -211,7 +211,7 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
 
 /**
  * The settings in the config file in `folder`, every key null when the file is missing. Throws
- * SettingError naming the file and the line when the file does not parse, when it holds the shape of an API key, or when a key breaks the
+ * SettingError naming the file and the line when the file does not parse, when it holds the shape of a key, or when a key breaks the
  * rule a write would check it by: there is no fallback.
  */
 export function readConfigFile(folder: string): Settings {

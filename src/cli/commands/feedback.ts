@@ -21,6 +21,7 @@ import {
   skippedLine,
   statusOf,
   type Store,
+  withoutKeys,
 } from "../../engine/index.ts";
 import { asksHelp, type Command, HUMAN, listed, type Runtime } from "../program/index.ts";
 
@@ -92,6 +93,8 @@ export async function runFeedbackCommand(args: string[], env: FeedbackEnv, io: F
 async function draftAndAsk(given: string, env: FeedbackEnv, io: FeedbackIo): Promise<number> {
   let text = given;
   if (text === "" && io.ask !== null) text = ((await io.ask("What were you doing when tmb went wrong? ")) ?? "").trim();
+  // Before the title is cut short, which could leave a piece of a key no shape tells.
+  text = withoutKeys(text);
   const lastError = recentLastError(env.stateDir, env.now());
   const summary = text !== "" ? summaryOf(text) : lastError !== null ? summaryOf(lastError.message.split("\n")[0] ?? "") : "tmb went wrong";
   const projectDir = projectRootOf(io.cwd);
@@ -169,7 +172,7 @@ async function offerMatches(draft: Draft & { file: string }, env: FeedbackEnv, i
   if (choice === "") return null;
   const number = Number(choice);
   if (!addable.includes(number)) {
-    io.out(`${choice} is not a match with a link; going on to a new report.`);
+    io.out(`${withoutKeys(choice)} is not a match with a link; going on to a new report.`);
     return null;
   }
   const match = draft.matches[number - 1]!;

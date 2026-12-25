@@ -3,7 +3,7 @@
 // (trustmybot/tmb#160, trustmybot/tmb#849). Doctor itself only reads.
 import { parseArgs } from "node:util";
 import { Database } from "bun:sqlite";
-import { keepLastError, projectDbPath, projectRootOf, readSettings, runningName, SCHEMA_VERSION, Store, unnamedRepos } from "../../../engine/index.ts";
+import { cleanMessageOf, keepLastError, projectDbPath, projectRootOf, readSettings, runningName, SCHEMA_VERSION, Store, unnamedRepos } from "../../../engine/index.ts";
 import { asksHelp, type Command, listed, type Runtime } from "../../program/index.ts";
 import { refusedCodeGraphLine } from "./code-graph-command-check.ts";
 export { otherCommandLines } from "./code-graph-command-check.ts";
@@ -85,7 +85,7 @@ async function runFix(fix: Fix, out: (text: string) => void): Promise<boolean> {
     out(`  ${await fix.apply!()}`);
     return true;
   } catch (error) {
-    out(`  The fix failed: ${error instanceof Error ? error.message : String(error)}`);
+    out(`  The fix failed: ${cleanMessageOf(error)}`);
     return false;
   }
 }

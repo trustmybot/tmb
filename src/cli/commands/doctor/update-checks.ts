@@ -6,7 +6,7 @@ import path from "node:path";
 import { formatBytes, keptBuilds, sessionEntries } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
-import { DAY_MS, takeLock } from "../../../engine/index.ts";
+import { cleanMessageOf, DAY_MS, takeLock } from "../../../engine/index.ts";
 
 const UPDATE_LOCK = "update.lock";
 
@@ -223,7 +223,7 @@ export function leftoversCheck(env: DoctorEnv): Finding {
             else rmSync(file, { force: true });
           } catch (error) {
             // A Windows program still running cannot be removed: a later start does it.
-            problems.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+            problems.push(`${file}: ${cleanMessageOf(error)}`);
           }
         }
         return problems.length === 0 ? `Removed ${left.length} file${left.length === 1 ? "" : "s"}.` : `Removed ${left.length - problems.length}; kept ${problems.join("; ")}.`;

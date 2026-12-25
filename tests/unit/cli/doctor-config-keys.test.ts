@@ -78,6 +78,18 @@ describe("retired and unknown config keys", () => {
     expect(readFileSync(file(), "utf8")).toContain("reveiw_mode_x");
   });
 
+  test("an unknown key with an API key's shape is not repeated, in the text, the JSON or the fix", async () => {
+    // Made up and put together here, so no secret scanner reads one in the file.
+    const key = ["sk", "ant", "Ab1c".repeat(10)].join("-");
+    writeFileSync(file(), `"${key}" = 1\n${readFileSync(file(), "utf8")}`);
+    expect(keysFindings()[0]!.summary).toContain("tmb does not know: <removed>");
+    for (const args of [[], ["--json"], ["--fix"]]) {
+      const run = io(null);
+      await runDoctorCommand(args, env(), run.io);
+      expect(run.out.join("\n")).not.toContain("Ab1cAb1c");
+    }
+  });
+
   test("a retired and an unknown key are two findings", () => {
     writeFileSync(file(), `host = "claude-code"\nnope = 1\n${readFileSync(file(), "utf8")}`);
     expect(keysFindings().map((finding) => finding.summary.includes("retired"))).toEqual([true, false]);

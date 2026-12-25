@@ -38,6 +38,9 @@ const KEYS = [
   "AK" + "IA" + "ABCD1234EFGH5678",
 ];
 const KEY = KEYS[1]!;
+const PRIVATE_HEADER = ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" ");
+const PRIVATE_BODY = "Ab1c".repeat(16);
+const PRIVATE_KEY = `${PRIVATE_HEADER}\n${PRIVATE_BODY}\n${PRIVATE_BODY}\n${PRIVATE_HEADER.replace("BEGIN", "END")}`;
 /** A piece every made key holds, which a clipped copy would still hold. */
 const PIECE = "Ab1cAb1c";
 
@@ -103,14 +106,14 @@ describe("a key typed as a role's model", () => {
     const forms = [{ model: key }, { model: `session:${key}` }, { model: `:${key}` }, { model: "claude-opus-5-5", effort: key }];
     for (const pair of forms) {
       const text = await refusedAndNowhere("settings_set", { role_models: { "claude-code": { worker: pair } } }, key);
-      expect(text).toContain("has the shape of an API key");
+      expect(text).toContain("has the shape of a key");
     }
   });
 
   test.each(typedForms(KEY))("written in config.toml by hand is refused at its line, not repeated (%#)", async (typed) => {
     const file = configFilePath(store.folder);
     writeFileSync(file, `base_branch = "main"\n[role_models.claude-code]\nworker = { model = ${JSON.stringify(typed)} }\n`);
-    expect(() => readSettings(store)).toThrow(`${file}:3: the role worker's model has the shape of an API key`);
+    expect(() => readSettings(store)).toThrow(`${file}:3: the role worker's model has the shape of a key`);
     const { text, isError } = await call("settings_get", {});
     expect(isError).toBe(true);
     expect(text).not.toContain(KEY);
@@ -125,7 +128,7 @@ describe("a key typed as a role's model", () => {
     } catch (error) {
       message = (error as Error).message;
     }
-    expect(message).toStartWith(`${file}:3: the role worker's effort has the shape of an API key`);
+    expect(message).toStartWith(`${file}:3: the role worker's effort has the shape of a key`);
     expect(message).not.toContain(PIECE);
   });
 
@@ -143,7 +146,7 @@ describe("a key typed as a role's model", () => {
     } catch (error) {
       message = (error as Error).message;
     }
-    expect(message).toContain("has the shape of an API key");
+    expect(message).toContain("has the shape of a key");
     expect(message).not.toContain(KEY);
   });
 });
@@ -226,6 +229,7 @@ const TAKEN: [SettingName, string, unknown][] = [
   ["base_branch", "base_branch", `feature/${KEY}`],
   ["checks", "checks", ["bun test", `API_KEY=${KEY} bun test`]],
   ["checks", "checks", [`curl -H "x-api-key: ${KEY}" localhost`]],
+  ["checks", "checks", [`echo "${PRIVATE_KEY}" > key.pem`]],
   ["shared_folders", "shared_folders", ["node_modules", KEY]],
   ["pr_tests", "pr_tests.command", { command: `KEY='${KEY}' bun test`, report: "out.xml" }],
   ["pr_tests", "pr_tests.report", { command: "bun test", report: `${KEY}/out.xml` }],
@@ -268,7 +272,7 @@ function thrownBy(use: () => unknown): string {
 
 /** A refusal in the one form: the place, where a key belongs, and nothing of the key. */
 function expectKeyRefused(message: string, place: string): void {
-  expect(message).toContain(`${place} has the shape of an API key; ${BELONGS}`);
+  expect(message).toContain(`${place} has the shape of a key; ${BELONGS}`);
   expect(message.toLowerCase()).not.toContain(PIECE.toLowerCase());
 }
 
@@ -347,7 +351,7 @@ describe("a key in any setting", () => {
     writeFileSync(file, held);
     const { text, isError } = await call("settings_set", { checks: ["bun test"] });
     expect(isError).toBe(true);
-    expect(text).toContain(`${file}:2: checks has the shape of an API key`);
+    expect(text).toContain(`${file}:2: checks has the shape of a key`);
     expect(text).not.toContain(PIECE);
     expect(readFileSync(file, "utf8")).toBe(held);
     expect(JSON.stringify(store.listSettingChanges())).not.toContain(PIECE);
@@ -395,6 +399,13 @@ describe("an ordinary value of a setting", () => {
     ["base_branch", "feat/sk-learn-pipeline-for-the-nightly-classifier-and-its-many-reports"],
     ["base_branch", "task-sk-refactor-the-settings-reader-and-every-one-of-its-callers"],
     ["checks", ['test -n "$API_KEY" && bun test', "OPENAI_API_KEY=$OPENAI_API_KEY bun test", "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:?} make e2e", `git diff ${HASH.slice(0, 40)} --stat`, "pytest -k sk-llama-3-8b-instruct", `docker run app@sha256:${HASH}`]],
+    ["base_branch", "users/sk-add_retry_to_uploader"],
+    ["base_branch", "users/sk-add_oauth2_to_uploader"],
+    ["checks", ["bun test locales/sk-translations_and_fonts"]],
+    // A scan for a private key's header, literal or as a pattern, holds no key.
+    ["checks", [`! grep -rn -e '${PRIVATE_HEADER}' src/components/authentication/providers`, `! git grep -e "${PRIVATE_HEADER}"`, PRIVATE_HEADER]],
+    ["checks", [`! grep -rPzo '${PRIVATE_HEADER}\\s*[A-Za-z0-9+/=]{20,}' src`, `! grep -rE '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' src`, `! grep -rE '${PRIVATE_HEADER}|${PRIVATE_HEADER.replace("RSA ", "")}' src`]],
+    ["pr_tests", { command: `! grep -r -- '${PRIVATE_HEADER}' src`, report: "out.xml" }],
     ["shared_folders", ["node_modules", "apps/web/.venv", "packages/sk-learn-helpers-and-other-things/node_modules"]],
     ["account", ["octo-cat", "a".repeat(39)]],
     ["issue_remote", "octo/sk-support-classifier"],
@@ -416,6 +427,41 @@ describe("an ordinary value of a setting", () => {
     expect(checks.length).toBeGreaterThan(5);
     writeSetting(store, HUMAN, "checks", checks);
     expect(readSettings(store).checks).toEqual(checks);
+  });
+});
+
+describe("the shape of a key in a setting", () => {
+  const OTHERS = [
+    made(["sk", ""].join("-"), 32),
+    made(["sk", "svcacct", ""].join("-"), 90),
+    made(["sk", "admin", ""].join("-"), 90),
+    made(["gl", "pat-"].join(""), 20),
+    made(["xo", "xb-"].join(""), 40),
+    `${["ey", "J"].join("")}${["Ab1c".repeat(5), "Ab1c".repeat(8), "Ab1c".repeat(8)].join(".")}`,
+  ];
+  test.each([...KEYS, ...OTHERS])("is known for each vendor's key (%#)", (key) => {
+    expect(hasKeyShape(key)).toBe(true);
+    expect(withoutKeys(key)).not.toContain(PIECE);
+  });
+
+  test.each([
+    ["whole", PRIVATE_KEY],
+    ["with no end", `${PRIVATE_HEADER}\n${PRIVATE_BODY}`],
+    ["on one line", PRIVATE_KEY.replaceAll("\n", " ")],
+    ["with its line ends escaped", PRIVATE_KEY.replaceAll("\n", "\\n")],
+    ["with Windows line ends", PRIVATE_KEY.replaceAll("\n", "\r\n")],
+    ["encrypted", PRIVATE_KEY.replace("\n", `\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${"0A".repeat(16)}\n\n`)],
+  ])("is known for a private key %s", (_, key) => {
+    expect(hasKeyShape(`KEY='${key}'`)).toBe(true);
+  });
+
+  test("a private key's header alone has none, and is still cleaned from text", () => {
+    expect(hasKeyShape(PRIVATE_HEADER)).toBe(false);
+    expect(withoutKeys(PRIVATE_HEADER)).toBe("<removed>");
+  });
+
+  test.each(["sk-add_retry_to_uploader", "sk-translations_and_fonts_for_every_locale", "sk-add_oauth2_to_uploader"])("is not a branch of plain words: %s", (name) => {
+    expect(hasKeyShape(`users/${name}`)).toBe(false);
   });
 });
 
@@ -510,6 +556,10 @@ describe("the shapes on a long text", () => {
     ["BEGIN, then letters", BEGIN + filled("A")],
     ["BEGIN, then the words", BEGIN + filled("PRIVATE KEY ")],
     ["a private key with no end", PEM + filled("-----END ")],
+    ["a private key's header, repeated", filled(`${PEM}\n`)],
+    ["a private key's header, then line ends", PEM + filled("\n")],
+    ["a private key's header, then backslashes", PEM + filled("\\")],
+    ["sk- before letters with no digit", "sk-" + filled("a")],
     ["a private key whose end never closes", PEM + filled("-----END PRIVATE KEY ")],
   ])("are read in linear time (%s)", (_, text) => {
     const start = performance.now();

@@ -1,7 +1,8 @@
 // The shapes of keys and tokens, told by a vendor's prefix (trustmybot/tmb#1059). Text that tmb sends or
 // prints is cleaned of anything that may be a key: a word lost too many costs little, a key left in costs
 // an account. A setting's value or name is refused only where it can be nothing but a key, since one refused by
-// mistake in config.toml stops every read of the settings. The two differ in `sk-` alone, which names hold too.
+// mistake in config.toml stops every read of the settings. The two differ in `sk-`, which names hold too, and in
+// a private key's header, which a check that scans for private keys holds alone.
 // Every shape reads a text of any length in linear time: a shape that can fail far from its start may start
 // only once per run of characters.
 
@@ -13,9 +14,13 @@ const ESCAPED = String.raw`(?<=\\(?:[bfnrt]|u[0-9a-f]{4}))`;
 const WORD = String.raw`(?:(?<![A-Za-z0-9])|${ESCAPED})`;
 const PART = "[A-Za-z0-9_-]";
 
-/** Every shape, with the forms of `sk-` given. Text is cleaned in this order, and a shape that ran sooner could cut a longer key in two. */
-const shapes = (...sk: readonly string[]): readonly string[] => [
-  String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`,
+const PRIVATE_HEADER = "-----BEGIN [A-Z ]*PRIVATE KEY-----";
+/** What parts the lines of a private key: white space, or a line end written as an escape. */
+const LINE_END = String.raw`(?:\s|\\+[nr])`;
+
+/** Every shape, with the forms of a private key and of `sk-` given. Text is cleaned in this order, and a shape that ran sooner could cut a longer key in two. */
+const shapes = (privateKey: string, ...sk: readonly string[]): readonly string[] => [
+  privateKey,
   String.raw`${WORD}gh[pousr]_[A-Za-z0-9]{20,}`,
   String.raw`${WORD}github_pat_[A-Za-z0-9_]{20,}`,
   String.raw`${WORD}glpat-${PART}{20,}`,
@@ -30,12 +35,18 @@ const shapes = (...sk: readonly string[]): readonly string[] => [
   String.raw`${WORD}hf_[A-Za-z0-9]{30,}`,
 ];
 
-const IN_TEXT = shapes(String.raw`${WORD}sk-${PART}{16,}`).map((shape) => new RegExp(shape, "g"));
+const IN_TEXT = shapes(
+  String.raw`${PRIVATE_HEADER}[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`,
+  String.raw`${WORD}sk-${PART}{16,}`,
+).map((shape) => new RegExp(shape, "g"));
 
 // Not sk-llama-3-8b-instruct, sk-kimi-k2-instruct or mask-sk-base-uncased: a vendor's word follows, or one long run with no hyphen that no hyphen precedes.
+// With no vendor's word, the run holds a digit and is as long as the shortest key of that form, 32 characters: sk-add_retry_to_uploader is a branch.
 const IN_NAME = shapes(
+  // The key itself follows its header, after the two lines an encrypted one has: the header alone is what a check scans for.
+  String.raw`${PRIVATE_HEADER}${LINE_END}*(?:Proc-Type: 4,ENCRYPTED${LINE_END}+DEK-Info: [A-Za-z0-9,-]+${LINE_END}+)?[A-Za-z0-9+/=]{20,}`,
   String.raw`${WORD}sk-(?:ant|proj|svcacct|admin|or-v\d+)-${PART}{16,}`,
-  String.raw`(?:(?<!${PART})|${ESCAPED})sk-(?:(?:None|kimi|cp)-)?[A-Za-z0-9_]{20,}`,
+  String.raw`(?:(?<!${PART})|${ESCAPED})sk-(?:(?:None|kimi|cp)-[A-Za-z0-9_]{20,}|(?=[A-Za-z_]*[0-9])[A-Za-z0-9_]{32,})`,
 ).map((shape) => new RegExp(shape));
 
 /** `text` with whatever may be a key in it replaced by REMOVED. */

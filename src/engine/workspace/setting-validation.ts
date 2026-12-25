@@ -13,7 +13,7 @@ import { settledSync, syncOverridden } from "./sync-preset.ts";
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 /** How a refusal ends whose value or name may be a key pasted by mistake, so it is left out (trustmybot/tmb#838). */
-export const NOT_REPEATED = "what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key";
+export const NOT_REPEATED = "what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no key";
 
 /** Where a key goes instead of a setting, as a refusal says it. */
 export const KEY_BELONGS = "a key belongs in the operating system's credential store or an environment variable";
@@ -45,12 +45,12 @@ function placeOf(keyPath: readonly string[]): string {
 }
 
 /**
- * The refusal of the first name or text at any depth of `value` with the shape of an API key, or null when
+ * The refusal of the first name or text at any depth of `value` with the shape of a key, or null when
  * none has it. `keyPath` is where `value` sits, from the setting's name down; empty for a table of settings.
  * Every value on its way into a setting passes here before any other check (trustmybot/tmb#1059).
  */
 export function keyShapeRefusal(value: unknown, keyPath: readonly string[] = []): SettingError | null {
-  const refusal = (what: string, at: readonly string[]) => new SettingError(`${what} has the shape of an API key; ${KEY_BELONGS}; ${NOT_REPEATED}`, at.length === 0 ? null : at);
+  const refusal = (what: string, at: readonly string[]) => new SettingError(`${what} has the shape of a key; ${KEY_BELONGS}; ${NOT_REPEATED}`, at.length === 0 ? null : at);
   if (typeof value === "string") return hasKeyShape(value) ? refusal(keyPath.length === 0 ? "a value" : placeOf(keyPath), keyPath) : null;
   if (typeof value !== "object" || value === null) return null;
   for (const [name, inner] of Object.entries(value)) {

@@ -49,7 +49,7 @@ test.each<[string, () => unknown, string]>([
     refused = error as Error;
   }
   expect(refused.status).toBe(400);
-  expect(refused.message).toContain(`${place} has the shape of an API key; a key belongs in the operating system's credential store or an environment variable`);
+  expect(refused.message).toContain(`${place} has the shape of a key; a key belongs in the operating system's credential store or an environment variable`);
   expect(refused.message).not.toContain(PIECE);
   expect(store.listSettingChanges()).toEqual([]);
   const files = readdirSync(project, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());

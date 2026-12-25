@@ -3,6 +3,7 @@
 // settings_set (the Human, 2026-12-01: "don't ask user questions, the Planner recommend").
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { keepBackfillAccount, type Question, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
@@ -32,6 +33,24 @@ describe("settings_questions", () => {
     const result = await onboardQuestions(store, PLANNER, {}, context({ ui: false }));
     expect((result.ask as Question[]).map((question) => question.id)).toEqual(["issue_sync"]);
     expect(result.then).toContain("each under its question's id");
+  });
+
+  test("the tool's description, the reference, the flow and the skill name the same cards", () => {
+    const CARDS = [/account/i, /issue sync/i, /whose mentions count/i, /issue lists/i, /role( models|'s model)/i, /how each host is billed/i];
+    /** The one line of a doc that starts with, or holds, `mark`. */
+    const line = (file: string, mark: string): string => {
+      const found = readFileSync(path.resolve(import.meta.dir, "../../../..", file), "utf8").split("\n").filter((each) => each.includes(mark));
+      expect(found, `${file}: ${mark}`).toHaveLength(1);
+      return found[0]!;
+    };
+    const texts = {
+      description: OPERATIONS.settings_questions.description,
+      "the reference's list": line("docs/reference/README.md", "**It asks you "),
+      "the reference's table": line("docs/reference/README.md", "| `settings_questions` | The onboarding questions"),
+      flow: line("docs/flows/2_ONBOARD.md", "Planner asks the account"),
+      skill: line("prompts/skills/tmb-onboarding/SKILL.md", "Wait for: the cards for the Human"),
+    };
+    for (const [where, text] of Object.entries(texts)) expect(CARDS.filter((card) => !card.test(text)).map(String), where).toEqual([]);
   });
 
   test("takes no recommend and no repos: its schema is empty and closed", async () => {
@@ -363,7 +382,7 @@ describe("how each host is billed (trustmybot/tmb#838)", () => {
     setUp("host-a");
     const error = refusal(() => answer({ "host_billing:host-a": "sk-pasted-0123456789" }));
     expect(error.code).toBe("invalid_input");
-    expect(error.message).toContain("tmb takes no API key");
+    expect(error.message).toContain("tmb takes no key");
     expect(error.message).not.toContain("sk-pasted");
     expect(readSettings(store).host_billing).toBeNull();
   });

@@ -130,11 +130,12 @@ base_branch = "main" # a branch name
 
 ### No setting holds a key
 
-**Text with the shape of an API key is refused in every setting, as a value or as a name, at any depth. A key belongs in the operating system's credential store, such as the macOS Keychain, or in an environment variable, never in a file of the project.**
+**Text with the shape of a key is refused in every setting, as a value or as a name, at any depth. A key belongs in the operating system's credential store, such as the macOS Keychain, or in an environment variable, never in a file of the project.**
 
 - **On every way in:** `settings_set`, onboarding's cards, the dashboard, the command line and a read of `config.toml`, whose old names and [ignored keys](#retired-keys) count too. Nothing is stored, in the file or the record.
-- **The refusal** names the setting, and the line for the file, says where a key belongs and never repeats it: `/home/ana/shop/.tmb/config.toml:4: checks has the shape of an API key`. A card's refusal names its question.
-- **The shape** is a vendor's prefix, such as `sk-`, `AIza`, `gsk_`, `xai-`, `ghp_`, `github_pat_` or `AKIA`, followed by enough characters, never a length alone, so a commit hash or a long branch name is taken. Names such as `sk-llama-3-8b-instruct` start with `sk-` too, so it counts only before a vendor's word, as in `sk-ant-`, or before one long run with no hyphen.
+- **The refusal** names the setting, and the line for the file, says where a key belongs and never repeats it: `/home/ana/shop/.tmb/config.toml:4: checks has the shape of a key`. A card's refusal names its question.
+- **The shape** is a vendor's prefix, such as `sk-`, `AIza`, `gsk_`, `xai-`, `ghp_`, `github_pat_` or `AKIA`, followed by enough characters, never a length alone, so a commit hash or a long branch name is taken. Names such as `sk-llama-3-8b-instruct` start with `sk-` too, so it counts only before a vendor's word, as in `sk-ant-`, or before one run of 32 characters or more that holds a digit and no hyphen: the branch `users/sk-add_retry_to_uploader` is taken. **Limit:** `sk-` and a whole commit hash is such a run, so a branch of that name is refused.
+- **A private key** counts once the key itself follows its header line. The header alone is taken, so a check may scan for it: `! git grep -e '-----BEGIN RSA PRIVATE KEY-----'`.
 - **Example.** A check that needs a key reads it from the environment: `test -n "$API_KEY" && bun test` is taken, and `API_KEY=<the key itself> bun test` is refused.
 - **If `config.toml` already holds a key**, stored before tmb refused it, every read of the settings is refused, and so every write through tmb. Take the key out of that line by hand, then revoke it with its vendor, as it stood in a plain file.
 - **Known limit: a key with no known prefix is not caught.** Nor is an `sk-` key with hyphens in it and no vendor's word, since it looks like a name.

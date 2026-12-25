@@ -309,7 +309,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     answers = onboardAnswers(checked);
   } catch (error) {
     if (error instanceof AnswerError) {
-      const belongs = keyShapeRefusal(given) === null ? "" : ` Text with the shape of an API key was given: ${KEY_BELONGS}.`;
+      const belongs = keyShapeRefusal(given) === null ? "" : ` Text with the shape of a key was given: ${KEY_BELONGS}.`;
       throw new HandlerError("invalid_input", `${error.message}${belongs} Nothing was stored.`);
     }
     throw error;

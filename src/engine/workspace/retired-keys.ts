@@ -113,7 +113,7 @@ function withoutLegacyHost(text: string): string {
 /**
  * The config file's text with the retired key `key` removed and its value folded into its
  * replacement, every other line and comment kept. Throws Error for a key that is not retired, for a text
- * with the shape of an API key, which the fold would write again, or
+ * with the shape of a key, which the fold would write again, or
  * when the result would not parse.
  */
 export function removeRetiredKey(text: string, key: string): string {
