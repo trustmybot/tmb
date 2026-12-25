@@ -306,7 +306,7 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
       expect(others).toEqual([]);
       expect(run).toMatchObject({ role: "worker", host: host.id, model: host.model, usageSource: "host_report", cost: [{ model: host.model }], endedAt: expect.any(String) });
       expect(run!.toolCalls).toBeGreaterThan(0);
-      expect(store.runs.hostReport(run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false, turns: expect.any(Number), tokens: [{ model: host.model }] });
+      expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false, turns: expect.any(Number), tokens: [{ model: host.model }] });
       expect(store.sessionOf(host.id, hostRunSession(host.id))).toMatchObject({ role: "worker", endedAt: expect.any(String) });
     });
   });
@@ -336,7 +336,7 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
       expect(readSettings(store).role_hosts).toBeNull();
       const [run] = store.pageRuns({ role: "reviewer", limit: 10, offset: 0 }).runs;
       expect(run).toMatchObject({ role: "reviewer", host: host.id, model: host.model, endedAt: expect.any(String) });
-      expect(store.runs.hostReport(run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });
+      expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });
     });
   });
 
@@ -351,7 +351,7 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
       expect(readSettings(store).role_hosts).toBeNull();
       const [run] = store.pageRuns({ role: "designer", limit: 10, offset: 0 }).runs;
       expect(run).toMatchObject({ role: "designer", host: host.id, model: host.model, endedAt: expect.any(String) });
-      expect(store.runs.hostReport(run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });
+      expect(hostReportOf(store, run!.id)).toMatchObject({ hostSessionId: hostRunSession(host.id), exitCode: 0, isError: false });
     });
   });
 
