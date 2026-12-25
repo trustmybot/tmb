@@ -1,6 +1,6 @@
 // The syncer's later try of a change of the Human's that GitHub did not take at once: sent once, only what waits and may be sent, and
 // settled whatever comes of it. GitHub is a stand-in that holds one issue: no network, no `gh`.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type Request, syncProject, writeIssue } from "../../../src/syncer/index.ts";
 import { runTool } from "../../lib/record.ts";
@@ -10,12 +10,15 @@ import { dir, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
+afterEach(() => void setSystemTime());
 
 type PendingChange = ReturnType<Store["pendingChanges"]["list"]>[number];
 
 const HUMAN = { kind: "human" } as const;
 const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const READ = "2026-11-26T00:00:00Z";
+/** How long a send that has started may still reach GitHub: two minutes. */
+const SENDING_MS = 120_000;
 const status = (code: number, headers: Record<string, string> = {}): Answer => ({ sent: true, status: code, headers, body: JSON.stringify({ message: "no" }) });
 const offline: Answer = { sent: false, why: "no_network", said: "no route" };
 
@@ -40,7 +43,7 @@ function github() {
   const sent: Record<string, unknown>[] = [];
   const asked: Request[] = [];
   /** `read` answers the read of the issue in its place, `write` the write; `writing` runs once the write is on its way. */
-  const inTheWay: { read?: () => Answer | undefined; write?: (fields: Record<string, unknown>) => Answer | undefined; writing?: (fields: Record<string, unknown>) => void | Promise<void>; timeline?: () => Answer | undefined } = {};
+  const inTheWay: { read?: () => Answer | undefined; write?: (fields: Record<string, unknown>) => Answer | undefined | Promise<Answer | undefined>; writing?: (fields: Record<string, unknown>) => void | Promise<void>; timeline?: () => Answer | undefined } = {};
   const heldPriority = (): string | undefined => issue.issue_field_values?.[0]?.single_select_option.name;
   const change = (fields: Record<string, unknown>, at: string, event?: string, login = "bo") => {
     const before = heldPriority();
@@ -69,7 +72,7 @@ function github() {
       beforeSend,
       ask,
       send: async ({ method, fields }) => {
-        const refused = inTheWay.write?.(fields);
+        const refused = await inTheWay.write?.(fields);
         if (refused !== undefined) return refused;
         sent.push(fields);
         if (method === "POST") {
@@ -86,6 +89,20 @@ function github() {
   return { sent, asked, inTheWay, change, writer, ask, issue: () => issue };
 }
 type GitHub = ReturnType<typeof github>;
+
+/** A whole sync of another process that begins now: `isRead` once it holds GitHub's list, made `from` this issue, which it folds only once `fold` is called. */
+function syncBeside(remote: GitHub, from: () => Record<string, any> = remote.issue) {
+  const [isRead, folds] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const ask: Ask = async (request) => {
+    if (request.graphql !== undefined || !request.path.includes("/issues?")) return remote.ask(request);
+    const answer = ok([from()]);
+    isRead.resolve();
+    await folds.promise;
+    return answer;
+  };
+  const ended = poll(remote, { askFor: () => ask });
+  return { isRead: isRead.promise, fold: () => (folds.resolve(), ended) };
+}
 
 const poll = (remote: GitHub, more: Record<string, unknown> = {}) => syncProject(dir, { askFor: () => remote.ask, issueWriterFor: () => remote.writer, force: true, ...more });
 const issueId = () => withStore((store) => String(store.mirror.findMirrored("issue", "I1")!.id));
@@ -712,6 +729,39 @@ describe("a send whose answer was lost", () => {
     expect(only().state).toBe("conflict");
   });
 
+  describe.each(["before the write lands", "after it landed"] as const)("while a sync in another process read the issue %s", (when) => {
+    test.each(
+      SENDS.flatMap((send) => [
+        { ...send, end: "the answer is lost", folds: "during the send" },
+        { ...send, end: "the answer is lost", folds: "after it" },
+        { ...send, end: "the run is killed", folds: "during the send" },
+      ]),
+    )("and folded it $folds, and $end: the $field someone changed back is not written over", async ({ field, mine, back: before, event, end, folds }) => {
+      const remote = await ready();
+      const old = structuredClone(remote.issue());
+      let beside: ReturnType<typeof syncBeside> | undefined;
+      remote.inTheWay.writing = async () => {
+        await Bun.sleep(5);
+        beside = syncBeside(remote, when === "after it landed" ? remote.issue : () => old);
+        await beside.isRead;
+        if (folds === "during the send") await beside.fold();
+        if (end === "the answer is lost") dies();
+      };
+      const killed: RemoteIssueWriter = async (...asked) => (await remote.writer(...asked), Promise.reject(new Error("killed")));
+      if (end === "the run is killed") expect(await refusal(edit(killed, inputOf(field, mine)))).toMatchObject({ message: "killed" });
+      else await edit(remote.writer, inputOf(field, mine));
+      back(remote);
+      expect(guardOf(field)).toMatchObject({ sent: true, read: false });
+      remote.change(before, later(60), event);
+      await beside!.fold();
+      expect(guardOf(field)).not.toBeNull();
+      await poll(remote);
+      expect(remote.sent).toHaveLength(1);
+      expect((await refusal(edit(remote.writer, inputOf(field, mine)))).conflicts).toMatchObject([{ field }]);
+      expect(remote.sent).toHaveLength(1);
+    });
+  });
+
   test.each(["never arrived", "arrived", "arrived and was changed back"])("by a run that was killed is judged once its mark runs out; it %s", async (how) => {
     const remote = await synced();
     keep("title", "New", "Old");
@@ -1311,6 +1361,107 @@ describe("the guard of a value on GitHub", () => {
     await edit(remote.writer, { labels: ["area/tests"] });
     expect((await refusal(edit(remote.writer, { title: "New" }))).conflicts).toMatchObject([{ field: "title", theirs: "Old" }]);
     expect(remote.sent).toHaveLength(2);
+  });
+
+  test("goes once a read began after the send was over, so a later edit is sent with no question", async () => {
+    const remote = await synced();
+    remote.inTheWay.writing = async () => (await poll(remote), dies());
+    await edit(remote.writer, { title: "New" });
+    back(remote);
+    await edit(remote.writer, { take_remote: ["title"] });
+    expect(guardOf("title")).toMatchObject({ sent: true });
+    remote.change({ title: "Old" }, later(60), "RenamedTitleEvent");
+    await poll(remote);
+    expect(guardOf("title")).toBeNull();
+    await edit(remote.writer, { title: "New" });
+    expect(remote.sent).toHaveLength(2);
+  });
+
+  test("of a run that was killed goes with a read that began once the time of its send ran out, and with none before", async () => {
+    const remote = await synced();
+    const killed: RemoteIssueWriter = async (...asked) => (await remote.writer(...asked), Promise.reject(new Error("killed")));
+    await refusal(edit(killed, { title: "New" }));
+    await poll(remote);
+    expect(guardOf("title")).toMatchObject({ sent: true, read: false });
+    remote.change({ title: "Old" }, later(60), "RenamedTitleEvent");
+    await poll(remote, { now: () => new Date(Date.now() + SENDING_MS + 1_000) });
+    expect(guardOf("title")).toBeNull();
+  });
+
+  describe("over which a conflict is shown to another call while a send is on its way", () => {
+    /** An edit of the title whose send ends so, and beside which, before it lands, another one with no token is refused. */
+    const shownDuring = async (end: () => Answer | undefined): Promise<GitHub> => {
+      const remote = await synced();
+      remote.inTheWay.write = async () => {
+        remote.inTheWay.write = undefined;
+        expect((await refusal(edit(remote.writer, { title: "Mine" }))).conflicts).toMatchObject([{ theirs: "Old" }]);
+        expect(await shown()).toMatchObject([{ value: "Mine", state: "conflict", inDoubt: true }]);
+        return end();
+      };
+      await edit(remote.writer, { title: "New" }).catch(() => {});
+      return remote;
+    };
+
+    test("still says the send may have arrived, once its answer is lost", async () => {
+      await shownDuring(() => offline);
+      expect(guardOf("title")).toMatchObject({ sent: true, read: false });
+      expect(await shown()).toMatchObject([{ field: "title", inDoubt: true }]);
+    });
+
+    test("stands as that of the value shown, once GitHub refuses the send", async () => {
+      await shownDuring(() => status(422));
+      expect(guardOf("title")).toMatchObject({ sent: false });
+      expect(await shown()).toMatchObject([{ value: "Mine", state: "conflict" }]);
+    });
+
+    test("goes once GitHub's answer names the value", async () => {
+      await shownDuring(() => undefined);
+      expect(guardOf("title")).toBeNull();
+    });
+  });
+
+  test("of a second send holds, when the first, whose time ran out, ends without an answer while that one is on its way", async () => {
+    const remote = await synced();
+    const [isSent, ends] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    remote.inTheWay.writing = async () => (isSent.resolve(), await ends.promise, dies());
+    const first = edit(remote.writer, { title: "New" });
+    await isSent.promise;
+    setSystemTime(new Date(Date.now() + SENDING_MS + 1_000));
+    const { conflicts } = await refusal(edit(remote.writer, { title: "New 2" }));
+    remote.inTheWay.writing = async () => {
+      const guard = guardOf("title");
+      ends.resolve();
+      await first;
+      expect(guard).toMatchObject({ sent: true });
+      expect(guardOf("title")).toEqual(guard);
+    };
+    await edit(remote.writer, { title: "New 2", replace_remote: { title: conflicts[0].token } });
+    expect(remote.sent).toHaveLength(2);
+  });
+
+  test.each(["the send", "the sync"])("is ended by no sync that began during the send, or before it, when the clock is put back during %s", async (during) => {
+    const remote = await synced();
+    let beside: ReturnType<typeof syncBeside> | undefined;
+    const putBack = () => void setSystemTime(new Date(Date.now() - 3_600_000));
+    if (during === "the sync") {
+      beside = syncBeside(remote);
+      await beside.isRead;
+      putBack();
+    }
+    remote.inTheWay.writing = async () => {
+      if (during === "the send") {
+        await Bun.sleep(5);
+        beside = syncBeside(remote);
+        await beside.isRead;
+        putBack();
+      }
+      dies();
+    };
+    await edit(remote.writer, { title: "New" });
+    back(remote);
+    await edit(remote.writer, { take_remote: ["title"] });
+    await beside!.fold();
+    expect(guardOf("title")).toMatchObject({ sent: true, read: false });
   });
 
   test("stands over a value typed in place of the lost one while GitHub is out of reach", async () => {

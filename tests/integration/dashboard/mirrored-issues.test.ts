@@ -110,7 +110,7 @@ function onRecord<T>(work: (store: Store) => T): T {
 }
 
 /** The next sync: folds the issue as GitHub holds it, read just after what came before. */
-const sync = (remote: ReturnType<typeof github>) => onRecord((store) => void new Folder(store, ".", false, null, new Date(Date.now() + 1).toISOString()).fold({ issues: [toIssue(remote.issue(), "github.com/o/r")], comments: [], pullRequests: [], milestones: [] }));
+const sync = (remote: ReturnType<typeof github>, began = new Date(Date.now() + 1).toISOString()) => onRecord((store) => void new Folder(store, ".", false, null, () => began).fold({ issues: [toIssue(remote.issue(), "github.com/o/r")], comments: [], pullRequests: [], milestones: [] }));
 const held = () => onRecord((store) => ({ issue: store.getIssue(issueId)!, remoteUpdatedAt: store.mirror.rowOf("issue", issueId)!.remote_updated_at }));
 
 /** Sends the issue page's change to `route` as the Human makes it, over the issue as the page reads it now. */

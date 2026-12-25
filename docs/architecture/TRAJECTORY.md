@@ -536,10 +536,18 @@ stateDiagram-v2
 |---|---|
 | Right before a write of the value is sent | Set |
 | No answer says what became of the write: a killed run, a timeout, a 5xx, an answer that cannot be read | Stays |
-| A conflict over the value is shown | Set |
+| A conflict over the value is shown | Set, or left as it is while a send of the value is under way |
 | GitHub's answer to a write names the value | Goes |
-| GitHub refuses the write | The one from before the write, if any, is back |
-| No live change of the value is left, and the record read the issue by a read that began after the guard was set | Goes |
+| GitHub refuses the write | The one from before the write, or of a conflict shown meanwhile, if any, stands in its place |
+| No live change of the value is left, and the record read the issue by a read that began after the guard's time, `set_at` | Goes |
+
+**The guard's time says which reads count.** A read that began earlier may show the value from before the write, so it ends no guard, whenever it is folded.
+
+| The guard is of | Its time |
+|---|---|
+| A send under way, or one whose run was killed | When the send's two minutes run out |
+| A send that ended with no answer | When it ended |
+| A conflict that was shown | When it was shown, or when the sync that read the value began |
 
 | A guarded value on GitHub | What happens to a change of it |
 |---|---|
@@ -552,6 +560,10 @@ A value with no guard is written, conflicts or is superseded by the rules above.
 - **Example, a lost answer.** The Human sets the title to "New", GitHub takes it, and the answer is lost. `ann` sets it back to "Old". The Human sets "New" again, or "New 2", or a sync comes to the waiting change: each time nothing is sent, and the Human is shown "Old" with its token. Had `ann` done nothing, "New" would be settled as made.
 - **Example, a conflict.** The Human closes an issue as done, and is shown that `ann` set it to In review. She then sets it back to Todo, the value the record holds. The Human closes it again with no token, or with the token of "open, in review": nothing is sent, and "open, todo" is shown with its own token, which closes it.
 - **Example, an edit out of reach.** The Human sets the title with no network. Nothing was sent, so there is no guard: the next sync sends the title once, with no question, and had `ann` changed it later than the Human, hers would stand.
+- **Example, a sync during a send.** The Human sets the title to "New". While the write is on its way, a sync in another process reads the issue and folds it. The answer is lost, and `ann` sets the title back to "Old". The sync began before the send ended, so the guard stands: the next sync sends nothing, and the Human is asked.
+- **Edge case.** A run is killed in the middle of a send. For the rest of its two minutes the write may still arrive, so a token given then is answered with the conflict again. After that the value is shown once more, and its token sends the change.
+- **Edge case.** This machine's clock is put back during a send or a sync. The guard may then stand longer than needed, and never ends early.
+- **Limit.** A record rebuilt from its events alone, or restored from a copy older than the guard, does not know of a send in doubt. A value changed back on GitHub since such a send may then be written over with no question.
 - **Edge case.** The send never arrived. tmb cannot tell, so the Human is asked once, and the answer sends it.
 - **Edge case.** The send of an answer is lost. Its token is spent, so GitHub's value is shown again, though it may read the same.
 - **Edge case.** GitHub still shows the old value for a second or two after it took the write. The waiting change becomes a conflict, never a second send.
@@ -1133,7 +1145,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 |---|---|---|---|
 | `issue_id` | TEXT | NOT NULL | FK → `issues.id` |
 | `field` | TEXT | NOT NULL | As in [`pending_changes`](#pending_changes) |
-| `set_at` | TEXT | NOT NULL | When it was set, by this machine's clock |
+| `set_at` | TEXT | NOT NULL | By this machine's clock, the time after which a read must begin to end the guard: [when the send ended or its time runs out, or when the conflict was shown](#the-guard-of-a-value) |
 | `sent` | INTEGER | NOT NULL | CHECK 0 or 1. 1 while the answer to a send is missing, 0 once GitHub's value was shown as a conflict |
 | `read` | INTEGER | NOT NULL | CHECK 0 or 1. 1 once the record read the issue by a read that began after `set_at` |
 

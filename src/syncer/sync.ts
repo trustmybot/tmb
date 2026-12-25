@@ -119,6 +119,13 @@ export type SyncOutcome = (
 
 const iso = (date: Date): string => date.toISOString();
 
+/** Notes that a read begins now, and answers when it did by what `clock` shows at the time of asking: a clock put back meanwhile puts it back too. */
+function readBegins(clock: () => Date): () => string {
+  const at = clock().getTime();
+  const ticks = performance.now();
+  return () => iso(new Date(Math.min(at, clock().getTime() - Math.ceil(performance.now() - ticks))));
+}
+
 /** The kept read state of one remote's lists, from their sync_state rows. */
 export function keptOf(rows: readonly SyncRow[]): Kept {
   const kept: Kept = { lists: {}, notBefore: null, waitUntil: null };
@@ -363,6 +370,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   if (repo === null) return { repo: path, remote: null, ok: false, cannot: "not_github", why: issueRemote === null ? "origin names no GitHub repository" : `issue_remote ${issueRemote} names no GitHub repository` };
   const remote = `${repo.host}/${repo.owner}/${repo.name}`;
   const started = clock();
+  const began = readBegins(clock);
   const by = options.by ?? `${process.pid}@${os.hostname()}`;
   // The remote's row names the repo polled for it (trustmybot/tmb#467).
   store.mirror.remoteOf(syncerActor(null), remote, path);
@@ -407,7 +415,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     return { repo: path, remote, ok: false, cannot: answer.cannot, why: answer.why };
   }
 
-  const folder = new Folder(store, path, openOnly, settings, iso(started));
+  const folder = new Folder(store, path, openOnly, settings, began);
   const writer = options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined);
   const backfills = { store, settings, path, remote };
   const detailsRow = byList.get(DETAILS_ROW);
@@ -628,8 +636,8 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   const rows = store.mirror.syncRows(remote);
   const wait = keptOf(rows).waitUntil;
   if (wait !== null && Date.parse(wait) > clock().getTime()) return `the remote asked for a wait until ${wait}`;
-  const began = clock();
-  const read = await readItem({ repo: target, ask, kind: "issue", number, now: began });
+  const began = readBegins(clock);
+  const read = await readItem({ repo: target, ask, kind: "issue", number, now: clock() });
   if (!read.ok) return read.why;
   if (read.gone) return "the remote has no issue of that number (a pull request is not an issue)";
   const issue = read.item as RemoteIssue;
@@ -638,7 +646,7 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   if (openOnly && issue.state === "closed") return "it is closed, and issue sync copies open issues only";
   if (syncOf(settings).issues.state === "closed" && issue.state === "open") return "it is open, and issue sync copies closed issues only";
   store.mirror.remoteOf(syncerActor(null), remote, repo.path);
-  const folder = new Folder(store, repo.path, openOnly, settings, iso(began));
+  const folder = new Folder(store, repo.path, openOnly, settings, began);
   folder.takeAnyway(issue.remoteId);
   store.transaction(() => {
     folder.fold({ issues: [issue], comments: [], milestones: [], pullRequests: [] });

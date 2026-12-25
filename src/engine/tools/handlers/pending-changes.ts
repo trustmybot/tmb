@@ -7,8 +7,9 @@
 // right before a write of it is sent, and stays when no answer said what became of it; and from when a conflict over it is shown. While
 // it stands, a write needs the token of the value GitHub holds at that moment: with none, or one given before a send that was lost, a
 // value GitHub holds already is made and not sent, and any other is a conflict. It goes when GitHub's answer to a write names the value,
-// or once the record read the issue since and no live change of the value is left. `IssueWrite.check` alone decides by it, for an edit,
-// an answer and a sync, and sets it for the send. What settles, replaces or takes back a pending change never touches it.
+// or once no live change of the value is left and the record read the issue by a read that began after the send was over.
+// `IssueWrite.check` alone decides by it, for an edit, an answer and a sync, and sets it for the send. What settles, replaces or takes
+// back a pending change never touches it.
 import { dirname } from "node:path";
 import { GH_TIMEOUT_MS, messageOf } from "../../platform/index.ts";
 import { type Actor, changeField, changeLabel, HUMAN, type MirroredRow, type NewPendingChange, outcomeState, type PendingChange, priorityIn, type RemoteGuard, type StateWithStatus, type Store, SYNCER } from "../../record/index.ts";
@@ -60,17 +61,29 @@ class IssueWrite {
   /** The changes marked as being sent by this write. */
   readonly marked = new Set<string>();
   private readonly guards = new Map<string, { setAt: string; before: RemoteGuard | null }>();
+  /** When this write was made, by `clock` and by the clock that only goes forward. */
+  private readonly made: { at: number; ticks: number };
 
   constructor(
     private readonly store: Store,
     private readonly issueId: string,
     private readonly actor: Actor,
     private readonly clock: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.made = { at: clock().getTime(), ticks: performance.now() };
+  }
+
+  /** The time a guard is set from: now, and never earlier than a time the clock showed since this write was made, as it may have been put back. */
+  private guardTime(): number {
+    const now = this.clock().getTime();
+    const least = this.made.at + Math.floor(performance.now() - this.made.ticks);
+    return now < least ? least + 1 : now;
+  }
 
   /**
    * The one check every write goes through, right before it is sent: the fields in conflict, or false when another write of one of the
-   * live `changes` is under way. With none, and with fields to send, it guards those and marks the changes, in the same transaction. A
+   * live `changes` is under way. With none, and with fields to send, it guards those and marks the changes, in the same transaction, both
+   * until the time the send is given runs out: a run that is killed says no other end, and no read before that ends the guard. A
    * token counts for one send: after one that was lost, the value is shown again, though it reads as the one the token stands for.
    */
   check(changes: readonly PendingChange[], { differing, sending }: SendCheck): readonly RemoteIssueField[] | false {
@@ -82,13 +95,13 @@ class IssueWrite {
         return over === null || (guard !== null && (over === "base" || guard.sent));
       });
       if (inConflict.length > 0 || sending.length === 0) return inConflict.map(({ field }) => field);
-      const setAt = now.toISOString();
+      const setAt = new Date(this.guardTime() + SENDING_MS).toISOString();
       for (const field of sending) {
         this.guards.set(field, { setAt, before: this.store.remoteGuards.get(this.issueId, field) });
         this.store.remoteGuards.set(this.issueId, field, { setAt, sent: true, read: false });
       }
       for (const { id } of changes) {
-        this.store.pendingChanges.update(this.actor, id, { sendingUntil: new Date(now.getTime() + SENDING_MS).toISOString() });
+        this.store.pendingChanges.update(this.actor, id, { sendingUntil: setAt });
         this.marked.add(id);
       }
       this.started = true;
@@ -96,24 +109,45 @@ class IssueWrite {
     });
   }
 
-  /** The write is over: the guard it set on a field goes where the remote named the value, stays where it said nothing, and gives way to the earlier one where the remote refused. */
+  /**
+   * The write is over. Where the remote said nothing of a field, its guard stands from now on, whatever became of the row meanwhile. The one
+   * this write set goes where the remote named the value, and gives way to what it stood in for where the remote refused.
+   */
   end(heard: (field: string) => Heard): void {
     this.store.transaction(() => {
+      const over = new Date(this.guardTime()).toISOString();
       for (const [field, { setAt, before }] of this.guards) {
-        // One set since, by another process, says more than this one did.
-        if (heard(field) === "nothing" || this.store.remoteGuards.get(this.issueId, field)?.setAt !== setAt) continue;
-        if (heard(field) === "refused" && before !== null) this.store.remoteGuards.set(this.issueId, field, before);
-        else this.store.remoteGuards.remove(this.issueId, field, setAt);
+        const guard = this.store.remoteGuards.get(this.issueId, field);
+        const isOwn = guard?.setAt === setAt;
+        if (heard(field) === "nothing") {
+          // A later time is that of another process's send, which holds.
+          this.store.remoteGuards.set(this.issueId, field, { setAt: guard !== null && !isOwn && guard.setAt > over ? guard.setAt : over, sent: true, read: false });
+        } else if (isOwn) {
+          const instead = heard(field) === "refused" ? (before ?? this.shownMeanwhile(field, over)) : null;
+          if (instead === null) this.store.remoteGuards.remove(this.issueId, field, setAt);
+          else this.store.remoteGuards.set(this.issueId, field, instead);
+        }
       }
       for (const id of this.marked) this.store.pendingChanges.update(this.actor, id, { sendingUntil: null });
     });
     this.guards.clear();
     this.marked.clear();
   }
+
+  /** The guard of a conflict another process showed while this write was under way, which left this write's guard in place. */
+  private shownMeanwhile(field: string, at: string): RemoteGuard | null {
+    const isShown = this.store.pendingChanges.live(this.issueId).some((change) => change.field === field && change.state === "conflict" && change.theirs !== null);
+    return isShown ? { setAt: at, sent: false, read: false } : null;
+  }
 }
 
-/** Guards a value whose conflict is shown from here on. */
-const guardShown = (store: Store, issueId: string, field: string, at: Date): void => store.remoteGuards.set(issueId, field, { setAt: at.toISOString(), sent: false, read: false });
+/** Guards a value whose conflict is shown from here on. The guard of a send that is still under way stays: what was shown may be what that send is about to replace. */
+function guardShown(store: Store, issueId: string, field: string, at: Date): void {
+  const guard = store.remoteGuards.get(issueId, field);
+  const setAt = at.toISOString();
+  if (guard?.sent && guard.setAt > setAt) return;
+  store.remoteGuards.set(issueId, field, { setAt, sent: false, read: false });
+}
 /** Whether the answer to a send of this value never came, and nobody was shown what GitHub holds since. */
 const isUnheard = (store: Store, issueId: string, field: string): boolean => store.remoteGuards.get(issueId, field)?.sent === true;
 

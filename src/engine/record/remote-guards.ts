@@ -7,11 +7,14 @@ import type { EventLog } from "./event-log.ts";
 import { LIVE_PENDING_CHANGES } from "./pending-changes.ts";
 
 export type RemoteGuard = {
-  /** When it was set, by this machine's clock. */
+  /**
+   * From when on it is set, by this machine's clock: only a read that began after this ends it. Of a send, when it was over, and while it is
+   * under way the time at which it can be no longer; of a conflict, when it was shown.
+   */
   setAt: string;
   /** Whether a send set it whose answer did not come yet, so the remote may hold what was sent; false when a conflict was shown since. */
   sent: boolean;
-  /** Whether the record has read the issue since, by a read that began after it was set. */
+  /** Whether the record has read the issue since, by a read that began after `setAt`. */
   read: boolean;
 };
 
@@ -39,7 +42,7 @@ export class RemoteGuardRepository {
     this.log.write(() => this.log.db.query("DELETE FROM remote_guards WHERE issue_id = ? AND field = ? AND set_at = ?").run(issueId, field, setAt));
   }
 
-  /** The record has read the issue, all but the field `unread`, by a read that began at `began`: marks each guard set before it, and ends those that are over. */
+  /** The record has read the issue, all but the field `unread`, by a read that began at `began`: marks each guard whose `setAt` is before it, and ends those that are over. */
   readSince(issueId: string, began: string, unread: string | null = null): void {
     this.log.write(() => {
       this.log.db.query("UPDATE remote_guards SET read = 1 WHERE issue_id = ? AND set_at < ? AND field IS NOT ?").run(issueId, began, unread);

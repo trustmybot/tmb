@@ -270,14 +270,14 @@ export class Folder {
    * `repoPath` is the repo's path in the project, `.` for the project folder itself. `settings`, those in
    * force for that repo, say which items not held yet come in; without them, `openOnly` skips a closed issue. The accounts held of the repo take
    * the settings' logins as the project's own first, so for as long as the folder is used their rows say what the setting does. `began` is
-   * when the read of what it folds began, for what may be said since of a value nobody could be sure of; left out, it says nothing of one.
+   * asked at the fold when the read of what it folds began, for what may be said since of a value nobody could be sure of; null says nothing of one.
    */
   constructor(
     private readonly store: Store,
     private readonly repoPath: string,
     private readonly openOnly = false,
     private readonly settings: Settings | null = null,
-    private readonly began: string | null = null,
+    private readonly began: () => string | null = () => null,
   ) {
     this.sync = settings === null ? null : syncOf(settings);
     this.logins = loginsOf(settings?.account ?? null);
@@ -876,7 +876,7 @@ export class Folder {
     if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
-    if (before !== null) followRead(this.store, held, before, issue, this.logins, details?.timeline, this.began);
+    if (before !== null) followRead(this.store, held, before, issue, this.logins, details?.timeline, this.began());
     // The edit that settles the last outcome closes the issue; one that settles nothing leaves a reopened issue open.
     const settled = before !== null && outcomeState(String(before.body)).state !== "settled" && outcomeState(String(held.body)).state === "settled";
     if (settled || pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
