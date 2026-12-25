@@ -79,7 +79,7 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | The tests to run for the symbols a change touches | `code_graph_tests_for` |
 | How far to trust the graph, when an answer looks thin | `code_graph_stats` |
 
-What you learned the code does while scoping this, which the answer names no concept for: record it now (tmb-code-graph-knowledge).
+Something you learned here that no concept says: record it now (tmb-code-graph-knowledge).
 
 Read a file only to settle what the graph cannot answer. For each miss or wrong answer:
 Call MCP tool: `code_graph_feedback`
@@ -150,7 +150,7 @@ A panel review takes the Human's yes and your ruling: `references/review-strateg
 Then verify the issue's checklist, item by item, with the product check (`references/acceptance.md`), check the pick again, and give the Human the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
-One pull request per feature branch. Unless the Human or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once a pass or the Human's waiver holds the pushed tip. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. Give the Human its link.
+One pull request per feature branch. Unless the Human or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once you fetched it, the pushed tip holds it and a pass or the Human's waiver covers that tip. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. Give the Human its link.
 When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the Human nobody is asked. Read back an assignee or request you wrote; tell the Human if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
 The Human merges. You merge only if `pr_merger` is `planner` (a repo's wins), once every check passed, at the commit a pass or waiver covers. After a merge, settle each issue: write its checklist if it has none, from its own goal, undone parts included; tick each item you verified, with its evidence; move work left to a new issue (strike its outcome only on the Human's recorded removal), or note why it stays open. tmb closes it once every outcome is ticked or struck out.

@@ -208,6 +208,17 @@ describe("integrationOrder", () => {
     expect(group!.nextCandidate).toBe("feat/held");
   });
 
+  test("a base that moved under a panel open at the tip asks to finish the panel first, until its ruling", () => {
+    const s = (store = openTestStore());
+    branch(s, "feat/panel");
+    s.updateFeature(HUMAN, featureOf(s, "feat/panel").id, { panel: { commit: TIP, hosts: ["host-a", "host-b"], approval: "yes", at: "2026-01-02T00:00:00.000Z" } });
+    s.backdated("2026-01-01T00:00:00.000Z", () => pass(s, "feat/panel"));
+    const reasons = () => integrationOrder(s, atTip, () => false)[0]!.entries[0]!.reasons;
+    expect(reasons()).toEqual(["base moved: finish the panel review open at this tip first, then merge the base into the branch"]);
+    pass(s, "feat/panel");
+    expect(reasons()).toEqual(["base moved since the review: merge it into the branch"]);
+  });
+
   test("a dependency of uncertain stage orders the branch after it and never lets it be ready", () => {
     const s = (store = openTestStore());
     const down = branch(s, "feat/down", { at: "2026-01-01T00:00:00.000Z" });

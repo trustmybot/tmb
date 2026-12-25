@@ -58,3 +58,20 @@ test("a start of a panel's reviewer ends the run its host left open, though no s
   expect(err.join("\n")).toContain("claimed the reviewer's run, so nothing was recorded of it");
   expect(store.getRun(dead)).toMatchObject({ outcome: "stopped", endedAt: expect.any(String) });
 });
+
+test("the printed brief says that the base moved under an open panel, and keeps the merge for after the ruling", async () => {
+  const { store, dir } = record;
+  gitRepo(dir, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
+  git(dir, "branch", "feat/x");
+  store.updateFeature(HUMAN, store.findFeature("feat/x")!.id, { panel: { commit: git(dir, "rev-parse", "feat/x"), hosts: ["host-a", "host-b"], approval: "yes", at: new Date().toISOString() } });
+  const printed = async () => {
+    const lines: string[] = [];
+    await new FeatureCommand({ output: { out: (text) => lines.push(text), err: () => {} }, cwd: () => dir }).run(["brief", "feat/x"]);
+    return lines.join("\n");
+  };
+  expect(await printed()).not.toContain("the base moved");
+  git(dir, "commit", "-q", "--allow-empty", "-m", "moved");
+  const brief = await printed();
+  expect(brief).toContain("merge it into the branch once the panel is ruled on");
+  expect(brief).toMatch(/the base moved: .*fetch main, merge it into feat\/x, and open the pull request only once the new tip is reviewed\. Do so once you ruled/u);
+});
