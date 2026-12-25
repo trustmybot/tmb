@@ -1564,4 +1564,67 @@ if (process.argv.includes("-p")) process.stdout.write(readFileSync(${JSON.string
     expect(optionLike.status).toBe(0);
     expect(optionLike.captured.args.slice(-2)).toEqual(["--", "- list issues"]);
   });
+
+  for (const [reviewer, other, label] of [
+    [HOSTS[1]!, HOSTS[0]!, "Codex (codex)"],
+    [HOSTS[0]!, HOSTS[1]!, "Claude Code (claude-code)"],
+  ] as const) {
+    test.skipIf(!POSIX)(`refuses a local planner on ${reviewer.id} when set up as the project's reviewer without starting it, while ${other.id} and a reviewer start on ${reviewer.id} work as before`, async () => {
+      gitRepo(project, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
+      const baseCommit = git(project, "rev-parse", "main");
+      git(project, "checkout", "-b", "feat/x");
+      git(project, "commit", "--allow-empty", "-m", "work");
+      const tip = git(project, "rev-parse", "feat/x");
+      git(project, "checkout", "main");
+      withStore((store) => {
+        writeSetting(store, HUMAN, "host_roles", { [reviewer.id]: "reviewer", [other.id]: "planner" });
+        const featureId = store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit });
+        const issue = store.createIssue(PLANNER, { title: "goal" });
+        store.appendTask(PLANNER, { issueId: issue, featureId, title: "done", spec: "{}", state: "done", commitSha: tip, baseCommit });
+      });
+      const briefOut: string[] = [];
+      expect(await new FeatureCommand({ output: { out: (text) => briefOut.push(text), err: () => {} }, cwd: () => project }).run(["brief", "feat/x", "--json"])).toBe(0);
+      const reviewWorktree = (JSON.parse(briefOut.join("\n")) as { worktree: string }).worktree;
+
+      const codexHome = path.join(project, "codex-home");
+      mkdirSync(codexHome, { recursive: true });
+      const binDir = path.join(project, "reviewer-host-bin");
+      mkdirSync(binDir, { recursive: true });
+      const markerOf = (program: string) => path.join(project, `ran-${program}`);
+      for (const program of ["claude", "codex"]) {
+        const bin = path.join(binDir, program);
+        writeFileSync(bin, `#!/bin/sh\necho ran > ${JSON.stringify(markerOf(program))}\nexit 0\n`);
+        chmodSync(bin, 0o755);
+      }
+
+      const runCli = async (args: string[]) => {
+        const child = Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", ...args], {
+          cwd: project,
+          env: withParentClimb({ ...process.env, CODEX_HOME: codexHome, PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}` }) as Record<string, string>,
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+        return { status, stdout, stderr: stderr.trim() };
+      };
+
+      const refusedStart = await runCli(["planner", "--host", reviewer.id, "--server", serverUrl(), "--model", "qwen3:8b"]);
+      expect(refusedStart).toEqual({
+        status: 1,
+        stdout: "",
+        stderr: `tmb role start: ${label} is set up as this project's reviewer, so it cannot start the planner; start the planner on another host`,
+      });
+      expect(existsSync(markerOf(reviewer.program))).toBe(false);
+
+      const allowedPlanner = await runCli(["planner", "--host", other.id, "--server", serverUrl(), "--model", "qwen3:8b"]);
+      expect(allowedPlanner).toEqual({ status: 0, stdout: "", stderr: "" });
+      expect(existsSync(markerOf(other.program))).toBe(true);
+
+      const reviewerStart = onHost(reviewer, ["reviewer", "feature=feat/x", "--review", "standard", "--host", reviewer.id]);
+      expect({ status: reviewerStart.status, stdout: reviewerStart.stdout, stderr: reviewerStart.stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+      expect(reviewerStart.seen.cwd).toBe(reviewWorktree);
+      expect(reviewerStart.seen.answers[0]).toContain("You are the reviewer");
+    });
+  }
 });

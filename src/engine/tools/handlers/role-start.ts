@@ -2,7 +2,7 @@
 // the record when it starts and not taken from whoever typed it (ADAPTERS.md, "A worker or reviewer on another host").
 import { existsSync } from "node:fs";
 import { effectivePermissions } from "../../gates/index.ts";
-import { type HostCommand, interactiveCommandOf, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, subagentRolesOf } from "../../team/index.ts";
+import { type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, subagentRolesOf } from "../../team/index.ts";
 import { IN_PROGRESS, PLANNER_ROLE, REVIEWER, type Store, WORKER } from "../../record/index.ts";
 import { hostNameOf, hostTakesServer, readSettings, SettingError, validateServerUrl } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -101,6 +101,7 @@ function plannerStartPlan(store: Store, projectDir: string, request: RoleStartRe
   if (request.host === undefined) throw refused(`the ${PLANNER_ROLE} needs --host <id>, --server <url> and --model <name>`);
   const { host } = request;
   roleHostOf(store, PLANNER_ROLE, host, "--host");
+  if (isReviewerHost(store, host)) throw refused(`${hostLabel(host)} is set up as this project's reviewer, so it cannot start the ${PLANNER_ROLE}; start the ${PLANNER_ROLE} on another host`);
   if (!hostTakesServer(host)) throw refused(`${hostLabel(host)} takes no local server`);
   const interactive = interactiveCommandOf(host);
   if (interactive === null) throw refused(`${hostLabel(host)} cannot start an interactive local planner`);

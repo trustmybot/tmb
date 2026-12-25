@@ -443,5 +443,40 @@ describe("a role on a local model server", () => {
       expect(refused({ role: "planner", prompt: "", host: LOCAL, server: SERVER, model: "gpt-oss:20b", review: "standard" })).toContain("only the reviewer takes a review");
       expect(refused({ role: "planner", prompt: "", host: OTHER, server: SERVER, model: "gpt-oss:20b" })).toContain("takes no local server");
     });
+
+    test("refuses a local planner on a host set up as the project's reviewer, while a non-reviewer host and a reviewer start on the reviewer host still plan", async () => {
+      const LOCAL_TWO = "host-local-two";
+      registerHostModels(LOCAL_TWO, { knownModels: ["known-2"], takesServer: true });
+      registerRoleCommand(LOCAL_TWO, (role, prompt, folder) => ({
+        argv: ["run-local-2", role.name, role.model ?? "-", role.effort ?? "-", role.server ?? "-", folder, prompt],
+      }));
+      registerInteractiveCommand(LOCAL_TWO, (role, prompt, folder) => ({
+        argv: ["run-interactive-2", role.name, role.model ?? "-", role.effort ?? "-", role.server ?? "-", folder, prompt],
+      }));
+
+      writeSetting(store, HUMAN, "host_roles", { [LOCAL]: "reviewer", [LOCAL_TWO]: "planner" });
+
+      const message = refused({ role: "planner", prompt: "", host: LOCAL, server: SERVER, model: "gpt-oss:20b" });
+      expect(message).toBe(`${LOCAL} is set up as this project's reviewer, so it cannot start the planner; start the planner on another host`);
+
+      // Starting the planner on a host that is not the reviewer still works.
+      expect(hostStartPlan(store, project, { role: "planner", prompt: "hi", host: LOCAL_TWO, server: SERVER, model: "gpt-oss:20b" })).toEqual({
+        host: LOCAL_TWO,
+        argv: ["run-interactive-2", "planner", "gpt-oss:20b", "-", SERVER, project, "hi"],
+        folder: project,
+        local: { server: SERVER, model: "gpt-oss:20b" },
+        interactive: true,
+      });
+
+      // Starting the reviewer on the reviewer host still works.
+      const started = taskStart(store, { kind: "agent", role: "planner", host: LOCAL_TWO }, spec(), context());
+      commitWork(started.worktree);
+      await taskClose(store, { kind: "agent", role: "worker", host: LOCAL_TWO }, allDone(store, started.id), context());
+      const reviewBrief = (await OPERATIONS.feature_brief.run(store, { kind: "agent", role: "planner", host: LOCAL_TWO }, { feature: FEATURE }, context())) as FeatureBrief;
+      expect(hostStartPlan(store, project, { role: "reviewer", prompt: `feature=${FEATURE}`, review: "standard", host: LOCAL })).toMatchObject({
+        host: LOCAL,
+        folder: reviewBrief.worktree!,
+      });
+    });
   });
 });
