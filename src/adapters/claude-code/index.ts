@@ -1,7 +1,7 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
-import { type ActivityTarget, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, releaseFromGit, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
+import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, releaseFromGit, type RoleRun, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, LISTENER_LEASE_MS } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf } from "./activity.ts";
@@ -99,7 +99,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   /** Claude Code sets CLAUDE_PROJECT_DIR for the tool server to the real project; a check runs in a task's worktree. */
   readonly checkHiddenVariables: readonly string[] = ["CLAUDE_PROJECT_DIR"];
 
-  readonly roleCommand = roleCommand;
+  readonly roleCommand = (role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand => roleCommand(role, prompt, folder, projectDir, this.parts);
   readonly runReader = () => new ClaudeRunReader();
 
   /** Runs `claude --version`, with no shell except `cmd.exe` for a Windows batch file, from PATH or from `searchPath` when given. */

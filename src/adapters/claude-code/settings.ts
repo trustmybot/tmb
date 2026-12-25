@@ -189,6 +189,29 @@ export class SettingsFile {
     return TMB_HOOKS.some((hook) => this.wiresHook(projectDir, hook.name));
   }
 
+  /**
+   * Only tmb's own hook groups from the project's settings, with their matchers and commands as
+   * they are there; null when there are none or the file cannot be read. Reads only.
+   */
+  tmbHooks(projectDir: string): JsonObject | null {
+    try {
+      const hooks = readJsonObject(this.path(projectDir)).hooks;
+      if (!isObject(hooks)) return null;
+      const kept: JsonObject = {};
+      for (const [event, groups] of Object.entries(hooks)) {
+        if (!Array.isArray(groups)) continue;
+        const own = groups.flatMap((group) => {
+          const matched = hooksOf(group).filter((hook) => isTmbHookCommand(commandOf(hook)));
+          return matched.length > 0 ? [{ ...(group as JsonObject), hooks: matched }] : [];
+        });
+        if (own.length > 0) kept[event] = own;
+      }
+      return Object.keys(kept).length > 0 ? kept : null;
+    } catch {
+      return null;
+    }
+  }
+
   install(projectDir: string, tmbCommand: readonly string[], listing: ServerListing = "listed"): SetupResult {
     const file = this.path(projectDir);
     const settings = readJsonObject(file);

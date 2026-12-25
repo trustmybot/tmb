@@ -1,11 +1,12 @@
 // Claude Code reads subagent definitions from the project's .claude/agents/<name>.md. tmb
 // writes one file per subagent role, marks it as its own, and never touches an agent file
 // it did not write, nor one of its own the Human edited since.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, type RoleRun, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
-import { MarkedFiles, TmbMark } from "../common/index.ts";
+import { type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
 import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import { SettingsFile } from "./settings.ts";
 import { ToolServer } from "./tool-server.ts";
 
 const ROLE_FILE_EXTENSION = ".md";
@@ -124,9 +125,50 @@ export function commandPair(role: RoleRun): CommandPair {
   return { ...(role.model ? { model: role.model } : {}), ...(role.effort ? { effort: role.effort } : {}) };
 }
 
-/** `claude -p` as the role, telling its run as JSON lines, on its model and effort; the session's pair names neither, so Claude Code picks its own. */
-export function roleCommand(role: RoleRun, prompt: string): HostCommand {
+function sameFolder(a: string, b: string): boolean {
+  if (path.resolve(a) === path.resolve(b)) return true;
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
+function toolServerEntry(toolServer: ToolServer, projectDir: string): JsonObject | null {
+  try {
+    return toolServer.entry(projectDir);
+  } catch {
+    return null;
+  }
+}
+
+function workspaceContextFlags(projectDir: string, settings: SettingsFile, toolServer: ToolServer): string[] {
+  const flags: string[] = [ROLE_RUN.addFolder, projectDir];
+  const hooks = settings.tmbHooks(projectDir);
+  if (hooks !== null) flags.push(ROLE_RUN.settings, JSON.stringify({ hooks }));
+  const entry = toolServerEntry(toolServer, projectDir);
+  if (entry !== null) flags.push(ROLE_RUN.mcpConfig, JSON.stringify({ mcpServers: { [SERVER_KEY]: entry } }));
+  return flags;
+}
+
+/**
+ * `claude -p` as the role, telling its run as JSON lines, on its model and effort; the session's pair
+ * names neither, so Claude Code picks its own. In a workspace folder in no git work tree, a role running
+ * in another folder (such as a repo's worktree) gets the project folder's agents and skills via `--add-dir`,
+ * tmb's own hooks via `--settings`, and tmb's tool server via `--mcp-config`.
+ */
+export function roleCommand(
+  role: RoleRun,
+  prompt: string,
+  folder?: string,
+  projectDir?: string,
+  parts: { settings?: SettingsFile; toolServer?: ToolServer } = {},
+): HostCommand {
   const { model, effort } = commandPair(role);
+  const workspaceFlags =
+    projectDir !== undefined && folder !== undefined && !sameFolder(folder, projectDir) && !inGitWorkTree(projectDir)
+      ? workspaceContextFlags(projectDir, parts.settings ?? new SettingsFile(), parts.toolServer ?? new ToolServer())
+      : [];
   const argv = [
     HOST_COMMAND,
     ROLE_RUN.print,
@@ -135,6 +177,7 @@ export function roleCommand(role: RoleRun, prompt: string): HostCommand {
     role.name,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort === undefined ? [] : [ROLE_RUN.effort, effort]),
+    ...workspaceFlags,
     ...ROLE_RUN.output,
     ...ROLE_RUN.permissions,
   ];

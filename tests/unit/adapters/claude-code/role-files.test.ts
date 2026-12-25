@@ -6,7 +6,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { adapter, roleFiles, settingsFile, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
-import { isTmbFile, roleFileLimits, roleFileText, tmbToolNames, type ToolServerInstall } from "../../../../src/adapters/claude-code/role-files.ts";
+import { isTmbFile, roleCommand, roleFileLimits, roleFileText, tmbToolNames, type ToolServerInstall } from "../../../../src/adapters/claude-code/role-files.ts";
 import { isKeptGap } from "../../../../src/adapters/index.ts";
 import type { SubagentRole } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
@@ -499,5 +499,95 @@ describe("adapter setup and remove with roles", () => {
     expect(adapter.wiringGaps!(project, BINARY)).toContain(`${path.join(".claude", "agents", "worker.md")} is not this version's worker role`);
     adapter.setup(project, BINARY);
     expect(readFileSync(roleFiles.filePath(project, "worker"), "utf8")).toMatch(/^isolation: "worktree"$/m);
+  });
+});
+
+describe("roleCommand", () => {
+  const WORKER = { name: "worker", model: "claude-opus-5-5", effort: "medium" } as const;
+  const BASE_HEAD = ["claude", "-p", "task_id=1", "--agent", "worker", "--model", "claude-opus-5-5", "--effort", "medium"];
+  const BASE_TAIL = ["--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "mcp__tmb"];
+
+  function flagValue(argv: readonly string[], flag: string): string | undefined {
+    const index = argv.indexOf(flag);
+    return index === -1 ? undefined : argv[index + 1];
+  }
+
+  test("in a workspace folder in no git work tree, names the project folder, tmb's hooks alone and tmb's tool server for a role in a worktree", () => {
+    adapter.setup(project, BINARY);
+    const settingsPath = settingsFile.path(project);
+    const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks: Record<string, { matcher?: string; hooks: unknown[] }[]>; [key: string]: unknown };
+    raw.env = { SECRET_TOKEN: "keep-out" };
+    raw.permissions = { allow: ["Bash(ls)"] };
+    raw.hooks.SessionStart!.unshift({ matcher: "startup", hooks: [{ type: "command", command: "echo human-session" }] });
+    raw.hooks.PreToolUse![0]!.hooks.push({ type: "command", command: "echo human-guard" });
+    raw.hooks.Notification = [{ hooks: [{ type: "command", command: "echo human-notify" }] }];
+    writeFileSync(settingsPath, JSON.stringify(raw, null, 2));
+
+    const worktree = path.join(project, ".tmb", "worktrees", "a");
+    mkdirSync(worktree, { recursive: true });
+
+    const { argv } = adapter.roleCommand(WORKER, "task_id=1", worktree, project);
+    expect(argv.slice(0, BASE_HEAD.length)).toEqual(BASE_HEAD);
+    expect(argv.slice(-BASE_TAIL.length)).toEqual(BASE_TAIL);
+    expect(flagValue(argv, "--add-dir")).toBe(project);
+
+    const settingsJson = flagValue(argv, "--settings");
+    expect(settingsJson).toBeDefined();
+    expect(settingsJson).not.toContain("SECRET_TOKEN");
+    expect(settingsJson).not.toContain("human-session");
+    expect(settingsJson).not.toContain("human-guard");
+    expect(settingsJson).not.toContain("human-notify");
+    const parsedSettings = JSON.parse(settingsJson!) as Record<string, unknown>;
+    expect(Object.keys(parsedSettings)).toEqual(["hooks"]);
+    const hooks = parsedSettings.hooks as Record<string, { matcher?: string; hooks: { command: string }[] }[]>;
+    expect(hooks.Notification).toBeUndefined();
+    expect(hooks.SessionStart).toHaveLength(2);
+    expect(hooks.PreToolUse).toHaveLength(1);
+    expect(hooks.PreToolUse![0]!.matcher).toBe(raw.hooks.PreToolUse![0]!.matcher);
+    expect(hooks.PreToolUse![0]!.hooks).toHaveLength(1);
+
+    const mcpJson = flagValue(argv, "--mcp-config");
+    expect(mcpJson).toBeDefined();
+    expect(JSON.parse(mcpJson!)).toEqual({
+      mcpServers: { tmb: { command: BINARY[0], args: ["mcp", "--host", "claude-code"] } },
+    });
+  });
+
+  test("in a project of one repo, for a role in the project folder, or with no projectDir, the command is unchanged", () => {
+    const expected = [...BASE_HEAD, ...BASE_TAIL];
+    // No projectDir given.
+    expect(roleCommand(WORKER, "task_id=1").argv).toEqual(expected);
+
+    // Workspace folder, but role runs in the project folder itself (such as a created agent).
+    adapter.setup(project, BINARY);
+    expect(adapter.roleCommand(WORKER, "task_id=1", project, project).argv).toEqual(expected);
+
+    // Project of one repo: project folder is a git work tree.
+    expect(spawnSync("git", ["init", "-q"], { cwd: project, timeout: 10_000 }).status).toBe(0);
+    const worktree = path.join(project, ".tmb", "worktrees", "a");
+    mkdirSync(worktree, { recursive: true });
+    expect(adapter.roleCommand(WORKER, "task_id=1", worktree, project).argv).toEqual(expected);
+  });
+
+  test("writes no file and leaves out --settings or --mcp-config when its file is absent or cannot be read", () => {
+    const worktree = path.join(project, ".tmb", "worktrees", "a");
+    mkdirSync(worktree, { recursive: true });
+
+    // Neither file exists yet.
+    const empty = adapter.roleCommand(WORKER, "task_id=1", worktree, project).argv;
+    expect(empty).toEqual([...BASE_HEAD, "--add-dir", project, ...BASE_TAIL]);
+    expect(readdirSync(worktree)).toEqual([]);
+    expect(existsSync(settingsFile.path(project))).toBe(false);
+    expect(existsSync(path.join(project, ".mcp.json"))).toBe(false);
+
+    // Both files exist but cannot be read as JSON.
+    mkdirSync(path.dirname(settingsFile.path(project)), { recursive: true });
+    writeFileSync(settingsFile.path(project), "{ not json");
+    writeFileSync(path.join(project, ".mcp.json"), "{ not json");
+    const broken = adapter.roleCommand(WORKER, "task_id=1", worktree, project).argv;
+    expect(broken).toEqual([...BASE_HEAD, "--add-dir", project, ...BASE_TAIL]);
+    expect(readdirSync(worktree)).toEqual([]);
+    expect(readFileSync(settingsFile.path(project), "utf8")).toBe("{ not json");
+    expect(readFileSync(path.join(project, ".mcp.json"), "utf8")).toBe("{ not json");
   });
 });

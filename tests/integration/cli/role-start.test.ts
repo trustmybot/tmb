@@ -2,10 +2,10 @@
 // through the real `tmb hook` and writes a recorded run, and the record then holds what the host reported.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HOST_ADAPTERS, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
+import { adapterById, HOST_ADAPTERS, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
 import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { readSettings } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
@@ -378,5 +378,50 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
     expect(stderr).toContain('--host: the role worker\'s host must be a host set up in the project, claude-code or codex or antigravity, got "cursor"');
     expect(existsSync(told)).toBe(false);
     expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+  });
+});
+
+describe.skipIf(!POSIX)("Claude Code in a workspace of several repos", () => {
+  const claude = HOSTS[0]!;
+
+  test("passes --add-dir, tmb's hooks alone in --settings and tmb's tool server in --mcp-config for a worker in a worktree, and none for a created role in the project folder or in a single-repo project", () => {
+    const task = withStore((store) => {
+      store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+      return appendOpenTask(store, project, PLANNER);
+    });
+    settings({ worker: "claude-code", designer: "claude-code" });
+    adapterById("claude-code").setup(project, [process.execPath, CLI_ENTRY]);
+
+    // Add a user env block and a user hook to .claude/settings.local.json; neither may reach the command.
+    const settingsPath = path.join(project, ".claude", "settings.local.json");
+    const raw = JSON.parse(readFileSync(settingsPath, "utf8")) as { hooks: Record<string, { matcher?: string; hooks: unknown[] }[]>; [key: string]: unknown };
+    raw.env = { PRIVATE_KEY: "user-only" };
+    raw.hooks.SessionStart!.unshift({ matcher: "startup", hooks: [{ type: "command", command: "echo user-hook" }] });
+    writeFileSync(settingsPath, JSON.stringify(raw, null, 2));
+
+    // Worker in a worktree inside the workspace (project is in no git work tree).
+    const workerRun = onHost(claude, ["worker", `task_id=${task}`]);
+    expect({ status: workerRun.status, stderr: workerRun.stderr }).toEqual({ status: 0, stderr: "" });
+    const args = workerRun.seen.args;
+    expect(args[args.indexOf("--add-dir") + 1]).toBe(project);
+    const settingsArg = args[args.indexOf("--settings") + 1]!;
+    expect(settingsArg).not.toContain("PRIVATE_KEY");
+    expect(settingsArg).not.toContain("user-hook");
+    expect(Object.keys(JSON.parse(settingsArg) as Record<string, unknown>)).toEqual(["hooks"]);
+    const mcpArg = args[args.indexOf("--mcp-config") + 1]!;
+    expect(JSON.parse(mcpArg)).toEqual({
+      mcpServers: { tmb: { command: process.execPath, args: [CLI_ENTRY, "mcp", "--host", "claude-code"] } },
+    });
+
+    // Created role in the project folder itself needs none of those flags.
+    const createdRun = onHost(claude, ["designer", "agent=designer", "Draw", "it."], {}, "");
+    expect({ status: createdRun.status, stderr: createdRun.stderr }).toEqual({ status: 0, stderr: "" });
+    for (const flag of ["--add-dir", "--settings", "--mcp-config"]) expect(createdRun.seen.args).not.toContain(flag);
+
+    // Once the project folder itself is a git repo (single-repo project), a worker in a worktree needs none of those flags.
+    gitRepo(project, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
+    const singleRepoRun = onHost(claude, ["worker", `task_id=${task}`]);
+    expect({ status: singleRepoRun.status, stderr: singleRepoRun.stderr }).toEqual({ status: 0, stderr: "" });
+    for (const flag of ["--add-dir", "--settings", "--mcp-config"]) expect(singleRepoRun.seen.args).not.toContain(flag);
   });
 });

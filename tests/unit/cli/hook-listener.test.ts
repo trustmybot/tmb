@@ -29,13 +29,13 @@ const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
 let project: string;
 
 beforeEach(() => {
-    // The host's own variable would name the project this test runs in, not the one under test.
-    delete process.env.CLAUDE_PROJECT_DIR;
-    project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-hook-listener-")));
-    git(project, "init", "-q");
-    git(project, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git");
-    openRecord({}, project).close();
-  });
+  // The host's own variable would name the project this test runs in, not the one under test.
+  delete process.env.CLAUDE_PROJECT_DIR;
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-hook-listener-")));
+  git(project, "init", "-q");
+  git(project, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git");
+  openRecord({}, project).close();
+});
 
 afterEach(() => {
   if (savedProjectDir === undefined) delete process.env.CLAUDE_PROJECT_DIR;
