@@ -12,7 +12,17 @@ const ONE_LETTER = /^\p{L}$/u;
 /** The 's of "agent's"; what stands before it may be a closing mark, as in `gh`'s. */
 const POSSESSIVE = /(?<=\S)['’]s(?![\p{L}\p{N}])/giu;
 
-const PUNCTUATION_AROUND = /^["'“”‘’(]+|["'“”‘’)?!.,:;]+$/g;
+const OPENING_MARKS: ReadonlySet<string> = new Set(`"'“”‘’(`);
+const CLOSING_MARKS: ReadonlySet<string> = new Set(`"'“”‘’)?!.,:;`);
+
+/** `word` without the marks around it. A scan from each end, as a pattern for the closing marks retries at every mark of a run inside the word. */
+function withoutMarksAround(word: string): string {
+  let start = 0;
+  while (start < word.length && OPENING_MARKS.has(word[start]!)) start += 1;
+  let end = word.length;
+  while (end > start && CLOSING_MARKS.has(word[end - 1]!)) end -= 1;
+  return word.slice(start, end);
+}
 
 /** What a topic is searched in, the nearest to its meaning first: its name, what is written about it, and the code it names. */
 type Topic = { name: string; about: string[]; code: string[] };
@@ -65,7 +75,7 @@ const namingWords = (words: readonly string[]): string[] => {
 function namedWords(query: string): string[] {
   const words = new Map<string, string>();
   for (const written of query.replace(POSSESSIVE, "").split(/\s+/)) {
-    const word = written.replace(PUNCTUATION_AROUND, "");
+    const word = withoutMarksAround(written);
     if (word !== "" && !words.has(word.toLowerCase())) words.set(word.toLowerCase(), word);
   }
   return namingWords([...words.values()]);

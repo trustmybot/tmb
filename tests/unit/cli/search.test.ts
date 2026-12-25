@@ -157,6 +157,7 @@ function inGraphFile(change: (db: Database) => void): void {
 
 describe("tmb search and what the code graph says of itself", () => {
   const UPDATING = "Bringing the code graph of this project up to date first, which can take a while.";
+  const NEWER_READER = "A newer tmb or code-graph wrote the code graph of this project. This tmb leaves it as it is, so its answers may be behind; update tmb to settle it.";
   let issue: string;
 
   beforeEach(async () => {
@@ -181,10 +182,31 @@ describe("tmb search and what the code graph says of itself", () => {
     expect(JSON.parse(json.out)).toMatchObject({ warning: freshness.warning, issues: [{ id: issue }] });
   });
 
+  test("a graph a newer reader wrote: a notice that it may be behind, on stderr or in --json, and no word of an update", async () => {
+    inGraphFile((db) => db.run("UPDATE layers SET extractor = extractor + 1"));
+    commitFiles(record.dir, { "src/seal.sh": "seal() {\n  echo\n}\n" });
+
+    expect(await search("seal", "--type", "code")).toEqual({ code: 0, out: "No matches.", err: NEWER_READER });
+    const json = await search("seal", "--type", "code", "--json");
+    expect(json).toMatchObject({ code: 0, err: "" });
+    expect(JSON.parse(json.out)).toEqual({ newerReader: NEWER_READER, code: [] });
+  });
+
+  test("an incomplete graph a newer reader wrote: the warning and the notice are both given", async () => {
+    const note = JSON.stringify(["bash: the type checker of bash cannot run (its tool is missing), so name-based resolution"]);
+    inGraphFile((db) => db.run("UPDATE layers SET extractor = extractor + 1, strategy_note = ?, actionable_note = ? WHERE layer = 'base'", [note, note]));
+
+    const { warning, newerReader } = JSON.parse((await search("walrus", "--json")).out) as Record<string, string>;
+    expect(warning).toStartWith("WARNING, the code graph is incomplete. ");
+    expect(newerReader).toBe(NEWER_READER);
+    expect((await search("walrus")).err).toBe(`${warning}\n${NEWER_READER}`);
+  });
+
   test("a complete graph at the newest commit: no warning and no word of an update", async () => {
     const { err, out } = await search("walrus", "--json");
     expect(err).toBe("");
     expect(JSON.parse(out)).not.toHaveProperty("warning");
+    expect(JSON.parse(out)).not.toHaveProperty("newerReader");
   });
 
   test("a graph at an older commit: stderr says it is brought up to date, before the wait, and only that once", async () => {

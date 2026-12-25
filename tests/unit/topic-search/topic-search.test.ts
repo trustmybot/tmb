@@ -67,6 +67,18 @@ describe("the words of a topic", () => {
     expect(topicWords("the agent's agent")).toEqual(["agent"]);
   });
 
+  test("the marks around a word are dropped and those inside it kept", () => {
+    expect(topicWords("“(merge)”?! 'sync'. a.b (\"...\") )lease")).toEqual(["merge", "sync", "a.b", ")lease"]);
+  });
+
+  test.each([".", "'", "”"])("a word with a long run of %s inside it is split in time in line with its length", (mark) => {
+    const word = `merge${mark.repeat(100_000)}sync`;
+    const started = performance.now();
+    expect(topicWords(word)).toEqual([word]);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(found(word, [{ name: "Merge" }, { name: "Review" }, { name: "Sync" }])).toEqual(["Merge", "Sync"]);
+  });
+
   test("a one-letter word is not searched unless the query holds nothing else", () => {
     const entries = [{ name: "Plan b" }, { name: "Merge" }];
     expect(found("b merge", entries)).toEqual(["Merge"]);
