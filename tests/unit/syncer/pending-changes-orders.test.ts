@@ -8,7 +8,7 @@
 //
 // A sync of another process can run while a write is on its way, before it lands or after it, whether its answer comes or is lost.
 //
-// Two calls that overlap are tried apart, each pair once from each of four starts: an edit, an answer to a conflict or a sync's send of what
+// Two calls that overlap are tried apart, each pair once from each of five starts: an edit, an answer to a conflict or a sync's send of what
 // waits, and beside it a second edit, a sync or tmb's own move of the status, begun during its read or its send, each with every way it can
 // go. A second edit is over before the older call is, or its read or its send ends only after it. One second edit sets the value back to the
 // one the issue shows: while the older change is on its way that is an edit too, and GitHub ends with it.
@@ -20,11 +20,12 @@
 //
 // A body that settles an issue's outcomes is tried beside a state with its status, and the merge of the work, in a play of its own
 // (`SettlingPlay`), where the rule is that tmb closes the issue against no wish of the Human's made with that body or later: a reopening, or a
-// state named after the merge. One named before the merge holds nothing back.
+// state named after the merge. One named before the merge holds nothing back. The outcome is ticked and unticked on both sides, and each
+// settled stretch is judged by itself. The clock moves on with every reading there, so two readings in one call never agree.
 //
 // Cut from that play, to keep the test short: an order is of three events, of which two may go wrong, or have a call of the Human's beside them,
 // where the issue was open and its work merged first, and one elsewhere; and one that comes to the merge later than its first event tries fewer
-// ways for a write to fail. With each rule of the close undone in turn, these orders fail where the whole space of three events did.
+// ways for a write to fail, and neither an untick of the Human's nor a status set back beside a tick. With each rule of the close undone in turn, these orders fail where the whole space of three events did.
 // Left out too is what would only repeat: a way to go wrong where the write never came to that moment, the merge as the last event, as each
 // state is judged by a merge that follows it, and the judging of a state judged before.
 //
@@ -637,6 +638,13 @@ class Play {
     this.change("other", this.unit.others[0]!);
   }
 
+  /** The Human's edit meets someone's change that no sync has read, so the issue still shows the value from before both. */
+  async meetUnread(): Promise<void> {
+    await this.changeUnread();
+    this.tick();
+    await this.edit(this.unit.edits[0]!, alone("well"));
+  }
+
   /** The events that can come next. */
   events(): Event[] {
     const { edits, others } = this.unit;
@@ -845,7 +853,7 @@ test.each(UNITS.slice(0, 2))("an edit of $name with a second call beside it, how
     await play.begin();
     const [fresh, failures] = [play.snapshot(), [] as string[]];
     let run = 0;
-    for (const [start, reach] of [["", null], ["someone's change is not read yet", () => play.changeUnread()], ["an earlier change waits", () => play.keepOne(false)], ["an earlier change is in conflict", () => play.keepOne(true)]] as const) {
+    for (const [start, reach] of [["", null], ["someone's change is not read yet", () => play.changeUnread()], ["an earlier change waits", () => play.keepOne(false)], ["an earlier change is in conflict", () => play.keepOne(true)], ["an edit is refused for someone's change no sync has read", () => play.meetUnread()]] as const) {
       play.restore(fresh);
       if (reach !== null) await play.at(reach);
       for (const which of play.overlaps().keys()) {
@@ -882,8 +890,16 @@ type Settling = {
   othersSeq: number;
   /** The call after which someone last reopened the issue on GitHub. */
   reopenedSeq: number;
+  /** The call by which the outcomes GitHub holds were settled: the Human's for that body, or else a number of its own for someone's tick there; null while they are not. */
+  settledSeq: number | null;
+  /** The number of the sync that read someone's tick on GitHub: a wish the Human made before it is from before the tick, as the issue showed them none. Null while it is not read, or where the tick was the Human's here. */
+  tickReadSeq: number | null;
+  /** The call after which they were last not settled on GitHub. */
+  unsettledSeq: number;
+  /** Whether someone unticked and ticked the outcome on GitHub with no read between the two, of which tmb knows nothing. */
+  isUntickUnread: boolean;
   isMerged: boolean;
-  /** Whether the answer to a write of a state named by the Human was lost: tmb cannot tell whether that write or somebody else reopened the issue. */
+  /** Whether tmb cannot tell when, or by whom, the issue was reopened: the answer to a write of a state named by the Human was lost, or the outcome was ticked before a sync read of a reopening. */
   isInDoubt: boolean;
   /** Whether a close of tmb's own was sent and not taken. */
   hasCloseFailed: boolean;
@@ -906,6 +922,24 @@ const DIFFERS_AT: Partial<Record<Network, Moment[]>> = {
 const isPlain = (name: string): boolean => /^[^(,]*( \(well\))?$/.test(name);
 /** `variant` names the event this one differs from, and the moments from which it does. */
 type SettlingEvent = { name: string; run: () => Promise<void>; variant?: { of: string; at: Moment[] }; /** Whether the state before it was judged by what it does. */ isJudged?: true };
+
+const FrozenDate = Date;
+/** From now on the clock moves on by a millisecond each time it is read, as a real one may have, until the test sets it anew. Answers how to stop that. */
+function moveClockByReads(): () => void {
+  let [set, reads] = [0, 0];
+  const now = (): number => {
+    const at = FrozenDate.now();
+    if (at !== set) [set, reads] = [at, 0];
+    return at + reads++;
+  };
+  globalThis.Date = class extends FrozenDate {
+    constructor(...given: unknown[]) {
+      super(...((given.length === 0 ? [now()] : given) as [number]));
+    }
+    static override now = now;
+  } as DateConstructor;
+  return () => void (globalThis.Date = FrozenDate);
+}
 
 /**
  * An issue whose one outcome is open, and whose work is merged, or is to be. The rules judged: tmb never closes it against a wish the Human
@@ -933,7 +967,7 @@ class SettlingPlay {
 
   async begin(): Promise<void> {
     const isOpen = this.first === "open";
-    this.world = { now: START, github: { body: OPEN_OUTCOME, state: this.first, reason: isOpen ? null : "completed", status: isOpen ? "todo" : "done", updatedAt: START }, seq: 0, bodies: [], states: [], othersSeq: 0, reopenedSeq: 0, isMerged: false, isInDoubt: false, hasCloseFailed: false };
+    this.world = { now: START, github: { body: OPEN_OUTCOME, state: this.first, reason: isOpen ? null : "completed", status: isOpen ? "todo" : "done", updatedAt: START }, seq: 0, bodies: [], states: [], othersSeq: 0, reopenedSeq: 0, settledSeq: null, tickReadSeq: null, unsettledSeq: 0, isUntickUnread: false, isMerged: false, isInDoubt: false, hasCloseFailed: false };
     await this.at(() => this.sync({ network: "well" }));
     this.issueId = String(this.store.mirror.findMirrored("issue", "I1")!.id);
     const featureId = this.store.createFeature(HUMAN, { name: "feat/fix", baseBranch: "main", baseCommit: "0".repeat(40) });
@@ -975,21 +1009,37 @@ class SettlingPlay {
     };
   }
 
-  private change(values: Partial<Pick<Settling["github"], "body" | "state" | "status">>): void {
+  /** GitHub takes these values, from someone there or from tmb. */
+  private change(values: Partial<Pick<Settling["github"], "body" | "state" | "status">>, by: "someone" | "tmb"): void {
     const { github } = this.world;
     const own = values.state !== undefined && values.state !== github.state && values.status === undefined ? { status: values.state === "closed" ? "done" : "todo" } : {};
     const reason = values.state !== undefined && values.state !== github.state ? { reason: values.state === "closed" ? "completed" : "reopened" } : {};
+    const { world } = this;
+    const [was, is] = [github.body, values.body ?? github.body].map((body) => body !== OPEN_OUTCOME);
+    if (is && !was) {
+      world.settledSeq = (by === "tmb" ? world.bodies.findLast(({ text }) => text === values.body)?.seq : this.askedFor(values.body!)) ?? ++world.seq;
+      // A reopening no sync has read is known only by the issue's update time, which the tick then moved: it may as well have come after it.
+      if (github.state !== this.store.getIssue(this.issueId)!.state) world.isInDoubt = true;
+    }
+    if (was && !is) Object.assign(world, { settledSeq: null, tickReadSeq: null, unsettledSeq: ++world.seq });
     Object.assign(github, own, reason, values, { updatedAt: this.tick() });
   }
 
+  /** The Human's last call for this body since the outcomes were last not settled. */
+  private askedFor(body: string): number | undefined {
+    return this.world.bodies.findLast(({ text, seq }) => text === body && seq > this.world.unsettledSeq)?.seq;
+  }
+
   private judgeClose(): void {
-    const { github, bodies, states, othersSeq, reopenedSeq } = this.world;
+    const { github, states, othersSeq, reopenedSeq, settledSeq, tickReadSeq } = this.world;
     this.closes += 1;
     if (github.state === "closed") this.wrong.push("tmb closes an issue that is closed already");
-    const settled = bodies.findLast(({ text }) => text === github.body);
+    if (settledSeq === null) return void this.wrong.push("tmb closes the issue though its outcome is not ticked");
+    // Asked for again, it is the later call that settles it, as the Human may not know that GitHub took the first.
+    const since = Math.max(settledSeq, tickReadSeq ?? 0, this.askedFor(github.body) ?? 0);
     const wish = states.findLast(({ isTakenBack, holds }) => !isTakenBack && holds);
-    if (settled !== undefined && reopenedSeq > settled.seq) this.wrong.push("tmb closes the issue though someone reopened it on GitHub since");
-    if (settled !== undefined && wish !== undefined && wish.seq >= settled.seq && othersSeq < wish.seq) this.wrong.push("tmb closes the issue against a state the Human named with the body or later");
+    if (reopenedSeq > Math.max(settledSeq, this.askedFor(github.body) ?? 0)) this.wrong.push("tmb closes the issue though someone reopened it on GitHub since");
+    if (wish !== undefined && wish.seq >= since && othersSeq < wish.seq) this.wrong.push("tmb closes the issue against a state the Human named with the body or later");
   }
 
   private writer({ network, close = network, beside }: Run): RemoteIssueWriter {
@@ -1027,7 +1077,7 @@ class SettlingPlay {
           if (goes === "lost on its way") return offline;
           if (of === "close") this.judgeClose();
           const { status, ...others } = fields as Record<string, string>;
-          this.change({ ...others, ...(status === undefined ? {} : { status: goes === "in part" ? this.world.github.status : wordOf(status) }) });
+          this.change({ ...others, ...(status === undefined ? {} : { status: goes === "in part" ? this.world.github.status : wordOf(status) }) }, "tmb");
           await besides(of, "landed");
           if (goes === "answer lost" && of === "body" && (fields.state ?? fields.status) !== undefined) this.world.isInDoubt = true;
           return goes === "answer lost" ? offline : ok(this.raw());
@@ -1041,6 +1091,8 @@ class SettlingPlay {
     const began = new Date().toISOString();
     const folder = new Folder(this.store, ".", false, settings(), () => began);
     folder.fold({ issues: [toIssue(this.raw(), REMOTE)], comments: [], pullRequests: [], milestones: [] });
+    const { world } = this;
+    if (world.settledSeq !== null && world.tickReadSeq === null && this.askedFor(world.github.body) === undefined && !world.bodies.some(({ seq }) => seq === world.settledSeq)) world.tickReadSeq = ++world.seq;
     const writer = this.writer(run);
     await folder.closeSettledIssues(writer);
     await sendPendingChanges(this.store, REMOTE, writer);
@@ -1082,18 +1134,30 @@ class SettlingPlay {
     if (isPending("state")) add("the Human takes the state back", () => this.call({ take_remote: ["state"] }, { network: "well" }));
     add("someone sets the status on GitHub", async () => {
       this.world.othersSeq = ++this.world.seq;
-      this.change({ status: github.status === "todo" ? "in_progress" : "todo" });
+      this.change({ status: github.status === "todo" ? "in_progress" : "todo" }, "someone");
     });
     if (github.state === "closed") {
       add("someone reopens it on GitHub", async () => {
         this.world.othersSeq = this.world.reopenedSeq = ++this.world.seq;
-        this.change({ state: "open" });
+        this.change({ state: "open" }, "someone");
       });
     }
+    if (github.body === OPEN_OUTCOME) {
+      add("someone ticks it on GitHub", async () => {
+        if (this.store.getIssue(this.issueId)!.body !== OPEN_OUTCOME) this.world.isUntickUnread = true;
+        this.change({ body: TICKED }, "someone");
+      });
+    } else {
+      add("someone unticks it on GitHub", async () => this.change({ body: OPEN_OUTCOME }, "someone"));
+    }
+    if (this.isWhole && this.store.getIssue(this.issueId)!.body !== OPEN_OUTCOME) add("the Human unticks it and sets in_progress", () => this.call({ body: OPEN_OUTCOME, status: "in_progress" }, { network: "well" }));
     if (!this.world.isMerged) {
       events.push({ name: "the work is merged", run: () => this.merge(), isJudged: true });
       add("the work is merged, and during its close the Human sets in_progress", () => this.merge({ network: "well", beside: { of: "close", at: "read", run: () => reopen("well") } }), { of: "the work is merged", at: ["close read"] });
     }
+    // The status the issue shows is one set back then, as another one is on its way.
+    const { status } = this.store.getIssue(this.issueId)!;
+    if (this.isWhole && status !== "in_progress" && status !== "done") add("the Human sets in_progress, and during its body (send) ticks the outcome and names the status shown", () => this.call({ status: "in_progress" }, { network: "well", beside: { of: "body", at: "send", run: () => this.call({ body: TICKED, status: status! }, { network: "well" }) } }), { of: "the Human sets in_progress (well)", at: ["body send"] });
     addEach("a sync", pending.length > 0 ? ["well", "answer lost", "in part"] : ["well"], (network) => this.sync({ network }));
     for (const close of this.isWhole ? (["refused", "out of reach"] as const) : []) add(`a sync, whose close is ${close}`, () => this.sync({ network: "well", close }), { of: "a sync (well)", at: ["close read"] });
     for (const network of this.isWhole ? (["well", "in part", "out of reach"] as const) : (["well", "out of reach"] as const)) {
@@ -1121,8 +1185,8 @@ class SettlingPlay {
     await this.at(() => this.sync({ network: "well" }), KILLED_FOR_MS);
     if (isJudged("a sync")) return;
     await this.at(() => this.sync({ network: "well" }));
-    const { github, states, othersSeq, isInDoubt, hasCloseFailed } = this.world;
-    if (github.body !== OPEN_OUTCOME && this.first === "open" && !states.some(({ holds }) => holds) && othersSeq === 0 && !isInDoubt && !hasCloseFailed && github.state !== "closed") this.wrong.push("the outcomes are settled, nobody wished it open, and the issue stays open");
+    const { github, settledSeq, tickReadSeq, states, othersSeq, isUntickUnread, isInDoubt, hasCloseFailed } = this.world;
+    if (settledSeq !== null && !states.some(({ holds, seq }) => holds && seq >= (tickReadSeq ?? settledSeq)) && othersSeq < settledSeq && !isUntickUnread && !isInDoubt && !hasCloseFailed && github.state !== "closed") this.wrong.push("the outcomes are settled, nobody wished it open, and the issue stays open");
     if (this.wrong.length === 0) for (const state of came) this.rests.add(state);
   }
 
@@ -1148,6 +1212,7 @@ class SettlingPlay {
 test.each(["open", "closed"] as const)("in every short order, a body that settles the outcomes of an issue that was %s, its work merged before or later, closes it against no wish the Human made with it or later", async (first) => {
   // A closed issue is read too, so one can be where the orders start.
   set("sync", { issues: { state: "all", direction: "bidirectional", push: ["fields"] } });
+  const stopClock = moveClockByReads();
   try {
     const play = new SettlingPlay(openedStore(), first);
     await play.begin();
@@ -1191,6 +1256,7 @@ test.each(["open", "closed"] as const)("in every short order, a body that settle
     expect(failures).toEqual([]);
     expect(play.closes).toBeGreaterThan(0);
   } finally {
+    stopClock();
     setSystemTime();
   }
 }, 120_000);

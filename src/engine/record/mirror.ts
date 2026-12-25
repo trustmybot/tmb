@@ -127,6 +127,21 @@ export class MirrorRepository {
     return this.log.db.query(`${withRemoteText(table)} WHERE ${table}.id = ?`).get(id) as MirroredRow | null;
   }
 
+  /**
+   * Whether an event names a status of the issue since the one that mirrored it. Where none does, as of an issue an older tmb published, the
+   * status it holds is the record's own from before, which the remote named at most as the same one.
+   */
+  isStatusMirrored(id: string): boolean {
+    return (
+      this.log.db
+        .query(
+          `SELECT 1 FROM events WHERE record_id = ?1 AND json_extract(data, '$.status') IS NOT NULL
+             AND id >= (SELECT min(id) FROM events WHERE record_id = ?1 AND json_extract(data, '$.remote_id') IS NOT NULL) LIMIT 1`,
+        )
+        .get(id) !== null
+    );
+  }
+
   /** The milestone mirrored from this remote under this title and not gone from it; null when there is none. */
   milestoneTitled(remote: string, title: string): MirroredRow | null {
     return this.log.db

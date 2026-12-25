@@ -220,7 +220,9 @@ function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: R
     if (keyOf(field, field === "state" ? { ...(value as StateWithStatus), ...(wanted as StateWithStatus) } : wanted) === keyOf(field, value)) return [];
     // A body is held without its attribution line, or with it when it was read before the account was set.
     const stored = field === "body" ? textOf(held, held.body, logins) : value;
-    const known = target.base?.[field as keyof typeof target.base];
+    const read = target.base?.[field as keyof typeof target.base];
+    // A status the remote never named is none there, as its answer says by leaving it out.
+    const known = field === "state" && target.isStatusRead === false && isStatusUnsaid(held, (read as StateWithStatus | null | undefined)?.status) ? { ...(read as StateWithStatus), status: null } : read;
     const isBase = known !== undefined && [keyOf(field, stored), keyOf(field, value)].includes(keyOf(field, known));
     if (field === "body" && !isBase && keyOf(field, stored) === keyOf(field, textOf(held, wanted as string, logins))) return [];
     if (target.shown !== undefined && Object.hasOwn(target.shown, field)) return [{ field, over: target.shown[field] === tokenOf(target.url, field, stored) ? "token" : null }];
@@ -312,10 +314,10 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   const isTypeUnsaid = edit.type !== undefined && raw.type === undefined && (edit.type === null || target.base === undefined || target.base.type !== null);
   const unsaid = [...LISTS.filter((list) => edit[list] !== undefined && !Array.isArray(raw[list])), ...(isTypeUnsaid ? ["type"] : [])];
   if (unsaid.length > 0) return { ok: false, why: `GitHub's answer leaves out its ${unsaid.join(" and ")}, so tmb cannot tell what the change would replace; try again`, temporary: true };
-  // The state and its status are one value, so one whose status is not said could be replaced unseen.
+  // The state and its status are one value, so one whose status is not said could be replaced unseen; but none is, where the remote never named one.
   const statusRead = [target.base?.state, target.shownState].map((value) => (value as StateWithStatus | null | undefined)?.status).find((status) => typeof status === "string");
   const asksState = edit.status !== undefined || (edit.state !== undefined && edit.state !== held.state);
-  if (asksState && isStatusUnsaid(held, statusRead)) return { ok: false, why: "GitHub's answer leaves out its status, so tmb cannot tell what the change would replace; try again", temporary: true };
+  if (asksState && target.isStatusRead !== false && isStatusUnsaid(held, statusRead)) return { ok: false, why: "GitHub's answer leaves out its status, so tmb cannot tell what the change would replace; try again", temporary: true };
   if (edit.priority !== undefined && held.fields === null) return { ok: false, why: `GitHub's answer gives no issue fields for it, so its priority has no field ${PRIORITY_FIELD} to be written to: the repository has none, or its server is too old` };
   let differing: Differing[] | null = null;
   let remoteUpdatedAtBeforeWrite: RemoteIssueState["remoteUpdatedAt"] | undefined;

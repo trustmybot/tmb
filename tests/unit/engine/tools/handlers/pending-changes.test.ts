@@ -557,6 +557,128 @@ describe("the syncer's send of what waits", () => {
       expect(isKeptOpen(store, id)).toBe(true);
     });
 
+    const UNTICKED = { body: "## Required outcomes\n- [ ] a" };
+    /** What a sync reads of the issue, and the close it then makes. */
+    const read = async (id: string, data: Record<string, unknown>, at: string) => {
+      store.mirror.updateMirrored(SYNCER, "issue", id, { ...data, remote_updated_at: at });
+      await closeIssuesIfDone(store, SYNCER, [id], taking);
+      return store.getIssue(id)!.state;
+    };
+
+    test("one closed, then unticked and reopened, is closed again once it is ticked on GitHub to the text it had before", async () => {
+      const id = merged("open");
+      await calls(id, { input: TICKED, by: taking });
+      expect(store.getIssue(id)!.state).toBe("closed");
+      await calls(id, { input: { ...UNTICKED, ...REOPEN }, by: taking });
+      expect(store.getIssue(id)).toMatchObject({ state: "open", ...UNTICKED });
+      expect(await read(id, TICKED, "2026-12-04T00:00:00Z")).toBe("closed");
+    });
+
+    test.each(["refused", "superseded"] as const)("one ticked on GitHub after a status is closed, though the Human asked for that body before it, and it was %s", async (state) => {
+      const id = merged("open");
+      await calls(id, { input: TICKED });
+      store.pendingChanges.update(SYNCER, store.pendingChanges.live(id)[0]!.id, { state });
+      await calls(id, { input: { status: "in_progress" }, by: taking });
+      expect(await read(id, TICKED, "2026-12-04T00:00:00Z")).toBe("closed");
+    });
+
+    test.each([
+      ["read before the tick, by a clock of GitHub's that is ahead", "2026-12-09T00:00:00Z", true, "closed"],
+      ["made before the tick and read after it", "2026-12-02T00:00:00Z", false, "closed"],
+      ["made after the tick", "2026-12-04T00:00:00Z", false, "open"],
+    ] as const)("a reopening on GitHub %s: a closed issue ends %s", async (_when, at, isReadFirst, end) => {
+      const id = merged("closed");
+      const reopening = () => store.mirror.updateMirrored(SYNCER, "issue", id, { state: "open", state_reason: "reopened", remote_updated_at: at });
+      if (isReadFirst) reopening();
+      await calls(id, { input: TICKED });
+      if (!isReadFirst) reopening();
+      await sendPendingChanges(store, REMOTE, taking);
+      expect(store.getIssue(id)).toMatchObject({ ...TICKED, state: end });
+    });
+
+    test("a status that took the place of another, then taken back, takes both back: the issue is closed", async () => {
+      const id = merged("open");
+      await calls(id, { input: TICKED }, { input: { status: "in_progress" } }, { input: { status: "in_review" } }, { input: { take_remote: ["state"] } });
+      await sendPendingChanges(store, REMOTE, taking);
+      expect(store.getIssue(id)).toMatchObject({ ...TICKED, state: "closed" });
+    });
+
+    /** A remote that takes a change only once `meanwhile` is over, which begins when the change is on its way. */
+    const beside = (meanwhile: () => Promise<unknown>): RemoteIssueWriter => async (target, edit, beforeSend) => {
+      const check = beforeSend?.(sendCheck(target, edit));
+      if (check === false) return { ok: false, why: "called off", stopped: true };
+      await meanwhile();
+      return taking(target, edit);
+    };
+
+    test("one ticked in a call that names the status shown, while another status is on its way, stays open: the call is one act", async () => {
+      const id = merged("open");
+      store.mirror.updateMirrored(SYNCER, "issue", id, { status: "todo" });
+      await run("issue_update", HUMAN, { id, status: "in_progress" }, beside(() => run("issue_update", HUMAN, { id, ...TICKED, status: "todo" }, taking)));
+      expect(new Set(store.pendingChanges.list(id).slice(1).map(({ askedAt }) => askedAt)).size).toBe(1);
+      await sendPendingChanges(store, REMOTE, taking);
+      expect(rows(id).at(-1)).toEqual(["body", TICKED.body, "applied"]);
+      expect(store.getIssue(id)).toMatchObject({ ...TICKED, state: "open" });
+    });
+
+    test("tmb sends no close of its own while the Human's close as not planned is on its way", async () => {
+      const id = merged("open");
+      const sent: RemoteIssueEdit[] = [];
+      const writer: RemoteIssueWriter = async (target, edit, beforeSend) => {
+        const answer = await taking(target, edit, beforeSend);
+        if (answer.ok) sent.push(edit);
+        return answer;
+      };
+      await run("issue_update", HUMAN, { id, status: "not_planned" }, beside(() => run("issue_update", HUMAN, { id, ...TICKED }, writer)));
+      expect(sent).toEqual([TICKED]);
+      expect(store.getIssue(id)).toMatchObject({ state: "closed", status: "not_planned" });
+    });
+
+    describe("whose row holds no update time", () => {
+      /** GitHub's issue as it is read, and the edits sent to it. */
+      const holding = (issue: Record<string, unknown>) => {
+        const sent: RemoteIssueEdit[] = [];
+        const writer: RemoteIssueWriter = async (target, edit, beforeSend) => {
+          if (Object.keys(edit).length > 0) sent.push(edit);
+          const answer = await taking(target, edit, beforeSend);
+          return answer.ok ? { ...answer, remoteUpdatedAtBeforeWrite: "2026-12-02T00:00:00Z", issue: { ...answer.issue, ...TICKED, ...issue, ...edit } as typeof answer.issue } : answer;
+        };
+        return { sent, writer };
+      };
+      const untimed = () => {
+        const id = merged("open");
+        store.mirror.updateMirrored(SYNCER, "issue", id, { ...TICKED, remote_updated_at: null });
+        return id;
+      };
+
+      test("it is read first and then closed, with no sync asked for, and the next sync still reads the rest", async () => {
+        const id = untimed();
+        const { sent, writer } = holding({});
+        expect(await closeIssuesIfDone(store, SYNCER, [id], writer)).toEqual([expect.stringContaining("so it is closed on")]);
+        expect(sent).toEqual([{ state: "closed" }]);
+        expect(store.getIssue(id)!.state).toBe("closed");
+        expect(store.mirror.rowOf("issue", id)!.remote_updated_at).toBeNull();
+      });
+
+      test.each([
+        ["its outcome is unticked there", UNTICKED, "open", [expect.stringContaining("1 required outcome is unmet")]],
+        ["someone reopened it there", { stateReason: "reopened" }, "open", []],
+        ["someone closed it there", { state: "closed", stateReason: "not_planned" }, "closed", []],
+      ])("no close is sent where %s", async (_how, issue, state, lines) => {
+        const id = untimed();
+        const { sent, writer } = holding(issue);
+        expect(await closeIssuesIfDone(store, SYNCER, [id], writer)).toEqual(lines);
+        expect(sent).toEqual([]);
+        expect(store.getIssue(id)!.state).toBe(state as "open");
+      });
+
+      test("it stays open where it cannot be read, which its line says", async () => {
+        const id = untimed();
+        expect(await closeIssuesIfDone(store, SYNCER, [id], down)).toEqual([expect.stringContaining(`could not read it on ${REMOTE}: ${DOWN}`)]);
+        expect(store.getIssue(id)!.state).toBe("open");
+      });
+    });
+
     /** Keeps a change of the state as an edit does. */
     const named = (id: string, value: { state: string; status?: string }, askedAt = new Date().toISOString()) =>
       store.pendingChanges.keep(HUMAN, { issueId: id, field: "state", value, base: { state: "open" }, baseUpdatedAt: SYNCED, askedAt, state: "sending", why: null, theirs: null }).id;
@@ -620,6 +742,26 @@ describe("the syncer's send of what waits", () => {
         const { id, merge } = underWay();
         await at("2026-12-03T00:00:00Z", id, TICKED);
         await at("2026-12-03T00:06:00Z", id, { status });
+        expect(await merge("2026-12-03T00:10:00Z")).toBe("open");
+      });
+
+      test("a reopening before it still counts once a later status took its place, which by itself would not", async () => {
+        const { id, merge } = underWay("closed");
+        setSystemTime(new Date("2026-12-03T00:00:00Z"));
+        await run("issue_update", HUMAN, { id, ...TICKED, status: "in_progress" }, down);
+        // Somebody's reopening from before that call, which the record reads only now.
+        store.mirror.updateMirrored(SYNCER, "issue", id, { state: "open", state_reason: "reopened", status: "todo", remote_updated_at: "2026-12-02T00:00:00Z" });
+        setSystemTime(new Date("2026-12-03T00:01:00Z"));
+        await run("issue_update", HUMAN, { id, status: "in_review" }, down);
+        store.mirror.updateMirrored(SYNCER, "issue", id, TICKED);
+        expect(await merge("2026-12-03T00:10:00Z")).toBe("open");
+      });
+
+      test("a status given before it in answer to a conflict that showed the issue closed is a reopening, and keeps it open", async () => {
+        const { id, merge } = underWay();
+        await at("2026-12-03T00:00:00Z", id, TICKED);
+        await refusal(run("issue_update", HUMAN, { id, status: "in_progress" }, conflicting(conflict("state", { state: "closed", status: "done" }))));
+        await run("issue_update", HUMAN, { id, status: "in_progress", replace_remote: { state: "token-state" } }, down);
         expect(await merge("2026-12-03T00:10:00Z")).toBe("open");
       });
 

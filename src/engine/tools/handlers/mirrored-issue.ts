@@ -1,7 +1,7 @@
 // What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The Human's edit and the syncer's
 // later try of one that waited both go through here, so the record reads the same whichever of them sent it.
 import { isDeepStrictEqual } from "node:util";
-import { type Actor, attributionColumns, attributionOf, type FieldValue, ISSUE_PRIORITIES, type MirroredRow, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, writeAttribution } from "../../record/index.ts";
+import { type Actor, attributionColumns, attributionOf, type FieldValue, ISSUE_PRIORITIES, type MirroredRow, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, writeAttribution } from "../../record/index.ts";
 import { loginsOf, settingsByRepo } from "../../workspace/index.ts";
 import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, wantedState, type WrittenValue } from "./common.ts";
 
@@ -61,20 +61,22 @@ function isSameStored(one: FieldValue, other: FieldValue): boolean {
 }
 
 /**
- * A value tmb itself wrote is not somebody else's change. Once a write of tmb's landed, whoever asked for it, each waiting change of a field
- * it set, on its way or not, takes the value now held as the one it replaces, where the value it was to replace until then is the one the write replaced; else
- * somebody changed the field in between, and the change is judged against its own base as ever. A change in conflict stays the Human's to
- * answer.
+ * A value tmb itself wrote is not somebody else's change. Once a write of tmb's landed, each waiting change of a field it set, on its way or
+ * not, takes the value now held as the one it replaces. It does where the Human asked for it after one of the changes the write `sent`: they
+ * had seen the value that one replaced, though the record may not have read it. It does too where the value it was to replace until then is
+ * the one the write replaced; else somebody changed the field in between, and the change is judged against its own base as ever. A change in
+ * conflict stays the Human's to answer.
  */
-export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote = [] }: TakenAnswer): void {
+export function followOwnWrite(store: Store, actor: Actor, issueId: string, { issue, wrote = [] }: TakenAnswer, sent: readonly PendingChange[]): void {
   for (const { id, field, state, base, theirs } of store.pendingChanges.live(issueId)) {
     const written = wrote.find((each) => each.field === field);
     if (written === undefined || state === "conflict") continue;
     const { before, after } = written;
+    const isLater = sent.some((change) => change.field === field && change.id < id);
     // With a token the change waits to replace the value the Human answered, not its base.
     if (theirs !== null && theirs.token !== null) {
-      if (theirs.token === before.token) store.pendingChanges.update(actor, id, { base: after.value, theirs: { value: after.value, changedAt: issue.remoteUpdatedAt, changedBy: null, token: after.token } });
-    } else if (base !== undefined && isSameStored(base, before.value)) store.pendingChanges.update(actor, id, { base: after.value });
+      if (isLater || theirs.token === before.token) store.pendingChanges.update(actor, id, { base: after.value, theirs: { value: after.value, changedAt: issue.remoteUpdatedAt, changedBy: null, token: after.token } });
+    } else if (isLater || (base !== undefined && isSameStored(base, before.value))) store.pendingChanges.update(actor, id, { base: after.value });
   }
 }
 

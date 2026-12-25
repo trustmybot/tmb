@@ -1,9 +1,12 @@
 // The syncer's later try of a change of the Human's that GitHub did not take at once: sent once, only what waits and may be sent, and
 // settled whatever comes of it. GitHub is a stand-in that holds one issue: no network, no `gh`.
+import { join } from "node:path";
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type Request, syncProject, writeIssue } from "../../../src/syncer/index.ts";
 import { closeIssuesIfDone, moveIssues, runTool, sendPendingChanges } from "../../lib/record.ts";
+import { writeOldPublishedRecord } from "../../lib/old-publish.ts";
 import { sendCheck } from "../../lib/send-check.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 import { dir, openedStore, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
@@ -1646,6 +1649,47 @@ describe("the guard of a value on GitHub", () => {
   });
 });
 
+test.each(["close", "reopen"] as const)("an issue made in tmb, and published by an older tmb to a server that names no status: a %s is sent, with nothing asked", async (move) => {
+  const remote = github();
+  withStore((store) => {
+    const { issueId } = writeOldPublishedRecord({ store, path: join(dir, ".tmb", "trajectory.db") });
+    store.mirror.updateMirrored(SYNCER, "issue", issueId, { remote: REMOTE, remote_url: `https://${REMOTE}/issues/1` });
+    expect(store.getIssue(issueId)!.status).not.toBeNull();
+  });
+  if (move === "reopen") remote.change({ state: "closed", state_reason: "completed" }, "2026-11-27T00:00:00Z", "ClosedEvent");
+  await poll(remote);
+  await edit(remote.writer, { state: move === "close" ? "closed" : "open" });
+  expect(remote.sent).toEqual([{ state: move === "close" ? "closed" : "open" }]);
+  expect(held().state).toBe(move === "close" ? "closed" : "open");
+  expect(changes().map(({ state }) => state)).toEqual(["applied"]);
+});
+
+test("one an older tmb has synced since, with its status kept, and that did not change on GitHub after: its close is sent", async () => {
+  const remote = github();
+  withStore((store) => {
+    const { issueId } = writeOldPublishedRecord({ store, path: join(dir, ".tmb", "trajectory.db") });
+    store.mirror.updateMirrored(SYNCER, "issue", issueId, { title: "Old" });
+  });
+  await poll(remote);
+  // What the older tmb's sync left: it wrote no event of the status, and kept it.
+  const db = new Database(join(dir, ".tmb", "trajectory.db"));
+  db.run("UPDATE issues SET status = 'todo'");
+  db.close();
+  expect(held().status).toBe("todo");
+  // No sync reads it again, as GitHub's list names only what changed since the last one.
+  expect(await edit(remote.writer, { state: "closed" })).toMatchObject({ changed: ["state"] });
+  expect(remote.sent).toEqual([{ state: "closed" }]);
+});
+
+test("one that no sync read since shows GitHub's state with its token, and never waits for a status that server does not name", async () => {
+  const remote = github();
+  withStore((store) => void writeOldPublishedRecord({ store, path: join(dir, ".tmb", "trajectory.db") }));
+  const close = (more: Record<string, unknown> = {}) => withStore((store) => runTool("issue_update", store, HUMAN, { id: store.listIssues({})[0]!.id, state: "closed", ...more }, { projectDir: dir, remoteIssues: remote.writer }));
+  const { conflicts } = await close().then(() => ({ conflicts: [] }), (error) => error as { conflicts: { token: string }[] });
+  await close({ replace_remote: { state: conflicts[0]!.token } });
+  expect(remote.sent).toEqual([{ state: "closed" }]);
+});
+
 describe("two writes of one value at a time", () => {
   type Values = Record<string, unknown>;
   /** Each value: the edit on its way, a later one of the same value, what a write of the later one sends, and someone's own change on GitHub. */
@@ -2184,6 +2228,35 @@ describe("an issue whose work is merged", () => {
 });
 
 describe("a value set back while its change is on its way", () => {
+  test("that had answered a conflict no sync had read: the value set last is sent over tmb's own write", async () => {
+    const remote = await synced();
+    remote.change({ title: "Theirs" }, secondsAfter(new Date().toISOString(), -60), "RenamedTitleEvent");
+    const { conflicts } = await edit(remote.writer, { title: "New" }).then(() => ({ conflicts: [] }), (error) => error as { conflicts: { token: string }[] });
+    remote.inTheWay.writing = async () => {
+      remote.inTheWay.writing = undefined;
+      expect(await edit(remote.writer, { title: "Old" })).toMatchObject({ pending: [{ state: "waiting" }] });
+    };
+    await edit(remote.writer, { title: "New", replace_remote: { title: conflicts[0]!.token } });
+    await poll(remote);
+    expect(remote.sent).toEqual([{ title: "New" }, { title: "Old" }]);
+    expect(held().title).toBe("Old");
+  });
+
+  test.each([["at once", undefined], ["after a third value, which waits", { title: "Third" }]] as const)("%s, with a sync before that write lands: the sync takes nothing GitHub holds then for its end", async (_how, between) => {
+    const remote = await synced();
+    remote.inTheWay.write = async () => {
+      remote.inTheWay.write = undefined;
+      if (between !== undefined) await edit(remote.writer, between);
+      expect(await edit(remote.writer, { title: "Old" })).toMatchObject({ pending: [{ state: "waiting" }] });
+      await poll(remote);
+      return undefined;
+    };
+    await edit(remote.writer, { title: "New" });
+    await poll(remote);
+    expect(remote.sent).toEqual([{ title: "New" }, { title: "Old" }]);
+    expect(held().title).toBe("Old");
+  });
+
   test.each([
     ["title", { title: "New" }, { title: "Old" }],
     ["body", { body: "New" }, { body: "" }],

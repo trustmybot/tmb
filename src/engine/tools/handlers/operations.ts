@@ -664,6 +664,8 @@ export class IssueService {
     const resolveLinks = (links: IssueLinkInput[] | undefined) => links?.map((link) => ({ ...link, target: resolveIssueRef(this.store, link.target) }));
     const request: IssueUpdateRequest = { ...named, id: resolveIssueRef(this.store, named.id), link: resolveLinks(named.link), unlink: resolveLinks(named.unlink) };
     const current = this.requireIssue(request.id);
+    /** When the Human asked for all this call names: read once, so that what is kept of it is known as one act. */
+    const askedAt = new Date().toISOString();
     if (request.repo !== undefined) this.refuseOtherRepo(current, request.repo);
     const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
@@ -731,8 +733,8 @@ export class IssueService {
     const settleTakenBack = () =>
       this.store.transaction(() => {
         const said = takeBack(this.store, this.actor, takenBack);
-        if (mirrored !== null) setBack(this.store, this.actor, mirrored, back);
-        if (mirrored !== null && this.actor.kind === "human") nameShownState(this.store, this.actor, mirrored, wantedState({ state: request.state, status: request.status }));
+        if (mirrored !== null) setBack(this.store, this.actor, mirrored, back, askedAt);
+        if (mirrored !== null && this.actor.kind === "human") nameShownState(this.store, this.actor, mirrored, wantedState({ state: request.state, status: request.status }), askedAt);
         return said;
       });
     if (changed.length === 0) {
@@ -786,7 +788,7 @@ export class IssueService {
       const status = changes.state === undefined && changes.status === undefined ? undefined : request.status;
       let answered: Awaited<ReturnType<typeof this.updateMirrored>>;
       try {
-        answered = await this.updateMirrored(mirrored, changes, status, linksChanged, request.replace_remote, { changes: takenBack, back }, request);
+        answered = await this.updateMirrored(mirrored, changes, status, linksChanged, request.replace_remote, { changes: takenBack, back }, request, askedAt);
       } finally {
         // The remote may have taken the body and not another field of the call, which then is refused.
         await this.closeIfSettled(current, request, changes);
@@ -1027,6 +1029,7 @@ export class IssueService {
     replaceRemote: Record<string, unknown> | undefined,
     earlier: { changes: readonly PendingChange[]; back: RemoteIssueEdit },
     named: Pick<IssueUpdateRequest, "state" | "status">,
+    askedAt: string,
   ): Promise<{ kept: ReadonlySet<keyof IssueChanges>; dropped: string | null }> {
     const id = row.id;
     const remote = String(row.remote);
@@ -1056,8 +1059,8 @@ export class IssueService {
     }
     const asked = this.store.transaction(() => {
       dropped = [takeBack(this.store, this.actor, earlier.changes)].filter((said) => said !== null);
-      setBack(this.store, this.actor, row, earlier.back);
-      return humanEdit(this.store, this.actor, row, edit, replaceRemote, wantedState(named));
+      setBack(this.store, this.actor, row, earlier.back, askedAt);
+      return humanEdit(this.store, this.actor, row, edit, replaceRemote, askedAt, wantedState(named));
     });
     const answer = await this.remoteIssues!(asked.target, changes.body === undefined ? edit : { ...edit, body: sentBody(this.store, row, changes.body) }, checkEdit(asked));
     if (!answer.ok) {

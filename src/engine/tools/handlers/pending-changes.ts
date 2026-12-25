@@ -220,7 +220,7 @@ function recordBase(store: Store, row: MirroredRow, fields: Iterable<RemoteIssue
 }
 
 /** What a change of these fields is compared by, whoever sends it. */
-const addressOf = (store: Store, row: MirroredRow) => ({ remote: String(row.remote), url: String(row.remote_url ?? ""), logins: loginsOf(accountOf(store, row)) });
+const addressOf = (store: Store, row: MirroredRow) => ({ remote: String(row.remote), url: String(row.remote_url ?? ""), logins: loginsOf(accountOf(store, row)), isStatusRead: store.mirror.isStatusMirrored(row.id) });
 
 /** The Human's edit of a mirrored issue: `target` is what it is compared by, the record's values or those whose token was given, `write` its own send, and `changes` its rows, one a value. */
 export type HumanEdit = { row: MirroredRow; edit: RemoteIssueEdit; target: HumanEditTarget; actor: Actor; write: IssueWrite; changes: readonly PendingChange[] };
@@ -229,14 +229,16 @@ export type HumanEdit = { row: MirroredRow; edit: RemoteIssueEdit; target: Human
  * Keeps the state with its status a call names though the issue shows it already, as one that was made: while a new body of the Human's is
  * not settled, the outcomes are settled or a close of tmb's own is outstanding, it is their word on the state, by which that close is
  * judged (`isKeptOpen`). Else writes nothing.
+ *
+ * `askedAt` here and below is the time of the call, read once in it: all that one call keeps has that time, which says that it is one act.
  */
-export function nameShownState(store: Store, actor: Actor, row: MirroredRow, named: StateWithStatus | undefined, now: Date = new Date()): void {
+export function nameShownState(store: Store, actor: Actor, row: MirroredRow, named: StateWithStatus | undefined, askedAt: string): void {
   if (named === undefined) return;
   const live = store.pendingChanges.live(row.id);
   // Set back while a send is under way, it is kept as a change already.
   if (live.some(({ field, value }) => field === "state" && sameValue(value, named))) return;
   if (!live.some(({ field }) => field === "body") && !isCloseOutstanding(store, row.id) && outcomeState(String(row.body ?? "")).state !== "settled") return;
-  store.pendingChanges.keep(actor, { issueId: row.id, field: "state", value: named, base: recordBase(store, row, ["state"]).state, baseUpdatedAt: readAt(row), askedAt: now.toISOString(), state: "applied", why: "the issue showed it already", theirs: null });
+  store.pendingChanges.keep(actor, { issueId: row.id, field: "state", value: named, base: recordBase(store, row, ["state"]).state, baseUpdatedAt: readAt(row), askedAt, state: "applied", why: "the issue showed it already", theirs: null });
 }
 
 /**
@@ -244,7 +246,7 @@ export function nameShownState(store: Store, actor: Actor, row: MirroredRow, nam
  * `state` or `status`; a change made with the token of an earlier conflict's value keeps that value as the one to replace. `named` is the
  * state with its status the call names, also where the issue shows it already, which is no edit (`nameShownState`).
  */
-export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, given: Readonly<Record<string, unknown>> | undefined, named?: StateWithStatus): HumanEdit {
+export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, given: Readonly<Record<string, unknown>> | undefined, askedAt: string, named?: StateWithStatus): HumanEdit {
   return store.transaction(() => {
     const shown = given && Object.fromEntries(Object.entries(given).map(([field, token]) => [changeField(field), token]));
     const values = valuesOf(edit);
@@ -252,13 +254,12 @@ export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: Re
     const base = recordBase(store, row, values.keys());
     // The guards that are over go before the edit leaves a live change behind.
     store.remoteGuards.endRead(row.id);
-    const now = Date.now();
     const changes = [...values].map(([field, value]) => {
       const theirs = earlier.get(field) ?? null;
       const isAnswered = theirs !== null && theirs.token !== null && shown?.[field] === theirs.token;
-      return store.pendingChanges.keep(actor, { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt: new Date(now).toISOString(), state: "sending", why: null, theirs: isAnswered ? theirs : null, sendingUntil: new Date(now + SENDING_MS).toISOString() });
+      return store.pendingChanges.keep(actor, { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt, state: "sending", why: null, theirs: isAnswered ? theirs : null, sendingUntil: new Date(Date.parse(askedAt) + SENDING_MS).toISOString() });
     });
-    if (!values.has("state")) nameShownState(store, actor, row, named, new Date(now));
+    if (!values.has("state")) nameShownState(store, actor, row, named, askedAt);
     const target = { ...addressOf(store, row), remoteUpdatedAt: readAt(row), base, shown, shownState: shown?.state === undefined ? undefined : earlier.get("state")?.value };
     return { row, edit, target, actor, write: new IssueWrite(store, row.id, actor), changes };
   });
@@ -275,10 +276,9 @@ export function fieldsUnderWay<Field extends string>(store: Store, issueId: stri
  * Keeps the values an edit sets back to those the issue shows while a change of them is on its way: each waits, as the newest of its value.
  * GitHub is not asked now, as what it holds may be about to change; the first sync once that send is over makes it, or finds it held.
  */
-export function setBack(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit): void {
+export function setBack(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, askedAt: string): void {
   const values = valuesOf(edit);
   const base = recordBase(store, row, values.keys());
-  const askedAt = new Date().toISOString();
   store.transaction(() => {
     for (const [field, value] of values) store.pendingChanges.keep(actor, { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt, state: "waiting", why: UNDER_WAY, theirs: null });
   });
@@ -376,7 +376,7 @@ export function settleEdit(store: Store, asked: HumanEdit, untaken: readonly Not
     over.push(...ended);
     return ended.length > 0 || (written !== undefined && hasMoved(written)) ? { state: "applied_in_part", why: inPartOf(refused.names) } : { state: "refused", why: refusalOf(refused.names) };
   });
-  followOwnWrite(store, asked.actor, asked.row.id, answer);
+  followOwnWrite(store, asked.actor, asked.row.id, answer, asked.changes);
   return over;
 }
 
@@ -634,7 +634,7 @@ class IssueSend {
         // The value the Human answered to replace, and its token, are GitHub's from before this write.
         else this.note([change], { state: "conflict", why: refusalOf(refused.names), theirs: null });
       }
-      followOwnWrite(this.store, SYNCER, this.issueId, answer);
+      followOwnWrite(this.store, SYNCER, this.issueId, answer, changes);
     });
     const settled = (body: string): boolean => outcomeState(body).state === "settled";
     const after = this.store.getIssue(this.issueId)!;

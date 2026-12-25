@@ -110,6 +110,8 @@ export type HumanEditTarget = RemoteIssueAddress & {
   shown: Readonly<Record<string, unknown>> | undefined;
   /** The state with its status the person was shown and answered with a token: the value the edit is to replace, in place of `base`'s. Undefined with no such token. */
   shownState: FieldValue | undefined;
+  /** Whether the remote may ever have named a status of the issue: where it did not, an answer that names none is a server's that has none. */
+  isStatusRead: boolean;
 };
 
 /** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */
