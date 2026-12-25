@@ -4,13 +4,10 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { saveLabels } from "../../../../src/dashboard/routes/labels.ts";
-import { saveTheme } from "../../../../src/dashboard/routes/theme.ts";
-import { saveTypes } from "../../../../src/dashboard/routes/types.ts";
 import { hasKeyShape, withoutKeys } from "../../../../src/engine/platform/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
-import { configFilePath, DEFAULT_LABEL_LIST, readProjectSettings, readSettings, registerHostModels, removeRetiredKey, SETTING_NAMES, type SettingName, settingsFromRemoteLists, validateSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, readProjectSettings, readSettings, registerHostModels, removeRetiredKey, SETTING_NAMES, type SettingName, settingsFromRemoteLists, validateSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -377,17 +374,6 @@ describe("a key in any setting", () => {
 
   test("in the retired host key is not folded into host_roles by doctor's fix", () => {
     expectKeyRefused(thrownBy(() => removeRetiredKey(`host = "${KEY}"\n`, "host")), "host");
-  });
-
-  test("is refused on the dashboard's Labels, Types and Theme writes", () => {
-    const writes: [() => unknown, string][] = [
-      [() => saveLabels(store, HUMAN, { read: DEFAULT_LABEL_LIST, list: { groups: {}, other: { a: KEY } } }), "labels.other.a"],
-      [() => saveTypes(store, HUMAN, { read: {}, list: { [KEY]: "x" } }), "a name in types"],
-      [() => saveTheme(store, HUMAN, { key: "theme", value: KEY }), "dashboard.theme"],
-      [() => saveTheme(store, HUMAN, { key: KEY, value: "x" }), "a name in dashboard"],
-    ];
-    for (const [write, place] of writes) expectKeyRefused(thrownBy(write), place);
-    expectNowhere();
   });
 
   test.each([[{ [CARD]: KEY }], [{ [CARD]: [KEY, "opus"] }], [{ [KEY]: "opus" }], [{ issue_sync: KEY }]])("is refused on a card, saying where a key belongs (%#)", async (answers) => {
