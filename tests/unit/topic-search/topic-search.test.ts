@@ -1,7 +1,7 @@
 // The topic matcher over tmb's own concepts and areas: the rule it ranks by, one part at a time, and the
 // share of 611 kept queries that find the entry they want, which may not fall below its floor.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { areaTopic, conceptTopic, rankByTopic, SEARCHED_WORDS_MAX, searchedWordsNote, topicWords } from "../../../src/topic-search.ts";
+import { areaTopic, conceptTopic, distinctWordings, fuseRankings, rankByTopic, SEARCHED_WORDS_MAX, searchedWordsNote, topicWords } from "../../../src/topic-search.ts";
 import kept from "./fixtures/topic-queries.json";
 
 setDefaultTimeout(30_000);
@@ -234,6 +234,36 @@ describe("the kept concepts", () => {
   test("match a possessive as they match the word", () => {
     expect(namesFor("agent's")).toEqual(namesFor("agent"));
     expect(namesFor("agent’s")).toEqual(namesFor("agent"));
+  });
+});
+
+describe("several rankings as one", () => {
+  const fused = (...lists: string[][]) => fuseRankings(lists.map((list) => list.map((id) => ({ id }))), ({ id }) => id).map(({ id }) => id);
+
+  test("an entry two lists hold in the middle leads those only one holds higher", () => {
+    expect(fused(["a", "b", "both"], ["c", "d", "both"])).toEqual(["both", "a", "c", "b", "d"]);
+  });
+
+  test("equal scores keep the order first met, rank by rank and list by list", () => {
+    expect(fused(["a", "b"], ["c", "d"])).toEqual(["a", "c", "b", "d"]);
+    expect(fused(["a", "b"], ["b", "a"])).toEqual(["a", "b"]);
+  });
+
+  test("scores equal as fractions are equal: 1/10 + 1/15 is 1/6", () => {
+    const filler = (name: string, count: number) => Array.from({ length: count }, (_, i) => `${name}${i}`);
+    const order = fused(["first"], [...filler("x", 4), "twice"], [...filler("y", 9), "twice"]);
+    expect(order.indexOf("first")).toBeLessThan(order.indexOf("twice"));
+  });
+
+  test("one list is left as it is, and no list or empty ones give nothing", () => {
+    expect(fused(["b", "a", "c"])).toEqual(["b", "a", "c"]);
+    expect(fused()).toEqual([]);
+    expect(fused([], ["a"], [])).toEqual(["a"]);
+    expect(fused([], [])).toEqual([]);
+  });
+
+  test("a wording repeated in another case or spacing counts once, as first written", () => {
+    expect(distinctWordings(["Retry a payment", " retry a Payment ", "card declined"])).toEqual(["Retry a payment", "card declined"]);
   });
 });
 

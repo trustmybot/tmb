@@ -93,6 +93,42 @@ export const SEARCHED_WORDS_MAX = 12;
 /** Whether an entry of this name is the one the query names, whatever the case. */
 export const isNamedAs = (query: string, name: string): boolean => name.toLowerCase() === query.trim().toLowerCase();
 
+/** The K of reciprocal rank fusion: 5 was best or near best on two sets of queries over tmb's own graph, and 0, 20 and 60 were within 3 points. */
+const FUSION_K = 5;
+
+/** Sums that are equal as fractions, such as 1/10 + 1/15 and 1/6, differ by less than this as floating-point numbers. */
+const EQUAL_SCORE_GAP = 1e-12;
+
+/**
+ * Several rankings of the same kind of entry as one, by reciprocal rank fusion: an entry scores the sum of
+ * 1 / (K + rank) over the lists that hold it, the highest first. Equal scores keep the order in which they
+ * are first met, going rank by rank and in each rank list by list.
+ */
+export function fuseRankings<T>(lists: readonly (readonly T[])[], keyOf: (entry: T) => string): T[] {
+  const fused = new Map<string, { entry: T; score: number }>();
+  const longest = Math.max(0, ...lists.map(({ length }) => length));
+  for (let i = 0; i < longest; i += 1) {
+    for (const list of lists) {
+      if (i >= list.length) continue;
+      const entry = list[i]!;
+      const key = keyOf(entry);
+      const score = (fused.get(key)?.score ?? 0) + 1 / (FUSION_K + i + 1);
+      fused.set(key, { entry: fused.get(key)?.entry ?? entry, score });
+    }
+  }
+  return [...fused.values()].sort((a, b) => (Math.abs(b.score - a.score) < EQUAL_SCORE_GAP ? 0 : b.score - a.score)).map(({ entry }) => entry);
+}
+
+/** The wordings of one question, each once: case and the space around it aside, the first as written. */
+export function distinctWordings(wordings: readonly string[]): string[] {
+  const distinct = new Map<string, string>();
+  for (const wording of wordings) {
+    const key = wording.trim().toLowerCase();
+    if (!distinct.has(key)) distinct.set(key, wording);
+  }
+  return [...distinct.values()];
+}
+
 const orAll = (some: string[], all: readonly string[]): string[] => (some.length > 0 ? some : [...all]);
 
 /** `words` without question words, then without one-letter words, each kind kept when nothing else is left. */

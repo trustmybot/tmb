@@ -77,3 +77,34 @@ describe.each([
     expect(card).toMatchObject({ codeType: "product", possibleCallers: [], possibleCallees: [], more: { possibleCallers: 0, possibleCallees: 0 } });
   });
 });
+
+// The shape of v0.1.0-dev.45.gh124: an area also lists its symbols under the former name, with a toJSON of its own.
+test("an answer with both names reads as the new one alone, and an area written back gives one input", () => {
+  const symbols = [{ ...PLACED, present: true }];
+  const placements = Object.defineProperty([...symbols], "toJSON", { value: (key: string) => (key === "placements" ? undefined : [...symbols]) });
+  const area = { name: "billing", purpose: "Invoices.", include: [], exclude: [], symbols, placements };
+  const hit = Object.defineProperty({ kind: "symbol", name: "cartTotal", codeType: "product" }, "lane", { value: "product", enumerable: false });
+  const inputs: object[] = [];
+  const both = {
+    listAreas: () => [area],
+    find: () => [hit],
+    upsertArea: (_db: unknown, _actor: unknown, input: object) => {
+      inputs.push(input);
+      return { area };
+    },
+  } as unknown as typeof newest;
+  const reads = readsInNewNames(() => both);
+
+  const [read] = reads.listAreas(db);
+  expect<unknown>(read).toStrictEqual({ name: "billing", purpose: "Invoices.", include: [], exclude: [], symbols });
+  expect(JSON.parse(JSON.stringify(read)).symbols).toEqual(symbols);
+  expect<unknown>(reads.find(db, newest.BASE_LAYER, "cartTotal")).toStrictEqual([{ kind: "symbol", name: "cartTotal", codeType: "product" }]);
+
+  // As tmb reads it, then as the package itself answers it.
+  for (const given of [read!, area]) reads.upsertArea(db, ACTOR, { ...given, parent: undefined }, "HEAD");
+  expect(inputs).toHaveLength(2);
+  for (const input of inputs) {
+    expect(input).not.toHaveProperty("symbols");
+    expect(input).toMatchObject({ placements: symbols });
+  }
+});
