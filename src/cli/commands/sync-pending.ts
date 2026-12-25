@@ -1,6 +1,6 @@
 // `tmb sync pending`: the Human's changes to mirrored issues that GitHub did not take, and, on a terminal, their answer to each.
 // An answer is the same issue_update the dashboard sends, as the Human. With no terminal nothing is asked, so an agent changes nothing.
-import { ConflictError, counted, HandlerError, type IssueUpdateResult, type ListedPendingChange, listPending, type PendingItem, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
+import { ConflictError, HandlerError, type IssueUpdateResult, type ListedPendingChange, listPending, type PendingItem, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
 import { type Ask, HUMAN, type Output } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
 

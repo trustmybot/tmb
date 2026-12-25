@@ -1,4 +1,6 @@
 // `tmb doctor` names a change to a mirrored issue that waited more than a day, or whose issue is gone.
+import { appendFileSync } from "node:fs";
+import path from "node:path";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { runChecks, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import { env, HUMAN, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
@@ -44,4 +46,10 @@ test("names each older one and each whose issue is gone, with the command, and t
     },
   ]);
   expect(sessionStartLine(env())).toBe(before);
+});
+
+test("still names it when the config file does not parse", () => {
+  waiting(1, "2026-11-01T00:00:00.000Z");
+  appendFileSync(path.join(project, ".tmb", "config.toml"), 'checks = = ["x"]\n');
+  expect(findings()).toMatchObject([{ status: "warn", details: [expect.stringContaining('title of "Issue 1"')] }]);
 });

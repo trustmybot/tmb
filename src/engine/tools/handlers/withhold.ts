@@ -3,7 +3,7 @@
 // record keeps every word, and the code's own logic reads it there; only the answers go through here.
 import type { Comment, FailedCheck, Issue, IssueProgress, IssueSummary, PullRequest, PullRequestReview, SearchHit, StoredEvent, Store } from "../../record/index.ts";
 import { reviewWriterOf, strangerOf, TEXT_WITHHELD, type Writer, writerOf } from "../../session/index.ts";
-import { type LoginsByRepo, loginsByRepo } from "../../workspace/index.ts";
+import { type LoginsByRepo, loginsByRepo, type Settings } from "../../workspace/index.ts";
 import type { ShownPendingChange } from "../errors.ts";
 
 /** What stands in an answer beside a text left out. */
@@ -43,8 +43,12 @@ const WORDS = {
 export class TextWithholder {
   private readonly logins: LoginsByRepo;
 
-  constructor(private readonly store: Store) {
-    this.logins = loginsByRepo(store);
+  /** `settings` are the ones in force, for a caller that holds them already, as when the config file cannot be read. */
+  constructor(
+    private readonly store: Store,
+    settings?: Settings,
+  ) {
+    this.logins = loginsByRepo(store, settings);
   }
 
   /** Whether an issue's text was written on the remote by someone other than the project's account. */
