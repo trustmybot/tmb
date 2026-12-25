@@ -1,5 +1,5 @@
-// The search by topic over one repo's code graph: the concepts and areas about it, ranked together, and
-// code-graph's own find for the code. searchCode answers every caller, such as code_search and `tmb search`.
+// The search by topic over one repo's code graph: the concepts and areas about it, those asked for
+// ranked together, and code-graph's own find for the code. searchCode answers every caller, such as code_search and `tmb search`.
 import type { Database } from "bun:sqlite";
 import { areaTopic, conceptTopic, rankByTopic, splitAskedAs, topicWords } from "../../../topic-search.ts";
 import { type Area, areaFilter, areasOf, type Concept, type ConceptKind, conceptPage, find, type Hit, listAreas, listConcepts, symbolAreaFilter, TESTS_AREA } from "../../graph/index.ts";
@@ -60,17 +60,17 @@ function topicOf(entry: TopicEntry): ReturnType<typeof areaTopic> {
 }
 
 /**
- * The concepts and areas about `words`, best first. Both kinds are ranked as one list, so a word's rarity
- * is counted over the same entries for each and their scores compare.
+ * The topics of the kinds in `types` about `words`, best first. The kinds asked for are ranked as one list,
+ * so their scores compare, and no other kind is in it: which words any entry holds decides what matches.
  */
-function rankTopics(db: Database, words: string, areas: readonly Area[]): TopicEntry[] {
+function rankTopics(db: Database, words: string, areas: readonly Area[], types: readonly SearchedKind[]): TopicEntry[] {
   if (topicWords(words).length === 0) return [];
-  const concepts = listConcepts(db);
+  const concepts = types.includes("concept") ? listConcepts(db) : [];
   const areasByPath = areasOf(db, concepts.flatMap(({ anchors }) => anchors.map(({ path }) => path)));
   const mainAreas = ({ anchors }: Concept) => [...new Set(anchors.flatMap(({ path, present }) => (present ? (areasByPath.get(path)?.slice(0, 1) ?? []) : [])))];
   const entries: TopicEntry[] = [
     ...concepts.map((concept) => ({ kind: "concept" as const, name: concept.name, concept, areas: mainAreas(concept) })),
-    ...areas.map((area) => ({ kind: "area" as const, name: area.name, area })),
+    ...(types.includes("area") ? areas : []).map((area) => ({ kind: "area" as const, name: area.name, area })),
   ];
   return rankByTopic(words, entries, topicOf);
 }
@@ -125,7 +125,7 @@ export function searchCode(db: Database, layer: string, question: CodeSearchQues
   if (!types.includes("concept") && !types.includes("area")) {
     return { code, ...(area !== undefined && code?.length === 0 ? { note: `No code in the area ${area} matches; search again without the area.` } : {}) };
   }
-  const ranked = rankTopics(db, words, areas).filter(({ kind }) => types.includes(kind));
+  const ranked = rankTopics(db, words, areas, types);
   const shown = (entries: TopicEntry[]): CodeSearchAnswer => ({ topics: entries.slice(0, limit).map(found), ...(code === undefined ? {} : { code }) });
   if (area === undefined) return shown(ranked);
 

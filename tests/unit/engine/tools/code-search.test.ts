@@ -127,6 +127,16 @@ describe("a search by topic", () => {
     expect(names(search({ words: "mail", types: ["concept"] }).topics)).toEqual(["Checkout"]);
   });
 
+  test("one kind asked for is ranked alone: an area is found by another form of its name although a concept holds the word", async () => {
+    await graphAreaUpsert(store, PLANNER, { name: "syncer", purpose: "Keeps the copies equal.", include: ["src/mail/**"] }, context());
+    await graphConceptUpsert(store, PLANNER, { name: "Remote sync", kind: "flow", body: "Receipts are copied.", anchors: ["src/mail/send.ts"] }, context());
+    const syncer = { kind: "area", name: "syncer", purpose: "Keeps the copies equal." } as const;
+    expect(search({ words: "sync", types: ["area"] })).toEqual({ topics: [syncer] });
+    expect(search({ words: "sync", types: ["area"], area: "syncer" })).toEqual({ topics: [syncer] });
+    expect(search({ words: "sync", types: ["area"], area: "pricing" }).outside).toEqual([{ kind: "area", name: "syncer" }]);
+    expect(names(search({ words: "sync" }).topics)).toEqual(["Remote sync"]);
+  });
+
   test("words that match nothing, or are only punctuation, give two empty lists", () => {
     expect(search({ words: "zzqqxx" })).toEqual({ topics: [], code: [] });
     expect(search({ words: "?" }).topics).toEqual([]);
