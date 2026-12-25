@@ -1,15 +1,16 @@
-// `tmb skill`: list the skills the record holds, vet a published one, install, restore or remove one
-// (trustmybot/tmb#437, #112). Installing and removing are the Human's alone, with no tool: the human
-// gate runs them only on a terminal after the Human types yes. Vetting reads only, and a restore
-// copies only files the Human approved, so neither asks. The skill's folders are those the project's
+// `tmb skill`: list the skills the record holds, vet a published one or make a draft of it, install,
+// restore or remove one (trustmybot/tmb#437, #112). Installing and removing are the user's alone, with
+// no tool: the human gate runs them only on a terminal after the user types yes. Vetting reads only, a
+// draft is read by no host, and a restore copies only files the user approved, so none of them asks. The skill's folders are those the project's
 // hosts read project skills from, which their adapters know; the engine does the rest.
 import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
 import {
+  draftCommandOf,
+  draftPublishedSkill,
+  hashOnDisk,
   heldFolders,
   hostsSetUp,
-  installCommandOf,
-  installProjectSkill,
-  installPublishedSkill,
+  installSkill,
   isSkillName,
   listProjectSkills,
   openProjectStore,
@@ -18,13 +19,20 @@ import {
   type ProjectSkillRemoval,
   PROJECT_SKILL_SOURCE,
   projectRootOf,
+  publishedSkillSource,
   type PublishedSkillSource,
   type PublishedSkillVet,
+  publishedSourceOf,
   readSettings,
   removeSkill,
   restoreSkills,
   runningName,
+  SKILL_DRAFTS_DIR,
+  type SkillDraft,
+  type SkillEvalScores,
   skillInForce,
+  skillInstallSource,
+  type SkillInstallSource,
   type SkillRestoreResult,
   skillTargets,
   type Store,
@@ -41,7 +49,8 @@ import { skillReaders } from "./skill-hosts.ts";
 type SkillRequest =
   | { readonly action: "list"; readonly json: boolean }
   | { readonly action: "vet"; readonly url: string; readonly path?: string; readonly ref?: string; readonly json: boolean }
-  | { readonly action: "install"; readonly name: string; readonly roles: readonly string[]; readonly from?: PublishedSkillSource; readonly json: boolean }
+  | { readonly action: "draft"; readonly from: PublishedSkillSource; readonly json: boolean }
+  | { readonly action: "install"; readonly name: string; readonly roles: readonly string[]; readonly json: boolean }
   | { readonly action: "restore"; readonly json: boolean }
   | { readonly action: "remove"; readonly name: string; readonly json: boolean };
 
@@ -51,7 +60,9 @@ function skillLine(skill: ProjectSkill): string {
   return `${skill.name}${state}\n  source: ${skill.source ?? "(none)"}\n  roles: ${skill.roles.length > 0 ? skill.roles.join(" ") : "(none)"}`;
 }
 
-/** What a vet found, ending with the install command pinned to its commit. */
+const installCommandOf = (name: string) => `${runningName()} skill install ${name} --role <role>`;
+
+/** What a vet found, ending with the draft command pinned to its commit. */
 function vetLines(vet: PublishedSkillVet): string {
   const files = vet.files.map((file) => `    ${file.path}  ${file.size} bytes`);
   return [
@@ -62,8 +73,16 @@ function vetLines(vet: PublishedSkillVet): string {
     `  files:`,
     ...files,
     `  allowed-tools: ${vet.allowedTools ?? "(none)"}`,
-    "Read the files before you install. To install it, pinned to this commit, with the roles it serves:",
-    `  ${vet.install}`,
+    "Read the files first. To make a draft of it, pinned to this commit, which the planner fits to tmb and the project's hosts before you install it:",
+    `  ${vet.draft}`,
+  ].join("\n");
+}
+
+/** What a draft was made of, and the steps that follow. */
+function draftLines({ name, relative, origin }: SkillDraft): string {
+  return [
+    `Made a draft of ${name} in ${relative}${origin === null ? "" : `, from ${publishedSkillSource(origin.url, origin.path, origin.commit)}`}. No host reads it, and nothing is recorded.`,
+    `The planner fits it to tmb and to the project's hosts and gives it a test case; then the user runs \`${installCommandOf(name)}\`.`,
   ].join("\n");
 }
 
@@ -75,7 +94,10 @@ function restoreLines({ restored, left, unrestorable }: SkillRestoreResult): str
     ...unrestorable.map(({ name, source, reason, error }) => {
       if (reason === "failed") return `Could not restore ${name}: ${error}`;
       const why = reason === "no_hash" ? "an older tmb installed it and recorded no hash of its files" : "no copy has the approved files";
-      return `Could not restore ${name}: ${why}; the user runs \`${installCommandOf(name, source)}\` again.`;
+      // Its approved files are the fitted ones, which its commit does not hold.
+      const origin = publishedSourceOf(source ?? "");
+      const next = origin === null ? "" : `make the draft again with \`${draftCommandOf(origin)}\` and fit it, then `;
+      return `Could not restore ${name}: ${why}; ${next}the user runs \`${installCommandOf(name)}\` again.`;
     }),
   ];
   return lines.length === 0 ? "Every installed skill is in the skill folder of every host set up." : lines.join("\n");
@@ -90,50 +112,90 @@ function removalLines(name: string, { folders, kept }: ProjectSkillRemoval, publ
   ].join("\n");
 }
 
-/** The skill named after `skill install` or `skill remove`, past the options and their values. */
-function namedSkill(args: readonly string[]): string | undefined {
-  return args.find((arg, index) => !arg.startsWith("--") && !["--role", "--from", "--path", "--commit"].includes(args[index - 1] ?? ""));
+const INSTALL_OPTIONS = { role: { type: "string", multiple: true }, from: { type: "string" }, path: { type: "string" }, commit: { type: "string" } } as const;
+
+/**
+ * True when `argv` is a `skill install --from`, which is refused whoever runs it: the gate then asks
+ * no yes, so an agent, too, reads which command to run in its place.
+ */
+export function isRefusedSkillInstall(argv: readonly string[]): boolean {
+  const [command, action, ...rest] = argv;
+  if (command !== "skill" || action !== "install") return false;
+  try {
+    return parseWithJson(rest, INSTALL_OPTIONS).values.from !== undefined;
+  } catch (error) {
+    if (error instanceof UsageError) return false;
+    throw error;
+  }
+}
+
+/** The newest scores any host's evaluator holds for the skill `name`. */
+function lastScores(projectDir: string, name: string): SkillEvalScores | null {
+  const scores = HOST_ADAPTERS.flatMap((adapter) => adapter.evaluateSkill?.lastScores?.(projectDir, name) ?? []);
+  return scores.sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null;
+}
+
+/** What the user approves beside the folders: where the files come from, the roles and the last evaluation. */
+function installPlanLines(projectDir: string, name: string, roles: readonly string[], { relative, folder, draft, origin }: SkillInstallSource): string[] {
+  const scores = lastScores(projectDir, name);
+  const changed = scores !== null && scores.sha256 !== null && scores.sha256 !== hashOnDisk(folder);
+  const evaluated =
+    scores === null
+      ? "none, so it has no scores"
+      : `${scores.withSkill.toFixed(2)} with the skill, ${scores.withoutSkill.toFixed(2)} without it, in the run of ${scores.startedAt}${changed ? "; the files have changed since that run" : ""}`;
+  return [
+    `Files: ${draft ? "the draft in " : ""}${relative}`,
+    `Origin: ${origin === null ? "written in the project" : publishedSkillSource(origin.url, origin.path, origin.commit)}`,
+    `Roles: ${roles.length === 0 ? "(none)" : [...new Set(roles)].join(", ")}`,
+    `Last evaluation: ${evaluated}`,
+  ];
 }
 
 /**
- * The lines before the Human's yes to `skill install` or `skill remove`: each folder it writes to or
- * deletes, with the hosts that read it. Empty when there is no such plan, as with no record, no host
- * or no skill to remove: the command then refuses in its own words.
+ * The lines before the user's yes to `skill install` or `skill remove`: each folder it writes to or
+ * deletes, with the hosts that read it, and for an install what is approved. Empty when there is no
+ * such plan, as with no record, no host or no skill to take: the command then refuses in its own words.
  */
 export function skillPlanLines(cwd: string, argv: readonly string[]): string[] {
   const [, action, ...rest] = argv;
-  const name = namedSkill(rest);
-  if (name === undefined || !isSkillName(name)) return [];
-  const projectDir = projectRootOf(cwd);
-  const opened = openProjectStore(projectDir, { create: false });
-  if (!opened.ok) return [];
   try {
-    const readers = skillReaders(opened.store, HOST_ADAPTERS);
-    const targets = skillTargets(readers.map(({ skills }) => skills), projectDir, name);
-    const held = skillInForce(opened.store, name);
-    if (targets.length === 0 || (action === "remove" && held === undefined)) return [];
-    const holding = held === undefined ? [] : heldFolders(held, targets);
-    const folders = action === "remove" ? holding : withFolders(targets.map(({ relative }) => relative), holding);
-    const readBy = (relative: string) => {
-      const hosts = targets.find((target) => target.relative === relative)?.hosts ?? [];
-      const names = readers.filter(({ skills }) => hosts.includes(skills)).map((reader) => reader.name);
-      return names.length === 0 ? "read by no host set up" : `read by ${names.join(", ")}`;
-    };
-    const opening = action === "remove" ? `Removing ${name} deletes its copy in each of these folders; a copy edited since you approved it is kept:` : `Installing ${name} puts the same files in each of these folders:`;
-    return [opening, ...folders.map((relative) => `  ${relative}  (${readBy(relative)})`)];
+    const { values, positionals } = parseWithJson(rest, action === "install" ? INSTALL_OPTIONS : {});
+    const [name] = positionals;
+    if (name === undefined || !isSkillName(name)) return [];
+    const projectDir = projectRootOf(cwd);
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) return [];
+    try {
+      const readers = skillReaders(opened.store, HOST_ADAPTERS);
+      const hosts = readers.map(({ skills }) => skills);
+      const targets = skillTargets(hosts, projectDir, name);
+      const held = skillInForce(opened.store, name);
+      if (targets.length === 0 || (action === "remove" && held === undefined)) return [];
+      const holding = held === undefined ? [] : heldFolders(held, targets);
+      const readBy = (relative: string) => {
+        const reading = targets.find((target) => target.relative === relative)?.hosts ?? [];
+        const names = readers.filter(({ skills }) => reading.includes(skills)).map((reader) => reader.name);
+        return names.length === 0 ? "read by no host set up" : `read by ${names.join(", ")}`;
+      };
+      const folderLines = (folders: readonly string[]) => folders.map((relative) => `  ${relative}  (${readBy(relative)})`);
+      if (action === "remove") return [`Removing ${name} deletes its copy in each of these folders; a copy edited since you approved it is kept:`, ...folderLines(holding)];
+      const source = skillInstallSource(opened.store, hosts, projectDir, name);
+      const roles = "role" in values && Array.isArray(values.role) ? values.role : [];
+      return [`Installing ${name} puts the same files in each of these folders:`, ...folderLines(withFolders(targets.map(({ relative }) => relative), holding)), ...installPlanLines(projectDir, name, roles, source)];
+    } finally {
+      opened.store.close();
+    }
   } catch (error) {
-    if (error instanceof ValueError) return [];
+    if (error instanceof ValueError || error instanceof UsageError) return [];
     throw error;
-  } finally {
-    opened.store.close();
   }
 }
 
 export class SkillCommand extends ParsedCommand<SkillRequest> {
   readonly name = "skill";
-  readonly summary = "List, vet, install, restore and remove the project's skills";
+  readonly summary = "List, vet, draft, install, restore and remove the project's skills";
   readonly listing = listed("Project");
-  override readonly actions = ["list", "vet", "install", "restore", "remove"] as const;
+  override readonly actions = ["list", "vet", "draft", "install", "restore", "remove"] as const;
 
   constructor(
     private readonly context: RecordContext,
@@ -148,16 +210,17 @@ export class SkillCommand extends ParsedCommand<SkillRequest> {
                             attached to
   tmb skill vet --from <git url> [--path <folder>] [--ref <ref>]
                             Fetch a published skill into a temporary folder and report its
-                            commit, files and allowed-tools, with the install command pinned to
+                            commit, files and allowed-tools, with the draft command pinned to
                             that commit; records nothing
+  tmb skill draft --from <git url> [--path <folder>] --commit <sha>
+                            Copy a published skill at that commit into ${SKILL_DRAFTS_DIR}/<name>,
+                            which no host reads, for the planner to fit; records nothing
   tmb skill install <name> --role <role> [--role <role>...]
-                            Copy the skill into the skill folder of every host set up and attach
-                            it to the roles; again, it replaces the roles, and an edit made to
-                            one copy is approved and copied to the others (the user only, on a
-                            terminal)
-  tmb skill install <name> --role <role>... --from <git url> [--path <folder>] --commit <sha>
-                            Install a published skill at that commit into the skill folder of
-                            every host set up, kept out of git (the user only, on a terminal)
+                            Check the skill's draft in ${SKILL_DRAFTS_DIR}/<name>, copy it into the
+                            skill folder of every host set up, attach it to the roles and delete
+                            the draft; a published skill is kept out of git. With no draft, an
+                            installed skill's roles are replaced, and an edit made to one copy is
+                            approved and copied to the others (the user only, on a terminal)
   tmb skill restore         Copy each installed skill into the skill folders that lack it, as
                             after a host is added; copies only files the user approved, so it
                             asks no yes, and changes no folder that is there
@@ -181,21 +244,25 @@ ${JSON_NOTE}`;
         if (values.from === undefined) throw new UsageError("skill vet needs --from <git url>");
         return { action, url: values.from, ...(values.path === undefined ? {} : { path: values.path }), ...(values.ref === undefined ? {} : { ref: values.ref }), json: values.json === true };
       }
+      case "draft": {
+        const { values, positionals } = parseWithJson(rest, { from: { type: "string" }, path: { type: "string" }, commit: { type: "string" } });
+        if (positionals.length > 0) throw new UsageError("skill draft takes no skill name; it reads the name from the source's SKILL.md");
+        if (values.from === undefined) throw new UsageError("skill draft needs --from <git url>; a skill written in the project is drafted by writing its folder");
+        if (values.commit === undefined) throw new UsageError("skill draft needs --commit <sha>, the commit `skill vet` printed, so the draft is pinned to what was vetted");
+        return { action, from: { url: values.from, commit: values.commit, ...(values.path === undefined ? {} : { path: values.path }) }, json: values.json === true };
+      }
       case "install": {
-        const { values, positionals } = parseWithJson(rest, { role: { type: "string", multiple: true }, from: { type: "string" }, path: { type: "string" }, commit: { type: "string" } });
+        const { values, positionals } = parseWithJson(rest, INSTALL_OPTIONS);
+        if (values.from !== undefined) {
+          const draft = draftCommandOf({ url: values.from, ...(values.path === undefined ? {} : { path: values.path }), ...(values.commit === undefined ? {} : { commit: values.commit }) });
+          throw new UsageError(`skill install takes no --from: a published skill is never installed directly. Make a draft of it with \`${draft}\`; the planner fits the draft first, then the user installs it by its name`);
+        }
+        if (values.path !== undefined || values.commit !== undefined) throw new UsageError("skill install takes no --path or --commit; `skill draft` does");
         const [name, ...extra] = positionals;
         if (name === undefined || extra.length > 0) throw new UsageError("skill install needs one skill name");
         const roles = values.role ?? [];
         if (roles.length === 0) throw new UsageError("skill install needs --role <role>, once for each role the skill is attached to, so no skill is left unused");
-        if (values.from === undefined) {
-          if (values.path !== undefined || values.commit !== undefined) throw new UsageError("skill install takes --path and --commit only with --from <git url>");
-          return { action, name, roles, json: values.json === true };
-        }
-        if (values.commit === undefined) {
-          throw new UsageError("skill install --from needs --commit <sha>, the commit `skill vet` printed, so the install is pinned to what was vetted");
-        }
-        const from = { url: values.from, commit: values.commit, ...(values.path === undefined ? {} : { path: values.path }) };
-        return { action, name, roles, from, json: values.json === true };
+        return { action, name, roles, json: values.json === true };
       }
       case "restore": {
         const { values, positionals } = parseWithJson(rest, {});
@@ -246,6 +313,11 @@ ${JSON_NOTE}`;
       print(vet, vetLines(vet));
       return 0;
     }
+    if (request.action === "draft") {
+      const draft = draftPublishedSkill(hosts, projectDir, request.from);
+      print({ name: draft.name, folder: draft.relative, origin: draft.origin }, draftLines(draft));
+      return 0;
+    }
     if (request.action === "restore") {
       const result = restoreSkills(store, hosts, projectDir, HUMAN);
       print(result, restoreLines(result));
@@ -253,11 +325,9 @@ ${JSON_NOTE}`;
       return result.left.length === 0 && result.unrestorable.length === 0 ? 0 : 1;
     }
     if (request.action === "install") {
-      const skill =
-        request.from === undefined
-          ? installProjectSkill(store, hosts, projectDir, request.name, request.roles, HUMAN)
-          : installPublishedSkill(store, hosts, projectDir, request.name, request.roles, request.from, HUMAN);
+      const { skill, draftLeft } = installSkill(store, hosts, projectDir, request.name, request.roles, HUMAN);
       print(skill, `Installed ${skill.name}.\n${skillLine(skill)}`);
+      if (draftLeft !== null) output.err(`tmb skill: ${skill.name} is installed, but its draft was not deleted: ${draftLeft}. Delete ${SKILL_DRAFTS_DIR}/${skill.name} and what is beside it.`);
       this.writeAgentFiles(store, projectDir, request.json);
       return 0;
     }

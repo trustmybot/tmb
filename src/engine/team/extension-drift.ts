@@ -4,11 +4,10 @@
 // record does not hold, which no work is routed to.
 // Where the host keeps its skill and agent folders and what tmb's mark is are the adapter's: this
 // file names no host path.
-import { statSync } from "node:fs";
 import path from "node:path";
 import type { Actor, ExtensionKind, Store } from "../record/index.ts";
 import { brokenDetail, listProjectSkills, sha256Of } from "./project-skills.ts";
-import { hashOnDisk, type ProjectSkillHost, skillTargets } from "./skill-copies.ts";
+import { hashOnDisk, isFile, type ProjectSkillHost, skillTargets } from "./skill-copies.ts";
 import { MISSING_DETAIL } from "./skill-restore.ts";
 
 /** An agent file in the host's agent folder: the role it names, its path, and whether tmb wrote it. */
@@ -52,14 +51,6 @@ export type MissingProjectSkills = {
   /** In some hosts' folders and not in others, so only named. */
   incomplete: string[];
 };
-
-function isFile(file: string): boolean {
-  try {
-    return statSync(file).isFile();
-  } catch {
-    return false;
-  }
-}
 
 /** True when the drift holds nothing: the record and the disk agree. */
 export function noDrift(drift: ExtensionDrift): boolean {

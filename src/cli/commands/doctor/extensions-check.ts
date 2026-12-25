@@ -2,7 +2,7 @@
 // project skills whose skill file is gone, and skill folders or agent files the record does not
 // hold, which no work is routed to. It reads only and is a warning at most.
 import path from "node:path";
-import { extensionDrift, hostsSetUp, type ExtensionDiskHost, installCommandOf, noDrift, PROJECT_SKILL_SOURCE, publishedSourceOf, type Settings, shellWord, shownSource, skillInForce, SKILLS, type Store } from "../../../engine/index.ts";
+import { draftCommandOf, extensionDrift, hostsSetUp, type ExtensionDiskHost, noDrift, PROJECT_SKILL_SOURCE, publishedSourceOf, type Settings, shellWord, shownSource, skillInForce, SKILLS, type Store } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural } from "./use.ts";
 
@@ -19,7 +19,7 @@ function diskHostsOf(env: DoctorEnv, settings: Settings): ExtensionDiskHost[] {
   });
 }
 
-/** The vet command for a published skill's recorded source, `<url>#<path>@<sha>`, at its commit, quoted as vet's install line is. */
+/** The vet command for a published skill's recorded source, `<url>#<path>@<sha>`, at its commit, quoted as vet's draft line is. */
 function vetCommandOf(tmb: string, source: string): string {
   const from = publishedSourceOf(source);
   if (from === null) return `${tmb} skill vet --from <git url>`;
@@ -27,27 +27,26 @@ function vetCommandOf(tmb: string, source: string): string {
 }
 
 /**
- * What settles a broken skill row. A project skill is restored and installed again; a published one
- * cannot be, as an install refuses a published skill without its source: it is removed, then vetted
- * and installed again from its source.
+ * What settles a broken skill row. A project skill is restored and installed again; a published one is
+ * removed, then vetted again at its source, as its folder may hold other files by now.
  */
 function brokenSkillAdvice(tmb: string, store: Store, name: string): string {
   const row = store.listExtensions({ kind: "skill", state: "broken" }).find((extension) => extension.name === name);
   const source = (row === undefined ? null : shownSource(row)) ?? PROJECT_SKILL_SOURCE;
   if (source === PROJECT_SKILL_SOURCE) return `restore it and run \`${tmb} skill install ${name} --role <role>\`, or run \`${tmb} skill remove ${name}\``;
-  return `it is the published skill from ${source}: run \`${tmb} skill remove ${name}\`, then \`${vetCommandOf(tmb, source)}\` and the install command it prints`;
+  return `it is the published skill from ${source}: run \`${tmb} skill remove ${name}\`, then \`${vetCommandOf(tmb, source)}\` and the draft command it prints`;
 }
 
 /**
- * What settles a copy whose files are not the approved ones. The user approves an edit to a project
- * skill by installing it again; a published one is pinned to its commit, so its files are placed again.
+ * What settles a copy whose files are not the approved ones: the user approves the edit by installing
+ * the skill again, or the approved files are put back, a published skill's from a copy or a new draft.
  */
 function editedSkillAdvice(tmb: string, store: Store, name: string): string {
   const row = skillInForce(store, name);
-  const source = row === undefined ? null : shownSource(row);
-  const install = `\`${installCommandOf(name, source)}\``;
-  if (source === null || source === PROJECT_SKILL_SOURCE) return `the user runs ${install} again to approve the edit`;
-  return `it is a published skill, pinned to its commit: move the folder away, then run \`${tmb} skill restore\`, or the user runs ${install} again`;
+  const origin = publishedSourceOf((row === undefined ? null : shownSource(row)) ?? "");
+  const approve = `the user runs \`${tmb} skill install ${name} --role <role>\` again to approve the edit`;
+  if (origin === null) return approve;
+  return `${approve}, or move the folder away and run \`${tmb} skill restore\`; with no other copy, make the draft again with \`${draftCommandOf(origin)}\``;
 }
 
 /** Names each place the record and the disk disagree, for each host set up, with what settles it; ok when they agree. */

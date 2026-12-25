@@ -14,11 +14,13 @@ import {
   configFilePath,
   DEFAULT_HOST_ROLE,
   HandlerError,
+  hashOnDisk,
   openProjectStore,
   PROJECT_DIR_NAME,
   readSettings,
   type RepoPolicies,
   type SkillEvalCase,
+  type SkillEvalScores,
   type SkillEvalStart,
   type SkillEvalState,
   type SkillEvaluator,
@@ -51,8 +53,8 @@ const MCP_JSON = ".mcp.json";
 /** The line that ends the sanitized .mcp.json's text in the workspace scaffold script. */
 const MCP_JSON_END = "TMB_MCP_JSON_END";
 
-/** What a run's folder records of it, for `read`. */
-type RunRecord = { startedAt: string; skill: string; arms: string[] };
+/** What a run's folder records of it, for `read` and `lastScores`; an older build's run has no hash of the skill's files. */
+type RunRecord = { startedAt: string; skill: string; sha256?: string; arms: string[] };
 
 /** The lines of an arm's error output `read` returns when it fails. */
 const ERROR_TAIL_LINES = 20;
@@ -422,6 +424,7 @@ export class PluginEval implements SkillEvaluator {
     mkdirSync(runDir, { recursive: true });
     const scaffold = (own: string | null) =>
       "repos" in settings ? workspaceScaffoldScript(projectDir, server.tmbCommand, settings, own) : scaffoldScript(projectDir, server.tmbCommand, settings, own);
+    const sha256 = hashOnDisk(skillDir);
     const arms = [
       { arm: SKILL_EVAL.withSkill, withSkill: true },
       { arm: SKILL_EVAL.withoutSkill, withSkill: false },
@@ -430,7 +433,7 @@ export class PluginEval implements SkillEvaluator {
       const plugin = path.join(runDir, SKILL_EVAL.pluginsDir, arm);
       return { arm, plugin, tools: buildPlugin(plugin, skillDir, withSkill, server.entry, scaffold) };
     });
-    const record: RunRecord = { startedAt: now.toISOString(), skill: skillDir, arms: built.map(({ arm }) => arm) };
+    const record: RunRecord = { startedAt: now.toISOString(), skill: skillDir, ...(sha256 === null ? {} : { sha256 }), arms: built.map(({ arm }) => arm) };
     writeFileSync(path.join(runDir, SKILL_EVAL.runFile), `${JSON.stringify(record, null, 2)}\n`);
     for (const { arm, plugin, tools } of built) startArm(runDir, arm, plugin, tools, request);
     return { runId: runDir };
@@ -473,5 +476,19 @@ export class PluginEval implements SkillEvaluator {
       delta: deltaOf(withSkill.overall, withoutSkill.overall),
       reportPath: armFiles(runDir, SKILL_EVAL.withSkill).report,
     };
+  }
+
+  lastScores(projectDir: string, name: string): SkillEvalScores | null {
+    const runs = path.join(path.resolve(projectDir), SKILL_EVAL.runsDir);
+    if (!existsSync(runs)) return null;
+    // A run's folder is named by its start, so the names sort by time.
+    for (const id of readdirSync(runs).sort().reverse()) {
+      const runDir = path.join(runs, id);
+      const record = readJsonFile(path.join(runDir, SKILL_EVAL.runFile)) as Partial<RunRecord> | null | undefined;
+      if (typeof record?.skill !== "string" || typeof record.startedAt !== "string" || path.basename(record.skill) !== name) continue;
+      const state = this.read(runDir);
+      if (state.state === "done") return { startedAt: record.startedAt, withSkill: state.withSkill, withoutSkill: state.withoutSkill, sha256: record.sha256 ?? null };
+    }
+    return null;
   }
 }

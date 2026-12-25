@@ -1,17 +1,16 @@
-// A project skill (trustmybot/tmb#437): a skill the project writes in the folder its host reads
-// project skills from, without tmb's mark, which the Human installs and attaches to roles with
-// `tmb skill install` and removes with `tmb skill remove`. The record holds one `extensions` row
+// A project skill (trustmybot/tmb#437): a skill the project writes, without tmb's mark, which the user
+// installs and attaches to roles with `tmb skill install` (skill-install.ts) and removes with `tmb
+// skill remove`. The record holds one `extensions` row
 // per skill, kind skill and source `project`, whose attachments name its roles, approved file hash
 // and copies. Where each folder is and what tmb's mark is are the hosts': the adapters answer both,
 // so nothing here names a host.
 // A published skill (published-skills.ts) shares these rows' rules: it is listed, attached to roles,
 // restored, removed and held by name the same way, under its own source.
-import { rmSync, statSync } from "node:fs";
-import path from "node:path";
+import { rmSync } from "node:fs";
 import { withoutCredentials } from "../platform/index.ts";
 import { type Actor, type Extension, ROLES, type Store, ValueError } from "../record/index.ts";
 import { SKILL_NAME } from "./prompt-headers.ts";
-import { copyFolder, dropExcludeLine, filesHash, hashOnDisk, isLink, isThere, placeCopies, type ProjectSkillHost, type SkillTarget, skillTargets } from "./skill-copies.ts";
+import { copyFolder, dropExcludeLine, hashOnDisk, isThere, type ProjectSkillHost, type SkillTarget, skillTargets } from "./skill-copies.ts";
 
 /** The source an installed project skill is recorded under: written in the project, not published. */
 export const PROJECT_SKILL_SOURCE = "project";
@@ -184,51 +183,6 @@ export function attachableRoles(store: Store, roles: readonly string[]): string[
   return [...new Set(roles)];
 }
 
-/**
- * Installs the project skill `name` in each folder `hosts` read it from, attaches it to `roles`, and
- * returns its row; installed already, its roles are replaced. The approved files are those of the one
- * folder that holds the skill, of several that hold the same files, or of the one that differs from
- * the hash approved before, whose unedited copies then make way. Any other disagreement, a folder with
- * other files that the record does not hold, tmb's mark and an unknown role are refused, with nothing
- * recorded and every folder made here taken back.
- */
-export function installProjectSkill(store: Store, hosts: readonly ProjectSkillHost[], projectDir: string, name: string, roles: readonly string[], actor: Actor): ProjectSkill {
-  const skill = skillNameOf(name);
-  const attached = attachableRoles(store, roles);
-  const targets = skillTargets(hosts, projectDir, skill);
-  const row = store.findExtension("skill", skill, PROJECT_SKILL_SOURCE);
-  const held = row === null || row.state === "removed" ? null : row;
-  const approved = held === null ? null : sha256Of(held);
-  const holding = held === null ? [] : heldFolders(held, targets);
-
-  const holders: { relative: string; folder: string; hash: string }[] = [];
-  for (const { relative, folder, file } of targets) {
-    if (!existsFile(file)) continue;
-    if (hosts.some((host) => host.isTmbSkill(file))) throw new ValueError(`${path.relative(projectDir, file)} carries tmb's mark, so it is one of tmb's own skills, which tmb installs itself; a project skill is written without the mark under another name`);
-    holders.push({ relative, folder, hash: filesHash(folder) });
-  }
-  if (holders.length === 0) throw new ValueError(`there is no ${targets.map(({ file }) => path.relative(projectDir, file)).join(" or ")}; write the skill there first, then install it`);
-  refuseHeldName(store, skill, PROJECT_SKILL_SOURCE);
-
-  const edited = approved === null ? [] : holders.filter(({ hash }) => hash !== approved);
-  const source = new Set(holders.map(({ hash }) => hash)).size === 1 ? holders[0]! : edited.length === 1 ? edited[0]! : null;
-  if (source === null) throw new ValueError(`${holders.map(({ relative }) => relative).join(" and ")} hold different files, so tmb cannot tell which to install; keep the files you want in one of them, delete the others, then install again`);
-
-  const replace: string[] = [];
-  const others = withFolders(targets.map(({ relative }) => relative), holding).filter((relative) => isThere(copyFolder(projectDir, relative)));
-  for (const relative of others) {
-    const folder = copyFolder(projectDir, relative);
-    const hash = hashOnDisk(folder);
-    if (hash === source.hash) continue;
-    if (holding.includes(relative) && hash !== null && hash === approved && !isLink(folder)) replace.push(folder);
-    else if (targets.some((target) => target.relative === relative)) throw new ValueError(`${relative} is there already with other files, and is no unedited copy of tmb's; move it away, then install again`);
-  }
-
-  const add = targets.filter(({ folder }) => !isThere(folder)).map(({ folder }) => folder);
-  const copies = withFolders(targets.map(({ relative }) => relative), others);
-  return placeCopies({ projectDir, from: source.folder, add, replace, keepOutOfGit: false }, () => recordInstalled(store, held, { name: skill, source: PROJECT_SKILL_SOURCE, attachments: [{ roles: attached, sha256: source.hash, copies }] }, actor));
-}
-
 /** Writes the attachments of an install to the row `held` when it is installed, or records the skill as installed; returns its row. */
 export function recordInstalled(store: Store, held: Extension | null, install: { name: string; source: string | null; attachments: unknown[] }, actor: Actor): ProjectSkill {
   if (held?.state !== "installed") return viewOf(store.recordExtensionInstall({ kind: "skill", ...install }, actor));
@@ -278,12 +232,4 @@ export function removeSkill(store: Store, hosts: readonly ProjectSkillHost[], pr
   }
   store.markExtensionRemoved(held.id, actor);
   return { removed: true, folders, kept: kept() };
-}
-
-function existsFile(file: string): boolean {
-  try {
-    return statSync(file).isFile();
-  } catch {
-    return false;
-  }
 }

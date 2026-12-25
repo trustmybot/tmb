@@ -2,7 +2,7 @@
 // (trustmybot/tmb#179): an agent's shell has no terminal, so it is refused before the record is
 // opened.
 import { HUMAN_YES, humanOnlyStep, humanYesQuestion, isHumanStep, mayTake, notConfirmedRefusal, noTerminalRefusal, withoutKeys } from "../../engine/index.ts";
-import { skillPlanLines, uninstallPlan, uninstallPlanLines } from "../commands/index.ts";
+import { isRefusedSkillInstall, skillPlanLines, uninstallPlan, uninstallPlanLines } from "../commands/index.ts";
 import { HUMAN, isFolderName, projectHome, type Runtime } from "../program/index.ts";
 
 export class HumanGate {
@@ -18,6 +18,8 @@ export class HumanGate {
       return false;
     }
     if (!isHumanStep(step.permission)) return true;
+    // The command refuses a published skill's address and does nothing, so there is no yes to ask for.
+    if (step.permission === "extension.install" && isRefusedSkillInstall(argv)) return true;
     // remove and purge name the project's home folder; the question names its full path.
     let folder: string | undefined;
     if (step.permission === "project.remove" || step.permission === "project.purge") {
@@ -45,7 +47,7 @@ export class HumanGate {
       this.runtime.err(`tmb: ${noTerminalRefusal(step)}`);
       return false;
     }
-    // An install or a remove of a skill names each folder it writes or deletes, and the hosts that read it.
+    // An install or a remove of a skill names each folder it writes or deletes and the hosts that read it, an install also what the user approves.
     if (step.permission === "extension.install" || step.permission === "extension.remove") plan = skillPlanLines(this.runtime.cwd(), argv);
     for (const line of plan) this.runtime.out(line);
     const terminal = this.runtime.openTerminal();

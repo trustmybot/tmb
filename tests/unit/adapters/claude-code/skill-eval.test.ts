@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { serverEntry } from "../../../../src/adapters/claude-code/mcp-json.ts";
-import type { Actor, SkillEvalState } from "../../../../src/engine/index.ts";
+import { type Actor, hashOnDisk, type SkillEvalState } from "../../../../src/engine/index.ts";
 import { openRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -493,5 +493,33 @@ describe("read", () => {
   test("is failed for an id that is no run", async () => {
     const state = await evaluator.read(path.join(root, "nowhere"));
     expect(state.state).toBe("failed");
+  });
+});
+
+describe("lastScores", () => {
+  const start = async (dir = skillDir) => {
+    const { runId } = await evaluator.start({ projectDir: project, skillDir: dir });
+    await settled(runId);
+    return runId;
+  };
+
+  test("is none before a run, then the newest run's that ended with scores, with the hash of the files it ran on", async () => {
+    expect(evaluator.lastScores!(project, "demo")).toBeNull();
+    await start();
+    const sha256 = hashOnDisk(skillDir);
+    expect(evaluator.lastScores!(project, "demo")).toEqual({ startedAt: expect.any(String), withSkill: 1, withoutSkill: 0.25, sha256 });
+    write(path.join(skillDir, "SKILL.md"), "---\nname: demo\ndescription: Changed.\n---\n");
+    process.env.FAKE_MODE = "fail";
+    await start();
+    expect(evaluator.lastScores!(project, "demo")!.sha256).toBe(sha256);
+    expect(evaluator.lastScores!(project, "other")).toBeNull();
+  });
+
+  test("has no hash for a run an older build recorded", async () => {
+    const runId = await start();
+    const file = path.join(runId, "run.json");
+    const { sha256: _sha256, ...older } = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify(older));
+    expect(evaluator.lastScores!(project, "demo")).toMatchObject({ withSkill: 1, sha256: null });
   });
 });

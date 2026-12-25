@@ -76,13 +76,18 @@ export type SkillEvalState =
   | { state: "done"; cases: SkillEvalCase[]; withSkill: number; withoutSkill: number; delta: number; reportPath: string }
   | { state: "failed"; error: string };
 
+/** The overall scores of a skill's newest finished run, when it started, and the hash of the files it ran on; null when that run kept none. */
+export type SkillEvalScores = { startedAt: string; withSkill: number; withoutSkill: number; sha256: string | null };
+
 /**
  * The host's way to evaluate a skill: `start` begins a run and returns at once with its id, which
- * the engine keeps opaque; `read` says where that run stands. A run takes minutes.
+ * the engine keeps opaque; `read` says where that run stands. A run takes minutes. `lastScores` finds
+ * the newest run of the skill `name` that ended with scores; absent when the host keeps no runs.
  */
 export type SkillEvaluator = {
   start(request: SkillEvalStart): { runId: string } | Promise<{ runId: string }>;
   read(runId: string): SkillEvalState | Promise<SkillEvalState>;
+  lastScores?(projectDir: string, name: string): SkillEvalScores | null;
 };
 
 /** The fields of a mirrored issue a change writes to its remote. */

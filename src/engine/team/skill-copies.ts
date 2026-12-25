@@ -62,6 +62,15 @@ export const isLink = (file: string): boolean => statOf(file)?.isSymbolicLink() 
 /** True when anything is at `file`, a link to nothing included. */
 export const isThere = (file: string): boolean => statOf(file) !== null;
 
+/** True when `file` is a file, or a link to one. */
+export function isFile(file: string): boolean {
+  try {
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** Each file of `folder`, sorted by path, leaving out git's own folder. Refuses a link in it, which could point outside it. */
 export function filesOf(folder: string): SkillFileEntry[] {
   const files: SkillFileEntry[] = [];

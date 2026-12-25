@@ -8,9 +8,12 @@ export { LOADED_FILES, parseRoleFolder, PLANNER_FILE, REVIEWER_FILE, ROLE_RULES_
 export { type Skill, SKILLS, skillOf } from "./skills.ts";
 export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./prompt-headers.ts";
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./prompt-types.ts";
-export { detachRoleFromProjectSkills, heldFolders, installProjectSkill, isSkillName, type KeptSkillCopy, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillRemoval, projectSkillsOf, removeSkill, shellWord, shownSource, skillInForce, withFolders } from "./project-skills.ts";
-export { type ProjectSkillHost, type SkillFileEntry, skillTargets } from "./skill-copies.ts";
+export { detachRoleFromProjectSkills, heldFolders, isSkillName, type KeptSkillCopy, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillRemoval, projectSkillsOf, removeSkill, shellWord, shownSource, skillInForce, withFolders } from "./project-skills.ts";
+export { hashOnDisk, type ProjectSkillHost, type SkillFileEntry, skillTargets } from "./skill-copies.ts";
 export { restoreSkills, type SkillRestoreResult } from "./skill-restore.ts";
-export { installCommandOf, installPublishedSkill, publishedSkillSource, publishedSourceOf, type PublishedSkillSource, type PublishedSkillVet, vetPublishedSkill } from "./published-skills.ts";
+export { draftCommandOf, publishedSkillSource, publishedSourceOf, type PublishedSkillSource, type PublishedSkillVet, type SkillOrigin, vetPublishedSkill } from "./published-skills.ts";
+export { checkSkillFolder } from "./skill-check.ts";
+export { draftPublishedSkill, SKILL_DRAFTS_DIR, type SkillDraft } from "./skill-drafts.ts";
+export { installSkill, type SkillInstall, skillInstallSource, type SkillInstallSource } from "./skill-install.ts";
 export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, type MissingProjectSkills, noDrift, type TeamFilesHost } from "./extension-drift.ts";
 export { SKILL_NAME } from "./prompt-headers.ts";
