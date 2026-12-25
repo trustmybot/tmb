@@ -407,15 +407,16 @@ describe("a choice made while another change of the issue is being saved", () =>
       { holdWrites: true },
       { menu: "Assignees", pick: "ZAzax" },
       { menu: "Labels", pick: "area/tests" },
+      { waitForWrites: 1 },
       { release: "oldest" },
       { wait: "Assignees saved" },
       { release: "oldest" },
       { wait: "Labels saved" },
     ]);
-    expect(views[3]!.sections["Assignees"]).toStartWith("AssigneesSaving…ZAzax");
-    expect(views[3]!.sections["Labels"]).toStartWith("LabelsSaving…area/tests");
-    expect(views[3]!.writes).toHaveLength(1);
-    expect(views[5]!.sections["Labels"]).toStartWith("LabelsSaving…area/tests");
+    expect(views[4]!.sections["Assignees"]).toStartWith("AssigneesSaving…ZAzax");
+    expect(views[4]!.sections["Labels"]).toStartWith("LabelsSaving…area/tests");
+    expect(views[4]!.writes).toHaveLength(1);
+    expect(views[6]!.sections["Labels"]).toStartWith("LabelsSaving…area/tests");
     expect(sentIn(views.at(-1)!)).toEqual([["edit", { assignees: ["zax"] }], ["edit", { labels: ["area/tests"] }]]);
     expect(mostAtOnce(views)).toBe(1);
     const { issue } = await detail(id);
@@ -509,12 +510,13 @@ describe("a choice made while another change of the issue is being saved", () =>
       { menu: "Type", pick: "feature" },
       { click: "Close Issue" },
       { menu: "Priority", pick: "High" },
+      { waitForWrites: 1 },
       { release: "oldest" },
       { release: "oldest" },
       { release: "oldest" },
       { wait: "Priority saved" },
     ]);
-    expect(views[4]!.writes).toHaveLength(1);
+    expect(views[5]!.writes).toHaveLength(1);
     expect(sentIn(views.at(-1)!)).toEqual([["edit", { type: "feature" }], ["close", {}], ["edit", { priority: "high" }]]);
     expect(mostAtOnce(views)).toBe(1);
     expect(views.at(-1)!.alerts).toEqual([]);
@@ -530,11 +532,12 @@ describe("a choice made while another change of the issue is being saved", () =>
       { holdWrites: true },
       { menu: "Type", pick: "feature" },
       { click: "Save" },
+      { waitForWrites: 1 },
       { release: "oldest" },
       { release: "oldest" },
       { wait: "Retitledbacklog" },
     ]);
-    expect(views[5]!.writes).toHaveLength(1);
+    expect(views[6]!.writes).toHaveLength(1);
     expect(views.map(({ text }) => text).join()).not.toContain("changed since you started editing");
     expect(sentIn(views.at(-1)!)).toEqual([["edit", { type: "feature" }], ["edit", { title: "Retitled" }]]);
     expect((await detail(id)).issue).toMatchObject({ title: "Retitled", type: "feature" });

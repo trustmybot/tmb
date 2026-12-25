@@ -58,6 +58,7 @@ test("a new milestone asks for the repo, then shows in the Open tab with its due
   const views = await page(
     [
       { click: "New milestone" },
+      { wait: "Choose the repo to save this milestone in." },
       { type: "Title", text: " v1 " },
       { type: "Due date (optional)", text: "2099-01-18" },
       { type: "Description (optional)", text: "The first" },
@@ -67,8 +68,8 @@ test("a new milestone asks for the repo, then shows in the Open tab with its due
     ],
     "#/milestones?state=closed",
   );
-  expect(views[0]!.text).toContain("Choose the repo to save this milestone in.");
-  expect(views[4]!.text).not.toContain("Choose the repo");
+  expect(views[1]!.text).toContain("Choose the repo to save this milestone in.");
+  expect(views[5]!.text).not.toContain("Choose the repo");
   expect(views.at(-1)!.hash).toBe("#/milestones");
   expect(views.at(-1)!.statuses).toContain("The milestone v1 was created.");
   const [made] = await read<Milestone[]>("milestones?repo=api");
@@ -77,12 +78,33 @@ test("a new milestone asks for the repo, then shows in the Open tab with its due
 });
 
 test("with a repo chosen in the header the form asks for none, and a refusal stands beside the kept fields", async () => {
-  const views = await page([{ click: "New milestone" }, { type: "Title", text: "late" }, { click: "Create milestone" }, { wait: "already" }], "#/milestones?repo=shop");
-  expect(Object.keys(views[0]!.menus)).not.toContain("Repo");
+  const views = await page([{ click: "New milestone" }, { wait: "Create milestone" }, { type: "Title", text: "late" }, { click: "Create milestone" }, { wait: "already" }], "#/milestones?repo=shop");
+  expect(Object.keys(views[1]!.menus)).not.toContain("Repo");
   const { alerts, values } = views.at(-1)!;
   expect(alerts).toHaveLength(1);
   expect(values["Title"]).toBe("late");
   expect((await read<Milestone[]>("milestones?repo=shop")).filter((m) => m.title === "late")).toHaveLength(1);
+});
+
+test("a new milestone cannot be saved before the list of repos is read, and then lands in the repo chosen in the header", async () => {
+  const views = await page(
+    [{ holdReads: "graph/repos" }, { click: "New milestone" }, { releaseReads: true }, { type: "Title", text: "waited" }, { click: "Create milestone" }, { wait: "The milestone waited was created." }],
+    "#/milestones?repo=shop",
+  );
+  expect(views[1]!.text).toContain("Loading…");
+  expect(views[1]!.buttons).not.toContain("Create milestone");
+  expect((await read<Milestone[]>("milestones?repo=shop")).find((m) => m.title === "waited")).toMatchObject({ repo: "shop" });
+});
+
+test("where the list of repos cannot be read, neither the milestone form nor the issue form is drawn, and the page says why", async () => {
+  const why = "the repos could not be read";
+  const refused: NewIssueAction = { refuseReads: "graph/repos", why };
+  const milestone = (await page([refused, { click: "New milestone" }, { wait: why }], "#/milestones?repo=shop")).at(-1)!;
+  const issue = (await page([refused, { wait: why }], "#/issues?new=1&repo=shop")).at(-1)!;
+  for (const { values, buttons } of [milestone, issue]) {
+    expect(values).toEqual({});
+    expect(buttons.filter((name) => name.startsWith("Create"))).toEqual([]);
+  }
 });
 
 test("a milestone whose day has gone by says Past due", async () => {
@@ -95,7 +117,7 @@ test("an edit changes the title, the description and the due date, and a second 
   const id = ids["edited"]!;
   await page([{ click: "Edit edited" }, { type: "Title", text: "renamed" }, { type: "Due date (optional)", text: "2099-02-03" }, { type: "Description (optional)", text: "New words" }, { click: "Save changes" }, { wait: "Due 3 Feb 2099" }]);
   expect(await held(id)).toMatchObject({ title: "renamed", due_on: "2099-02-03", description: "New words", state: "open" });
-  await page([{ click: "Edit renamed" }, { type: "Due date (optional)", text: "" }, { click: "Save changes" }, { wait: "Edit" }]);
+  await page([{ click: "Edit renamed" }, { type: "Due date (optional)", text: "" }, { click: "Save changes" }, { wait: "renamedshopNo due date" }]);
   expect(await held(id)).toMatchObject({ title: "renamed", due_on: null, description: "New words" });
 });
 
