@@ -8,7 +8,7 @@ import { useApi } from '../../api/index.ts';
 import { Badge, FoldCard, TITLE_LINE } from '../../shared/index.ts';
 import { Blankslate, ProgressBar } from '../../ui/index.ts';
 import { GraphLoading } from './GraphBuild.tsx';
-import { AnchoredCode, areaHref, codeHref, CONCEPT_KINDS, conceptHref, entryId, NothingFound, SearchedWords, useOpenEntries, usePartSearch } from './knowledge.tsx';
+import { AnchoredCode, areaHref, codeHref, CONCEPT_KINDS, conceptHref, entryId, NothingFound, SearchedWords, SearchInArea, useOpenEntries, usePartSearch } from './knowledge.tsx';
 import { GraphFooter, graphQuery, LINK, plural } from './navigation.tsx';
 import type { Area, AreasData } from './types.ts';
 
@@ -108,6 +108,7 @@ function AreaContents({ area, areas }: { area: Area; areas: readonly Area[] }) {
   const children = areas.filter((other) => other.parent === area.name);
   return (
     <div className="grid gap-4 sm:grid-cols-2">
+      <p className="text-sm sm:col-span-2"><SearchInArea name={area.name} /></p>
       <Part title="Includes">
         {area.include.length === 0 ? <p className="text-sm text-fg-muted">{area.builtin ? 'Every file the built-in test rule matches.' : 'No pattern.'}</p> : null}
         <ul className={`${LIST} font-mono`}>

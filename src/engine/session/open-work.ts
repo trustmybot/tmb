@@ -3,7 +3,7 @@
 // whose wiring failed, so a broken install is never silent (trustmybot/tmb#468). Each open feature
 // branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3),
 // and to the open feature branches it waits on, derived from issue links (IP-13).
-import { DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSummary, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
+import { baseReason, DONE, type Feature, type FeatureDependency, IN_PROGRESS, type IssueSummary, OPEN, OPEN_FEATURE_STATES, type Store, UNCERTAIN_STAGE, clip, featureDependencies, othersAssignees } from "../record/index.ts";
 import { shownSource } from "../team/index.ts";
 import { type LoginsByRepo, loginsByRepo, readSettings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
@@ -108,8 +108,8 @@ function tipReview(store: Store, feature: Feature, tip: FeatureTip): string {
   if (tip.commit === null) return "no commit to review yet";
   const state = reviewState(store, feature, tip.commit);
   if (tip.historical) return `tip unread; its last recorded task commit ${tip.commit.slice(0, 12)} ${state} (historical, not current coverage)`;
-  const base = tip.baseHeld === false ? ", base moved since the review: merge it into the branch" : tip.baseHeld === null ? ", its base could not be read" : "";
-  return `tip ${tip.commit.slice(0, 12)} ${state}${base}`;
+  const base = baseReason(store, feature, tip.commit, tip.baseHeld);
+  return `tip ${tip.commit.slice(0, 12)} ${state}${base === null ? "" : `, ${base}`}`;
 }
 
 function reviewState(store: Store, feature: Feature, commit: string): string {

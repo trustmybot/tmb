@@ -119,7 +119,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
   code: [
     { target: 'part-Databases', title: 'Read the code at a high level', text: '[Areas] lists the named parts of the code, and [Concepts] its flows and rules. [Databases] draws the tables of each database as a diagram.' },
     { target: 'index', title: 'Make the Code Graph', text: 'Press [Index] to make the graph of a repo, or [Re-index] to update it.' },
-    { target: 'search-Find a concept, area or function', title: 'Search by topic', text: 'Type a topic, such as sync, to find the [Concepts] and [Areas] about it, then the [Functions and types] named by it. A function opens on its [Callers and calls].' },
+    { target: 'search-Find a concept, area or function', title: 'Search by topic', text: 'Type a topic, such as sync, to find the [Concepts] and [Areas] about it, then the [Code] named by it. A function opens on its [Callers and calls].' },
     { target: 'folder-view', title: 'See a folder as tiles', text: '[Treemap] shows a folder as tiles, where a bigger tile holds more functions.' },
     { target: 'dependency-graph', title: 'Follow a file', text: '[Dependency graph] takes one file and shows the files that need it under [Used by], and the files it needs under [Uses].' },
   ],

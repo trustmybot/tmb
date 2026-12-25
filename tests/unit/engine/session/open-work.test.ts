@@ -216,6 +216,21 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
     expect(featureLine("feat/unread-base", told)).toContain(`tip ${sha(1).slice(0, 12)} passed review, its base could not be read;`);
   });
 
+  test("nothing told of a branch with a panel open at its tip would end it: neither a moved base nor an earlier fail asks for a new tip before the ruling", () => {
+    const issueId = store.createIssue(HUMAN, { title: "Work" });
+    const featureId = feature("feat/panel");
+    store.appendTask(HUMAN, { issueId, title: "t", state: "done", featureId, commitSha: sha(1) });
+    store.backdated("2026-01-01T00:00:00.000Z", () => store.appendReview(HUMAN, { featureId, commitSha: sha(1), verdict: "fail" }));
+    store.updateFeature(HUMAN, featureId, { panel: { commit: sha(1), hosts: ["host-a", "host-b"], approval: "yes", at: "2026-01-02T00:00:00.000Z" } });
+    const told = () => openWork(store, OPEN_WORK_MAX, memoisedTipOf(store, () => sha(1), () => false));
+    expect(featureLine("feat/panel", told())).toContain("failed review, base moved: finish the panel review open at this tip first, then merge the base into the branch;");
+    expect(told()).toContain("; the planner's ruling on the panel review open at this tip");
+    expect(told()).not.toContain("task_start for the fix");
+    store.appendReview(HUMAN, { featureId, commitSha: sha(1), verdict: "fail" });
+    expect(featureLine("feat/panel", told())).toContain("failed review, base moved since the review: merge it into the branch;");
+    expect(told()).toContain("task_start for the fix");
+  });
+
   test("an open issue blocked by an open issue is named; one whose blocker closed is not", () => {
     const blocker = store.createIssue(HUMAN, { title: "Blocker" });
     const blocked = store.createIssue(HUMAN, { title: "Waits" });
