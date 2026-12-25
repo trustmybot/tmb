@@ -113,9 +113,9 @@ describe("hook session-start", () => {
 
     for (const run of [ATTENDED, { unattended: true }]) {
       const text = textOf("session-start", run);
-      // The role is whole; how much of the state fits beside it depends on the role's length, so only the fit is asserted.
+      // The role is whole and the cut line still goes out, held by the room between the budget and the cap.
       expect(text).toContain(plannerRole);
-      expect(text.length).toBeLessThanOrEqual(SESSION_TEXT_BUDGET);
+      expect(text).toContain(`…cut to fit tmb's budget of ${SESSION_TEXT_BUDGET} characters for this text; issue_list, feature_list, task_list, settings_get and code_graph_map show the rest.`);
       expect(text.length).toBeLessThanOrEqual(HOOK_TEXT_CAP);
     }
   });
