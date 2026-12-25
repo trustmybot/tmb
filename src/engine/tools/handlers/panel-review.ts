@@ -11,7 +11,7 @@ import { HandlerError } from "../errors.ts";
 import { type OperationContext, PANEL_REVIEW } from "./common.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
 import { openReviewWorktree, refuseReviewWithOpenTasks, requireTipHoldsBase, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
-import { firstReviewItems, type ReviewItem, reviewItemsOf } from "./review-checklist.ts";
+import { answeredBy, firstReviewItems, type ReviewItem, reviewItemsOf } from "./review-checklist.ts";
 import { type Finding, findingsOf, type MissingReport, type PanelNote, type PanelPart, type PanelReplacement, type PanelReportCount, type PanelRole, type PanelStart, type PanelStatus, type ReportedFinding } from "./review-inputs.ts";
 import { requireTipTmbMade, type TipRefusal } from "./review-tree.ts";
 import { startOnOf } from "./start-on.ts";
@@ -138,8 +138,9 @@ const answersTo = ({ answers }: PanelState, { reported, review }: PanelFinding):
 
 /** The item that settles a panel's finding; `answers` are what the other hosts said of it, for the planner's ruling alone. */
 const settleItem = ({ reported }: PanelFinding, answers: readonly string[] = []): ReviewItem => ({
-  text: `Shown to hold, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold; the note says what you ran (found by ${reported.by}): ${reported.text}${answers.length === 0 ? "" : ` (answered by ${answers.join("; by ")})`}`,
+  text: `Shown to hold, by a scenario that ran or, for a contradiction in text, by the quoted lines, or shown not to hold; the note opens with "holds" or "does not hold", then says what you ran (found by ${reported.by}): ${reported.text}${answeredBy(answers)}`,
   reported,
+  answered: answers,
 });
 
 /** The checklist of an ordinary verdict on `feature` at `tip`: first what a panel found and no verdict settled. */
@@ -329,8 +330,8 @@ function answerItem({ answers, missingAnswers, unstarted }: PanelState, host: st
 export function rulingItemsOf(state: PanelState): ReviewItem[] {
   const own = [
     "Each note in the brief's panel.notes, with its answers, read for one that should block",
-    "Findings that say the same merged into one that names every host that found it",
-    "Each blocking finding of the verdict names the hosts that found it, or the planner",
+    "Findings named in blocking that say the same merged into one that names every host that found it",
+    "Each finding named in blocking names the hosts that found it, or the planner; one marked below as holding needs no naming there",
   ].map((text): ReviewItem => ({ text }));
   // No ruling opens before the second report, so all that came up to it is on the list from its start.
   const opening = state.reports[MIN_HOSTS - 1]!.review.id;

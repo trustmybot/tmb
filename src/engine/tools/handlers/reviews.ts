@@ -127,7 +127,6 @@ export class FeatureReviewService {
     const blocking = given.blocking ?? [];
     const notes = given.notes ?? [];
     if (given.verdict === "pass" && blocking.length > 0) throw new HandlerError("invalid_input", "a pass names no blocking finding; with one, the verdict is fail");
-    if (given.verdict === "fail" && blocking.length === 0) throw new HandlerError("invalid_input", "a fail names at least one blocking finding");
 
     // Every check of the call, made before the suite runs and again after it, since any of them can change meanwhile.
     const ruling = actor.role === PLANNER_ROLE;
@@ -179,6 +178,8 @@ export class FeatureReviewService {
       const range = state === null ? judgedRangeOf(store, dir, feature, tip) : wholeRangeOf(store, dir, feature, tip);
       // A report or an answer settles nothing, so what it left undone refuses no pass of it, as with a fail.
       const marked = checklistFindings(feature.name, part === null ? given.verdict : "fail", items, given.checklist ?? [], range, ruling);
+      // A panel's finding marked as holding is one too.
+      if (given.verdict === "fail" && blocking.length === 0 && !marked.some((finding) => finding.blocking)) throw new HandlerError("invalid_input", "a fail names at least one blocking finding");
       if (state !== null && part === null) marked.push(panelNote(state, reasonsOf(items, given.checklist ?? [])));
       return { feature, dir, tip, base, run, marked, part, panel: state };
     };
@@ -206,7 +207,7 @@ export class FeatureReviewService {
       const problem = removeReviewWorktree(store, this.context.projectDir, feature, actor.host);
       return { review, feature: feature.name, covered: false, next: PART_NEXT[part], localMerge: null, mark: { skipped: `a panel ${part} marks no commit` }, ...(problem === null ? {} : { cleanupProblem: problem }) };
     }
-    const mark = markReviewed(store, actor, dir, { featureId: feature.id }, tip, given.verdict, blocking.length);
+    const mark = markReviewed(store, actor, dir, { featureId: feature.id }, tip, given.verdict, findings.filter((finding) => finding.blocking).length);
     // The verdict is recorded, so the review worktree has done its work.
     const cleanupProblem = removeReviewWorktree(store, this.context.projectDir, feature);
     const covered = given.verdict === "pass";

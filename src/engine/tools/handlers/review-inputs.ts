@@ -236,17 +236,17 @@ export const reviewRecordSchema: InputSchema = {
     verdict: { type: "string", description: "pass when no finding blocks, fail when one does.", enum: VERDICTS },
     blocking: {
       type: "array",
-      description: "Each blocking finding: file and line, the concrete failure and its task. A fail names one or more; a pass none.",
+      description: "Each blocking finding: file and line, the concrete failure and its task. A fail names one or more, unless the checklist marks a panel's finding as holding, which tmb adds; a pass none.",
       items: FINDING_ITEM,
     },
     notes: {
       type: "array",
-      description: "Each finding that does not block or was on the base already. tmb adds one for each finding a panel reported, from its checklist note.",
+      description: "Each finding that does not block or was on the base already. tmb adds each blocking finding a panel reported that the checklist does not mark as holding.",
       items: FINDING_ITEM,
     },
     checklist: {
       type: "array",
-      description: "One entry per item of the brief's checklist: item, its number from 1; done, true also when it does not apply; note, one line, required when not done: why, and for a finding a panel reported: what you ran. One shown neither to hold nor not to hold is not done; in a panel's answer the note opens with holds, does not hold or not shown. A pass needs every item done.",
+      description: "One entry per item of the brief's checklist: item, its number from 1; done, true also when it does not apply; note, one line, required when not done: why, and for a finding a panel reported: what you ran. In the verdict that settles one, a done note opens with holds or does not hold, and one shown neither way is not done; in a panel's answer each is done, its note opening with holds, does not hold or not shown. A pass needs every item done.",
       items: {
         type: "object",
         properties: { item: { type: "integer", minimum: 1 }, done: { type: "boolean" }, note: { type: "string", pattern: NOT_BLANK } },

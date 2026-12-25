@@ -133,7 +133,7 @@ flowchart TD
 **The engine checks every action against one permission table** ([PERMISSIONS.md](PERMISSIONS.md)).
 
 - **Example 1.** The role is the one the caller gives. A subagent passes its own role. The main agent defaults to the planner.
-- **Edge case 2.** tmb cannot prove which agent called. So a verdict also needs an open reviewer run.
+- **Edge case 2.** tmb cannot prove which agent called. So a reviewer's verdict also needs its open run; the planner's ruling on a panel review needs none.
 - **Edge case 3.** The host cannot deny an action. A later gate still holds ([ADAPTERS.md](ADAPTERS.md#what-the-host-can-deny)).
 
 ## Permissions
