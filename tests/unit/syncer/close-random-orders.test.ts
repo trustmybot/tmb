@@ -576,6 +576,18 @@ describe("while the Human still asks for a body that leaves an outcome open, tmb
     expect([play.world.github.state, play.wrong]).toEqual(["closed", []]);
   });
 
+  test.each(["listed", "read", "send", "landed"] as const)("ticked out of reach after a reopening on GitHub, then worded anew, unticked, with a sync at the %s", async (at) => {
+    staysOpen(await played(openedStore(), () => 0, "closed", async (each) => {
+      await each.at(() => each.merge(well));
+      await each.at(() => each.call({ body: TWO.ticked }, { network: "unanswered" }));
+      await each.at(() => each.call({ take_remote: ["body"] }, well));
+      await each.at(() => each.someone("reopens it", { state: "open" })[1]());
+      await each.at(() => each.call({ body: TWO.ticked }, { network: "out of reach" }));
+      await each.at(() => each.call({ body: TWO.openToo }, { network: "well", beside: { at, run: () => each.sync(well) } }));
+      await each.at(() => each.sync(well));
+    }, TWO));
+  });
+
   test("the tasks are read only of an issue whose outcomes are all ticked", async () => {
     const store = openedStore();
     await played(store, () => 0, "open", async (each) => {
