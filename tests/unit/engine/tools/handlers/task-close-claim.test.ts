@@ -3,10 +3,13 @@
 // finished, refused or killed close never blocks the next one. Runs against a real git repository.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
+import { type Git, SYSTEM_GIT, takeLock } from "../../../../../src/engine/platform/index.ts";
+import { taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { claimClose } from "../../../../../src/engine/tools/handlers/task-close.ts";
+import { TaskService } from "../../../../../src/engine/tools/handlers/tasks.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
@@ -100,5 +103,55 @@ describe("task_close worktree claim", () => {
     const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(closed.brief).toMatchObject({ state: "done", commitSha: head });
     expect(git(project, "rev-parse", FEATURE)).toBe(head);
+  });
+
+  test("when the first close finishes and removes the worktree right before claimClose runs git, refuses as no longer in progress without a git error", async () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    commitWork(started.worktree);
+    const racingGit: Git = {
+      run(cwd, args) {
+        if (args[0] === "rev-parse" && args[1] === "--absolute-git-dir") {
+          store.updateTask(WORKER, started.id, { state: "done", move: { cause: "folded", causeRef: null } });
+          rmSync(started.worktree, { recursive: true, force: true });
+        }
+        return SYSTEM_GIT.run(cwd, args);
+      },
+    };
+    const err = await asyncRefusal(() => new TaskService(store, WORKER, context(), racingGit).close(allDone(store, started.id)));
+    expect(err.code).toBe("refused");
+    expect(err.message).toContain("is done; only a task in progress closes");
+    expect(err.message).not.toContain("git could not read the worktree");
+  });
+
+  test("when the lock vanishes as the first close finishes, refuses as no longer in progress without naming a missing lock file", async () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    commitWork(started.worktree);
+    const err = await asyncRefusal(async () =>
+      claimClose(store, started.id, started.worktree, SYSTEM_GIT, () => {
+        store.updateTask(WORKER, started.id, { state: "done", move: { cause: "folded", causeRef: null } });
+        return null;
+      }),
+    );
+    expect(err.code).toBe("refused");
+    expect(err.message).toContain("is done; only a task in progress closes");
+    expect(err.message).not.toContain("tmb-close.lock");
+  });
+
+  test("when the lock vanishes and the task is still in progress, tries the claim once more and claims it", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    commitWork(started.worktree);
+    const lockFile = path.join(git(started.worktree, "rev-parse", "--absolute-git-dir"), "tmb-close.lock");
+    let calls = 0;
+    const release = claimClose(store, started.id, started.worktree, SYSTEM_GIT, (file, detail) => {
+      calls++;
+      return calls === 1 ? null : takeLock(file, detail);
+    });
+    try {
+      expect(calls).toBe(2);
+      expect(existsSync(lockFile)).toBe(true);
+    } finally {
+      release();
+    }
+    expect(existsSync(lockFile)).toBe(false);
   });
 });

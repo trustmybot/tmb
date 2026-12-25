@@ -56,10 +56,12 @@ export class RoleCommand extends RecordCommand {
                             Give a role a permission (the Human only, on a terminal)
   tmb role revoke <role> <permission>
                             Take a permission away from a role (the Human only, on a terminal)
-  tmb role start <role> <start line> [<instructions>...] [--review <standard|deep>]
-                            Run a role on the host role_hosts names for it, in the folder of its
-                            work, and record what that host reports; prints its final answer and
-                            exits with its exit code. A brief's startOn holds the whole command.
+  tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>]
+                            Run a role on the host --host or role_hosts names for it, in the folder
+                            of its work, and record what that host reports; prints its final answer
+                            and exits with its exit code. A brief's startOn holds the whole command.
+                            --host <id> names the host for this start alone, winning over role_hosts
+                            and writing no setting, on the Human's word.
                             The start line is the prompt's first line. For a role the project
                             created, what it is to do comes after the start line, as further
                             arguments; tmb puts it on the lines after the start line. A lone -
