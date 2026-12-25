@@ -198,7 +198,11 @@ function localRoleCommand(
   const inlineSettings: Record<string, unknown> = {
     ...(hooks === null ? {} : { hooks }),
     ...(role.model === undefined ? {} : { modelOverrides: { [LOCAL_RUN.model]: role.model } }),
-    env: localEnv,
+    customHeadersHelper: "",
+    env: {
+      ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, ""])),
+      ...localEnv,
+    },
   };
   const entry = projectDir === undefined ? null : toolServerEntry(toolServer, projectDir);
   const builtInTools = localBuiltInTools(role.capabilities);

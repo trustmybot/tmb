@@ -129,22 +129,24 @@ describe("localRoleInstruction", () => {
 
   test("builds the worker instruction with host-named tools, role, task_close end and optional-input rule", () => {
     expect(localRoleInstruction("worker", hostTool)).toBe(
-      `Do the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to one, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
+      `Do the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
     );
   });
 
   test("builds the reviewer instruction with host-named tools, role, feature_review end and optional-input rule", () => {
     expect(localRoleInstruction("reviewer", hostTool)).toBe(
-      `Do the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to one, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
+      `Do the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
     );
   });
 
   test("builds a created role's instruction with its role and no tool list or shipped-role end", () => {
-    expect(localRoleInstruction("designer", hostTool)).toBe(
-      `Do the whole work now, without asking anything. On each call to one, pass role "designer". Leave out each optional input of a tool that you do not need.`,
+    const designer = localRoleInstruction("designer", hostTool);
+    expect(designer).toBe(
+      `Do the whole work now, without asking anything. On each call to a tool of tmb's, pass role "designer". Leave out each optional input of a tool that you do not need.`,
     );
+    expect(designer).not.toContain("call to one");
     expect(localRoleInstruction("toString", hostTool)).toBe(
-      `Do the whole work now, without asking anything. On each call to one, pass role "toString". Leave out each optional input of a tool that you do not need.`,
+      `Do the whole work now, without asking anything. On each call to a tool of tmb's, pass role "toString". Leave out each optional input of a tool that you do not need.`,
     );
   });
 

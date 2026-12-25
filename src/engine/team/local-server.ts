@@ -27,7 +27,7 @@ export function localRoleInstruction(roleName: string, toolName: (tool: string) 
   if (tools !== undefined) {
     sentences.push(`tmb's tools are named ${tools.map(toolName).join(", ")}.`);
   }
-  sentences.push(`On each call to one, pass role "${roleName}".`);
+  sentences.push(`On each call to a tool of tmb's, pass role "${roleName}".`);
   if (roleName === "worker") {
     sentences.push("You are done only when task_close says the task is closed.");
   } else if (roleName === "reviewer") {

@@ -139,11 +139,14 @@ export const LOCAL_RUN = {
   /** The context length the docs tell the user to give the server, for `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. */
   autoCompactWindow: 64_000,
   /**
-   * Environment variables removed from the started process. Started from the Claude desktop app with
-   * `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, Claude Code ignores the given token and sends the user's
-   * own sign-in token to the server; `ANTHROPIC_CUSTOM_HEADERS` can hold a key for the user's own
-   * gateway and is sent to whatever address Claude Code talks to; the rest are sign-in tokens, cloud
-   * providers and model overrides.
+   * Environment variables removed from the started process and blanked in the inline `--settings`'s
+   * `env`. Both are needed: removing them from the process environment stops inherited values, and
+   * blanking them in `--settings` (alongside `"customHeadersHelper": ""`) stops Claude Code from
+   * applying entries from the user's own settings file key by key after start. Started from the
+   * Claude desktop app with `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, Claude Code ignores the given
+   * token and sends the user's own sign-in token to the server; `ANTHROPIC_CUSTOM_HEADERS` can hold
+   * a key for the user's own gateway and is sent to whatever address Claude Code talks to; the rest
+   * are sign-in tokens, cloud providers and model overrides.
    */
   unsetEnv: [
     "CLAUDE_CODE_ENTRYPOINT",

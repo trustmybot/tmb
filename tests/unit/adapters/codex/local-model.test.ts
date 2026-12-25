@@ -56,7 +56,7 @@ describe("a role on a local model server on Codex", () => {
       project,
     );
     expect(stdin).toBe(
-      `${LINE}\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to one, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
+      `${LINE}\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
     );
     expect(stdin?.split("\n")[0]).toBe(LINE);
     expect(env).toBeUndefined();
@@ -89,7 +89,7 @@ describe("a role on a local model server on Codex", () => {
       project,
     );
     expect(stdin).toBe(
-      `${REVIEW}\n\nDo the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to one, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
+      `${REVIEW}\n\nDo the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
     );
     expect(stdin?.split("\n")[0]).toBe(REVIEW);
     // Does not substitute Codex's counterpart when a local server serves the model.
@@ -111,7 +111,7 @@ describe("a role on a local model server on Codex", () => {
       project,
     );
     expect(stdin).toBe(
-      `agent=designer\nDraw it.\n\nDo the whole work now, without asking anything. On each call to one, pass role "designer". Leave out each optional input of a tool that you do not need.`,
+      `agent=designer\nDraw it.\n\nDo the whole work now, without asking anything. On each call to a tool of tmb's, pass role "designer". Leave out each optional input of a tool that you do not need.`,
     );
     expect(stdin?.split("\n")[0]).toBe("agent=designer");
     const overrides = configOverrides(argv);
