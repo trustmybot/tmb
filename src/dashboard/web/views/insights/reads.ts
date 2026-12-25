@@ -2,10 +2,12 @@
 // period, the browser's time zone offset, the filters and the Repo filter's repo.
 import { useMemo } from 'react';
 import { type Granularity, type InsightFilterOptions, useApi } from '../../api/index.ts';
+import { MAX_HOURLY_DAYS } from '../../../../compare-periods.ts';
 import { type FilterChoice, repoRead, useListParams, useRepoFilter } from '../../shared/index.ts';
+import { browserTzOffset, daysIn } from '../../ui/index.ts';
 import { activeFilterCount, filterParams, filtersOf, NO_FILTERS } from './filters.ts';
 import { DEFAULT_MEASURE, measureOf, type UsageMeasure } from './measure.ts';
-import { comparedParams, comparedPeriods, DEFAULT_PERIOD, type InsightPeriod, localToday, periodOf, periodParams } from './period.ts';
+import { comparedParams, comparedPeriods, DEFAULT_PERIOD, type InsightPeriod, localToday, periodOf, periodParams, periodSpan } from './period.ts';
 
 /** The address's name for the card to scroll to: a card's key, or in an older link the key of the section that held it. */
 export const SECTION_PARAM = 'section';
@@ -18,18 +20,33 @@ export const LABEL_GROUP_PARAM = 'label_group';
 /** The address's and the flow read's name for the milestone whose burn-up is drawn. */
 export const MILESTONE_PARAM = 'milestone';
 
+/** The address's name for the milestone the Backlog card is narrowed to, apart from the burn-up's so that neither choice moves the other. */
+export const BACKLOG_MILESTONE_PARAM = 'backlog_milestone';
+
 export const GRANULARITY_CHOICES: readonly { value: Granularity; label: string }[] = [
   { value: 'week', label: 'Week' },
   { value: 'day', label: 'Day' },
 ];
+const HOURLY_CHOICES: typeof GRANULARITY_CHOICES = [...GRANULARITY_CHOICES, { value: 'hour', label: 'Hour' }];
 
-export type InsightName = 'summary' | 'tokens' | 'time' | 'quality' | 'flow' | 'throughput' | 'tools' | 'outcomes' | 'checks' | 'work-mix' | 'models' | 'hosts' | 'prompts' | 'cost' | 'filters';
+/** What the charts over time may draw a column for: each hour too when every period drawn is three days or shorter. */
+export const granularityChoices = ({ period, compared, today }: Pick<InsightScope, 'period' | 'compared' | 'today'>): typeof GRANULARITY_CHOICES =>
+  [period, ...compared].every((held) => {
+    const { from, to } = periodSpan(held, today);
+    return from !== null && daysIn(from, to) <= MAX_HOURLY_DAYS;
+  })
+    ? HOURLY_CHOICES
+    : GRANULARITY_CHOICES;
+
+/** Every read the page makes over its scope; the compare read, of several periods, is named apart by compareRead. */
+export const INSIGHT_READS = ['summary', 'tokens', 'time', 'quality', 'flow', 'throughput', 'task-tokens', 'tools', 'outcomes', 'checks', 'work-mix', 'models', 'hosts', 'prompts', 'cost', 'explore', 'change-impact', 'filters'] as const;
+export type InsightName = (typeof INSIGHT_READS)[number];
 
 /** The reads that answer a chart over time, the only ones that take a granularity. */
 const TIMED_READS: ReadonlySet<InsightName> = new Set(['summary', 'tokens', 'flow', 'throughput', 'outcomes']);
 
 /** The reads that measure each period's change from Period 1 when the scope compares some. */
-const COMPARED_READS: ReadonlySet<InsightName> = new Set(['summary', 'models']);
+const COMPARED_READS: ReadonlySet<InsightName> = new Set(['summary', 'models', 'explore', 'task-tokens']);
 
 /** What every card reads over: the period, the filters and the granularity chosen, null for the period's own, and today in the browser's time zone, for the words. */
 export interface InsightScope {
@@ -50,10 +67,8 @@ export interface InsightScope {
 /** The Overview's scope: the default period, no filters, and tokens. */
 export const defaultScope = (): InsightScope => ({ period: DEFAULT_PERIOD, filters: NO_FILTERS, today: localToday(), by: null, labelGroup: null, milestone: null, measure: DEFAULT_MEASURE, compared: [] });
 
-export const filtersActive = (scope: InsightScope) => activeFilterCount(scope.filters) > 0;
-
-/** The granularity the address names; null, for the period's own, when it names none. */
-export const granularityOf = (params: URLSearchParams): Granularity | null => GRANULARITY_CHOICES.find((c) => c.value === params.get(GRANULARITY_PARAM))?.value ?? null;
+/** The granularity the address names among `choices`; null, for the period's own, when it names none of them. */
+export const granularityOf = (params: URLSearchParams, choices = GRANULARITY_CHOICES): Granularity | null => choices.find((c) => c.value === params.get(GRANULARITY_PARAM))?.value ?? null;
 
 /** The parameter a read takes for a granularity chosen; none leaves it to the period's length. */
 export const granularityParams = (by: Granularity | null): Array<[string, string]> => (by === null ? [] : [[GRANULARITY_PARAM, by]]);
@@ -62,11 +77,11 @@ export const granularityParams = (by: Granularity | null): Array<[string, string
 export function useInsightScope(): InsightScope {
   const params = useListParams();
   const today = localToday();
-  return useMemo(() => ({ period: periodOf(params, today), filters: filtersOf(params), today, by: granularityOf(params), labelGroup: params.get(LABEL_GROUP_PARAM) || null, milestone: params.get(MILESTONE_PARAM) || null, measure: measureOf(params), compared: comparedPeriods(params, today) }), [params, today]);
+  return useMemo(() => {
+    const drawn = { period: periodOf(params, today), compared: comparedPeriods(params, today), today };
+    return { ...drawn, filters: filtersOf(params), by: granularityOf(params, granularityChoices(drawn)), labelGroup: params.get(LABEL_GROUP_PARAM) || null, milestone: params.get(MILESTONE_PARAM) || null, measure: measureOf(params) };
+  }, [params, today]);
 }
-
-/** The browser's offset from UTC in minutes east, as the reads take it. */
-export const browserTzOffset = () => -new Date().getTimezoneOffset();
 
 /** The path of a read over the scope's period, filters and, for a chart over time, granularity at `tzOffset`, for the repo `repo` names, null for every repo. */
 export const insightRead = (name: InsightName, scope: Pick<InsightScope, 'period' | 'filters' | 'by'> & Partial<Pick<InsightScope, 'labelGroup' | 'milestone' | 'compared'>>, tzOffset: number, repo: string | null) =>

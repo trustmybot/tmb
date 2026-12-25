@@ -1,9 +1,9 @@
 // The filters every chart reads: the Role menu, the Model button that folds vendor, family, model and
-// effort, how many filters are in force, a named chip per chosen value with its own remove button, and
+// effort, the Intent menu, how many filters are in force, a named chip per chosen value with its own remove button, and
 // Clear filters. A chosen value that a higher choice excludes is dropped from the address.
 import { XIcon } from '@primer/octicons-react';
 import { type FilterField, FilterMenu, goQuery, ModelMenu, optionsOf, paramValues, queryHref, useDropExcluded, valueName, CHIP, CHIP_CLEAR, CLEAR_ALL } from '../../shared/index.ts';
-import { activeFilterCount, clearFilterChanges, FILTER_FIELDS, ROLE_FIELD } from './filters.ts';
+import { activeFilterCount, clearFilterChanges, filterFields, ROLE_FIELD } from './filters.ts';
 import { type InsightScope, useFilterOptions } from './reads.ts';
 
 export function InsightFilters({ scope }: { scope: InsightScope }) {
@@ -11,12 +11,16 @@ export function InsightFilters({ scope }: { scope: InsightScope }) {
   const count = activeFilterCount(scope.filters);
   const setValues = (field: FilterField, values: string[]) => goQuery({ [field.key]: paramValues(field, values) });
   useDropExcluded(scope.filters, q);
-  const chips = FILTER_FIELDS.flatMap((f) => (scope.filters[f.key] ?? []).map((value) => ({ field: f, value, words: `${f.label}: ${valueName(f, value)}` })));
+  const fields = filterFields(q.data?.intents);
+  const intent = fields.find((f) => f.key === 'intent')!;
+  const menuOf = (field: FilterField) => <FilterMenu field={field} options={optionsOf(field, q.data)} chosen={scope.filters[field.key] ?? []} onChange={(values) => setValues(field, values)} />;
+  const chips = fields.flatMap((f) => (scope.filters[f.key] ?? []).map((value) => ({ field: f, value, words: `${f.label}: ${valueName(f, value)}` })));
   return (
     <div className="min-w-0 space-y-2" data-filter-bar="">
       <div className="flex flex-wrap items-center gap-2">
-        <FilterMenu field={ROLE_FIELD} options={optionsOf(ROLE_FIELD, q.data)} chosen={scope.filters[ROLE_FIELD.key] ?? []} onChange={(values) => setValues(ROLE_FIELD, values)} />
+        {menuOf(ROLE_FIELD)}
         <ModelMenu filters={scope.filters} options={q.data} onChange={setValues} />
+        {menuOf(intent)}
         <span className="text-xs text-fg-muted" data-filter-count="">
           {count === 0 ? 'No filters' : count === 1 ? '1 filter' : `${count} filters`}
         </span>

@@ -66,6 +66,9 @@ beforeAll(async () => {
     for (let i = 0; i < TASKS; i++) deliver(30, "shop", { passes: false, output: 100 });
     for (let i = 0; i < TASKS; i++) deliver(3, "shop", { passes: true, output: 1000, ...(i === 0 ? { feature: "feat/one" } : {}) });
     deliver(3, "lint", { passes: false, output: 50 });
+    // The record's only reopening, of a task with no check run, in neither PERIOD nor BASELINE.
+    const reworked = store.backdated(noon(21), () => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "Reworked", repoId: repoId.shop! }), title: "Reworked", state: "done", kind: "code", repo: "shop", baseCommit: COMMIT }));
+    store.backdated(noon(20), () => store.updateTask(PLANNER, reworked, { state: "in_progress", move: { cause: "reopened", causeRef: reworked, note: "more" } }));
     store.createIssue(HUMAN, { title: "Sort me", repoId: repoId.shop!, labels: [TRIAGE_LABEL] });
   } finally {
     store.close();
@@ -90,7 +93,8 @@ describe("the summary read", () => {
     const { measures, by, baseline } = await summary(`${PERIOD}&repo=shop&by=day`);
     expect(measures.map((m) => m.key)).toEqual(["firstCheckRate", "reopenRate", "closedTasks", "medianLeadMs", "tokensPerClosedIssue", "outputTokensPerRun", "waitingOnHuman"]);
     expect(by.firstCheckRate.period).toMatchObject({ value: 1, basis: TASKS });
-    expect(by.reopenRate.period).toMatchObject({ value: 0, basis: TASKS });
+    expect(by.reopenRate.period).toEqual({ value: null, basis: TASKS, interval: null });
+    expect(by.reopenRate.series!.every((p) => p.value === null)).toBe(true);
     expect(by.closedTasks.period).toMatchObject({ value: TASKS, basis: TASKS });
     expect(by.medianLeadMs.period).toEqual({ value: 2 * HOUR_MS, basis: 1, interval: null });
     expect(by.tokensPerClosedIssue.period).toEqual({ value: 1010, basis: TASKS, interval: { low: 1010, high: 1010 } });
@@ -99,6 +103,13 @@ describe("the summary read", () => {
     expect(by.closedTasks.series!.map((p) => p.value)).toEqual([0, TASKS, 0]);
     expect(baseline).toBeNull();
     expect(measures.every((m) => m.baseline === null && m.change === null)).toBe(true);
+  });
+
+  test("a reopen rate is a true zero only where the period holds a reopening", async () => {
+    const { by } = await summary(`from=${dayBack(31)}&to=${dayBack(20)}&${PERIOD.replace("from", "p1_from").replace("to=", "p1_to=")}&repo=shop`);
+    expect(by.reopenRate.period).toMatchObject({ value: 0, basis: TASKS });
+    expect(by.reopenRate.baseline).toEqual({ value: null, basis: TASKS, interval: null });
+    expect((await summary(`${PERIOD}&p1_from=${dayBack(31)}&p1_to=${dayBack(20)}&repo=shop`)).by.reopenRate.change).toEqual({ kind: "no_data" });
   });
 
   test("what waits on the Human is the present whatever the period, with no series and no baseline", async () => {
@@ -121,7 +132,7 @@ describe("the summary read", () => {
     expect(baseline).toEqual({ from: dayBack(31), to: dayBack(29) });
     expect(by.firstCheckRate.change).toEqual({ kind: "change", amount: 100, scale: "points", direction: "up", word: "better" });
     expect(by.outputTokensPerRun).toMatchObject({ baseline: { value: 100, basis: TASKS }, change: { kind: "change", direction: "up", word: "more" } });
-    expect(by.reopenRate.change).toEqual({ kind: "no_clear_difference" });
+    expect(by.reopenRate.change).toEqual({ kind: "no_baseline" });
     expect(by.closedTasks.change).toEqual({ kind: "no_clear_difference" });
     expect(by.medianLeadMs.change).toEqual({ kind: "too_few", before: 0, after: 1 });
     expect((await summary(`${PERIOD}&${BASELINE}&repo=lint`)).by.firstCheckRate.change).toEqual({ kind: "too_few", before: 0, after: 1 });
@@ -181,13 +192,14 @@ describe("the Summary tab", () => {
     ]);
     expect(single!.found[TILE]).toHaveLength(7);
     expect(single!.found[TILE]![0]).toContain("on 12 tasks with a check run");
+    expect(single!.found[TILE]![1]).toStartWith("Reopen rateNot measuredon 12 tasks with a check run");
     expect(single!.found[TILE]!.find((t) => t.startsWith("Median lead time"))).toContain("too few to compare");
-    expect(single!.found[`${TILE} [data-sparkline]`]).toHaveLength(5);
+    expect(single!.found[`${TILE} [data-sparkline]`]).toHaveLength(4);
     expect(single!.found["[data-compare]"] ?? []).toHaveLength(0);
     expect(compared!.found[TILE]).toHaveLength(7);
     const changes = compared!.found[`${TILE} [data-change]`]!;
     expect(changes[0]).toContain("+100 ppbetter");
-    expect(changes[3]).toContain("no clear difference");
+    expect(changes[3]).toBe("too few to compare");
     expect(changes[5]).toContain("more");
     expect(compared!.found["[data-compare]"]!.length).toBeGreaterThan(0);
     expect(compared!.found["[data-filters-ignored]"]![0]).toContain("only the two token measures");

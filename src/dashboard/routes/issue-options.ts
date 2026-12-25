@@ -1,18 +1,20 @@
 // What the page's New issue form and issue sidebar offer for one repo: its issue forms, as the
 // engine's issue_form_list reads them, its milestones, the project's types, the assignees its issues
-// use, and the labels issue_create takes there.
+// use with the chosen accounts, and the labels issue_create takes there.
 import { existsSync } from "node:fs";
 import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelsInForce, listAreas, listsInForce, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store, triageMarks } from "../../engine/index.ts";
 import type { RecordQueries } from "../record/index.ts";
+import { chosenAccounts, withAccounts } from "./identity.ts";
 
 /** The area every repo has, with or without a code graph. */
 const TESTS_AREA = "tests";
 
 type LabelGroupOptions = { name: string; at_most: number | null; labels: { name: string; description: string }[] };
 
-/** The options for the repo `named` names, or the only one; a workspace of several with none named is refused, as issue_create is. */
-export function issueOptions(store: Store, actor: Actor, context: OperationContext, queries: RecordQueries, named: string | undefined) {
+/** The options for the repo `named` names, or the only one; a workspace of several with none named is refused, as issue_create is. `namedAccount` is the account the page chose, a login or every account, when it chose one. */
+export function issueOptions(store: Store, actor: Actor, context: OperationContext, queries: RecordQueries, named: string | undefined, namedAccount: string | null) {
   const repo = resolveRepo(store, context.projectDir, named).name;
+  const { account } = readSettings(store);
   const { milestones, types: typesInUse, assignees } = queries.issueChoices(named);
   // With no list of types the engine takes any, so those in use are the only ones to offer.
   const { types } = listsInForce(store, readSettings(store), repo);
@@ -23,7 +25,7 @@ export function issueOptions(store: Store, actor: Actor, context: OperationConte
     ...issueForms(store, actor, context, named),
     milestones,
     types: types === null ? typesInUse : Object.keys(types),
-    assignees,
+    assignees: withAccounts(assignees, chosenAccounts(account, namedAccount)),
     label_groups: groups.map((group) => ({ ...group, labels: group.labels.filter((label) => !marks.has(label.name)) })),
     triage_group: groups.find((group) => group.labels.some((label) => marks.has(label.name)))?.name ?? null,
   };

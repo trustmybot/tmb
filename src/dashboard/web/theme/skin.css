@@ -44,27 +44,27 @@
   --tmb-calendar-day-inset: 1px;
   --tmb-calendar-line: 1.5px;
   --tmb-calendar-underline: 2px;
-  --tmb-calendar-pattern: 0.3125rem;
   --tmb-calendar-chip: 0.9375rem;
   --tmb-calendar-chip-offset: -0.1875rem;
   --tmb-calendar-chip-text: 0.6875rem;
   --tmb-calendar-swatch: 1.375rem;
-  --tmb-roll-width: 12.25rem;
-  --tmb-roll-height: 9.4rem;
-  --tmb-roll-item: 1.875rem;
-  --tmb-roll-year: 4.25rem;
-  --tmb-rail-edge: 0.375rem;
-  --tmb-rail-top: 5rem;
-  --tmb-rail-bottom: var(--tmb-dock-clearance);
-  --tmb-rail-row: 0.75rem;
-  --tmb-rail-tick: 0.5rem;
-  --tmb-rail-tick-current: 1rem;
-  --tmb-rail-tick-weight: 2px;
-  --tmb-rail-tick-weight-current: 3px;
-  --tmb-rail-track: 2px;
-  --tmb-rail-gap: 0.25rem;
-  --tmb-rail-label-gap: 0.5rem;
-  --tmb-rail-scroll-offset: 1rem;
+  --tmb-wheel-picker-width: 12.25rem;
+  --tmb-wheel-picker-height: 9.4rem;
+  --tmb-wheel-picker-item: 1.875rem;
+  --tmb-wheel-picker-year: 4.25rem;
+  --tmb-filter-pair-width: 24rem;
+  --tmb-scrollspy-edge: 0.375rem;
+  --tmb-scrollspy-top: 5rem;
+  --tmb-scrollspy-bottom: var(--tmb-dock-clearance);
+  --tmb-scrollspy-row: 0.75rem;
+  --tmb-scrollspy-tick: 0.5rem;
+  --tmb-scrollspy-tick-current: 1rem;
+  --tmb-scrollspy-tick-weight: 2px;
+  --tmb-scrollspy-tick-weight-current: 3px;
+  --tmb-scrollspy-track: 2px;
+  --tmb-scrollspy-gap: 0.25rem;
+  --tmb-scrollspy-label-gap: 0.5rem;
+  --tmb-scrollspy-scroll-offset: 1rem;
   --tmb-page-dock-edge: max(14px, env(safe-area-inset-bottom, 0px));
   --tmb-side-dock-edge: max(14px, env(safe-area-inset-left, 0px));
   --tmb-side-dock-width: 5.5rem;
@@ -97,8 +97,9 @@
     0 1px 3px light-dark(rgb(13 60 55 / 0.16), rgb(0 0 0 / 0.5)),
     0 16px 36px -4px light-dark(rgb(13 60 55 / 0.26), rgb(0 0 0 / 0.55));
   --tmb-scroll-thumb: light-dark(rgb(77 97 102 / 0.4), rgb(148 163 179 / 0.35));
+  --tmb-wash-corner: light-dark(rgb(45 212 191 / 0.36), rgb(45 212 191 / 0.24));
   --tmb-wash:
-    radial-gradient(50% 44% at 10% 0%, light-dark(rgb(45 212 191 / 0.36), rgb(45 212 191 / 0.24)), transparent 70%),
+    radial-gradient(50% 44% at 10% 0%, var(--tmb-wash-corner), transparent 70%),
     radial-gradient(44% 46% at 94% 6%, light-dark(rgb(45 212 191 / 0.2), rgb(45 212 191 / 0.15)), transparent 70%),
     radial-gradient(60% 48% at 50% 108%, light-dark(rgb(20 184 166 / 0.28), rgb(20 184 166 / 0.18)), transparent 70%);
 
@@ -136,23 +137,26 @@
   --tmb-chart-label: light-dark(#4d6166, #94a3b3);
   --tmb-chart-marker: light-dark(#1f2328, #e6edf3);
 
-  /* The range calendar's periods: teal, amber, violet, pink, blue, grey, none the red of a failure. White reads
-     on each at 4.5:1 or more, so an end day's numeral does; the period's number and pattern, not the hue, tell two apart. */
-  --tmb-period-1: light-dark(#0f766e, #0d7d74);
-  --tmb-period-2: light-dark(#a85a00, #b06000);
-  --tmb-period-3: light-dark(#5a2ea6, #7f56e0);
-  --tmb-period-4: light-dark(#b8327f, #c43d8c);
-  --tmb-period-5: light-dark(#2a63c8, #2f6fd6);
-  --tmb-period-6: light-dark(#3d444d, #69727d);
-  --tmb-period-numeral: #ffffff;
+  /* The periods, in the order PERIOD_COLOURS lists them: teal, amber, violet, pink, blue, grey, none the red of a failure.
+     The numeral reads on each at 4.5:1 or more, and each stands off a card, or a card in a card, at 3:1 or more;
+     the period's number or name stands beside its colour, so the hue alone never tells two apart. */
+  --tmb-period-1: light-dark(#0f766e, #2aa79b);
+  --tmb-period-2: light-dark(#a85a00, #dc8a2e);
+  --tmb-period-3: light-dark(#5a2ea6, #a78bfa);
+  --tmb-period-4: light-dark(#b8327f, #e678b4);
+  --tmb-period-5: light-dark(#2a63c8, #63a0f5);
+  --tmb-period-6: light-dark(#3d444d, #9aa4af);
+  --tmb-period-numeral: light-dark(#ffffff, #0e161c);
   --tmb-period-between: 0.24;
   --tmb-period-faded: 0.1;
   --tmb-period-faded-text: color-mix(in srgb, var(--fgColor-default) 40%, var(--fgColor-muted));
   --tmb-period-fade: 160ms;
   --tmb-calendar-glass: rgb(from var(--tmb-popover) r g b / 90%);
   --tmb-calendar-blur: 18px;
-  --tmb-roll-band: rgb(from var(--tmb-teal) r g b / 16%);
-  --tmb-roll-band-line: rgb(from var(--tmb-teal) r g b / 55%);
+  /* Ends above the calendar's first muted text, the months' own row, which would not read at 4.5:1 on it. */
+  --tmb-calendar-aurora: radial-gradient(20rem 4.6rem at 0% 0%, var(--tmb-wash-corner), transparent 70%);
+  --tmb-wheel-picker-band: rgb(from var(--tmb-teal) r g b / 16%);
+  --tmb-wheel-picker-band-line: rgb(from var(--tmb-teal) r g b / 55%);
 
   --tmb-font: "JetBrains Mono Variable", var(--fontStack-monospace);
   --tmb-backdrop-fill: var(--tmb-wash), var(--tmb-bg);
@@ -173,6 +177,7 @@
   --tmb-chip-fill: 80%;
   --tmb-scrim: rgb(from var(--tmb-bg) r g b / 62%);
   --tmb-scrim-blur: 6px;
+  --tmb-tour-dim: light-dark(rgb(7 11 16 / 0.5), rgb(0 0 0 / 0.68));
 }
 
 :root[data-font="geist"] {
@@ -459,11 +464,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-card-veil: transparent;
   }
 
-  /* A page that sets text outside its cards. No ink reads on the brightest night aurora, so there the page
-     lies on the cards' glass; on every other background the pane is empty. */
+  /* Every page's content, whose text may stand outside its cards. No ink reads on the brightest dark aurora, so
+     there the page lies on the cards' glass; on every other background the pane is empty. It is no stacking
+     context, so that a page's menu still opens over the header. */
   .tmb-pane {
     position: relative;
-    isolation: isolate;
   }
   .tmb-pane::before {
     content: "";
@@ -501,6 +506,14 @@ html[data-tmb-reveal]::view-transition-new(root) {
     width: 0.625rem;
     height: 0.625rem;
     flex: none;
+    border-radius: calc(var(--radius-chip) * 0.4);
+  }
+  .tmb-colour-mark {
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    flex: none;
+    margin-inline-end: 0.375rem;
     border-radius: calc(var(--radius-chip) * 0.4);
   }
   .tmb-lang-0 {
@@ -727,6 +740,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     width: var(--tmb-side-dock-icon);
     height: auto;
   }
+  .tmb-side-dock .tmb-dock-name {
+    text-align: center;
+    letter-spacing: -0.04em;
+    white-space: normal;
+  }
   .tmb-side-dock .tmb-dock-item:focus-visible {
     outline: 2px solid var(--tmb-teal);
     outline-offset: 1px;
@@ -834,8 +852,8 @@ html[data-tmb-reveal]::view-transition-new(root) {
     backdrop-filter: blur(18px) saturate(160%);
   }
 
-  .tmb-theme-button,
-  .tmb-theme-tile {
+  .tmb-settings-menu-trigger,
+  .tmb-settings-menu-sub-trigger {
     position: relative;
     display: grid;
     place-items: center;
@@ -847,26 +865,26 @@ html[data-tmb-reveal]::view-transition-new(root) {
     cursor: pointer;
     transition: color 0.2s, border-color 0.2s;
   }
-  .tmb-theme-button:hover,
-  .tmb-theme-tile:hover,
-  .tmb-theme-tile[aria-expanded="true"] {
+  .tmb-settings-menu-trigger:hover,
+  .tmb-settings-menu-sub-trigger:hover,
+  .tmb-settings-menu-sub-trigger[aria-expanded="true"] {
     color: var(--fgColor-default);
     border-color: var(--tmb-line-strong);
   }
-  .tmb-theme-button[aria-disabled="true"] {
+  .tmb-settings-menu-trigger[aria-disabled="true"] {
     border-color: var(--tmb-line);
     cursor: not-allowed;
     opacity: 0.5;
   }
-  .tmb-theme-mark {
+  .tmb-settings-menu-icon {
     display: grid;
     place-items: center;
   }
-  .tmb-theme-mark > span {
+  .tmb-settings-menu-icon > span {
     grid-area: 1 / 1;
     display: grid;
   }
-  .tmb-theme-button[data-summary] {
+  .tmb-settings-menu-trigger[data-summary] {
     display: inline-flex;
     align-items: center;
     width: auto;
@@ -880,39 +898,39 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-size: 0.8125rem;
     text-align: left;
   }
-  .tmb-theme-button[data-summary] .tmb-theme-mark {
+  .tmb-settings-menu-trigger[data-summary] .tmb-settings-menu-icon {
     flex: none;
     width: calc(var(--tmb-ctl-h) - 2px);
     color: var(--fgColor-muted);
   }
-  .tmb-theme-summary {
+  .tmb-settings-menu-summary {
     min-width: 0;
     padding-block: 0.25rem;
     line-height: 1.3;
   }
-  .tmb-theme-summary[data-one-line] {
+  .tmb-settings-menu-summary[data-one-line] {
     max-width: 24rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tmb-theme-button:focus-visible,
-  .tmb-theme-panel :focus-visible {
+  .tmb-settings-menu-trigger:focus-visible,
+  .tmb-settings-menu-panel :focus-visible {
     outline: 2px solid var(--tmb-teal);
     outline-offset: 2px;
   }
 
-  .tmb-theme-layer {
+  .tmb-settings-menu-layer {
     position: absolute;
     z-index: 45;
     pointer-events: none;
   }
-  .tmb-theme-panel {
+  .tmb-settings-menu-panel {
     position: absolute;
     inset: 0;
     outline: none;
   }
-  .tmb-theme-scrim {
+  .tmb-settings-menu-scrim {
     position: fixed;
     inset: 0;
     background: var(--tmb-scrim);
@@ -936,11 +954,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     );
   }
   /* The round hole suits a square button; a wide one keeps the clip's rectangle alone. */
-  .tmb-theme-scrim[data-summary] {
+  .tmb-settings-menu-scrim[data-summary] {
     -webkit-mask-image: none;
     mask-image: none;
   }
-  .tmb-theme-scrim[data-open] {
+  .tmb-settings-menu-scrim[data-open] {
     pointer-events: auto;
   }
 
@@ -953,65 +971,57 @@ html[data-tmb-reveal]::view-transition-new(root) {
     pointer-events: none;
   }
 
-  .tmb-guide-panel {
-    --tmb-guide-max-h: min(46rem, 80dvh);
-    --tmb-guide-indent: 1.5rem;
-    --tmb-guide-row-h: 2rem;
-    --tmb-guide-step-gap: 0.375rem;
-    max-height: var(--tmb-guide-max-h);
+  [data-tour] {
+    scroll-margin: 5rem;
+  }
+  .tmb-tour {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    overflow: clip;
+    animation: tmb-tour-in 0.2s ease-out;
+  }
+  .tmb-tour-cutout {
+    position: absolute;
+    border-radius: var(--radius-card);
+    box-shadow: 0 0 0 2px var(--tmb-teal), 0 0 0 4px var(--tmb-popover), 0 0 0 200vmax var(--tmb-tour-dim);
+  }
+  .tmb-tour-popover {
+    position: absolute;
+    width: min(23rem, calc(100vw - 1.5rem));
+    max-height: calc(100dvh - 1.5rem);
+    padding: 1rem;
     overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-  .tmb-guide-name {
-    font-weight: 600;
+    border: 1px solid var(--tmb-line-strong);
+    border-radius: var(--radius-card);
+    background: var(--tmb-calendar-glass);
+    -webkit-backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
+    backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
+    box-shadow: var(--tmb-bar-shadow);
     color: var(--fgColor-default);
+    outline: none;
   }
-  .tmb-guide-name button {
-    display: flex;
-    width: 100%;
-    min-height: var(--tmb-guide-row-h);
-    align-items: center;
-    gap: calc(var(--tmb-guide-indent) - 1rem);
-    border-radius: var(--radius-inner);
-    text-align: left;
-    cursor: pointer;
+  .tmb-tour[data-moving] :is(.tmb-tour-cutout, .tmb-tour-popover) {
+    transition: top, left, width, height;
+    transition-duration: 0.24s;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .tmb-guide-name button:hover {
-    background: var(--tmb-surface-hover);
-  }
-  .tmb-guide-name button:focus-visible {
-    outline: 2px solid var(--tmb-teal);
-    outline-offset: -2px;
-  }
-  .tmb-guide-name svg {
-    flex-shrink: 0;
-    color: var(--fgColor-muted);
-    transition: transform 0.12s;
-  }
-  .tmb-guide-name button[aria-expanded="true"] svg {
-    transform: rotate(90deg);
-  }
-  .tmb-guide-steps {
-    display: grid;
-    gap: var(--tmb-guide-step-gap);
-    padding: 0.25rem 0 0.5rem var(--tmb-guide-indent);
-    list-style: decimal;
-    color: var(--fgColor-default);
-  }
-  .tmb-guide-steps strong {
-    font-weight: 600;
+  @keyframes tmb-tour-in {
+    from {
+      opacity: 0;
+    }
   }
 
-  .tmb-theme-panel:not([inert]) .tmb-theme-row {
+  .tmb-settings-menu-panel:not([inert]) .tmb-settings-menu-row {
     pointer-events: auto;
   }
-  .tmb-theme-row {
+  .tmb-settings-menu-row {
     position: absolute;
     left: 0;
     width: var(--tmb-ctl-h);
     height: var(--tmb-ctl-h);
   }
-  .tmb-theme-tile {
+  .tmb-settings-menu-sub-trigger {
     position: absolute;
     top: 0;
     left: 0;
@@ -1020,38 +1030,38 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   /* The lead above the panel gives way before the panel's list does, so a panel near the window's
      bottom edge first moves up and only then scrolls. */
-  .tmb-theme-stretch {
+  .tmb-settings-menu-positioner {
     position: absolute;
     display: flex;
     flex-direction: column;
     width: max-content;
     pointer-events: none;
   }
-  .tmb-theme-stretch::before {
+  .tmb-settings-menu-positioner::before {
     content: "";
     flex: 0 9999 var(--tmb-setting-panel-lead);
   }
-  .tmb-theme-stretch[data-side="left"] {
+  .tmb-settings-menu-positioner[data-side="left"] {
     right: 100%;
   }
-  .tmb-theme-stretch[data-side="right"] {
+  .tmb-settings-menu-positioner[data-side="right"] {
     left: 100%;
   }
   /* Takes the pointer across the gap between the tile and its panel, so the panel stays open on the way. */
-  .tmb-theme-reach {
+  .tmb-settings-menu-hover-bridge {
     display: flex;
     flex-direction: column;
     flex: 0 1 auto;
     min-height: 0;
     pointer-events: auto;
   }
-  .tmb-theme-stretch[data-side="left"] .tmb-theme-reach {
+  .tmb-settings-menu-positioner[data-side="left"] .tmb-settings-menu-hover-bridge {
     padding-right: var(--tmb-setting-panel-gap);
   }
-  .tmb-theme-stretch[data-side="right"] .tmb-theme-reach {
+  .tmb-settings-menu-positioner[data-side="right"] .tmb-settings-menu-hover-bridge {
     padding-left: var(--tmb-setting-panel-gap);
   }
-  .tmb-theme-face {
+  .tmb-settings-menu-sub-panel {
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
@@ -1066,16 +1076,16 @@ html[data-tmb-reveal]::view-transition-new(root) {
     color: var(--fgColor-default);
     font-size: 0.8125rem;
   }
-  .tmb-theme-face > * {
+  .tmb-settings-menu-sub-panel > * {
     flex: none;
   }
-  .tmb-theme-face > button {
+  .tmb-settings-menu-sub-panel > button {
     align-self: flex-start;
   }
-  .tmb-theme-stretch[data-wide] {
+  .tmb-settings-menu-positioner[data-wide] {
     --tmb-setting-panel-max: var(--tmb-calendar-panel);
   }
-  .tmb-theme-stretch[data-wide] .tmb-theme-face {
+  .tmb-settings-menu-positioner[data-wide] .tmb-settings-menu-sub-panel {
     width: min(var(--tmb-calendar-panel), var(--tmb-setting-panel-room));
     gap: var(--tmb-calendar-space);
     overflow-y: auto;
@@ -1083,13 +1093,12 @@ html[data-tmb-reveal]::view-transition-new(root) {
     padding: var(--tmb-calendar-space);
     border-radius: var(--radius-card);
     background: var(--tmb-calendar-glass);
+    background-image: var(--tmb-calendar-aurora);
+    background-attachment: local;
     -webkit-backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
     backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
   }
-  .tmb-theme-stretch[data-wide] .tmb-theme-label {
-    padding-inline: 0;
-  }
-  .tmb-theme-problem {
+  .tmb-settings-menu-problem {
     position: absolute;
     width: max-content;
     border-radius: var(--radius-control);
@@ -1097,20 +1106,20 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: var(--tmb-bar-shadow);
     pointer-events: auto;
   }
-  .tmb-theme-problem[data-side="left"] {
+  .tmb-settings-menu-problem[data-side="left"] {
     right: 0;
   }
-  .tmb-theme-problem[data-side="right"] {
+  .tmb-settings-menu-problem[data-side="right"] {
     left: 0;
   }
-  .tmb-theme-label {
+  .tmb-settings-menu-label {
     display: flex;
     flex-direction: column;
     padding: 0.1rem 0.5rem 0;
     font-weight: 600;
     line-height: 1.2;
   }
-  .tmb-theme-label small {
+  .tmb-settings-menu-label small {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1118,7 +1127,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-weight: 400;
     color: var(--fgColor-muted);
   }
-  .tmb-theme-face > .tmb-theme-choices {
+  .tmb-settings-menu-sub-panel > .tmb-settings-menu-group {
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
@@ -1128,7 +1137,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
   }
-  .tmb-theme-choice {
+  .tmb-settings-menu-item {
     display: flex;
     flex: none;
     align-items: center;
@@ -1144,20 +1153,20 @@ html[data-tmb-reveal]::view-transition-new(root) {
     cursor: pointer;
     transition: color 0.2s, background-color 0.2s, border-color 0.2s;
   }
-  .tmb-theme-choices .tmb-theme-choice:focus-visible {
+  .tmb-settings-menu-group .tmb-settings-menu-item:focus-visible {
     outline-offset: -2px;
   }
-  .tmb-theme-choice-check {
+  .tmb-settings-menu-item-indicator {
     display: grid;
     flex: none;
     width: 14px;
   }
-  .tmb-theme-choice-name {
+  .tmb-settings-menu-item-name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .tmb-theme-choice-count {
+  .tmb-settings-menu-item-count {
     flex: none;
     margin-left: auto;
     padding-left: 0.75rem;
@@ -1167,11 +1176,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-align: right;
     color: var(--fgColor-muted);
   }
-  .tmb-theme-choice:hover {
+  .tmb-settings-menu-item:hover {
     color: var(--fgColor-default);
     background-color: rgb(from var(--fgColor-default) r g b / 7%);
   }
-  .tmb-theme-choice[aria-pressed="true"] {
+  .tmb-settings-menu-item[aria-pressed="true"] {
     color: var(--fgColor-default);
     font-weight: 600;
     border-color: rgb(from var(--fgColor-default) r g b / 45%);
@@ -1188,29 +1197,29 @@ html[data-tmb-reveal]::view-transition-new(root) {
     background: var(--tmb-popover);
   }
 
-  [data-spot-host] {
+  [data-hover-highlight-host] {
     position: relative;
     isolation: isolate;
   }
-  .tmb-spot {
-    --tmb-spot-cell: 11px;
-    --tmb-spot-gap: 3px;
-    --tmb-spot-radius: 2px;
-    --tmb-spot-wave: 0.9s;
-    --tmb-spot-rise: 0.36s;
-    --tmb-spot-crest: 1;
-    --tmb-spot-highlight: 1;
-    --tmb-spot-lit: 0.3;
-    --tmb-spot-breath: 4s;
-    --tmb-spot-breath-depth: 0.3;
-    --tmb-spot-fade: 0.45s;
+  .tmb-hover-highlight {
+    --tmb-hover-highlight-cell: 11px;
+    --tmb-hover-highlight-gap: 3px;
+    --tmb-hover-highlight-radius: 2px;
+    --tmb-hover-highlight-wave: 0.9s;
+    --tmb-hover-highlight-rise: 0.36s;
+    --tmb-hover-highlight-crest: 1;
+    --tmb-hover-highlight-peak: 1;
+    --tmb-hover-highlight-lit: 0.3;
+    --tmb-hover-highlight-breath: 4s;
+    --tmb-hover-highlight-breath-depth: 0.3;
+    --tmb-hover-highlight-fade: 0.45s;
     /* The pointer's wave: seconds between waves, how far its front travels in a second, how much it adds to a square at rest, how much of its radius stays lit behind the front, and how late its last squares light. */
-    --tmb-spot-period: 1.6;
-    --tmb-spot-speed: 450px;
-    --tmb-spot-strength: 0.7;
-    --tmb-spot-ring: 65%;
-    --tmb-spot-ragged: 0.09s;
-    --tmb-spot-reach: calc(var(--tmb-spot-speed) * var(--tmb-spot-period));
+    --tmb-hover-highlight-period: 1.6;
+    --tmb-hover-highlight-speed: 450px;
+    --tmb-hover-highlight-strength: 0.7;
+    --tmb-hover-highlight-ring: 65%;
+    --tmb-hover-highlight-ragged: 0.09s;
+    --tmb-hover-highlight-reach: calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period));
     position: absolute;
     top: 0;
     left: 0;
@@ -1220,73 +1229,73 @@ html[data-tmb-reveal]::view-transition-new(root) {
     border-radius: inherit;
     pointer-events: none;
   }
-  .tmb-spot[hidden] {
+  .tmb-hover-highlight[hidden] {
     display: none;
   }
-  .tmb-spot-clip {
-    --tmb-spot-grey: light-dark(rgb(from var(--tone-neutral) r g b / 6%), rgb(from var(--tone-neutral) r g b / 8%));
-    --tmb-spot-light: light-dark(rgb(from var(--tone) r g b / 9%), rgb(from var(--tone) r g b / 7%));
-    --tmb-spot-mid: light-dark(rgb(from var(--tone) r g b / 13%), rgb(from var(--tone) r g b / 11%));
-    --tmb-spot-dark: light-dark(rgb(from var(--tone) r g b / 18%), rgb(from var(--tone) r g b / 15%));
+  .tmb-hover-highlight-clip {
+    --tmb-hover-highlight-grey: light-dark(rgb(from var(--tone-neutral) r g b / 6%), rgb(from var(--tone-neutral) r g b / 8%));
+    --tmb-hover-highlight-light: light-dark(rgb(from var(--tone) r g b / 9%), rgb(from var(--tone) r g b / 7%));
+    --tmb-hover-highlight-mid: light-dark(rgb(from var(--tone) r g b / 13%), rgb(from var(--tone) r g b / 11%));
+    --tmb-hover-highlight-dark: light-dark(rgb(from var(--tone) r g b / 18%), rgb(from var(--tone) r g b / 15%));
     position: absolute;
     overflow: hidden;
-    border-radius: var(--tmb-spot-item-radius, 0);
+    border-radius: var(--tmb-hover-highlight-item-radius, 0);
   }
-  .tmb-spot-clip:not([data-lit]) {
+  .tmb-hover-highlight-clip:not([data-lit]) {
     opacity: 0;
-    animation: tmb-spot-out var(--tmb-spot-fade) ease-out;
+    animation: tmb-hover-highlight-out var(--tmb-hover-highlight-fade) ease-out;
   }
-  .tmb-spot-breath {
+  .tmb-hover-highlight-breath {
     position: absolute;
     inset: 0;
-    animation: tmb-spot-breathe var(--tmb-spot-breath) ease-in-out var(--tmb-spot-wave) infinite;
+    animation: tmb-hover-highlight-breathe var(--tmb-hover-highlight-breath) ease-in-out var(--tmb-hover-highlight-wave) infinite;
   }
-  .tmb-spot-band {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: calc(var(--tmb-spot-lit) + (var(--tmb-spot-highlight) - var(--tmb-spot-lit)) * var(--tmb-spot-near));
-    animation: tmb-spot-wave var(--tmb-spot-rise) ease-in-out calc((var(--tmb-spot-wave) - var(--tmb-spot-rise)) * var(--tmb-spot-turn)) backwards;
-  }
-  .tmb-spot-base {
+  .tmb-hover-highlight-band {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    opacity: var(--tmb-spot-lit);
-    animation: tmb-spot-in var(--tmb-spot-rise) ease-out;
+    opacity: calc(var(--tmb-hover-highlight-lit) + (var(--tmb-hover-highlight-peak) - var(--tmb-hover-highlight-lit)) * var(--tmb-hover-highlight-near));
+    animation: tmb-hover-highlight-wave var(--tmb-hover-highlight-rise) ease-in-out calc((var(--tmb-hover-highlight-wave) - var(--tmb-hover-highlight-rise)) * var(--tmb-hover-highlight-turn)) backwards;
   }
-  .tmb-spot-source {
+  .tmb-hover-highlight-base {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: var(--tmb-hover-highlight-lit);
+    animation: tmb-hover-highlight-in var(--tmb-hover-highlight-rise) ease-out;
+  }
+  .tmb-hover-highlight-source {
     position: absolute;
     top: 0;
     left: 0;
     will-change: transform;
   }
   /* The ring grows by scale and its squares shrink by the inverse, so both stay on the compositor and nothing repaints. */
-  .tmb-spot-ring {
+  .tmb-hover-highlight-ring {
     position: absolute;
-    top: calc(-1 * var(--tmb-spot-reach));
-    left: calc(-1 * var(--tmb-spot-reach));
-    width: calc(2 * var(--tmb-spot-reach));
-    height: calc(2 * var(--tmb-spot-reach));
+    top: calc(-1 * var(--tmb-hover-highlight-reach));
+    left: calc(-1 * var(--tmb-hover-highlight-reach));
+    width: calc(2 * var(--tmb-hover-highlight-reach));
+    height: calc(2 * var(--tmb-hover-highlight-reach));
     opacity: 0;
-    scale: var(--tmb-spot-grown);
-    mask-image: radial-gradient(closest-side, transparent calc(100% - var(--tmb-spot-ring)), #000 calc(100% - 0.3 * var(--tmb-spot-ring)), transparent);
-    animation: tmb-spot-spread calc(var(--tmb-spot-period) * 1s) linear calc(var(--tmb-spot-ragged) * var(--tmb-spot-late)) infinite;
+    scale: var(--tmb-hover-highlight-grown);
+    mask-image: radial-gradient(closest-side, transparent calc(100% - var(--tmb-hover-highlight-ring)), #000 calc(100% - 0.3 * var(--tmb-hover-highlight-ring)), transparent);
+    animation: tmb-hover-highlight-spread calc(var(--tmb-hover-highlight-period) * 1s) linear calc(var(--tmb-hover-highlight-ragged) * var(--tmb-hover-highlight-late)) infinite;
     will-change: scale, opacity;
   }
-  .tmb-spot-clip:not([data-lit]) .tmb-spot-ring {
+  .tmb-hover-highlight-clip:not([data-lit]) .tmb-hover-highlight-ring {
     animation-play-state: paused;
   }
-  .tmb-spot-squares {
+  .tmb-hover-highlight-squares {
     position: absolute;
-    top: var(--tmb-spot-reach);
-    left: var(--tmb-spot-reach);
-    width: var(--tmb-spot-item-width);
-    height: var(--tmb-spot-item-height);
+    top: var(--tmb-hover-highlight-reach);
+    left: var(--tmb-hover-highlight-reach);
+    width: var(--tmb-hover-highlight-item-width);
+    height: var(--tmb-hover-highlight-item-height);
     transform-origin: 0 0;
-    scale: calc(1 / var(--tmb-spot-grown));
+    scale: calc(1 / var(--tmb-hover-highlight-grown));
     will-change: scale, transform;
   }
 
@@ -1382,23 +1391,23 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-decoration-thickness: 2px;
   }
 
-  .tmb-rail {
+  .tmb-scrollspy {
     position: fixed;
-    top: var(--tmb-rail-top);
-    bottom: var(--tmb-rail-bottom);
-    right: var(--tmb-rail-edge);
+    top: var(--tmb-scrollspy-top);
+    bottom: var(--tmb-scrollspy-bottom);
+    right: var(--tmb-scrollspy-edge);
     z-index: 30;
     display: flex;
     align-items: center;
     pointer-events: none;
   }
-  .tmb-rail-body {
+  .tmb-scrollspy-body {
     display: flex;
-    gap: var(--tmb-rail-gap);
+    gap: var(--tmb-scrollspy-gap);
     max-height: 100%;
     pointer-events: auto;
   }
-  .tmb-rail-ticks {
+  .tmb-scrollspy-ticks {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -1407,38 +1416,38 @@ html[data-tmb-reveal]::view-transition-new(root) {
     padding: 0;
     list-style: none;
   }
-  .tmb-rail-tick {
+  .tmb-scrollspy-tick {
     position: relative;
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    width: var(--tmb-rail-tick-current);
-    height: var(--tmb-rail-row);
+    width: var(--tmb-scrollspy-tick-current);
+    height: var(--tmb-scrollspy-row);
     border-radius: var(--radius-chip);
   }
-  .tmb-rail-tick:focus-visible {
+  .tmb-scrollspy-tick:focus-visible {
     outline: 2px solid var(--tmb-teal);
     outline-offset: 2px;
   }
-  .tmb-rail-mark {
-    width: var(--tmb-rail-tick);
-    height: var(--tmb-rail-tick-weight);
-    border-radius: var(--tmb-rail-tick-weight);
+  .tmb-scrollspy-mark {
+    width: var(--tmb-scrollspy-tick);
+    height: var(--tmb-scrollspy-tick-weight);
+    border-radius: var(--tmb-scrollspy-tick-weight);
     background: rgb(from var(--fgColor-muted) r g b / 55%);
     transition: width 0.2s ease-out, background-color 0.2s;
   }
-  .tmb-rail-tick:hover .tmb-rail-mark,
-  .tmb-rail-tick:focus-visible .tmb-rail-mark {
+  .tmb-scrollspy-tick:hover .tmb-scrollspy-mark,
+  .tmb-scrollspy-tick:focus-visible .tmb-scrollspy-mark {
     background: var(--fgColor-muted);
   }
-  .tmb-rail-tick[aria-current] .tmb-rail-mark {
-    width: var(--tmb-rail-tick-current);
-    height: var(--tmb-rail-tick-weight-current);
+  .tmb-scrollspy-tick[aria-current] .tmb-scrollspy-mark {
+    width: var(--tmb-scrollspy-tick-current);
+    height: var(--tmb-scrollspy-tick-weight-current);
     background: var(--fgColor-default);
   }
-  .tmb-rail-label {
+  .tmb-scrollspy-label {
     position: absolute;
-    right: calc(100% + var(--tmb-rail-label-gap));
+    right: calc(100% + var(--tmb-scrollspy-label-gap));
     top: 50%;
     max-width: 18rem;
     padding: 0.25rem 0.6rem;
@@ -1455,78 +1464,42 @@ html[data-tmb-reveal]::view-transition-new(root) {
     transform: translate(0.25rem, -50%);
     transition: opacity 0.15s, visibility 0.15s, transform 0.15s ease-out;
   }
-  .tmb-rail-tick:hover .tmb-rail-label,
-  .tmb-rail-tick:focus-visible .tmb-rail-label {
+  .tmb-scrollspy-tick:hover .tmb-scrollspy-label,
+  .tmb-scrollspy-tick:focus-visible .tmb-scrollspy-label {
     opacity: 1;
     visibility: visible;
     transform: translate(0, -50%);
   }
-  .tmb-rail-track {
+  .tmb-scrollspy-track {
     position: relative;
     align-self: stretch;
-    width: var(--tmb-rail-track);
+    width: var(--tmb-scrollspy-track);
     overflow: hidden;
-    border-radius: var(--tmb-rail-track);
+    border-radius: var(--tmb-scrollspy-track);
     background: var(--tmb-line);
   }
-  .tmb-rail-track::after {
+  .tmb-scrollspy-track::after {
     content: "";
     position: absolute;
     inset: 0;
     background: var(--fgColor-muted);
     transform-origin: top;
-    transform: scaleY(var(--tmb-rail-progress, 0));
+    transform: scaleY(var(--tmb-scrollspy-progress, 0));
   }
   @media (max-width: 767.98px) {
-    .tmb-rail {
+    .tmb-scrollspy {
       display: none;
     }
   }
   @media (min-width: 768px) {
-    :root[data-section-rail] {
+    :root[data-scrollspy] {
       scrollbar-width: none;
     }
-    :root[data-section-rail]::-webkit-scrollbar {
+    :root[data-scrollspy]::-webkit-scrollbar {
       display: none;
     }
   }
 
-  .tmb-calendar [data-top="1"] {
-    --period: var(--tmb-period-1);
-  }
-  .tmb-calendar [data-top="2"] {
-    --period: var(--tmb-period-2);
-  }
-  .tmb-calendar [data-top="3"] {
-    --period: var(--tmb-period-3);
-  }
-  .tmb-calendar [data-top="4"] {
-    --period: var(--tmb-period-4);
-  }
-  .tmb-calendar [data-top="5"] {
-    --period: var(--tmb-period-5);
-  }
-  .tmb-calendar [data-top="6"] {
-    --period: var(--tmb-period-6);
-  }
-  .tmb-calendar [data-bottom="1"] {
-    --period-below: var(--tmb-period-1);
-  }
-  .tmb-calendar [data-bottom="2"] {
-    --period-below: var(--tmb-period-2);
-  }
-  .tmb-calendar [data-bottom="3"] {
-    --period-below: var(--tmb-period-3);
-  }
-  .tmb-calendar [data-bottom="4"] {
-    --period-below: var(--tmb-period-4);
-  }
-  .tmb-calendar [data-bottom="5"] {
-    --period-below: var(--tmb-period-5);
-  }
-  .tmb-calendar [data-bottom="6"] {
-    --period-below: var(--tmb-period-6);
-  }
   .tmb-calendar {
     display: flex;
     flex-direction: column;
@@ -1534,10 +1507,19 @@ html[data-tmb-reveal]::view-transition-new(root) {
     color: var(--fgColor-default);
     font-size: var(--tmb-calendar-text);
   }
-  .tmb-calendar-fixed {
+  .tmb-calendar-preset {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     gap: var(--tmb-calendar-space-small);
+  }
+  .tmb-calendar-preset-group {
+    position: relative;
+  }
+  @media (max-width: 767.98px) {
+    .tmb-calendar-preset-group {
+      position: static;
+    }
   }
   .tmb-calendar-months {
     display: flex;
@@ -1615,6 +1597,9 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-day::before,
   .tmb-day::after {
     content: "";
+  }
+  .tmb-day::before,
+  .tmb-day::after {
     position: absolute;
     inset: var(--tmb-calendar-day-inset) 0;
     z-index: -1;
@@ -1642,6 +1627,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-day[data-preview="end"]::after {
     border-start-start-radius: 0;
     border-end-start-radius: 0;
+  }
+  /* A rounded fill's straight side is antialiased where the days meet at part of a pixel: the last day overlaps the one before it, so no seam shows. */
+  [role="gridcell"]:not(:first-child) > .tmb-day[data-part="end"]:not([data-faded])::before {
+    inset-inline-start: calc(-1 * var(--tmb-calendar-day-inset));
   }
   .tmb-day[data-faded]::before {
     opacity: var(--tmb-period-faded);
@@ -1676,72 +1665,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     color: var(--fgColor-muted);
     text-decoration: line-through;
     cursor: not-allowed;
-  }
-  /* A strip of the period's pattern along the day's foot, clear of its numeral: the charts' pattern of the same
-     slot, white over an end day's fill. Two periods sharing a day have one strip each, the first along its head. */
-  .tmb-day-pattern {
-    position: absolute;
-    inset-inline: 0;
-    bottom: var(--tmb-calendar-day-inset);
-    z-index: -1;
-    height: var(--tmb-calendar-pattern);
-    pointer-events: none;
-    transition: opacity var(--tmb-period-fade);
-  }
-  .tmb-day-pattern:has(+ .tmb-day-pattern) {
-    top: var(--tmb-calendar-day-inset);
-    bottom: auto;
-  }
-  .tmb-day:is([data-part="start"], [data-part="end"], [data-part="single"]):not([data-faded]) .tmb-day-pattern {
-    --period-mark: var(--tmb-period-numeral);
-  }
-  .tmb-day[data-part="start"] .tmb-day-pattern {
-    border-end-start-radius: var(--radius-inner);
-  }
-  .tmb-day[data-part="end"] .tmb-day-pattern {
-    border-end-end-radius: var(--radius-inner);
-  }
-  .tmb-day[data-part="single"] .tmb-day-pattern {
-    inset-inline: var(--radius-inner);
-  }
-  .tmb-day[data-faded] .tmb-day-pattern {
-    opacity: 0.4;
-  }
-  .tmb-day-pattern[data-pattern-colour="1"] {
-    --period-mark: var(--tmb-period-1);
-  }
-  .tmb-day-pattern[data-pattern-colour="2"] {
-    --period-mark: var(--tmb-period-2);
-  }
-  .tmb-day-pattern[data-pattern-colour="3"] {
-    --period-mark: var(--tmb-period-3);
-  }
-  .tmb-day-pattern[data-pattern-colour="4"] {
-    --period-mark: var(--tmb-period-4);
-  }
-  .tmb-day-pattern[data-pattern-colour="5"] {
-    --period-mark: var(--tmb-period-5);
-  }
-  .tmb-day-pattern[data-pattern-colour="6"] {
-    --period-mark: var(--tmb-period-6);
-  }
-  .tmb-day:is([data-faded], :not([data-part="start"], [data-part="end"], [data-part="single"])) .tmb-day-pattern[data-pattern="solid"] {
-    background: var(--period-mark);
-  }
-  .tmb-day-pattern[data-pattern="hatch"] {
-    background: repeating-linear-gradient(-45deg, var(--period-mark) 0 2px, transparent 2px 5px);
-  }
-  .tmb-day-pattern[data-pattern="dots"] {
-    background: radial-gradient(circle, var(--period-mark) 1.5px, transparent 2px) center / 6px 100%;
-  }
-  .tmb-day-pattern[data-pattern="outline"] {
-    border-block: 1.5px solid var(--period-mark);
-  }
-  .tmb-day-pattern[data-pattern="crosshatch"] {
-    background: repeating-linear-gradient(45deg, var(--period-mark) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, var(--period-mark) 0 1px, transparent 1px 4px);
-  }
-  .tmb-day-pattern[data-pattern="vertical"] {
-    background: repeating-linear-gradient(90deg, var(--period-mark) 0 2px, transparent 2px 5px);
   }
   .tmb-day-period {
     position: absolute;
@@ -1826,15 +1749,15 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-size: var(--tmb-calendar-text-small);
   }
 
-  .tmb-roll-window {
+  .tmb-wheel-picker-window {
     position: absolute;
     top: 100%;
     left: 50%;
     z-index: 2;
     display: grid;
-    grid-template-columns: 1fr var(--tmb-roll-year);
-    width: var(--tmb-roll-width);
-    height: var(--tmb-roll-height);
+    grid-template-columns: 1fr var(--tmb-wheel-picker-year);
+    width: var(--tmb-wheel-picker-width);
+    height: var(--tmb-wheel-picker-height);
     overflow: hidden;
     border: 1px solid var(--tmb-line-strong);
     border-radius: var(--radius-control);
@@ -1842,43 +1765,91 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: var(--tmb-bar-shadow);
     transform: translateX(-50%);
   }
-  .tmb-roll-window::before {
+  .tmb-calendar-preset-group .tmb-wheel-picker-window {
+    left: 0;
+    transform: none;
+  }
+  .tmb-filter-pair .tmb-wheel-picker-window {
+    top: calc(100% + var(--tmb-calendar-space-small));
+    left: var(--tmb-filter-pair-left, 0);
+    z-index: 50;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: var(--tmb-wheel-picker-item) calc(var(--tmb-wheel-picker-height) - 2px) auto;
+    width: var(--tmb-filter-pair-width);
+    max-width: calc(100vw - 2rem);
+    height: auto;
+    transform: none;
+  }
+  .tmb-filter-pair .tmb-wheel-picker-window::before {
+    inset: calc(var(--tmb-wheel-picker-item) + (var(--tmb-wheel-picker-height) - 2px - var(--tmb-wheel-picker-item)) / 2) var(--tmb-calendar-space-small) auto;
+    height: var(--tmb-wheel-picker-item);
+  }
+  .tmb-filter-pair .tmb-wheel-picker-item {
+    overflow: hidden;
+    padding-inline: var(--tmb-calendar-space);
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tmb-filter-pair-heading {
+    overflow: hidden;
+    color: var(--fgColor-muted);
+    font-size: 0.75rem;
+    line-height: var(--tmb-wheel-picker-item);
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tmb-filter-pair-foot {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--tmb-calendar-space);
+    padding: var(--tmb-calendar-space-small) var(--tmb-calendar-space);
+    border-top: 1px solid var(--tmb-line);
+    font-size: 0.75rem;
+  }
+  .tmb-wheel-picker-window::before {
     content: "";
     position: absolute;
-    inset: calc((100% - var(--tmb-roll-item)) / 2) var(--tmb-calendar-space-small);
-    border: 1px solid var(--tmb-roll-band-line);
+    inset: calc((100% - var(--tmb-wheel-picker-item)) / 2) var(--tmb-calendar-space-small);
+    border: 1px solid var(--tmb-wheel-picker-band-line);
     border-radius: var(--radius-inner);
-    background: var(--tmb-roll-band);
+    background: var(--tmb-wheel-picker-band);
     pointer-events: none;
   }
-  .tmb-roll {
+  .tmb-wheel-picker {
     position: relative;
     overflow-y: auto;
     overscroll-behavior: contain;
     scroll-snap-type: y mandatory;
     scrollbar-width: none;
-    padding-block: calc((var(--tmb-roll-height) - 2px - var(--tmb-roll-item)) / 2);
+    padding-block: calc((var(--tmb-wheel-picker-height) - 2px - var(--tmb-wheel-picker-item)) / 2);
     border-radius: var(--radius-control);
   }
-  .tmb-roll::-webkit-scrollbar {
+  .tmb-wheel-picker:only-child {
+    grid-column: 1 / -1;
+  }
+  .tmb-wheel-picker::-webkit-scrollbar {
     display: none;
   }
-  .tmb-theme-panel .tmb-roll:focus-visible {
+  .tmb-settings-menu-panel .tmb-wheel-picker:focus-visible {
     outline-offset: -3px;
   }
-  .tmb-roll-item {
-    height: var(--tmb-roll-item);
-    line-height: var(--tmb-roll-item);
+  .tmb-wheel-picker-item {
+    height: var(--tmb-wheel-picker-item);
+    line-height: var(--tmb-wheel-picker-item);
     scroll-snap-align: center;
     color: var(--fgColor-muted);
     text-align: center;
     cursor: pointer;
   }
-  .tmb-roll-item[aria-selected="true"] {
+  .tmb-wheel-picker-item[aria-selected="true"] {
     color: var(--fgColor-default);
     font-weight: 700;
   }
-  .tmb-roll-item[aria-disabled="true"] {
+  .tmb-wheel-picker-item[aria-disabled="true"] {
     text-decoration: line-through;
   }
 
@@ -1889,9 +1860,9 @@ html[data-tmb-reveal]::view-transition-new(root) {
 }
 
 /* Outside the layers, since these states outrank the buttons' own utility classes. */
-.tmb-calendar-fixed [aria-pressed="true"] {
+.tmb-calendar [aria-pressed="true"] {
   border-color: var(--tmb-teal);
-  background: var(--tmb-roll-band);
+  background: var(--tmb-wheel-picker-band);
   box-shadow: inset 0 0 0 1px var(--tmb-teal);
 }
 .tmb-calendar [aria-disabled="true"]:not([role="option"]) {
@@ -1903,48 +1874,48 @@ html[data-tmb-reveal]::view-transition-new(root) {
   cursor: not-allowed;
 }
 
-@keyframes tmb-spot-wave {
+@keyframes tmb-hover-highlight-wave {
   from {
     opacity: 0;
   }
   55% {
-    opacity: var(--tmb-spot-crest);
+    opacity: var(--tmb-hover-highlight-crest);
   }
 }
 
-@property --tmb-spot-grown {
+@property --tmb-hover-highlight-grown {
   syntax: "<number>";
   inherits: true;
   initial-value: 1;
 }
 
-@keyframes tmb-spot-spread {
+@keyframes tmb-hover-highlight-spread {
   from {
-    --tmb-spot-grown: 0.02;
+    --tmb-hover-highlight-grown: 0.02;
     opacity: 0;
   }
   15% {
-    opacity: var(--tmb-spot-strength);
+    opacity: var(--tmb-hover-highlight-strength);
   }
   to {
-    --tmb-spot-grown: 1;
+    --tmb-hover-highlight-grown: 1;
     opacity: 0;
   }
 }
 
-@keyframes tmb-spot-in {
+@keyframes tmb-hover-highlight-in {
   from {
     opacity: 0;
   }
 }
 
-@keyframes tmb-spot-breathe {
+@keyframes tmb-hover-highlight-breathe {
   50% {
-    opacity: calc(1 - var(--tmb-spot-breath-depth));
+    opacity: calc(1 - var(--tmb-hover-highlight-breath-depth));
   }
 }
 
-@keyframes tmb-spot-out {
+@keyframes tmb-hover-highlight-out {
   from {
     opacity: 1;
   }

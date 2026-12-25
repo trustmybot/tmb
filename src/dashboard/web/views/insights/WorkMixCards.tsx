@@ -1,4 +1,4 @@
-import { ArrowLeftIcon } from '@primer/octicons-react';
+import { ChevronLeftIcon } from '@primer/octicons-react';
 import { useState } from 'react';
 import type { InsightTokens, InsightWorkMix } from '../../api/index.ts';
 import { goQuery } from '../../shared/index.ts';
@@ -35,7 +35,7 @@ export function LabelTiles({ model }: { model: LabelTokensModel }) {
     return (
       <div className="space-y-2" data-opened-label="">
         <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
-          <Button size="small" leadingVisual={ArrowLeftIcon} autoFocus onClick={() => setOpened(null)}>
+          <Button size="small" leadingVisual={ChevronLeftIcon} autoFocus onClick={() => setOpened(null)}>
             All {model.group} labels
           </Button>
           <span>Issues of {opened.name}; each tile opens its issue.</span>
@@ -77,7 +77,7 @@ export function RoleTokensCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightTokens>('tokens', scope);
   return (
     <InsightCard title={byMeasure(scope.measure, { tokens: 'Tokens by role over time', amount: 'Amount by role over time' })} subtitle={byMeasure(scope.measure, { tokens: 'Output tokens over time, stacked by role', amount: 'Amount over time, stacked by role' })} q={q} scope={scope} model={(read) => roleTokens(read, scope.period, scope.measure)}>
-      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.view.format} tipFormat={m.view.exact} />}
+      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.view.format} tipFormat={m.view.exact} fractionalTicks={m.view.measure === 'amount'} />}
     </InsightCard>
   );
 }

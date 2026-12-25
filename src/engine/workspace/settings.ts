@@ -1,6 +1,7 @@
 // The project's configuration: the config file holds each setting's value in force, and each write
-// through tmb also records one setting_changes row, as history no reader takes a value from
-// (CONFIG.md, "Project settings live in a config file"; trustmybot/tmb#305).
+// through tmb also records one setting_changes row, as history only. The dashboard's pins are the one
+// exception: they are in no config file, and their newest setting change holds them in force
+// (CONFIG.md, "Project settings live in a config file"; TRAJECTORY.md; trustmybot/tmb#305).
 import { existsSync } from "node:fs";
 import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/index.ts";
 import type { Actor, Billing, Store } from "../record/index.ts";

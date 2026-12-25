@@ -3,6 +3,7 @@
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
+import type { ChartLink } from './csv.ts';
 import { defaultFormat, type LoneSeries, loneLook, type OrdinarySeries, seriesLook, svgId, AXIS_HEIGHT } from './series.ts';
 
 const ROW = 34;
@@ -22,6 +23,8 @@ export interface BarListItem {
   marker?: { label: string; value: number };
   /** The page the item's label links to. */
   href?: string;
+  /** The list the bar and its label lead to. */
+  link?: ChartLink;
   /** The ends of the value's interval, drawn as a whisker under the bar; null draws none. */
   interval?: { low: number; high: number } | null;
   /** What the value rests on, written under its bar, such as "on 12 runs". */
@@ -30,7 +33,7 @@ export interface BarListItem {
   tip?: string;
   /** Words in place of the value, such as "no amount", or in the diverging form in place of the change, such as "no clear difference". */
   verdict?: string;
-  /** In the diverging form, the series the item's bar takes its pattern from; the list's one series when left out. */
+  /** In the diverging form, the series the item's bar takes its look from; the list's one series when left out. */
   series?: OrdinarySeries;
 }
 
@@ -95,8 +98,9 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
           const tipText = `${item.label}: ${rowText(item, tipFormat, valueLabel)}${tipEnd(item)}`;
           const shown = fitText(item.label, width - textWidth(text) - LABEL_GAP);
           const whiskerY = top + BAR_TOP + BAR_HEIGHT + WHISKER_LINE / 2;
+          const linked = item.link !== undefined && item.value > 0;
           const name = (
-            <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}${item.href ? ' underline' : ''}`}>
+            <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}${item.href || linked ? ' underline' : ''}`}>
               {shown !== item.label && <title>{item.label}</title>}
               {shown}
             </text>
@@ -108,7 +112,7 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
                   {name}
                 </a>
               ) : (
-                name
+                !linked && name
               )}
               <text x={width} y={top + 11} textAnchor="end" className={LABEL_CLASS}>
                 {text}
@@ -128,7 +132,10 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
                 tip={{ x: Math.max(x(item.value) / 2, 40), y: top + BAR_TOP, text: tipText }}
                 onShow={show}
                 onHide={hide}
-              />
+                link={item.link}
+              >
+                {linked && name}
+              </Bar>
               {item.interval && (
                 <Mark words={tipText} tip={{ x: Math.min(Math.max(x((item.interval.low + item.interval.high) / 2), width / 4), (3 * width) / 4), y: top + BAR_TOP }} onShow={show} onHide={hide}>
                   <rect x={1} y={whiskerY - WHISKER_LINE / 2} width={Math.max(width - 2, 0)} height={WHISKER_LINE} style={{ fill: 'transparent' }} />
@@ -202,7 +209,7 @@ function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, re
               </text>
               <line x1={0} x2={width} y1={top + BAR_TOP + BAR_HEIGHT / 2} y2={top + BAR_TOP + BAR_HEIGHT / 2} className="stroke-(--tmb-chart-grid)" />
               {item.value === 0 && (
-                <Mark words={tipText} tip={{ x: zero, y: top + BAR_TOP }} onShow={show} onHide={hide}>
+                <Mark words={tipText} tip={{ x: zero, y: top + BAR_TOP, colour: item.series?.colour }} onShow={show} onHide={hide}>
                   <rect x={1} y={top + BAR_TOP - 2} width={Math.max(width - 2, 0)} height={BAR_HEIGHT + 4} style={{ fill: 'transparent' }} />
                 </Mark>
               )}
@@ -217,7 +224,7 @@ function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, re
                 order={i}
                 style={barStyle(prefix, looks.findIndex(({ key }) => key === look.key), look)}
                 label={tipText}
-                tip={{ x: Math.min(Math.max(left + barWidth / 2, width / 4), (3 * width) / 4), y: top + BAR_TOP, text: tipText }}
+                tip={{ x: Math.min(Math.max(left + barWidth / 2, width / 4), (3 * width) / 4), y: top + BAR_TOP, text: tipText, colour: item.series?.colour }}
                 onShow={show}
                 onHide={hide}
               />

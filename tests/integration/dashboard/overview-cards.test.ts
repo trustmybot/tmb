@@ -2,11 +2,12 @@
 // record: their routes read what the engine derives and the runs in order, and the page renders them.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { SEED } from "./record.ts";
+import { ALL_ACCOUNTS } from "../../../src/account-choice.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { api, base, ids, projectDir, startServer, stopServer } from "./server.ts";
-import { featureTipReader, memoisedTipOf, pendingExceptions, type Store } from "../../../src/engine/index.ts";
+import { DEFAULT_LABEL_LIST, featureTipReader, memoisedTipOf, pendingExceptions, type Store, unsetSetting, writeSetting } from "../../../src/engine/index.ts";
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
-import { LIVE_ACTIVITY_ROWS } from "../../../src/dashboard/record/index.ts";
+import { DECISION_WAITS, LIVE_ACTIVITY_ROWS, NEEDS_HUMAN_LABEL } from "../../../src/dashboard/record/index.ts";
 import type { ActivityRun, AttentionEntry } from "../../../src/dashboard/web/api/index.ts";
 import { renderSteps } from "./api-fixtures.ts";
 
@@ -44,7 +45,7 @@ describe("Needs attention", () => {
     expect(engineEntries()).toEqual([]);
     expect(await api<AttentionEntry[]>("needs-attention")).toEqual([]);
     const [shown] = render([{ hash: "#/overview", texts: ["Needs Attention", EMPTY_TEXT, "Live Activity"] }]);
-    expect(shown!.text).toContain("No failed task or review, stale review, unmet or missing outcome, or missed close.");
+    expect(shown!.text).toContain("No failed task or review, stale review, unmet or missing outcome, missed close, or decision that waits for the Human.");
   });
 
   test("a failed task appears as the engine's entry, with its cause and the task it links to", async () => {
@@ -70,6 +71,65 @@ describe("Needs attention", () => {
       store.updateTask(PLANNER, failed.id, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } });
     });
     expect(engineEntries()).toEqual([]);
+    expect(await api<AttentionEntry[]>("needs-attention")).toEqual([]);
+  });
+});
+
+describe("Needs attention's decisions that wait for the Human", () => {
+  const HUMAN = { kind: "human" } as const;
+  const waiting = async (query = "") => (await api<AttentionEntry[]>(`needs-attention${query}`)).filter((e) => e.cause === DECISION_WAITS);
+  let older: string;
+  let newer: string;
+
+  test("the label is one the engine's default list names", () => {
+    expect(Object.keys(DEFAULT_LABEL_LIST.groups["decision"]!.labels)).toContain(NEEDS_HUMAN_LABEL);
+  });
+
+  test("returns each open issue with the label, newest first, after the engine's entries, and none closed or without it", async () => {
+    const failedTask = withStore((store) => {
+      older = store.createIssue(PLANNER, { title: "Pick the cache's lifetime", labels: [NEEDS_HUMAN_LABEL], assignees: ["mona"] });
+      newer = store.createIssue(PLANNER, { title: "Choose the export's format", labels: ["ui", NEEDS_HUMAN_LABEL] });
+      const closed = store.createIssue(PLANNER, { title: "Decided and closed", labels: [NEEDS_HUMAN_LABEL] });
+      store.updateIssue(PLANNER, closed, { state: "closed" });
+      store.createIssue(PLANNER, { title: "Reviewed already", labels: ["decision/reviewed"] });
+      const id = store.appendTask(PLANNER, { issueId: ids.issueId, title: "Fails beside the decisions", state: "in_progress" });
+      store.updateTask(PLANNER, id, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "the worktree broke" } });
+      return id;
+    });
+    const entries = await api<AttentionEntry[]>("needs-attention");
+    expect(entries.map((e) => [e.work_id, e.cause])).toEqual([
+      [failedTask, "task_failed"],
+      [newer, DECISION_WAITS],
+      [older, DECISION_WAITS],
+    ]);
+    expect(entries[1]).toEqual(expect.objectContaining({ work_name: "Choose the export's format", work_kind: "issue", resolved_by: "the Human's decision" }));
+    expect(Date.parse(entries[1]!.at!)).not.toBeNaN();
+    withStore((store) => store.updateTask(PLANNER, failedTask, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } }));
+  });
+
+  test("the page shows each as a row that links to its issue and says it waits, and counts them", () => {
+    const row = `[data-attention="${DECISION_WAITS}"]`;
+    const [shown] = render([{ hash: "#/overview", texts: ["Choose the export's format", "decision waits for the Human"], selectors: [row, `${row} a[href="#/issues/${newer}"]`, '[data-tour="needs-attention"]'] }]);
+    expect(shown!.found[row]).toHaveLength(2);
+    expect(shown!.found[`${row} a[href="#/issues/${newer}"]`]).toHaveLength(1);
+    expect(shown!.found['[data-tour="needs-attention"]']).toHaveLength(1);
+    expect(shown!.text).toMatch(/Needs Attention\s*2/);
+    expect(shown!.text).not.toContain(EMPTY_TEXT);
+  });
+
+  test("whichever account is selected, lists them all: the unassigned one and the one assigned to another account included", async () => {
+    withStore((store) => writeSetting(store, HUMAN, "account", ["Mona", "hubot"]));
+    for (const query of ["", "?account=hubot", `?account=${encodeURIComponent(ALL_ACCOUNTS)}`]) {
+      expect((await waiting(query)).map((e) => e.work_id)).toEqual([newer, older]);
+    }
+    withStore((store) => unsetSetting(store, HUMAN, "account"));
+    expect((await waiting()).map((e) => e.work_id)).toEqual([newer, older]);
+  });
+
+  test("an issue that is closed leaves the list", async () => {
+    withStore((store) => store.updateIssue(PLANNER, newer, { state: "closed" }));
+    expect((await waiting()).map((e) => e.work_id)).toEqual([older]);
+    withStore((store) => store.updateIssue(PLANNER, older, { state: "closed" }));
     expect(await api<AttentionEntry[]>("needs-attention")).toEqual([]);
   });
 });

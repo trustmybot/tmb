@@ -4,15 +4,18 @@
 import type { InsightQuality, ReworkRates, TaskOutcome } from '../../api/index.ts';
 import { hrefFor } from '../../shared/index.ts';
 import type { BarListItem, ScatterGroup, ScatterPoint } from '../../ui/index.ts';
-import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords, TOO_FEW, withoutFullStop, TASKS } from './format.ts';
+import { exactCount, intervalWords, measuredWords, NOT_MEASURED, percentWords, plural, sampleWords, TOO_FEW, withoutFullStop, TASKS } from './format.ts';
 import { AMOUNT_COLUMNS, amountCells, DEFAULT_MEASURE, type UsageMeasure, usageView, type Viewed } from './measure.ts';
-import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote } from './mappings.ts';
+import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TASK_LINK_NAME } from './mappings.ts';
+
+export const taskRowLink = ({ id }: { id: string }) => ({ href: hrefFor('task', id), name: TASK_LINK_NAME });
 
 const BRANCHES = { one: 'feature branch', many: 'feature branches', few: TOO_FEW };
 
 type RateKey = keyof ReworkRates;
 const RATE_NAMES: Record<RateKey, string> = { passedFirst: 'passed first time', reopened: 'reopened' };
 const RATE_KEYS = Object.keys(RATE_NAMES) as RateKey[];
+const isMeasured = (rate: ReworkRates[RateKey]): rate is ReworkRates['passedFirst'] => rate.total > 0 && rate.count !== null;
 
 export interface RateStrip {
   key: 'tasks' | 'branches';
@@ -34,15 +37,13 @@ export function reworkRates(read: InsightQuality): ReworkModel {
   const rated = strips.flatMap(({ title, rates, words }) => RATE_KEYS.map((key) => ({ title, name: RATE_NAMES[key], words, ...rates[key] })));
   return {
     strips: strips
-      .filter(({ rates }) => RATE_KEYS.some((key) => rates[key].total > 0))
       .map(({ key, title, rates, words, short }) => {
-        const held = RATE_KEYS.filter((rate) => rates[rate].total > 0);
+        const held = RATE_KEYS.flatMap((rate) => (isMeasured(rates[rate]) ? [{ rate, ...rates[rate] }] : []));
         return {
           key,
           title,
-          label: `${title}: ${held.map((rate) => `${percentWords(rates[rate].count / rates[rate].total)} ${RATE_NAMES[rate]}`).join(', ')}.`,
-          items: held.map((rate) => {
-            const { count, total, interval } = rates[rate];
+          label: `${title}: ${held.map(({ rate, count, total }) => `${percentWords(count / total)} ${RATE_NAMES[rate]}`).join(', ')}.`,
+          items: held.map(({ rate, count, total, interval }) => {
             return {
               key: rate,
               label: `${RATE_NAMES[rate]}${total < read.minSample ? ` (${words.few})` : ''}`,
@@ -52,17 +53,18 @@ export function reworkRates(read: InsightQuality): ReworkModel {
             };
           }),
         };
-      }),
-    empty: rated.every(({ total }) => total === 0),
+      })
+      .filter(({ items }) => items.length > 0),
+    empty: !rated.some(isMeasured),
     label: 'How often tasks and feature branches passed first time and were reopened',
     table: {
       columns: ['Work', 'Rate', 'Count', 'Of', 'Percent', '95% interval'],
-      rows: rated.map(({ title, name, count, total, interval }) => [title, name, count, total, total === 0 ? 'not measured' : percentWords(count / total), intervalCell(interval)]),
+      rows: rated.map(({ title, name, count, total, interval }) => [title, name, count ?? NOT_MEASURED, total, count === null || total === 0 ? NOT_MEASURED : percentWords(count / total), intervalCell(interval)]),
     },
     basis: `${sampleWords(read.rework.tasks.reopened.total, TASKS, read.minSample)}; ${sampleWords(read.rework.branches.reopened.total, BRANCHES, read.minSample)}`,
     remarks: [
       'A task passes first time by its first check run, a feature branch by its first review, so the two are not compared.',
-      ...rated.filter(({ total }) => total === 0).map(({ title, name }) => `${title}, ${name}: not measured in this period.`),
+      ...rated.filter((rate) => !isMeasured(rate)).map(({ title, name }) => `${title}, ${name}: not measured in this period.`),
     ],
   };
 }
@@ -79,15 +81,18 @@ const CAUSE_WORDS: Record<string, string> = {
 };
 const causeName = (cause: string) => CAUSE_WORDS[cause] ?? cause.replaceAll('_', ' ');
 
+const REOPENINGS_NOT_MEASURED = 'Reopenings were not measured in this period';
+
 export function reopenCauses(read: InsightQuality): BarListModel {
   const { causes, tasksReopened } = read.rework;
   const total = causes.reduce((sum, { count }) => sum + count, 0);
   const top = causes[0];
+  const unmeasured = read.rework.tasks.reopened.count === null;
   return {
     items: causes.map(({ cause, count }) => ({ key: cause, label: causeName(cause), value: count, basis: `${percentWords(count / total)} of ${plural(total, 'time')}` })),
     empty: total === 0,
-    emptyText: read.firstChecks.tasks > 0 ? 'No task was reopened in this period' : undefined,
-    label: top === undefined ? 'No task was reopened' : `Tasks went back to work ${plural(total, 'time')}, most often: ${causeName(top.cause)}, ${exactCount(top.count)}.`,
+    emptyText: unmeasured ? REOPENINGS_NOT_MEASURED : read.firstChecks.tasks > 0 ? 'No task was reopened in this period' : undefined,
+    label: top === undefined ? (unmeasured ? REOPENINGS_NOT_MEASURED : 'No task was reopened') : `Tasks went back to work ${plural(total, 'time')}, most often: ${causeName(top.cause)}, ${exactCount(top.count)}.`,
     table: { columns: ['Cause', 'Times'], rows: causes.map(({ cause, count }) => [causeName(cause), count]) },
     basis: `${plural(total, 'reopening')} of ${sampleWords(tasksReopened, TASKS, read.minSample)}`,
   };
@@ -129,7 +134,7 @@ export function taskRuns(read: InsightQuality, measure: UsageMeasure = DEFAULT_M
     empty: tasks.length === 0,
     emptyText: notMeasured > 0 ? 'No task in this period has all its tokens measured' : undefined,
     label: `${exactCount(several)} of ${plural(tasks.length, 'task')} took more than one run.`,
-    table: { columns: ['Task', 'Runs', 'Output tokens', 'Outcome', ...AMOUNT_COLUMNS], rows: tasks.map((task) => [task.title, task.runs, task.outputTokens, OUTCOME_WORDS[task.outcome], ...amountCells(task.amount)]) },
+    table: { columns: ['Task', 'Runs', 'Output tokens', 'Outcome', ...AMOUNT_COLUMNS], rows: tasks.map((task) => [task.title, task.runs, task.outputTokens, OUTCOME_WORDS[task.outcome], ...amountCells(task.amount)]), rowLinks: tasks.map(taskRowLink) },
     ...(inTokens ? {} : state),
     ...view.state,
     basis: sampleWords(tasks.length, TASKS, read.minSample),
@@ -148,7 +153,7 @@ export function rerunTasks(read: InsightQuality): ListedModel {
     empty: top === undefined,
     emptyText: withRuns > 0 ? 'No task took more than one worker run' : undefined,
     label: top === undefined ? 'No task took more than one worker run' : `${exactCount(rerun)} of ${plural(withRuns, 'task')} took more than one worker run. ${top.title} took the most, ${exactCount(top.runs)}.`,
-    table: { columns: ['Task', 'Worker runs'], rows: tasks.rows.map((task) => [task.title, task.runs]) },
+    table: { columns: ['Task', 'Worker runs'], rows: tasks.rows.map((task) => [task.title, task.runs]), rowLinks: tasks.rows.map(taskRowLink) },
     basis: `${rerun > 0 ? `${plural(rerun, 'task')} with more than one run, of ` : ''}${measuredWords(withRuns, TASKS_WITH_RUNS, read.minSample)}`,
   };
 }

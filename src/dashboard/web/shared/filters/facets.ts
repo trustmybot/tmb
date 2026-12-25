@@ -22,6 +22,10 @@ export interface FilterField {
   appliesTo?: (row: Row) => boolean;
   /** The page's read already keeps only the rows that hold a chosen value, so here a choice leaves out only the rows the field does not apply to. */
   filteredByRead?: boolean;
+  /** Set only by a link or the address, such as a stretch of days: no menu offers it, and a chip says and removes it. */
+  chipOnly?: boolean;
+  /** Whether a row holds a chosen value, where that is not one of its `values`, such as a day in a stretch of days. */
+  matches?: (row: Row, value: string) => boolean;
   /** The order its values are listed in; most rows first when left out. */
   order?: readonly string[];
   /** Chosen while the address names none of this field's values. */
@@ -127,6 +131,7 @@ function holds(row: Row, field: ListField, chosen: readonly string[]): boolean {
   }
   if (!applies(field, row)) return false;
   if (field.filteredByRead) return true;
+  if (field.matches) return chosen.some((v) => field.matches!(row, v));
   const values = field.values(row);
   const has = (v: string) => (v === NO_VALUE ? values.length === 0 : values.includes(v));
   return field.multi === true ? chosen.every(has) : chosen.some(has);
@@ -161,3 +166,12 @@ export function facetOptions(rows: readonly Row[], fields: readonly ListField[],
     .map(([value, count]) => ({ value, name: valueName(field, value), count }))
     .sort((a, b) => rank(a.value) - rank(b.value) || (field.order ? 0 : b.count - a.count) || a.name.localeCompare(b.name));
 }
+
+/** The values a dependent filter offers: those of `field` that occur in a row under the other fields' filters, and any chosen. */
+export const occurringOptions = (rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, field: FilterField): FacetOption[] =>
+  facetOptions(rows, fields, choice, field).filter((o) => o.count > 0 || (choice[field.key] ?? []).includes(o.value));
+
+/** Two filters a reader narrows together, by their keys: they share one button in the filter bar, which opens a wheel picker for each. */
+export type FilterPair = readonly [string, string];
+
+export type ChoiceChange = readonly [field: ListField, values: string[]];

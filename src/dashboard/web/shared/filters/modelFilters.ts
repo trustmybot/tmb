@@ -42,9 +42,12 @@ export const fieldParams = (fields: readonly FilterField[], filters: FilterChoic
 
 const counted = (count: number, noun: string) => `${count.toLocaleString('en-US')} ${noun}${count === 1 ? '' : 's'}`;
 
-/** What "No model recorded" counts: "2 runs and 30 main sessions whose record names no model". */
+/** How the "No model recorded" count differs from the plugin's dev dashboard, which left these sessions out. */
+export const NO_MODEL_COUNTS_NO_TOKEN_USE = 'Sessions with no token use are counted here.';
+
+/** What "No model recorded" counts: "2 runs and 30 main sessions whose record names no model", then that sentence. */
 const noModelTitle = ({ runs, sessions }: InsightFilterOption) =>
-  `${[...(runs > 0 || sessions === 0 ? [counted(runs, 'run')] : []), ...(sessions > 0 ? [counted(sessions, 'main session')] : [])].join(' and ')} whose record names no model`;
+  `${[...(runs > 0 || sessions === 0 ? [counted(runs, 'run')] : []), ...(sessions > 0 ? [counted(sessions, 'main session')] : [])].join(' and ')} whose record names no model. ${NO_MODEL_COUNTS_NO_TOKEN_USE}`;
 
 /** A field's options as the menu lists them, by name, from the read's values and how many runs and main sessions hold each; only a role is marked as a main session's. */
 export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): FacetOption[] =>

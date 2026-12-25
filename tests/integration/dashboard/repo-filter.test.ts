@@ -9,6 +9,7 @@ import { type Actor, openProjectStore, type Store, writeSetting } from "../../..
 import { gitRepo } from "../../lib/project.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import { readApi } from "./api-fixtures.ts";
+import { DECISION_WAITS, NEEDS_HUMAN_LABEL } from "../../../src/dashboard/record/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -189,4 +190,18 @@ test("a repo the workspace does not have is refused, with its repos named", asyn
     expect(res.status).toBe(404);
     expect(((await res.json()) as { message: string }).message).toContain("its repos are shop, tools/lint");
   }
+});
+
+test("Needs attention's decisions that wait for the Human follow the repo filter", async () => {
+  const opened = openProjectStore(scratch, { create: false });
+  if (!opened.ok) throw opened.error;
+  const waiting = {} as Record<RepoName, string>;
+  try {
+    for (const repo of REPOS) waiting[repo] = opened.store.createIssue(PLANNER, { title: `Decision of ${repo}`, labels: [NEEDS_HUMAN_LABEL], repoId: opened.store.registerRepo(HUMAN, repo) });
+  } finally {
+    opened.store.close();
+  }
+  const decisions = async (repo?: string) => (await read<Array<{ work_id: string; cause: string }>>("needs-attention", repo)).filter((e) => e.cause === DECISION_WAITS).map((e) => e.work_id);
+  for (const repo of REPOS) expect(await decisions(repo)).toEqual([waiting[repo]]);
+  expect(sorted(await decisions())).toEqual(sorted(Object.values(waiting)));
 });

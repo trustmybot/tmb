@@ -32,7 +32,7 @@ function AttentionRow({ entry }: { entry: AttentionEntry }) {
 export function NeedsAttention({ q }: { q: { data?: AttentionEntry[]; error: Error | null } }) {
   const repo = useChosenRepo();
   return (
-    <Box className="min-w-0" role="region" aria-labelledby="needs-attention-heading">
+    <Box className="min-w-0" data-tour="needs-attention" role="region" aria-labelledby="needs-attention-heading">
       <BoxHeader className="flex items-center gap-2">
         <AlertIcon size={16} className="text-fg-muted" aria-hidden="true" />
         <h2 id="needs-attention-heading" className="text-sm font-semibold text-fg">
@@ -45,7 +45,7 @@ export function NeedsAttention({ q }: { q: { data?: AttentionEntry[]; error: Err
           <Loading q={q}>{() => null}</Loading>
         </div>
       ) : q.data.length === 0 ? (
-        <Blankslate icon={CheckCircleIcon} heading={inRepo(NOTHING_NEEDS_ATTENTION, repo)} description="No failed task or review, stale review, unmet or missing outcome, or missed close." />
+        <Blankslate icon={CheckCircleIcon} heading={inRepo(NOTHING_NEEDS_ATTENTION, repo)} description="No failed task or review, stale review, unmet or missing outcome, missed close, or decision that waits for the Human." />
       ) : (
         <div>
           {q.data.map((entry) => (

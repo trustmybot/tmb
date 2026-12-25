@@ -8,17 +8,17 @@
 // selector names, types each `fill` value into the field its selector names and leaves the field, as a
 // person would, or with `pressOutside` presses the page beside it, then waits until it shows every text and
 // every read it started has answered and been drawn, and reports its text, every aria-label it
-// holds, the API paths it has read so far, its address, the text of each element it scrolled to and, for each selector, the text of each
+// holds, each link that has one with its address, the API paths it has read so far, its address, the text of each element it scrolled to and, for each selector, the text of each
 // element it matches. An optional third argument, a JSON list of path
 // fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[] };
-export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; reads: string[]; hash: string; scrolledTo: string[] };
+export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; links: { name: string; href: string }[]; reads: string[]; hash: string; scrolledTo: string[] };
 
 type Found = { textContent: string | null; getAttribute(name: string): string | null };
-type Field = Found & { value: string; focus(): void; blur(): void; click(): void; dispatchEvent(event: Event): boolean };
+type Field = Found & { value: string; focus(): void; blur(): void; click(): void; closest(selector: string): Found | null; dispatchEvent(event: Event): boolean };
 type Root = Found & { dispatchEvent(event: Event): boolean; querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Field | null };
 type Dom = { document: { body: Root & { appendChild(child: Root): void }; createElement(tag: string): Root }; window: { location: { hash: string } } };
 
@@ -71,7 +71,10 @@ async function main(): Promise<void> {
       }
     };
     for (const selector of step.press ?? []) {
-      (await shown(selector)).click();
+      const pressed = await shown(selector);
+      // happy-dom follows no link drawn in an SVG, so its address is opened as a browser would.
+      if (pressed.closest("svg") !== null && pressed.getAttribute("href") !== null) dom.window.location.hash = pressed.getAttribute("href")!;
+      else pressed.click();
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     for (const { selector, value, pressOutside } of step.fill ?? []) {
@@ -100,7 +103,8 @@ async function main(): Promise<void> {
     }
     const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(page.querySelectorAll(s), (e) => e.textContent ?? "")]));
     const labels = Array.from(page.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");
-    out.push({ text: page.textContent ?? "", found, labels, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? "") });
+    const links = Array.from(page.querySelectorAll("a[href][aria-label]"), (e) => ({ name: e.getAttribute("aria-label") ?? "", href: e.getAttribute("href") ?? "" }));
+    out.push({ text: page.textContent ?? "", found, labels, links, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? "") });
   }
   process.stdout.write(JSON.stringify(out));
 }

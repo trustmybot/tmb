@@ -2,7 +2,7 @@
 import { useReducedMotion } from 'motion/react';
 import { useSyncExternalStore } from 'react';
 import { SlidingNumber } from './SlidingNumber.tsx';
-import { TICK_MS } from './time.ts';
+import { MINUTE_MS, TICK_MS } from './time.ts';
 
 let ticker: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();
@@ -18,6 +18,13 @@ function subscribeTick(onTick: () => void): () => void {
       ticker = null;
     }
   };
+}
+
+/** The time now, read again as each minute turns over, for a page whose words depend on it. */
+export function useMinute(): number {
+  const minute = () => Math.floor(Date.now() / MINUTE_MS);
+  useSyncExternalStore(subscribeTick, minute, minute);
+  return Date.now();
 }
 
 /** Whole seconds from `since` to `now`; 0 for a start in the future or one that is no time. */

@@ -9,7 +9,12 @@ export type FailedRemoteCheck = {
   name: string;
   /** Its page on the remote; null when the remote gives none. */
   url: string | null;
+  pull_request_id: string;
   pull_request_url: string;
+  /** The commit it ran on. */
+  head_commit: string;
+  /** The remote's word for its result, such as `failure` or `timed_out`. */
+  conclusion: string;
   /** When it ended; null when the remote names no time. */
   ended_at: string | null;
   recorded_at: string;
@@ -34,7 +39,10 @@ export function failedRemoteChecks(store: Store, { pullRequestIds, limit = Numbe
     id: check.id,
     name: check.name,
     url: check.url,
+    pull_request_id: check.pullRequestId,
     pull_request_url: pullRequestUrl,
+    head_commit: check.headCommit,
+    conclusion: check.conclusion,
     ended_at: check.endedAt,
     recorded_at: check.createdAt,
     ending,

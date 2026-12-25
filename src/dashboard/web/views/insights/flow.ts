@@ -2,7 +2,7 @@
 // issues closed each day and the runs by weekday and hour. The read computes every count and step;
 // these only pick and name.
 import type { InsightFlow } from '../../api/index.ts';
-import type { CalendarStripProps, Choice, HeatmapProps, LineChartProps, LinePoint, StackedSegment } from '../../ui/index.ts';
+import type { CalendarHeatmapProps, Choice, HeatmapProps, LineChartProps, LinePoint, StackedSegment } from '../../ui/index.ts';
 import { bucketCell, bucketName, dayLabel, exactCount, GRANULARITY_NAME, measuredWords, plural, sampleWords, TOO_FEW, RUNS, NOT_MEASURED } from './format.ts';
 import { bucketColumn, type CardModel, joined, statusSeries } from './mappings.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
@@ -71,7 +71,7 @@ export function burnUp(read: InsightFlow, period: InsightPeriod): CardModel & { 
   };
 }
 
-export function closesPerDay(read: InsightFlow, period: InsightPeriod): CardModel & Omit<CalendarStripProps, 'label'> {
+export function closesPerDay(read: InsightFlow, period: InsightPeriod): CardModel & Omit<CalendarHeatmapProps, 'label'> {
   const { steps, days } = read.closes;
   const held = days.filter((d) => d.closed !== null);
   const closed = total(held.map((d) => d.closed!));

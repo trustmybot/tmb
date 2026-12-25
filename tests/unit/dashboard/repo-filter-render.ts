@@ -16,7 +16,7 @@ export type MenuView = {
 export type RepoFilterReport = {
   steps: Array<{ step: string } & MenuView>;
   dockHrefs: string[];
-  links: { page: string; entity: string; choosingOnTasks: string; choosingOnCode: string; choosingAll: string };
+  links: { page: string; entity: string; choosingOnTasks: string; choosingOnCode: string; choosingAll: string; withAccount: { page: string; choosingOnCode: string; fresh: string; read: string } };
 };
 
 type El = {
@@ -130,8 +130,16 @@ async function main(): Promise<void> {
 
   location.hash = "#/code?repo=shop&dir=src&file=src%2Fa.ts";
   const choosingOnCode = shared.hrefChoosing("tools/lint");
+  location.hash = "#/code?repo=shop&dir=src&account=mona";
+  const withAccount = {
+    page: shared.pageHref("pulls", { state: "open" }),
+    choosingOnCode: shared.hrefChoosing(null),
+    fresh: shared.freshHref("code/databases"),
+    read: shared.repoRead("issues/new?x=1", "shop"),
+  };
   location.hash = "#/tasks?state=done&repo=shop";
   const links = {
+    withAccount,
     page: shared.pageHref("issues"),
     entity: shared.hrefFor("feature", "F1"),
     choosingOnTasks: shared.hrefChoosing("tools/lint"),

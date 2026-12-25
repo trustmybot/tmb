@@ -1,8 +1,11 @@
 // What the Insights page's address, its reads and its calendar share about the periods they compare:
-// how many there may be, and the parameters that name each.
+// how many there may be, how long one drawn by the hour may be, and the parameters that name each.
 
 /** The most periods a user may pick on the Insights page. */
 export const MAX_PERIODS = 6;
+
+/** The longest period, in days, whose charts over time may draw a column for each hour. */
+export const MAX_HOURLY_DAYS = 3;
 
 export type PeriodParamNames = { days: string; from: string; to: string };
 

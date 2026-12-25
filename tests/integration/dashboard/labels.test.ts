@@ -1,4 +1,4 @@
-// The Labels page (trustmybot/tmb#872): the label list in force, whether it is tmb's default or the
+// The Labels card of the Manage drawer (trustmybot/tmb#872): the label list in force, whether it is tmb's default or the
 // project's own, and the Human's edit of it, saved whole through the engine's setting write. Issue
 // sync is off before the server starts.
 import { afterAll, beforeEach, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -82,12 +82,12 @@ describe("the route", () => {
     expect(JSON.parse(change!.newValue!)).toEqual(OWN);
   });
 
-  test("keeps the labels with no group through a save, and the page shows them with no edit", async () => {
+  test("keeps the labels with no group through a save, and the card shows them", async () => {
     const list: LabelList = { ...OWN, other: { "needs design": "Waits for a design." } };
     inStore((store) => writeSetting(store, HUMAN, "labels", list));
     const [view] = await page([{ wait: "needs design" }]);
     expect(view!.rows["needs design"]).toContain("Waits for a design.0 open issues");
-    expect(view!.buttons).not.toContain("Edit needs design");
+    expect(view!.buttons).toContain("Edit needs design");
     const edited = { ...list, groups: { kind: { at_most: 1, labels: { "kind/chore": "Changed." } } } };
     expect((await post({ list: edited, read: list })).status).toBe(200);
     expect((await read()).list).toEqual(edited);
@@ -104,7 +104,7 @@ describe("the route", () => {
     expect(readFileSync(configFile(), "utf8")).toBe(before);
   });
 
-  test("the engine's refusal of a draft names the entry the page marks: a bad name, a missing description and a mapped label removed", async () => {
+  test("the engine's refusal of a draft names the entry the card marks: a bad name, a missing description and a mapped label removed", async () => {
     const { refusedEntry, startDraft, withEntry, withoutEntry, listOf } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "labels", "draft.ts"));
     const start = startDraft({ groups: { theme: { labels: { "theme/a": "First.", "theme/b": "Second." } } }, mapping: { "Old A": "theme/a" } });
     const cases = [
@@ -121,11 +121,11 @@ describe("the route", () => {
   });
 });
 
-describe("the page", () => {
+describe("the Labels card", () => {
   test("shows tmb's default list by group with counts, marks the code graph's areas, and offers them no edit", async () => {
     const [view] = await page([{ wait: "theme/tech-debt" }]);
     expect(view!.title).toBe("Labels · TMB Dashboard");
-    expect(view!.dock).toEqual(["Issues"]);
+    expect(view!.dock).toEqual(["Issues", "Trajectory"]);
     expect(view!.text).toContain("This is tmb's default list.");
     expect(view!.rows["theme/tech-debt"]).toContain("Code that works but costs more to change than it should.2 open issues");
     expect(view!.rows["theme/regression"]).toContain("1 open issue");
@@ -134,12 +134,37 @@ describe("the page", () => {
     expect(view!.buttons).toContain("Edit theme/tech-debt");
     expect(view!.buttons).not.toContain("Edit area/tests");
     expect(view!.buttons).not.toContain("Save");
-    expect(view!.links["Issues"]).toBe("#/issues");
+    // The card is in the Manage drawer over the Issues page, so it holds no link back to it.
+    expect(view!.links["Issues"]).toBeUndefined();
     expect(view!.selects).toBe(0);
   });
 
+  test("while the project has no list of its own, shows the labels in use that tmb's default list lacks", async () => {
+    inStore((store) => store.createIssue(HUMAN, { title: "five", labels: ["good first issue", "theme/tech-debt"], repoId: store.registerRepo(HUMAN, null) }));
+    const [view] = await page([{ wait: "good first issue" }]);
+    expect(view!.text).toContain("In useThese come from the issues in the record, most of them mirrored from GitHub. They are not in tmb's default list, so they are not edited here.");
+    expect(view!.rows["good first issue"]).toBe("good first issue1 open issue");
+    expect(view!.links["1 open issue"]).toBe("#/issues?label=good+first+issue");
+    expect(view!.rows["theme/tech-debt"]).toContain("3 open issues · 1 closed");
+    expect(view!.buttons).not.toContain("Edit good first issue");
+    inStore((store) => writeSetting(store, HUMAN, "labels", OWN));
+    const [own] = await page([{ wait: "kind/chore" }]);
+    expect(own!.rows["good first issue"]).toBeUndefined();
+  });
+
+  test("counts only the chosen repo's issues", async () => {
+    for (const name of ["api", "web"]) gitRepo(path.join(dir, name), { "README.md": "one\n" });
+    inStore((store) => {
+      writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, web: { base_branch: "main" } });
+      store.createIssue(HUMAN, { title: "in api", labels: ["theme/tech-debt"], repoId: store.registerRepo(HUMAN, "api") });
+    });
+    const labels = (await (await request("labels?repo=api")).json()) as ProjectLabels;
+    expect(labels.issues).toEqual({ "theme/tech-debt": { open: 1, closed: 0 } });
+    expect(labels.open_issues["theme/tech-debt"]).toBe(3);
+  });
+
   test("shows a hand-edited list's problem at the top, with the default in force", async () => {
-    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\nlabels.groups.theme.labels."theme/x" = ""\n`);
+    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\n[repo_defaults]\nlabels.groups.theme.labels."theme/x" = ""\n`);
     const { problem } = await read();
     expect(problem).toContain("the label theme/x has no description");
     const [view] = await page([{ wait: problem! }]);
@@ -184,6 +209,52 @@ describe("the page", () => {
     expect(list.groups.status).toEqual(DEFAULT_LABEL_LIST.groups.status!);
     // No issue was rewritten.
     expect(open_issues).toEqual({ "theme/tech-debt": 2, "theme/regression": 1, "area/tests": 1 });
+  });
+
+  test("adds a label with no group and one in a new group from the New label control, and saves both", async () => {
+    const views = await page([
+      { click: "New label" },
+      { click: "Add" },
+      { type: "Name of the new label", text: "needs design" },
+      { type: "Description of the new label", text: "Waits for a design." },
+      { click: "Add" },
+      { click: "New label" },
+      { type: "Name of the new label", text: "size/small" },
+      { type: "Description of the new label", text: "A day or less." },
+      { click: "Add" },
+      { click: "Save" },
+      { wait: "Saved to the project's labels setting." },
+    ]);
+    expect(views[1]!.alerts).toEqual([{ row: null, text: "Give the label a name." }]);
+    const added = (view: LabelsView, name: string) => Object.values(view.rows).some((row) => row.startsWith(name) && row.includes("Added"));
+    expect(added(views[4]!, "needs design")).toBe(true);
+    expect(added(views[8]!, "size/small")).toBe(true);
+    const { list } = await read();
+    expect(list.other).toEqual({ "needs design": "Waits for a design." });
+    expect(list.groups.size).toEqual({ labels: { "size/small": "A day or less." } });
+    expect(list.groups.theme).toEqual(DEFAULT_LABEL_LIST.groups.theme!);
+    expect(views.at(-1)!.buttons).toContain("Edit needs design");
+  });
+
+  test("renames, describes and removes labels with no group in the same draft, and saves after a yes", async () => {
+    const list: LabelList = { ...OWN, other: { "needs design": "Waits for a design.", blocked: "Waits." }, mapping: { Chore: "kind/chore", design: "needs design" } };
+    inStore((store) => {
+      writeSetting(store, HUMAN, "labels", list);
+      store.createIssue(HUMAN, { title: "five", labels: ["blocked"], repoId: store.registerRepo(HUMAN, null) });
+    });
+    const views = await page([
+      { click: "Edit needs design" },
+      { type: "Name of needs design", text: "design needed" },
+      { type: "Description of needs design", text: "No design yet." },
+      { click: "Done" },
+      { click: "Remove blocked" },
+      { click: "Save" },
+      { click: "Save anyway" },
+      { wait: "Saved to the project's labels setting." },
+    ]);
+    expect(views[4]!.rows["blocked"]).toContain("Removed");
+    expect(views[5]!.text).toContain("1 open issue carries blocked, which this change takes out of the list.");
+    expect((await read()).list).toEqual({ ...OWN, other: { "design needed": "No design yet." }, mapping: { Chore: "kind/chore", design: "design needed" } });
   });
 
   test("shows a refusal in the engine's words at the entry it names and keeps the draft; Discard drops it", async () => {
@@ -235,6 +306,7 @@ describe("back to tmb's defaults", () => {
     inStore((store) => writeSetting(store, HUMAN, "labels", { ...OWN, other: { "needs design": "Waits for a design." } }));
     const views = await page([{ wait: "kind/chore" }, { click: RESET }, { click: "Keep the list" }, { click: RESET }, { click: REMOVE }, { wait: "The project's own list of labels was removed." }]);
     expect(views[1]!.text).toContain("This removes the project's own list of 3 labels from its settings: kind/chore, kind/spike, needs design.");
+    expect(views[1]!.text).toContain("Then tmb's default labels are in force again. If the remote has issue lists of its own, the next session start asks again which to use, the remote's or tmb's.");
     expect(views[2]!.buttons).not.toContain(REMOVE);
     expect(views.at(-1)!.text).toContain("This is tmb's default list.");
     expect(await read()).toMatchObject({ list: DEFAULT_LABEL_LIST, default: true, problem: null });
@@ -253,7 +325,7 @@ describe("back to tmb's defaults", () => {
   });
 
   test("removes a list that breaks a rule, though the defaults are in force meanwhile", async () => {
-    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\nlabels.groups.theme.labels."theme/x" = ""\n`);
+    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\n[repo_defaults]\nlabels.groups.theme.labels."theme/x" = ""\n`);
     const views = await page([{ click: RESET }, { click: REMOVE }, { wait: "The project's own list of labels was removed." }]);
     expect(views[0]!.text).toContain("the one that breaks a rule");
     expect((await read()).problem).toBeNull();
@@ -272,12 +344,13 @@ describe("back to tmb's defaults", () => {
   });
 });
 
-test("the Issues page links to Labels, Types and Milestones, and Milestones links back", async () => {
-  // The page help holds "New issue" too; only the loaded page has the buttons side by side.
-  const [issues] = await page([{ wait: "LabelsTypesMilestonesNew issue" }], "#/issues");
-  expect(issues!.links).toMatchObject({ Labels: "#/labels", Types: "#/types", Milestones: "#/milestones" });
-  const [milestones] = await page([{ wait: "Milestones are made when" }], "#/milestones");
-  expect(milestones!.links["Issues"]).toBe("#/issues");
+test("the Issues page links none of Labels, Types and Milestones, which its Manage button opens in a drawer, and the Milestones card links no way back", async () => {
+  const [issues] = await page([{ wait: "Open 3" }], "#/issues");
+  expect(Object.values(issues!.links).filter((href) => /^#\/(?:labels|types|milestones)\b/.test(href))).toEqual([]);
+  expect(issues!.buttons).toContain("Manage");
+  const [milestones] = await page([{ wait: "New milestone" }], "#/milestones");
+  expect(milestones!.links["Issues"]).toBeUndefined();
+  expect(milestones!.buttons).toContain("New milestone");
 });
 
 test("a list that follows the remote is answered as such, and a save leaves the word in the file", async () => {
@@ -288,6 +361,7 @@ test("a list that follows the remote is answered as such, and a save leaves the 
   const [view] = await page([{ wait: "follows the remote" }]);
   expect(view!.text).toContain("follows the remote");
   expect(view!.buttons).not.toContain("Save");
+  expect(view!.buttons.filter((name) => /^(Edit|Add|Remove|New label)/.test(name))).toEqual([]);
 });
 
 test("a workspace default that follows the remote says each repo has its own, and shows the chosen repo's", async () => {
@@ -351,7 +425,7 @@ describe("a workspace whose repos name their own lists, as onboarding leaves it"
     const id = workspace();
     const options = (await (await request("issues/new?repo=api")).json()) as IssueOptions;
     expect(options.label_groups.flatMap((group) => group.labels.map((label) => label.name))).toContain("needs design");
-    const actions: NewIssueAction[] = [{ click: "Edit labels" }, { wait: "needs design" }];
+    const actions: NewIssueAction[] = [{ wait: "Choose labels" }, { click: "Labels: Choose labels" }];
     const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "new-issue-render.ts"), dashboard.url, `#/issues/${id}`, JSON.stringify(actions)], { stdout: "pipe", stderr: "pipe" });
     const views = JSON.parse(await new Response(child.stdout).text()) as NewIssueView[];
     expect(views.at(-1)!.menus["Labels"]!.join(" ")).toContain("needs design");

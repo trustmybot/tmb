@@ -27,7 +27,7 @@ const COMPONENTS: Components = {
   ),
   table: ({ node: _, ...p }) => (
     <Box
-      spotlight={false}
+      hoverHighlight={false}
       role="group"
       aria-label="Table"
       tabIndex={0}

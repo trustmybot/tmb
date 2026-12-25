@@ -1,31 +1,29 @@
-import { useState } from 'react';
-import { ListUnorderedIcon, MilestoneIcon, PlusIcon, TagIcon } from '@primer/octicons-react';
+import { PlusIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
-import { Loading, pageHref, useListPins, useRepoRead } from '../../shared/index.ts';
+import { goQuery, Loading, useHashParam, useListPins, useRepoFilter, useRepoRead, useSelectedAccount } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
 import { ISSUE_PINS, IssueList } from './IssueList.tsx';
+import { ManageButton } from './ManageMenu.tsx';
 import { NewIssue } from './NewIssue.tsx';
 
-export function IssuesView() {
-  const [creating, setCreating] = useState(false);
+/** Set in the address while the New issue form is open, so a link to the list leaves the form. */
+const NEW_PARAM = 'new';
+
+/** `managing` says the Manage drawer is open over the list. */
+export function IssuesView({ managing = false }: { managing?: boolean }) {
+  const creating = useHashParam(NEW_PARAM) !== null;
+  const filter = useRepoFilter();
   const q = useRepoRead<Row[]>('issues');
+  const identity = useSelectedAccount();
   const pins = useListPins('issues', ISSUE_PINS);
-  if (creating) return <NewIssue onCancel={() => setCreating(false)} />;
+  if (creating) return filter.ready ? <NewIssue onCancel={() => goQuery({ [NEW_PARAM]: null })} /> : null;
   const actions = (
-    <div className="flex flex-wrap gap-2">
-      <Button href={pageHref('labels')} leadingVisual={TagIcon} className="min-h-(--tmb-ctl-h)">
-        Labels
-      </Button>
-      <Button href={pageHref('types')} leadingVisual={ListUnorderedIcon} className="min-h-(--tmb-ctl-h)">
-        Types
-      </Button>
-      <Button href={pageHref('milestones')} leadingVisual={MilestoneIcon} className="min-h-(--tmb-ctl-h)">
-        Milestones
-      </Button>
-      <Button leadingVisual={PlusIcon} className="min-h-(--tmb-ctl-h)" onClick={() => setCreating(true)}>
+    <div className="flex items-center gap-2">
+      <Button leadingVisual={PlusIcon} className="min-h-(--tmb-ctl-h)" onClick={() => goQuery({ [NEW_PARAM]: '1' })}>
         New issue
       </Button>
+      <ManageButton open={managing} />
     </div>
   );
-  return <Loading q={q}>{(rows) => <IssueList rows={rows} pins={pins} action={actions} />}</Loading>;
+  return <Loading q={identity.isPending ? { error: q.error } : q}>{(rows) => <IssueList rows={rows} pins={pins} action={actions} account={identity.data?.account} />}</Loading>;
 }

@@ -13,7 +13,7 @@ const SMALLEST = 20;
 const LARGEST = 34;
 const STRIP_GAP = 12;
 
-export interface StripDay {
+export interface CalendarHeatmapDay {
   /** The day, YYYY-MM-DD. */
   day: string;
   /** The day as a column's head names it, such as "Dec 21". */
@@ -26,18 +26,18 @@ export interface StripDay {
   step: number | null;
 }
 
-export interface CalendarStripProps {
+export interface CalendarHeatmapProps {
   /** The chart's finding in words, read as its label. */
   label: string;
   /** Consecutive days, oldest first. */
-  days: readonly StripDay[];
+  days: readonly CalendarHeatmapDay[];
   /** What each step stands for, least first; null for one no count can fall in. */
   stepLabels: readonly (string | null)[];
 }
 
 const weekdayOf = (day: string) => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % DAYS.length;
 
-function Plot({ label, days, stepLabels, width }: CalendarStripProps & { width: number }) {
+function Plot({ label, days, stepLabels, width }: CalendarHeatmapProps & { width: number }) {
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
   const { marks, current, reach, onKeyDown } = useArrowKeys(days.length, days.length - 1);
@@ -73,7 +73,7 @@ function Plot({ label, days, stepLabels, width }: CalendarStripProps & { width: 
               const column = Math.floor((lead + i) / DAYS.length) % perStrip;
               const heads = (row === 0 || i === 0) && column % headEvery === 0;
               return (
-                <g key={day.day} data-strip-day={day.day} onFocus={() => reach(i)}>
+                <g key={day.day} data-heatmap-day={day.day} onFocus={() => reach(i)}>
                   {heads && (
                     <text x={x} y={top + 11} className={LABEL_CLASS}>
                       {day.label}
@@ -110,6 +110,6 @@ function Plot({ label, days, stepLabels, width }: CalendarStripProps & { width: 
   );
 }
 
-export function CalendarStrip(props: CalendarStripProps) {
+export function CalendarHeatmap(props: CalendarHeatmapProps) {
   return <ChartFrame>{(width) => <Plot {...props} width={width} />}</ChartFrame>;
 }

@@ -14,16 +14,22 @@ export type CalendarStep = {
   /** The period numbers written on the calendar, each with its day. */
   numbers: string[];
   rows: string[];
-  /** The patterns each day in a period shows, as "2026-12-03: hatch", and those of the list, by its swatches. */
-  patterns: string[];
-  rowPatterns: string[];
+  /** The drawings inside a day or a period's mark in the list, none of which is a plain fill. */
+  drawings: number;
   fadedRows: string[];
+  /** The words of the buttons under the list, left to right. */
+  foot: string[];
+  /** The four group buttons' words. */
+  groups: string[];
   pressed: string[];
   note: string;
-  addDisabled: boolean | null;
+  /** The heading of the open panel, with the line under it. */
+  heading: string[];
   saveDisabled: boolean;
-  roll: string[] | null;
-  /** The months the roll strikes through. */
+  wheelPicker: string[] | null;
+  /** Every item of each open wheel picker, left to right. */
+  wheelPickerItems: string[][];
+  /** The months or quarters the wheel picker strikes through. */
   afterToday: string[];
   focus: string;
   sameDays: boolean;
@@ -52,10 +58,12 @@ type Dom = {
 };
 
 const TODAY = "2026-12-22";
-const FIXED = [
-  { key: "last-month", label: "Last month", span: { from: "2026-11-01", to: "2026-11-30" } },
-  { key: "7", label: "Last 7 days", span: { from: "2026-12-16", to: TODAY } },
-  { key: "all", label: "All time", span: { from: null, to: TODAY } },
+const PRESET_RANGES = [
+  { group: "Week", key: "last-week", label: "Last week", span: { from: "2026-12-14", to: "2026-12-20" } },
+  { group: "Month", key: "this-month", label: "This month", span: { from: "2026-12-01", to: TODAY } },
+  { group: "Month", key: "last-month", label: "Last month", span: { from: "2026-11-01", to: "2026-11-30" } },
+  { group: "Days", key: "7", label: "Last 7 days", span: { from: "2026-12-16", to: TODAY } },
+  { group: null, key: "all", label: "All time", span: { from: null, to: TODAY } },
 ];
 
 async function main(): Promise<void> {
@@ -64,6 +72,7 @@ async function main(): Promise<void> {
   MotionGlobalConfig.skipAnimations = true;
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
   const [{ RangeCalendar, SettingsMenu }, { CalendarIcon }, { createRoot }, { act, createElement }] = await Promise.all([import(path.join(web, "ui", "index.ts")), import("@primer/octicons-react"), import("react-dom/client"), import("react")]);
+  const { MAX_PERIODS } = (await import(path.join(web, "views", "insights", "period.ts"))) as { MAX_PERIODS: number };
   const dom = globalThis as unknown as Dom;
   const { document, KeyboardEvent, PointerEvent } = dom;
   dom.IS_REACT_ACT_ENVIRONMENT = true;
@@ -74,7 +83,7 @@ async function main(): Promise<void> {
   };
 
   const saved: unknown[] = [];
-  const Page = ({ max, today = TODAY, periods = [{ fixed: "7" }] }: { max: number; today?: string; periods?: object[] }) =>
+  const Page = ({ max, today = TODAY, periods = [{ preset: "7" }] }: { max: number; today?: string; periods?: object[] }) =>
     createElement(SettingsMenu, {
       name: "Period",
       icon: CalendarIcon,
@@ -91,10 +100,10 @@ async function main(): Promise<void> {
             createElement(RangeCalendar, {
               today,
               firstDay: "2025-03-04",
-              fixed: FIXED,
+              presets: PRESET_RANGES,
               periods,
               max,
-              fullReason: "Two at most.",
+              fullReason: `${max} periods at most.`,
               onSave: (periods: unknown[]) => {
                 saved.push(periods);
                 close();
@@ -128,21 +137,25 @@ async function main(): Promise<void> {
       step,
       open: document.querySelector("[data-calendar]") !== null,
       months: all("[data-month-button]").map((e) => e.textContent ?? ""),
-      days: days.flatMap(({ dataset: d }) => {
-        const shown = [d["part"] && `${d["part"]} ${d["top"]}${d["bottom"] === d["top"] ? "" : `+${d["bottom"]}`}`, d["faded"] && "faded", d["preview"] && `preview ${d["preview"]}`].filter(Boolean);
+      days: days.flatMap((e) => {
+        const d = e.dataset;
+        const [above, below] = ["--period", "--period-below"].map((name) => new RegExp(`${name}:\\s*var\\(--tmb-period-(\\d)\\)`).exec(e.getAttribute("style") ?? "")?.[1]);
+        const shown = [d["part"] && `${d["part"]} ${above}${below === above ? "" : `+${below}`}`, d["faded"] && "faded", d["preview"] && `preview ${d["preview"]}`].filter(Boolean);
         return shown.length > 0 ? [`${d["day"]}: ${shown.join(", ")}`] : [];
       }),
       numbers: days.flatMap((e) => (e.querySelector(".tmb-day-period")!.textContent ? [`${e.dataset["day"]}: ${e.querySelector(".tmb-day-period")!.textContent}`] : [])),
       rows: all("[data-period-row]").map((row) => Array.from(row.querySelectorAll("span"), (e) => e.textContent).filter(Boolean).join(" | ")),
-      patterns: days.flatMap((e) => (e.dataset["part"] ? [`${e.dataset["day"]}: ${Array.from(e.querySelectorAll("[data-pattern]"), (mark) => mark.dataset["pattern"]).join("+")}`] : [])),
-      rowPatterns: all("[data-period-row]").map((row) => row.querySelector("[data-swatch]")!.dataset["swatch"]!),
+      drawings: all("[data-day] svg, [data-period-row] > svg, [data-calendar] pattern").length,
+      foot: all(".tmb-calendar-foot button").map((e) => e.textContent ?? ""),
       fadedRows: all("[data-period-row][data-faded]").map((row) => row.dataset["periodRow"]!),
-      pressed: all('[data-fixed-range][aria-pressed="true"]').map((e) => e.textContent ?? ""),
+      groups: all("[data-preset-group]").map((e) => e.textContent ?? ""),
+      pressed: all('[data-calendar] [aria-pressed="true"]').map((e) => e.textContent ?? ""),
       note: document.querySelector("[data-calendar-note]")?.textContent ?? "",
-      addDisabled: document.querySelector("[data-add-period]") && document.querySelector("[data-add-period]")!.getAttribute("aria-disabled") === "true",
+      heading: all(".tmb-settings-menu-sub-panel .tmb-settings-menu-label").map((e) => e.textContent ?? ""),
       saveDisabled: document.querySelector("[data-calendar-save]")?.getAttribute("aria-disabled") === "true",
-      roll: document.querySelector(".tmb-roll-window") && all('.tmb-roll [aria-selected="true"]').map((e) => e.textContent ?? ""),
-      afterToday: all('.tmb-roll [aria-disabled="true"]').map((e) => e.textContent ?? ""),
+      wheelPicker: document.querySelector(".tmb-wheel-picker-window") && all('.tmb-wheel-picker [aria-selected="true"]').map((e) => e.textContent ?? ""),
+      wheelPickerItems: all(".tmb-wheel-picker").map((wheelPicker) => Array.from(wheelPicker.querySelectorAll('[role="option"]'), (e) => e.textContent ?? "")),
+      afterToday: all('.tmb-wheel-picker [aria-disabled="true"]').map((e) => e.textContent ?? ""),
       focus: active?.getAttribute("aria-label") ?? active?.textContent ?? "",
       sameDays: days.length === before.length && days.every((e, i) => e === before[i]),
       saved: structuredClone(saved),
@@ -169,9 +182,16 @@ async function main(): Promise<void> {
     if (!event.defaultPrevented && key === "Enter") active.click();
   };
   const out = (selector: string) => () => void get(selector).dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
-  const menu = ".tmb-theme-button";
+  const group = (name: string) => `[data-preset-group="${name}"]`;
+  const item = (label: string) => () => {
+    const found = all(".tmb-wheel-picker-item").find((e) => e.textContent === label);
+    if (!found) throw new Error(`no item "${label}"`);
+    found.click();
+  };
+  const menu = ".tmb-settings-menu-trigger";
 
   await run("opens", click(menu));
+  await run("click the last day of the range in force", click(day(TODAY)));
   await run("click 10 Dec", click(day("2026-12-10")));
   await run("point at 7 Dec", over(day("2026-12-07")));
   await run("point at 12 Dec", over(day("2026-12-12")));
@@ -186,10 +206,13 @@ async function main(): Promise<void> {
   await run("pick 7 Dec second", click(day("2026-12-07")));
   await run("click elsewhere", click(day("2026-12-14")));
   await run("complete elsewhere", click(day("2026-12-15")));
-  await run("add a period", click("[data-add-period]"));
-  await run("fill it with last month", click('[data-fixed-range="last-month"]'));
+  await run("click a third at the most", click(day("2026-12-18")));
+  await run("remove the first range", click('[aria-label="Remove Period 1"]'));
+  await run("start the next period", click(day("2026-12-17")));
+  await run("open Month", click(group("Month")));
+  await run("fill it with last month", item("Last month"));
   await run("pointer leaves", out(".tmb-calendar-months"));
-  await run("add a third", click("[data-add-period]"));
+  await run("click outside both", click(day("2026-12-17")));
   await run("point at Period 1 on the calendar", over(day("2026-12-14")));
   await run("pointer leaves the days", out(day("2026-12-14")));
   await run("point at Period 2's row", over('[data-period-row="2"]'));
@@ -198,21 +221,24 @@ async function main(): Promise<void> {
     byKeyboard = true;
     get(day("2026-12-15")).focus();
   });
-  await run("pass over Group by", over('[data-setting="by"] .tmb-theme-tile'));
+  await run("pass over Group by", over('[data-setting="by"] .tmb-settings-menu-sub-trigger'));
   await run("remove Period 1", click('[aria-label="Remove Period 1"]'));
   await run("Escape closes unsaved", press("Escape"), 60);
   await run("opens again", click(menu));
-  await run("open the roll", click('[data-month-button="0"]'));
+  await run("open the wheel picker", click('[data-month-button="0"]'));
   await run("ArrowUp", press("ArrowUp"));
-  await run("Escape closes the roll", press("Escape"));
-  await run("open the right roll", click('[data-month-button="1"]'));
-  await run("click 2025", () => all(".tmb-roll-item").find((e) => e.textContent === "2025")!.click());
-  await run("click December", () => all(".tmb-roll-item").find((e) => e.textContent === "December")!.click());
-  await run("click March", () => all(".tmb-roll-item").find((e) => e.textContent === "March")!.click());
-  await run("click 2026", () => all(".tmb-roll-item").find((e) => e.textContent === "2026")!.click());
-  await run("Enter closes the roll", press("Enter"));
-  await run("open the roll once more", click('[data-month-button="1"]'));
-  await run("press outside the roll", click('[aria-label="Next month"]'));
+  await run("the wheel picker rests on October", () => {}, 400);
+  await run("ArrowDown", press("ArrowDown"));
+  await run("Escape closes the wheel picker", press("Escape"));
+  await run("open the right wheel picker", click('[data-month-button="1"]'));
+  await run("click 2025", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "2025")!.click());
+  await run("click December", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "December")!.click());
+  await run("click March", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "March")!.click());
+  await run("the wheel picker rests on March", () => {}, 400);
+  await run("click 2026", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "2026")!.click());
+  await run("Enter closes the wheel picker", press("Enter"));
+  await run("open the wheel picker once more", click('[data-month-button="1"]'));
+  await run("press outside the wheel picker", click('[aria-label="Next month"]'));
   await run("previous month", click('[aria-label="Previous month"]'));
   await run("start a range across two months", click(day("2026-03-30")));
   await run("save half picked", click("[data-calendar-save]"));
@@ -233,22 +259,60 @@ async function main(): Promise<void> {
   await run("Escape", press("Escape"), 60);
   await act(async () => root.render(createElement(Page, { max: 1 })));
   await run("one period only", click(menu));
+  await run("point at Group by's tile", click('[data-setting="by"] .tmb-settings-menu-sub-trigger'));
   await run("closes", click(menu), 60);
   await act(async () => root.render(createElement(Page, { max: 1, today: "2026-10-07", periods: [{ from: "2026-09-01", to: "2026-10-07" }] })));
   await run("opens in October", click(menu));
-  await run("open October's roll", click('[data-month-button="1"]'));
+  await run("open October's wheel picker", click('[data-month-button="1"]'));
   await run("End turns to December", press("End"));
-  await run("the roll settles", () => {}, 400);
+  await run("the wheel picker settles", () => {}, 400);
   await run("closes October", press("Escape"), 60);
   await run("closes October's calendar", press("Escape"), 60);
   const five = [1, 3, 5, 7, 9].map((from) => ({ from: `2026-12-0${from}`, to: `2026-12-${String(from + 1).padStart(2, "0")}` }));
-  await act(async () => root.render(createElement(Page, { key: "six", max: 6, periods: five })));
+  await act(async () => root.render(createElement(Page, { key: "six", max: MAX_PERIODS, periods: five })));
   await run("opens on five", click(menu));
-  await run("add a sixth", click("[data-add-period]"));
   await run("pick its first day", click(day("2026-12-11")));
   await run("pick its last day", click(day("2026-12-12")));
-  await run("add a seventh", click("[data-add-period]"));
+  await run("click for a seventh", click(day("2026-12-14")));
   await run("save the six", click("[data-calendar-save]"), 60);
+  const upToPeriod4 = (to: string) => [...five.slice(0, 3), { from: "2026-12-10", to }];
+  await act(async () => root.render(createElement(Page, { key: "period-4", max: 4, periods: upToPeriod4("2026-12-12") })));
+  await run("opens on Period 4", click(menu));
+  await run("fade Period 4", over('[data-period-row="1"]'));
+  await act(async () => root.render(createElement(Page, { key: "period-4-day", max: 4, periods: upToPeriod4("2026-12-10") })));
+  await run("opens on one day of Period 4", click(menu));
+  await run("closes that one day", press("Escape"), 60);
+  await act(async () => root.render(createElement(Page, { key: "groups", max: 2, today: "2026-08-20", periods: [{ from: "2026-08-01", to: "2026-08-07" }] })));
+  await run("opens in August", click(menu));
+  await run("click inside the range", click(day("2026-08-05")));
+  await run("click its new end", click(day("2026-08-05")));
+  await run("open Quarter", click(group("Quarter")));
+  await run("click a quarter not started", item("Q4"));
+  await run("ArrowDown to a quarter not started", press("ArrowDown"));
+  await run("Enter on a quarter not started", press("Enter"));
+  await run("the quarters settle", () => {}, 400);
+  await run("turn the year", item("2025"));
+  await run("pick Q2", item("Q2"));
+  await run("open Quarter again", click(group("Quarter")));
+  await run("Escape leaves the quarter", press("Escape"));
+  await run("open Quarter for Enter", click(group("Quarter")));
+  await run("Enter picks this quarter", press("Enter"));
+  await run("open Days", click(group("Days")));
+  await run("open Week instead", click(group("Week")));
+  await run("press outside Week", click('[aria-label="Previous month"]'));
+  await run("start a period for All time", click(day("2026-06-10")));
+  await run("All time", click('[data-preset-range="all"]'));
+  await run("open Month at the most", click(group("Month")));
+  await run("choose Last month at the most", item("Last month"));
+  await run("closes the groups", press("Escape"), 60);
+  await act(async () => root.render(createElement(Page, { key: "presets", max: 6, periods: [{ from: "2026-12-01", to: "2026-12-07" }] })));
+  await run("opens on 1 to 7 Dec", click(menu));
+  await run("open Week", click(group("Week")));
+  await run("choose Last week", item("Last week"));
+  await run("start a period beside Last week", click(day("2026-12-10")));
+  await run("open Quarter for the second", click(group("Quarter")));
+  await run("choose this quarter", press("Enter"));
+  await run("save the presets", click("[data-calendar-save]"), 60);
   process.stdout.write(JSON.stringify(steps));
 }
 

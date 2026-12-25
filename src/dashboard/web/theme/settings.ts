@@ -74,7 +74,9 @@ export function createSetting<N extends ThemeSettingName>(name: N): Setting<Them
 export type Background = ThemeValues['background'];
 export type Font = ThemeValues['font'];
 export type Docks = ThemeValues['docks'];
+export type IdentityShown = ThemeValues['identity'];
 
 export const BACKGROUND = createSetting('background');
 export const FONT = createSetting('font');
 export const DOCKS = createSetting('docks');
+export const IDENTITY = createSetting('identity');

@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { THEME_SETTING_NAMES, type ThemeSettingName, type ThemeValues } from '../../../theme-settings.ts';
 import { COLOR_MODE } from './colorMode.ts';
-import { BACKGROUND, DOCKS, FONT, type Setting } from './settings.ts';
+import { BACKGROUND, DOCKS, FONT, IDENTITY, type Setting } from './settings.ts';
 
 /** How the page reaches the project's Theme settings; main.tsx hands in the API's calls. */
 export type ThemeProject = {
@@ -14,7 +14,7 @@ export type ThemeProject = {
 /** A choice the project did not take, or a read of its values that failed, and why, in words. */
 export type ThemeFailure = { readonly kind: 'save'; readonly name: ThemeSettingName; readonly reason: string } | { readonly kind: 'read'; readonly reason: string };
 
-const SETTINGS: { readonly [N in ThemeSettingName]: Setting<ThemeValues[N]> } = { color_mode: COLOR_MODE, background: BACKGROUND, font: FONT, docks: DOCKS };
+const SETTINGS: { readonly [N in ThemeSettingName]: Setting<ThemeValues[N]> } = { color_mode: COLOR_MODE, background: BACKGROUND, font: FONT, docks: DOCKS, identity: IDENTITY };
 
 let project: ThemeProject | null = null;
 let failure: ThemeFailure | null = null;

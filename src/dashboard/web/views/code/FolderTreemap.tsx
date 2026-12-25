@@ -29,7 +29,7 @@ export function FolderTreemap({ data, repo }: { data: TreeData; repo: string | n
   const title = data.path === TOP ? rootName(repo) : data.path;
   const shown = hovered !== null && data.children.some((c) => c.path === hovered.path) ? hovered : null;
   return (
-    <Box spotlight={false} className="min-w-0 overflow-hidden">
+    <Box hoverHighlight={false} className="min-w-0 overflow-hidden">
       <BoxHeader className="text-sm font-semibold break-all">{title}</BoxHeader>
       {!data.children.some((c) => c.functions > 0) ? (
         <BoxRow className="text-sm text-fg-muted">Nothing in this folder holds a function.</BoxRow>

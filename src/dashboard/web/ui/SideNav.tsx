@@ -22,7 +22,7 @@ export function SideDock({ label, tabs, active, hrefOf }: SideNavProps) {
   useCurrentInView(nav, active);
   return (
     <HidingDock edge="left" label={label} className="tmb-side-nav">
-      <nav ref={nav} aria-label={label} className="tmb-nav-bar tmb-glass-bar tmb-dock tmb-side-dock">
+      <nav ref={nav} aria-label={label} data-tour="sections-dock" className="tmb-nav-bar tmb-glass-bar tmb-dock tmb-side-dock">
         {tabs.map(([key, name, TabIcon]) => (
           <a key={key} href={hrefOf(key)} aria-current={key === active ? 'page' : undefined} className="tmb-dock-item">
             <TabIcon aria-hidden="true" />
@@ -38,7 +38,7 @@ export function SideTabRow({ label, tabs, active, hrefOf }: SideNavProps) {
   const nav = useRef<HTMLElement>(null);
   useCurrentInView(nav, active);
   return (
-    <nav ref={nav} aria-label={label} className="relative flex max-w-full gap-1 overflow-x-auto p-1">
+    <nav ref={nav} aria-label={label} data-tour="sections-dock" className="relative flex max-w-full gap-1 overflow-x-auto p-1">
       {tabs.map(([key, name, TabIcon]) => (
         <a
           key={key}

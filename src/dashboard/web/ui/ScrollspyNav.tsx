@@ -1,19 +1,19 @@
-// A slim rail at the page's right edge, after ChatGPT desktop's conversation rail: one tick per section
+// A slim scrollspy navigation at the page's right edge, after ChatGPT desktop's conversation rail: one tick per section
 // heading, the one in view longer and marked current, a fill for how far the page is scrolled, and the
 // section's name on hover or focus. A long list, which has no sections, has ticks at even stops down its rows.
 import { type CSSProperties, type MouseEvent, type RefObject, useEffect, useState } from 'react';
 import { REDUCED_MOTION_QUERY, useMediaQuery } from './PageNav.tsx';
 
 /** Set on an element whose headings are not the page's sections, such as a popover's. */
-const SECTION_RAIL_SKIP = 'data-section-rail-skip';
-/** Set on the document root while the rail stands in for the scrollbar. */
-export const SECTION_RAIL_SHOWN = 'data-section-rail';
+const SCROLLSPY_SKIP = 'data-scrollspy-skip';
+/** Set on the document root while the scrollspy stands in for the scrollbar. */
+export const SCROLLSPY_SHOWN = 'data-scrollspy';
 
 /** Set on a list page to what one row is, such as Issue. */
-const RAIL_STOPS = 'data-rail-stops';
+const SCROLLSPY_STOPS = 'data-scrollspy-stops';
 
 const ANCHOR_SELECTOR = 'h2';
-const ROW_SELECTOR = 'tbody:not([data-pinned-rows]) > tr[data-spot-row]';
+const ROW_SELECTOR = 'tbody:not([data-pinned-rows]) > tr[data-hover-highlight-row]';
 const MOST_STOPS = 12;
 const MIN_ANCHORS = 2;
 /** A section is current once its heading rises above this share of the viewport's height. */
@@ -23,7 +23,7 @@ const SECTIONS_LABEL = 'Sections of this page';
 const STOPS_LABEL = 'Places in this list';
 
 export type SectionAnchor = { element: HTMLElement; name: string };
-export type RailAnchors = { label: string; anchors: readonly SectionAnchor[] };
+export type ScrollspyAnchors = { label: string; anchors: readonly SectionAnchor[] };
 export type ScrollFrame = { scrollY: number; scrollHeight: number; viewportHeight: number };
 
 export function scrolls({ scrollHeight, viewportHeight }: ScrollFrame): boolean {
@@ -48,12 +48,12 @@ export function currentSection(headingTops: readonly number[], frame: ScrollFram
   return current;
 }
 
-function visible(el: HTMLElement): boolean {
+export function visible(el: HTMLElement): boolean {
   return typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : !el.closest('[hidden]');
 }
 
-/** What a list page puts on the element round its table, so the rail has stops down its rows; `noun` is what one row is. */
-export const railStops = (noun: string) => ({ [RAIL_STOPS]: noun });
+/** What a list page puts on the element round its table, so the scrollspy has stops down its rows; `noun` is what one row is. */
+export const scrollspyStops = (noun: string) => ({ [SCROLLSPY_STOPS]: noun });
 
 /** The rows a list's ticks stand at: the first, then every so many, by a round number that keeps the ticks to MOST_STOPS. */
 export function stopRows(total: number): number[] {
@@ -63,20 +63,20 @@ export function stopRows(total: number): number[] {
 }
 
 function readStops(root: HTMLElement): SectionAnchor[] {
-  const list = root.querySelector<HTMLElement>(`[${RAIL_STOPS}]`);
+  const list = root.querySelector<HTMLElement>(`[${SCROLLSPY_STOPS}]`);
   if (!list) return [];
   const rows = list.querySelectorAll<HTMLElement>(ROW_SELECTOR);
-  return stopRows(rows.length).map((at) => ({ element: rows[at]!, name: `${list.getAttribute(RAIL_STOPS)} ${at + 1} of ${rows.length}` }));
+  return stopRows(rows.length).map((at) => ({ element: rows[at]!, name: `${list.getAttribute(SCROLLSPY_STOPS)} ${at + 1} of ${rows.length}` }));
 }
 
 function readSections(root: HTMLElement): SectionAnchor[] {
   return Array.from(root.querySelectorAll<HTMLElement>(ANCHOR_SELECTOR))
-    .filter((el) => !el.closest(`[${SECTION_RAIL_SKIP}]`) && visible(el))
+    .filter((el) => !el.closest(`[${SCROLLSPY_SKIP}]`) && visible(el))
     .map((element) => ({ element, name: (element.textContent ?? '').replace(/\s+/g, ' ').trim() }))
     .filter((anchor) => anchor.name !== '');
 }
 
-function readAnchors(root: HTMLElement): RailAnchors {
+function readAnchors(root: HTMLElement): ScrollspyAnchors {
   const sections = readSections(root);
   return sections.length >= MIN_ANCHORS ? { label: SECTIONS_LABEL, anchors: sections } : { label: STOPS_LABEL, anchors: readStops(root) };
 }
@@ -91,8 +91,8 @@ const readFrame = (): ScrollFrame => ({
 });
 
 /** The page's section headings inside `root`, else its list's stops, read again whenever its content changes. */
-export function useSectionAnchors(root: RefObject<HTMLElement | null>, page: string): RailAnchors {
-  const [found, setFound] = useState<RailAnchors>({ label: SECTIONS_LABEL, anchors: [] });
+export function useSectionAnchors(root: RefObject<HTMLElement | null>, page: string): ScrollspyAnchors {
+  const [found, setFound] = useState<ScrollspyAnchors>({ label: SECTIONS_LABEL, anchors: [] });
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -116,11 +116,11 @@ export function useSectionAnchors(root: RefObject<HTMLElement | null>, page: str
   return found;
 }
 
-type RailState = { shown: boolean; current: number; progress: number };
-const HIDDEN: RailState = { shown: false, current: -1, progress: 0 };
+type ScrollspyState = { shown: boolean; current: number; progress: number };
+const HIDDEN: ScrollspyState = { shown: false, current: -1, progress: 0 };
 
-function useRailState(anchors: readonly SectionAnchor[]): RailState {
-  const [state, setState] = useState<RailState>(HIDDEN);
+function useScrollspyState(anchors: readonly SectionAnchor[]): ScrollspyState {
+  const [state, setState] = useState<ScrollspyState>(HIDDEN);
   useEffect(() => {
     let frame = 0;
     const measure = () => {
@@ -150,21 +150,21 @@ function useRailState(anchors: readonly SectionAnchor[]): RailState {
 }
 
 function scrollOffset(): number {
-  const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tmb-rail-scroll-offset'));
+  const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tmb-scrollspy-scroll-offset'));
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   return Number.isFinite(value) ? value * rem : 0;
 }
 
-/** The rail for the sections or list stops found in `root`; `page` names the route, so that a new page reads its headings afresh. */
-export function SectionRail({ root, page }: { root: RefObject<HTMLElement | null>; page: string }) {
+/** The scrollspy for the sections or list stops found in `root`; `page` names the route, so that a new page reads its headings afresh. */
+export function ScrollspyNav({ root, page }: { root: RefObject<HTMLElement | null>; page: string }) {
   const { label, anchors } = useSectionAnchors(root, page);
-  const { shown, current, progress } = useRailState(anchors);
+  const { shown, current, progress } = useScrollspyState(anchors);
   const calm = useMediaQuery(REDUCED_MOTION_QUERY);
 
   useEffect(() => {
     if (!shown) return;
-    document.documentElement.setAttribute(SECTION_RAIL_SHOWN, '');
-    return () => document.documentElement.removeAttribute(SECTION_RAIL_SHOWN);
+    document.documentElement.setAttribute(SCROLLSPY_SHOWN, '');
+    return () => document.documentElement.removeAttribute(SCROLLSPY_SHOWN);
   }, [shown]);
 
   if (!shown) return null;
@@ -176,27 +176,27 @@ export function SectionRail({ root, page }: { root: RefObject<HTMLElement | null
   };
 
   return (
-    <nav aria-label={label} className="tmb-rail" style={{ '--tmb-rail-progress': progress } as CSSProperties}>
-      <div className="tmb-rail-body">
-        <ol className="tmb-rail-ticks">
+    <nav aria-label={label} className="tmb-scrollspy" style={{ '--tmb-scrollspy-progress': progress } as CSSProperties}>
+      <div className="tmb-scrollspy-body">
+        <ol className="tmb-scrollspy-ticks">
           {anchors.map((anchor, i) => (
             <li key={`${i}-${anchor.name}`}>
               <a
                 href={window.location.hash || '#/'}
                 aria-label={anchor.name}
                 aria-current={i === current ? 'location' : undefined}
-                className="tmb-rail-tick"
+                className="tmb-scrollspy-tick"
                 onClick={jump(anchor)}
               >
-                <span aria-hidden="true" className="tmb-rail-mark" />
-                <span aria-hidden="true" className="tmb-rail-label tmb-glass">
+                <span aria-hidden="true" className="tmb-scrollspy-mark" />
+                <span aria-hidden="true" className="tmb-scrollspy-label tmb-glass">
                   {anchor.name}
                 </span>
               </a>
             </li>
           ))}
         </ol>
-        <span aria-hidden="true" className="tmb-rail-track" />
+        <span aria-hidden="true" className="tmb-scrollspy-track" />
       </div>
     </nav>
   );

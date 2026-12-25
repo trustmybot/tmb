@@ -4,7 +4,8 @@ import type { BasisWords, InsightHosts } from '../../api/index.ts';
 import { measuredWords, percentWords, plural, sampleWords, TOO_FEW, CHECKED_TASKS, NOT_MEASURED, NOT_PRICED, RUNS } from './format.ts';
 import { usageView } from './measure.ts';
 import { type CardModel, intervalCell, joined, notMeasuredNote, tileInterval, type TileRate } from './mappings.ts';
-import { type BoxModel, FIGURE_NAMES, figureCell, FIGURES, boxRow, coveredBy, MEASURED_RUNS, nothingMeasured, otherUsageCells, otherUsageColumns, roleShare, type RoleShareModel, type RunMeasure, runMeasure, sampleColumns } from './models.ts';
+import { type DrillScope, runsLink } from './drill.ts';
+import { type BoxModel, everyHostNamed, FIGURE_NAMES, figureCell, FIGURES, boxRow, coveredBy, MEASURED_RUNS, nothingMeasured, otherUsageCells, otherUsageColumns, roleShare, type RoleShareModel, type RunMeasure, runMeasure, sampleColumns } from './models.ts';
 
 const NO_HOST = 'No host';
 const nameOf = (host: string | null) => host ?? NO_HOST;
@@ -15,12 +16,14 @@ export interface HostShareModel extends CardModel {
   roles: RoleShareModel[];
 }
 
-export function hostShares(read: InsightHosts): HostShareModel {
+/** `scope` is what the card is drawn over, for the links to its runs. */
+export function hostShares(read: InsightHosts, scope?: DrillScope): HostShareModel {
+  const linkOf = (role: string, { host, runs }: { host: string | null; runs: number }) => (scope && read.roles.every(({ hosts }) => everyHostNamed(hosts)) ? runsLink(scope, runs, { values: { role, host } }) : undefined);
   return {
-    roles: read.roles.map(({ role, runs, hosts }) => roleShare(role, 'runs', runs, hosts.map(({ host, ...part }) => ({ ...part, value: part.runs, name: nameOf(host) })), sampleWords(runs, RUNS, read.minSample), (count) => plural(count, 'host'))),
+    roles: read.roles.map(({ role, runs, hosts }) => roleShare(role, 'runs', runs, hosts.map(({ host, ...part }) => ({ ...part, value: part.runs, name: nameOf(host), link: linkOf(role, { host, runs: part.runs }) })), sampleWords(runs, RUNS, read.minSample), (count) => plural(count, 'host'))),
     empty: read.runs === 0,
     label: 'Share of runs by host, each role apart',
-    table: { columns: ['Role', 'Host', 'Runs', 'Share'], rows: read.roles.flatMap(({ role, hosts }) => hosts.map(({ host, runs, share }) => [role, nameOf(host), runs, percentWords(share)])) },
+    table: { columns: ['Role', 'Host', 'Runs', 'Share'], rows: read.roles.flatMap(({ role, hosts }) => hosts.map(({ host, runs, share }) => [role, nameOf(host), runs, percentWords(share)])), rowLinks: read.roles.flatMap(({ role, hosts }) => hosts.map((group) => linkOf(role, group))) },
     basis: measuredWords(read.runs, RUNS, read.minSample),
   };
 }

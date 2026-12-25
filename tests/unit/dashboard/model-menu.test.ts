@@ -63,5 +63,5 @@ describe("the Model menu by keyboard", () => {
 });
 
 test("a long summary is cut with an ellipsis on the button", () => {
-  expect(readFileSync(SKIN, "utf8")).toMatch(/\.tmb-theme-summary\[data-one-line\] \{[^}]*text-overflow: ellipsis/);
+  expect(readFileSync(SKIN, "utf8")).toMatch(/\.tmb-settings-menu-summary\[data-one-line\] \{[^}]*text-overflow: ellipsis/);
 });

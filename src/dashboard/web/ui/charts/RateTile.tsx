@@ -11,18 +11,20 @@ export interface RateTileProps {
   of: string;
   /** What the numerator did, such as "passed their first review". */
   did: string;
+  /** Why the numerator was never measured, such as "no check is recorded"; undefined when it was. */
+  unmeasured?: string;
   /** The words a rate over few rows gains, such as "few tasks". */
   few?: string;
   /** The rate's interval in words, such as "95% interval 52% to 78%". */
   interval?: string;
 }
 
-export const rateWords = ({ numerator, denominator, of, did, few }: Omit<RateTileProps, 'title' | 'interval'>) =>
-  denominator > 0 ? `${numerator.toLocaleString('en-US')} of ${denominator.toLocaleString('en-US')} ${of} ${did}${few ? `, ${few}` : ''}` : `not measured: no ${of} yet`;
+export const rateWords = ({ numerator, denominator, of, did, few, unmeasured }: Omit<RateTileProps, 'title' | 'interval'>) =>
+  unmeasured ? `not measured: ${unmeasured}` : denominator > 0 ? `${numerator.toLocaleString('en-US')} of ${denominator.toLocaleString('en-US')} ${of} ${did}${few ? `, ${few}` : ''}` : `not measured: no ${of} yet`;
 
 export function RateTile(props: RateTileProps) {
-  const { title, numerator, denominator } = props;
-  const measured = denominator > 0;
+  const { title, numerator, denominator, unmeasured } = props;
+  const measured = denominator > 0 && !unmeasured;
   const percent = sharePercent(numerator, denominator);
   return (
     <div role="group" aria-label={title} data-rate-tile="" className="tmb-card flex min-w-0 flex-col gap-1 px-4 py-3">

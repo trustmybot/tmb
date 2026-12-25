@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { InsightModels } from '../../api/index.ts';
 import { goQuery, useListParams } from '../../shared/index.ts';
-import { BarList, type BarListProps, BoxPlot, Donut, HOUR_MS, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
+import { BarList, type BarListProps, BoxPlot, Donut, HOUR_MS, linkWords, MINUTE_MS, SECOND_MS } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { exactCount, plural, shortCount, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
@@ -61,7 +61,7 @@ export function ModelShareCard({ scope }: { scope: InsightScope }) {
         <SegmentedControl label="Share by" segments={SHARE_BY_CHOICES} value={by} onChange={(next) => goQuery(shareByChange(next))} />
         <SegmentedControl label="Share of" segments={SHARE_OF_CHOICES} value={of} onChange={(next) => goQuery(shareOfChange(next))} />
       </div>
-      <InsightCard title={title} subtitle="Which models the agent runs used, each role apart" q={useModels(scope)} scope={scope} model={(read) => modelShares(read, by, of)} footer={(m) => <Remarks remarks={m.remarks} />}>
+      <InsightCard title={title} subtitle="Which models the agent runs used, each role apart" q={useModels(scope)} scope={scope} model={(read) => modelShares(read, by, of, scope)} footer={(m) => <Remarks remarks={m.remarks} />}>
         {(m) => <RoleShares roles={m.roles} />}
       </InsightCard>
     </Wide>
@@ -129,7 +129,13 @@ function AveragesTable({ title, figures, rows }: { title: string; figures: reado
           {rows.map((row) => (
             <tr key={row.key} className="border-b border-(--tmb-line) last:border-b-0">
               <th scope="row" className="whitespace-nowrap px-2 py-1.5 text-left font-normal text-fg">
-                {row.name}
+                {row.link ? (
+                  <a href={row.link.href} aria-label={linkWords(row.name, row.link)} className="tmb-link">
+                    {row.name}
+                  </a>
+                ) : (
+                  row.name
+                )}
               </th>
               <td className={`${CELL} text-fg`}>{exactCount(row.runs)}</td>
               <Figures cells={row.perRun} />
@@ -146,7 +152,7 @@ function AveragesTable({ title, figures, rows }: { title: string; figures: reado
 export function ModelAveragesCard({ scope }: { scope: InsightScope }) {
   return (
     <Wide>
-      <InsightCard title="Average and median by model" subtitle={byMeasure(scope.measure, { tokens: 'Output tokens and time, per run and per task', amount: 'Amount and time, per run and per task' })} q={useModels(scope)} scope={scope} model={(read) => modelAverages(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
+      <InsightCard title="Average and median by model" subtitle={byMeasure(scope.measure, { tokens: 'Output tokens and time, per run and per task', amount: 'Amount and time, per run and per task' })} q={useModels(scope)} scope={scope} model={(read) => modelAverages(read, scope.measure, scope)} footer={(m) => <Remarks remarks={m.remarks} />}>
         {(m) => <Sections sections={m.sections}>{(section) => <AveragesTable title={section.title} figures={byMeasure(scope.measure, FIGURES)} rows={section.rows} />}</Sections>}
       </InsightCard>
     </Wide>

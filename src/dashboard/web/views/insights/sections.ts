@@ -1,6 +1,6 @@
 // The Insights page's sections, each at an address of its own, with its icon and the cards it
 // holds. A card stands on exactly one section.
-import { CommandPaletteIcon, CpuIcon, MeterIcon, ServerIcon, ShieldCheckIcon, StackIcon, WorkflowIcon } from '@primer/octicons-react';
+import { CommandPaletteIcon, CpuIcon, MeterIcon, ServerIcon, ShieldCheckIcon, StackIcon, TableIcon, WorkflowIcon } from '@primer/octicons-react';
 import { CircleDollarSign } from 'lucide-react';
 
 export const INSIGHT_SECTIONS = [
@@ -9,7 +9,7 @@ export const INSIGHT_SECTIONS = [
   {
     key: 'models',
     title: 'Models', icon: CpuIcon,
-    cards: ['model-share', 'model-changes', 'model-tokens', 'model-durations', 'model-averages', 'output-tokens', 'input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'run-duration', 'tool-calls-per-run', 'output-tokens-per-run', 'cache-hit-share', 'calls-per-tool'],
+    cards: ['model-share', 'model-changes', 'model-tokens', 'model-durations', 'model-averages', 'output-tokens', 'input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'task-tokens', 'run-duration', 'tool-calls-per-run', 'output-tokens-per-run', 'cache-hit-share', 'calls-per-tool'],
   },
   {
     key: 'cost',
@@ -24,13 +24,14 @@ export const INSIGHT_SECTIONS = [
     cards: ['first-checks', 'rework-rates', 'remote-failures', 'reopen-causes', 'task-runs', 'rerun-tasks', 'review-failures', 'reviews-passed', 'pass-rates', 'review-attempts', 'failing-checks', 'run-outcomes', 'stop-causes', 'stopped-runs', 'gate-refusals'],
   },
   { key: 'flow', title: 'Flow', icon: WorkflowIcon, cards: ['closed-tasks', 'backlog', 'status-today', 'burn-up', 'closes-per-day', 'run-hours', 'slowest-checks', 'lead-time', 'waiting'] },
+  { key: 'explore', title: 'Explore', icon: TableIcon, cards: ['pivot', 'change-impact'] },
 ] as const;
 
 /** The cards only Compare Periods shows. */
 export const COMPARE_CARDS: ReadonlySet<string> = new Set(['compare-periods', 'model-changes']);
 
-/** The cards of one kind of token, which an amount has no part for: in amounts the output tokens card stands for them all. */
-export const TOKEN_KIND_CARDS: ReadonlySet<string> = new Set(['input-tokens', 'cache-read-tokens', 'cache-write-tokens']);
+/** The cards that draw tokens alone, of one kind or of each task, which an amount has no part for: in amounts the output tokens card stands for the kinds, and the Cost section's cards for the tasks. */
+export const TOKEN_KIND_CARDS: ReadonlySet<string> = new Set(['input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'task-tokens']);
 
 export type InsightSection = (typeof INSIGHT_SECTIONS)[number];
 export type InsightSectionKey = InsightSection['key'];

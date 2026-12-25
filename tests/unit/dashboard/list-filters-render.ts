@@ -4,12 +4,15 @@
 // Usage: bun list-filters-render.ts '<file under src/dashboard/web>' '<export>' '<props as JSON>' '<hash>' '<steps as JSON>'
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { pairViews, pickInPair, type PairStep, type PairView, takePairStep } from "./filter-pair-driver.ts";
 
-export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string };
+export type ListStep = { menu: string; item: string } | PairStep | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string };
 
 export type ListView = {
   step: string;
   hash: string;
+  /** How many times the address has changed since the page loaded. */
+  hashChanges: number;
   rows: string[][];
   /** The rows without their screen-reader-only text. */
   visibleRows: string[][];
@@ -28,10 +31,12 @@ export type ListView = {
   /** The rows of the panel that holds the prices behind an amount, null while none is open. */
   amountPanel: string[][] | null;
   menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
-  /** The folded Model menu's button, null on a page without one. */
+  /** Each button two filters share, by their keys as "type+label". */
+  pairs: Record<string, PairView>;
+  /** The collapsed Model menu's button, null on a page without one. */
   modelMenu: { text: string; disabled: string | null; tooltip: string | null; open: string | null } | null;
   numbers: Record<string, { label: string; text: string; invalid: string | null; refusal: string | null; described: boolean }>;
-  spotTones: Array<string | null>;
+  highlightTones: Array<string | null>;
   empty: string | null;
   emptyDescription: string | null;
   emptyActions: string[];
@@ -50,7 +55,7 @@ type El = {
   remove(): void;
   classList: { contains(name: string): boolean };
 };
-type Dom = { document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string }; HTMLInputElement: { prototype: object } };
+type Dom = { document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El; activeElement: unknown }; location: { hash: string }; HTMLInputElement: { prototype: object } };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -68,6 +73,9 @@ async function main(): Promise<void> {
   dom.document.body.appendChild(root);
   createRoot(root).render(react.createElement(mod[exportName], JSON.parse(propsJson)));
 
+  let hashChanges = 0;
+  addEventListener("hashchange", () => hashChanges++);
+
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));
   /** The page's filter bar, or the whole root on a part of a page that has none. */
   const bar = () => root.querySelector("[data-filter-bar]") ?? root;
@@ -82,13 +90,14 @@ async function main(): Promise<void> {
   const view = (step: string): ListView => ({
     step,
     hash: dom.location.hash,
-    rows: all(root, "tbody tr[data-spot-row]").map((tr) => all(tr, "td").map((td) => td.textContent ?? "")),
-    visibleRows: all(root, "tbody tr[data-spot-row]").map((tr) => all(tr, "td").map(visibleText)),
+    hashChanges,
+    rows: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => all(tr, "td").map((td) => td.textContent ?? "")),
+    visibleRows: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => all(tr, "td").map(visibleText)),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
     headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
-    compact: all(root, "tbody tr[data-spot-row] td:not(.tmb-pin-cell)").every((td) => td.classList.contains("px-2.5")),
+    compact: all(root, "tbody tr[data-hover-highlight-row] td:not(.tmb-pin-cell)").every((td) => td.classList.contains("px-2.5")),
     listCount: root.querySelector("[data-list-count]")?.textContent ?? null,
     more: moreButton() !== undefined,
     cutLists: all(root, "[data-cut-list]").map((p) => p.textContent ?? ""),
@@ -107,7 +116,8 @@ async function main(): Promise<void> {
         },
       ]),
     ),
-    modelMenu: modelMenuOf(root.querySelector("[data-filter-bar] .tmb-theme-button")),
+    pairs: pairViews(root, () => dom.document.activeElement),
+    modelMenu: modelMenuOf(root.querySelector("[data-filter-bar] .tmb-settings-menu-trigger")),
     numbers: Object.fromEntries(
       all(root, "[data-number-filter]").map((n) => {
         const input = n.querySelector("input")!;
@@ -124,7 +134,7 @@ async function main(): Promise<void> {
         ];
       }),
     ),
-    spotTones: all(root, "tbody tr[data-spot-row]").map((tr) => tr.getAttribute("data-spot-tone")),
+    highlightTones: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => tr.getAttribute("data-hover-highlight-tone")),
     empty: root.querySelector("tbody h2")?.textContent ?? null,
     emptyDescription: root.querySelector("tbody p")?.textContent ?? null,
     emptyActions: all(root, "tbody a").map((a) => a.textContent ?? ""),
@@ -138,7 +148,16 @@ async function main(): Promise<void> {
   await settle();
   const out: ListView[] = [view("loaded")];
   for (const step of JSON.parse(stepsJson ?? "[]") as ListStep[]) {
-    if ("menu" in step) {
+    if ("pair" in step) {
+      await takePairStep(root, dom.document.body, step);
+      await settle();
+      const { pair, ...taken } = step;
+      out.push(view(`${pair} ${Object.entries(taken).flat().join(" ")}`));
+    } else if ("menu" in step) {
+      if (await pickInPair(root, step.menu, step.item, settle)) {
+        out.push(view(`${step.menu} ${step.item}`));
+        continue;
+      }
       const item = all(root, `[data-filter-menu="${step.menu}"] [role=menu] button`).find((b) => all(b, "span")[0]?.textContent === step.item);
       await click(item, `${step.menu} ${step.item}`);
       out.push(view(`${step.menu} ${step.item}`));
@@ -146,7 +165,7 @@ async function main(): Promise<void> {
       await click(all(root, "th").find((th) => th.textContent === step.header)?.querySelector("button"), `${step.header} header`);
       out.push(view(`header ${step.header}`));
     } else if ("modelMenu" in step) {
-      await click(root.querySelector("[data-filter-bar] .tmb-theme-button"), "the Model menu");
+      await click(root.querySelector("[data-filter-bar] .tmb-settings-menu-trigger"), "the Model menu");
       out.push(view("press Model"));
     } else if ("type" in step) {
       const input = root.querySelector(`[data-number-filter="${step.type}"] input`);

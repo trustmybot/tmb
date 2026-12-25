@@ -1,11 +1,12 @@
-import { CloudIcon, GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
+import { CalendarIcon, CloudIcon, GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
-import type { Row, TaskAmountTotal } from '../../api/index.ts';
-import { railStops } from '../../ui/index.ts';
+import type { Row, TaskAmountTotal, TaskPullRequest } from '../../api/index.ts';
+import { scrollspyStops } from '../../ui/index.ts';
 import {
   amountColumn,
   applyFilters,
   Badge,
+  capitalized,
   type Column,
   DataTable,
   ENTITY_LINK,
@@ -13,18 +14,23 @@ import {
   FilteredEmpty,
   hasRuns,
   hrefFor,
+  intentField,
+  intentsIn,
+  type FilterPair,
   type ListField,
   listValues,
   Loading,
   matchesSearch,
+  PullRequestLink,
+  pullRequestStatus,
   statusLook,
-  statusText,
   type TableSort,
   TaskAmountOrNone,
   TaskTokens,
   TokenFigure,
   taskState,
   textValues,
+  timeRangeField,
   time,
   unpinned,
   useListPins,
@@ -33,6 +39,7 @@ import {
   useListQuery,
   useRepoRead,
 } from '../../shared/index.ts';
+import { PULL_REQUEST_OF } from './TaskSidebar.tsx';
 
 export const TASK_STATES = ['in_progress', 'in_review', 'approved', 'failed', 'done', 'abandoned'] as const;
 
@@ -41,11 +48,6 @@ export const TASK_DEFAULT_SORT: TableSort = { key: 'updated_at', desc: true };
 const stateRank = (r: Row) => {
   const at = TASK_STATES.indexOf(String(r['state'] ?? '') as (typeof TASK_STATES)[number]);
   return at === -1 ? TASK_STATES.length : at;
-};
-
-const capitalized = (v: string) => {
-  const words = statusText(v);
-  return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
 /** The name each id in `idKey` goes by in `nameKey`, read from the rows. */
@@ -58,7 +60,7 @@ const namesBy = (rows: readonly Row[], idKey: string, nameKey: string) => {
 const agentRuns = (task: Row) => (typeof task['agent_runs'] === 'number' ? task['agent_runs'] : null);
 
 /** How a task is tied to a failed remote check, by the engine's read; a candidate is never named the cause. */
-const REMOTE_CHECK_NAME: Readonly<Record<string, string>> = { may_come_from: 'a failed check may come from it', fixes: 'fixes a failed check' };
+const REMOTE_CHECK_NAME: Readonly<Record<string, string>> = { may_come_from: 'A failed remote check may come from it', fixes: 'Fixes a failed remote check' };
 
 /**
  * The Tasks page's filters. Feature branch and issue keep the ids the address has always held under
@@ -70,10 +72,18 @@ export function taskFilters(rows: readonly Row[]): ListField[] {
     { key: 'kind', label: 'Kind', icon: PackageIcon, values: textValues('kind'), name: capitalized },
     { key: 'feature', label: 'Feature branch', icon: GitBranchIcon, values: textValues('feature_id'), name: namesBy(rows, 'feature_id', 'feature_name'), noneLabel: 'No feature branch' },
     { key: 'issue', label: 'Issue', icon: IssueOpenedIcon, values: textValues('issue_id'), name: namesBy(rows, 'issue_id', 'issue_title') },
+    intentField(intentsIn(rows)),
     { key: 'remote_check', label: 'Remote check', icon: CloudIcon, values: listValues('remote_checks'), name: (v) => REMOTE_CHECK_NAME[v] ?? v, order: Object.keys(REMOTE_CHECK_NAME) },
+    timeRangeField({ key: 'closed', label: 'Closed', icon: CalendarIcon }, (r) => (typeof r['closed_at'] === 'string' ? r['closed_at'] : null)),
     { kind: 'number', key: 'agent_runs', label: 'Agent runs', icon: PlayIcon, number: agentRuns },
   ];
 }
+
+/** The filters a reader narrows together: the progress, and the work a task belongs to. Kind and Intent keep their own menus. */
+export const TASK_FILTER_PAIRS: readonly FilterPair[] = [
+  ['state', 'remote_check'],
+  ['feature', 'issue'],
+];
 
 const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
 
@@ -93,6 +103,17 @@ function StateCell({ task }: { task: Row }) {
   );
 }
 
+/** The task's own pull request, or its feature branch's when it has none, named as whose it is, under the task's title. */
+function PullRequestLine({ pullRequest }: { pullRequest: TaskPullRequest }) {
+  return (
+    <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-fg-muted" data-task-pull-request={pullRequest.of}>
+      {PULL_REQUEST_OF[pullRequest.of]}
+      <PullRequestLink id={pullRequest.id} url={pullRequest.url} />
+      <Badge value={pullRequestStatus(pullRequest)} />
+    </span>
+  );
+}
+
 const RUNS_COUNTED =
   "the task's own agent runs, its reviews and the reviews of its whole feature branch. A branch review is counted in each task of its branch, so the totals of a branch's tasks add up to more than the branch used.";
 
@@ -104,9 +125,12 @@ export const TASK_COLUMNS: Column[] = [
     main: true,
     truncate: true,
     cell: (r) => (
-      <a href={hrefFor('task', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={String(r['title'] ?? '')} onClick={(e) => e.stopPropagation()}>
-        {String(r['title'] || `Task ${String(r['id'])}`)}
-      </a>
+      <>
+        <a href={hrefFor('task', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={String(r['title'] ?? '')} onClick={(e) => e.stopPropagation()}>
+          {String(r['title'] || `Task ${String(r['id'])}`)}
+        </a>
+        {r['pull_request'] ? <PullRequestLine pullRequest={r['pull_request'] as TaskPullRequest} /> : null}
+      </>
     ),
   },
   { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: '3xl' },
@@ -142,7 +166,7 @@ export const TASK_COLUMNS: Column[] = [
     hideBelow: 'md',
     sortValue: (r) => (hasRuns(r['tokens']) ? r['tokens'].total : null),
     cell: (r) => (
-      <span className="flex flex-col">
+      <span data-tour="task-tokens" className="flex flex-col">
         {hasRuns(r['tokens']) ? <TaskTokens tokens={r['tokens']} /> : <TokenFigure total={null} />}
       </span>
     ),
@@ -171,8 +195,8 @@ export function TaskList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
   const shown = applyFilters(searched, fields, query.choice);
   const counted = unpinned(shown, pins).length;
   return (
-    <div className="space-y-4" {...railStops('Task')}>
-      <FilterBar list={query} rows={searched} searchLabel="Search tasks" searchPlaceholder="Search by title, branch, feature branch, issue or id" />
+    <div className="space-y-4" {...scrollspyStops('Task')}>
+      <FilterBar list={query} rows={searched} searchLabel="Search tasks" searchPlaceholder="Search by title, branch, feature branch, issue or id" pairs={TASK_FILTER_PAIRS} />
       <p className="sr-only" aria-live="polite">
         {counted} {counted === 1 ? 'task' : 'tasks'}
       </p>

@@ -4,7 +4,7 @@ import { AlertIcon, ArrowRightIcon, CircleIcon, CircleSlashIcon, ClockIcon, GitC
 import { useId, type ReactNode } from 'react';
 import { buildActive, type GraphBuild, useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
 import { HelpToggletip, Loading, Subhead } from '../../shared/index.ts';
-import { CountUp, RelativeTime, Spotlight } from '../../ui/index.ts';
+import { CountUp, RelativeTime, HoverHighlight } from '../../ui/index.ts';
 import { buildOf, BuildButton, BuildState, INDEX_ALL_LABEL, INDEX_LABEL, IndexMenu, REINDEX_LABEL, RETRY_LABEL } from './GraphBuild.tsx';
 import { graphQuery, plural } from './navigation.tsx';
 import { RebuildBadge } from './RebuildBadge.tsx';
@@ -78,7 +78,7 @@ function CardBuildButton({ card, build, busy }: { card: RepoCard; build: GraphBu
 }
 
 /** What the graph's symbol count counts, for the card's Symbols toggletip. */
-export const SYMBOLS_HELP = { intro: "The symbols in this repo's graph: it counts functions, classes, methods, modules and globals." };
+const SYMBOLS_HELP = "The symbols in this repo's graph: it counts functions, classes, methods, modules and globals.";
 
 export function RepoCardLink({ card, href, build }: { card: RepoCard; href: string; build?: GraphBuild }) {
   const status = useGraphStatus(graphQuery({}, card.repo));
@@ -89,8 +89,8 @@ export function RepoCardLink({ card, href, build }: { card: RepoCard; href: stri
   return (
     <div
       data-repo-card={card.repo}
-      data-spot-host=""
-      data-spot-tone={running !== null ? 'run' : undefined}
+      data-hover-highlight-host=""
+      data-hover-highlight-tone={running !== null ? 'run' : undefined}
       className="tmb-card group relative flex w-full min-w-0 flex-col gap-4 p-5 text-fg has-[a:focus-visible]:outline-(length:--focus-outline-width) has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-(--focus-outline-color)"
     >
       <a
@@ -110,7 +110,7 @@ export function RepoCardLink({ card, href, build }: { card: RepoCard; href: stri
           <>
             <div className="flex gap-8">
               <Count value={card.files} label="Files" />
-              <Count value={card.symbols} label="Symbols" help={<HelpToggletip term page="Symbols" help={SYMBOLS_HELP} />} />
+              <Count value={card.symbols} label="Symbols" help={<HelpToggletip term="Symbols" text={SYMBOLS_HELP} />} />
             </div>
             <LanguageBar counts={card.languages} />
           </>
@@ -152,7 +152,7 @@ export function RepoCardLink({ card, href, build }: { card: RepoCard; href: stri
           </span>
         </div>
       </div>
-      <Spotlight />
+      <HoverHighlight />
     </div>
   );
 }

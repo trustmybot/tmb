@@ -8,6 +8,8 @@ interface ResetToDefaultsProps {
   /** The names in the project's own list, or null when it breaks a rule and so cannot be read. */
   names: readonly string[] | null;
   isDefault: boolean;
+  /** Whether tmb has a default list of this kind. */
+  hasDefaults: boolean;
   /** What is in force once the project's own list is gone. */
   after: string;
   unsaved: boolean;
@@ -18,10 +20,11 @@ interface ResetToDefaultsProps {
 
 type Step = { at: 'idle' | 'asking' | 'done' } | { at: 'refused'; message: string };
 
-export function ResetToDefaults({ noun, names, isDefault, after, unsaved, busy, reset, onReset }: ResetToDefaultsProps) {
+export function ResetToDefaults({ noun, names, isDefault, hasDefaults, after, unsaved, busy, reset, onReset }: ResetToDefaultsProps) {
   const [step, setStep] = useState<Step>({ at: 'idle' });
   const reasonId = useId();
-  const reason = isDefault ? `The project already uses tmb's defaults for its ${noun}s.` : unsaved ? 'Save or discard your changes first.' : null;
+  const unset = hasDefaults ? `The project already uses tmb's defaults for its ${noun}s.` : 'The project has no list of its own.';
+  const reason = isDefault ? unset : unsaved ? 'Save or discard your changes first.' : null;
   const remove = () =>
     reset({
       onSuccess: () => {
@@ -34,11 +37,11 @@ export function ResetToDefaults({ noun, names, isDefault, after, unsaved, busy, 
     <div className="space-y-3">
       {step.at === 'refused' && <Flash variant="danger">{step.message}</Flash>}
       {step.at === 'asking' && reason === null ? (
-        <Confirm noun={noun} names={names} after={after} busy={busy} onConfirm={remove} onCancel={() => setStep({ at: 'idle' })} />
+        <Confirm label={hasDefaults ? "Confirm going back to tmb's defaults" : "Confirm removing the project's list"} noun={noun} names={names} after={after} busy={busy} onConfirm={remove} onCancel={() => setStep({ at: 'idle' })} />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <Button leadingVisual={HistoryIcon} disabled={busy || reason !== null} aria-describedby={reason === null ? undefined : reasonId} onClick={() => setStep({ at: 'asking' })}>
-            Back to tmb's defaults
+            {hasDefaults ? "Back to tmb's defaults" : "Remove the project's list"}
           </Button>
           {reason !== null && (
             <span id={reasonId} className="text-sm text-fg-muted">
@@ -54,11 +57,11 @@ export function ResetToDefaults({ noun, names, isDefault, after, unsaved, busy, 
   );
 }
 
-function Confirm({ noun, names, after, busy, onConfirm, onCancel }: { noun: string; names: readonly string[] | null; after: string; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
+function Confirm({ label, noun, names, after, busy, onConfirm, onCancel }: { label: string; noun: string; names: readonly string[] | null; after: string; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => region.current?.focus(), []);
   return (
-    <div ref={region} tabIndex={-1} role="group" aria-label="Confirm going back to tmb's defaults" className="rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)">
+    <div ref={region} tabIndex={-1} role="group" aria-label={label} className="rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)">
       <Flash variant="warning">
         <div className="space-y-3">
           <p className="wrap-anywhere">

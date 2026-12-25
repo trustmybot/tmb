@@ -1,16 +1,16 @@
 import { useState } from 'react';
 import type { InsightFlow } from '../../api/index.ts';
-import { ENTITY_LINK, goQuery } from '../../shared/index.ts';
-import { BarList, CalendarStrip, ChoiceMenu, ColumnChart, ColumnPanels, Heatmap, Histogram, LineChart, StackedBar } from '../../ui/index.ts';
+import { ENTITY_LINK, goQuery, useListParams } from '../../shared/index.ts';
+import { BarList, CalendarHeatmap, type Choice, ChoiceMenu, ColumnChart, ColumnPanels, Heatmap, Histogram, LineChart, StackedBar } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
 import { burnUp, closesPerDay, milestoneChoices, runHours, statusToday } from './flow.ts';
 import { durationWords, exactCount, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure } from './measure.ts';
-import { BACKLOG_SPLITS, backlogByMilestone, type BacklogSplit, backlogTrend, issueTokens, type LeadTimeModel, leadTimes, waitingOnHuman, type WaitingModel } from './mappings.ts';
+import { BACKLOG_SPLITS, backlogByMilestone, backlogMilestones, type BacklogSplit, backlogTrend, issueTokens, type LeadTimeModel, leadTimes, waitingOnHuman, type WaitingModel } from './mappings.ts';
 import { dayWords, localToday } from './period.ts';
-import { type InsightScope, MILESTONE_PARAM, useInsight } from './reads.ts';
+import { BACKLOG_MILESTONE_PARAM, type InsightScope, MILESTONE_PARAM, useInsight } from './reads.ts';
 import { More, Remarks } from './Section.tsx';
 
 /** The read whatever the milestone: what every card but the burn-up draws, and the milestones there are to pick. */
@@ -89,25 +89,45 @@ export function WaitingCard({ scope }: { scope: InsightScope }) {
   );
 }
 
+function MilestoneField({ none, options, chosen, onChange }: { none?: string; options: readonly Choice[]; chosen: string | null; onChange: (id: string | null) => void }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2 text-sm text-fg-muted">
+      <span aria-hidden="true">Milestone</span>
+      <div className="min-w-0 flex-1">
+        <ChoiceMenu label="Milestone" none={none} options={options} chosen={chosen === null ? [] : [chosen]} onChange={([id]) => onChange(id ?? null)} />
+      </div>
+    </div>
+  );
+}
+
 export function BacklogCard({ scope }: { scope: InsightScope }) {
   const q = useFlow(scope);
-  const [split, setSplit] = useState<BacklogSplit>('all');
-  const controls = <SegmentedControl label="Backlog to show" segments={BACKLOG_SPLITS} value={split} onChange={setSplit} />;
+  const [split, setSplit] = useState<BacklogSplit>('changes');
+  const milestone = useListParams().get(BACKLOG_MILESTONE_PARAM);
+  const splitControl = <SegmentedControl label="Backlog to show" segments={BACKLOG_SPLITS} value={split} onChange={setSplit} />;
   if (split === 'milestone') {
     return (
-      <InsightCard title="Backlog trend" subtitle="Open issues by milestone" q={q} scope={scope} controls={controls} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => backlogByMilestone(data, scope.period)}>
+      <InsightCard title="Backlog trend" subtitle="Open issues by milestone" q={q} scope={scope} controls={splitControl} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => backlogByMilestone(data, scope.period)}>
         {(m) => <ColumnPanels panels={m.panels} />}
       </InsightCard>
     );
   }
+  const milestones = q.data === undefined ? [] : backlogMilestones(q.data);
+  const chosen = milestones.find((m) => m.value === milestone)?.value ?? null;
+  const controls = (
+    <>
+      {splitControl}
+      {milestones.length > 0 && <MilestoneField none="All milestones" options={milestones} chosen={chosen} onChange={(id) => goQuery({ [BACKLOG_MILESTONE_PARAM]: id })} />}
+    </>
+  );
   return (
-    <InsightCard title="Backlog trend" subtitle="Issues opened and closed over time, and how many stay open" q={q} scope={scope} controls={controls} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => backlogTrend(data, scope.period)}>
+    <InsightCard title="Backlog trend" subtitle="Issues opened and closed over time, and how many stay open" q={q} scope={scope} controls={controls} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => backlogTrend(data, scope.period, chosen)}>
       {(m) => (
         <div className="space-y-2">
           <p className="text-xs text-fg-muted">{m.open.title}</p>
           <ColumnChart label={m.open.label} series={m.open.series} categories={m.open.categories} />
           <p className="text-xs text-fg-muted">Opened against closed</p>
-          <ColumnChart label={m.label} series={m.series} categories={m.categories} />
+          <ColumnChart grouped label={m.label} series={m.series} categories={m.categories} />
         </div>
       )}
     </InsightCard>
@@ -137,11 +157,8 @@ function MilestoneControl({ scope }: { scope: InsightScope }) {
   if (read === undefined || read.milestones.length === 0) return null;
   const named = read.milestones.find((m) => m.id === scope.milestone) ?? read.milestones.find((m) => m.id === read.chosen);
   return (
-    <div className="flex min-w-0 items-center gap-2 text-sm text-fg-muted" data-milestone-picker="">
-      <span aria-hidden="true">Milestone</span>
-      <div className="min-w-0 flex-1">
-        <ChoiceMenu label="Milestone" options={milestoneChoices(read.milestones)} chosen={named ? [named.id] : []} onChange={([id]) => goQuery({ [MILESTONE_PARAM]: id === read.chosen ? null : id })} />
-      </div>
+    <div data-milestone-picker="">
+      <MilestoneField options={milestoneChoices(read.milestones)} chosen={named?.id ?? null} onChange={(id) => goQuery({ [MILESTONE_PARAM]: id === read.chosen ? null : id })} />
     </div>
   );
 }
@@ -161,7 +178,7 @@ export function BurnUpCard({ scope }: { scope: InsightScope }) {
 export function ClosesPerDayCard({ scope }: { scope: InsightScope }) {
   return (
     <InsightCard title="Issues closed per day" subtitle="A column per week from Monday; a stronger shade is more issues closed" q={useFlow(scope)} scope={scope} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => closesPerDay(data, scope.period)}>
-      {(m) => <CalendarStrip label={m.label} days={m.days} stepLabels={m.stepLabels} />}
+      {(m) => <CalendarHeatmap label={m.label} days={m.days} stepLabels={m.stepLabels} />}
     </InsightCard>
   );
 }

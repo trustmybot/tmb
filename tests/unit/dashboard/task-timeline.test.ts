@@ -45,7 +45,7 @@ const check = (id: string, start: string, result: string, statuses: string[] = [
   commands: statuses.map((status) => ({ command: "bun test", status, exitCode: 0, startedAt: null, endedAt: null, outputTail: `${status} output` })),
 });
 const detail = (parts: Partial<Detail>): Detail => ({ task: { id: "t1" }, runs: [], reviews: [], check_runs: [], failed_checks: [], fixes: [], ...parts });
-const failedCheck = (id: string, ended: string | null, more: Row = {}): Row => ({ id, name: "test (linux)", url: `https://ci.example/${id}`, pull_request_url: "https://github.com/o/r/pull/12", ended_at: ended && at(ended), recorded_at: at("23:00"), ending: "open", may_come_from: [{ id: "t1", title: "This task" }], fixed_by: [], ...more });
+const failedCheck = (id: string, ended: string | null, more: Row = {}): Row => ({ id, name: "test (linux)", url: `https://ci.example/${id}`, pull_request_id: "p12", pull_request_url: "https://github.com/o/r/pull/12", ended_at: ended && at(ended), recorded_at: at("23:00"), ending: "open", may_come_from: [{ id: "t1", title: "This task" }], fixed_by: [], ...more });
 const named = (entries: Entry[]) => entries.map((e) => (e.number === undefined ? `${e.kind} ${e.id}` : `${e.kind} ${e.number}`));
 
 describe("the order and numbers of a task's timeline", () => {
@@ -186,7 +186,7 @@ describe("a failed remote check on a task's page", () => {
     const markup = timeline({ ending: "fixed", may_come_from: [{ id: "t1", title: "This task" }, ...others] });
     const text = words(markup);
     for (const part of ["|Failed remote check|test (linux)|", "|fixed|", "may come from this task or 2 others", "|May Also Come From|Second task|Third task|"]) expect(text).toContain(part);
-    for (const href of ["https://ci.example/f1", "https://github.com/o/r/pull/12", "#/tasks/t2", "#/tasks/t3"]) expect(markup).toContain(`href="${href}"`);
+    for (const href of ["https://ci.example/f1", "#/pulls/p12", "#/tasks/t2", "#/tasks/t3"]) expect(markup).toContain(`href="${href}"`);
     expect(markup).not.toContain("#/tasks/t1");
     expect(text).not.toMatch(/cause|broke/i);
   });
@@ -196,6 +196,21 @@ describe("a failed remote check on a task's page", () => {
     expect(text).toContain("may come from this task ·");
     expect(text).toContain("|not known yet|");
     expect(text).not.toContain("Also Come From");
+  });
+
+  test("shows on the timeline the time the check ended, and no Ended row for one whose end is not recorded", () => {
+    const ended = renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ failed_checks: [failedCheck("f1", "11:30")] }) }));
+    expect(words(ended)).toContain("|Ended|");
+    expect(ended).toMatch(new RegExp(`Ended</dt><dd[^>]*><time dateTime="${at("11:30")}"[^>]*>[^<]+</time>`, "i"));
+    const open = renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ failed_checks: [failedCheck("f1", null)] }) }));
+    expect(words(open)).not.toContain("|Ended|");
+    expect(open).not.toContain(at("11:30"));
+  });
+
+  test("a fix task's banner links each failed remote check to its pull request's page", () => {
+    const markup = page([failedCheck("f1", "11:30"), failedCheck("f2", "11:40", { pull_request_id: "p13", pull_request_url: "https://github.com/o/r/pull/13" })]);
+    const banners = markup.slice(0, markup.indexOf(">Spec<")).split("data-fixes-remote-check").slice(1);
+    expect(banners.map((banner) => /<a\b[^>]*href="(#\/pulls\/[^"]*)"/.exec(banner)?.[1])).toEqual(["#/pulls/p12", "#/pulls/p13"]);
   });
 
   test("a fix task's page names above its spec each check it fixes, how it ended and the tasks it may come from; another task's says nothing", () => {

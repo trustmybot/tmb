@@ -1,5 +1,5 @@
 // The entry point to the page's building blocks, which know nothing of tmb. Other web folders import this folder only through this file.
-export { AppHeader, clockText } from './AppHeader.tsx';
+export { AppHeader } from './AppHeader.tsx';
 export { Backdrop } from './Backdrop.tsx';
 export { Blankslate } from './Blankslate.tsx';
 export { Box, BoxHeader, BoxRow } from './Box.tsx';
@@ -8,43 +8,48 @@ export { type Choice, ChoiceMenu } from './ChoiceMenu.tsx';
 export { CodeBlock } from './CodeBlock.tsx';
 export { CounterLabel } from './CounterLabel.tsx';
 export { COUNT_UP_MS, countAt, CountUp } from './CountUp.tsx';
-export { Elapsed, elapsedParts, elapsedSeconds, elapsedText, elapsedWords } from './Elapsed.tsx';
-export { addDays, addMonths, dayWords, daysIn, type DaySpan, firstOfMonth, lastOfMonth, monthOf, spanWords, weekStart } from './days.ts';
+export { Elapsed, elapsedParts, elapsedSeconds, elapsedText, elapsedWords, useMinute } from './Elapsed.tsx';
+export { addDays, addMonths, browserTzOffset, clockHour, dayWords, daysIn, type DaySpan, firstOfMonth, lastOfMonth, localToday, monthOf, quarterNumber, quarterSpan, spanWords, timeRangeWords, weekStart } from './days.ts';
 export { DescriptionList } from './DescriptionList.tsx';
 export { Disclosure } from './Disclosure.tsx';
 export { ExpandingSearch, searchButtonName } from './ExpandingSearch.tsx';
 export { Flash } from './Flash.tsx';
 export { DOCK_EDGE_STRIP_PX, DOCK_LEAVE_DELAY_MS, DOCK_SLIDE_MS, HidingDock } from './HidingDock.tsx';
 export { Label, LABEL_COLORS, type LabelVariant } from './Label.tsx';
+export { clockText, LIVE_CONTROL_NAME, LiveControl, type LiveDetail } from './LiveControl.tsx';
 export { Markdown } from './Markdown.tsx';
 export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './PageNav.tsx';
+export { isOnPage, ProductTour, type TourStep } from './ProductTour.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
+export { SETTLE_MS, WheelPicker, type WheelPickerItem, WheelPickerWindow } from './MonthYearWheelPicker.tsx';
+export { popoverLeft } from './popoverAlign.ts';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
-export { type FixedRange, type PickedPeriod } from './rangePicking.ts';
+export { periodColour, type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';
+export { ARIA_SORT, SortIcon } from './SortIcon.tsx';
 export { CHIP_RADIUS } from './charts/series.ts';
 export { RelativeTime } from './RelativeTime.tsx';
 export { ALL_REPOS, MENU_ITEM, RepoMenu } from './RepoMenu.tsx';
-export { currentSection, railStops, scrollProgress, scrolls, SECTION_RAIL_SHOWN, SectionRail, stopRows, useSectionAnchors } from './SectionRail.tsx';
+export { currentSection, scrollspyStops, scrollProgress, scrolls, SCROLLSPY_SHOWN, ScrollspyNav, stopRows, useSectionAnchors } from './ScrollspyNav.tsx';
 export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, useThemeMenuOpen } from './SettingsMenu.tsx';
 export { SideDock, SideNav, SideTabRow } from './SideNav.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';
-export { DEFAULT_SPOT_TONE, SPOT_HOST, SPOT_ROW, SPOT_TONE, Spotlight, spotItem, spotTone, STATUS_TONE } from './Spotlight.tsx';
+export { DEFAULT_HOVER_HIGHLIGHT_TONE, HOVER_HIGHLIGHT_HOST, HOVER_HIGHLIGHT_ROW, HOVER_HIGHLIGHT_TONE, HoverHighlight, highlightItem, highlightTone, STATUS_TONE } from './HoverHighlight.tsx';
 export { TextShimmerWave } from './TextShimmerWave.tsx';
-export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES, FONT_CHOICES, ThemeMenu, type ThemeSetting } from './ThemeMenu.tsx';
+export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES, FONT_CHOICES, IDENTITY_CHOICES, ThemeMenu, type ThemeSetting } from './ThemeMenu.tsx';
 export { TmbMark } from './TmbMark.tsx';
 export { BarList, changeWords, type BarListItem, type BarListProps } from './charts/BarList.tsx';
 export { BoxPlot, type BoxPlotProps, type BoxPlotRow, logTicks } from './charts/BoxPlot.tsx';
-export { CalendarStrip, type CalendarStripProps, type StripDay } from './charts/CalendarStrip.tsx';
+export { CalendarHeatmap, type CalendarHeatmapProps, type CalendarHeatmapDay } from './charts/CalendarHeatmap.tsx';
 export { ChartCard, type ChartCardProps, ChartTableView, type ChartView } from './charts/ChartCard.tsx';
 export { ColumnChart, type ColumnCategory, type ColumnChartProps } from './charts/ColumnChart.tsx';
 export { type ColumnPanel, ColumnPanels } from './charts/ColumnPanels.tsx';
-export { type Cell, type ChartTable, csvCell, csvFileName, downloadCsv, toCsv } from './charts/csv.ts';
+export { type Cell, type ChartLink, type ChartTable, csvCell, csvFileName, downloadCsv, linkWords, toCsv } from './charts/csv.ts';
 export { Donut, type DonutProps, type DonutSlice, MAX_SLICES } from './charts/Donut.tsx';
 export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';
 export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
 export { KpiTile, type KpiTileProps } from './charts/KpiTile.tsx';
-export { Legend, type LegendEntry } from './charts/parts.tsx';
+export { ColourMark, Legend, type LegendEntry } from './charts/parts.tsx';
 export { LineChart, type LineChartProps, type LinePoint, shortNames } from './charts/LineChart.tsx';
 export { RateTile, type RateTileProps, rateWords } from './charts/RateTile.tsx';
 export {
@@ -52,12 +57,14 @@ export {
   BAR_STAGGER_MS,
   CHART_TONES,
   type ChartTone,
-  foldSeries,
-  foldValues,
+  groupSeriesIntoOther,
+  groupValuesIntoOther,
   type LoneSeries,
   MAX_LEGEND_ENTRIES,
   MAX_NAMED_SERIES,
   type OrdinarySeries,
+  OTHER_COLOUR,
+  OTHER_KEY,
   type OtherSeries,
   type Series,
   SERIES_PATTERNS,

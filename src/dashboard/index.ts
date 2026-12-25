@@ -5,10 +5,10 @@
 import { Database } from "bun:sqlite";
 import { get } from "node:http";
 import page from "./web/index.html";
-import { type Actor, openProjectStore, projectDbPath, type RecordReadListener, type RemoteIssueWriter, type Store, HUMAN, BUSY_TIMEOUT_MS } from "../engine/index.ts";
+import { type ActivityProbe, type Actor, openProjectStore, projectDbPath, type RecordReadListener, type RemoteIssueWriter, type Store, HUMAN, BUSY_TIMEOUT_MS } from "../engine/index.ts";
 import { DEFAULT_PORT, HOST, MAX_BODY_BYTES, fail, failure, RequestGuard } from "./http/index.ts";
 import { GraphReads } from "./graph/index.ts";
-import { PullRequestRefresher, RecordQueries } from "./record/index.ts";
+import { type ConnectionReader, PullRequestRefresher, RecordQueries } from "./record/index.ts";
 import { DashboardRoutes, themedPage } from "./routes/index.ts";
 
 export { DEFAULT_PORT } from "./http/index.ts";
@@ -39,12 +39,16 @@ function bundledPage(port: number): Promise<string> {
  * Serves the dashboard for the project at `projectDir` until stop() is called. Refuses a
  * project with no record, or one this build cannot read, the same way the other entry points do.
  * `remoteIssues` writes the Human's change to a mirrored issue on its remote; without it, such a change is refused.
+ * `activity` says when a host's agent last did something, for the Live page's stale rule; without it no host can tell.
+ * `connections` reads the sessions whose tool server runs on this machine for the project, for the Live page; without it a session is live by its record alone.
  * `onRecordRead` is told before a page's data is read, so a poll of the remote may refresh the record first.
  */
 export function startDashboard(options: {
   projectDir: string;
   port?: number;
   remoteIssues?: RemoteIssueWriter;
+  activity?: ActivityProbe;
+  connections?: ConnectionReader;
   onRecordRead?: RecordReadListener;
 }): Dashboard {
   const opened = openProjectStore(options.projectDir, { create: false });
@@ -60,8 +64,9 @@ export function startDashboard(options: {
     guard,
     new GraphReads(options.projectDir, store, guard),
     new PullRequestRefresher(store, HUMAN, options.projectDir),
-    { projectDir: options.projectDir, remoteIssues: options.remoteIssues },
+    { projectDir: options.projectDir, remoteIssues: options.remoteIssues, activity: options.activity },
     options.onRecordRead,
+    options.connections,
   );
 
   const servePage = async () => {

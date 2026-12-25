@@ -1,4 +1,4 @@
-// The Human closes a mirrored issue on the dashboard: the remote takes it first, or the close is
+// The Human closes a mirrored issue or picks its milestone on the dashboard: the remote takes it first, or the change is
 // refused with the reason and the record is unchanged. The remote here is a stand-in: no network.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -8,6 +8,7 @@ import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts"
 import { writeIssue } from "../../../src/syncer/index.ts";
 import { openProjectStore, type RemoteIssueAnswer, type RemoteIssueWriter } from "../../../src/engine/index.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
+import type { NewIssueView } from "./new-issue-render.ts";
 
 setDefaultTimeout(30_000);
 
@@ -96,4 +97,26 @@ test("a save over a teammate's newer edit on GitHub answers 409 and sends nothin
   expect(body.message).toContain("changed on GitHub since the last sync");
   expect(patched).toEqual([]);
   expect(recorded()).toMatchObject({ state: "open", events: 1 });
+});
+
+test("a milestone chosen in its sidebar is sent to the remote and saved, and a refusal says why there", async () => {
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  const repo_id = opened.store.getIssue(issueId)!.repoId ?? opened.store.registerRepo({ kind: "human" }, null);
+  const milestoneId = opened.store.mirror.createMirrored(SYNCER, "milestone", { title: "v2", state: "open", repo_id, remote: "github.com/o/r", remote_id: "M2" });
+  opened.store.close();
+  const edits: unknown[] = [];
+  const held = { title: "Mirrored", body: "", state: "open", stateReason: null, status: null, statusCategory: null, milestoneRemoteId: "M2", remoteUpdatedAt: "2026-11-28T00:00:00Z" } as const;
+  const remoteIssues: RemoteIssueWriter = async (_, edit) => (edits.push(edit), edits.length === 1 ? { ok: true, issue: held } : { ok: false, why: "GitHub could not be reached" });
+  dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues });
+  const actions = [{ menu: "Milestone", pick: "v2" }, { wait: "Milestone saved" }, { menu: "Milestone", pick: "None" }, { wait: "GitHub could not be reached" }];
+  const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "new-issue-render.ts"), dashboard.url, `#/issues/${issueId}`, JSON.stringify(actions)], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  if (code !== 0) throw new Error(err);
+  const views = JSON.parse(out) as NewIssueView[];
+  expect(views[1]!.sections["Milestone"]).toContain("Milestone: v2");
+  expect(views.at(-1)!.sections["Milestone"]).toContain("Not saved: None.");
+  expect(edits).toEqual([{ milestone: { remoteId: "M2" } }, { milestone: null }]);
+  const after = (await (await fetch(new URL(`api/issues/${issueId}`, dashboard.url))).json()) as { issue: Record<string, unknown> };
+  expect(after.issue).toMatchObject({ milestone_id: milestoneId, milestone: "v2" });
 });

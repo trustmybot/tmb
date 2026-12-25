@@ -62,7 +62,7 @@ const FitText = ({ text, width, x, y, className = '', middle = false }: { text: 
 export function StepKey({ stepLabels, fewLabel }: { stepLabels: readonly (string | null)[]; fewLabel?: string }) {
   const prefix = svgId(useId());
   return (
-    <ul aria-label="Cell strength" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted tabular-nums">
+    <ul aria-label="Colour scale" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted tabular-nums">
       {stepLabels.map(
         (words, i) =>
           words !== null && (

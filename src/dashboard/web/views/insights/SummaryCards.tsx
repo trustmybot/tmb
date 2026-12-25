@@ -1,8 +1,7 @@
-import type { InsightSummary, MeasureChange } from '../../api/index.ts';
-import { KpiTile } from '../../ui/index.ts';
+import type { InsightSummary } from '../../api/index.ts';
+import { ColourMark, KpiTile, periodColour } from '../../ui/index.ts';
 import { ChangeWords } from './ComparePeriods.tsx';
 import { IGNORED_FILTERS } from './filters.ts';
-import { TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { type InsightScope, useInsight } from './reads.ts';
 import { type SummaryModel, summaryTiles } from './summary.ts';
@@ -13,12 +12,12 @@ export const SummaryTiles = ({ tiles }: Pick<SummaryModel, 'tiles'>) => (
       <KpiTile key={key} {...tile} change={
           change && (
             <>
-              <ChangeWords change={change} detail={tooFew(change)} />
-              {before && <span className="block text-fg-muted tabular-nums">{before}</span>}
+              <ChangeWords change={change} />
+              {before && <span className="block text-fg-muted tabular-nums"><ColourMark colour={periodColour(0)} />{before}</span>}
               {later.map((period) => (
                 <span key={period.place} data-later-period={period.place + 1} className="mt-1 block border-t border-(--tmb-line) pt-1">
-                  <span className="block text-fg tabular-nums">{period.words}</span>
-                  <ChangeWords change={period.change} place={period.place} detail={tooFew(period.change)} />
+                  <span className="block text-fg tabular-nums"><ColourMark colour={periodColour(period.place)} />{period.words}</span>
+                  <ChangeWords change={period.change} place={period.place} />
                 </span>
               ))}
             </>
@@ -27,8 +26,6 @@ export const SummaryTiles = ({ tiles }: Pick<SummaryModel, 'tiles'>) => (
     ))}
   </div>
 );
-
-const tooFew = ({ kind }: MeasureChange) => (kind === 'too_few' ? TOO_FEW : null);
 
 export function HeadlinesCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightSummary>('summary', scope);

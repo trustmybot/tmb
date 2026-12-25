@@ -52,6 +52,7 @@ beforeAll(async () => {
   withStore((store) => {
     writeSetting(store, HUMAN, "sync", SYNC_OFF);
     writeSetting(store, HUMAN, "base_branch", "main");
+    writeSetting(store, HUMAN, "account", "mona");
     const issue = (title: string, state: "open" | "closed" = "open") => {
       made[title] = store.createIssue(HUMAN, { title, body: "" });
       if (state === "closed") store.updateIssue(HUMAN, made[title]!, { state });
@@ -68,6 +69,7 @@ beforeAll(async () => {
     link(centre, "blocked_by", issue("Unlinked again"));
     store.unlinkIssues(centre, "blocked_by", made["Unlinked again"]!, PLANNER);
     issue("Plain");
+    store.mirror.createMirrored(SYNCER, "milestone", { title: "On the remote", state: "open", repo_id: store.registerRepo(HUMAN, null), remote: REMOTE, remote_id: "M1", remote_updated_at: SEED.mirroredOpened });
     issue("Target of a link");
     pullRequest(store, 11, { feature_id: ids.featureId, link_source: "tmb", checks: "failure" });
     pullRequest(store, 12, { task_id: ids.taskId, link_source: "tmb", draft: 1, checks: "pending" });
@@ -112,10 +114,12 @@ const lastActor = (id: string) => withStore((store) => store.history(id).at(-1)!
 
 describe("what the sidebar shows", () => {
   test("its sections stand in GitHub's order, then the record's own, and an empty one says None", async () => {
-    const [view] = await page(made["Plain"]!, [{ wait: "Participants" }]);
-    expect(Object.keys(view!.sections)).toEqual(["Assignees", "Labels", "Type", "Priority", "Milestone", "Relationships", "Development", "Participants", "Recorded By", "Id"]);
-    expect(view!.sections).toMatchObject({ Assignees: "AssigneesEditNone", Type: "TypeEditNone", Priority: "PriorityEditNone", Milestone: "MilestoneNone", Relationships: "RelationshipsAddNone" });
+    const [view] = await page(made["Plain"]!, [{ wait: "Choose labels" }]);
+    expect(Object.keys(view!.sections)).toEqual(["Assignees", "Labels", "Type", "Priority", "Milestone", "Relationships", "Development", "Participants", "Sync", "Recorded By", "Id"]);
+    expect(view!.sections["Sync"]).toBe("SyncLocal");
+    expect(view!.sections).toMatchObject({ Relationships: "RelationshipsAddNone" });
     expect(view!.sections["Development"]).toBe("DevelopmentFeature BranchesNoneTasksNonePull RequestsNone");
+    for (const field of ["Assignees", "Labels", "Type", "Priority", "Milestone"]) expect(view!.sections[field]).toContain(`${field}: `);
     expect(view!.selects).toBe(0);
   });
 
@@ -149,6 +153,8 @@ describe("what the sidebar shows", () => {
   test("the pull requests of its feature branches and tasks, with state and checks in words", async () => {
     const [view] = await page(ids.issueId, [{ wait: "Participants" }]);
     expect(view!.sections["Development"]).toContain("Pull Requestso/r#11openchecks failedo/r#12draftchecks pending");
+    const [first] = (await detail(ids.issueId)).pull_requests;
+    expect(view!.links["o/r#11"]).toBe(`#/pulls/${first!.id}`);
   });
 
   test("a mirrored issue shows the pull request that closes its number, and no other", async () => {
@@ -156,8 +162,8 @@ describe("what the sidebar shows", () => {
     expect(pull_requests).toMatchObject([{ url: `https://${REMOTE}/pull/13`, state: "merged", draft: false, checks: "success" }]);
   });
 
-  test("the choices hold the names the repo's issues are assigned to", async () => {
-    expect((await get<IssueOptions>("issues/new")).assignees).toEqual(["zax"]);
+  test("the assignee choices are the names the repo's issues use and the project's account", async () => {
+    expect((await get<IssueOptions>("issues/new")).assignees).toEqual(["mona", "zax"]);
   });
 });
 
@@ -176,32 +182,84 @@ describe("a mirrored issue", () => {
     expect((await detail(made["Plain"]!)).changed_on_remote).toEqual([]);
   });
 
-  test("shows no Edit on such a field and says it is changed on GitHub, with the link", async () => {
-    const [view] = await page(ids.mirroredIssueId, [{ wait: "Participants" }]);
-    for (const field of ["Assignees", "Labels", "Type", "Priority"]) expect(view!.sections[field]).toBe(`${field}NoneChange this on GitHub, at o/r#7`);
-    expect(view!.links["o/r#7"]).toBe(SEED.mirroredUrl);
+  test("shows its assignees, labels, type and priority with no control and the link to change them on GitHub, and its milestone with a menu", async () => {
+    const [view] = await page(ids.mirroredIssueId, [{ wait: "Milestone: " }]);
+    for (const field of ["Assignees", "Labels", "Type", "Priority"]) expect(view!.sections[field]).toBe(`${field}NoneChange it on GitHub`);
+    expect(Object.keys(view!.menus)).toEqual(["Milestone"]);
+    expect(view!.sections["Milestone"]).not.toContain("Change it on GitHub");
+    expect(view!.links["Change it on GitHub"]).toBe(SEED.mirroredUrl);
+  });
+
+  test("its Milestone menu offers only the remote's milestones, while a local issue's offers every one", async () => {
+    const [mirrored] = await page(ids.mirroredIssueId, [{ wait: "Milestone: " }]);
+    expect(mirrored!.menus["Milestone"]).toEqual(["None", "On the remote"]);
+    const [local] = await page(made["Plain"]!, [{ wait: "Milestone: " }]);
+    expect(local!.menus["Milestone"]).toEqual(["None", "On the remote", SEED.milestone]);
   });
 });
 
 describe("what the Human changes there", () => {
+  test("labels, type, priority and milestone save as they are chosen, and the page shows each with no reload", async () => {
+    const id = made["Unlinked again"]!;
+    const views = await page(id, [
+      { menu: "Labels", pick: "area/tests" },
+      { wait: "Labels saved" },
+      { menu: "Type", pick: "feature" },
+      { wait: "Type saved" },
+      { menu: "Priority", pick: "Urgent" },
+      { wait: "Priority saved" },
+      { menu: "Milestone", pick: SEED.milestone },
+      { wait: "Milestone saved" },
+    ]);
+    const last = views.at(-1)!;
+    expect(last.alerts).toEqual([]);
+    expect(last.sections["Labels"]).toStartWith("Labelsarea/tests");
+    expect(last.sections["Type"]).toContain("Type: feature");
+    expect(last.sections["Priority"]).toContain("Priority: Urgent");
+    expect(last.sections["Milestone"]).toContain(`Milestone: ${SEED.milestone}`);
+    expect((await detail(id)).issue).toMatchObject({ labels: ["area/tests"], type: "feature", priority: "urgent", milestone: SEED.milestone });
+    expect(lastActor(id)).toEqual(HUMAN);
+
+    await page(id, [
+      { menu: "Labels", pick: "area/tests" },
+      { wait: "Labels saved" },
+      { menu: "Milestone", pick: "None" },
+      { wait: "Milestone saved" },
+    ]);
+    const { issue } = await detail(id);
+    expect(issue["milestone"]).toBeNull();
+    expect(issue["labels"]).not.toContain("area/tests");
+  });
+
+  test("a choice made on an issue changed elsewhere is not saved, says so, and shows the issue as it is", async () => {
+    const id = made["Waits for it"]!;
+    const view = (
+      await page(id, [
+        { wait: "Choose labels" },
+        { issueEditedElsewhere: id, fields: { priority: "low" } },
+        { menu: "Priority", pick: "High" },
+        { wait: "changed elsewhere" },
+      ])
+    ).at(-1)!;
+    expect(view.statuses.join()).toContain("This issue changed elsewhere, so your choice was not saved: High.");
+    expect(view.sections["Priority"]).toContain("Priority: Low");
+    expect(view.alerts).toEqual([]);
+    expect((await detail(id)).issue["priority"]).toBe("low");
+  });
+
   test("assignees, labels, type and priority, each recorded as the Human's", async () => {
     const id = made["Plain"]!;
     const views = await page(id, [
-      { click: "Edit assignees" },
-      { menu: "Assignees", pick: "zax" },
-      { type: "Add a name", text: " mona " },
-      { click: "Save assignees" },
-      { wait: "mona" },
-      { click: "Edit labels" },
+      { menu: "Assignees", pick: "ZAzax" },
+      { wait: "Assignees saved" },
+      { menu: "Assignees", pick: "MOmona" },
+      { wait: "ZAzaxMOmona" },
       { menu: "Labels", pick: "area/tests" },
-      { click: "Save labels" },
-      { click: "Edit type" },
+      { wait: "Labels saved" },
       { menu: "Type", pick: "feature" },
-      { click: "Save type" },
-      { click: "Edit priority" },
+      { wait: "Type saved" },
       { menu: "Priority", pick: "Urgent" },
-      { click: "Save priority" },
-      { click: "Edit priority" },
+      { wait: "Priority saved" },
     ]);
     expect(views.at(-1)!.alerts).toEqual([]);
     const { issue } = await detail(id);
@@ -213,16 +271,12 @@ describe("what the Human changes there", () => {
     const id = made["Its copy"]!;
     expect((await edit(id, { type: "feature", priority: "low", assignees: ["zax", "mona"] })).status).toBe(200);
     await page(id, [
-      { click: "Edit type" },
       { menu: "Type", pick: "None" },
-      { click: "Save type" },
-      { click: "Edit priority" },
+      { wait: "Type saved" },
       { menu: "Priority", pick: "None" },
-      { click: "Save priority" },
-      { click: "Edit assignees" },
-      { menu: "Assignees", pick: "zax" },
-      { click: "Save assignees" },
-      { click: "Edit assignees" },
+      { wait: "Priority saved" },
+      { menu: "Assignees", pick: "ZAzax" },
+      { wait: "Assignees saved" },
     ]);
     expect((await detail(id)).issue).toMatchObject({ type: null, priority: null, assignees: ["mona"] });
   });
@@ -230,10 +284,25 @@ describe("what the Human changes there", () => {
   test("a refused change says the engine's reason in that section and keeps the choice", async () => {
     // Its own labels are outside the project's list, so any changed list that keeps them is refused.
     const before = (await detail(ids.issueId)).issue;
-    const view = (await page(ids.issueId, [{ click: "Edit labels" }, { menu: "Labels", pick: "area/tests" }, { click: "Save labels" }, { wait: "the labels are refused" }])).at(-1)!;
+    const view = (await page(ids.issueId, [{ menu: "Labels", pick: "area/tests" }, { wait: "the labels are refused" }])).at(-1)!;
     expect(view.sections["Labels"]).toContain("the labels are refused and nothing was written");
-    expect(view.sections["Labels"]).toContain("ui, dashboard, area/tests");
+    expect(view.sections["Labels"]).toStartWith("Labelsuidashboard");
+    expect(view.sections["Labels"]).toContain("Not saved: ui, dashboard, area/tests.");
     expect((await detail(ids.issueId)).issue).toEqual(before);
+  });
+
+  test("a refused list of labels is put right one label at a time", async () => {
+    const id = withStore((store) => store.createIssue(HUMAN, { title: "Holds old labels", body: "", labels: ["old one", "old two"] }));
+    const views = await page(id, [
+      { menu: "Labels", pick: "area/tests" },
+      { wait: "Not saved: old one, old two, area/tests." },
+      { menu: "Labels", pick: "old one" },
+      { wait: "Not saved: old two, area/tests." },
+      { menu: "Labels", pick: "old two" },
+      { wait: "Labels saved" },
+    ]);
+    expect(views.at(-1)!.alerts).toEqual([]);
+    expect((await detail(id)).issue["labels"]).toContain("area/tests");
   });
 
   test("a mirrored issue's labels are refused with what to do instead", async () => {

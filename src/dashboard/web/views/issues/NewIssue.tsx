@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { useApi, useIssueCreate, type IssueOptions } from '../../api/index.ts';
-import { FIELD, hrefFor, repoRead, showsRepoMenu, Subhead, useRepoFilter } from '../../shared/index.ts';
+import { useIssueCreate, type IssueOptions } from '../../api/index.ts';
+import { FIELD, hrefFor, repoRead, showsRepoMenu, Subhead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
 import { Button, type Choice, ChoiceMenu, Flash } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { CAPTION, FormFields } from './FormFields.tsx';
@@ -12,7 +12,7 @@ import { WriteError } from './WriteError.tsx';
 const NEW = '~new';
 const PRIORITY_SEGMENTS = [{ value: '', label: 'None' }, ...PRIORITIES.map((value) => ({ value: value as string, label: capitalized(value) }))];
 
-function Labelled({ caption, children }: { caption: string; children: ReactNode }) {
+export function Labelled({ caption, children }: { caption: string; children: ReactNode }) {
   return (
     <div className="min-w-0 space-y-1">
       <span className={CAPTION}>{caption}</span>
@@ -50,7 +50,7 @@ function PickOrName({ caption, none, options, value, onChange, children }: { cap
   );
 }
 
-const milestoneName = (m: IssueOptions['milestones'][number]) => (m.state === 'open' ? m.title : `${m.title} (${m.state === 'gone' ? 'gone from the remote' : m.state})`);
+export const milestoneName = (m: IssueOptions['milestones'][number]) => (m.state === 'open' ? m.title : `${m.title} (${m.state === 'gone' ? 'gone from the remote' : m.state})`);
 
 /** What saving does with a milestone title typed in: the engine makes a milestone its repo does not have. */
 function MilestoneNote({ milestone, options }: { milestone: Named; options: IssueOptions }) {
@@ -67,7 +67,7 @@ export function NewIssue({ onCancel }: { onCancel: () => void }) {
   const filter = useRepoFilter();
   const severalRepos = showsRepoMenu(filter.repos);
   const [repo, setRepo] = useState(filter.chosen);
-  const q = useApi<IssueOptions>(repoRead('issues/new', repo), { enabled: filter.ready && (!severalRepos || repo !== null) });
+  const q = useAccountRead<IssueOptions>(repoRead('issues/new', repo), { enabled: filter.ready && (!severalRepos || repo !== null) });
   const options = q.data;
   const forms = options?.forms.filter((form) => form.error === undefined) ?? [];
   // Undefined until the Human picks: the repo's first form is then the one shown.

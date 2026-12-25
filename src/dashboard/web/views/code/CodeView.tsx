@@ -1,7 +1,7 @@
 import { DatabaseIcon, GitBranchIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import { useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
-import { Loading, REPO_PARAM, useHashParam, Subhead } from '../../shared/index.ts';
+import { freshHref, Loading, REPO_PARAM, useHashParam, Subhead } from '../../shared/index.ts';
 import { DatabasesView } from './DatabasesView.tsx';
 import { FileLevel } from './FileLevel.tsx';
 import { FolderLevel } from './FolderLevel.tsx';
@@ -64,8 +64,8 @@ export function CodeView({ part }: { part?: string }) {
 }
 
 /** The links between the code graph and the databases' diagrams, in the repo the address names. */
-/** A part's link: it opens the part afresh, carrying only the repo, never what the current page has open or filters by. */
-const partHref = (path: string, repo: string | null) => `#/${path}${repo === null ? '' : `?${new URLSearchParams({ [REPO_PARAM]: repo })}`}`;
+/** A part's link: it opens the part afresh, carrying only the header's choices, never what the current page has open or filters by. */
+const partHref = (path: string, repo: string | null) => freshHref(path, { [REPO_PARAM]: repo });
 
 function PartNav({ databases, repo }: { databases: boolean; repo: string | null }) {
   const parts = [
@@ -77,6 +77,7 @@ function PartNav({ databases, repo }: { databases: boolean; repo: string | null 
       {parts.map(({ label, icon: PartIcon, current, href }) => (
         <a
           key={label}
+          data-tour={`part-${label}`}
           href={href}
           aria-current={current ? 'page' : undefined}
           className={`flex items-center gap-1.5 rounded-control border px-3 py-1 focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) ${

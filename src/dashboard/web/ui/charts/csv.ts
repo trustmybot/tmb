@@ -2,9 +2,22 @@
 
 export type Cell = string | number;
 
+/** The list behind a mark or a row, and where it leads in words, such as "Opens its 12 runs in Runs & Gates". */
+export interface ChartLink {
+  href: string;
+  name: string;
+}
+
+/** What a linked mark or row is called: its own words, then where it leads. */
+export const linkWords = (words: string, link: ChartLink) => `${words}. ${link.name}`;
+
 export interface ChartTable {
   columns: readonly string[];
+  /** The colour of what each column's header names, such as a period, shown as a mark before it on the page. */
+  columnColours?: readonly (string | undefined)[];
   rows: readonly (readonly Cell[])[];
+  /** Where each row's first cell leads on the page, by the row's place; a row left out leads nowhere. */
+  rowLinks?: readonly (ChartLink | undefined)[];
 }
 
 const NEEDS_QUOTES = /[",\r\n]/;

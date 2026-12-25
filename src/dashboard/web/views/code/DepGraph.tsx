@@ -634,7 +634,7 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
 
   return (
     <section className={`flex flex-col ${GRAPH_VIEWPORT} ${GRAPH_CARD}`} data-graph-viewport>
-      <header className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
+      <header data-tour="dependency-graph" className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
         <h2 className="m-0 text-[15px] font-semibold">Dependency graph</h2>
         <ExpandingSearch
           label="Focus a file"

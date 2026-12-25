@@ -114,10 +114,10 @@ describe("the Code Graph's repo cards", () => {
     expect(card).toContain('dateTime="2026-12-21T08:00:00.000Z"');
     expect(card).toContain("indexed");
     expect(card).not.toContain("data-rebuild-badge");
-    // The card's own spotlight, in the neutral card's default tone; no glow drawn until a pointer is over it.
-    expect(card).toContain('data-spot-host=""');
-    expect(card).not.toContain("data-spot-tone");
-    expect(card).toMatch(/class="tmb-spot" hidden=""/);
+    // The card's own hover highlight, in the neutral card's default tone; no glow drawn until a pointer is over it.
+    expect(card).toContain('data-hover-highlight-host=""');
+    expect(card).not.toContain("data-hover-highlight-tone");
+    expect(card).toMatch(/class="tmb-hover-highlight" hidden=""/);
   });
 
   test("the symbol count is labelled Symbols, with a toggletip that says what it counts, outside the card's link", async () => {
@@ -147,7 +147,7 @@ describe("the Code Graph's repo cards", () => {
     expect(elapsed).toBeLessThan(135);
     expect(card).toContain("running for 2 minutes<");
     expect(card).toContain("fedcba9");
-    expect(card).toContain('data-spot-tone="run"');
+    expect(card).toContain('data-hover-highlight-tone="run"');
     expect(card).not.toContain("abcdef0");
   });
 

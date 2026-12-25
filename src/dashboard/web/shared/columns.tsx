@@ -15,13 +15,14 @@ export const time = (key: string) => (r: Row) => <span className="text-fg-muted"
 export const ENTITY_LINK =
   'rounded-sm text-inherit hover:text-accent hover:underline focus-visible:text-accent focus-visible:underline focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) focus-visible:outline-offset-1';
 
-export type EntityKind = 'task' | 'issue' | 'feature';
+export type EntityKind = 'task' | 'issue' | 'feature' | 'pull_request';
 
 export function hrefFor(kind: EntityKind, id: unknown): string {
   const value = String(id);
   switch (kind) {
     case 'task': return pageHref(`tasks/${encodeURIComponent(value)}`);
     case 'issue': return pageHref(`issues/${encodeURIComponent(value)}`);
+    case 'pull_request': return pageHref(`pulls/${encodeURIComponent(value)}`);
     case 'feature': return pageHref('tasks', { feature: value });
   }
 }
@@ -65,11 +66,13 @@ export function Sha({ sha }: { sha: unknown }) {
   );
 }
 
+export const shaCell = (key: string) => (r: Row) => <span className="text-xs"><Sha sha={r[key]} /></span>;
+
 /** A run or a check has a start and, once it is over, an end; with no end it is still running. */
 export const endedBadge = (resultKey: string, done: string) => (r: Row) =>
   <Badge value={r['ended_at'] ? (r[resultKey] ?? done) : 'running'} />;
 
-const MUTED_DASH = <span className="text-fg-muted">—</span>;
+export const MUTED_DASH = <span className="text-fg-muted">—</span>;
 const count = (n: number) => n.toLocaleString();
 
 /** One model's tokens in a session or a day; never money (trustmybot/tmb#133). */
@@ -108,7 +111,17 @@ export function runModelText(model: unknown, requested: unknown): string | null 
   return ran !== null && asked !== null ? `${ran} (${asked})` : (ran ?? asked);
 }
 
-export const runModelCell = (r: Row) => runModelText(r['model'], r['requested_model']) ?? MUTED_DASH;
+const MODEL_NOT_RECORDED = 'The model was not recorded for this run';
+
+/** The empty Model cell of an agent run, which had a model the record does not hold. */
+export const NO_MODEL_CELL = (
+  <span className="text-fg-muted" title={MODEL_NOT_RECORDED}>
+    <span aria-hidden="true">—</span>
+    <span className="sr-only">{MODEL_NOT_RECORDED}</span>
+  </span>
+);
+
+export const runModelCell = (r: Row) => runModelText(r['model'], r['requested_model']) ?? NO_MODEL_CELL;
 
 export const runDurationCell = (r: Row) => {
   const started = Date.parse(String(r['started_at'] ?? ''));
