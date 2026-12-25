@@ -1,7 +1,7 @@
 // Reviews and what stands beside them: the Human's waivers, and the marks tmb set on commits.
 import type { Actor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
-import { ValueError } from "./values.ts";
+import { PANEL_REPORT, ValueError } from "./values.ts";
 
 /** A Human waiver of a review at one commit, of one task or one feature branch; or one a rebase carried. */
 export type NewWaiver = { taskId?: string | null; featureId?: string | null; commitSha: string; reason: string; carriedFrom?: string | null; detail?: EntryDetail };
@@ -45,6 +45,7 @@ export type NewReview = {
   taskId?: string | null;
   featureId?: string | null;
   commitSha: string;
+  /** `pass`, `fail`, or `PANEL_REPORT` for one panel reviewer's report. */
   verdict: string;
   findings?: unknown[];
   /** The reviewer run that wrote it. */
@@ -150,10 +151,13 @@ function toReview(row: ReviewRow): Review {
   };
 }
 
+/** Leaves the panel reports out: a query of `reviews` whose rows are read as verdicts holds to it. */
+const IS_VERDICT = `verdict <> '${PANEL_REPORT}'`;
+
 export class ReviewRepository {
   constructor(private readonly log: EventLog) {}
 
-  /** Records a review; one that names neither or both of a task and a feature branch, or no commit, is refused. */
+  /** Records a review; one that names neither or both of a task and a feature branch, or no commit, is refused, and so is a panel report of a task, or with no run to name its host. */
   appendReview(actor: Actor, review: NewReview): string {
     const taskId = review.taskId ?? null;
     const featureId = review.featureId ?? null;
@@ -162,6 +166,9 @@ export class ReviewRepository {
     }
     if (typeof review.commitSha !== "string" || review.commitSha.trim() === "") {
       throw new ValueError(`a review names the commit it judged, got ${JSON.stringify(review.commitSha)}`);
+    }
+    if (review.verdict === PANEL_REPORT && (featureId === null || (review.runId ?? null) === null)) {
+      throw new ValueError(`a panel report names its feature branch and the run that wrote it, got feature branch ${featureId ?? "none"} and run ${review.runId ?? "none"}`);
     }
     return this.log.create(actor, "review", {
       task_id: taskId,
@@ -175,27 +182,33 @@ export class ReviewRepository {
     }, review.id);
   }
 
-  /** The reviews a run wrote, oldest first. */
+  /** What a run wrote, its verdicts and its panel reports, oldest first. */
   listRunReviews(runId: string): Review[] {
     const rows = this.log.db.query("SELECT * FROM reviews WHERE run_id = ? ORDER BY id").all(runId) as ReviewRow[];
     return rows.map(toReview);
   }
 
-  /** The reviews of one feature branch, oldest first. */
+  /** The passes and fails of one feature branch, oldest first, without its panel reports. */
   listFeatureReviews(featureId: string): Review[] {
-    const rows = this.log.db.query("SELECT * FROM reviews WHERE feature_id = ? ORDER BY id").all(featureId) as ReviewRow[];
+    const rows = this.log.db.query(`SELECT * FROM reviews WHERE feature_id = ? AND ${IS_VERDICT} ORDER BY id`).all(featureId) as ReviewRow[];
     return rows.map(toReview);
   }
 
-  /** The reviews of an old per-task task's commits, oldest first. */
+  /** The panel reports of one feature branch, oldest first; each one's host and model are its run's. */
+  listPanelReports(featureId: string): Review[] {
+    const rows = this.log.db.query("SELECT * FROM reviews WHERE feature_id = ? AND verdict = ? ORDER BY id").all(featureId, PANEL_REPORT) as ReviewRow[];
+    return rows.map(toReview);
+  }
+
+  /** The reviews of an old per-task task's commits, oldest first; never a panel report, which names a feature branch. */
   listTaskReviews(taskId: string): Review[] {
     const rows = this.log.db.query("SELECT * FROM reviews WHERE task_id = ? ORDER BY id").all(taskId) as ReviewRow[];
     return rows.map(toReview);
   }
 
-  /** Every review of one commit, whatever it judged, oldest first. */
+  /** Every pass and fail of one commit, whatever it judged, oldest first, without panel reports. */
   listCommitReviews(commitSha: string): Review[] {
-    const rows = this.log.db.query("SELECT * FROM reviews WHERE commit_sha = ? ORDER BY id").all(commitSha) as ReviewRow[];
+    const rows = this.log.db.query(`SELECT * FROM reviews WHERE commit_sha = ? AND ${IS_VERDICT} ORDER BY id`).all(commitSha) as ReviewRow[];
     return rows.map(toReview);
   }
 
@@ -204,9 +217,9 @@ export class ReviewRepository {
     return row === null ? null : toReview(row);
   }
 
-  /** Every review, oldest first. */
+  /** Every pass and fail, oldest first, without panel reports. */
   listReviews(): Review[] {
-    const rows = this.log.db.query("SELECT * FROM reviews ORDER BY id").all() as ReviewRow[];
+    const rows = this.log.db.query(`SELECT * FROM reviews WHERE ${IS_VERDICT} ORDER BY id`).all() as ReviewRow[];
     return rows.map(toReview);
   }
 

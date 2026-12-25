@@ -4,6 +4,17 @@ import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.ts";
 import { repoIdOfName, selectWithRepoName } from "./repos.ts";
 
+/** A panel review of a feature branch: one reviewer from each host judges the same commit, and a last reviewer gives the verdict. */
+export type Panel = {
+  /** The tip it judges; the panel holds at this commit only. */
+  commit: string;
+  /** The ids of the hosts whose reviewers report, in order. */
+  hosts: string[];
+  /** The Human's yes, as the planner words it. */
+  approval: string;
+  at: string;
+};
+
 export type NewFeature = {
   name: string;
   baseBranch: string;
@@ -26,6 +37,8 @@ export type FeatureChanges = {
   baseCommit?: string;
   /** The area a reopen gives a branch that had none. */
   area?: string;
+  /** The panel review opened at the branch's tip; null records none. */
+  panel?: Panel | null;
 };
 export type Feature = {
   id: string;
@@ -43,6 +56,8 @@ export type Feature = {
   baseMergedCommit: string | null;
   /** The code graph area it belongs to; null for one started before areas, or where the repo had none. */
   area: string | null;
+  /** The last panel review opened on it, whatever commit it is at: `panelAt` says whether it holds at one. */
+  panel: Panel | null;
   createdBy: Actor;
   createdAt: string;
   updatedAt: string;
@@ -59,6 +74,7 @@ type FeatureRow = {
   abandon_reason?: string | null;
   base_merged_commit?: string | null;
   area?: string | null;
+  panel?: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -76,10 +92,16 @@ function toFeature(row: FeatureRow): Feature {
     abandonReason: row.abandon_reason ?? null,
     baseMergedCommit: row.base_merged_commit ?? null,
     area: row.area ?? null,
+    panel: row.panel == null ? null : (JSON.parse(row.panel) as Panel),
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/** The feature branch's panel when it judges the commit `tip`; null when it has none, or one at another commit. */
+export function panelAt(feature: Feature, tip: string): Panel | null {
+  return feature.panel?.commit === tip ? feature.panel : null;
 }
 
 const FEATURE_SELECT = selectWithRepoName("features", `${linkedPullRequestUrl("features")} AS pr_url`);
@@ -107,6 +129,7 @@ export class FeatureRepository {
       ...(changes.state === undefined ? {} : { state: changes.state }),
       ...(changes.abandonReason === undefined ? {} : { abandon_reason: changes.abandonReason }),
       ...(changes.area === undefined ? {} : { area: changes.area }),
+      ...(changes.panel === undefined ? {} : { panel: changes.panel }),
     };
     const prUrl = changes.prUrl ?? null;
     this.log.transaction(() => {

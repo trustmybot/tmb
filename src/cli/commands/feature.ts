@@ -1,6 +1,6 @@
 // `tmb feature`: list and brief feature branches, and waive a review. The planner starts, updates,
 // opens and abandons them, with its tools.
-import { endReadyLine, type FeatureBrief, type FeatureDropResult, type FeatureSummary, type IntegrationGroup, markLine, type WaiveResult } from "../../engine/index.ts";
+import { endReadyLine, type FeatureBrief, type FeatureDropResult, type FeatureSummary, type IntegrationGroup, markLine, type PanelStatus, type WaiveResult } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { integrationOrderText } from "./feature-order.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, who } from "./record.ts";
@@ -64,6 +64,16 @@ function featureLine(feature: FeatureSummary): string {
   return `${feature.name}  ${feature.state.padEnd(6)}${repo}  from ${feature.baseBranch} at ${feature.baseCommit}\n  ${tasks}${ready}${ended}`;
 }
 
+/** The panel review open at the tip: who reported, who did not and why, and what the last reviewer waits for, or that its verdict is recorded. */
+function panelLines({ hosts, approval, reports, missing, settled, waitsFor }: PanelStatus): string[] {
+  return [
+    `Panel review on ${hosts.join(", ")}  (approved: ${approval})`,
+    ...reports.map(({ host, model, blocking }) => `  ${host} (${model ?? "model not known"}) reported ${blocking} blocking`),
+    ...missing.map(({ host, why }) => `  ${host} has not reported: ${why}`),
+    settled !== null ? `  ${settled}` : `  the last reviewer ${waitsFor === null ? "may start" : `waits for ${waitsFor}`}`,
+  ];
+}
+
 function featureBriefLines(brief: FeatureBrief): string[] {
   const cover = brief.coveredBy === null ? "not yet: the reviewer has not passed this tip and no waiver holds it" : `yes, by a ${brief.coveredBy}`;
   return [
@@ -72,6 +82,7 @@ function featureBriefLines(brief: FeatureBrief): string[] {
     `Holds the base: ${brief.base === null ? "unknown: git cannot read the base branch" : brief.holdsBase ? `yes, ${brief.baseBranch} at ${brief.base}` : `no, ${brief.baseBranch} is at ${brief.base}; merge it into the branch before the review`}`,
     `Covered at the tip: ${cover}`,
     ...(brief.projectFolder == null ? [] : [`Review in: ${brief.projectFolder}  (a clean worktree at the tip; it goes when the verdict is recorded)`]),
+    ...(brief.panel === undefined || !("hosts" in brief.panel) ? [] : panelLines(brief.panel)),
     ...(brief.prUrl === null ? [] : [`Pull request: ${brief.prUrl}`]),
     "Task groups:",
     ...(brief.groups.length === 0 ? ["  (none)"] : brief.groups.map((group) => `  ${group.task}  ${group.from.slice(0, 12)}..${group.to.slice(0, 12)}  ${group.title}`)),

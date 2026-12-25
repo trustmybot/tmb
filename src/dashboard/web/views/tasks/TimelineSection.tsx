@@ -5,7 +5,7 @@ import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, E
 import { CodeBlock, DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
-import { taskTimeline, type TimelineEntry } from './timeline.ts';
+import { PANEL_REPORT_NAME, taskTimeline, type TimelineEntry } from './timeline.ts';
 
 const OUTPUT_LINES = 20;
 /** A review's verdict under the status whose word a reader knows. */
@@ -85,14 +85,15 @@ function findingsText(findings: ReviewFinding[]): string {
   return `${counted(findings.length, 'finding')}${blocking > 0 ? `, ${blocking} blocking` : ''}`;
 }
 
-function drawnReview(number: number, review: TaskReview, usageIn: string | null): Drawn {
+/** A review by its number and verdict, or a panel reviewer's report, which has neither, as `number` null. */
+function drawnReview(number: number | null, review: TaskReview, usageIn: string | null): Drawn {
   const verdict = String(review['verdict']);
   return {
     marker: <Avatar author="reviewer" size={MARKER.avatar} />,
     head: (
       <>
-        <span className="font-semibold">Review {number}</span>
-        <Badge value={VERDICT_STATUS[verdict] ?? verdict} />
+        <span className="font-semibold">{number === null ? PANEL_REPORT_NAME : `Review ${number}`}</span>
+        {number === null ? null : <Badge value={VERDICT_STATUS[verdict] ?? verdict} />}
         {review.shared_with === null ? null : <span>branch review, shared with {review.shared_with} {review.shared_with === 1 ? 'task' : 'tasks'}</span>}
       </>
     ),
@@ -181,6 +182,8 @@ function drawn(entry: TimelineEntry, taskId: string): Drawn {
       return drawnRun(`Work ${entry.number}`, <Avatar author="worker" size={MARKER.avatar} />, entry.run);
     case 'review':
       return drawnReview(entry.number, entry.review, entry.usageIn);
+    case 'panel_report':
+      return drawnReview(null, entry.review, entry.usageIn);
     case 'check':
       return drawnCheck(entry.check);
     case 'remote_check':

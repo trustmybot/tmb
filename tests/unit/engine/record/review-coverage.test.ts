@@ -1,7 +1,7 @@
 // The tasks a review of a feature branch covers, at each kind of commit the branch can be reviewed at, and that a
 // failed check on the same commit may come from the same ones.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type Actor, pageFailedCheckWork, type Store, type Task, tasksOfBranchReviews } from "../../../../src/engine/record/index.ts";
+import { type Actor, pageFailedCheckWork, PANEL_REPORT, type Store, type Task, tasksOfBranchReviews } from "../../../../src/engine/record/index.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -129,6 +129,14 @@ describe("the tasks a branch review covers", () => {
     expect(cases.map(({ name, reviewId }) => [name, covered(reviewId)])).toEqual(cases.map(({ name, tasks }) => [name, tasks]));
     for (const { name, pullRequest, commitSha } of cases) fail(pullRequest, name, commitSha, "2099-12-31T00:00:00Z");
     expect(cases.map(({ name }) => [name, candidatesOf(name)])).toEqual(cases.map(({ name, tasks }) => [name, tasks]));
+  });
+
+  test("leave a panel report out, and at a hand-made merge a panel reported on are those folded before the report", () => {
+    const made = start(1, ["aaa"]);
+    store.backdated(ended(2), () => store.appendReview(REVIEWER, { featureId: made.feature, commitSha: "hand", verdict: PANEL_REPORT, runId: store.appendRun(REVIEWER, { role: "reviewer" }) }));
+    expect(tasksOfBranchReviews(store)).toEqual([]);
+    fold(made, "bbb", ended(3));
+    expect(covered(review(made.feature, "hand", 4))).toEqual(made.tasks);
   });
 
   test("at a commit that is no known tip go by its earliest sighting on any of the branch's pull requests, as a failed check does", () => {

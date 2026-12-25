@@ -7,6 +7,7 @@ import { IN_REVIEW, type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
+import { runsHiddenFrom } from "./panel-review.ts";
 import { requireTask } from "./task-brief.ts";
 import { marksOf, storedSpec } from "./task-checklist.ts";
 import { TextWithholder } from "./withhold.ts";
@@ -130,7 +131,7 @@ function runView(run: Run): RunView {
   };
 }
 
-export function runList(store: Store, _actor: Actor, input: unknown, context?: OperationContext): RunList {
+export function runList(store: Store, actor: Actor, input: unknown, context?: OperationContext): RunList {
   const { state, task_id, run_role, limit = RUN_PAGE_DEFAULT, offset = 0 } = validateInput<{
     state?: RunState;
     task_id?: string;
@@ -139,7 +140,7 @@ export function runList(store: Store, _actor: Actor, input: unknown, context?: O
     offset?: number;
   }>("run_list", runListSchema, input);
   if (task_id !== undefined) requireTask(store, task_id);
-  const page = store.pageRuns({ state, taskId: task_id, role: run_role, limit, offset });
+  const page = store.pageRuns({ state, taskId: task_id, role: run_role, without: runsHiddenFrom(store, actor), limit, offset });
   const stalls = state === "stale" ? stallViews(store, page.runs, context) : null;
   const runs = page.runs.map((run) => {
     const stall = stalls?.get(run.id);
@@ -406,13 +407,14 @@ function taskFailedChecks(store: Store, task: Task): TaskFailedChecks | null {
 }
 
 /** The task's whole trail, oldest first, and its failed checks; refuses a task the record does not hold. */
-export function taskHistory(store: Store, _actor: Actor, input: unknown): TaskHistory {
+export function taskHistory(store: Store, actor: Actor, input: unknown): TaskHistory {
   const { id } = validateInput<{ id: string }>("task_history", taskHistorySchema, input);
   const task = requireTask(store, id);
+  const hidden = runsHiddenFrom(store, actor);
   const trail: TrailEntry[] = [
     ...store.history(id).map(eventEntry),
     ...store.listCheckRuns(id).map(checkRunEntry),
-    ...store.listTaskRuns(id).map((run): TrailEntry => ({ what: "run", at: run.startedAt, by: run.createdBy, id: run.id, role: run.role, endedAt: run.endedAt, outcome: run.outcome })),
+    ...store.listTaskRuns(id).filter((run) => !hidden.includes(run.id)).map((run): TrailEntry => ({ what: "run", at: run.startedAt, by: run.createdBy, id: run.id, role: run.role, endedAt: run.endedAt, outcome: run.outcome })),
     ...store.listTaskReviews(id).map((review): TrailEntry => ({ what: "review", at: review.createdAt, by: review.createdBy, id: review.id, verdict: review.verdict, commit: review.commitSha, findings: review.findings })),
     ...store
       .listWaivers()

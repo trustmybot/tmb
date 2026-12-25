@@ -117,8 +117,14 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
+/** Turns a current database, whose feature branches have no panel, back into what version 65 stored: none has the column. The caller sets the user_version. */
+export function downgradePanelToV65(db: Database): void {
+  db.run("ALTER TABLE features DROP COLUMN panel");
+}
+
 /** Turns a current database, whose runs and sessions name no billing and no provider, back into what version 64 stored: neither has the columns. The caller sets the user_version. */
 export function downgradeBillingToV64(db: Database): void {
+  downgradePanelToV65(db);
   for (const table of ["runs", "sessions"]) for (const column of ["billing", "provider"]) db.run(`ALTER TABLE ${table} DROP COLUMN ${column}`);
 }
 

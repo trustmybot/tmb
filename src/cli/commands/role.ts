@@ -1,7 +1,7 @@
 // `tmb role`: list each role's permissions in this project, grant or revoke one, and start a role on its own host.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
-import { type RoleChangeResult, type RoleStartRequest, type RoleView, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
+import { type RoleChangeResult, type RoleStartRequest, type RoleView, PANEL_REVIEW, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { type RoleStartPorts, RoleStarter } from "./role-start.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
@@ -17,18 +17,21 @@ function roleLine(view: RoleView): string {
 /** The roles whose brief holds their work, so their start takes a start line and nothing after it. */
 const BRIEFED_ROLES: readonly string[] = [WORKER, REVIEWER];
 
+/** What a reviewer may be started for: a review of its own, or its part in a panel review. */
+const STARTED_REVIEWS = [...REVIEW_STRATEGIES, PANEL_REVIEW] as const;
+
 /** The argument that stands for what standard input holds. */
 const STDIN_ARGUMENT = "-";
 
 /** A start's request, its prompt the start line alone, and the instructions typed after the start line. */
 function startRequest(args: readonly string[]): { request: RoleStartRequest; instructions: string[] } {
-  const { values, positionals } = parseArgs({ args: [...args], options: { review: { type: "string" } }, allowPositionals: true, strict: true });
+  const { values, positionals } = parseArgs({ args: [...args], options: { review: { type: "string" }, host: { type: "string" } }, allowPositionals: true, strict: true });
   const [role, prompt, ...instructions] = positionals;
   if (role === undefined || prompt === undefined) throw new UsageError("role start needs a role and its start line");
   if (BRIEFED_ROLES.includes(role) && instructions.length > 0) throw new UsageError(`the ${role} starts with its start line alone, as its brief holds its work, got ${JSON.stringify(instructions.join(" "))} after it`);
-  const review = REVIEW_STRATEGIES.find((strategy) => strategy === values.review);
-  if (values.review !== undefined && review === undefined) throw new UsageError(`--review takes ${REVIEW_STRATEGIES.join(" or ")}, got ${JSON.stringify(values.review)}`);
-  return { request: { role, prompt, ...(review === undefined ? {} : { review }) }, instructions };
+  const review = STARTED_REVIEWS.find((each) => each === values.review);
+  if (values.review !== undefined && review === undefined) throw new UsageError(`--review takes ${REVIEW_STRATEGIES.join(" or ")}, or ${PANEL_REVIEW} with --host, got ${JSON.stringify(values.review)}`);
+  return { request: { role, prompt, ...(review === undefined ? {} : { review }), ...(values.host === undefined ? {} : { host: values.host }) }, instructions };
 }
 
 export class RoleCommand extends RecordCommand {
@@ -62,6 +65,9 @@ export class RoleCommand extends RecordCommand {
                             arguments; tmb puts it on the lines after the start line. A lone -
                             among them stands for what standard input holds, which is read
                             only then
+  tmb role start reviewer feature=<name> --review panel --host <id>
+                            Run a panel review's reviewer on one of the hosts the panel names, whatever
+                            role_hosts says; feature_brief's panel gives the whole command
 ${JSON_NOTE}`;
   }
 

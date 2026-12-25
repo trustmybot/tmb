@@ -9,7 +9,7 @@ import { newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
 import { runGit } from "../../platform/index.ts";
 import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
-import type { Actor, Feature, Store } from "../../record/index.ts";
+import type { Actor, Feature, Panel, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, type LocalMerge } from "./common.ts";
 import { lifecycleActor } from "./issue-close.ts";
 import { HandlerError } from "../errors.ts";
@@ -18,8 +18,9 @@ import { addDetachedWorktree, removeDetachedWorktree } from "./detached-worktree
 import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, isAncestor } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
-import { checksOf, docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
-import { judgedRangeOf, numbered, reviewItemsOf, undoneFindings } from "./review-checklist.ts";
+import { checksOf, docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { lastRunOf, notFresh, ordinaryItemsOf, panelItemsOf, type PanelRequest, panelNote, panelRoleOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, requireFresh, settlePanel } from "./panel-review.ts";
+import { checklistFindings, judgedRangeOf, numbered, wholeRangeOf } from "./review-checklist.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
@@ -28,6 +29,7 @@ import {
   featureBriefSchema,
   featureWaiveSchema,
   type Finding,
+  type PanelPart,
   type ReviewRecordInput,
   type ReviewRecordResult,
   reviewRecordSchema,
@@ -37,7 +39,7 @@ import {
 import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
 import { graphFault, issueRemoteOf, type PrTests, prTestsOf, readSettings, repoOfRow, sharedFoldersOf } from "../../workspace/index.ts";
-import { PLANNER_ROLE } from "../../record/index.ts";
+import { PANEL_REPORT, panelAt, PLANNER_ROLE } from "../../record/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict and the Human's waiver. */
 export class FeatureReviewService {
@@ -53,14 +55,19 @@ export class FeatureReviewService {
    */
   brief(input: unknown, blockedBy?: string): FeatureBrief {
     const { store, actor } = this;
-    const { feature, review: asked } = validateInput<{ feature: string; review?: string }>("feature_brief", featureBriefSchema, input);
-    const found = this.requireFeature(feature);
-    const brief = featureBriefOf(store, this.context.projectDir, found);
+    const { feature, ...asked } = validateInput<{ feature: string } & PanelRequest>("feature_brief", featureBriefSchema, input);
+    const named = this.requireFeature(feature);
+    const brief = featureBriefOf(store, this.context.projectDir, named);
+    const found = settlePanel(store, this.context.projectDir, actor, named, brief.tip, asked, blockedBy ?? (takesReview(named) ? undefined : `it is ${named.state}, so it takes no review`));
+    // The panel ended, so its reviewers' folders have done their work; the branch's ordinary review opens its own below.
+    if (named.panel !== null && found.panel === null) removeReviewWorktree(store, this.context.projectDir, found);
+    const panel = takesReview(found) ? panelAt(found, brief.tip) : null;
     if (blockedBy !== undefined) {
       const dir = featureDir(store, this.context.projectDir, found);
       const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
-      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, reviewRange, checklist: numbered(reviewItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
+      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, ...(panel === null ? {} : { panel: panelStatusOf(store, dir, panelStateOf(store, found, panel)) }), reviewRange, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: null, projectFolder: null };
     }
+    if (panel !== null) return this.panelBrief(found, brief, panel);
     const hostStart = hostStartOf(store, actor, "reviewer", this.context.tmbCommand);
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
@@ -74,8 +81,41 @@ export class FeatureReviewService {
     const start =
       hostStart === null
         ? spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }
-        : review === null ? {} : { startOn: hostStart(brief.reviewLine, review.worktree, asked ?? brief.review.value) };
-    return { ...brief, ...checksOf(store, found, brief.tip), ...start, reviewRange, ...docs, checklist: numbered(reviewItemsOf(store, dir, found, brief.tip)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...(review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale }) };
+        : review === null ? {} : { startOn: hostStart(brief.reviewLine, review.worktree, asked.review ?? brief.review.value) };
+    return { ...brief, ...checksOf(store, found, brief.tip), ...start, reviewRange, ...docs, checklist: numbered(ordinaryItemsOf(store, dir, found, brief.tip)), worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
+  }
+
+  /**
+   * The brief at a tip that holds a panel, which judges the whole branch: the reviewer's own part, in its own
+   * worktree, or for anyone else the panel as it stands and the starts to make.
+   */
+  private panelBrief(found: Feature, brief: ReturnType<typeof featureBriefOf>, panel: Panel): FeatureBrief {
+    const { store, actor, context } = this;
+    const dir = featureDir(store, context.projectDir, found);
+    const state = panelStateOf(store, found, panel);
+    const sharedFor = (part: PanelPart) => {
+      const reviewRange = { ...reviewRangeOf(dir, [], brief.mergeBase, brief.tip, brief.base), why: PANEL_RANGE_WHY[part] };
+      return { ...brief, ...checksOf(store, found, brief.tip), reviewRange, ...docReviewOf(store, dir, reviewRange, brief.mergeBase, context) };
+    };
+    if (actor.kind !== "agent" || actor.role !== "reviewer") {
+      const status = panelStatusOf(store, dir, state, actor.kind === "agent" ? panelStartsOf(store, actor, context, state, brief.review.value) : undefined);
+      const part: PanelPart = status.settled === null && status.waitsFor === null ? "last" : "report";
+      const review = part === "last" ? openReviewWorktree(store, context.projectDir, found, brief.tip) : null;
+      return { ...sharedFor(part), panel: status, checklist: status.settled === null ? numbered(panelItemsOf(state, part)) : [], worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...staleNote(review) };
+    }
+    const part = partOf(state, actor.host);
+    if (part === "last") requireFresh(store, actor, state);
+    const review = openReviewWorktree(store, context.projectDir, found, brief.tip, part === "report" ? actor.host : undefined);
+    if (isReviewerHost(store, actor.host)) {
+      ensureHostReviewerRun(store, actor.host, actor.session);
+      // Its run names no branch until its verdict, so the panel would not see that this host's reviewer still runs.
+      const run = part === "report" ? verdictRunOf(store, actor.host, { featureId: found.id }) : undefined;
+      if (run?.featureId === null) store.setRunFeature(actor, run.id, found.id);
+    }
+    // An earlier verdict names what the hosts of its panel found, so a report's brief holds none, nor whether one covers the tip.
+    const waived = brief.coveredBy === "waiver";
+    const apart: Partial<FeatureBrief> = part === "report" ? { reviews: [], covered: waived, coveredBy: waived ? "waiver" : null } : {};
+    return { ...sharedFor(part), ...apart, panel: panelRoleOf(state, part), checklist: numbered(panelItemsOf(state, part)), worktree: review.worktree, projectFolder: review.projectFolder, ...staleNote(review) };
   }
 
   async record(input: unknown): Promise<ReviewRecordResult> {
@@ -100,7 +140,6 @@ export class FeatureReviewService {
         );
       }
       const feature = this.requireOpenFeature(given.feature, "it takes no review");
-      refuseReviewWithOpenTasks(store, feature);
       const dir = featureDir(store, this.context.projectDir, feature);
       const tip = featureTip(dir, feature);
       const resolved = runGit(dir, ["rev-parse", "--verify", "--quiet", `${given.commit}^{commit}`]);
@@ -110,47 +149,64 @@ export class FeatureReviewService {
           `the feature branch ${feature.name} is at ${tip}, not at the commit reviewed (${given.commit}); read feature_brief again and review the branch at its tip`,
         );
       }
+      // At a tip that holds a panel the record says which part this reviewer has, whatever it was told.
+      const panel = panelAt(feature, tip);
+      const state = panel === null ? null : panelStateOf(store, feature, panel);
+      const part: PanelPart | null = state === null ? null : partOf(state, actor.host);
+      // A report is about its own commit, so neither a task started since nor a base that moved loses it.
+      if (part !== "report") refuseReviewWithOpenTasks(store, feature, "the verdict was not recorded", "starts the reviewer again");
+      if (state !== null && part === "last") requireFresh(store, actor, state);
       // The reviewer edits nothing (trustmybot/tmb#303): its folder is clean and at the tip, and the tip is the one tmb made.
       const underReview = featureReviewFolder(dir, feature, tip);
       requireUntouchedReview(underReview.folder, underReview.tip, this.context.hostOwnFiles?.(this.context.projectDir));
       // The review worktree feature_brief handed over is where the reviewer ran: it too is clean and at the tip.
-      const reviewWorktree = reviewWorktreePath(this.context.projectDir, feature);
+      const reviewWorktree = reviewWorktreePath(this.context.projectDir, feature, part === "report" ? actor.host : undefined);
       if (existsSync(reviewWorktree)) requireUntouchedReview(reviewWorktree, tip, this.context.hostOwnFiles?.(reviewWorktree));
       requireTipTmbMade(store, dir, feature, tip);
-      const base = requireTipHoldsBase(store, dir, feature, tip, "the verdict was not recorded");
+      const base = part === "report" ? null : requireTipHoldsBase(store, dir, feature, tip, "the verdict was not recorded");
       refuseReviewerWhoWrote(store, actor, feature);
       // The review names the run that wrote it: the open run naming this feature branch, else one naming nothing, which then
       // names the branch, since a branch review's start prompt may not name it (trustmybot/tmb#135, trustmybot/tmb#459).
-      const run = verdictRunOf(store, actor.host, { featureId: feature.id });
+      const run = state !== null && part === "last" ? lastRunOf(store, state, actor.host) : verdictRunOf(store, actor.host, { featureId: feature.id });
+      if (run === undefined && state !== null && part === "last") throw notFresh(state);
       if (run === undefined) {
         throw new HandlerError(
           "refused",
           `no open reviewer run of this host names the feature branch ${feature.name} or names nothing: each open one reviews another change. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, so its run names the branch`,
         );
       }
-      const undone = undoneFindings(feature.name, given.verdict, reviewItemsOf(store, dir, feature, tip), given.checklist ?? [], judgedRangeOf(store, dir, feature, tip));
-      return { feature, dir, tip, base, run, undone };
+      const items = state === null || part === null ? ordinaryItemsOf(store, dir, feature, tip) : panelItemsOf(state, part);
+      const range = state === null ? judgedRangeOf(store, dir, feature, tip) : wholeRangeOf(store, dir, feature, tip);
+      // A report settles nothing, so what it left undone refuses no pass of it, as with a fail.
+      const marked = checklistFindings(feature.name, part === "report" ? "fail" : given.verdict, items, given.checklist ?? [], range);
+      if (state !== null && part === "last") marked.push(panelNote(state));
+      return { feature, dir, tip, base, run, marked, part };
     };
     let state = checked();
-    if (given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
+    if (state.base !== null && given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
       const compared = state.base;
       state = checked();
       if (state.base !== compared) {
-        throw new HandlerError("refused", `${baseMoved(state.feature, compared, state.base)} while its tests ran, so ${PASS_NOT_RECORDED.notDone}. ${PASS_NOT_RECORDED.remedy}`);
+        throw new HandlerError("refused", `${baseMoved(state.feature, compared, state.base!)} while its tests ran, so ${PASS_NOT_RECORDED.notDone}. ${PASS_NOT_RECORDED.remedy}`);
       }
     }
-    const { feature, dir, tip, run, undone } = state;
+    const { feature, dir, tip, run, marked, part } = state;
+    const isReport = part === "report";
 
-    const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false })), ...undone];
+    const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false })), ...marked];
     const id = store.transaction(() => {
-      const written = store.appendReview(actor, { verdict: given.verdict, findings, featureId: feature.id, commitSha: tip, runId: run.id });
+      const written = store.appendReview(actor, { verdict: isReport ? PANEL_REPORT : given.verdict, findings, featureId: feature.id, commitSha: tip, runId: run.id });
       if (run.featureId === null && run.taskId === null) store.setRunFeature(actor, run.id, feature.id);
       return written;
     });
     // A fail can leave an approved branch's tip uncovered.
-    if (given.verdict === "fail") refreshLocalMerges(store, actor, this.context.projectDir);
-    const review = summaryOf(store.listFeatureReviews(feature.id).find((each) => each.id === id)!);
+    if (!isReport && given.verdict === "fail") refreshLocalMerges(store, actor, this.context.projectDir);
+    const review = summaryOf(store.getReview(id)!);
     if (isReviewerHost(store, actor.host)) endHostReviewerRun(store, actor.host, FINISHED, run.id, actor.session);
+    if (isReport) {
+      const problem = removeReviewWorktree(store, this.context.projectDir, feature, actor.host);
+      return { review, feature: feature.name, covered: false, next: REPORT_NEXT, localMerge: null, mark: { skipped: "a panel report marks no commit" }, ...(problem === null ? {} : { cleanupProblem: problem }) };
+    }
     const mark = markReviewed(store, actor, dir, { featureId: feature.id }, tip, given.verdict, blocking.length);
     // The verdict is recorded, so the review worktree has done its work.
     const cleanupProblem = removeReviewWorktree(store, this.context.projectDir, feature);
@@ -295,6 +351,18 @@ export class FeatureReviewService {
   }
 }
 
+/** Why a panel's reviewRange is the whole branch, for each part. */
+const PANEL_RANGE_WHY: Record<PanelPart, string> = {
+  report: "A panel review judges the whole branch, so this review reads from where the branch leaves its base branch to the tip.",
+  last: "The panel's reports judged this range, from where the branch leaves its base branch to the tip. It is there to look things up in: the last reviewer judges its checklist, not the range again.",
+};
+
+/** What a panel reviewer is told once its report is recorded. */
+const REPORT_NEXT = "your findings are recorded as this host's report to the panel review, which neither passes nor fails the branch: the panel's last reviewer decides. Your work on it is done";
+
+/** The brief's note of the shared folders left unlinked in the review worktree, when there is one. */
+const staleNote = (review: { notLinkedStale?: string } | null): Pick<FeatureBrief, "notLinkedStale"> => (review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale });
+
 /** The Human's waiver of a tip tmb did not make: the planner settles the commit first. */
 const WAIVER_NOT_RECORDED: TipRefusal = {
   notDone: "the waiver was not recorded",
@@ -303,19 +371,6 @@ const WAIVER_NOT_RECORDED: TipRefusal = {
 
 /** The reviewer's pass, as the suite's gate refuses it. */
 const PASS_NOT_RECORDED: TipRefusal = { notDone: "the pass was not recorded", remedy: VERDICT_NOT_RECORDED.remedy };
-
-/**
- * Refuses a review of `feature` while a task on it is not done or abandoned: the reviewer reads the
- * whole branch once, when its work is done, never mid-way.
- */
-function refuseReviewWithOpenTasks(store: Store, feature: Feature): void {
-  const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED);
-  if (open.length === 0) return;
-  throw new HandlerError(
-    "refused",
-    `${open.length} task(s) on ${feature.name} are not done or abandoned (${open.map((task) => `${task.id} ${task.state}`).join(", ")}), so the verdict was not recorded: the branch is reviewed once its work is done, never mid-way. The planner closes or abandons each one, then starts the reviewer again`,
-  );
-}
 
 /**
  * Refuses a reviewer acting in a session that ran one of the branch's tasks: a worker run in it, or the
