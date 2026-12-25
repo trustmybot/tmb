@@ -1,6 +1,6 @@
 // The Human's change to a mirrored issue that its remote did not take: kept as a pending change, shown, answered and taken back.
 // The writer is a stand-in, so no remote and no sync; the syncer's later try is tested in tests/unit/syncer/pending-changes.test.ts.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { type RemoteIssueEdit, type RemoteIssueWriter, sendPendingChanges, type Store, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { RemoteIssueConflict } from "../../../../../src/engine/tools/handlers/common.ts";
@@ -245,6 +245,20 @@ describe("taking a pending change back", () => {
   });
 });
 
+test("a guard that is over is gone before an edit leaves a live change behind, and a call that sends and keeps nothing leaves it", async () => {
+  const id = mirrored();
+  const over = () => store.remoteGuards.set(id, "title", { setAt: SYNCED, sent: true, read: true });
+  over();
+  await refusal(run("issue_update", HUMAN, { id, title: "New" }, async () => ({ ok: false, why: "refused" })));
+  expect(store.remoteGuards.get(id, "title")).toMatchObject({ read: true });
+  await run("issue_update", HUMAN, { id, title: "New" }, down);
+  expect(store.remoteGuards.get(id, "title")).toBeNull();
+  await run("issue_update", HUMAN, { id, take_remote: ["title"] }, down);
+  over();
+  await run("issue_update", HUMAN, { id, title: "Newer" }, taking);
+  expect(store.remoteGuards.get(id, "title")).toBeNull();
+});
+
 describe("while an earlier change of the field is on its way to GitHub", () => {
   const sending = async () => {
     const id = mirrored();
@@ -323,6 +337,65 @@ describe("the syncer's send of what waits", () => {
     await sendPendingChanges(store, REMOTE, writer);
     expect(edits.map((edit) => edit.state)).toEqual([undefined, "closed"]);
     expect(store.getIssue(id)!.state).toBe("closed");
+  });
+
+  describe("of a body that settles the required outcomes, beside a state or a status the Human named", () => {
+    const TICKED = { body: "## Required outcomes\n- [x] a" };
+    const REOPEN = { state: "open" };
+    afterEach(() => void setSystemTime());
+
+    /** An issue whose work is merged, with one outcome left, in this state. */
+    const merged = (state: "open" | "closed") => {
+      const id = mirrored({ body: "## Required outcomes\n- [ ] a", state });
+      const task = store.appendTask(PLANNER, { issueId: id, title: "t", state: "in_progress", featureId: null });
+      store.updateTask(PLANNER, task, { reviewMode: "truest" });
+      store.updateTask(PLANNER, task, { state: "done", move: { cause: "merged", causeRef: null } });
+      return id;
+    };
+    /** The Human's calls, one a minute, each with GitHub out of reach unless it names another writer. */
+    const calls = async (id: string, ...made: { input: Record<string, unknown>; by?: RemoteIssueWriter }[]) => {
+      for (const [at, { input, by }] of made.entries()) {
+        setSystemTime(new Date(Date.parse("2026-12-03T00:00:00Z") + at * 60_000));
+        await run("issue_update", HUMAN, { id, ...input }, by ?? down).catch((error: unknown) => {
+          if (!(error instanceof HandlerError)) throw error;
+        });
+      }
+      setSystemTime(new Date("2026-12-03T01:00:00Z"));
+    };
+
+    test.each([
+      ["ticked in the call that reopens it stays open", [{ input: { ...REOPEN, ...TICKED } }], "open"],
+      ["ticked before the reopen stays open", [{ input: TICKED }, { input: REOPEN }], "open"],
+      ["ticked before a reopen GitHub took at once stays open", [{ input: TICKED }, { input: REOPEN, by: taking }], "open"],
+      ["ticked after the reopen, in a call of its own, is closed", [{ input: REOPEN }, { input: TICKED }], "closed"],
+      ["ticked after a reopen GitHub took at once is closed", [{ input: REOPEN, by: taking }, { input: TICKED }], "closed"],
+    ] as const)("a closed issue %s", async (_name, made, end) => {
+      const id = merged("closed");
+      await calls(id, ...made);
+      await sendPendingChanges(store, REMOTE, taking);
+      expect(store.pendingChanges.live(id)).toEqual([]);
+      expect(store.getIssue(id)).toMatchObject({ state: end, body: TICKED.body });
+    });
+
+    test("an open one stays open while the status named with it is in conflict", async () => {
+      const id = merged("open");
+      await calls(id, { input: { status: "in_progress", ...TICKED } });
+      await sendPendingChanges(store, REMOTE, (target, edit, beforeSend) => (edit.status === undefined ? taking : conflicting(conflict("state", { state: "open", status: "todo" })))(target, edit, beforeSend));
+      expect(rows(id).map(([field, , state]) => [field, state])).toEqual([["body", "applied"], ["state", "conflict"]]);
+      expect(store.getIssue(id)).toMatchObject({ state: "open", body: TICKED.body });
+    });
+
+    test("one ticked after the reopen is closed, though an earlier sync than the body's sent the reopen", async () => {
+      const id = merged("closed");
+      await calls(id, { input: REOPEN }, { input: TICKED });
+      await sendPendingChanges(store, REMOTE, async (target, edit, beforeSend) => {
+        if (edit.body === undefined) return taking(target, edit, beforeSend);
+        return edit.state === undefined ? { ok: false, why: DOWN, temporary: true } : { ok: false, why: "one of them is refused" };
+      });
+      expect(rows(id).map(([field, , state]) => [field, state])).toEqual([["state", "applied"], ["body", "waiting"]]);
+      await sendPendingChanges(store, REMOTE, taking);
+      expect(store.getIssue(id)!.state).toBe("closed");
+    });
   });
 
   test("a failure of tmb's own leaves the change waiting and says so, and the next issue is still tried", async () => {

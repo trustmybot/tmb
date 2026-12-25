@@ -40,12 +40,14 @@ export function valueIn(held: RemoteIssue, field: RemoteIssueField): FieldValue 
   return field === "milestone" ? held.milestoneRemoteId : field === "priority" ? priorityIn(held.fields ?? {}) : held[field as "title"];
 }
 
-/** The value the remote holds of a field as a person is shown it: a milestone by `title`, a body without the account's attribution line; when it was set since `after` and by whom, by the timeline, or else the issue's update time; and its token. */
-export function theirsIn(url: string, held: RemoteIssue, field: RemoteIssueField, title: string | null, logins: ReadonlySet<string> | null, timeline: readonly TimelineItem[] | undefined, after: unknown): Omit<RemoteIssueConflict, "field"> {
+/** The value the remote holds of a field as a person is shown it: a milestone by `title`, a body without the account's attribution line; when it was set since `after` and by whom, by the timeline, or else the issue's update time; and its token. The timeline says nothing of a status, so a state's change counts only where the state is not the one of `replaced`, the value that stood there before. */
+export function theirsIn(url: string, held: RemoteIssue, field: RemoteIssueField, title: string | null, logins: ReadonlySet<string> | null, timeline: readonly TimelineItem[] | undefined, after: unknown, replaced: FieldValue | undefined): Omit<RemoteIssueConflict, "field"> {
   const value = valueIn(held, field);
   const stored = field === "body" ? textOf(held, held.body, logins) : value;
   const column = COLUMN_OF[field];
-  const made = column === undefined ? null : newestChange({ [column]: field === "state" ? held.state : value }, timeline, after, held.remoteUpdatedAt);
+  const stateBefore = stateIn(replaced);
+  const isOnTimeline = field !== "state" || (stateBefore !== undefined && stateBefore !== held.state);
+  const made = column === undefined || !isOnTimeline ? null : newestChange({ [column]: field === "state" ? held.state : value }, timeline, after, held.remoteUpdatedAt);
   return {
     theirs: field === "milestone" && value !== null ? (title ?? value) : stored,
     changedAt: made === null ? held.remoteUpdatedAt : changeTime(made, held.remoteUpdatedAt),
@@ -53,6 +55,9 @@ export function theirsIn(url: string, held: RemoteIssue, field: RemoteIssueField
     token: tokenOf(url, field, stored),
   };
 }
+
+/** The state a value of the field `state` says, kept as a text by an older tmb; undefined when it says none. */
+const stateIn = (value: FieldValue | undefined): string | undefined => (typeof value === "string" ? value : ((value as StateWithStatus | null | undefined)?.state ?? undefined));
 
 const syncer = { kind: "tmb", source: "syncer" } as const;
 
@@ -67,7 +72,7 @@ export function followRead(store: Store, row: MirroredRow, before: MirroredRow, 
     const guard = store.remoteGuards.get(row.id, field);
     if (change.state !== "conflict" || (guard !== null && !(began !== null && began > guard.setAt)) || (field === "priority" && held.fields === null)) continue;
     const url = String(row.remote_url ?? "");
-    const { theirs: value, ...theirs } = theirsIn(url, held, field, milestoneTitle(store, held.milestoneRemoteId), logins, timeline, before.remote_updated_at);
+    const { theirs: value, ...theirs } = theirsIn(url, held, field, milestoneTitle(store, held.milestoneRemoteId), logins, timeline, before.remote_updated_at, change.theirs?.value ?? change.base);
     if (theirs.token === (change.theirs === null ? change.base !== undefined && tokenOf(url, field, change.base) : change.theirs.token)) continue;
     store.pendingChanges.update(syncer, change.id, { theirs: { value, ...theirs } });
     if (guard === null || guard.sent) store.remoteGuards.set(row.id, field, { setAt: began ?? new Date().toISOString(), sent: false, read: false });

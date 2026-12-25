@@ -292,7 +292,9 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     if (inConflict.length === 0) return null;
     const timeline = await timelineFor(ask, repo, held, inConflict, now);
     const title = typeof raw.milestone?.title === "string" ? raw.milestone.title : null;
-    const conflicts = asked.filter(({ field }) => inConflict.includes(field)).map(({ field, over }): RemoteIssueConflict => ({ field, ...theirsIn(target.url, held, field, title, target.logins ?? null, timeline, target.remoteUpdatedAt), ...(over === "base" ? { asRead: true } : {}) }));
+    // Where GitHub holds the value to be replaced, only an earlier send that may have arrived makes it a conflict: what stood there before is then what was sent.
+    const replacedState = (over: Differing["over"]) => (over === null ? (target.shownState ?? target.base?.state) : wantedState(edit));
+    const conflicts = asked.filter(({ field }) => inConflict.includes(field)).map(({ field, over }): RemoteIssueConflict => ({ field, ...theirsIn(target.url, held, field, title, target.logins ?? null, timeline, target.remoteUpdatedAt, replacedState(over)), ...(over === "base" ? { asRead: true } : {}) }));
     return { ok: false, why: `its ${inConflict.join(", ")} on GitHub is not what the record last read`, conflicts };
   };
   const differs = (field: RemoteIssueField): boolean => differing === null || differing.some((each) => each.field === field);

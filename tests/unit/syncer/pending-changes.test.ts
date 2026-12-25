@@ -229,6 +229,30 @@ describe("a change GitHub's own meets", () => {
     expect(only()).toMatchObject({ state: "conflict", theirs: { value: "Theirs", token: expect.any(String) } });
   });
 
+  test("a status changed without its state after an earlier reopening: the issue's time decides, and nobody is named", async () => {
+    const remote = await synced();
+    remote.change({ state: "closed" }, "2026-12-01T00:00:00Z", "ClosedEvent");
+    remote.change({ state: "open", status: { name: "Todo" } }, "2026-12-01T01:00:00Z", "ReopenedEvent");
+    remote.change({ status: { name: "In review" } }, "2026-12-03T00:00:00Z", undefined, "cy");
+    keep("state", { state: "closed", status: "done" }, { state: "open", status: null }, { askedAt: "2026-12-02T00:00:00.000Z" });
+    await poll(remote);
+    expect(remote.sent).toEqual([]);
+    expect(only()).toMatchObject({ state: "superseded", theirs: { value: { state: "open", status: "in_review" }, changedAt: "2026-12-03T00:00:00Z", changedBy: null } });
+  });
+
+  test("a conflict that waits names nobody once only the status changed since it was shown, and who changed the state once that did", async () => {
+    const remote = await synced();
+    remote.change({ state: "closed", status: { name: "Done" } }, "2026-12-01T00:00:00Z", "ClosedEvent");
+    await refusal(edit(remote.writer, { status: "in_progress" }));
+    expect(only()).toMatchObject({ state: "conflict", theirs: { changedAt: "2026-12-01T00:00:00Z", changedBy: "bo" } });
+    remote.change({ status: { name: "Todo" } }, "2026-12-02T00:00:00Z", undefined, "cy");
+    await poll(remote);
+    expect(only()).toMatchObject({ state: "conflict", theirs: { value: { state: "closed", status: "todo" }, changedAt: "2026-12-02T00:00:00Z", changedBy: null } });
+    remote.change({ state: "open" }, "2026-12-03T00:00:00Z", "ReopenedEvent");
+    await poll(remote);
+    expect(only()).toMatchObject({ state: "conflict", theirs: { value: { state: "open", status: "todo" }, changedAt: "2026-12-03T00:00:00Z", changedBy: "bo" } });
+  });
+
   test("a body's time is the issue's, so GitHub's stands in doubt", async () => {
     const remote = await synced();
     keep("body", "Mine", "", { askedAt: "2026-12-01T00:00:00.000Z" });
@@ -1560,10 +1584,12 @@ describe("the guard of a value on GitHub", () => {
     await editLost(remote, { status: "in_progress" });
     expect(remote.sent).toEqual([{ status: "In progress" }]);
     remote.change({ state: "closed", status: { name: "Done" } }, later(60), "ClosedEvent");
-    remote.change({ state: "open", status: { name: "Todo" } }, later(120), "ReopenedEvent");
+    const at = later(120);
+    remote.change({ state: "open", status: { name: "Todo" } }, at, "ReopenedEvent");
     await poll(remote);
     expect(remote.sent).toHaveLength(1);
-    expect(only()).toMatchObject({ state: "conflict", theirs: { value: { state: "open", status: "todo" }, changedBy: "bo" } });
+    // The status was sent and the state was not, so nothing says that the state is what changed.
+    expect(only()).toMatchObject({ state: "conflict", theirs: { value: { state: "open", status: "todo" }, changedAt: at, changedBy: null } });
   });
 
   test("stands where a close was lost and another status was asked for out of reach", async () => {

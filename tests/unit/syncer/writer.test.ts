@@ -67,7 +67,7 @@ function takingRemote(): { send: Send; ask: Ask; sent: Change[]; asked: string[]
 const NOW = new Date("2026-11-28T00:00:00Z");
 /** What the record holds of the issue as `rawIssue` gives it, read at the last sync. */
 const BASE = { title: "Mirror the remote", body: "bring it in", state: { state: "open", status: null }, milestone: "M1", type: null, labels: [], assignees: [] };
-const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z", base: BASE, logins: null, shown: undefined };
+const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z", base: BASE, logins: null, shown: undefined, shownState: undefined };
 
 describe("a change written to the remote", () => {
   test("a close and a reopen send exactly the state, to the issue's own address", async () => {
@@ -440,6 +440,17 @@ describe("each edited field compared with GitHub", () => {
     });
     expect(timelineReads).toBe(1);
     expect((await write(now, { body: "mine" })).timelineReads).toBe(0);
+  });
+
+  test("a state's time and login come from the timeline only where the state is not the one to be replaced; a status changed without it takes the issue's time", async () => {
+    const reopened: [string, string, string | null][] = [["ClosedEvent", "2026-11-27T01:00:00Z", "ann"], ["ReopenedEvent", "2026-11-27T02:00:00Z", "ann"]];
+    const inReview = { state: "open", status: { name: "In review" } };
+    const by = async (more: Partial<HumanEditTarget>) => (await write(inReview, { status: "done" }, more, reopened)).conflicts;
+    expect(await by({ base: { state: { state: "open", status: "todo" } } })).toMatchObject([{ changedAt: LATER, changedBy: null }]);
+    expect(await by({ base: { state: { state: "closed", status: "done" } } })).toMatchObject([{ changedAt: "2026-11-27T02:00:00Z", changedBy: "ann" }]);
+    // The value shown and answered is the one to be replaced, whatever the record held before it.
+    expect(await by({ base: { state: { state: "closed", status: "done" } }, shown: { state: "stale" }, shownState: { state: "open", status: "todo" } })).toMatchObject([{ changedAt: LATER, changedBy: null }]);
+    expect(await by({ base: {} })).toMatchObject([{ changedAt: LATER, changedBy: null }]);
   });
 
   test("a timeline that cannot be read leaves the conflict shown, with the issue's update time", async () => {

@@ -178,12 +178,16 @@ export type HumanEdit = { row: MirroredRow; edit: RemoteIssueEdit; target: Human
 /** An edit made now; `given` holds the tokens of the values it replaces, by field, the state's under `state` or `status`. */
 export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, given: Readonly<Record<string, unknown>> | undefined): HumanEdit {
   const shown = given && Object.fromEntries(Object.entries(given).map(([field, token]) => [changeField(field), token]));
-  const target = { ...addressOf(store, row), remoteUpdatedAt: readAt(row), base: recordBase(store, row, valuesOf(edit).keys()), shown };
+  const shownState = shown?.state === undefined ? undefined : liveOf(store, row.id, ["state"])[0]?.theirs?.value;
+  const target = { ...addressOf(store, row), remoteUpdatedAt: readAt(row), base: recordBase(store, row, valuesOf(edit).keys()), shown, shownState };
   return { row, edit, target, actor, write: new IssueWrite(store, row.id, actor) };
 }
 
 /** For the Human's own send: holds the syncer off an earlier change of the same fields, and is held off by a send of one. */
-export const checkEdit = (store: Store, { row, edit, write }: HumanEdit): BeforeSend => (check) => write.check(liveOf(store, row.id, valuesOf(edit).keys()), check);
+export const checkEdit = (store: Store, { row, edit, write }: HumanEdit): BeforeSend => (check) => {
+  store.remoteGuards.endRead(row.id);
+  return write.check(liveOf(store, row.id, valuesOf(edit).keys()), check);
+};
 
 /** Ends an edit's write that the remote did not take: `answer` is its refusal, or what it left. */
 export const endEdit = ({ write }: HumanEdit, answer: { named?: true; unheard?: true }): void => write.end(() => heardOf(answer));
@@ -452,6 +456,7 @@ class IssueSend {
       remoteUpdatedAt: changes.map((change) => change.baseUpdatedAt).reduce((a, b) => (a === null || b === null ? null : a < b ? a : b)),
       base: Object.fromEntries(changes.flatMap(({ field, base }) => (base === undefined ? [] : [[field, base]]))) as RemoteIssueBase,
       shown: Object.fromEntries(changes.flatMap(({ field, theirs }) => (theirs?.token == null ? [] : [[field, theirs.token]]))),
+      shownState: changes.find(({ field, theirs }) => field === "state" && theirs?.token != null)?.theirs?.value,
     };
   }
 
@@ -493,7 +498,25 @@ class IssueSend {
     });
     const settled = (body: string): boolean => outcomeState(body).state === "settled";
     const after = this.store.getIssue(this.issueId)!;
-    if (!settled(before.body) && settled(after.body)) await closeIssuesIfDone(this.store, SYNCER, [this.issueId], this.writer);
+    const body = changes.find(({ field }) => field === "body");
+    if (body === undefined || settled(before.body) || !settled(after.body) || this.isStateNamedSince(body.askedAt)) return;
+    await closeIssuesIfDone(this.store, SYNCER, [this.issueId], this.writer);
+  }
+
+  /**
+   * Whether the Human named the issue's state or status at `since` or later, in a change that waits, is in conflict or was sent. One the
+   * remote took at once left no change, only the Human's own event of the issue; a sync's send writes such an event too, at its own time,
+   * so one that a sync wrote for a change asked for earlier does not count.
+   */
+  private isStateNamedSince(since: string): boolean {
+    const asked = this.store.pendingChanges.list(this.issueId).filter(({ field, state }) => changeField(field) === "state" && ["waiting", "conflict", "applied"].includes(state));
+    if (asked.some(({ askedAt }) => askedAt >= since)) return true;
+    const bySync = asked.flatMap(({ id, askedAt }) => {
+      const applied = this.store.history(id).findLast(({ data, actor }) => data.state === "applied" && actor.kind === "tmb");
+      return applied === undefined ? [] : [{ askedAt, id: applied.id }];
+    });
+    const named = this.store.history(this.issueId).filter(({ actor, at, data }) => actor.kind === "human" && at >= since && ("state" in data || "status" in data));
+    return named.some((event) => !bySync.some((sent) => sent.askedAt <= event.at && event.id < sent.id));
   }
 
   /** Settles the changes in conflict: with no guard on the value, the remote's stands when it was made after the change was asked for, or may have been; else the Human is asked. Returns the others. */

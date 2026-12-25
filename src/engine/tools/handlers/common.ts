@@ -108,6 +108,8 @@ export type HumanEditTarget = RemoteIssueAddress & {
   logins: ReadonlySet<string> | null;
   /** By field, the token of the remote's value the person was shown and chose to replace: that value alone is replaced, whatever `base` holds. */
   shown: Readonly<Record<string, unknown>> | undefined;
+  /** The state with its status the person was shown and answered with a token: the value the edit is to replace, in place of `base`'s. Undefined with no such token. */
+  shownState: FieldValue | undefined;
 };
 
 /** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */

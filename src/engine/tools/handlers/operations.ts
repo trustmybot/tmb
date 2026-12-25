@@ -1020,8 +1020,6 @@ export class IssueService {
       edit.milestone = { remoteId: String(milestone!.remote_id) };
     }
     dropped = [takeBack(this.store, this.actor, takenBack)].filter((said) => said !== null);
-    // The guards that are over go before the edit may leave a live change behind.
-    this.store.remoteGuards.endRead(id);
     const asked = humanEdit(this.store, this.actor, row, edit, replaceRemote);
     const answer = await this.remoteIssues!(asked.target, changes.body === undefined ? edit : { ...edit, body: sentBody(this.store, row, changes.body) }, checkEdit(this.store, asked));
     if (!answer.ok) {
@@ -1038,7 +1036,10 @@ export class IssueService {
       }
       settling(() => this.store.transaction(() => {
         endEdit(asked, answer);
-        if (answer.temporary) keepEdit(this.store, asked, answer.why);
+        if (!answer.temporary) return;
+        // The guards that are over go before the edit leaves a live change behind; checkEdit ends them only where the writer got to ask it.
+        this.store.remoteGuards.endRead(id);
+        keepEdit(this.store, asked, answer.why);
       }));
       if (answer.temporary) return answerWith(...SENT_FIELDS);
       return refuse(answer.stopped ? "an earlier change to it is being sent to GitHub now; try again in a minute" : answer.why);
