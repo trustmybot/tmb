@@ -147,7 +147,7 @@ export function pendingIssueClose(store: Store, issueId: string): boolean {
   const evidence = closeEvidence(store, issueId);
   if (typeof recorded?.remoteUpdatedAt !== "string" || recorded.remoteUpdatedAt.trim() === "" ||
       issue === null || issue.state !== "open" || evidence === null ||
-      JSON.stringify(evidence) !== JSON.stringify(recorded?.evidence) || outcomeState(issue.body).state !== "settled" || isKeptOpen(store, issueId)) {
+      JSON.stringify(evidence) !== JSON.stringify(recorded?.evidence) || unsettledLine(store, issue) !== null || isKeptOpen(store, issueId)) {
     clearCloseIntent(store, { kind: "tmb", source: "syncer" }, issueId);
     return false;
   }
@@ -156,13 +156,13 @@ export function pendingIssueClose(store: Store, issueId: string): boolean {
 }
 
 /**
- * The mirrored issues a change of the Human's to the state may have kept open, and does no more: taken back, given way to the remote's newer change,
+ * The mirrored issues a change of the Human's to the state or the body may have kept open, and does no more: taken back, given way to the remote's newer change,
  * followed by a wish to close that was refused, or on its way when tmb's own close was called off for it. Their close is due (`closeIssuesIfDone`) and no edit or merge would try it. Not one whose close was tried (`pendingIssueClose`).
  */
 export function issuesNoLongerKeptOpen(store: Store): string[] {
-  return store.pendingChanges.issuesWithStates().filter((issueId) => {
+  return store.pendingChanges.issuesHeldOpen().filter((issueId) => {
     const issue = store.getIssue(issueId);
-    return issue !== null && issueWorkDone(store, issueId) && unsettledLine(issue) === null && !isCloseOutstanding(store, issueId) && !isKeptOpen(store, issueId);
+    return issue !== null && unsettledLine(store, issue) === null && issueWorkDone(store, issueId) && !isCloseOutstanding(store, issueId) && !isKeptOpen(store, issueId);
   });
 }
 
@@ -185,7 +185,7 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
     try {
       const issue = store.getIssue(issueId);
       if (issue === null || issue.state !== "open" || !issueWorkDone(store, issueId)) continue;
-      const line = unsettledLine(issue);
+      const line = unsettledLine(store, issue);
       if (line !== null) {
         recordBlockedClose(store, actor, issueId, line);
         lines.push(line);
@@ -209,9 +209,13 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
   return Promise.all(remote).then(() => lines);
 }
 
-/** That an issue whose work is merged stays open for its outcomes; null when they are settled. */
-function unsettledLine({ id, body }: Pick<Issue, "id" | "body">): string | null {
-  const { state, unmet } = outcomeState(body);
+/**
+ * That an issue whose work is merged stays open for its outcomes; null when they are settled, in the issue's body and in the newest one the
+ * Human still asks for, which may wait, be in conflict or be on its way. Every close of tmb's own asks it, when it is decided and right before it is sent.
+ */
+function unsettledLine(store: Store, { id, body }: Pick<Issue, "id" | "body">): string | null {
+  const asked = store.pendingChanges.newest(id).find(({ field }) => field === "body")?.value as string | undefined;
+  const { state, unmet } = [body, asked ?? body].map(outcomeState).find((each) => each.state !== "settled") ?? { state: "settled", unmet: 0 };
   if (state === "settled") return null;
   const why = state === "none_listed" ? "it lists no required outcomes" : `${unmet} required ${unmet === 1 ? "outcome is" : "outcomes are"} unmet`;
   return `issue ${id}: its work is merged but ${why}, so it stays open`;
@@ -249,7 +253,7 @@ async function readBeforeClose(store: Store, row: MirroredRow, remoteIssues: Rem
   recordAnswer(store, { kind: "tmb", source: "syncer" }, row, new Set(["body", "state"]), answer);
   const issue = store.getIssue(row.id);
   if (issue === null || issue.state !== "open") return null;
-  const line = unsettledLine(issue);
+  const line = unsettledLine(store, issue);
   if (line !== null) return { line };
   return isKeptOpen(store, row.id) ? null : { at: answer.issue.remoteUpdatedAt };
 }
@@ -264,7 +268,7 @@ async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, up
     const beforeSend: BeforeSend = () => {
       const isTheirsUnderWay = store.pendingChanges.live(row.id).some((change) => change.field === "state" && isSending(change, Date.now()));
       const now = store.getIssue(row.id);
-      return isTheirsUnderWay || now?.state !== "open" || unsettledLine(now) !== null || isKeptOpen(store, row.id) ? false : [];
+      return isTheirsUnderWay || now?.state !== "open" || unsettledLine(store, now) !== null || isKeptOpen(store, row.id) ? false : [];
     };
     const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: updatedAt }, { state: "closed" }, beforeSend);
     // One called off was not tried, so it is due again once what called it off is over (`issuesNoLongerKeptOpen`).

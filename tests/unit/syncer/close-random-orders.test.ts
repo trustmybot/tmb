@@ -1,5 +1,5 @@
 // When tmb closes a finished issue by itself (docs/architecture/ISSUES.md, "Closing an issue", Example 3), in random orders of 4 to 9 events on
-// one mirrored issue whose one outcome is ticked and unticked: calls of the Human's, whose requests go well, or are lost before or after they
+// one mirrored issue whose one outcome, or two, is ticked and unticked: calls of the Human's, whose requests go well, or are lost before or after they
 // landed, find GitHub out of reach or are refused; what someone does on GitHub; the merge; syncs; and two of these at the same time.
 //
 // The judge is that rule, read from an account the test keeps itself: who did what and when, what each read of GitHub showed, and what
@@ -7,8 +7,8 @@
 //
 // Each order has a seed. `ORDERS=20000 SEED=1 bun test <this file>` plays that many from that seed on, and `ORDERS=1 SEED=<n>` one again.
 import { Database } from "bun:sqlite";
-import { beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
+import { beforeEach, describe, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
+import { issuesNoLongerKeptOpen, type RemoteIssueWriter, type Store } from "../../../src/engine/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
 import { type Answer, Folder, writeIssue } from "../../../src/syncer/index.ts";
 import { closeIssuesIfDone, runTool, sendPendingChanges } from "../../lib/record.ts";
@@ -23,7 +23,7 @@ beforeEach(() => set("sync", { issues: { state: "all", direction: "bidirectional
 
 const ORDERS = Number(process.env.ORDERS ?? 400);
 const SEED = Number(process.env.SEED ?? 1);
-/** Orders that showed a wrong end while the rule was being built, played beside the first ones. */
+/** Orders with one outcome that showed a wrong end while the rule was being built, played beside the first ones. */
 const FOUND = process.env.ORDERS === undefined ? [409, 489, 626, 2051, 2098, 2426, 2692, 3985, 6964, 20614, 21656, 36020, 38749, 40212, 42361, 50677, 56605, 56662, 61373, 78935, 96820, 107686] : [];
 const HUMAN = { kind: "human" } as const;
 const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
@@ -32,11 +32,13 @@ const STEP_MS = 60_000;
 const offline: Answer = { sent: false, why: "no_network", said: "no route" };
 const iso = (at: number): string => new Date(at).toISOString().replace(/\.\d+Z$/, "Z");
 
+/** The bodies an order plays with, each `_TOO` in other words; `half` has one of two outcomes ticked. */
+type Texts = { open: string; openToo: string; ticked: string; tickedToo: string; half: string | null };
 const OPEN = "## Required outcomes\n- [ ] first";
-const OPEN_TOO = `${OPEN} of two`;
 const TICKED = "## Required outcomes\n- [x] first";
-const TICKED_TOO = `${TICKED} and checked twice`;
-const isTicked = (body: string): boolean => body.includes("[x]");
+const ONE: Texts = { open: OPEN, openToo: `${OPEN} of two`, ticked: TICKED, tickedToo: `${TICKED} and checked twice`, half: null };
+const TWO: Texts = { open: `${OPEN}\n- [ ] second`, openToo: `${OPEN}\n- [ ] second, at last`, ticked: `${TICKED}\n- [x] second`, tickedToo: `${TICKED}\n- [x] second, at last`, half: `${TICKED}\n- [ ] second` };
+const isTicked = (body: string): boolean => !body.includes("[ ]");
 const NAMES: Record<string, string> = { todo: "Todo", in_progress: "In progress", in_review: "In review", done: "Done" };
 const wordOf = (name: string): string => Object.keys(NAMES).find((word) => NAMES[word] === name)!;
 
@@ -48,7 +50,7 @@ type Run = { network: Network; isRefused?: true; beside?: { at: At; run: () => P
 type Input = { body?: string; status?: string; state?: string; take_remote?: readonly string[]; replace_remote?: Record<string, string> };
 
 /** The Human's word for the body. `may`: GitHub took it or held it already, or may have, by a send whose answer never came, and no read since showed another. */
-type BodyAsk = { seq: number; text: string; isLive: boolean; isSending: boolean; isRefused: boolean; may: boolean };
+type BodyAsk = { seq: number; text: string; isLive: boolean; isUnderWay: boolean; isSending: boolean; isRefused: boolean; may: boolean };
 /** The Human's word for the state. `isKept` while it is still to be sent or answered; `hasLanded` once GitHub said it took it. */
 type StateAsk = { seq: number; asked: { state?: string; status?: string }; hasLanded: boolean; isUnderWay: boolean; isRefused: boolean; isClose: boolean; isReopening: boolean; isKept: boolean; isOver: boolean };
 type World = {
@@ -69,8 +71,8 @@ type World = {
   /** Someone's last tick on GitHub. */
   tickedOnGitHub: number;
   mergedAt: number | null;
-  /** Whether an answer to a write of a state never came: tmb cannot tell then who set the state it reads. */
-  isStateInDoubt: boolean;
+  /** A write that may have reopened the issue, its answer lost: tmb cannot tell who set the open state it reads next, at `readAt`. Null again once a read shows the issue closed, or GitHub took a later state of the Human's. */
+  doubt: { readAt: number | null } | null;
   /** Whether a close of tmb's own failed, which is not tried again before the issue changes. */
   hasCloseFailed: boolean;
 };
@@ -102,15 +104,16 @@ class Play {
   private issueId = "";
   private work = { featureId: "", taskId: "" };
 
-  constructor(private readonly store: Store, private readonly random: () => number) {}
+  constructor(private readonly store: Store, private readonly random: () => number, private readonly texts: Texts) {}
 
   private pick<T>(from: readonly T[]): T {
     return from[Math.floor(this.random() * from.length)]!;
   }
 
   async begin(first: "open" | "closed"): Promise<void> {
-    const github = { body: OPEN, state: first, reason: first === "open" ? null : "completed", status: first === "open" ? "todo" : "done", updatedAt: START };
-    this.world = { now: START, seq: 0, github, bodies: [], states: [], shown: { body: OPEN, state: first, reason: github.reason }, tick: null, answered: OPEN, reopened: null, tickedOnGitHub: 0, mergedAt: null, isStateInDoubt: false, hasCloseFailed: false };
+    const { open } = this.texts;
+    const github = { body: open, state: first, reason: first === "open" ? null : "completed", status: first === "open" ? "todo" : "done", updatedAt: START };
+    this.world = { now: START, seq: 0, github, bodies: [], states: [], shown: { body: open, state: first, reason: github.reason }, tick: null, answered: open, reopened: null, tickedOnGitHub: 0, mergedAt: null, doubt: null, hasCloseFailed: false };
     this.tick();
     await this.sync({ network: "well" });
     this.issueId = String(this.store.mirror.findMirrored("issue", "I1")!.id);
@@ -160,16 +163,18 @@ class Play {
   /** GitHub answers a read with this body. A tick whose send is over and that is not there settled nothing that holds now. */
   private answers(body: string): void {
     this.world.answered = body;
+    if (this.world.github.state === "closed") this.world.doubt = null;
     for (const ask of this.world.bodies) if (!ask.isSending && ask.text !== body) ask.may = false;
   }
 
   /** Looks at what tmb shows of the issue now. `isLate` after a fold of a list that was read before something tmb knows of already: it breaks nothing. */
   private look(isLate = false): void {
     const { world } = this;
-    const { shown, reopened } = world;
+    const { shown, reopened, doubt } = world;
     const { body, state, state_reason: reason } = this.store.mirror.findMirrored("issue", "I1") as unknown as { body: string; state: string; state_reason: string | null };
     const at = ++world.seq;
     if (reopened !== null && (shown.state !== state || (reason === "reopened" && shown.reason !== reason))) reopened.readAt = state === "open" ? at : null;
+    if (doubt !== null && doubt.readAt === null && state === "open") doubt.readAt = at;
     Object.assign(shown, { body, state, reason });
     if (!isTicked(body)) world.tick = isLate ? world.tick : null;
     else if (world.tick === null) {
@@ -192,7 +197,8 @@ class Play {
     for (const ask of bodies) {
       // Over with GitHub holding it: it took the body, or held it already.
       if (ask.isLive && ask !== live && ask === bodies.at(-1) && ask.text === github.body) ask.may = true;
-      ask.isLive = ask === live;
+      // One on its way is not shown as pending, and still asked for.
+      ask.isLive = ask === live || (ask.isUnderWay && ask.isLive);
     }
     const state = pending.find(({ field }) => field === "state")?.value;
     if (state !== undefined) {
@@ -208,8 +214,14 @@ class Play {
     }
   }
 
+  /** Whether the body the Human still asks for, sent or not, leaves an outcome open. */
+  private isUntickAsked(): boolean {
+    const asked = this.world.bodies.findLast(({ isLive }) => isLive);
+    return asked !== undefined && !isTicked(asked.text);
+  }
+
   private holds(): Holds {
-    const { states, reopened, mergedAt, tickedOnGitHub, tick, isStateInDoubt } = this.world;
+    const { states, reopened, mergedAt, tickedOnGitHub, tick, doubt } = this.world;
     const settled = tick!;
     const word = states.findLast(({ isOver, isClose, isReopening, seq }) => !isOver && (isClose || isReopening || seq > mergedAt!));
     if (word !== undefined && !word.isClose && word.seq >= settled.seq) return "yes";
@@ -221,7 +233,7 @@ class Play {
       // By the read alone it came after both, and only its time on GitHub, which says nothing once something changed there since, could say that it did not.
       if (isSameRead || (reopened.readAt > settled.seq && (reopened.isMoved || reopened.isOwn) && !(isEnded && word.seq > reopened.readAt))) return "maybe";
     }
-    return isStateInDoubt ? "maybe" : "no";
+    return doubt !== null && (doubt.readAt === null || doubt.readAt >= settled.seq) ? "maybe" : "no";
   }
 
   /** What is wrong with a close tmb is about to send, if anything. */
@@ -231,6 +243,7 @@ class Play {
     const { answered, tick, mergedAt } = this.world;
     if (mergedAt === null) return ["tmb closes the issue though its work is not merged"];
     if (!isTicked(answered) || tick === null) return ["tmb closes the issue though its outcome is not ticked"];
+    if (this.isUntickAsked()) return ["tmb closes the issue though the Human still asks for a body that leaves an outcome open"];
     return this.holds() === "yes" ? ["tmb closes the issue against a wish that it stays open"] : [];
   }
 
@@ -285,7 +298,8 @@ class Play {
             return { sent: true, status: 422, headers: {}, body: JSON.stringify({ message: "no" }) };
           }
           const isReopening = isState && others.state === "open" && (this.world.github.state === "closed" || this.world.shown.state === "closed");
-          if (goes !== "well" && isReopening) this.world.isStateInDoubt = true;
+          if (goes !== "well" && isReopening) this.world.doubt = { readAt: null };
+          if (goes === "well" && isState) this.world.doubt = null;
           if (goes === "lost") {
             if (asked !== undefined) asked.isSending = false;
             return offline;
@@ -353,7 +367,7 @@ class Play {
     // Whatever is asked for now, the Human asks for no earlier body any more; one still pending once this is over counts again (`settle`).
     if (input.take_remote?.includes("body") || input.body !== undefined) for (const ask of world.bodies) ask.isLive = false;
     if (input.take_remote?.includes("state") || isShown) for (const ask of world.states) if (ask.isKept && !ask.isUnderWay) ask.isOver = true;
-    if (input.body !== undefined) world.bodies.push({ seq, text: input.body, isLive: true, isSending: false, isRefused: false, may: false });
+    if (input.body !== undefined) world.bodies.push({ seq, text: input.body, isLive: true, isUnderWay: true, isSending: false, isRefused: false, may: false });
     if (names) world.states.push({ seq, asked: { ...(input.state === undefined ? {} : { state: input.state }), ...(input.status === undefined ? {} : { status: input.status }) }, hasLanded: false, isUnderWay: true, isRefused: false, isClose: input.status === "done" || input.state === "closed", isReopening: shown.state === "closed" || theirs?.state === "closed", isKept: !isShown, isOver: false });
     try {
       await runTool("issue_update", this.store, HUMAN, { id: this.issueId, ...input }, { projectDir: dir, remoteIssues: this.writer(run) });
@@ -366,7 +380,7 @@ class Play {
       else if (run.isRefused) for (const ask of [...world.bodies, ...world.states]) if (ask.seq === seq) Object.assign(ask, "isKept" in ask ? { isKept: ask !== world.states.at(-1), isRefused: true } : { isLive: false, isRefused: true, may: false });
       if (run.isRefused && world.tick?.asked === seq) world.tick = { seq: world.tick.at, at: world.tick.at, asked: null };
     } finally {
-      for (const ask of world.states) if (ask.seq === seq) ask.isUnderWay = false;
+      for (const ask of [...world.bodies, ...world.states]) if (ask.seq === seq) ask.isUnderWay = false;
     }
   }
 
@@ -376,6 +390,7 @@ class Play {
   private async event(isBeside: boolean): Promise<[string, () => Promise<void>]> {
     const { random, world } = this;
     const { github } = world;
+    const { open: OPEN, openToo: OPEN_TOO, ticked: TICKED, tickedToo: TICKED_TOO, half } = this.texts;
     const network: Network = isBeside || random() < 0.5 ? "well" : this.pick(["unanswered", "lost", "out of reach", "refused"]);
     const [pending, besideAt] = [await this.pending(), !isBeside && random() < 0.2 ? this.pick(["listed", "read", "send", "landed"] as const) : null];
     const beside = besideAt === null ? undefined : { at: besideAt, event: await this.event(true) };
@@ -408,6 +423,7 @@ class Play {
         kinds.push([3, () => human(`answers the conflict with its ${JSON.stringify(said)}`, { ...said, replace_remote: { [field]: token } })]);
       }
     }
+    if (half !== null) kinds.push([3, () => human("ticks one of the two", { body: half })], [2, () => this.someone("leaves one of the two ticked", { body: half })]);
     if (world.mergedAt === null && !isBeside) kinds.push([6, () => [`the work is merged${how}`, () => this.merge(run())]]);
     let left = random() * kinds.reduce((sum, [weight]) => sum + weight, 0);
     return kinds.find(([weight]) => (left -= weight) < 0)![1]();
@@ -435,14 +451,14 @@ class Play {
     if (this.world.mergedAt === null) await this.at(() => this.merge({ network: "well" }));
     for (let left = 3; left > 0; left--) await this.at(() => this.sync({ network: "well" }), 3 * STEP_MS);
     const { github, tick, hasCloseFailed } = this.world;
-    if (this.wrong.length === 0 && github.state === "open" && tick !== null && !hasCloseFailed && this.holds() === "no") this.wrong.push("the issue is finished, nobody wishes it open, and it stays open");
+    if (this.wrong.length === 0 && github.state === "open" && tick !== null && !hasCloseFailed && !this.isUntickAsked() && this.holds() === "no") this.wrong.push("the issue is finished, nobody wishes it open, and it stays open");
   }
 }
 
 /** Runs `each` on a play of its own, of which the record keeps nothing. */
-async function played(store: Store, random: () => number, first: "open" | "closed", each: (play: Play) => Promise<void>): Promise<Play> {
+async function played(store: Store, random: () => number, first: "open" | "closed", each: (play: Play) => Promise<void>, texts = ONE): Promise<Play> {
   const db = dbOf(store);
-  const play = new Play(store, random);
+  const play = new Play(store, random, texts);
   db.query("SAVEPOINT played").run();
   try {
     await play.begin(first);
@@ -491,7 +507,79 @@ test("a wish that held the close and was taken back lets the next sync close the
   expect([play.world.github.state, play.wrong]).toEqual(["closed", []]);
 });
 
-test(`in ${ORDERS} random orders from seed ${SEED} on, tmb closes a finished issue, and never against a wish that it stays open`, async () => {
+describe("while the Human still asks for a body that leaves an outcome open, tmb closes no issue by itself", () => {
+  const well = { network: "well" } as const;
+  const UNTICK = { body: OPEN };
+  const TAKE_BACK = { take_remote: ["state"] };
+  const UNDOING = [["unticked, then the status taken back", [UNTICK, TAKE_BACK]], ["the status taken back, then unticked", [TAKE_BACK, UNTICK]], ["both in one call", [{ ...UNTICK, ...TAKE_BACK }]]] as const;
+  /** Merged, ticked and kept open by a status of the Human's, which `status` on GitHub then is in conflict with. */
+  const keptOpen = async (each: Play, status: "in_conflict" | "made"): Promise<void> => {
+    await each.at(() => each.merge(well));
+    if (status === "in_conflict") await each.at(() => each.someone("sets a status", { status: "in_review" })[1]());
+    await each.at(() => each.call({ body: TICKED, status: "in_progress" }, well));
+    await each.at(() => each.sync(well));
+    expect(each.world.github).toMatchObject({ body: TICKED, state: "open" });
+  };
+  const staysOpen = (play: Play): void => expect([play.world.github.state, play.wrong]).toEqual(["open", []]);
+
+  test.each((["out of reach", "lost"] as const).flatMap((network) => UNDOING.map(([how, calls]) => [how, network, calls] as const)))("%s, with GitHub %s", async (_how, network, calls) => {
+    staysOpen(await played(openedStore(), () => 0, "open", async (each) => {
+      await keptOpen(each, "in_conflict");
+      for (const input of calls) await each.at(() => each.call({ ...input }, { network }));
+      for (let left = 2; left > 0; left--) await each.at(() => each.sync(well));
+    }));
+  });
+
+  test("a wish to close that is in conflict, then unticked out of reach", async () => {
+    staysOpen(await played(openedStore(), () => 0, "open", async (each) => {
+      await keptOpen(each, "made");
+      await each.at(() => each.someone("sets a status", { status: "in_review" })[1]());
+      await each.at(() => each.call({ status: "done" }, well));
+      await each.at(() => each.call(UNTICK, { network: "out of reach" }));
+      for (let left = 2; left > 0; left--) await each.at(() => each.sync(well));
+    }));
+  });
+
+  test("unticked out of reach, then merged", async () => {
+    staysOpen(await played(openedStore(), () => 0, "open", async (each) => {
+      await each.at(() => each.call({ body: TICKED }, well));
+      await each.at(() => each.call(UNTICK, { network: "out of reach" }));
+      await each.at(() => each.merge(well));
+      await each.at(() => each.sync(well));
+    }));
+  });
+
+  test("ticked on GitHub, then worded anew, unticked, out of reach; once that is taken back, the next sync closes the issue", async () => {
+    const play = await played(openedStore(), () => 0, "open", async (each) => {
+      await each.at(() => each.merge(well));
+      await each.at(() => each.someone("ticks it", { body: TICKED })[1]());
+      await each.at(() => each.call({ body: ONE.openToo }, { network: "out of reach" }));
+      await each.at(() => each.sync(well));
+      staysOpen(each);
+      await each.at(() => each.call({ take_remote: ["body"] }, well));
+      await each.at(() => each.sync(well));
+    });
+    expect([play.world.github.state, play.wrong]).toEqual(["closed", []]);
+  });
+
+  test("the tasks are read only of an issue whose outcomes are all ticked", async () => {
+    const store = openedStore();
+    await played(store, () => 0, "open", async (each) => {
+      const listTasks = spyOn(store, "listTasks");
+      await each.at(() => each.call({ status: "in_progress" }, well));
+      listTasks.mockClear();
+      expect(issuesNoLongerKeptOpen(store)).toEqual([]);
+      expect(listTasks).not.toHaveBeenCalled();
+      await each.at(() => each.call({ body: TICKED }, well));
+      listTasks.mockClear();
+      expect(issuesNoLongerKeptOpen(store)).toEqual([]);
+      expect(listTasks).toHaveBeenCalled();
+      listTasks.mockRestore();
+    });
+  });
+});
+
+test.each([["one outcome", ONE, FOUND], ["two outcomes", TWO, []]] as const)(`with %s, in ${ORDERS} random orders from seed ${SEED} on, tmb closes a finished issue, and never against a wish that it stays open`, async (outcomes, texts, found) => {
   const store = openedStore();
   const db = dbOf(store);
   for (const pragma of ["temp_store = MEMORY", "cache_size = -200000", "cache_spill = OFF"]) db.query(`PRAGMA ${pragma}`).run();
@@ -500,15 +588,15 @@ test(`in ${ORDERS} random orders from seed ${SEED} on, tmb closes a finished iss
   // One transaction that is never committed, so nothing waits for the disk.
   db.query("BEGIN").run();
   try {
-    for (const seed of [...Array.from({ length: ORDERS }, (_, at) => SEED + at), ...FOUND]) {
+    for (const seed of [...Array.from({ length: ORDERS }, (_, at) => SEED + at), ...found]) {
       const random = randomFrom(seed);
-      const play = await played(store, random, random() < 0.7 ? "open" : "closed", (each) => each.order());
+      const play = await played(store, random, random() < 0.7 ? "open" : "closed", (each) => each.order(), texts);
       closes += play.closes;
       if (play.wrong.length > 0) wrong.push(`seed ${seed}\n${play.story.map((line) => `- ${line}`).join("\n")}\n=> ${play.wrong.join("; ")}`);
     }
   } finally {
     db.query("ROLLBACK").run();
   }
-  if (process.env.ORDERS !== undefined) console.log(`${ORDERS} orders, ${closes} closes, ${wrong.length} wrong`);
+  if (process.env.ORDERS !== undefined) console.log(`${outcomes}: ${ORDERS} orders, ${closes} closes, ${wrong.length} wrong`);
   expect(wrong.slice(0, 20).join("\n\n")).toBe("");
 }, 3_600_000);

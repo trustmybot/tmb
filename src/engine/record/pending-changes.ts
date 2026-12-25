@@ -221,10 +221,10 @@ export class PendingChangeRepository {
     return (this.log.db.query("SELECT * FROM pending_changes WHERE issue_id = ? ORDER BY id").all(issueId) as PendingChangeRow[]).map(toPendingChange);
   }
 
-  /** The open issues whose state the Human changed or named. */
-  issuesWithStates(): string[] {
+  /** The open issues of which the Human changed or named the state, or changed the body: what may have kept them open. */
+  issuesHeldOpen(): string[] {
     const rows = this.log.db
-      .query("SELECT DISTINCT issue_id AS id FROM pending_changes JOIN issues ON issues.id = issue_id WHERE field = 'state' AND issues.state = 'open'")
+      .query("SELECT DISTINCT issue_id AS id FROM pending_changes JOIN issues ON issues.id = issue_id WHERE field IN ('state', 'body') AND issues.state = 'open'")
       .all() as { id: string }[];
     return rows.map((row) => row.id);
   }
