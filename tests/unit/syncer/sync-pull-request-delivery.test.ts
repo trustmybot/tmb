@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { Database } from "bun:sqlite";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { runTool, takeOutsideChanges } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { type Changes, Folder } from "../../../src/syncer/index.ts";
 import { git } from "../../lib/git.ts";
@@ -121,5 +122,56 @@ describe("a merged pull request settles the work it delivered to the base branch
     store.appendReview(PLANNER, { taskId: id, commitSha: tip, verdict: "pass" });
     new Folder(store, ".").fold(merged("release", "tmb/t2"));
     expect(store.getTask(id)!.state).toBe("in_review");
+  });
+});
+
+describe("a pull request whose account the remote stops naming", () => {
+  const FEATURE = "feat/x";
+
+  beforeEach(() => {
+    git(record.dir, "init", "-q", "-b", "main");
+    git(record.dir, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git");
+    record.set("base_branch", "main");
+  });
+
+  /** One read of open pull request #1 from FEATURE, at `minute`: its title, body and the remote's time change with it. */
+  const read = (author: string | null, minute: number): void => {
+    const at = "2099-01-01T00:00:00Z";
+    const [listed] = changes().pullRequests;
+    const pullRequest = { ...listed!, remoteId: "P1", number: 1, url: pr(1), author, authorAssociation: "NONE", locked: false, title: `quokka ${minute}`, body: `quokka body ${minute}`, baseBranch: "main", headBranch: FEATURE, createdAt: at, remoteUpdatedAt: at.replace("00:00Z", `0${minute}:00Z`) };
+    new Folder(store, ".").fold({ milestones: [], issues: [], comments: [], pullRequests: [pullRequest] });
+  };
+  const makeFeature = () => store.createFeature(PLANNER, { name: FEATURE, baseBranch: "main", baseCommit: "abc1234" });
+  const row = () => store.mirror.findMirrored("pull_request", "P1")!;
+
+  test.each([
+    ["before", true],
+    ["after", false],
+  ])("a stranger's, linked %s the account is deleted, keeps its author, withholds its text and is told as theirs", async (_when, linkedFirst) => {
+    if (linkedFirst) makeFeature();
+    read("eve", 1);
+    expect(row().link_source).toBe(linkedFirst ? "tmb" : null);
+    read(null, 2);
+    if (!linkedFirst) makeFeature();
+    takeOutsideChanges(store);
+    read(null, 3);
+
+    expect(row()).toMatchObject({ link_source: "tmb", author: "eve", title: "quokka 3" });
+    expect(store.mirror.isOwnPullRequest(row().id)).toBe(false);
+    const answer = (await runTool("issue_get", store, PLANNER, { id: row().id }, { projectDir: record.dir })) as { pullRequest: unknown };
+    expect(answer.pullRequest).toMatchObject({ remoteAuthor: "eve", authorAssociation: "NONE", textWithheld: expect.any(String) });
+    expect(JSON.stringify(answer)).not.toContain("quokka");
+    const told = takeOutsideChanges(store);
+    expect(told).toContain(`opened by "eve" (NONE)`);
+    expect(told).not.toContain("quokka");
+  });
+
+  test("a renamed account replaces the old name, and an author fills an empty one", () => {
+    read(null, 1);
+    expect(row().author).toBeNull();
+    read("eve", 2);
+    expect(row().author).toBe("eve");
+    read("eve-new", 3);
+    expect(row().author).toBe("eve-new");
   });
 });

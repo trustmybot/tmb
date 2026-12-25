@@ -951,7 +951,8 @@ export class Folder {
         draft: pullRequest.draft,
         head_commit: pullRequest.headCommit,
         head_remote: pullRequest.headRemote,
-        author: pullRequest.author,
+        // A deleted account names none: the name held stays, as a linked row with none counts as tmb's own.
+        author: pullRequest.author ?? held?.author ?? null,
         title: pullRequest.title,
         body: body === "" ? null : body,
         base_branch: pullRequest.baseBranch,

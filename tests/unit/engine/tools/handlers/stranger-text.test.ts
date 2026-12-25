@@ -147,6 +147,19 @@ test("tmb's own pull request reads whole whoever its author is, and one an agent
   expect(holdsWord(await call("issue_history", { id: theirs }))).toBe(false);
 });
 
+test("a linked pull request the syncer made is judged by the login that opened it, its role and the account", async () => {
+  const feature_id = store.createFeature(PLANNER, { name: "feat/bot", baseBranch: "main", baseCommit: "abc1234" });
+  const link = { feature_id, link_source: "tmb" };
+  pullRequest(22, "tmb-bot", "COLLABORATOR", link);
+  pullRequest(23, "tmb-bot", "NONE", link);
+  const member = await call("issue_get", { id: "o/r#22" });
+  expect(member.pullRequest).toMatchObject({ title: `${WORD} pull`, remoteAuthor: "tmb-bot" });
+  expect(holdsWord(await call("issue_get", { id: "o/r#23" }))).toBe(false);
+
+  writeSetting(store, HUMAN, "account", ["carol", "tmb-bot"]);
+  expect((await call("issue_get", { id: "o/r#23" })).pullRequest).toMatchObject({ title: `${WORD} pull` });
+});
+
 describe("a stranger's words in the names of checks", () => {
   const failed = (pull: string, remoteId: string) => store.recordFailedChecks(SYNCER, pull, [{ remoteId, name: `${WORD} check`, headCommit: "abc", conclusion: "failure", endedAt: null, url: `https://ci/${remoteId}` }]);
 
