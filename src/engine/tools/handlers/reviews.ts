@@ -54,8 +54,9 @@ export class FeatureReviewService {
 
   /**
    * Runs the review's tests when the call opens a review, which only the planner's or the user's with a `review` does,
-   * and one of its suites has no clean result at the tip yet. They are those of the stricter of the review asked for and the one picked. The call's checks are made before the suite runs and again after it. Refuses when a
-   * test regressed, so brief(), which reads the result, hands out no start. Returns whether the tests ran.
+   * and one of its suites has no clean result at the tip yet. The suites are those of the stricter of the review asked for
+   * and the one picked. The call's checks are made before the suites run and again after them. Refuses when a test
+   * regressed, so brief(), which reads the results, hands out no start. Returns whether the tests ran.
    */
   async openReview(input: unknown): Promise<boolean> {
     const { store, actor } = this;

@@ -117,7 +117,7 @@ flowchart TD
 
 ### Tests by review strategy
 
-**The review strategy decides which tests run, each has one owner, and each strategy adds to the one above it.** No test is tied to a date or a branch. When a project uses a strategy is that project's own rule.
+**The review strategy decides which tests run, each has one owner, and each strategy adds to the one above it.** No test is tied to a date, a branch or a release. When a project uses a strategy is that project's own rule.
 
 | Strategy | tmb runs, once per commit | Agents write, run or judge |
 |---|---|---|
