@@ -24,6 +24,13 @@ export function only(positionals: readonly string[], what: string): string {
   return positionals[0]!;
 }
 
+/** The whole number an option was given; undefined when it was not given. */
+export function count(value: string | undefined, flag: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) throw new UsageError(`${flag} takes a whole number, got ${value}`);
+  return Number(value);
+}
+
 /** Throws when a command that takes no arguments was given some. */
 export function noArguments(command: string, positionals: readonly string[]): void {
   if (positionals.length > 0) throw new Error(`${command} takes no arguments, got ${positionals.join(" ")}`);

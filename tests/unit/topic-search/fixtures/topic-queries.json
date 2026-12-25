@@ -1,0 +1,3106 @@
+{
+ "concepts": [
+  {
+   "name": "Run cost and price",
+   "body": "The host's adapter reads a run's tokens per model, split into the parts a price depends on, and the run's end stores them with their amount at list prices. Prices come from a published file, copied at most once a day; new prices recompute the amounts they affect. An amount is never the bill, and one that cannot be computed is left empty and never fails a stop. Also asked as: How much money did an agent spend, how is token usage converted to dollars, and why is the expense blank or different from my invoice?",
+   "designPage": {
+    "path": "docs/architecture/TRAJECTORY.md",
+    "heading": "an-amount-is-at-list-prices-not-the-bill"
+   },
+   "steps": [
+    {
+     "path": "src/adapters/common/usage-parts.ts",
+     "qualifiedName": "usageParts"
+    },
+    {
+     "path": "src/engine/record/runs.ts",
+     "qualifiedName": "RunRepository.endRun"
+    },
+    {
+     "path": "src/engine/record/prices.ts",
+     "qualifiedName": "PriceRepository.amountFor"
+    },
+    {
+     "path": "src/syncer/price-copy.ts",
+     "qualifiedName": "copyPrices"
+    },
+    {
+     "path": "src/engine/record/prices.ts",
+     "qualifiedName": "PriceRepository.addPrices"
+    },
+    {
+     "path": "src/engine/record/cost-amounts.ts",
+     "qualifiedName": "costAmounts"
+    }
+   ],
+   "areas": [
+    "host-adapters",
+    "engine",
+    "record",
+    "syncer"
+   ]
+  },
+  {
+   "name": "Agent run lifecycle",
+   "body": "The host's hook raises a tmb event, and decideOn applies EventRules. A worker starts only on a task in progress whose worktree is ready; that start opens a run. The subagent is bound to its run, a resumed subagent reopens it, and its stop ends it with the usage read from the host. A stop that could belong to several open runs ends none, so no false end is recorded. Also asked as: How do we track when an AI helper launches, pauses, continues or finishes, and why does one still look active after it quit?",
+   "designPage": {
+    "path": "docs/architecture/TRAJECTORY.md",
+    "heading": "5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent"
+   },
+   "steps": [
+    {
+     "path": "src/cli/commands/hook.ts",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/engine/index.ts",
+     "qualifiedName": "handleEvent"
+    },
+    {
+     "path": "src/engine/hooks/decide.ts",
+     "qualifiedName": "decideOn"
+    },
+    {
+     "path": "src/engine/hooks/decide.ts",
+     "qualifiedName": "EventRules.workerStart"
+    },
+    {
+     "path": "src/engine/hooks/decide.ts",
+     "qualifiedName": "EventRules.bind"
+    },
+    {
+     "path": "src/engine/hooks/decide.ts",
+     "qualifiedName": "EventRules.runStop"
+    },
+    {
+     "path": "src/engine/record/runs.ts",
+     "qualifiedName": "RunRepository.endRun"
+    }
+   ],
+   "areas": [
+    "cli",
+    "engine",
+    "gates",
+    "record"
+   ]
+  },
+  {
+   "name": "Claude Code hook translation",
+   "body": "Claude Code runs tmb hook with JSON on stdin. HookCommand picks the adapter, and HookTranslator.answer turns the input into a tmb event that names the session, role and subagent. The engine's deny goes back as a PreToolUse deny; an allow prints nothing, so Claude Code's own prompts still apply. Session text is cut to the host's cap. An error is a note on stderr with exit code 0, so a hook never breaks the session. Also asked as: Where are SessionStart, SubagentStop and other callbacks handled, and why was my agent's command blocked or the notification silently ignored?",
+   "designPage": {
+    "path": "docs/architecture/ENGINE.md",
+    "heading": "tmbs-own-events"
+   },
+   "steps": [
+    {
+     "path": "src/cli/commands/hook.ts",
+     "qualifiedName": "HookCommand.execute"
+    },
+    {
+     "path": "src/adapters/claude-code/index.ts",
+     "qualifiedName": "ClaudeCodeAdapter.answerHook"
+    },
+    {
+     "path": "src/adapters/claude-code/hook.ts",
+     "qualifiedName": "HookTranslator.answer"
+    },
+    {
+     "path": "src/adapters/claude-code/hook.ts",
+     "qualifiedName": "HookTranslator.preToolUse"
+    },
+    {
+     "path": "src/engine/hooks/decide.ts",
+     "qualifiedName": "decide"
+    },
+    {
+     "path": "src/adapters/claude-code/hook.ts",
+     "qualifiedName": "denyOutput"
+    },
+    {
+     "path": "src/adapters/claude-code/hook.ts",
+     "qualifiedName": "withinHookCap"
+    }
+   ],
+   "areas": [
+    "cli",
+    "host-adapters",
+    "engine",
+    "gates"
+   ]
+  },
+  {
+   "name": "Code graph read",
+   "body": "Every graph lookup goes through openView, which first brings the repo's graph to the base branch's newest commit, then to a feature branch's tip or a task's commit when one is named. The read runs in one transaction, and its answer starts with how fresh the graph is. A graph that cannot be built refuses the lookup with the reason and the fix. The parsing is done by the separate code-graph program tmb loads. Also asked as: How does searching the codebase index for symbols, callers or dependencies avoid stale results, and why does it say the index is missing or broken?",
+   "designPage": {
+    "path": "docs/architecture/ENGINE.md",
+    "heading": "where-a-repos-code-graph-lives"
+   },
+   "steps": [
+    {
+     "path": "src/engine/tools/handlers/graph-view.ts",
+     "qualifiedName": "withViewAsync"
+    },
+    {
+     "path": "src/engine/workspace/fresh.ts",
+     "qualifiedName": "openView"
+    },
+    {
+     "path": "src/engine/workspace/fresh.ts",
+     "qualifiedName": "bringForward"
+    },
+    {
+     "path": "src/engine/graph/index.ts",
+     "qualifiedName": "buildLayer"
+    },
+    {
+     "path": "src/engine/graph/copy.ts",
+     "qualifiedName": "loadCodeGraphInUse"
+    },
+    {
+     "path": "src/engine/workspace/graph-unusable.ts",
+     "qualifiedName": "graphUnusable"
+    }
+   ],
+   "areas": [
+    "engine",
+    "mcp-tools",
+    "workspace",
+    "graph-loader"
+   ]
+  },
+  {
+   "name": "Code-graph download and check",
+   "body": "A compiled tmb loads the code-graph copy that in-use.json names, only when its files are whole and this tmb version has checked it. When none loads, answerWithoutCodeGraph brings one for a call that needs it. bringCopy tries the newest release in range, and checkCodeGraph builds a sample graph in a process of its own. A version that passes is put in use; one that fails is remembered as refused, and the old one stays. Also asked as: Parser package fails to install, native addon is missing or broken, or an outdated library stays: how is the dependency fetched and upgraded?",
+   "designPage": {
+    "path": "docs/flows/1_INSTALL.md",
+    "heading": "the-code-graph-command"
+   },
+   "steps": [
+    {
+     "path": "src/engine/graph/copy.ts",
+     "qualifiedName": "loadCodeGraphInUse"
+    },
+    {
+     "path": "src/cli/code-graph-command/first-use.ts",
+     "qualifiedName": "answerWithoutCodeGraph"
+    },
+    {
+     "path": "src/cli/code-graph-command/bring.ts",
+     "qualifiedName": "bringCopy"
+    },
+    {
+     "path": "src/cli/code-graph-command/releases.ts",
+     "qualifiedName": "download"
+    },
+    {
+     "path": "src/cli/code-graph-command/check.ts",
+     "qualifiedName": "checkInOwnProcess"
+    },
+    {
+     "path": "src/engine/graph/check-copy.ts",
+     "qualifiedName": "checkCodeGraph"
+    },
+    {
+     "path": "src/engine/graph/copy.ts",
+     "qualifiedName": "putCodeGraphInUse"
+    }
+   ],
+   "areas": [
+    "engine",
+    "graph-loader",
+    "cli"
+   ]
+  },
+  {
+   "name": "Codex user-wide wiring",
+   "body": "Codex is wired once, in the user's own Codex folder, for every project. setup registers the project in tmb's list, then writes the tool server and the shared hooks, and takes an earlier build's wiring out of the project's files. While a project's own hooks file still wires tmb, projectHooksAct keeps the shared hooks silent. release takes the entry out once no listed project with a record is left. Also asked as: Why does tmb edit ~/.codex/config.toml and hooks.json globally, and why do hooks fire twice or not at all in one repository?",
+   "designPage": {
+    "path": "docs/architecture/ADAPTERS.md",
+    "heading": "where-codex-finds-the-tool-server-and-the-hooks"
+   },
+   "steps": [
+    {
+     "path": "src/adapters/codex/index.ts",
+     "qualifiedName": "CodexAdapter.setup"
+    },
+    {
+     "path": "src/adapters/codex/user-wide.ts",
+     "qualifiedName": "UserWideWiring.register"
+    },
+    {
+     "path": "src/adapters/codex/config-toml.ts",
+     "qualifiedName": "ConfigTable.put"
+    },
+    {
+     "path": "src/adapters/codex/hooks-json.ts",
+     "qualifiedName": "HooksJson.put"
+    },
+    {
+     "path": "src/adapters/codex/index.ts",
+     "qualifiedName": "CodexAdapter.moveOutOfProject"
+    },
+    {
+     "path": "src/adapters/codex/project-hooks.ts",
+     "qualifiedName": "projectHooksAct"
+    },
+    {
+     "path": "src/adapters/codex/user-wide.ts",
+     "qualifiedName": "UserWideWiring.release"
+    }
+   ],
+   "areas": [
+    "host-adapters"
+   ]
+  },
+  {
+   "name": "Dashboard edit reaches the record",
+   "body": "A change is posted with the token the server gave its own page. DashboardRoutes.write checks the host and the token, and refuses an issue or milestone that changed since the page read it. It then runs the engine's own operation as the Human, so the same rules hold as for a tool, and a mirrored issue goes to its remote first. Labels, types and theme go through the engine's setting write. Also asked as: Saving from the browser fails with 409, 403 or a reload message: how do web form buttons update tickets and options?",
+   "designPage": null,
+   "steps": [
+    {
+     "path": "src/dashboard/web/api/client.ts",
+     "qualifiedName": "useIssueWrite"
+    },
+    {
+     "path": "src/dashboard/web/api/client.ts",
+     "qualifiedName": "postJson"
+    },
+    {
+     "path": "src/dashboard/routes/routes.ts",
+     "qualifiedName": "DashboardRoutes.write"
+    },
+    {
+     "path": "src/dashboard/http/request-guard.ts",
+     "qualifiedName": "RequestGuard.checkToken"
+    },
+    {
+     "path": "src/engine/tools/handlers/operation-table.ts",
+     "qualifiedName": "OPERATIONS"
+    },
+    {
+     "path": "src/dashboard/routes/labels.ts",
+     "qualifiedName": "saveLabels"
+    },
+    {
+     "path": "src/dashboard/routes/theme.ts",
+     "qualifiedName": "saveTheme"
+    }
+   ],
+   "areas": [
+    "dashboard",
+    "dashboard-server",
+    "dashboard-web",
+    "engine",
+    "mcp-tools"
+   ]
+  },
+  {
+   "name": "Dashboard page stays current",
+   "body": "A page reads the API with useApi, and DashboardRoutes answers from a read-only connection through RecordQueries, first waiting briefly for a poll of the remote. useLiveRefresh asks for the record's data_version every two seconds and refetches the page's reads when it changed. That ask also starts a poll that is due. Code graph reads follow the graph's own status instead, through useGraphStatus. Also asked as: The web UI shows stale or old data, does not update live, or needs a reload: where do its views load from?",
+   "designPage": null,
+   "steps": [
+    {
+     "path": "src/dashboard/web/api/client.ts",
+     "qualifiedName": "useApi"
+    },
+    {
+     "path": "src/dashboard/routes/routes.ts",
+     "qualifiedName": "DashboardRoutes.read"
+    },
+    {
+     "path": "src/dashboard/routes/routes.ts",
+     "qualifiedName": "DashboardRoutes.recordRead"
+    },
+    {
+     "path": "src/dashboard/record/queries.ts",
+     "qualifiedName": "RecordQueries"
+    },
+    {
+     "path": "src/dashboard/web/api/client.ts",
+     "qualifiedName": "useLiveRefresh"
+    },
+    {
+     "path": "src/dashboard/record/queries.ts",
+     "qualifiedName": "RecordQueries.dataVersion"
+    },
+    {
+     "path": "src/dashboard/web/api/client.ts",
+     "qualifiedName": "refetchRecordReads"
+    },
+    {
+     "path": "src/dashboard/web/api/client.ts",
+     "qualifiedName": "useGraphStatus"
+    }
+   ],
+   "areas": [
+    "dashboard",
+    "dashboard-server",
+    "dashboard-web"
+   ]
+  },
+  {
+   "name": "Doctor checks and fixes",
+   "body": "runChecks runs the machine's checks, then the project's; a check only reads and gives findings, each ok, warn or fail with its fix. One that throws becomes a failure marked as tmb's own bug, and the rest still run. With --fix, applyFixes applies the fixes that delete nothing without asking, then asks once for the others. A session start runs the quick checks alone and shows one line. Also asked as: Something seems broken or misconfigured: how do I diagnose, troubleshoot or repair my setup, and where do I add a health test?",
+   "designPage": null,
+   "steps": [
+    {
+     "path": "src/cli/commands/doctor/index.ts",
+     "qualifiedName": "runDoctorCommand"
+    },
+    {
+     "path": "src/cli/commands/doctor/index.ts",
+     "qualifiedName": "runChecks"
+    },
+    {
+     "path": "src/cli/commands/doctor/machine.ts",
+     "qualifiedName": "MACHINE_CHECKS"
+    },
+    {
+     "path": "src/cli/commands/doctor/project.ts",
+     "qualifiedName": "projectFindings"
+    },
+    {
+     "path": "src/cli/commands/doctor/project.ts",
+     "qualifiedName": "guarded"
+    },
+    {
+     "path": "src/cli/commands/doctor/index.ts",
+     "qualifiedName": "applyFixes"
+    },
+    {
+     "path": "src/cli/commands/doctor/index.ts",
+     "qualifiedName": "sessionStartLine"
+    }
+   ],
+   "areas": [
+    "cli"
+   ]
+  },
+  {
+   "name": "Failed check traced to its work",
+   "body": "The syncer reads the finished checks of each pull request commit and keeps every failed attempt as a row, with the passes before and after it and the names of what failed inside. On each read, WorkReader works out the tasks it may come from: those folded into the branch after the last passing tip, up to the failing commit. It also gives their worker runs, the review that had passed and the tasks started to fix it. The tasks are candidates, not blame, and none of this is stored. Also asked as: Which change broke CI, which task or agent caused it, and is this red build or flaky test already being repaired?",
+   "designPage": {
+    "path": "docs/architecture/TRAJECTORY.md",
+    "heading": "a-failed-check-leads-to-the-work-it-may-come-from"
+   },
+   "steps": [
+    {
+     "path": "src/syncer/failed-checks.ts",
+     "qualifiedName": "readFailedChecks"
+    },
+    {
+     "path": "src/syncer/failures.ts",
+     "qualifiedName": "askFailures"
+    },
+    {
+     "path": "src/engine/record/failed-checks.ts",
+     "qualifiedName": "FailedCheckRepository.recordFailedChecks"
+    },
+    {
+     "path": "src/engine/record/failed-checks.ts",
+     "qualifiedName": "endingOf"
+    },
+    {
+     "path": "src/engine/record/failed-check-work.ts",
+     "qualifiedName": "WorkReader.workOf"
+    },
+    {
+     "path": "src/engine/tools/handlers/trail.ts",
+     "qualifiedName": "failedCheckList"
+    }
+   ],
+   "areas": [
+    "syncer",
+    "engine",
+    "record",
+    "mcp-tools"
+   ]
+  },
+  {
+   "name": "Feature branch review",
+   "body": "FeatureReviewService.brief hands the reviewer the range, the checklist and a review worktree. FeatureReviewService.record takes a verdict only from an open reviewer run, at the branch's exact tip, with no open task, an untouched worktree and a tip that holds the base branch. A pass may first run the pull request tests, after which every check is made again. The review names its run, and coverageAt says whether a pass or a waiver covers a commit. Also asked as: Who approves the code before merging, how is a sign-off or rejection saved, and why was the reviewer's approval not accepted?",
+   "designPage": {
+    "path": "docs/flows/3_WORKFLOW.md",
+    "heading": "feature-branch-review"
+   },
+   "steps": [
+    {
+     "path": "src/engine/tools/handlers/reviews.ts",
+     "qualifiedName": "FeatureReviewService.brief"
+    },
+    {
+     "path": "src/engine/tools/handlers/reviews.ts",
+     "qualifiedName": "FeatureReviewService.record"
+    },
+    {
+     "path": "src/engine/tools/handlers/review-checklist.ts",
+     "qualifiedName": "checklistFindings"
+    },
+    {
+     "path": "src/engine/tools/handlers/review-tree.ts",
+     "qualifiedName": "requireUntouchedReview"
+    },
+    {
+     "path": "src/engine/tools/handlers/review-brief.ts",
+     "qualifiedName": "requireTipHoldsBase"
+    },
+    {
+     "path": "src/engine/tools/handlers/review-coverage.ts",
+     "qualifiedName": "coverageAt"
+    }
+   ],
+   "areas": [
+    "engine",
+    "mcp-tools"
+   ]
+  },
+  {
+   "name": "Host adapter contract",
+   "body": "The engine names no host. Each host is one adapter that implements HostAdapter and is listed once in the registry; its files, formats and limits stay inside it. Every adapter must detect, set up and remove the host, answer its hooks, build a role's command and read its run. The other parts are optional, and a caller does without one that is absent. Also asked as: How do I add support for a new coding agent, IDE or CLI integration, and which interface methods must the plugin implement?",
+   "designPage": {
+    "path": "docs/architecture/ADAPTERS.md",
+    "heading": "what-an-adapter-provides"
+   },
+   "steps": [
+    {
+     "path": "src/adapters/host-adapter.ts",
+     "qualifiedName": "HostAdapter"
+    },
+    {
+     "path": "src/adapters/registry.ts",
+     "qualifiedName": "HostRegistry"
+    },
+    {
+     "path": "src/adapters/index.ts",
+     "qualifiedName": "adapterById"
+    },
+    {
+     "path": "src/adapters/claude-code/index.ts",
+     "qualifiedName": "ClaudeCodeAdapter"
+    },
+    {
+     "path": "src/adapters/codex/index.ts",
+     "qualifiedName": "CodexAdapter"
+    },
+    {
+     "path": "src/adapters/antigravity/index.ts",
+     "qualifiedName": "AntigravityAdapter"
+    }
+   ],
+   "areas": [
+    "host-adapters"
+   ]
+  },
+  {
+   "name": "Hot update",
+   "body": "Updater downloads, checks and installs a newer build. The tool server has two parts: a front that holds the host's connection and an engine that serves the tools. At the session's next tool call the front starts the installed build's engine and lets the old one finish what it holds; once nothing runs, the front replaces its own process too. When the move fails the old engine keeps serving. The host's files follow at the next session start, through refreshProject. Also asked as: How do I upgrade to the latest version without restarting my session or losing the connection, and what happens if the upgrade breaks?",
+   "designPage": {
+    "path": "docs/flows/1_INSTALL.md",
+    "heading": "hot-update"
+   },
+   "steps": [
+    {
+     "path": "src/cli/commands/update.ts",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/cli/updates/updater.ts",
+     "qualifiedName": "Updater"
+    },
+    {
+     "path": "src/cli/commands/mcp.ts",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/cli/updates/tool-front.ts",
+     "qualifiedName": "runFront"
+    },
+    {
+     "path": "src/cli/updates/tool-changes.ts",
+     "qualifiedName": "describeToolChanges"
+    },
+    {
+     "path": "src/cli/updates/hand-over.ts",
+     "qualifiedName": "replacementBy"
+    },
+    {
+     "path": "src/cli/updates/refresh.ts",
+     "qualifiedName": "refreshProject"
+    }
+   ],
+   "areas": [
+    "cli"
+   ]
+  },
+  {
+   "name": "MCP tool call",
+   "body": "ToolSession.call checks the tool name and role, waits briefly for a sync on tools that read the record, opens the store, resolves the session and actor, and calls runTool. runTool finds the operation in the OPERATIONS table, or passes a code-graph tool on, and brings in a named issue the record lacks. The answer is capped, and a HandlerError becomes an isError result the agent reads. Also asked as: What happens when an agent sends a request to the server: dispatch, validation, routing to a handler, truncated long output and error replies?",
+   "designPage": {
+    "path": "docs/architecture/ENGINE.md",
+    "heading": "ways-into-the-engine"
+   },
+   "steps": [
+    {
+     "path": "src/engine/tools/server.ts",
+     "qualifiedName": "ToolSession.call"
+    },
+    {
+     "path": "src/engine/tools/handlers/operation-table.ts",
+     "qualifiedName": "runTool"
+    },
+    {
+     "path": "src/engine/tools/handlers/operation-table.ts",
+     "qualifiedName": "OPERATIONS"
+    },
+    {
+     "path": "src/engine/tools/handlers/issue-lookup.ts",
+     "qualifiedName": "bringNamedIssues"
+    },
+    {
+     "path": "src/engine/tools/handlers/code-graph-passthrough.ts",
+     "qualifiedName": "callCodeGraphTool"
+    },
+    {
+     "path": "src/engine/tools/answer-cap.ts",
+     "qualifiedName": "capAnswer"
+    }
+   ],
+   "areas": [
+    "engine",
+    "mcp-tools"
+   ]
+  },
+  {
+   "name": "Mirrored issue change",
+   "body": "A change to an issue mirrored from the remote is written there first, through the user's own gh, and recorded only once the remote took it. writeIssue reads the issue again and refuses when it changed since the last sync. A local issue changes in the record at once. Also asked as: Editing or closing a GitHub ticket from here: does it update online, and why was my edit rejected as out of date?",
+   "designPage": {
+    "path": "docs/architecture/TRAJECTORY.md",
+    "heading": "a-change-to-a-mirrored-issue-goes-to-the-remote-first"
+   },
+   "steps": [
+    {
+     "path": "src/syncer/writer.ts",
+     "qualifiedName": "remoteIssueWriter"
+    },
+    {
+     "path": "src/syncer/writer.ts",
+     "qualifiedName": "writeIssue"
+    },
+    {
+     "path": "src/engine/tools/handlers/issue-status.ts",
+     "qualifiedName": "moveIssues"
+    },
+    {
+     "path": "src/engine/tools/handlers/issue-close.ts",
+     "qualifiedName": "closeOnRemote"
+    },
+    {
+     "path": "src/engine/record/mirror.ts",
+     "qualifiedName": "MirrorRepository.updateMirrored"
+    }
+   ],
+   "areas": [
+    "syncer",
+    "engine",
+    "mcp-tools",
+    "record"
+   ]
+  },
+  {
+   "name": "Module boundaries",
+   "body": "Imports point one way and only through a folder's index.ts. The engine uses no other component; the dashboard, adapters and syncer use the engine only; the cli alone wires them together. Inside the engine: hooks, then tools, then gates, session and team, then workspace, then record, graph and feedback, then platform. The dashboard's web code never imports its server. .dependency-cruiser.json holds the rules, and lint:boundaries checks them. Also asked as: Which layer or package may depend on which, where should new code live, and why does lint complain about a forbidden or circular dependency?",
+   "designPage": null,
+   "steps": [
+    {
+     "path": ".dependency-cruiser.json",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/engine/index.ts",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/cli/index.ts",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/adapters/index.ts",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/syncer/index.ts",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/dashboard/index.ts",
+     "qualifiedName": ""
+    }
+   ],
+   "areas": [
+    "build-release",
+    "engine",
+    "cli",
+    "host-adapters",
+    "syncer",
+    "dashboard",
+    "dashboard-server"
+   ]
+  },
+  {
+   "name": "New issue labels",
+   "body": "IssueService.create takes a body or an issue form read at the base branch. It checks the labels against the list in force for the issue's repo and refuses the call when one breaks it. With no area label given, it infers areas from the file paths in the text through the code graph. A form's or an inferred label the list would refuse is dropped instead. withTriageMark then marks an issue that lacks fields. Also asked as: Why was my ticket or bug report rejected, tagged automatically or flagged needs triage, and where do templates and categories come from?",
+   "designPage": {
+    "path": "docs/architecture/ISSUES.md",
+    "heading": "how-fields-and-labels-are-applied"
+   },
+   "steps": [
+    {
+     "path": "src/engine/tools/handlers/operations.ts",
+     "qualifiedName": "IssueService.create"
+    },
+    {
+     "path": "src/engine/tools/handlers/operations.ts",
+     "qualifiedName": "IssueService.filledForm"
+    },
+    {
+     "path": "src/engine/tools/handlers/issue-forms.ts",
+     "qualifiedName": "issueFormAtBase"
+    },
+    {
+     "path": "src/engine/tools/handlers/operations.ts",
+     "qualifiedName": "IssueService.labelList"
+    },
+    {
+     "path": "src/engine/tools/handlers/operations.ts",
+     "qualifiedName": "IssueService.inferredAreaLabels"
+    },
+    {
+     "path": "src/engine/workspace/label-check.ts",
+     "qualifiedName": "withTriageMark"
+    },
+    {
+     "path": "src/engine/tools/handlers/operations.ts",
+     "qualifiedName": "IssueService.checkLabels"
+    },
+    {
+     "path": "src/engine/record/issues.ts",
+     "qualifiedName": "IssueRepository.createIssue"
+    }
+   ],
+   "areas": [
+    "engine",
+    "mcp-tools",
+    "workspace",
+    "record"
+   ]
+  },
+  {
+   "name": "Paper claim review",
+   "body": "paper_evaluate reads the paper, its claim registry and its data at one commit, never the working tree. reviewStructure builds the argument graph, evaluateClaims computes each claim's verdict from the data, and propagateVerdicts makes a claim untested when one it rests on is not supported. checkNorms adds the reporting rules, and renderReport writes the result. No model is called; paper_scan stops before the verdicts. Also asked as: How are a manuscript's numbers, statistics and citations fact-checked against CSV results, and why is my finding refuted?",
+   "designPage": {
+    "path": "docs/architecture/PAPER_REVIEW.md",
+    "heading": "1-code-decides-every-verdict"
+   },
+   "steps": [
+    {
+     "path": "src/engine/tools/handlers/paper-review.ts",
+     "qualifiedName": "paperEvaluate"
+    },
+    {
+     "path": "src/engine/tools/handlers/paper-review.ts",
+     "qualifiedName": "evaluatePaper"
+    },
+    {
+     "path": "src/engine/tools/handlers/paper-review.ts",
+     "qualifiedName": "readAtCommit"
+    },
+    {
+     "path": "src/engine/paper/review.ts",
+     "qualifiedName": "reviewStructure"
+    },
+    {
+     "path": "src/engine/paper/semantic.ts",
+     "qualifiedName": "evaluateClaims"
+    },
+    {
+     "path": "src/engine/paper/propagation.ts",
+     "qualifiedName": "propagateVerdicts"
+    },
+    {
+     "path": "src/engine/paper/norms.ts",
+     "qualifiedName": "checkNorms"
+    },
+    {
+     "path": "src/engine/paper/report.ts",
+     "qualifiedName": "renderReport"
+    }
+   ],
+   "areas": [
+    "engine",
+    "mcp-tools",
+    "paper-review"
+   ]
+  },
+  {
+   "name": "Permission check",
+   "body": "One table, PERMISSIONS, names every permission, and one check, default deny, decides who holds it: requirePermission for a tool call, mayTake for the command line. A project's grants and revokes in the record change the defaults. The Human's own steps, such as a waiver or a freeze, also need a terminal where the Human types yes, which HumanGate asks for. Also asked as: Who is allowed to do what: access control, authorization, roles' rights, \"not allowed\" errors, and actions only a person can approve or confirm.",
+   "designPage": {
+    "path": "docs/architecture/PERMISSIONS.md",
+    "heading": null
+   },
+   "steps": [
+    {
+     "path": "src/engine/gates/permissions.ts",
+     "qualifiedName": "PERMISSIONS"
+    },
+    {
+     "path": "src/engine/gates/permissions.ts",
+     "qualifiedName": "requirePermission"
+    },
+    {
+     "path": "src/engine/gates/permissions.ts",
+     "qualifiedName": "mayTake"
+    },
+    {
+     "path": "src/engine/gates/human-only.ts",
+     "qualifiedName": "humanOnlyStep"
+    },
+    {
+     "path": "src/cli/dispatch/human-gate.ts",
+     "qualifiedName": "HumanGate"
+    }
+   ],
+   "areas": [
+    "engine",
+    "gates",
+    "cli"
+   ]
+  },
+  {
+   "name": "Project init",
+   "body": "InitRun asks nothing. It picks the installed hosts, runs git init in a folder that holds no repo, and has each adapter write its wiring. It then registers a workspace's repos, installs the push gates, ties the project to the running program and stores each host's role. Last it indexes the code graph. It sets no base branch or checks, which the planner fills in at the first session. Also asked as: How do I onboard or bootstrap a new repository, what does first-time installation create, and why are my options still blank afterwards?",
+   "designPage": {
+    "path": "docs/flows/2_ONBOARD.md",
+    "heading": "init-asks-nothing"
+   },
+   "steps": [
+    {
+     "path": "src/cli/commands/setup/init-run.ts",
+     "qualifiedName": "InitRun.run"
+    },
+    {
+     "path": "src/cli/commands/setup/init-run.ts",
+     "qualifiedName": "InitRun.chooseHosts"
+    },
+    {
+     "path": "src/cli/commands/setup/init-run.ts",
+     "qualifiedName": "InitRun.wire"
+    },
+    {
+     "path": "src/adapters/claude-code/index.ts",
+     "qualifiedName": "ClaudeCodeAdapter.setup"
+    },
+    {
+     "path": "src/cli/commands/setup/init-run.ts",
+     "qualifiedName": "InitRun.registerRepos"
+    },
+    {
+     "path": "src/engine/gates/push-gate-hooks.ts",
+     "qualifiedName": "installPushGates"
+    },
+    {
+     "path": "src/cli/commands/setup/init-run.ts",
+     "qualifiedName": "InitRun.tieToProgram"
+    },
+    {
+     "path": "src/cli/commands/setup/run.ts",
+     "qualifiedName": "SetupRun.indexCodeGraph"
+    }
+   ],
+   "areas": [
+    "cli",
+    "host-adapters",
+    "engine",
+    "gates"
+   ]
+  },
+  {
+   "name": "Project setting change",
+   "body": "The config file holds each setting in force. SettingsService.set merges what the call gives with the current values, and writeSettings checks them together in one transaction: a refused value stores nothing. replaceSettings records each change as history, then writes the whole file and puts it back if the transaction rolls back. A read checks a hand-edited file by the same rules and names the bad line. Also asked as: Where is config.toml saved and validated, and why was my option, preference or manual edit rejected as invalid?",
+   "designPage": {
+    "path": "docs/architecture/CONFIG.md",
+    "heading": "project-settings-live-in-a-config-file"
+   },
+   "steps": [
+    {
+     "path": "src/engine/tools/handlers/settings.ts",
+     "qualifiedName": "SettingsService.set"
+    },
+    {
+     "path": "src/engine/workspace/settings.ts",
+     "qualifiedName": "writeSettings"
+    },
+    {
+     "path": "src/engine/workspace/setting-validation.ts",
+     "qualifiedName": "validateSetting"
+    },
+    {
+     "path": "src/engine/workspace/settings.ts",
+     "qualifiedName": "replaceSettings"
+    },
+    {
+     "path": "src/engine/workspace/config-file.ts",
+     "qualifiedName": "writeConfigFile"
+    },
+    {
+     "path": "src/engine/workspace/settings.ts",
+     "qualifiedName": "readSettings"
+    },
+    {
+     "path": "src/engine/workspace/config-file.ts",
+     "qualifiedName": "readConfigFile"
+    }
+   ],
+   "areas": [
+    "engine",
+    "mcp-tools",
+    "workspace"
+   ]
+  },
+  {
+   "name": "Pull request end settles the work",
+   "body": "When the syncer folds a merged or closed pull request, settleFeatureByPullRequest moves its feature branch to merged or closed and closes the tasks whose commit the merged head holds. A merge at an older commit than the tip keeps the branch open and names the commits not delivered. closeIssuesIfDone then closes an issue only when its work is on the base branch and its body lists required outcomes with none unmet. Also asked as: After a PR is merged or rejected on GitHub, what gets finished automatically, and why is my ticket or branch still open?",
+   "designPage": {
+    "path": "docs/architecture/ISSUES.md",
+    "heading": "closing-an-issue"
+   },
+   "steps": [
+    {
+     "path": "src/syncer/fold.ts",
+     "qualifiedName": "Folder"
+    },
+    {
+     "path": "src/engine/tools/handlers/pull-request-state.ts",
+     "qualifiedName": "settleFeatureByPullRequest"
+    },
+    {
+     "path": "src/engine/tools/handlers/pull-request-state.ts",
+     "qualifiedName": "undeliveredCommits"
+    },
+    {
+     "path": "src/engine/tools/handlers/pull-request-state.ts",
+     "qualifiedName": "closeHeldTasks"
+    },
+    {
+     "path": "src/engine/tools/handlers/issue-close.ts",
+     "qualifiedName": "closeIssuesIfDone"
+    },
+    {
+     "path": "src/engine/record/required-outcomes.ts",
+     "qualifiedName": ""
+    }
+   ],
+   "areas": [
+    "syncer",
+    "engine",
+    "mcp-tools",
+    "record"
+   ]
+  },
+  {
+   "name": "Push gate",
+   "body": "Git's pre-push hook runs judgePush. A push to the base branch goes only when a review pass or a Human waiver covers every commit it brings. A push that deletes an open feature branch or rewrites its history is refused, but for tmb's own lease push. Other refs, and repos the workspace does not register, are not judged. The decision is recorded before and after judging, and an unreadable record denies; a missing one allows and says so. Also asked as: Why was my git push blocked or rejected, and how are unreviewed code on main, force pushes and branch deletion prevented?",
+   "designPage": {
+    "path": "docs/flows/3_GIT.md",
+    "heading": "the-push-gate-at-gits-own-hook"
+   },
+   "steps": [
+    {
+     "path": "src/engine/gates/push-gate-hooks.ts",
+     "qualifiedName": "installPushGate"
+    },
+    {
+     "path": "src/cli/commands/pre-push.ts",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/engine/hooks/push-gate.ts",
+     "qualifiedName": "judgePush"
+    },
+    {
+     "path": "src/engine/hooks/push-gate.ts",
+     "qualifiedName": "PushJudge"
+    },
+    {
+     "path": "src/engine/tools/handlers/review-coverage.ts",
+     "qualifiedName": "coveredCommits"
+    }
+   ],
+   "areas": [
+    "engine",
+    "gates",
+    "cli",
+    "mcp-tools"
+   ]
+  },
+  {
+   "name": "Record schema upgrade",
+   "body": "openStore compares the file's user_version with SCHEMA_VERSION, the number of SCHEMA_STEPS. An older record runs every missing step in one transaction, then a foreign key check, and is signed with the version and program that wrote it. A newer record is refused. A new schema change adds one step, in an upgrade-*.ts file, at the end of SCHEMA_STEPS; a step's code is frozen and never reads today's projections. Also asked as: How does the database migrate to a new format, how do I add a column or table, and why won't an outdated program open it?",
+   "designPage": {
+    "path": "docs/architecture/TRAJECTORY.md",
+    "heading": "schema-migration-policy"
+   },
+   "steps": [
+    {
+     "path": "src/engine/record/open.ts",
+     "qualifiedName": "openStore"
+    },
+    {
+     "path": "src/engine/record/open.ts",
+     "qualifiedName": "upgrade"
+    },
+    {
+     "path": "src/engine/record/schema.ts",
+     "qualifiedName": "SCHEMA_STEPS"
+    },
+    {
+     "path": "src/engine/record/schema.ts",
+     "qualifiedName": "runStep"
+    },
+    {
+     "path": "src/engine/record/newer-record.ts",
+     "qualifiedName": "newerRecordMessage"
+    }
+   ],
+   "areas": [
+    "engine",
+    "record"
+   ]
+  },
+  {
+   "name": "Record write path",
+   "body": "Every change to the record is an event: EventLog.append checks the writer and values, inserts one row in events and applies it to the projection table in the same transaction. EventLog.write is the one place a write transaction opens, and it refuses when a newer tmb has reshaped the record. The projections can be rebuilt by replaying events in id order. Also asked as: How is data saved to the database: event sourcing, audit history, append-only log, commits and rollbacks, and restoring tables from history?",
+   "designPage": {
+    "path": "docs/architecture/TRAJECTORY.md",
+    "heading": "4-the-engine-is-the-only-writer"
+   },
+   "steps": [
+    {
+     "path": "src/engine/record/event-log.ts",
+     "qualifiedName": "EventLog.append"
+    },
+    {
+     "path": "src/engine/record/event-log.ts",
+     "qualifiedName": "EventLog.write"
+    },
+    {
+     "path": "src/engine/record/projections.ts",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/engine/record/newer-record.ts",
+     "qualifiedName": "assertRecordNotNewer"
+    },
+    {
+     "path": "src/engine/record/event-log.ts",
+     "qualifiedName": "EventLog.rebuildProjections"
+    }
+   ],
+   "areas": [
+    "engine",
+    "record"
+   ]
+  },
+  {
+   "name": "Remote sync",
+   "body": "syncProject polls each repo whose sync is on, by the settings of the repo that decides for a shared remote. readRemote reads the changed pages of each list through the user's gh, and Folder.fold writes issues, comments, milestones and pull requests into the mirror as events, linking them to local work. Issues whose work is done close after the fold. The remote wins for what it holds. Also asked as: How do GitHub tickets and PRs get pulled in or refreshed in the background, and why is something changed online missing or outdated here?",
+   "designPage": {
+    "path": "docs/architecture/TRAJECTORY.md",
+    "heading": "when-the-syncer-runs"
+   },
+   "steps": [
+    {
+     "path": "src/syncer/sync.ts",
+     "qualifiedName": "syncTrigger"
+    },
+    {
+     "path": "src/syncer/sync.ts",
+     "qualifiedName": "syncProject"
+    },
+    {
+     "path": "src/syncer/reader.ts",
+     "qualifiedName": "readRemote"
+    },
+    {
+     "path": "src/syncer/transport.ts",
+     "qualifiedName": "askThroughGh"
+    },
+    {
+     "path": "src/syncer/fold.ts",
+     "qualifiedName": "Folder.fold"
+    },
+    {
+     "path": "src/engine/record/mirror.ts",
+     "qualifiedName": "MirrorRepository"
+    },
+    {
+     "path": "src/syncer/fold.ts",
+     "qualifiedName": "Folder.closeSettledIssues"
+    }
+   ],
+   "areas": [
+    "syncer",
+    "engine",
+    "record"
+   ]
+  },
+  {
+   "name": "Role on another host",
+   "body": "When a role is set to another host, RoleStarter starts that host's program with a start line and a start id in its environment. The new session claims the run with that line, through EventRules.claim, by the same rules a subagent starts by. When the process ends, recordHostRun stores what the host reported and ends the run and session if the host raised no end. Also asked as: How can a different AI tool, such as Codex instead of Claude, be launched to do the coding or reviewing as an external process?",
+   "designPage": {
+    "path": "docs/architecture/ADAPTERS.md",
+    "heading": "a-worker-or-reviewer-on-another-host"
+   },
+   "steps": [
+    {
+     "path": "src/engine/tools/handlers/start-on.ts",
+     "qualifiedName": "hostStartOf"
+    },
+    {
+     "path": "src/cli/commands/role-start.ts",
+     "qualifiedName": "RoleStarter.start"
+    },
+    {
+     "path": "src/engine/hooks/host-run.ts",
+     "qualifiedName": "roleStartEnvironment"
+    },
+    {
+     "path": "src/engine/hooks/decide.ts",
+     "qualifiedName": "EventRules.claim"
+    },
+    {
+     "path": "src/engine/hooks/host-run.ts",
+     "qualifiedName": "recordHostRun"
+    }
+   ],
+   "areas": [
+    "engine",
+    "mcp-tools",
+    "cli",
+    "gates"
+   ]
+  },
+  {
+   "name": "Role prompts become agent files",
+   "body": "Shipped roles come from prompts/roles and created ones from the record. subagentRolesOf adds each role's permissions, attached skills and the model the project set for that host, and withRules ends its prompt with the shared rules. writeRoleFiles then has every host set up here write its own agent files, after a role or a role model changes. A host that cannot be written is reported, and the change stays recorded. Also asked as: How do I create a custom subagent or change which LLM the worker or reviewer uses, and where are its instructions generated?",
+   "designPage": {
+    "path": "docs/architecture/ADAPTERS.md",
+    "heading": "each-role-runs-on-its-own-model"
+   },
+   "steps": [
+    {
+     "path": "src/engine/tools/handlers/roles.ts",
+     "qualifiedName": "roleCreate"
+    },
+    {
+     "path": "src/engine/team/roles.ts",
+     "qualifiedName": "createdSubagentRole"
+    },
+    {
+     "path": "src/engine/team/prompt-files.ts",
+     "qualifiedName": "withRules"
+    },
+    {
+     "path": "src/engine/team/roles.ts",
+     "qualifiedName": "subagentRolesOf"
+    },
+    {
+     "path": "src/engine/team/roles.ts",
+     "qualifiedName": "withRoleModels"
+    },
+    {
+     "path": "src/adapters/role-files.ts",
+     "qualifiedName": "writeRoleFiles"
+    },
+    {
+     "path": "src/adapters/claude-code/index.ts",
+     "qualifiedName": "ClaudeCodeAdapter.writeRoles"
+    }
+   ],
+   "areas": [
+    "engine",
+    "mcp-tools",
+    "sessions-team",
+    "host-adapters"
+   ]
+  },
+  {
+   "name": "Session start context",
+   "body": "At a session start the hook command calls the engine, which answers with the role and the project's state: open work, what needs attention, outside changes and the project map, cut to fit a budget. The same command starts the remote listener and the daily price copy in processes of their own, so no session waits for them. Also asked as: What does the agent see or get told when a new chat opens, such as the welcome summary, status briefing or injected prompt?",
+   "designPage": {
+    "path": "docs/flows/1_INSTALL.md",
+    "heading": "session-start"
+   },
+   "steps": [
+    {
+     "path": "src/cli/commands/hook.ts",
+     "qualifiedName": ""
+    },
+    {
+     "path": "src/engine/hooks/session-start.ts",
+     "qualifiedName": "sessionStartContext"
+    },
+    {
+     "path": "src/engine/session/open-work.ts",
+     "qualifiedName": "openWork"
+    },
+    {
+     "path": "src/engine/session/needs-attention.ts",
+     "qualifiedName": "needsAttention"
+    },
+    {
+     "path": "src/engine/session/outside-changes.ts",
+     "qualifiedName": "takeOutsideChanges"
+    },
+    {
+     "path": "src/engine/session/fit.ts",
+     "qualifiedName": "fitted"
+    },
+    {
+     "path": "src/syncer/listener.ts",
+     "qualifiedName": "startListener"
+    },
+    {
+     "path": "src/syncer/price-copy.ts",
+     "qualifiedName": "startPriceCopy"
+    }
+   ],
+   "areas": [
+    "cli",
+    "engine",
+    "gates",
+    "sessions-team",
+    "syncer"
+   ]
+  },
+  {
+   "name": "Strangers' words are withheld",
+   "body": "Who wrote a remote post decides what an agent sees. postRow trusts the project's account and an owner, member or collaborator; anyone else is a stranger. TextWithholder leaves a stranger's words out of issue, comment, pull request and review answers, with a textWithheld note, the login and the link. The session's text hides their titles too. The record keeps every word. Also asked as: Why is a ticket's description empty or hidden from the AI, and how is prompt injection from untrusted outside contributors prevented?",
+   "designPage": {
+    "path": "docs/architecture/ISSUES.md",
+    "heading": "who-wrote-a-post-decides-what-the-planner-does-with-it"
+   },
+   "steps": [
+    {
+     "path": "src/engine/record/post-row.ts",
+     "qualifiedName": "postRow"
+    },
+    {
+     "path": "src/engine/session/post-author.ts",
+     "qualifiedName": "writerOf"
+    },
+    {
+     "path": "src/engine/session/post-author.ts",
+     "qualifiedName": "strangerOf"
+    },
+    {
+     "path": "src/engine/tools/handlers/withhold.ts",
+     "qualifiedName": "TextWithholder"
+    },
+    {
+     "path": "src/engine/tools/handlers/operations.ts",
+     "qualifiedName": "IssueService.get"
+    },
+    {
+     "path": "src/engine/tools/handlers/operations.ts",
+     "qualifiedName": "IssueService.search"
+    },
+    {
+     "path": "src/engine/session/post-author.ts",
+     "qualifiedName": "titleOf"
+    }
+   ],
+   "areas": [
+    "engine",
+    "record",
+    "sessions-team",
+    "mcp-tools"
+   ]
+  },
+  {
+   "name": "Task close and fold",
+   "body": "A close needs every criterion marked done and the work committed. When the feature branch moved on, the task is rebased onto its tip first, so the checks run once, on the commit that lands. Then one transaction marks the task done, ends its runs and fast-forwards the feature branch; any failure undoes the move and the rebase. The worktree is removed and the feature branch is pushed as a backup. Also asked as: How is finished work submitted and merged into the feature branch, and why can't I complete it when tests fail or conflicts appear?",
+   "designPage": {
+    "path": "docs/flows/3_WORKFLOW.md",
+    "heading": "safe-close"
+   },
+   "steps": [
+    {
+     "path": "src/engine/tools/handlers/tasks.ts",
+     "qualifiedName": "TaskService.closeTask"
+    },
+    {
+     "path": "src/engine/tools/handlers/task-checklist.ts",
+     "qualifiedName": "requireEveryMark"
+    },
+    {
+     "path": "src/engine/tools/handlers/task-close.ts",
+     "qualifiedName": "committedHead"
+    },
+    {
+     "path": "src/engine/tools/handlers/fold.ts",
+     "qualifiedName": "rebaseOnto"
+    },
+    {
+     "path": "src/engine/tools/handlers/task-close.ts",
+     "qualifiedName": "checkCommit"
+    },
+    {
+     "path": "src/engine/tools/handlers/fold.ts",
+     "qualifiedName": "moveFeature"
+    },
+    {
+     "path": "src/engine/tools/handlers/fold-checkout-cleanup.ts",
+     "qualifiedName": "removeTaskCheckout"
+    },
+    {
+     "path": "src/engine/tools/handlers/fold.ts",
+     "qualifiedName": "backupPush"
+    }
+   ],
+   "areas": [
+    "engine",
+    "mcp-tools"
+   ]
+  },
+  {
+   "name": "Task start",
+   "body": "TaskService.start checks the freeze, the issue and the feature branch, cuts a task branch and worktree from the feature branch's tip, links the shared dependency folders, snapshots the main folder and writes the task as in progress in one transaction. A failed write removes the worktree. It then moves the issue to In progress and returns the brief. With reopen it takes an existing task back instead. Also asked as: How is a new job assigned to a coder, with its own isolated working copy, and how is finished or failed work resumed?",
+   "designPage": {
+    "path": "docs/flows/3_GIT.md",
+    "heading": "starting-a-task"
+   },
+   "steps": [
+    {
+     "path": "src/engine/tools/handlers/tasks.ts",
+     "qualifiedName": "TaskService.start"
+    },
+    {
+     "path": "src/engine/workspace/shared-folders.ts",
+     "qualifiedName": "SharedFolders"
+    },
+    {
+     "path": "src/engine/tools/handlers/main-folder.ts",
+     "qualifiedName": "snapshotMainFolder"
+    },
+    {
+     "path": "src/engine/tools/handlers/issue-status.ts",
+     "qualifiedName": "moveIssues"
+    },
+    {
+     "path": "src/engine/tools/handlers/task-brief.ts",
+     "qualifiedName": ""
+    }
+   ],
+   "areas": [
+    "engine",
+    "mcp-tools",
+    "workspace"
+   ]
+  },
+  {
+   "name": "Which setting value wins",
+   "body": "A repo's own value wins over the workspace's, and tmb's default comes last. settingsOf gives a repo's account, attribution, merger and sync, with sync laid over key by key; other settings have a reader each. A label, type or field list set to remote is resolved by listsInForce from the last read of the repo's remote. An unread label list falls back to tmb's default. Also asked as: Why does one repository ignore the global configuration, and what is the override, precedence or inheritance order in a multi-project folder?",
+   "designPage": {
+    "path": "docs/architecture/CONFIG.md",
+    "heading": "which-value-wins"
+   },
+   "steps": [
+    {
+     "path": "src/engine/workspace/settings.ts",
+     "qualifiedName": "settingsOf"
+    },
+    {
+     "path": "src/engine/workspace/settings.ts",
+     "qualifiedName": "syncOf"
+    },
+    {
+     "path": "src/engine/workspace/sync-preset.ts",
+     "qualifiedName": "syncOverridden"
+    },
+    {
+     "path": "src/engine/workspace/lists-in-force.ts",
+     "qualifiedName": "listsInForce"
+    },
+    {
+     "path": "src/engine/workspace/kept-lists.ts",
+     "qualifiedName": "keptListsOf"
+    },
+    {
+     "path": "src/engine/workspace/label-list.ts",
+     "qualifiedName": "labelListInForce"
+    }
+   ],
+   "areas": [
+    "engine",
+    "workspace"
+   ]
+  }
+ ],
+ "areas": [
+  {
+   "name": "tests",
+   "purpose": "Test code: every file the test rule matches, by the common conventions of each language.",
+   "include": []
+  },
+  {
+   "name": "build-release",
+   "purpose": "Build, install, packaging and release scripts, CI workflows and root tool config",
+   "include": [
+    {
+     "pattern": "scripts"
+    },
+    {
+     "pattern": "packaging"
+    },
+    {
+     "pattern": "probe"
+    },
+    {
+     "pattern": ".github"
+    },
+    {
+     "pattern": "package.json"
+    },
+    {
+     "pattern": "tsconfig.json"
+    },
+    {
+     "pattern": "bunfig.toml"
+    },
+    {
+     "pattern": ".dependency-cruiser.json"
+    },
+    {
+     "pattern": "zensical.toml"
+    },
+    {
+     "pattern": ".gitattributes"
+    },
+    {
+     "pattern": ".gitignore"
+    }
+   ]
+  },
+  {
+   "name": "cli",
+   "purpose": "The tmb command line: entry, command table, dispatch and self-update",
+   "include": [
+    {
+     "pattern": "src/cli"
+    }
+   ]
+  },
+  {
+   "name": "dashboard",
+   "purpose": "Local web dashboard over the project's record, server and web UI",
+   "include": [
+    {
+     "pattern": "src/dashboard"
+    }
+   ]
+  },
+  {
+   "name": "dashboard-server",
+   "purpose": "The dashboard's local HTTP server: routes and its reads of the record and the code graph",
+   "include": [
+    {
+     "pattern": "src/dashboard"
+    }
+   ]
+  },
+  {
+   "name": "dashboard-web",
+   "purpose": "The dashboard's browser page: views, shared components, theme and API client",
+   "include": [
+    {
+     "pattern": "src/dashboard/web"
+    }
+   ]
+  },
+  {
+   "name": "doc-rules",
+   "purpose": "The doc review's mechanical scan of docs, prompts and skills: retired names, dead paths, wrong counts",
+   "include": [
+    {
+     "pattern": "src/engine/rules"
+    }
+   ]
+  },
+  {
+   "name": "docs",
+   "purpose": "Design of record, flows, contributing guides and user reference",
+   "include": [
+    {
+     "pattern": "docs"
+    },
+    {
+     "pattern": "*.md"
+    }
+   ]
+  },
+  {
+   "name": "engine",
+   "purpose": "The engine: record, code graph, MCP tools, gates and workspace logic",
+   "include": [
+    {
+     "pattern": "src/engine"
+    }
+   ]
+  },
+  {
+   "name": "feedback",
+   "purpose": "Bug report drafting and sending to tmb's maintainers",
+   "include": [
+    {
+     "pattern": "src/engine/feedback"
+    }
+   ]
+  },
+  {
+   "name": "gates",
+   "purpose": "Gates and hooks that allow or deny agent actions",
+   "include": [
+    {
+     "pattern": "src/engine/gates"
+    },
+    {
+     "pattern": "src/engine/hooks"
+    }
+   ]
+  },
+  {
+   "name": "graph-loader",
+   "purpose": "Finds and loads the installed code-graph copy and opens each repo's graph file; the graph itself is built by the code-graph program",
+   "include": [
+    {
+     "pattern": "src/engine/graph"
+    }
+   ]
+  },
+  {
+   "name": "host-adapters",
+   "purpose": "Host adapters that wire tmb into a coding-agent host such as Claude Code",
+   "include": [
+    {
+     "pattern": "src/adapters"
+    }
+   ]
+  },
+  {
+   "name": "mcp-tools",
+   "purpose": "The MCP tool server's tools that agents call",
+   "include": [
+    {
+     "pattern": "src/engine/tools"
+    }
+   ]
+  },
+  {
+   "name": "paper-review",
+   "purpose": "Checks a research paper's claims against its registry, committed data and reporting norms",
+   "include": [
+    {
+     "pattern": "src/engine/paper"
+    }
+   ]
+  },
+  {
+   "name": "prompts",
+   "purpose": "Role, rule and skill templates that tmb init wires into a host",
+   "include": [
+    {
+     "pattern": "prompts"
+    }
+   ]
+  },
+  {
+   "name": "record",
+   "purpose": "The project record in SQLite: event log, projections, repositories per kind and the schema upgrade steps",
+   "include": [
+    {
+     "pattern": "src/engine/record"
+    }
+   ]
+  },
+  {
+   "name": "sessions-team",
+   "purpose": "Session start, roles and team models",
+   "include": [
+    {
+     "pattern": "src/engine/session"
+    },
+    {
+     "pattern": "src/engine/team"
+    }
+   ]
+  },
+  {
+   "name": "shared",
+   "purpose": "Values and small functions the engine or the dashboard's server share with the browser page; they import nothing heavy",
+   "include": [
+    {
+     "pattern": "src/*.ts"
+    }
+   ]
+  },
+  {
+   "name": "syncer",
+   "purpose": "Reads the remote's issues, pull requests, checks and prices into the record, and writes mirrored issue changes back",
+   "include": [
+    {
+     "pattern": "src/syncer"
+    }
+   ]
+  },
+  {
+   "name": "workspace",
+   "purpose": "Repos, worktrees, git and OS platform handling",
+   "include": [
+    {
+     "pattern": "src/engine/workspace"
+    },
+    {
+     "pattern": "src/engine/platform"
+    }
+   ]
+  }
+ ],
+ "queries": [
+  {
+   "set": "concepts, first set",
+   "query": "database migration",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "schema version",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "What happens when my project database is from an older release?",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does the program upgrade its stored data format?",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Refuse to open a database written by a newer version with a clearer message",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Upgrading the local database fails halfway and leaves missing tables",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "CI failures",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "failing tests history",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does it find out which tests failed on a pull request?",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Where can I see past CI failures and what work caused them?",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Failed CI jobs show no test names for GitHub Actions logs",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Link each broken build to the task that probably caused it",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "starting a task",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "worktree setup",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "What happens when a new piece of work is kicked off?",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does a new worktree get its node_modules without reinstalling?",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "New task worktree is missing dependencies because the lockfile differs",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Set the issue to in progress as soon as work on it begins",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "finishing a task",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "merge task branch",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "What must be true before a worker can mark its task complete?",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does finished work get merged into the feature branch?",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Closing a task hits a rebase conflict and leaves the worktree dirty",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Remove the leftover worktree and branch after a task is done",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "module boundaries",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "import rules",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Which parts of the codebase are allowed to import each other?",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How are circular dependencies between components prevented?",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Lint should fail when the engine imports something from the dashboard",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Let a new top-level component be used only through its entry file",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "editing GitHub issues",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "update remote issue",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does a local change to an issue get to GitHub?",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "What happens if GitHub rejects my edit to an issue?",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Issue label changed locally but never shows up on GitHub",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Push status changes to the GitHub issue before saving them locally",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "session startup",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "opening context",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "What does the agent get told when I open a new chat?",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does a fresh session know what work was left unfinished?",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Session start message is too long and gets cut off by the host",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Tell the agent at startup about issues I edited while it was away",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "code review verdict",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "branch review",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does a reviewer pass or fail a whole feature branch?",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "What stops a reviewer from changing code while reviewing it?",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Reviewer can submit a pass without answering every checklist item",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Require a new review when the branch is behind the base branch",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "subagent lifecycle",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "agent run tracking",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does it know when a subagent started and stopped?",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How is a worker agent matched to the task it is working on?",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Worker run stays open forever after the subagent has stopped",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Block a worker from launching when its task is not open",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "PR merged",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "auto-close issues",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "What happens to the feature and its issues after the pull request merges?",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "When does an issue get closed automatically?",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Issue stays open after its pull request was merged",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Do not close an issue while its required outcomes are still unchecked",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "tool call handling",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "MCP request dispatch",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "What happens between an agent calling a tool and getting the answer?",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Why do long tool responses get cut off?",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Tool output over the size limit is truncated without saying how to continue",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Fetch an issue from GitHub when a tool mentions one we lack",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "cross-host agents",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "run on Codex",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Can the planner in Claude Code launch a worker on another vendor's agent?",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does a reviewer get run by a different coding assistant?",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Reviewer launched on another host is not linked to its run",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Save what the other host reported after a role finishes there",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "role permissions",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "human-only commands",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Who is allowed to do what, and where is that decided?",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does it make sure a person, not an agent, confirms a command?",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Agent can run a command that only the human should approve",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Let a custom role be granted the right to edit issues",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "GitHub sync",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "polling GitHub",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How do issues and pull requests from GitHub get into the local database?",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How often does it check GitHub, and what about rate limits?",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Sync misses issues that were deleted or transferred on GitHub",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Avoid downloading everything again when nothing changed on GitHub",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "token cost",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "model pricing",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How is the dollar cost of an agent run worked out?",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Where do the model prices come from and how often are they refreshed?",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Cost is missing for runs that used a newly released model",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Count cached tokens at their own rate when computing spend",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "stale code graph",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "index refresh",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does the code index stay up to date with new commits?",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "What happens if the code graph cannot be built for a repo?",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Code lookups return old results after switching to a task branch",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Reparse only changed files instead of rebuilding the whole code index",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "event sourcing",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "audit trail storage",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How are changes saved, and can current state be rebuilt from history?",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Is every write to the database kept as an event?",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Rebuilt tables do not match the live data after replaying events",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Stop an old running process from writing after the database was upgraded",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "self-update",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "hot reload version",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does the program update itself while a session is still open?",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Do I need to restart my session after installing a new version?",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Tools keep running the old version after an update was installed",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Tell the model which tools changed after switching to a new build",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "git push protection",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "pre-push hook",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Why was my push to the main branch refused?",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "How does it stop unreviewed commits from reaching the base branch?",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Push rejected although the commits were already reviewed and squashed",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, first set",
+   "query": "Block force pushes that rewrite a feature branch",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "database upgrade",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "schema migrations",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What happens when the local data file was created by an older version?",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How does the tool react if a more recent release already changed the database layout?",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Add a new column to the stored tables",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Old binary crashes on a newer database instead of explaining",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "CI failures",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "red checks history",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How do we find out which tests broke on a pull request?",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Where do failing GitHub Actions results get saved and tied back to our work?",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Failed test names missing from CI report",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Show whether a broken build was later fixed by a rerun",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "starting a task",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "worktree setup",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What gets prepared when work on a new task begins?",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How does each worker get its own isolated copy of the repository?",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "New task checkout is missing shared dependency folders",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Keep a snapshot of uncommitted changes when kicking off work",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "finishing a task",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "merge on completion",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What happens when a worker says it is done?",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How does a completed change get from its own checkout into the feature branch?",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Rebase conflict when completing work leaves a mess",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Worktree not deleted after a task is closed",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "module boundaries",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "layering rules",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Which parts of the codebase are allowed to import which?",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Can the core engine depend on the web UI?",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Enforce that components are only used via their public index",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Break an import cycle between command line and engine",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "writing to GitHub",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "remote issue updates",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How are edits to an issue pushed back to GitHub?",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "When does the tool actually change something on the remote tracker?",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Issue stays open on GitHub after its work merged",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Editing labels locally overwrites changes made on the website",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "session startup",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "opening briefing",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What does the agent get told when a new conversation starts?",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How does a fresh session know what work was left unfinished?",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Startup summary is too long and gets truncated",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Alert the planner about edits people made while it was away",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "code review verdict",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "reviewer checklist",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How does the reviewer record pass or fail on a branch?",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What stops a reviewer from changing files and then approving?",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Reject approval when the branch is behind main",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Add a required item every review must tick off",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "subagent lifecycle",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "run tracking",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How are host hook events turned into allow or deny answers?",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What happens when a worker agent starts and later stops?",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Block a worker from launching without a valid task",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Agent run is never marked ended after it finishes",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "after PR merge",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "pull request closed",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How does a feature get marked delivered once its pull request lands?",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What happens to the linked issue when a PR is merged or rejected?",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Commits pushed after merge are silently lost",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Don't auto-close issues that still have unchecked outcomes",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "MCP tool dispatch",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "tool call handling",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What happens between an agent calling a tool and getting the reply?",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How are oversized responses trimmed before the model sees them?",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Register a new tool on the server",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Referencing a just-filed GitHub issue returns not found",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "cross-host agents",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "launch role elsewhere",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Can the planner run its reviewer on a different coding assistant?",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How does tmb know which spawned process belongs to which run when using another CLI?",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Worker started on Codex records no usage",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Add a command that starts a role on a second host",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "role permissions",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "human approval",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Which actions is each kind of agent allowed to perform?",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How do we stop an AI from running destructive commands meant only for people?",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Give the planner a new capability",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Uninstall should require typing yes in a real terminal",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "GitHub sync",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "polling remote",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How do issues and pull requests from GitHub get into the local record?",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How often is the remote checked and what is fetched?",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Deleted issues on GitHub still show up locally",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Sync fails quietly when the gh CLI is rate limited",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "token costs",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "pricing calculation",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How is the dollar amount for each agent run worked out?",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Where do model prices come from and how are they refreshed?",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Cost shows empty for a newly released model",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Split usage by day and context size for billing",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "graph freshness",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "stale index",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How does the code map stay current after new commits?",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What happens if the symbol database cannot be built or is corrupted?",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Lookups return outdated results inside a task branch",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Show a clear error when indexing the repo fails",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "event sourcing",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "append-only log",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How are changes written to storage and turned into current state?",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Can the tables be regenerated from history?",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Add a new kind of record with its own table",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Data differs after replaying all past events",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "self update",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "hot reload",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "How does a running session pick up a newly installed version without restarting?",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What gets rewired in a project after the program is upgraded?",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Tell the model which tools changed after upgrading",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "MCP connection drops when a new build is installed",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "push protection",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "git hook gate",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Why was my git push rejected?",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "What prevents unreviewed commits from landing on the main branch?",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Allow force push after a squash merge reopen",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, second set",
+   "query": "Install the pre-push check in every repo of a workspace",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Agent run lifecycle",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "subagent",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "what happens when an agent starts and stops",
+   "want": "Agent run lifecycle"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Code graph read",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "graph freshness",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how does a lookup get up-to-date code",
+   "want": "Code graph read"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Failed check traced to its work",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "ci failure",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "which task broke the build",
+   "want": "Failed check traced to its work"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Feature branch review",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "reviewer",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how is a branch approved before merging",
+   "want": "Feature branch review"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Hot update",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "upgrade",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how does tmb update itself while running",
+   "want": "Hot update"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "MCP tool call",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "mcp",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "what happens when an agent calls a tool",
+   "want": "MCP tool call"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Mirrored issue change",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "edit issue",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how is an issue changed on GitHub",
+   "want": "Mirrored issue change"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Module boundaries",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "imports",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "which module may depend on which",
+   "want": "Module boundaries"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Permission check",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "authorization",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "who is allowed to do what",
+   "want": "Permission check"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Pull request end settles the work",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "merge",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "what happens after a pull request is merged",
+   "want": "Pull request end settles the work"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Push gate",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "pre-push",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "why was my push refused",
+   "want": "Push gate"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Record schema upgrade",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "migration",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how is the database schema changed",
+   "want": "Record schema upgrade"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Record write path",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "event log",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how is data saved to the record",
+   "want": "Record write path"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Remote sync",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "syncer",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how does sync work",
+   "want": "Remote sync"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Role on another host",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "codex",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how do I run a worker on a different agent",
+   "want": "Role on another host"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Run cost and price",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "tokens",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how is the cost of a run calculated",
+   "want": "Run cost and price"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Session start context",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "session",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "what does an agent know when it starts",
+   "want": "Session start context"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Task close and fold",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "close task",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how is a finished task merged into the branch",
+   "want": "Task close and fold"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "Task start",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "worktree",
+   "want": "Task start"
+  },
+  {
+   "set": "concepts, dashboard",
+   "query": "how is a new task created",
+   "want": "Task start"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "syncer",
+   "want": "syncer"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "where is GitHub data imported",
+   "want": "syncer"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "gates",
+   "want": "gates"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "what blocks an agent from doing something",
+   "want": "gates"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "dashboard",
+   "want": "dashboard"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "where is the web page",
+   "want": "dashboard"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "record",
+   "want": "record"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "where is data stored",
+   "want": "record"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "host-adapters",
+   "want": "host-adapters"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "how is Claude Code supported",
+   "want": "host-adapters"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "prompts",
+   "want": "prompts"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "where are the instructions for agents",
+   "want": "prompts"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "feedback",
+   "want": "feedback"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "how are bug reports sent",
+   "want": "feedback"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "workspace",
+   "want": "workspace"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "how are several repos handled",
+   "want": "workspace"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "paper-review",
+   "want": "paper-review"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "how is a research paper checked",
+   "want": "paper-review"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "build-release",
+   "want": "build-release"
+  },
+  {
+   "set": "areas, dashboard",
+   "query": "how is a release built",
+   "want": "build-release"
+  }
+ ]
+}
