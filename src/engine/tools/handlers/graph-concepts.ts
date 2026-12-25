@@ -1,5 +1,5 @@
 // The concept tools: record a flow or a rule anchored to the code, remove one, and list or read them.
-import { areaFilter, CONCEPT_KINDS, type Concept, type ConceptKind, type ConceptName, conceptPage, type ConceptPageOptions, type ConceptPaging, getConcept, parseAnchor, removeConcept, UnknownAreaError, upsertConcept } from "../../graph/index.ts";
+import { CONCEPT_KINDS, type Concept, type ConceptKind, type ConceptName, conceptPage, type ConceptPageOptions, type ConceptPaging, getConcept, parseAnchor, removeConcept, symbolAreaFilter, UnknownAreaError, upsertConcept } from "../../graph/index.ts";
 import { asOneSentence, holdsAskedAs, splitAskedAs } from "../../../topic-search.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type GraphView, resolveRepo } from "../../workspace/index.ts";
@@ -131,7 +131,7 @@ export const graphConceptsSchema: InputSchema = {
     area: { type: "string", description: "Only concepts anchored in this area and those nested in it.", pattern: NOT_BLANK },
     names_only: { type: "boolean", description: "Each concept as name, kind, status and anchorCount." },
     gaps: { type: "string", description: "In the path or area, or the whole repo: files no concept anchors.", enum: ["files"] },
-    skip_areas: { type: "array", description: "With gaps: leave out these areas and those nested in them.", items: { type: "string", pattern: NOT_BLANK } },
+    skip_areas: { type: "array", description: "With gaps: leave out files these areas, or those nested in them, hold by pattern, not by a placed symbol.", items: { type: "string", pattern: NOT_BLANK } },
     limit: { type: "integer", description: "Rows per page.", minimum: 1, maximum: 200 },
     offset: { type: "integer", description: "Rows to skip, to read the next page.", minimum: 0, maximum: 1_000_000 },
     repo: REPO,
@@ -180,9 +180,12 @@ function listPage(view: GraphView, { names_only, gaps, skip_areas: skip = [], ..
 
 type GapsOptions = ConceptPageOptions & { gaps: "files" };
 
-/** A page of the files no concept anchors, those in the `skip` areas left out. code-graph pages before a filter could run, so every page is read and what is left is paged here. */
+/** A page of the files no concept anchors, those the `skip` areas hold by their patterns left out. code-graph pages before a filter could run, so every page is read and what is left is paged here. */
 function gapsOutside({ db, layer }: GraphView, skip: string[], options: GapsOptions): ConceptPaging & { files: string[] } {
-  const isKept = areaFilter(db, layer, { skip }) ?? (() => true);
+  const keepsSymbol = symbolAreaFilter(db, layer, { skip });
+  // areaFilter would also drop a file for one symbol an area places by name. A symbol nobody placed is only
+  // in the areas whose patterns hold its file, and no symbol has the empty name.
+  const isKept = (file: string) => keepsSymbol === null || keepsSymbol({ path: file, qualifiedName: "" });
   const kept: string[] = [];
   let limit = options.limit;
   for (let next: number | undefined = 0; next !== undefined; ) {

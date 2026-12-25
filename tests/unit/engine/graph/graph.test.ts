@@ -298,6 +298,22 @@ describe("concepts", () => {
       expect(await gaps({ skip_areas: ["pricing"], offset: 9 })).toMatchObject({ files: [], total: 3, more: 0 });
     });
 
+    test("gaps with skip_areas leaves out a file by the area's patterns, never by a symbol the area places by name", async () => {
+      commit(project, {
+        "src/money.py": "def add(a, b):\n    return a + b\n\n\nclass MoneyCase:\n    def check_add(self):\n        assert add(1, 2) == 3\n",
+        "src/pricing/rates.ts": "export function euRate(): number {\n  return 1.2;\n}\n",
+        "src/zone.ts": "export function zoneOf(): string {\n  return \"eu\";\n}\n",
+        "qa/totals.py": "def check_total():\n    assert True\n",
+        "tests/money.test.ts": "export const cases = [1];\n",
+      });
+      await graphAreaUpsert(store, PLANNER, { name: "tests", purpose: "The tests.", include: ["qa"], symbols: [{ path: "src/money.py", name: "MoneyCase" }] }, context());
+      await graphAreaUpsert(store, PLANNER, { name: "rates", purpose: "Rates.", include: ["src/pricing/rates.ts"], symbols: [{ path: "src/zone.ts", name: "zoneOf" }], parent: "pricing" }, context());
+      const filesOf = async (input: object) => (await conceptGaps(store, PLANNER, { gaps: "files", ...input }, context())).files;
+      expect(await filesOf({})).toEqual([".gitignore", "README.md", "qa/totals.py", "src/money.py", "src/pricing/README.md", "src/pricing/rates.ts", "src/zone.ts", "tests/money.test.ts"]);
+      expect(await filesOf({ skip_areas: ["tests"] })).toEqual([".gitignore", "README.md", "src/money.py", "src/pricing/README.md", "src/pricing/rates.ts", "src/zone.ts"]);
+      expect(await filesOf({ skip_areas: ["pricing"] })).toEqual([".gitignore", "README.md", "qa/totals.py", "src/money.py", "src/zone.ts", "tests/money.test.ts"]);
+    });
+
     test("gaps with skip_areas fills a page past the first 200 files the skipped area takes", async () => {
       commit(project, Object.fromEntries(Array.from({ length: 205 }, (_, i) => [`src/pricing/${i}.md`, "# Rate\n"])));
       expect(await conceptGaps(store, PLANNER, { gaps: "files", skip_areas: ["cart"], offset: 200 }, context())).toMatchObject({ total: 208, offset: 200, more: 0, files: { length: 8 } });
