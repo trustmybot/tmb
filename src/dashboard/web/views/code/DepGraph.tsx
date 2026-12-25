@@ -7,7 +7,7 @@ import { useApi } from '../../api/index.ts';
 import { Loading } from '../../shared/index.ts';
 import { ExpandingSearch } from '../../ui/index.ts';
 import { graphQuery, open } from './navigation.tsx';
-import { AreaLink, ConceptCardLine, ConceptList, ConceptTipLines } from './PassingConcepts.tsx';
+import { AreaLink, cardLineCount, ConceptCardLines, ConceptList, ConceptTipLines } from './PassingConcepts.tsx';
 import { FILE_EDGE_KINDS, type FileEdgeKind, type FileGraph, type PassingConcept } from './types.ts';
 const TOP = 44;
 const MAXSHOW = 4;
@@ -18,8 +18,8 @@ const LANE_HEAD = 36;
 const TIP_W = 320;
 const TIP_GAP = 6;
 const FOCUS_H = 96;
-/** What the focus card grows by when it names concepts: a text-xs line and the gap above it. */
-const FOCUS_CONCEPTS_H = 22;
+/** What the focus card grows by for each line of concepts: a text-xs line and the gap above it. */
+const FOCUS_CONCEPT_LINE_H = 22;
 
 const DASH: Record<FileEdgeKind, string> = {
   calls: '',
@@ -265,7 +265,7 @@ function layout(m: Model, focus: number, depth: number, expanded: Set<string>, W
     }
     H = Math.max(H, y);
   }
-  const fh = FOCUS_H + (m.files[focus]!.concepts.length > 0 ? FOCUS_CONCEPTS_H : 0);
+  const fh = FOCUS_H + cardLineCount(m.files[focus]!.concepts) * FOCUS_CONCEPT_LINE_H;
   H = Math.max(H, TOP + fh + 40);
   next.set(`n:${focus}`, { kind: 'focus', side: 0, id: focus, x: xs.get(0)!, y: Math.max(TOP, Math.min(H / 2 - fh / 2, 220, viewH - fh - CGAP)), w: fw, h: fh });
   visKey.set(focus, `n:${focus}`);
@@ -902,7 +902,7 @@ function GraphNode({
         </div>
         <div className={`truncate font-mono text-[11px] ${MUTED}`}>{n.dirPath}</div>
         {n.summary && <div className="truncate text-xs">Area: <AreaLink name={n.summary} /></div>}
-        <ConceptCardLine concepts={n.concepts} />
+        <ConceptCardLines concepts={n.concepts} />
       </div>
     );
   }

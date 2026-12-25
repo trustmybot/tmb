@@ -74,20 +74,23 @@ export function ConceptList({ concepts, label = 'Concepts' }: { concepts: Passin
   );
 }
 
-/** The focus card's one line: how many, then the first names, each cut short to share the room left. */
-export function ConceptCardLine({ concepts }: { concepts: PassingConcept[] }) {
-  if (concepts.length === 0) return null;
+/** How many lines `ConceptCardLines` draws, which the graph's layout makes room for. */
+export const cardLineCount = (concepts: PassingConcept[]) => Math.min(concepts.length, CARD_MAX + 1);
+
+/** The focus card's lines: one for each of the first concepts, its name cut short at the end, then how many more there are. */
+export function ConceptCardLines({ concepts }: { concepts: PassingConcept[] }) {
+  const rest = concepts.slice(CARD_MAX);
   return (
-    <div data-card-concepts className="flex min-w-0 shrink-0 items-center gap-1.5 text-xs" title={concepts.map(conceptText).join('\n')}>
-      <span className="shrink-0">Concepts: {concepts.length}</span>
+    <>
       {concepts.slice(0, CARD_MAX).map((concept) => (
-        <span key={concept.name} className="flex min-w-0 items-center gap-1">
+        <div key={concept.name} data-card-concept className="flex min-w-0 shrink-0 items-center gap-1.5 text-xs" title={conceptText(concept)}>
           <KindIcon kind={concept.kind} />
           <ConceptLink concept={concept} className="min-w-0 truncate" />
           {stateOf(concept) !== null && <span className="shrink-0">({stateOf(concept)})</span>}
-        </span>
+        </div>
       ))}
-    </div>
+      {rest.length > 0 && <div data-card-concept className={`shrink-0 text-xs ${MUTED}`} title={rest.map(conceptText).join('\n')}>and {rest.length} more</div>}
+    </>
   );
 }
 

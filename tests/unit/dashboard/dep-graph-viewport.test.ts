@@ -123,13 +123,24 @@ describe("a fan of edges into one node", () => {
 describe("the focused file's area and concepts", () => {
   const hrefs = ["#/code/areas?area=engine", "#/code/concepts?concept=Agent+run+lifecycle", "#/code/concepts?concept=One+writer"];
 
-  test("are on the focus card, which grows by their line, each cut short with its whole text as its title", () => {
+  test("are on the focus card, each linked with its whole text as its title", () => {
     const { card } = report;
-    expect(card.text).toContain("Area: engineConcepts: 2Agent run lifecycleOne writer(broken)");
+    expect(card.text).toContain("Area: engineAgent run lifecycleOne writer(broken)");
     expect(card.links.map((l) => l.href)).toEqual(hrefs);
     expect(card.links.map((l) => l.title)).toEqual(["engine", "Flow: Agent run lifecycle, steps 3 to 6 of 7", "Rule: One writer, broken"]);
     expect(card.icons).toEqual(["octicon-workflow", "octicon-law"]);
-    expect(card.height).toBe("118px");
+    expect(card.height).toBe("140px");
+  });
+
+  test("have a line each on the card with the kind's icon, two at most, then how many more", () => {
+    const flow = ["Agent run lifecycle", "octicon-workflow"];
+    const rule = ["One writer(broken)", "octicon-law"];
+    expect(report.cards.map((c) => c.lines.map((l) => [l.text, ...l.icons]))).toEqual([[], [flow], [flow, rule], [flow, rule, ["and 1 more"]], [flow, rule, ["and 2 more"]]]);
+  });
+
+  test("make the card and the graph around it taller by each line drawn", () => {
+    expect(report.cards.map((c) => c.height)).toEqual(["96px", "118px", "140px", "162px", "162px"]);
+    expect(report.cards.map((c) => c.laneHeight)).toEqual(["168px", "190px", "212px", "234px", "234px"]);
   });
 
   test("are in the side panel with their kind, steps and state by icon and word", () => {

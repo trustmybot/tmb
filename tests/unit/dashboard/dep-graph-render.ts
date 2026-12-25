@@ -2,7 +2,8 @@
 // a file with 288 dependents in a graph stage 1200 by 600 pixels, and prints as JSON what a user would
 // meet: which controls sit outside the scrolling columns, the columns' entries and edges before and
 // after the "Used by" column is scrolled to its end, the line of each kind of edge with the legend's
-// entries, and the hover card of a node.
+// entries, and the hover card of a node. Then it draws a file alone, once for each number of concepts
+// from none to four, for the focus card's lines and the room the layout gives them.
 //
 // Usage: bun dep-graph-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -34,6 +35,8 @@ export type DepGraphReport = {
   /** The focus card's text, links and height, and the side panel's text and links. */
   card: Named & { height: string };
   panel: Named;
+  /** By the number of concepts of a file alone in its graph: its card's lines and height, and its columns' height. */
+  cards: { lines: Named[]; height: string; laneHeight: string }[];
   tooltip: { classes: string[]; text: string; afterNodes: boolean } | null;
 };
 
@@ -43,6 +46,11 @@ type Named = { text: string; links: { text: string; href: string; title: string 
 export const FOCUS_CONCEPTS = [
   { name: "Agent run lifecycle", kind: "flow", status: "verified", steps: [3, 4, 5, 6], of: 7 },
   { name: "One writer", kind: "rule", status: "broken", steps: [1], of: 2 },
+];
+const CARD_CONCEPTS = [
+  ...FOCUS_CONCEPTS,
+  { name: "Remote sync", kind: "flow", status: "verified", steps: [1], of: 4 },
+  { name: "Two reviews", kind: "rule", status: "verified", steps: [1], of: 1 },
 ];
 const CALLER_CONCEPTS = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"].map((name) => ({ name, kind: "flow", status: "verified", steps: [2], of: 3 }));
 
@@ -116,14 +124,18 @@ async function main(): Promise<void> {
     import("node:fs"),
   ]);
   const { act } = react;
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
-  client.setQueryData([`graph/files?${graphQuery({}, null)}`], graph());
-  const root = dom.document.createElement("div");
-  dom.document.body.appendChild(root);
-  await act(async () => {
-    createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(DepGraph, { focus: FOCUS, repo: null })));
-  });
-  await act(() => settle());
+  const draw = async (data: object): Promise<El> => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
+    client.setQueryData([`graph/files?${graphQuery({}, null)}`], data);
+    const root = dom.document.createElement("div");
+    dom.document.body.appendChild(root);
+    await act(async () => {
+      createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(DepGraph, { focus: FOCUS, repo: null })));
+    });
+    await act(() => settle());
+    return root;
+  };
+  const root = await draw(graph());
 
   const scroller = (el: El | null) => el?.parentElement?.closest('[class*="overflow-y-auto"]') ?? null;
   const control = (el: El | null): ControlState => ({ present: el !== null, inScroller: el !== null && scroller(el) !== null });
@@ -171,6 +183,16 @@ async function main(): Promise<void> {
     icons: Array.from(el.querySelectorAll("svg"), (icon) => /octicon-[\w-]+/.exec(icon.getAttribute("class") ?? "")?.[0] ?? ""),
   });
   const card = root.querySelector("[data-focus-card]")!;
+  const cards: DepGraphReport["cards"] = [];
+  for (let n = 0; n <= CARD_CONCEPTS.length; n++) {
+    const alone = await draw({ commit: "abc", baseBranch: "main", files: [{ path: FOCUS, purpose: "engine", concepts: CARD_CONCEPTS.slice(0, n) }], edges: [] });
+    const aloneCard = alone.querySelector("[data-focus-card]")!;
+    cards.push({
+      lines: Array.from(aloneCard.querySelectorAll("[data-card-concept]"), named),
+      height: aloneCard.style.height,
+      laneHeight: alone.querySelector('[data-lane="uses"]')!.firstElementChild!.style.height,
+    });
+  }
   const report: DepGraphReport = {
     sectionClasses: section.className.split(/\s+/),
     viewportToken: /--tmb-graph-viewport:\s*([^;]+);/.exec(skin)?.[1] ?? "",
@@ -195,6 +217,7 @@ async function main(): Promise<void> {
     legend,
     card: { ...named(card), height: card.style.height },
     panel: named(root.querySelector("aside")!),
+    cards,
     tooltip: tip
       ? {
           classes: tip.className.split(/\s+/),
