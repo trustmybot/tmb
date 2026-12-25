@@ -1,5 +1,5 @@
 // The changes to mirrored issues that wait for the remote, as the record keeps them, and the schema step that adds their table to a version-66 record.
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type NewPendingChange, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { dbPath, downgradePendingChangesToV66, expectRebuildEqual, HUMAN, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
@@ -84,14 +84,69 @@ test("a newer edit takes the live row over, and one after it was settled makes a
   expectRebuildEqual(store);
 });
 
-test("the value shown before a sync and a send in doubt are kept on the row, and a newer edit starts without them", () => {
+test("a state with its status is kept as one value", () => {
   store = openTestStore();
   const issue = mirroredIssue(store);
-  const { id } = store.pendingChanges.keep(HUMAN, change(issue));
-  store.pendingChanges.update(SYNCER, id, { shownToken: "t0", sentAfter: "2026-12-24T09:00:00Z" });
-  expect(store.pendingChanges.get(id)).toMatchObject({ shownToken: "t0", sentAfter: "2026-12-24T09:00:00Z" });
+  const kept = store.pendingChanges.keep(HUMAN, change(issue, { field: "state", value: { state: "closed" }, base: { state: "open", status: null }, state: "conflict", theirs: { value: { state: "open", status: "todo" }, changedAt: "2026-12-24T09:30:00Z", changedBy: null, token: "t" } }));
+  expect(kept).toMatchObject({ value: { state: "closed" }, base: { state: "open", status: null }, theirs: { value: { state: "open", status: "todo" } } });
   expectRebuildEqual(store);
-  expect(store.pendingChanges.keep(HUMAN, change(issue, { value: "Newer" }))).toMatchObject({ id, shownToken: null, sentAfter: null });
+});
+
+describe("the guard of a value", () => {
+  const AT = ["2026-12-24T10:00:00.000Z", "2026-12-24T10:00:01.000Z", "2026-12-24T10:00:02.000Z"] as const;
+  const guarded = (setAt: string = AT[1]): { store: Store; issue: string } => {
+    store = openTestStore();
+    const issue = mirroredIssue(store);
+    store.remoteGuards.set(issue, "title", { setAt, sent: true, read: false });
+    return { store, issue };
+  };
+
+  test("is one an issue and field, and a later one takes its place", () => {
+    const { store, issue } = guarded();
+    expect(store.remoteGuards.get(issue, "title")).toEqual({ setAt: AT[1], sent: true, read: false });
+    expect(store.remoteGuards.get(issue, "body")).toBeNull();
+    store.remoteGuards.set(issue, "title", { setAt: AT[2], sent: false, read: false });
+    expect(store.remoteGuards.get(issue, "title")).toEqual({ setAt: AT[2], sent: false, read: false });
+  });
+
+  test("is touched by nothing that becomes of a pending change, nor by a rebuild of the projections", () => {
+    const { store, issue } = guarded();
+    for (const state of ["applied", "discarded", "superseded"] as const) {
+      const { id } = store.pendingChanges.keep(HUMAN, change(issue));
+      store.pendingChanges.keep(HUMAN, change(issue, { value: "Newer" }));
+      store.pendingChanges.update(SYNCER, id, { state });
+    }
+    expectRebuildEqual(store);
+    expect(store.remoteGuards.get(issue, "title")).toEqual({ setAt: AT[1], sent: true, read: false });
+  });
+
+  test("goes with a read that began after it was set, and not with one that began before or at that time", () => {
+    const { store, issue } = guarded();
+    for (const began of [AT[0], AT[1]]) store.remoteGuards.readSince(issue, began);
+    expect(store.remoteGuards.get(issue, "title")).toMatchObject({ read: false });
+    store.remoteGuards.readSince(issue, AT[2]);
+    expect(store.remoteGuards.get(issue, "title")).toBeNull();
+  });
+
+  test("stays over such a read while a live change of the value is left, and goes once none is", () => {
+    const { store, issue } = guarded();
+    const { id } = store.pendingChanges.keep(HUMAN, change(issue));
+    store.remoteGuards.readSince(issue, AT[2]);
+    store.remoteGuards.endRead(issue);
+    expect(store.remoteGuards.get(issue, "title")).toEqual({ setAt: AT[1], sent: true, read: true });
+    store.pendingChanges.update(SYNCER, id, { state: "discarded" });
+    store.remoteGuards.endRead(issue);
+    expect(store.remoteGuards.get(issue, "title")).toBeNull();
+  });
+
+  test("is not read by an answer that leaves its field out, and is taken away only as it was set", () => {
+    const { store, issue } = guarded();
+    store.remoteGuards.readSince(issue, AT[2], "title");
+    store.remoteGuards.remove(issue, "title", AT[0]);
+    expect(store.remoteGuards.get(issue, "title")).toEqual({ setAt: AT[1], sent: true, read: false });
+    store.remoteGuards.remove(issue, "title", AT[1]);
+    expect(store.remoteGuards.get(issue, "title")).toBeNull();
+  });
 });
 
 test("a settled row never changes, and an update that says nothing new writes no event", () => {

@@ -333,7 +333,7 @@ const PROJECT_VALUES = { SingleSelect: "name", Text: "text", Number: "number", D
 const projectValue = ([kind, value]: [string, string]): string => `... on ProjectV2ItemField${kind}Value { ${value} field { ... on ProjectV2FieldCommon { name } } }`;
 
 /** How many of an item's newest timeline items one batched ask reads: who made each of its last changes. */
-export const TIMELINE_PAGE = 30;
+const TIMELINE_PAGE = 30;
 /** The timeline events that change a field the fold keeps, by their GraphQL type; a pull request has some of its own, and its pin is not kept. */
 const SHARED_EVENTS = ["ClosedEvent", "ReopenedEvent", "LabeledEvent", "UnlabeledEvent", "AssignedEvent", "UnassignedEvent", "MilestonedEvent", "DemilestonedEvent", "RenamedTitleEvent", "LockedEvent", "UnlockedEvent"];
 const ISSUE_EVENTS = [...SHARED_EVENTS, "PinnedEvent", "UnpinnedEvent"];
@@ -552,7 +552,7 @@ function projectsOf(raw: Json): Record<string, Record<string, string>> | null {
 }
 
 /** An item's timeline, its issue fields' changes among them, oldest first, each event's type as the record words GitHub's: `RenamedTitleEvent` is renamed_title. */
-function timelineOf(raw: Json): Pick<RemoteDetails, "timeline" | "fieldTimeline"> {
+function timelineOf(raw: Json): Pick<RemoteDetails, "timeline"> {
   const read = [raw.timeline?.nodes, raw.fieldTimeline?.nodes].filter((nodes) => Array.isArray(nodes)) as (Json | null)[][];
   if (read.length === 0) return {};
   const items = read.flat().map((one): TimelineItem => {
@@ -560,7 +560,7 @@ function timelineOf(raw: Json): Pick<RemoteDetails, "timeline" | "fieldTimeline"
     const value = one?.__typename === "IssueFieldRemovedEvent" ? null : (textOrNull(one?.newValue) ?? textOrNull(one?.value) ?? undefined);
     return { kind: itemType(text(one?.__typename)).toLowerCase().replace(/_event$/, ""), account: login(one?.actor), at: text(one?.createdAt), ...(field === null ? {} : { field, ...(value === undefined ? {} : { value }) }) };
   });
-  return { timeline: items.filter(({ kind, at }) => kind !== "" && at !== "").sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), ...(Array.isArray(raw.fieldTimeline?.nodes) ? { fieldTimeline: true } : {}) };
+  return { timeline: items.filter(({ kind, at }) => kind !== "" && at !== "").sort((a, b) => Date.parse(a.at) - Date.parse(b.at)) };
 }
 
 /** GraphQL's name for a reaction as the REST lists give it, which the record keeps: `+1` for THUMBS_UP, `heart` for HEART. */

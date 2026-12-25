@@ -1,6 +1,6 @@
 // `tmb sync pending`: the Human's changes to mirrored issues that GitHub did not take, and, on a terminal, their answer to each.
 // An answer is the same issue_update the dashboard sends, as the Human. With no terminal nothing is asked, so an agent changes nothing.
-import { ConflictError, HandlerError, type IssueUpdateResult, type ListedPendingChange, listPending, type PendingItem, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
+import { changeLabel, ConflictError, type FieldValue, HandlerError, type IssueUpdateResult, type ListedPendingChange, listPending, type PendingItem, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
 import { type Ask, HUMAN, type Output } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
 
@@ -25,7 +25,7 @@ export async function runPending(io: PendingAnswers): Promise<number> {
     output.out("No change waits for your answer or for GitHub.");
     return 0;
   }
-  const conflicts = items.filter(({ state }) => state === "conflict").length;
+  const conflicts = items.filter(({ change }) => change.state === "conflict").length;
   output.out(`Changes waiting for your answer: ${conflicts}. Waiting for GitHub: ${items.length - conflicts}.`);
   if (ask === null) {
     for (const item of items) output.out(`\n${itemText(item)}`);
@@ -51,8 +51,6 @@ class Answers {
   /** Shows a change and carries out the Human's answer, asking again when it changed meanwhile; false once input ended. */
   async settle(listed: PendingItem): Promise<boolean> {
     const { out } = this.io.output;
-    // The tokens of the values shown so far: a second conflict may be in the status alone, and the state's token still counts.
-    let tokens: Record<string, string> = {};
     for (;;) {
       const item = this.now(listed);
       if (item === undefined) return true;
@@ -68,21 +66,18 @@ class Answers {
         out("It changed while you were asked, so nothing was done.");
         continue;
       }
-      tokens = { ...tokens, ...Object.fromEntries(item.changes.flatMap(({ field, token }) => (token === undefined ? [] : [[field, token]]))) };
-      if (await this.carryOut(item, choice, tokens)) return true;
+      if (await this.carryOut(item, choice)) return true;
     }
   }
 
   /** The change as the record holds it now; undefined once it is settled. */
-  private now({ issue, changes }: PendingItem): PendingItem | undefined {
-    const ids = new Set(changes.map(({ id }) => id));
-    const items = listPending(this.io.store, { withhold: false }).filter((item) => item.issue.id === issue.id);
-    return items.find((item) => item.changes.some(({ id }) => ids.has(id)));
+  private now({ change }: PendingItem): PendingItem | undefined {
+    return listPending(this.io.store, { withhold: false }).find((item) => item.change.id === change.id);
   }
 
-  private async choose({ issue, state, changes }: PendingItem): Promise<Choice> {
-    if (state === "waiting" || issue.gone) {
-      const answer = await this.ask(changes.some(({ inDoubt }) => inDoubt) ? "Take back your change, though GitHub may already hold it? [y/N] " : "Take back your change, so GitHub's value stays? [y/N] ");
+  private async choose({ issue, change }: PendingItem): Promise<Choice> {
+    if (change.state === "waiting" || issue.gone) {
+      const answer = await this.ask(change.inDoubt ? "Take back your change, though GitHub may already hold it? [y/N] " : "Take back your change, so GitHub's value stays? [y/N] ");
       return answer === null ? null : /^\s*y(es)?\s*$/i.test(answer) ? "drop" : "later";
     }
     for (;;) {
@@ -96,15 +91,14 @@ class Answers {
   }
 
   /** Runs the answer; false when GitHub's value changed again, so the Human is shown the new one and asked again. */
-  private async carryOut(item: PendingItem, choice: "mine" | "github" | "drop", tokens: Record<string, string>): Promise<boolean> {
+  private async carryOut({ issue, change }: PendingItem, choice: "mine" | "github" | "drop"): Promise<boolean> {
     const { store, projectDir, remoteIssues, output } = this.io;
-    const fields = item.changes.map(({ field }) => field);
-    const mine = Object.fromEntries(item.changes.map(({ field, value }) => [field, value ?? ""]));
-    const input = choice === "mine" ? { id: item.issue.id, ...mine, ...(Object.keys(tokens).length === 0 ? {} : { replace_remote: tokens }) } : { id: item.issue.id, take_remote: fields };
+    const { field, value, token } = change;
+    const mine = field === "state" ? (value as object) : { [field]: value ?? "" };
+    const input = choice === "mine" ? { id: issue.id, ...mine, ...(token === undefined ? {} : { replace_remote: { [field]: token } }) } : { id: issue.id, take_remote: [field] };
     try {
       const result = (await runTool("issue_update", store, HUMAN, input, { projectDir, remoteIssues })) as IssueUpdateResult;
-      const inDoubt = item.changes.some((change) => change.inDoubt);
-      output.out(choice === "mine" ? sentText(fields, result) : inDoubt ? result.dropped! : `Your change to its ${fields.join(", ")} is dropped, and GitHub's value stays.`);
+      output.out(choice === "mine" ? sentText(change, result) : change.inDoubt ? result.dropped! : `Your change to its ${changeLabel(change)} is dropped, and GitHub's value stays.`);
       return true;
     } catch (error) {
       if (!(error instanceof HandlerError)) throw error;
@@ -119,21 +113,19 @@ class Answers {
   }
 }
 
-/** What became of keeping one's own: sent, kept again as GitHub could not be asked, or both. */
-function sentText(fields: readonly string[], { pending = [] }: IssueUpdateResult): string {
-  const kept = pending.filter(({ field }) => fields.includes(field));
-  const taken = fields.filter((field) => !kept.some((change) => change.field === field));
-  return [
-    ...(taken.length === 0 ? [] : [`GitHub now holds your ${taken.join(", ")}.`]),
-    ...(kept.length === 0 ? [] : [`Your change to its ${kept.map(({ field }) => field).join(", ")} is kept and waits for ${kept.some(({ state }) => state === "conflict") ? "your answer" : "GitHub"}: ${kept[0]!.why ?? "GitHub did not take it"}.`]),
-  ].join(" ");
+/** What became of keeping one's own: sent, or kept again as GitHub could not be asked. */
+function sentText({ field, value }: ListedPendingChange, { pending = [] }: IssueUpdateResult): string {
+  const label = changeLabel({ field, value });
+  const kept = pending.find((change) => change.field === field);
+  if (kept === undefined) return `GitHub now holds your ${label}.`;
+  return `Your change to its ${label} is kept and waits for ${kept.state === "conflict" ? "your answer" : "GitHub"}: ${kept.why ?? "GitHub did not take it"}.`;
 }
 
-/** A change as the Human reads it: the issue and its link, then each field with both values, since when it waits and why. */
-function itemText({ issue, state, changes }: PendingItem): string {
+/** A change as the Human reads it: the issue and its link, then the field with both values, since when it waits and why. */
+function itemText({ issue, change }: PendingItem): string {
   const title = issue.textWithheld === undefined ? oneLine(issue.title) : leftOut("title", issue, null);
-  const waits = state === "waiting" ? "waits for GitHub" : issue.gone ? "cannot be sent, as the issue is gone from GitHub" : "waits for your answer";
-  return [`${title}${issue.url === null ? "" : `  ${issue.url}`}`, ...changes.flatMap((change) => changeLines(change, waits, issue))].join("\n");
+  const waits = change.state === "waiting" ? "waits for GitHub" : issue.gone ? "cannot be sent, as the issue is gone from GitHub" : "waits for your answer";
+  return [`${title}${issue.url === null ? "" : `  ${issue.url}`}`, ...changeLines(change, waits, issue)].join("\n");
 }
 
 function changeLines(change: ListedPendingChange, waits: string, issue: PendingItem["issue"]): string[] {
@@ -142,7 +134,7 @@ function changeLines(change: ListedPendingChange, waits: string, issue: PendingI
   const reason = why ?? (change.state === "conflict" ? "GitHub's value is not the one tmb last read" : undefined);
   const when = theirsChangedAt === undefined ? ", as last synced" : `, changed ${theirsChangedBy ? `at ${theirsChangedAt} by ${theirsChangedBy}` : `at ${theirsChangedAt} or before`}`;
   return [
-    `  ${field}, since ${askedAt}: ${waits}`,
+    `  ${changeLabel(change)}, since ${askedAt}: ${waits}`,
     ...valueLines("yours", value),
     ...(withheld ? [`    GitHub's: ${leftOut("text", issue, null)}`] : valueLines(`GitHub's${when}`, theirsChangedAt === undefined ? (held ?? null) : (theirs ?? null))),
     ...(reason === undefined ? [] : [`    why: ${printable(reason)}`]),
@@ -150,9 +142,10 @@ function changeLines(change: ListedPendingChange, waits: string, issue: PendingI
 }
 
 /** A value under its label: a text of several lines whole, as two bodies may differ in any line. */
-function valueLines(label: string, value: ListedPendingChange["value"]): string[] {
-  if (value === null || value.length === 0) return [`    ${label}: none`];
-  if (typeof value !== "string") return [`    ${label}: ${value.map(oneLine).join(", ")}`];
+function valueLines(label: string, value: FieldValue): string[] {
+  const words = typeof value === "string" ? [value] : value === null ? [] : "state" in value ? [value.state, value.status].filter((word) => word != null) : (value as readonly string[]);
+  if (words.length === 0 || value === "") return [`    ${label}: none`];
+  if (typeof value !== "string") return [`    ${label}: ${words.map(oneLine).join(", ")}`];
   const lines = value.split(/\r?\n/);
   return lines.length === 1 ? [`    ${label}: ${oneLine(value)}`] : [`    ${label}:`, ...lines.map((line) => `      | ${printable(line)}`)];
 }

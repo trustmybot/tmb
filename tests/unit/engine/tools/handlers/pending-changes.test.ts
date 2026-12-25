@@ -7,6 +7,7 @@ import type { RemoteIssueConflict } from "../../../../../src/engine/tools/handle
 import { ConflictError } from "../../../../../src/engine/tools/index.ts";
 import { HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
+import { sendCheck } from "../../../../lib/send-check.ts";
 
 setDefaultTimeout(30_000);
 
@@ -44,7 +45,7 @@ const conflict = (field: RemoteIssueConflict["field"], theirs: RemoteIssueConfli
 const conflicting = (...conflicts: RemoteIssueConflict[]): RemoteIssueWriter => async () => ({ ok: false, why: "not shown", conflicts });
 /** A remote that takes the change, asking the hook first as the real one does. */
 const taking: RemoteIssueWriter = async (target, edit, beforeSend) => {
-  if (beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" }) === false) return { ok: false, why: "called off", stopped: true };
+  if (beforeSend?.(sendCheck(target, edit)) === false) return { ok: false, why: "called off", stopped: true };
   return {
     ok: true,
     remoteUpdatedAtBeforeWrite: target.remoteUpdatedAt ?? undefined,
@@ -113,7 +114,7 @@ describe("a change GitHub cannot take now", () => {
 
   test("a refusal that trying again would not change keeps nothing, and leaves an earlier change waiting", async () => {
     const id = mirrored();
-    const lasting: RemoteIssueWriter = async (target, _edit, beforeSend) => (beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" }), { ok: false, why: "no write access" });
+    const lasting: RemoteIssueWriter = async (target, edit, beforeSend) => (beforeSend?.(sendCheck(target, edit)), { ok: false, why: "no write access" });
     expect((await refusal(run("issue_update", HUMAN, { id, title: "New" }, lasting))).message).toContain("no write access");
     expect(rows(id)).toEqual([]);
     await run("issue_update", HUMAN, { id, title: "New" }, down);
@@ -208,13 +209,20 @@ describe("a change in conflict with GitHub's", () => {
     expect(rows(id)).toEqual([["title", "Mine", "conflict"]]);
   });
 
-  test("a state in conflict holds its status beside it, and both settle as one", async () => {
+  test.each(["state", "status"] as const)("a state and its status are one change, shown with both of each and taken back under %s", async (name) => {
     const id = mirrored();
-    await refusal(run("issue_update", HUMAN, { id, state: "closed", status: "done" }, conflicting(conflict("status", "Building"))));
-    const kept = store.pendingChanges.live(id);
-    expect(new Set(kept.map(({ state }) => state))).toEqual(new Set(["conflict"]));
-    await run("issue_update", HUMAN, { id, take_remote: ["state"] });
+    const error = await refusal(run("issue_update", HUMAN, { id, state: "closed", status: "done" }, conflicting(conflict("state", { state: "open", status: "Building" }))));
+    expect(error.message).toContain('- state, status: yours is "closed", "done"; GitHub\'s is "open", "Building", changed at');
+    expect(store.pendingChanges.live(id)).toMatchObject([{ field: "state", value: { state: "closed", status: "done" }, state: "conflict", theirs: { value: { state: "open", status: "Building" } } }]);
+    await run("issue_update", HUMAN, { id, take_remote: [name] });
     expect(store.pendingChanges.live(id)).toEqual([]);
+  });
+
+  test.each(["state", "status"] as const)("the pair's token is taken under %s, by a call that names only one of the two", async (name) => {
+    const id = mirrored();
+    let shown: unknown;
+    await run("issue_update", HUMAN, { id, status: "in_progress", replace_remote: { [name]: "token-state" } }, (target, ...rest) => ((shown = target.shown), taking(target, ...rest)));
+    expect(shown).toEqual({ state: "token-state" });
   });
 });
 

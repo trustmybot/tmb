@@ -407,7 +407,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     return { repo: path, remote, ok: false, cannot: answer.cannot, why: answer.why };
   }
 
-  const folder = new Folder(store, path, openOnly, settings);
+  const folder = new Folder(store, path, openOnly, settings, iso(started));
   const writer = options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined);
   const backfills = { store, settings, path, remote };
   const detailsRow = byList.get(DETAILS_ROW);
@@ -628,7 +628,8 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   const rows = store.mirror.syncRows(remote);
   const wait = keptOf(rows).waitUntil;
   if (wait !== null && Date.parse(wait) > clock().getTime()) return `the remote asked for a wait until ${wait}`;
-  const read = await readItem({ repo: target, ask, kind: "issue", number, now: clock() });
+  const began = clock();
+  const read = await readItem({ repo: target, ask, kind: "issue", number, now: began });
   if (!read.ok) return read.why;
   if (read.gone) return "the remote has no issue of that number (a pull request is not an issue)";
   const issue = read.item as RemoteIssue;
@@ -637,7 +638,7 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   if (openOnly && issue.state === "closed") return "it is closed, and issue sync copies open issues only";
   if (syncOf(settings).issues.state === "closed" && issue.state === "open") return "it is open, and issue sync copies closed issues only";
   store.mirror.remoteOf(syncerActor(null), remote, repo.path);
-  const folder = new Folder(store, repo.path, openOnly, settings);
+  const folder = new Folder(store, repo.path, openOnly, settings, iso(began));
   folder.takeAnyway(issue.remoteId);
   store.transaction(() => {
     folder.fold({ issues: [issue], comments: [], milestones: [], pullRequests: [] });

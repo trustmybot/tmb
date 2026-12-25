@@ -2,7 +2,7 @@
 // answers in the shape `gh api --include` prints: no network, no `gh`, nothing written to any real repository.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, type Ask, type Change, type Send, writeIssue } from "../../../src/syncer/index.ts";
-import type { HumanEditTarget, RemoteIssueConflict, RemoteIssueEdit } from "../../../src/engine/index.ts";
+import type { BeforeSend, HumanEditTarget, RemoteIssueConflict, RemoteIssueEdit } from "../../../src/engine/index.ts";
 import { ghArgs, ghSendArgs, readGhOutput } from "../../../src/syncer/transport.ts";
 
 setDefaultTimeout(30_000);
@@ -66,8 +66,8 @@ function takingRemote(): { send: Send; ask: Ask; sent: Change[]; asked: string[]
 
 const NOW = new Date("2026-11-28T00:00:00Z");
 /** What the record holds of the issue as `rawIssue` gives it, read at the last sync. */
-const BASE = { title: "Mirror the remote", body: "bring it in", state: "open", status: null, milestone: "M1", type: null, labels: [], assignees: [] };
-const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z", base: BASE, logins: null, shown: undefined, lastShown: undefined, sentAfter: undefined, statusCameWithState: undefined };
+const BASE = { title: "Mirror the remote", body: "bring it in", state: { state: "open", status: null }, milestone: "M1", type: null, labels: [], assignees: [] };
+const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: "2026-11-27T00:00:00Z", base: BASE, logins: null, shown: undefined };
 
 describe("a change written to the remote", () => {
   test("a close and a reopen send exactly the state, to the issue's own address", async () => {
@@ -76,7 +76,7 @@ describe("a change written to the remote", () => {
     const closed = await writeIssue({ ask: remote.ask, send: remote.send, target: TARGET, edit: { state: "closed" }, now: NOW });
     // The author goes back too: an attribution line counts only on the account's own post.
     expect(closed).toMatchObject({ ok: true, issue: { state: "closed", stateReason: "completed", author: "octocat" } });
-    const reopened = await writeIssue({ ask: remote.ask, send: remote.send, target: { ...TARGET, base: { state: "closed" } }, edit: { state: "open" }, now: NOW });
+    const reopened = await writeIssue({ ask: remote.ask, send: remote.send, target: { ...TARGET, base: { state: { state: "closed", status: null } } }, edit: { state: "open" }, now: NOW });
     expect(reopened).toMatchObject({ ok: true, issue: { state: "open", stateReason: "reopened" } });
     expect(remote.sent).toEqual([
       { ...to, fields: { state: "closed" } },
@@ -305,8 +305,10 @@ describe("each edited field compared with GitHub", () => {
     ["title", { title: "Theirs" }, { title: "Mine" }, { theirs: "Theirs" }],
     ["body", { body: "theirs" }, { body: "mine" }, { theirs: "theirs" }],
     ["body, emptied", { body: null }, { body: "mine" }, { theirs: "" }],
-    ["status", { status: { name: "In review" } }, { status: "todo" }, { theirs: "in_review" }],
-    ["status the record does not know", { status: { name: "Building" } }, { status: "todo" }, { theirs: "Building" }],
+    ["status", { status: { name: "In review" } }, { status: "todo" }, { field: "state", theirs: { state: "open", status: "in_review" } }],
+    ["status the record does not know", { status: { name: "Building" } }, { status: "todo" }, { field: "state", theirs: { state: "open", status: "Building" } }],
+    ["status, with mine of the state alone", { status: { name: "In review" } }, { state: "closed" }, { field: "state", theirs: { state: "open", status: "in_review" } }],
+    ["state, with mine of the status alone", { state: "closed", status: { name: "Done" } }, { status: "todo" }, { field: "state", theirs: { state: "closed", status: "done" } }],
     ["milestone", { milestone: { node_id: "M3", number: 3, title: "Level 3" } }, { milestone: { remoteId: "M2" } }, { theirs: "Level 3" }],
     ["milestone, removed", { milestone: null }, { milestone: { remoteId: "M2" } }, { theirs: null }],
     ["milestone, with mine to remove it", { milestone: { node_id: "M3", number: 3, title: "Level 3" } }, { milestone: null }, { theirs: "Level 3" }],
@@ -322,7 +324,7 @@ describe("each edited field compared with GitHub", () => {
     const { field, token } = first.conflicts![0]!;
     const second = await write(now, edit, { shown: { [field]: token } });
     expect(second.answer.ok).toBe(true);
-    expect(Object.keys(second.sent[0]!)).toEqual([field]);
+    if (field !== "state") expect(Object.keys(second.sent[0]!)).toEqual([field]);
   });
 
   test("a type, a list or a milestone removed on GitHub is a conflict with a new one", async () => {
@@ -382,7 +384,7 @@ describe("each edited field compared with GitHub", () => {
   });
 
   test("a field the record never read is a conflict, even an empty one, unless GitHub holds what is asked", async () => {
-    for (const [edit, theirs] of [[{ labels: ["bug"] }, []], [{ title: "Mine" }, "Mirror the remote"], [{ state: "closed" }, "open"]] as const) {
+    for (const [edit, theirs] of [[{ labels: ["bug"] }, []], [{ title: "Mine" }, "Mirror the remote"], [{ state: "closed" }, { state: "open", status: null }]] as const) {
       const { sent, conflicts } = await write({}, edit, { remoteUpdatedAt: null, base: {} });
       expect(sent).toEqual([]);
       expect(conflicts).toMatchObject([{ theirs }]);
@@ -479,12 +481,19 @@ describe("a refusal says whether its cause can pass", () => {
 });
 
 describe("the question right before the write", () => {
-  test("is asked after the issue was read, with the repository it is in and its update time; no sends nothing", async () => {
+  test("is asked after the issue was read, with the repository it is in and what it would send over what; no sends nothing", async () => {
     const remote = takingRemote();
     const asked: unknown[] = [];
     const answer = await writeIssue({ target: TARGET, edit: { title: "Mine" }, ask: remote.ask, send: remote.send, beforeSend: (held) => (asked.push(held), false) });
-    expect(asked).toEqual([{ remote: REMOTE, updatedAt: "2026-11-26T00:00:00Z" }]);
+    expect(asked).toEqual([{ remote: REMOTE, differing: [{ field: "title", over: "base" }], sending: ["title"] }]);
     expect(answer).toMatchObject({ ok: false, stopped: true });
+    expect(remote.sent).toEqual([]);
+  });
+
+  test("answered with a field sends nothing, and gives that field's value on GitHub as a conflict, marked where the record holds it too", async () => {
+    const remote = takingRemote();
+    const answer = await writeIssue({ target: TARGET, edit: { title: "Mine", labels: ["bug"] }, ask: remote.ask, send: remote.send, beforeSend: () => ["title"] });
+    expect(answer).toMatchObject({ ok: false, conflicts: [{ field: "title", theirs: "Mirror the remote", asRead: true, token: expect.any(String) }] });
     expect(remote.sent).toEqual([]);
   });
 
@@ -546,7 +555,7 @@ describe("the priority, GitHub's issue field Priority", () => {
       if (change.method === "DELETE") issue = { ...issue, issue_field_values: [EFFORT] };
       return change.method === "POST" ? printed(200, issue.issue_field_values) : change.method === "DELETE" ? readGhOutput("HTTP/2.0 204 No Content\r\n\r\n", "") : printed(200, issue);
     };
-    const write = (edit: RemoteIssueEdit, target: Partial<HumanEditTarget> = {}) => writeIssue({ ask, send, target: { ...TARGET, base: base(held?.toLowerCase() ?? null), ...target }, edit, now: NOW });
+    const write = (edit: RemoteIssueEdit, target: Partial<HumanEditTarget> = {}, beforeSend?: BeforeSend) => writeIssue({ beforeSend, ask, send, target: { ...TARGET, base: base(held?.toLowerCase() ?? null), ...target }, edit, now: NOW });
     return { write, requests, sent, holds: (values: unknown[]) => (issue = { ...issue, issue_field_values: values }) };
   }
 
@@ -611,11 +620,16 @@ describe("the priority, GitHub's issue field Priority", () => {
     expect(await remote.write({ priority: "urgent" }, { base: base("high") })).toMatchObject({ conflicts: [{ theirs: "low", changedAt: "2026-11-27T12:00:00Z", changedBy: null }] });
   });
 
-  test("after an earlier send whose answer was lost, a page of events that ends after that send is a doubt for the Human", async () => {
-    const events = Array.from({ length: 30 }, () => field("IssueFieldChangedEvent", "Effort", "2026-11-27T10:05:02Z", "eve", "5"));
-    const remote = github("High", { events, issue: { updated_at: "2026-11-27T10:05:00Z" } });
-    expect(await remote.write({ priority: "low" }, { sentAfter: { priority: "2026-11-27T10:00:00Z" } })).toMatchObject({ conflicts: [{ theirs: "high", inDoubt: true }] });
-    expect(remote.sent).toEqual([]);
+  test("is asked about by itself right before its own write; a conflict or a call-off then leaves it, for the next sync, and the title stays made", async () => {
+    for (const held of [["priority"], false] as const) {
+      const remote = github("High");
+      const asked: unknown[] = [];
+      const answer = await remote.write({ title: "New", priority: "low" }, {}, ({ differing, sending }) => (asked.push([differing.map(({ field }) => field), sending]), sending[0] === "priority" ? held : []));
+      expect(asked).toEqual([[["title", "priority"], []], [["title"], ["title"]], [["priority"], ["priority"]]]);
+      expect(answer).toMatchObject({ ok: true, issue: { title: "New" }, left: { field: "priority", temporary: true } });
+      expect(answer).not.toHaveProperty("left.unheard");
+      expect(remote.sent.map(({ method }) => method)).toEqual(["PATCH"]);
+    }
   });
 
   test("removed on GitHub is a conflict with a new one, dated by the removal; a value off tmb's list is shown as GitHub words it", async () => {

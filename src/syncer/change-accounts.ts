@@ -27,7 +27,7 @@ const isFieldChange = ({ kind }: TimelineItem): boolean => kind.startsWith("issu
 /** When a timeline item's change was made, by the clock of the issue's `updated_at`. */
 const madeAt = (item: TimelineItem): number => Date.parse(item.at) - (isFieldChange(item) ? FIELD_EVENT_DELAY_MS.least : 0);
 /** Whether a change of an issue field set this value; one that does not say what it set matches none. */
-export const didSet = ({ value }: TimelineItem, wanted: string | null): boolean => value !== undefined && (value?.trim().toLowerCase() ?? null) === (wanted?.trim().toLowerCase() ?? null);
+const didSet = ({ value }: TimelineItem, wanted: string | null): boolean => value !== undefined && (value?.trim().toLowerCase() ?? null) === (wanted?.trim().toLowerCase() ?? null);
 
 /** When a change was made, as the remote's `updated_at` of the item tells time, which was `updatedAt` once the change was in it. */
 export function changeTime(item: TimelineItem, updatedAt: string): string {
@@ -55,16 +55,6 @@ export function newestChange(changed: Record<string, unknown>, timeline: readonl
     if (newest === null || madeAt(item) >= madeAt(newest)) newest = item;
   }
   return newest;
-}
-
-/**
- * The newest change of the priority since `after`, the issue's `updated_at` at a time it held `value`; null when the timeline names none.
- * The event of the change that set that value may itself be later than `after`: it, and any before it, is no change since.
- */
-export function priorityChangeSince(value: string | null, timeline: readonly TimelineItem[] | undefined, after: string): TimelineItem | null {
-  const since = (timeline ?? []).filter((item) => item.field === PRIORITY_FIELD && Date.parse(item.at) > Date.parse(after));
-  const own = since.findLastIndex((item) => didSet(item, value) && Date.parse(item.at) <= Date.parse(after) + FIELD_EVENT_DELAY_MS.most);
-  return since.slice(own + 1).at(-1) ?? null;
 }
 
 /**

@@ -119,7 +119,7 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 
 /** Turns a current database back into what version 66 stored: no change waits for the remote, in rows or in events. The caller sets the user_version. */
 export function downgradePendingChangesToV66(db: Database): void {
-  db.run("DROP TABLE pending_changes");
+  for (const table of ["pending_changes", "remote_guards"]) db.run(`DROP TABLE ${table}`);
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'pending_change'"));
 }
 

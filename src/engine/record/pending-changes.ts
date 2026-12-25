@@ -1,13 +1,16 @@
-// The Human's changes to mirrored issues that the remote did not take at once: one live row per issue and field, kept until the
-// remote took it, the remote's newer change stood, or the Human answered. The issue's own row keeps the remote's value until then.
+// The Human's changes to mirrored issues that the remote did not take at once: one live row per issue and value, a state with its status
+// being one, kept until the remote took it, the remote's newer change stood, or the Human answered. The issue's own row keeps the remote's value until then.
 // A settled row stays, so what was asked for can still be read. The engine and the syncer decide what becomes of a row
 // (tools/handlers/pending-changes.ts); this file only finds and writes the rows.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { LIVE_PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts";
 
-/** A field's value: a text, a list of names, or null for none. */
-type FieldValue = string | readonly string[] | null;
+/** An issue's state with its status, which say one thing and so are one value; a part a change does not name is left out, and the remote sets it. */
+export type StateWithStatus = { state?: string; status?: string | null };
+
+/** A field's value: a text, a list of names, a state with its status, or null for none. */
+export type FieldValue = string | readonly string[] | StateWithStatus | null;
 
 /** The remote's value a change is in conflict with, gave way to, or, while it waits, is to replace as the Human answered. */
 type Theirs = { value: FieldValue; changedAt: string; changedBy: string | null; token: string | null };
@@ -15,6 +18,7 @@ type Theirs = { value: FieldValue; changedAt: string; changedBy: string | null; 
 export type PendingChange = {
   id: string;
   issueId: string;
+  /** The field, `state` for a state with its status. */
   field: string;
   /** The value asked for, as it is sent: a milestone by the remote's own id. */
   value: FieldValue;
@@ -28,19 +32,15 @@ export type PendingChange = {
   /** Why it waits, or how it was settled, in plain words; null when the state says it all. */
   why: string | null;
   theirs: Theirs | null;
-  /** The token of the remote's value the Human was last shown, once a sync read a newer one into `theirs`, or on a waiting change whose edit did not answer it; null while `theirs`, or the record's value, is what was shown. */
-  shownToken: string | null;
   /** Until when a send of it that has started may still reach the remote; null when none has. */
   sendingUntil: string | null;
-  /** The remote's update time of the issue right before a send that may have reached it unheard; null when no send is in doubt. */
-  sentAfter: string | null;
 };
 
 /** What a new change, or a newer edit of a live one, sets. */
-export type NewPendingChange = Pick<PendingChange, "issueId" | "field" | "value" | "base" | "baseUpdatedAt" | "askedAt" | "why" | "theirs"> & Partial<Pick<PendingChange, "shownToken" | "sentAfter">> & { state: (typeof LIVE_PENDING_CHANGE_STATES)[number] };
+export type NewPendingChange = Pick<PendingChange, "issueId" | "field" | "value" | "base" | "baseUpdatedAt" | "askedAt" | "why" | "theirs"> & { state: (typeof LIVE_PENDING_CHANGE_STATES)[number] };
 
 /** What becomes of a row; a field left out stays as it is. */
-export type PendingChangeUpdate = Partial<Pick<PendingChange, "state" | "why" | "theirs" | "shownToken" | "sendingUntil" | "sentAfter">>;
+export type PendingChangeUpdate = Partial<Pick<PendingChange, "state" | "why" | "theirs" | "sendingUntil">>;
 
 type PendingChangeRow = {
   id: string;
@@ -56,9 +56,7 @@ type PendingChangeRow = {
   theirs_changed_at: string | null;
   theirs_changed_by: string | null;
   token: string | null;
-  shown_token: string | null;
   sending_until: string | null;
-  sent_after: string | null;
 };
 
 const toPendingChange = (row: PendingChangeRow): PendingChange => ({
@@ -72,9 +70,7 @@ const toPendingChange = (row: PendingChangeRow): PendingChange => ({
   state: row.state,
   why: row.why,
   theirs: row.theirs === null ? null : { value: JSON.parse(row.theirs) as FieldValue, changedAt: row.theirs_changed_at!, changedBy: row.theirs_changed_by, token: row.token },
-  shownToken: row.shown_token,
   sendingUntil: row.sending_until,
-  sentAfter: row.sent_after,
 });
 
 const theirsColumns = (theirs: Theirs | null): Record<string, string | null> => ({
@@ -84,15 +80,14 @@ const theirsColumns = (theirs: Theirs | null): Record<string, string | null> => 
   token: theirs?.token ?? null,
 });
 
-/** An issue's state and status say one thing, so a change of the two is sent, kept, answered and counted as one: both are `state` here. */
-export const changeUnit = (field: string): string => (field === "status" ? "state" : field);
+/** The field a change of `name` is kept, sent, guarded and answered under: an issue's state and its status are one value, `state`. */
+export const changeField = (name: string): string => (name === "status" ? "state" : name);
 
-/** Changes grouped as they are answered: one group per issue and field, a state with its status, in the order given. */
-export function pendingGroups(changes: readonly PendingChange[]): PendingChange[][] {
-  return [...Map.groupBy(changes, ({ issueId, field }) => `${issueId} ${changeUnit(field)}`).values()];
-}
+/** What a change is called to a person: its field, or which of the state and the status it names. */
+export const changeLabel = ({ field, value }: { field: string; value: FieldValue }): string => (field === "state" ? Object.keys(value as StateWithStatus).join(", ") : field);
 
-const LIVE = `state IN (${LIVE_PENDING_CHANGE_STATES.map((state) => `'${state}'`).join(", ")})`;
+/** The SQL that holds for a live row. */
+export const LIVE_PENDING_CHANGES = `state IN (${LIVE_PENDING_CHANGE_STATES.map((state) => `'${state}'`).join(", ")})`;
 
 export class PendingChangeRepository {
   constructor(private readonly log: EventLog) {}
@@ -107,9 +102,7 @@ export class PendingChangeRepository {
       state: change.state,
       why: change.why,
       ...theirsColumns(change.theirs),
-      shown_token: change.shownToken ?? null,
       sending_until: null,
-      sent_after: change.sentAfter ?? null,
     };
     return this.log.transaction(() => {
       const held = this.live(change.issueId).find((row) => row.field === change.field);
@@ -120,11 +113,11 @@ export class PendingChangeRepository {
   }
 
   /** Changes a live row; one already settled stays as it is. Writes nothing when nothing differs. */
-  update(actor: Actor, id: string, { theirs, shownToken, sendingUntil, sentAfter, ...rest }: PendingChangeUpdate): void {
+  update(actor: Actor, id: string, { theirs, sendingUntil, ...rest }: PendingChangeUpdate): void {
     this.log.transaction(() => {
-      const row = this.log.db.query(`SELECT * FROM pending_changes WHERE id = ? AND ${LIVE}`).get(id) as Record<string, unknown> | null;
+      const row = this.log.db.query(`SELECT * FROM pending_changes WHERE id = ? AND ${LIVE_PENDING_CHANGES}`).get(id) as Record<string, unknown> | null;
       if (row === null) return;
-      const wanted = { ...rest, ...(theirs === undefined ? {} : theirsColumns(theirs)), shown_token: shownToken, sending_until: sendingUntil, sent_after: sentAfter };
+      const wanted = { ...rest, ...(theirs === undefined ? {} : theirsColumns(theirs)), sending_until: sendingUntil };
       const data = Object.fromEntries(Object.entries(wanted).filter(([column, value]) => value !== undefined && row[column] !== value));
       if (Object.keys(data).length > 0) this.log.update(actor, "pending_change", id, data);
     });
@@ -137,7 +130,7 @@ export class PendingChangeRepository {
 
   /** The issue's live changes, one a field, oldest first. */
   live(issueId: string): PendingChange[] {
-    return (this.log.db.query(`SELECT * FROM pending_changes WHERE issue_id = ? AND ${LIVE} ORDER BY id`).all(issueId) as PendingChangeRow[]).map(toPendingChange);
+    return (this.log.db.query(`SELECT * FROM pending_changes WHERE issue_id = ? AND ${LIVE_PENDING_CHANGES} ORDER BY id`).all(issueId) as PendingChangeRow[]).map(toPendingChange);
   }
 
   /** Every issue's live changes: one repo's after another's, by path, and in each the oldest first. */
@@ -145,7 +138,7 @@ export class PendingChangeRepository {
     const rows = this.log.db
       .query(
         `SELECT pending_changes.* FROM pending_changes JOIN issues ON issues.id = pending_changes.issue_id LEFT JOIN repos ON repos.id = issues.repo_id
-         WHERE pending_changes.${LIVE} ORDER BY repos.path, pending_changes.id`,
+         WHERE pending_changes.${LIVE_PENDING_CHANGES} ORDER BY repos.path, pending_changes.id`,
       )
       .all() as PendingChangeRow[];
     return rows.map(toPendingChange);

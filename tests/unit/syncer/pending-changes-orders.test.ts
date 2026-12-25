@@ -3,8 +3,8 @@
 // one issue: no network, no `gh`.
 //
 // What is right is judged from the test's own small account (`Account`): who set each value on GitHub and when, which of GitHub's values
-// the Human was last shown and as of when, which sends lost their answer, and what the Human asks for now. None of it is read from
-// `sent_after`, `shown_token` or any other column the code decides by.
+// the Human was last shown and as of when, which sends lost their answer, and what the Human asks for now. None of it is read from the
+// guards (`remote_guards`) or anything else the code decides by.
 //
 // Orders that lead to the same state are run on from there once: two states are the same when GitHub, the record, the kept changes and the
 // account are, with each time replaced by its place among the others, as the code only asks which of two times is later.
@@ -16,7 +16,7 @@ import { runTool, sendPendingChanges } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "./sync-fixtures.ts";
 
-setDefaultTimeout(30_000);
+setDefaultTimeout(120_000);
 setUpEachTest();
 beforeEach(() => set("sync", { issues: { direction: "bidirectional", push: ["fields"] } }));
 
@@ -33,11 +33,12 @@ const iso = (at: number): string => new Date(at).toISOString().replace(/\.\d+Z$/
 type Values = Record<string, string | null>;
 type PendingChange = ReturnType<Store["pendingChanges"]["list"]>[number];
 
+const NETWORKS = ["well", "answer lost", "lost on its way", "out of reach"] as const;
 /** What becomes of the requests of one event: all is well, the write arrives and its answer is lost, the write is lost on its way, or GitHub is out of reach. */
-type Network = "well" | "answer lost" | "lost on its way" | "out of reach";
+type Network = (typeof NETWORKS)[number];
 
 /**
- * One kind of change that is sent as one: its fields as GitHub first holds them, the Human's edits, and other people's changes on GitHub.
+ * One value that is changed as one: its fields as GitHub first holds them, the Human's edits, and other people's changes on GitHub.
  * The orders start where the record holds what GitHub does, and where the first of those changes was made and no sync read it yet.
  */
 type Unit = { name: string; length: number; first: Values; edits: Values[]; others: Values[] };
@@ -48,14 +49,18 @@ const UNITS: Unit[] = [
     name: "a state with its status",
     length: 4,
     first: { state: "open", status: "todo" },
-    edits: [{ state: "closed", status: "done" }, { state: "open", status: "in_progress" }],
-    others: [{ status: "done" }, { state: "open" }, { state: "open", status: "todo" }],
+    edits: [{ state: "closed", status: "done" }, { state: "open", status: "in_progress" }, { state: "closed" }],
+    others: [{ status: "done" }, { status: "todo" }, { state: "open" }, { state: "open", status: "todo" }],
   },
   { name: "a priority", length: 3, first: { priority: "high" }, edits: [{ priority: "low" }, { priority: "medium" }], others: [{ priority: "urgent" }, { priority: "high" }] },
 ];
 
 const NAMES: Record<string, string> = { todo: "Todo", in_progress: "In progress", done: "Done", low: "Low", medium: "Medium", high: "High", urgent: "Urgent" };
 const wordOf = (name: string): string => Object.keys(NAMES).find((word) => NAMES[word] === name)!;
+
+type Theirs = string | null | Values;
+/** A change's value by the fields it names: a state goes with its status. */
+const partsOf = (field: string, value: unknown): Values => (typeof value === "object" && value !== null ? (value as Values) : { [field]: value as string | null });
 
 /** The issue on GitHub: its values, when it was last updated, and its timeline, which names no status. */
 type GitHub = { values: Values; updatedAt: number; timeline: { __typename: string; at: number; to: string | null; by: string }[] };
@@ -70,18 +75,20 @@ type Account = {
   shown: Record<string, { value: string | null; at: number }>;
   /** When the record last took the issue from GitHub, by a sync or by GitHub's answer to a call. */
   recordReadAt: Record<string, number>;
-  /** Each send whose answer never came: when it left, the fields it carried, and whether GitHub took it, which only this account knows. */
-  unheard: { at: number; fields: string[]; arrived: boolean }[];
+  /** Each send whose answer never came, by when it left. */
+  unheard: { at: number }[];
   /** What the Human asks for now, since when; null once it was taken back or settled. */
   asks: { values: Values; at: number } | null;
   /** The last thing asked for and not taken back, however it ended. */
   owed: { values: Values; at: number } | null;
-  /** The tokens of the last conflict a call was refused with. */
-  tokens: Record<string, string>;
+  /** The token of the last conflict a call was refused with. */
+  token: string | null;
 };
 
 type World = { now: number; github: GitHub; account: Account };
-type Snapshot = { world: World; issue: Record<string, unknown>; pending: Record<string, unknown>[] };
+type Snapshot = { world: World; issue: Record<string, unknown>; rows: Record<string, Record<string, unknown>[]> };
+/** The tables that hold what the code keeps of a change, whole. */
+const TABLES = ["pending_changes", "remote_guards"];
 type Event = { name: string; run: () => Promise<void> };
 
 /** One issue on the stand-in and in a record, on which the events of an order are played, and which can be put back to an earlier state. */
@@ -119,7 +126,7 @@ class Play {
         unheard: [],
         asks: null,
         owed: null,
-        tokens: {},
+        token: null,
       },
     };
     await this.at(() => this.poll("well"));
@@ -130,17 +137,19 @@ class Play {
     return {
       world: structuredClone(this.world),
       issue: this.db.query("SELECT * FROM issues WHERE id = ?").get(this.issueId) as Record<string, unknown>,
-      pending: this.db.query("SELECT * FROM pending_changes ORDER BY id").all() as Record<string, unknown>[],
+      rows: Object.fromEntries(TABLES.map((table) => [table, this.db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all() as Record<string, unknown>[]])),
     };
   }
 
-  restore({ world, issue, pending }: Snapshot): void {
+  restore({ world, issue, rows }: Snapshot): void {
     this.world = structuredClone(world);
     this.wrong.length = 0;
     const columns = Object.keys(issue);
     this.db.query(`UPDATE issues SET ${columns.map((column) => `"${column}" = ?`).join(", ")} WHERE id = ?`).run(...columns.map((column) => issue[column]), this.issueId);
-    this.db.query("DELETE FROM pending_changes").run();
-    for (const row of pending) this.db.query(`INSERT INTO pending_changes (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
+    for (const table of TABLES) {
+      this.db.query(`DELETE FROM ${table}`).run();
+      for (const row of rows[table]!) this.db.query(`INSERT INTO ${table} (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
+    }
   }
 
   /** Runs one event a step later than what came before it. */
@@ -188,18 +197,18 @@ class Play {
         const priority = (fields.issue_field_values as { value: string }[] | undefined)?.[0]?.value;
         const values: Values = method === "POST" ? { priority: wordOf(priority!) } : { ...(fields as Values), ...(fields.status === undefined ? {} : { status: wordOf(String(fields.status)) }) };
         this.judgeSend(values);
-        if (this.network === "answer lost" || this.network === "lost on its way") this.world.account.unheard.push({ at: this.world.now, fields: Object.keys(values), arrived: this.network === "answer lost" });
+        if (this.network === "answer lost" || this.network === "lost on its way") this.world.account.unheard.push({ at: this.world.now });
         if (this.network === "lost on its way") return offline;
         this.change("me", values);
         if (this.network === "answer lost") return offline;
-        for (const field of Object.keys(this.unit.first)) this.world.account.recordReadAt[field] = this.world.now;
         return ok(method === "POST" ? this.raw().issue_field_values : this.raw());
       },
     });
 
-  /** Someone sets these values on GitHub, a second later; one it holds already is no change. */
-  private change(who: "me" | "other", values: Values): void {
+  /** Someone sets these values on GitHub, a second later; one it holds already is no change. GitHub sets the status itself where the Human's write closes or reopens the issue and names none. */
+  private change(who: "me" | "other", given: Values): void {
     const { github, account } = this.world;
+    const values: Values = who === "me" && given.state !== undefined && given.status === undefined ? { ...given, status: given.state === "closed" ? "done" : "todo" } : given;
     const changed = Object.entries(values).filter(([field, value]) => github.values[field] !== value);
     if (changed.length === 0) return;
     const at = this.tick();
@@ -218,20 +227,22 @@ class Play {
   // --- the rules --------------------------------------------------------------------------
 
   /**
-   * Judges a write as it leaves, whatever becomes of it. A value set again after a send that may have arrived is a new one, though it reads
-   * the same. GitHub's timeline names no change of a status, so of one it is held to the sends that did arrive.
+   * Judges a write as it leaves, whatever becomes of it. It replaces the whole value, a status with its state, whichever of the two it
+   * carries. A value set again after a send whose answer never came is a new one, though it reads the same.
    */
   private judgeSend(values: Values): void {
     const { github, account } = this.world;
     const { asks } = account;
     for (const [field, value] of Object.entries(values)) {
       if (asks === null || asks.values[field] !== value) this.wrong.push(`sent ${field} ${JSON.stringify(value)}, which the Human ${asks === null ? "does not ask for any more" : `replaced by ${JSON.stringify(asks.values[field])}`}`);
-      if (github.values[field] === value) continue;
+    }
+    for (const field of Object.keys(this.unit.first)) {
       const set = account.setBy[field]!;
       const shown = account.shown[field]!;
       if (set.who === "me") continue;
-      if (shown.value !== github.values[field]) this.wrong.push(`sent ${field} ${JSON.stringify(value)} over ${JSON.stringify(github.values[field])}, which someone set, while the Human was last shown ${JSON.stringify(shown.value)}`);
-      else if (account.unheard.some((sent) => sent.at > shown.at && sent.at < set.at && sent.fields.includes(field) && (sent.arrived || field !== "status"))) this.wrong.push(`sent ${field} ${JSON.stringify(value)} over ${JSON.stringify(github.values[field])}, which someone set again after a send whose answer never came, and the Human was not shown it since`);
+      const over = `sent ${JSON.stringify(values)} over the ${field} ${JSON.stringify(github.values[field])}, which someone set`;
+      if (shown.value !== github.values[field]) this.wrong.push(`${over}, while the Human was last shown ${JSON.stringify(shown.value)}`);
+      else if (account.unheard.some((sent) => sent.at > shown.at && sent.at < set.at)) this.wrong.push(`${over} again after a send whose answer never came, and the Human was not shown it since`);
     }
     if (this.sender === "sync" && this.live().some(({ state }) => state === "conflict")) this.wrong.push(`a sync sent ${JSON.stringify(values)}, which waits for the Human's answer`);
   }
@@ -257,17 +268,19 @@ class Play {
     for (const [field, value] of Object.entries(record)) if (value !== github.values[field]) this.wrong.push(`the record says the ${field} is ${JSON.stringify(value)}, and GitHub holds ${JSON.stringify(github.values[field])}`);
     const { owed } = account;
     if (owed === null) return;
-    for (const [field, value] of Object.entries(owed.values)) {
-      const row = rows.findLast((each) => each.field === field && JSON.stringify(each.value) === JSON.stringify(value));
-      const isTold = row !== undefined && (row.state === "conflict" || row.state === "superseded");
-      if (!isTold && !this.wasHeldSince(field, value, owed.at)) this.wrong.push(`the change of its ${field} to ${JSON.stringify(value)} was never made, and no row says so (${row === undefined ? "there is none" : row.state})`);
-    }
+    const told = this.told(owed.values);
+    if (told !== "conflict" && told !== "superseded" && !this.wasHeldSince(owed.values, owed.at)) this.wrong.push(`the change to ${JSON.stringify(owed.values)} was never made, and no row says so (${told ?? "there is none"})`);
   }
 
-  /** Whether GitHub held this value of the field at any time from `since` on. */
-  private wasHeldSince(field: string, value: string | null, since: number): boolean {
+  /** What the newest row that asks for these values says became of them. */
+  private told(values: Values): string | undefined {
+    return this.store.pendingChanges.list(this.issueId).findLast(({ field, value }) => Object.entries(values).every(([part, asked]) => partsOf(field, value)[part] === asked))?.state;
+  }
+
+  /** Whether GitHub held these values, all at once, at any time from `since` on. */
+  private wasHeldSince(wanted: Values, since: number): boolean {
     const { history } = this.world.account;
-    return history.some(({ values }, at) => values[field] === value && (history[at + 1]?.at ?? Infinity) > since);
+    return history.some(({ values }, at) => Object.entries(wanted).every(([field, value]) => values[field] === value) && (history[at + 1]?.at ?? Infinity) > since);
   }
 
   // --- the events ---------------------------------------------------------------------------
@@ -294,7 +307,7 @@ class Play {
   private async poll(network: Network): Promise<void> {
     Object.assign(this, { network, sender: "sync" });
     const { account } = this.world;
-    const folder = new Folder(this.store, ".", false, settings());
+    const folder = new Folder(this.store, ".", false, settings(), new Date().toISOString());
     const changes = { issues: [toIssue(this.raw(), REMOTE)], comments: [], pullRequests: [], milestones: [] };
     const ids = folder.wanted(changes as never).beforeFold.map(({ remoteId }) => remoteId);
     const details = ids.length === 0 ? new Map() : (await readDetails({ repo: REPO, ask: this.ask, ids, now: new Date() })).found;
@@ -304,49 +317,64 @@ class Play {
     if (this.issueId !== "") this.settleAsks();
   }
 
-  /** The Human's call: what it asks for, and what the answer shows. */
+  /** The Human's call: what it asks for, what the answer shows, and that it names each change it drops. */
   private async call(input: Record<string, unknown>, network: Network): Promise<void> {
     Object.assign(this, { network, sender: "human" });
     const { account } = this.world;
+    const before = this.live();
+    let said: string;
     try {
-      const { changed } = (await runTool("issue_update", this.store, HUMAN, { id: this.issueId, ...input }, { projectDir: dir, remoteIssues: this.writer })) as { changed: string[] };
-      // An answer that names a field as changed says GitHub holds the value asked for, and the record then has the unit as GitHub answered it.
+      const { changed, issue, dropped = "" } = (await runTool("issue_update", this.store, HUMAN, { id: this.issueId, ...input }, { projectDir: dir, remoteIssues: this.writer })) as { changed: string[]; issue: Values; dropped?: string };
+      said = dropped;
+      // An answer that names a field as changed says GitHub took it, and shows the whole value as GitHub answered it.
       if (changed.length > 0) {
-        for (const [field, value] of Object.entries(account.asks?.values ?? {})) account.shown[field] = { value, at: this.world.now };
-        for (const field of Object.keys(this.unit.first)) account.recordReadAt[field] = this.world.now;
+        for (const field of Object.keys(this.unit.first)) {
+          account.shown[field] = { value: issue[field]!, at: this.world.now };
+          account.recordReadAt[field] = this.world.now;
+        }
       }
     } catch (error) {
-      const { conflicts } = error as { conflicts?: { field: string; theirs: string | null; token: string }[] };
+      const { conflicts, message } = error as Error & { conflicts?: { field: string; theirs: Theirs; token: string }[] };
       if (conflicts === undefined) throw error;
+      said = message;
       for (const { field, theirs, token } of conflicts) {
-        account.shown[field] = { value: theirs, at: this.world.now };
-        account.tokens[field] = token;
+        this.show(field, theirs, this.world.now);
+        account.token = token;
       }
+    }
+    for (const { id, value } of before) {
+      const names = typeof value === "object" && value !== null ? Object.keys(value).join(", ") : Object.keys(this.unit.first).join(", ");
+      if (this.store.pendingChanges.get(id)!.state === "discarded" && !said.includes(`Your earlier change to its ${names} is dropped, as you asked.`)) this.wrong.push(`the call drops the change to ${JSON.stringify(value)}, and its answer does not say so: ${JSON.stringify(said)}`);
     }
     this.settleAsks();
   }
 
-  private async edit(values: Values, network: Network): Promise<void> {
+  /** The Human is shown this value of GitHub's, both of a state and its status. */
+  private show(field: string, theirs: Theirs, at: number): void {
+    const parts = partsOf(field, theirs);
+    if (!Object.keys(this.unit.first).every((part) => part in parts)) this.wrong.push(`the conflict shows only ${JSON.stringify(theirs)}`);
+    for (const [part, value] of Object.entries(parts)) this.world.account.shown[part] = { value, at };
+  }
+
+  /** The Human asks for these values: a call that asks for what the issue shows is no edit, and takes an earlier one back. */
+  private asking(values: Values): void {
     const { account } = this.world;
-    this.look();
     const record = this.record();
-    const asked = Object.fromEntries(Object.entries(values).filter(([field, value]) => record[field] !== value));
-    // Asking for what the issue shows is no edit: it takes an earlier one back.
-    account.asks = account.owed = Object.keys(asked).length === 0 ? null : { values: asked, at: this.world.now };
+    account.asks = account.owed = Object.entries(values).every(([field, value]) => record[field] === value) ? null : { values, at: this.world.now };
+  }
+
+  private async edit(values: Values, network: Network): Promise<void> {
+    this.look();
+    this.asking(values);
     await this.call("status" in values ? { status: values.status } : values, network);
   }
 
-  private async answer(tokens: Record<string, string>, network: Network): Promise<void> {
-    const { account } = this.world;
-    const rows = this.live();
-    const values = Object.fromEntries(rows.map(({ field, value }) => [field, value as string | null]));
-    // A status asked for alone asks for the state it stands for too.
-    const whole = this.unit.edits.find((edit) => Object.entries(values).every(([field, value]) => edit[field] === value))!;
-    account.asks = { values: whole, at: this.world.now };
-    // As in an edit, what the issue shows already is not asked for.
-    const record = this.record();
-    account.owed = { values: Object.fromEntries(Object.entries(values).filter(([field, value]) => record[field] !== value)), at: this.world.now };
-    await this.call({ ...values, replace_remote: tokens }, network);
+  /** The token goes under the name `status` as well as `state`: the two are one value. */
+  private async answer(token: string, network: Network, name = this.live()[0]!.field): Promise<void> {
+    const [{ field, value }] = this.live() as [PendingChange];
+    const values = partsOf(field, value as Theirs);
+    this.asking(values);
+    await this.call({ ...values, replace_remote: { [name]: token } }, network);
   }
 
   private async takeBack(): Promise<void> {
@@ -367,8 +395,7 @@ class Play {
     const said = (values: Values) => Object.entries(values).map(([field, value]) => `${field} ${value}`).join(", ");
     const events: Event[] = [];
     const add = (name: string, run: () => Promise<void>) => void events.push({ name, run });
-    for (const values of edits) for (const network of ["well", "answer lost"] as const) add(`the Human sets ${said(values)} (${network})`, () => this.edit(values, network));
-    for (const network of ["lost on its way", "out of reach"] as const) add(`the Human sets ${said(edits[0]!)} (${network})`, () => this.edit(edits[0]!, network));
+    for (const values of edits) for (const network of NETWORKS) add(`the Human sets ${said(values)} (${network})`, () => this.edit(values, network));
     add("a sync", () => this.poll("well"));
     if (this.live().some(({ state }) => state === "waiting")) add("a sync, its send's answer lost", () => this.poll("answer lost"));
     for (const values of others) {
@@ -376,48 +403,51 @@ class Play {
     }
     const live = this.live();
     if (live.length > 0) add("the Human takes it back", () => this.takeBack());
-    const listed = Object.fromEntries(live.flatMap(({ state, field, theirs }) => (state === "conflict" && theirs?.token ? [[field, theirs.token]] : [])));
-    if (Object.keys(listed).length > 0) {
-      const list = () => {
-        // The list shows each conflict's value as a sync, or the refusal, last read it.
-        for (const { field, theirs } of this.live()) if (theirs !== null && field in listed) account.shown[field] = { value: theirs.value as string | null, at: Math.max(account.shown[field]!.at, account.recordReadAt[field]!) };
-      };
-      for (const network of ["well", "answer lost"] as const) add(`the Human answers with the token listed (${network})`, async () => (list(), await this.answer(listed, network)));
-      const old = Object.fromEntries(Object.keys(listed).flatMap((field) => (account.tokens[field] === undefined ? [] : [[field, account.tokens[field]]])));
-      if (Object.keys(old).length > 0 && JSON.stringify(old) !== JSON.stringify(listed)) add("the Human answers with the token of the last refusal", () => this.answer(old, "well"));
+    const [conflict] = live.filter(({ state, theirs }) => state === "conflict" && theirs?.token);
+    if (conflict !== undefined) {
+      const { field, theirs } = conflict;
+      const token = theirs!.token!;
+      // The list shows the conflict's value as a sync, or the refusal, last read it.
+      const list = () => this.show(field, theirs!.value as Theirs, Math.max(...Object.keys(this.unit.first).flatMap((part) => [account.shown[part]!.at, account.recordReadAt[part]!])));
+      for (const network of NETWORKS) add(`the Human answers with the token listed (${network})`, async () => (list(), await this.answer(token, network)));
+      if (account.token !== null && account.token !== token) add("the Human answers with the token of the last refusal", () => this.answer(account.token!, "well", field === "state" ? "status" : field));
     }
     return events;
   }
 
   // --- the state ------------------------------------------------------------------------------
 
-  /** The state as one text, equal for two that no later event can tell apart. */
+  /**
+   * The state as one text, equal for two that no later event can tell apart. When a change was asked for, and what GitHub's timeline says of
+   * the time before, tell two states apart only for a value with no guard, as no guarded one is judged by a time.
+   */
   key(): string {
     const { github, account } = this.world;
-    const issue = this.store.mirror.rowOf("issue", this.issueId)!;
-    const all = this.store.pendingChanges.list(this.issueId);
-    const isLive = ({ state }: PendingChange) => state === "waiting" || state === "conflict";
-    // A settled row counts by its send in doubt, by the state it ended in where it is the newest of its field, and by its place.
-    const rows = all.filter((row) => isLive(row) || row.sentAfter !== null || all.findLast(({ field }) => field === row.field) === row);
+    const fields = Object.keys(this.unit.first);
+    const isGuarded = fields.some((field) => this.store.remoteGuards.get(this.issueId, field) !== null);
     const time = (at: string | null) => (at === null ? null : `@${Date.parse(at)}`);
-    const oldest = Math.min(...Object.values(account.shown).map(({ at }) => at), ...Object.values(account.recordReadAt), Date.parse(String(issue.remote_updated_at)), ...rows.flatMap(({ sentAfter, baseUpdatedAt }) => [sentAfter, baseUpdatedAt].flatMap((at) => (at === null ? [] : [Date.parse(at)]))));
+    const readAt = String(this.store.mirror.rowOf("issue", this.issueId)!.remote_updated_at);
+    const live = this.live();
+    const oldest = Math.min(Date.parse(readAt), ...live.flatMap(({ baseUpdatedAt }) => (isGuarded || baseUpdatedAt === null ? [] : [Date.parse(baseUpdatedAt)])));
+    const { owed } = account;
+    const isUnheard = (from: number, to: number) => account.unheard.some(({ at }) => at > from && at < to);
     const state = {
       github: [github.values, `@${github.updatedAt}`, github.timeline.filter(({ at }) => at > oldest).map(({ __typename, at, to, by }) => [__typename, `@${at}`, to, by])],
-      record: [this.record(), time(String(issue.remote_updated_at))],
-      rows: rows.map((row) =>
-        isLive(row)
-          ? [row.field, row.value, row.base, time(row.baseUpdatedAt), time(row.askedAt), row.state, row.why !== null, row.theirs && [row.theirs.token, time(row.theirs.changedAt)], row.shownToken, time(row.sendingUntil), time(row.sentAfter)]
-          : [row.field, row.value, row.base, row.state, row.why !== null, time(row.sentAfter)],
-      ),
-      account: {
-        setBy: Object.values(account.setBy).map(({ who, at }) => [who, `@${at}`]),
-        shown: Object.values(account.shown).map(({ value, at }) => [value, `@${at}`]),
-        read: Object.values(account.recordReadAt).map((at) => `@${at}`),
-        unheard: account.unheard.filter(({ at }) => at > oldest).map(({ at, fields, arrived }) => [`@${at}`, fields, arrived]),
-        asks: account.asks?.values,
-        owed: account.owed && Object.entries(account.owed.values).map(([field, value]) => [field, value, this.wasHeldSince(field, value, account.owed!.at)]),
-        tokens: account.tokens,
-      },
+      record: [this.record(), time(readAt)],
+      rows: live.map((row) => [row.value, row.base, row.state, row.why !== null, row.theirs?.token, time(row.sendingUntil), ...(isGuarded ? [] : [time(row.baseUpdatedAt), time(row.askedAt)])]),
+      // When a guard was set tells nothing more, as every sync to come reads the issue after it.
+      guards: fields.map((field) => this.store.remoteGuards.get(this.issueId, field)).map((guard) => guard && [guard.sent, guard.read]),
+      // Of the account's times, only what a send now, or after a later change, is judged by.
+      account: fields.map((field) => {
+        const { who, at: setAt } = account.setBy[field]!;
+        const { value, at: shownAt } = account.shown[field]!;
+        const read = account.recordReadAt[field]!;
+        const judged = (since: number) => [who === "other" && isUnheard(since, setAt), isUnheard(since, Infinity)];
+        return [who, value, judged(shownAt), read > shownAt && judged(read)];
+      }),
+      asks: account.asks?.values,
+      owed: owed === null || this.wasHeldSince(owed.values, owed.at) ? null : [owed.values, this.told(owed.values)],
+      token: account.token,
     };
     const text = JSON.stringify(state);
     const times = [...new Set(text.match(/@\d+/g))].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));

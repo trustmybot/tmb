@@ -1,14 +1,15 @@
 // The Human's edit of a mirrored issue that GitHub did not take at once: kept, so not an edit made, and answered as such.
-import { type IssueUpdateResult, runningName } from "../../engine/index.ts";
+import { changeField, changeLabel, type IssueUpdateResult, runningName } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 
 /** An update's result when it was made; a 409 with the kept changes as `pending` when one it asked for is kept. An older change to another field is no part of it. */
 export function madeOrKept(input: Json, result: IssueUpdateResult): IssueUpdateResult {
-  const pending = (result.pending ?? []).filter(({ field }) => input[field] !== undefined);
+  const asked = new Set(Object.keys(input).filter((field) => input[field] !== undefined).map(changeField));
+  const pending = (result.pending ?? []).filter(({ field }) => asked.has(field));
   if (pending.length === 0) return result;
   const why = [...new Set(pending.flatMap((change) => change.why ?? []))];
   const message = [
-    `Your change to the issue's ${pending.map(({ field }) => field).join(", ")} is kept, but not made: ${why.join("; ") || "GitHub did not take it"}.`,
+    `Your change to the issue's ${pending.map(changeLabel).join(", ")} is kept, but not made: ${why.join("; ") || "GitHub did not take it"}.`,
     "The issue shows GitHub's value until GitHub takes yours.",
     ...(result.changed.length === 0 ? [] : [`Its ${result.changed.join(", ")} did change.`]),
     ...(result.dropped === undefined ? [] : [result.dropped]),

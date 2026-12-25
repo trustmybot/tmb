@@ -10,6 +10,7 @@ import { HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handle
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { configFilePath, readSettings, type SyncSettings } from "../../../../../src/engine/workspace/index.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
+import { sendCheck } from "../../../../lib/send-check.ts";
 
 setDefaultTimeout(30_000);
 
@@ -99,7 +100,7 @@ describe("a change to a mirrored issue's priority", () => {
   const WHY = "GitHub's issue field Priority of o has no option \"low\", and tmb makes none: its options are High";
   /** A remote that took the call's other fields and not its priority. */
   const leaving = (left: { why: string; temporary?: true }, held: Partial<RemoteIssueState> = {}): RemoteIssueWriter => async (target, edit, beforeSend) => {
-    beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" });
+    beforeSend?.(sendCheck(target, edit));
     const answer = await taking({ fields: { Effort: "5", Priority: "High" }, ...held }).writer(target, edit);
     return { ...(answer as Extract<typeof answer, { ok: true }>), left: { field: "priority", ...left } };
   };
@@ -558,7 +559,7 @@ describe("a change to a mirrored issue compared with the remote", () => {
     const id = mirrored();
     store.mirror.updateMirrored(SYNCER, "issue", id, { body: "Goal", decided_by: "planner", agent_family: "Claude", status: "Building", labels: ["bug"], assignees: ["ann"], type: "Bug", milestone_id: store.mirror.findMirrored("milestone", "M2")!.id });
     const target = await targetOf(id, { title: "New", body: "New", status: "todo", milestone: "", labels: [], assignees: [], type: "", replace_remote: { title: "t" } });
-    expect(target).toMatchObject({ remoteUpdatedAt: SYNCED, base: { title: "From the remote", body: "Goal", status: "Building", milestone: "M2", labels: ["bug"], assignees: ["ann"], type: "Bug" }, shown: { title: "t" } });
+    expect(target).toMatchObject({ remoteUpdatedAt: SYNCED, base: { title: "From the remote", body: "Goal", state: { state: "open", status: "Building" }, milestone: "M2", labels: ["bug"], assignees: ["ann"], type: "Bug" }, shown: { title: "t" } });
     expect([...target.logins!]).toEqual(["some-account"]);
     expect((await targetOf(id, { title: "New" })).base).toEqual({ title: "From the remote" });
   });
@@ -566,7 +567,7 @@ describe("a change to a mirrored issue compared with the remote", () => {
   test("gives nothing for a row whose remote time was never read, and none for a field an older sync did not store", async () => {
     writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields"] } });
     const id = mirrored();
-    expect((await targetOf(id, { labels: ["area/tests"], type: "Bug", status: "todo" })).base).toEqual({ labels: [], type: null, status: null });
+    expect((await targetOf(id, { labels: ["area/tests"], type: "Bug", status: "todo" })).base).toEqual({ labels: [], type: null, state: { state: "open", status: null } });
     const never = store.mirror.createMirrored(SYNCER, "issue", { title: "Old", body: "", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: "I2", remote_url: "https://github.com/o/r/issues/2" });
     expect(await targetOf(never, { title: "New" })).toMatchObject({ remoteUpdatedAt: null, base: {} });
   });
@@ -612,8 +613,8 @@ describe("a change to a mirrored issue compared with the remote", () => {
   test("a status and a milestone are named as the person asked for them", async () => {
     milestone("M2", "Level 2");
     const id = mirrored();
-    const error = await refusal(run("issue_update", HUMAN, { id, status: "todo", milestone: "Level 2" }, conflicting(conflict("status", "Building"), conflict("milestone", null))));
-    expect((error as ConflictError).conflicts.map(({ mine, theirs }) => [mine, theirs])).toEqual([["todo", "Building"], ["Level 2", null]]);
+    const error = await refusal(run("issue_update", HUMAN, { id, status: "todo", milestone: "Level 2" }, conflicting(conflict("state", { state: "open", status: "Building" }), conflict("milestone", null))));
+    expect((error as ConflictError).conflicts.map(({ mine, theirs }) => [mine, theirs])).toEqual([[{ state: "open", status: "todo" }, { state: "open", status: "Building" }], ["Level 2", null]]);
   });
 
   test("the row's remote time moves only when nothing on the remote was unread before the write", async () => {

@@ -101,16 +101,19 @@ export interface IssuePullRequest {
   checks: string | null;
 }
 
+/** A field's value; an issue's state goes with its status, under the field `state`. */
+export type PendingValue = string | string[] | { state?: string; status?: string | null } | null;
+
 /** One field's change that waits for GitHub, or, in `conflict`, for the Human: the value asked for, why it waits, and GitHub's value when it is in conflict with one. */
 export interface PendingChange {
   id: string;
   field: string;
-  value: string | string[] | null;
-  base?: string | string[] | null;
+  value: PendingValue;
+  base?: PendingValue;
   state: 'waiting' | 'conflict';
   why?: string;
   askedAt: string;
-  theirs?: string | string[] | null;
+  theirs?: PendingValue;
   theirsChangedAt?: string;
   theirsChangedBy?: string | null;
   /** Replaces GitHub's value when sent back as `replace_remote`. */

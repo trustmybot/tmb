@@ -223,8 +223,6 @@ export type RemoteDetails = {
   closedBy: string | null;
   /** Its newest changes on the remote, oldest first; left out when the remote gives no such list. */
   timeline?: TimelineItem[];
-  /** Whether the timeline holds what changed the issue's fields, its priority among them; an older server cannot say. */
-  fieldTimeline?: true;
   /** A pull request's: the numbers of the issues it closes. */
   closes?: number[];
   /** A pull request's review decision, in the remote's words, such as approved. */

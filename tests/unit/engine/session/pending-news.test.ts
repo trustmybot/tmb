@@ -35,7 +35,7 @@ const mirrored = (more: Record<string, unknown> = {}): string => {
   return store.mirror.createMirrored(SYNCER, "issue", { title: "Export", state: "open", remote: "github.com/o/r", remote_id: `I${number}`, remote_url: `https://github.com/o/r/issues/${number}`, ...more });
 };
 const keep = (issueId: string, field: string, state: "waiting" | "conflict" = "waiting"): string =>
-  store.pendingChanges.keep(HUMAN, { issueId, field, value: "Mine", base: "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state, why: null, theirs: null }).id;
+  store.pendingChanges.keep(HUMAN, { issueId, field, value: field === "state" ? { state: "closed", status: "done" } : "Mine", base: field === "state" ? { state: "open", status: "todo" } : "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state, why: null, theirs: null }).id;
 const supersede = (...ids: string[]): void => ids.forEach((id) => store.pendingChanges.update(SYNCER, id, { state: "superseded", why: "GitHub's change is newer, so its value stands" }));
 const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
 const turn = () => handleEvent({ type: "planner-turn", projectDir: project }).context;
@@ -51,7 +51,6 @@ test("nothing is said when no change waits and none gave way", () => {
 test("each session start counts what waits, a state with its status as one, and a turn only once something began to wait", () => {
   const id = mirrored();
   keep(id, "state", "conflict");
-  keep(id, "status", "conflict");
   keep(id, "title");
   expect(turn()).toContain(`${PENDING_NEWS_HEADING}\n\n${COUNT}`);
   expect(turn()).not.toContain(PENDING_NEWS_HEADING);
@@ -62,7 +61,7 @@ test("each session start counts what waits, a state with its status as one, and 
 
 test("a change that gave way is named once with its field and issue, whichever of two sessions asks, and again at no start or resume", () => {
   const id = mirrored();
-  const changes = [keep(id, "title"), keep(id, "state"), keep(id, "status")];
+  const changes = [keep(id, "title"), keep(id, "state")];
   start();
   supersede(...changes);
   const other = open();
@@ -93,10 +92,10 @@ test("more than fit at once are named the next time, each once", () => {
   expect(third).not.toContain("Not applied");
 });
 
-test("a state and its status that gave way together are told together, past the most named at once", () => {
+test("a state with its status that gave way is told in one line and counts as one of the most named at once", () => {
   const titles = Array.from({ length: PENDING_NEWS_MAX - 1 }, () => keep(mirrored(), "title"));
   const id = mirrored();
-  supersede(...titles, keep(id, "state"), keep(id, "status"), keep(id, "title"));
+  supersede(...titles, keep(id, "state"), keep(id, "title"));
   const [first, second] = [turn(), turn()];
   expect(listed(first!).slice(-2)).toEqual([`- state, status of ${id} "Export", "https://github.com/o/r/issues/${PENDING_NEWS_MAX}"`, "- and 1 more, named the next time"]);
   expect(listed(second!)).toEqual([`- title of ${id} "Export", "https://github.com/o/r/issues/${PENDING_NEWS_MAX}"`]);

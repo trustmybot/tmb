@@ -108,7 +108,7 @@ const MILESTONE_FIELDS = ["number", "url", "open_issues", "closed_issues", "remo
 const RELEASE_FIELDS = ["tag_name", "name", "commit_sha", "target_branch", "draft", "prerelease", "remote_created_at", "published_at", "url", "remote_author", ...REMOTE_COLUMNS] as const;
 
 /** What an event may set of a pending change; `value`, `base` and `theirs` are JSON text, so a text, a list and none each read back as they were. */
-const PENDING_CHANGE_FIELDS = ["value", "base", "base_updated_at", "asked_at", "state", "why", "theirs", "theirs_changed_at", "theirs_changed_by", "token", "shown_token", "sending_until", "sent_after"] as const;
+const PENDING_CHANGE_FIELDS = ["value", "base", "base_updated_at", "asked_at", "state", "why", "theirs", "theirs_changed_at", "theirs_changed_by", "token", "sending_until"] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {

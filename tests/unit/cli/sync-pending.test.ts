@@ -6,6 +6,8 @@ import { SyncCommand } from "../../../src/cli/commands/sync.ts";
 import { UsageError } from "../../../src/cli/program/command.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { RemoteIssueConflict, RemoteIssueEdit, RemoteIssueTarget, RemoteIssueWriter } from "../../../src/engine/index.ts";
+import type { PendingChange } from "../../../src/engine/record/index.ts";
+import { sendCheck } from "../../lib/send-check.ts";
 import { dir, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -58,7 +60,7 @@ function github(...answers: Awaited<ReturnType<RemoteIssueWriter>>[]) {
     asked.push({ edit: Object.fromEntries(Object.entries(edit).filter(([, value]) => value !== undefined)), shown: target.shown });
     const answer = answers.shift();
     if (answer !== undefined) return answer;
-    beforeSend?.({ remote: target.remote, updatedAt: target.remoteUpdatedAt ?? "" });
+    beforeSend?.(sendCheck(target, edit));
     return { ok: true, issue: { title: edit.title ?? "Old", body: edit.body ?? "", state: edit.state ?? "open", stateReason: null, status: edit.status ?? null, statusCategory: null, milestoneRemoteId: null, labels: ["a"], remoteUpdatedAt: "2026-12-25T00:00:00Z" } };
   };
   return { asked, writer };
@@ -69,7 +71,7 @@ const mirrored = (): string =>
   withStore((store) => store.mirror.createMirrored(SYNCER, "issue", { title: "Old", body: "", state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: REMOTE, remote_id: "I1", remote_url: URL, remote_updated_at: "2026-12-24T00:00:00Z" }));
 /** Makes the issue one a stranger to the repository wrote. */
 const byStranger = (title: string): void => withStore((store) => store.mirror.updateMirrored(SYNCER, "issue", issueId, { title, remote_author: "mallory", author_association: "NONE" }));
-type Row = { field: string; value: string | null; theirs?: string; token?: string; why?: string };
+type Row = { field: string; value: PendingChange["value"]; theirs?: PendingChange["value"]; token?: string; why?: string };
 const keep = ({ field, value, theirs, token, why }: Row, state: "waiting" | "conflict" = "conflict", issue = issueId): string =>
   withStore((store) => store.pendingChanges.keep(HUMAN, {
     issueId: issue, field, value, base: "Old", baseUpdatedAt: null, askedAt: ASKED, state, why: why ?? null,
@@ -121,8 +123,8 @@ describe("on a terminal", () => {
   /** What a sync that reads a newer title does to the conflict (tests/unit/syncer/pending-changes.test.ts). */
   const syncReads = (value: string, changedAt: string, token: string): void =>
     withStore((store) => {
-      const { id, shownToken, theirs } = store.pendingChanges.live(issueId)[0]!;
-      store.pendingChanges.update(SYNCER, id, { theirs: { value, changedAt, changedBy: "bo", token }, shownToken: shownToken ?? theirs!.token });
+      const { id } = store.pendingChanges.live(issueId)[0]!;
+      store.pendingChanges.update(SYNCER, id, { theirs: { value, changedAt, changedBy: "bo", token } });
     });
 
   test("a sync before the question, or while it stands, has the new value shown, and only that one is answered", async () => {
@@ -138,14 +140,14 @@ describe("on a terminal", () => {
     expect(asked).toEqual([{ edit: { title: "Mine" }, shown: { title: "t3" } }]);
   });
 
-  test("a state and its status are asked about once, and a second conflict in one keeps the other's token", async () => {
-    keep({ field: "state", value: "closed", theirs: "open", token: "s1" });
-    keep({ field: "status", value: "done", theirs: "Building", token: "u1" });
-    const { asked, writer } = github({ ok: false, why: "not shown", conflicts: [conflict("status", "Review", "u2")] });
-    const { questions } = await pending(["m", "m"], writer);
+  test("a state and its status are one value: asked about once, with both shown, and once more when one of them changed again", async () => {
+    keep({ field: "state", value: { state: "closed", status: "done" }, theirs: { state: "open", status: "Building" }, token: "s1" });
+    const { asked, writer } = github({ ok: false, why: "not shown", conflicts: [conflict("state", { state: "open", status: "Review" }, "s2")] });
+    const { out, questions } = await pending(["m", "m"], writer);
     expect(questions).toHaveLength(2);
-    expect(asked.map(({ shown }) => shown)).toEqual([{ state: "s1", status: "u1" }, { state: "s1", status: "u2" }]);
-    expect(rows()).toEqual([["state", "closed", "applied"], ["status", "done", "applied"]]);
+    for (const each of ["closed", "done", "open", "Building", "Review"]) expect(out).toContain(each);
+    expect(asked.map(({ shown }) => shown)).toEqual([{ state: "s1" }, { state: "s2" }]);
+    expect(rows()).toEqual([["state", { state: "closed", status: "done" }, "applied"]]);
   });
 
   test("keeping GitHub's drops the change and asks GitHub nothing; deciding later leaves it; another word asks again", async () => {
@@ -184,20 +186,9 @@ describe("on a terminal", () => {
     expect(rows()).toEqual([["title", "Mine", "waiting"]]);
   });
 
-  test("keeping one's own hands GitHub's writer the send in doubt, so it is judged as any other", async () => {
-    const id = keep({ field: "title", value: "Mine", why: "GitHub does not show this issue to your account" });
-    withStore((store) => store.pendingChanges.update(SYNCER, id, { sentAfter: "2026-12-24T09:00:00Z" }));
-    const inDoubt: RemoteIssueTarget["sentAfter"][] = [];
-    const { writer } = github({ ok: false, why: "not shown", conflicts: [conflict("title", "Old", "t2")] });
-    const { out } = await pending(["m", "l"], (target, ...rest) => (inDoubt.push(target.sentAfter), writer(target, ...rest)));
-    expect(inDoubt).toEqual([{ title: "2026-12-24T09:00:00Z" }]);
-    expect(out).toContain("GitHub's value is not the one shown here, so nothing was sent.");
-    expect(rows()).toEqual([["title", "Mine", "conflict"]]);
-  });
-
   test("taking back a change whose send is in doubt says that GitHub may already hold it, not that its value stays", async () => {
-    const id = keep({ field: "title", value: "Mine", why: "the answer was lost" }, "waiting");
-    withStore((store) => store.pendingChanges.update(SYNCER, id, { sentAfter: "2026-12-24T09:00:00Z" }));
+    keep({ field: "title", value: "Mine", why: "the answer was lost" }, "waiting");
+    withStore((store) => store.remoteGuards.set(issueId, "title", { setAt: ASKED, sent: true, read: false }));
     const { out, questions } = await pending(["y"]);
     expect(questions).toEqual([TAKE_BACK_IN_DOUBT_QUESTION]);
     expect(out).toContain("Your earlier change to its title is dropped, as you asked. GitHub may already hold it, as the answer to a send of it never came: the next sync shows what GitHub holds.");
@@ -248,7 +239,7 @@ describe("with no terminal, or with --json", () => {
     keep({ field: "title", value: "Mine", theirs: "Theirs" });
     const before = events();
     const { out, questions } = await pending(["m"], unasked, ["--json"]);
-    expect(JSON.parse(out)).toMatchObject([{ issue: { id: issueId, title: "Old", url: URL, repo: null, gone: false }, state: "conflict", changes: [{ field: "title", value: "Mine", held: "Old", theirs: "Theirs", askedAt: ASKED }] }]);
+    expect(JSON.parse(out)).toMatchObject([{ issue: { id: issueId, title: "Old", url: URL, repo: null, gone: false }, change: { field: "title", state: "conflict", value: "Mine", held: "Old", theirs: "Theirs", askedAt: ASKED } }]);
     expect(questions).toEqual([]);
     expect(events()).toBe(before);
   });

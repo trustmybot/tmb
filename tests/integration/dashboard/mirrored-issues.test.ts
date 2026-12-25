@@ -60,7 +60,7 @@ test("a close the remote took is recorded as the Human's", async () => {
   };
   const { status, sent } = await close(answer);
   expect(status).toBe(200);
-  expect(sent).toEqual([{ target: { remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: "2026-11-26T00:00:00Z", base: { state: "open" }, logins: null }, edit: { state: "closed" } }]);
+  expect(sent).toEqual([{ target: { remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: "2026-11-26T00:00:00Z", base: { state: { state: "open", status: null } }, logins: null }, edit: { state: "closed" } }]);
   expect(recorded()).toMatchObject({ state: "closed", actor: { kind: "human" }, events: 2 });
 });
 
@@ -83,10 +83,11 @@ function github() {
     issue = { ...issue, ...fields, updated_at: at };
     if (event !== undefined) timeline.push({ __typename: event, createdAt: at, actor: { login: "ann" } });
   };
-  const writer: RemoteIssueWriter = (target, edit) =>
+  const writer: RemoteIssueWriter = (target, edit, beforeSend) =>
     writeIssue({
       target,
       edit,
+      beforeSend,
       ask: async (request) => answer(request.graphql === undefined ? issue : { data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: timeline } }] } }),
       send: async ({ fields }) => {
         sent.push(fields);
@@ -108,8 +109,8 @@ function onRecord<T>(work: (store: Store) => T): T {
   }
 }
 
-/** The next sync: folds the issue as GitHub holds it. */
-const sync = (remote: ReturnType<typeof github>) => onRecord((store) => void new Folder(store, ".").fold({ issues: [toIssue(remote.issue(), "github.com/o/r")], comments: [], pullRequests: [], milestones: [] }));
+/** The next sync: folds the issue as GitHub holds it, read just after what came before. */
+const sync = (remote: ReturnType<typeof github>) => onRecord((store) => void new Folder(store, ".", false, null, new Date(Date.now() + 1).toISOString()).fold({ issues: [toIssue(remote.issue(), "github.com/o/r")], comments: [], pullRequests: [], milestones: [] }));
 const held = () => onRecord((store) => ({ issue: store.getIssue(issueId)!, remoteUpdatedAt: store.mirror.rowOf("issue", issueId)!.remote_updated_at }));
 
 /** Sends the issue page's change to `route` as the Human makes it, over the issue as the page reads it now. */
@@ -210,7 +211,7 @@ test("a close of an issue whose update time was never read is a conflict, and th
   const remote = github();
   dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: remote.writer });
   const first = await save("close", {});
-  expect(first).toMatchObject({ status: 409, body: { conflicts: [{ field: "state", mine: "closed", theirs: "open" }] } });
+  expect(first).toMatchObject({ status: 409, body: { conflicts: [{ field: "state", mine: { state: "closed" }, theirs: { state: "open", status: null } }] } });
   expect(remote.sent).toEqual([]);
   expect((await save("close", { replace_remote: { state: first.body.conflicts[0].token } })).status).toBe(200);
   expect(held()).toMatchObject({ issue: { state: "closed" }, remoteUpdatedAt: null });
@@ -264,9 +265,8 @@ test("an edit repeated on the page after a lost answer is not sent over a change
   let isLost = true;
   // GitHub takes the write, and its answer never comes.
   const losing: RemoteIssueWriter = async (target, edit, beforeSend) => {
-    const after = remote.issue().updated_at as string;
     const answer = await remote.writer(target, edit, beforeSend);
-    return isLost ? { ok: false, why: "gh failed: the connection died", temporary: true, unheard: { fields: ["title"], after } } : answer;
+    return isLost ? { ok: false, why: "gh failed: the connection died", temporary: true, unheard: true } : answer;
   };
   dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: losing });
   expect((await save("edit", { title: "Mine" })).body.pending).toMatchObject([{ state: "waiting", inDoubt: true }]);
@@ -277,14 +277,14 @@ test("an edit repeated on the page after a lost answer is not sent over a change
     expect({ status, conflicts: body.conflicts }).toMatchObject({ status: 409, conflicts: [{ field: "title", mine: title, theirs: "Mirrored", changedBy: "ann" }] });
     expect(remote.sent).toEqual([{ title: "Mine" }]);
     // The second value is asked for while the first send is in doubt again.
-    onRecord((store) => store.pendingChanges.update(SYNCER, store.pendingChanges.live(issueId)[0]!.id, { state: "waiting", theirs: null, sentAfter: "2026-11-26T00:00:00Z" }));
+    onRecord((store) => store.remoteGuards.set(issueId, "title", { setAt: new Date().toISOString(), sent: true, read: false }));
   }
   expect(await save("edit", { take_remote: ["title"] })).toMatchObject({ status: 200, body: { dropped: expect.stringContaining("GitHub may already hold it") } });
 });
 
 test("a close and a reopen kept while GitHub is out of reach answer 409 too, and one that also wrote links or dropped a change says both", async () => {
   dashboard = startDashboard({ projectDir: project, port: 0, remoteIssues: async () => ({ ok: false, why: "GitHub could not be reached", temporary: true }) });
-  expect(await save("close", {})).toMatchObject({ status: 409, body: { message: expect.stringContaining("Your change to the issue's state is kept, but not made"), pending: [{ field: "state", value: "closed" }] } });
+  expect(await save("close", {})).toMatchObject({ status: 409, body: { message: expect.stringContaining("Your change to the issue's state is kept, but not made"), pending: [{ field: "state", value: { state: "closed" } }] } });
   const parent = onRecord((store) => store.createIssue({ kind: "human" }, { title: "Parent" }));
   const both = await save("edit", { title: "Mine", link: [{ kind: "parent", target: parent }], take_remote: ["state"] });
   expect(both.status).toBe(409);
@@ -293,7 +293,7 @@ test("a close and a reopen kept while GitHub is out of reach answer 409 too, and
   expect(held().issue.links).toHaveLength(1);
 
   onRecord((store) => store.mirror.updateMirrored(SYNCER, "issue", issueId, { state: "closed" }));
-  expect(await save("reopen", {})).toMatchObject({ status: 409, body: { pending: [{ field: "state", value: "open", state: "waiting" }] } });
+  expect(await save("reopen", {})).toMatchObject({ status: 409, body: { pending: [{ field: "state", value: { state: "open" }, state: "waiting" }] } });
 });
 
 test("an edit GitHub took answers 200 while an older change to another field still waits", async () => {
