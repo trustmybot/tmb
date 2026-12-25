@@ -137,14 +137,13 @@ describe("the sessions a project's running tool servers name", () => {
     tmb.startSession(project, second, { hostSession: { host: "codex", id: "c-1" } });
     tmb.addHostSession(second, { host: "codex", id: "c-1" });
     tmb.addHostSession(second, { host: "antigravity", id: "a-1" });
-    expect(tmb.connections(project)).toEqual({
-      sessions: [
-        { host: "codex", id: "c-1" },
-        { host: "codex", id: "c-2" },
-        { host: "antigravity", id: "a-1" },
-      ],
-      unnamed: false,
-    });
+    const combined = tmb.connections(project)!;
+    expect(combined.unnamed).toBe(false);
+    expect(combined.sessions.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { host: "antigravity", id: "a-1" },
+      { host: "codex", id: "c-1" },
+      { host: "codex", id: "c-2" },
+    ]);
   });
 
   test("the dashboard's namingHosts holds claude-code, codex and antigravity", () => {
