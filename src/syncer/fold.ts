@@ -526,7 +526,9 @@ export class Folder {
         const held = listed === undefined ? null : this.store.mirror.findMirrored(kind, remoteId);
         if (listed === undefined || held === null) continue;
         const post = kind === "pull_request" && listed.body !== undefined ? { author: listed.author ?? null, body: listed.body } : null;
-        const { body = "", ...attribution } = post === null ? {} : this.attributed(post);
+        const { body = "", ...line } = post === null ? {} : this.attributed(post);
+        // The line goes with its text, so a description held already keeps what the row says of it.
+        const attribution = held.body == null ? line : {};
         const own =
           kind === "issue"
             ? { remote_author: listed.author, reactions: listed.reactions, sub_issues: listed.subIssues }

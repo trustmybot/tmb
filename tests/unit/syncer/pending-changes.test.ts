@@ -81,7 +81,7 @@ function github() {
           return ok(issue.issue_field_values);
         }
         const name = typeof fields.status === "string" ? { status: { name: fields.status } } : {};
-        change({ ...fields, ...name, ...(Array.isArray(fields.labels) ? { labels: fields.labels.map((name) => ({ name })) } : {}) }, new Date().toISOString().replace(/\.\d+Z$/, "Z"));
+        change({ ...fields, ...name, ...(Array.isArray(fields.labels) ? { labels: fields.labels.map((name) => ({ name })) } : {}), ...(Array.isArray(fields.assignees) ? { assignees: fields.assignees.map((login) => ({ login })) } : {}) }, new Date().toISOString().replace(/\.\d+Z$/, "Z"));
         await inTheWay.writing?.(fields);
         return ok(issue);
       },
@@ -1737,6 +1737,40 @@ describe("two writes of one value at a time", () => {
     expect(error.message).toContain("Your change to its title is not kept: another change of yours");
     expect(error.message).toContain("Your change to its body is kept, and the next sync sends it.");
     expect(live().map(({ value }) => value).sort()).toEqual(["Second", "Text"]);
+  });
+
+  test.each([
+    ["labels", { labels: ["area/tests"] }, { labels: [{ name: "a" }] }],
+    ["assignees", { assignees: ["ann"] }, { assignees: [{ login: "bo" }] }],
+  ])("a change to its %s with no update time of the issue in the record reads that issue, shows what it holds, and the answer is made", async (field, input, held) => {
+    const remote = await ready();
+    remote.change(held, later(0));
+    const id = issueId();
+    withStore((store) => store.mirror.updateMirrored(SYNCER, "issue", id, { remote_updated_at: null }));
+    remote.asked.length = 0;
+    const error = await refusal(edit(remote.writer, input));
+    expect(remote.asked[0]!.path).toMatch(/\/issues\/1$/);
+    expect(error.message).not.toContain("tmb sync");
+    expect(error.message).toContain("replace_remote");
+    expect(error.conflicts).toMatchObject([{ field, theirs: [field === "labels" ? "a" : "bo"] }]);
+    await edit(remote.writer, { ...input, replace_remote: { [field]: error.conflicts[0].token } });
+    expect(remote.sent).toEqual([input]);
+    expect(live()).toEqual([]);
+  });
+
+  test("a type or a label is recorded as GitHub's answer names it, and refused where GitHub refuses it, whichever GitHub does with a name it lacks", async () => {
+    const remote = await ready();
+    remote.change({ type: { name: "Task" } }, later(0));
+    await poll(remote);
+    // GitHub matches the type in another letter case, and makes the label.
+    remote.inTheWay.write = (fields) => (remote.change({ ...(fields.type === undefined ? {} : { type: { name: "Bug" } }), ...(fields.labels === undefined ? {} : { labels: [{ name: "area/tests" }] }) }, later(0)), ok(remote.issue()));
+    await edit(remote.writer, { type: "bug", labels: ["area/tests"] });
+    expect(withStore((store) => store.getIssue(issueId()))).toMatchObject({ type: "Bug", labels: ["area/tests"] });
+    // GitHub takes neither.
+    remote.inTheWay.write = () => status(422);
+    for (const input of [{ type: "task" }, { labels: ["theme/docs-drift"] }]) expect((await refusal(edit(remote.writer, input))).message).toContain("GitHub refused the change: no");
+    expect(withStore((store) => store.getIssue(issueId()))).toMatchObject({ type: "Bug", labels: ["area/tests"] });
+    expect(live()).toEqual([]);
   });
 
   test("labels GitHub takes only in part are what the later labels replace", async () => {

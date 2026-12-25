@@ -149,6 +149,12 @@ describe("issue_update status", () => {
     expect(error.message).toContain("did not take the status in_review");
     expect(error.message).toContain("triage access");
     expect(statusOf(id)).toBe("backlog");
+    expect(error.message).not.toContain("links");
+    // A link asked for in the same call is not written, and the refusal says so.
+    const other = issueCreate(store, HUMAN, { title: "Mine" });
+    const linked = await refused(update({ id, status: "in_review", link: [{ kind: "blocked_by", target: other.id }] }, writer));
+    expect(linked.message).toContain("did not take the status in_review: it holds none, with the issue open, which is recorded; its links were not written.");
+    expect(store.getIssue(id)!.links).toEqual([]);
   });
 });
 

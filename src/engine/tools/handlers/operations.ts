@@ -1122,7 +1122,7 @@ export class IssueService {
     if (untaken.some(({ field }) => field === "status")) {
       throw new HandlerError(
         "refused",
-        `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, with the issue ${held.state}, which is recorded. Statuses may be unavailable in that repository, or need triage access.${besides}`,
+        `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, with the issue ${held.state}, which is recorded${linksPending ? "; its links were not written" : ""}. Statuses may be unavailable in that repository, or need triage access.${besides}`,
       );
     }
     // `differing` are the fields the remote holds otherwise, which the record took; `unnamed` those its answer left out, of which nothing was recorded.

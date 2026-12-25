@@ -265,6 +265,9 @@ async function timeOfOwnWrite(ask: Ask, repo: Repo, path: string, { before, afte
     return null;
   }
 }
+/** The fields GitHub answers, and takes, as a whole list. */
+const LISTS = ["labels", "assignees"] as const;
+const isList = (field: string): boolean => (LISTS as readonly string[]).includes(field);
 /** The name a column of an issue is sent under, where it is another. */
 const COLUMN_SENT: Partial<Record<keyof RemoteIssue, string>> = { milestoneRemoteId: "milestone" };
 
@@ -304,8 +307,10 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   } catch {
     return { ok: false, why: "GitHub's answer could not be read, so it is not known whether the issue changed there; try again", temporary: true };
   }
-  // GitHub takes each of these lists whole, so one its answer leaves out could be replaced unseen.
-  const unsaid = (["labels", "assignees"] as const).filter((list) => edit[list] !== undefined && !Array.isArray(raw[list]));
+  // GitHub takes each of these lists whole, so one its answer leaves out could be replaced unseen. So could a type, but where the record
+  // read none: a server with no types never names one.
+  const isTypeUnsaid = edit.type !== undefined && raw.type === undefined && (edit.type === null || target.base === undefined || target.base.type !== null);
+  const unsaid = [...LISTS.filter((list) => edit[list] !== undefined && !Array.isArray(raw[list])), ...(isTypeUnsaid ? ["type"] : [])];
   if (unsaid.length > 0) return { ok: false, why: `GitHub's answer leaves out its ${unsaid.join(" and ")}, so tmb cannot tell what the change would replace; try again`, temporary: true };
   // The state and its status are one value, so one whose status is not said could be replaced unseen.
   const statusRead = [target.base?.state, target.shownState].map((value) => (value as StateWithStatus | null | undefined)?.status).find((status) => typeof status === "string");
@@ -384,15 +389,15 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     if (why !== null) return { ...refused(why, answer, now), ...unheardOf(answer) };
     try {
       const said = JSON.parse((answer as Sent).body) as Record<string, unknown>;
-      const unsaid = sending.filter((field) => !(field in said));
+      const unsaid = sending.filter((field) => (isList(field) ? !Array.isArray(said[field]) : !(field in said)));
       const after = toIssue(said, target.remote);
       // A remote that named no status before the write either has none, so the status was not taken.
       const isStatusLost = after.statusLeftOut === true && !held.statusLeftOut;
-      const unknown = [...unsaid.filter((field) => !(["type", "labels", "assignees"] as RemoteIssueField[]).includes(field)), ...(isStatusLost && "status" in fields ? ["status"] : [])];
+      const unknown = [...unsaid.filter((field) => field !== "type" && !isList(field)), ...(isStatusLost && "status" in fields ? ["status"] : [])];
       if (unknown.length > 0) return { ok: false, why: `GitHub's answer leaves out its ${unknown.join(", ")}; the change may have reached GitHub, and the next sync brings in what it holds`, temporary: true, unheard: true };
       issue = Object.fromEntries(Object.entries(stateOf(after)).filter(([field]) => !(unsaid as string[]).includes(field))) as RemoteIssueState;
       // Of a field its answer leaves out nothing is known.
-      wrote = writtenValues(target, sending.filter((field) => field in said && !(field === "state" && isStatusLost)), held, after);
+      wrote = writtenValues(target, sending.filter((field) => !unsaid.includes(field) && !(field === "state" && isStatusLost)), held, after);
       last = after;
     } catch {
       return { ok: false, why: "GitHub's answer could not be read; the change may have reached GitHub, and the next sync brings in what it holds", temporary: true, unheard: true };

@@ -237,6 +237,10 @@ describe("labels, a type and assignees written to a mirrored issue", () => {
     const answer = await writeIssue({ ask: async () => printed(200, held), send: sending([], after), target: { ...TARGET, base: { labels: ["bug", "area/sync"], assignees: ["octocat"], type: "Bug" } }, edit: { labels: [], assignees: [], type: null }, now: NOW });
     const { issue } = answer as Extract<typeof answer, { ok: true }>;
     expect([issue.labels, issue.assignees, issue.type]).toEqual([undefined, undefined, undefined]);
+    // A null in place of a list names none of its items either.
+    const nulls = await writeIssue({ ask: async () => printed(200, held), send: sending([], rawIssue({ labels: null, assignees: null })), target: { ...TARGET, base: { labels: ["bug", "area/sync"], assignees: ["octocat"] } }, edit: { labels: [], assignees: [] }, now: NOW });
+    const { issue: unsaid, wrote } = nulls as Extract<typeof nulls, { ok: true }>;
+    expect([unsaid.labels, unsaid.assignees, wrote]).toEqual([undefined, undefined, []]);
   });
 
   test.each([["title", { title: "New" }], ["milestone", { milestone: null }]] as const)("an answer that leaves out the %s it was sent is no word on it: the change may have arrived", async (field, edit) => {
@@ -368,7 +372,7 @@ describe("each edited field compared with GitHub", () => {
 
   test("a type, a list or a milestone removed on GitHub is a conflict with a new one", async () => {
     const base = { type: "Bug", labels: ["bug"], assignees: ["ann"] };
-    const { sent, conflicts } = await write({}, { type: "Feature", labels: ["bug", "area/sync"], assignees: ["ann", "bo"] }, { base });
+    const { sent, conflicts } = await write({ type: null }, { type: "Feature", labels: ["bug", "area/sync"], assignees: ["ann", "bo"] }, { base });
     expect(sent).toEqual([]);
     expect(conflicts!.map(({ field, theirs }) => [field, theirs])).toEqual([["type", null], ["labels", []], ["assignees", []]]);
   });
@@ -435,6 +439,18 @@ describe("each edited field compared with GitHub", () => {
     const { answer, sent } = await write({ labels: undefined }, { labels: ["bug"] });
     expect(answer).toMatchObject({ ok: false, why: expect.stringContaining("leaves out its labels") });
     expect(sent).toEqual([]);
+  });
+
+  test("no type asked for is not taken as held where the read leaves the type out: nothing is sent, and the change can be tried again", async () => {
+    for (const base of [{ ...BASE, type: "Bug" }, {}]) {
+      const { answer, sent } = await write({}, { type: null }, { base });
+      expect(answer).toMatchObject({ ok: false, temporary: true, why: expect.stringContaining("leaves out its type") });
+      expect(sent).toEqual([]);
+    }
+    // Nor is another type sent over one the read does not show; over none, as on a server without types, it is.
+    expect((await write({}, { type: "Task" }, { base: { ...BASE, type: "Bug" } })).answer).toMatchObject({ ok: false, temporary: true });
+    expect((await write({}, { type: "Task" })).sent).toEqual([{ type: "Task" }]);
+    expect((await write({ type: null }, { type: null }, { base: { ...BASE, type: "Bug" } })).answer).toMatchObject({ ok: true, issue: { type: null } });
   });
 
   test("a token is good for its own value, field and issue only, and one of a value GitHub no longer holds replaces nothing", async () => {
