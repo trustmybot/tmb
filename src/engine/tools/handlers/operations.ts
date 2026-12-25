@@ -76,7 +76,7 @@ import { type OperationContext, recordableStatus, type RemoteIssueConflict, type
 import { requireShownTo } from "./panel-review.ts";
 import { bareIdRefusal, findBareIds } from "../../platform/index.ts";
 import { ConflictError, type FieldConflict, HandlerError, NoRemoteWriterError, type ShownPendingChange } from "../errors.ts";
-import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
+import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, SEARCH_PHRASINGS_MAX, validateInput } from "../input.ts";
 import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { type EntryContext, readEntry, UNSIGNED_BODY, unsignedDecision } from "./decided-by.ts";
@@ -297,9 +297,6 @@ export const discussionAppendSchema: InputSchema = {
   required: ["issue_id", "body", "kind"],
   additionalProperties: false,
 };
-
-/** The most phrasings one issue_search call takes in `queries`. */
-const SEARCH_PHRASINGS_MAX = 8;
 
 export const searchSchema: InputSchema = {
   type: "object",

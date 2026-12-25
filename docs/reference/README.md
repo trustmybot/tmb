@@ -493,7 +493,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `rules_` | `rules_scan`, `rules_merge` |
 | `paper_` | `paper_scan`, `paper_evaluate` |
 | `team_` | `team_role_list`, `team_role_create`, `team_role_change`, `team_role_delete` |
-| `code_` | `code_search`, which finds the areas, the concepts and the code about a topic or a question; `code_graph_find` is for a name or a path you know |
+| `code_` | `code_search`, which finds the areas, the concepts and the code about a topic or a question, given in several wordings in `queries` or in one in `query`; `code_graph_find` is for a name or a path you know |
 | `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_stats`, `code_graph_unresolved`, `code_graph_dead`, `code_graph_duplicates`, `code_graph_impact`, `code_graph_tests_for`, `code_graph_path`, `code_graph_diff`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_remove`, `code_graph_concept_set`, `code_graph_database_list`, `code_graph_database_diagram`, `code_graph_database_remove`, `code_graph_database_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |
 | `feedback_` | `feedback_draft`, `feedback_send` |
