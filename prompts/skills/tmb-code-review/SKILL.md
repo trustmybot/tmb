@@ -18,7 +18,8 @@ The brief's `checklist` (Step 1) is yours. Copy it into your working notes, tick
 #### Step 1: Read the brief
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
-Wait for: the tip, `review` (standard or deep; your prompt's word wins), `panel` when you are part of a panel review, `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder. When the brief carries `notLinkedStale`, install the dependencies there with the project's own command before you run a test. When `answer_cut` names a `from`, call again with it, then with each `next`, until you have the whole `checklist`.
+Wait for: the tip, `review` (standard or deep; your prompt may raise it to deep, never lower it), `panel` when you are part of a panel review, `tests`, `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder. When the brief carries `notLinkedStale`, install the dependencies there with the project's own command before you run a test. When `answer_cut` names a `from`, call again with it, then with each `next`, until you have the whole `checklist`.
+`tests` holds the results of the review's tests, one per suite, which tmb ran once when the planner opened the review, or says that the project names none. `noCleanResult` names the strategies whose tests did not run or failed, `noTestsSet` those with none set, and a result with `noTest` shows nothing. Those in `failingOnBoth` fail on the base too, so they are not the branch's; judge yourself those in `failingSkippedOnBase`, which the base skipped. When `projectFolder` is null and `tests` says that the review is not opened, stop: judge nothing, record nothing, and tell the planner to open it.
 
 With `panel`, its `part` says which you are:
 
@@ -71,7 +72,9 @@ Pass the same `feature` or `task_id` to each lookup below, and call one only whe
 | A caller count looks too low: a graph miss or no caller? | `code_graph_unresolved` with name |
 
 #### Step 5: Probe
+Do not run the tests in the brief's `tests` again: with a doubt, run that one test and say why in your report.
 Never run again a command that passed at the commit under review: the brief's `checks` give each command's newest recorded result and its commit, and `atTip` says whether that commit is the one you review; the remote's checks on that commit count too. For a command that ran only at an earlier commit, as after a merge of the base (`uncheckedTip`), or that the list leaves out (`checksLeftOut` counts the older ones), look at what changed since: run it once when those commits can change its result, and reuse the result when they cannot. Beyond that, run a probe only for a question no recorded result answers, the smallest one that answers it.
+Try to break the change with throwaway tests in a scratch copy, never committed: in a standard review the change and its direct callers, in a deep one callers at any depth and where the tasks meet.
 Probes are read-only commands in the brief's folder: git, searches, one test, a call of the changed function on an edge input from a scratch copy. Run them in the foreground and wait for each: a job left in the background ends your run before you can record the verdict. Never change the worktree, a branch or the record.
 
 #### Step 6: Check the graph's answers
@@ -118,7 +121,7 @@ Style, naming, placement and design fit are the planner's call, not findings. A 
 CRITICAL: record before you write the report, in the same turn.
 Call MCP tool: `feature_review`
 Parameters: feature, commit (the tip from Step 1), verdict (`pass` when no finding blocks, `fail` when one does), blocking (each blocking finding), notes (each other finding), checklist (one entry per item of the brief's: item, its number; done, true or false; note, one line: why it is not done, or for a panel's finding that is done, "holds" or "does not hold", then what you ran; an `answer` opens it as Step 1 says). A pass needs every item done and no panel's finding that holds; a fail keeps each that holds as blocking, so do not name it in `blocking` again, and each undone one as a finding that does not block. A panel's `report` or `answer` settles nothing, so its pass may leave an item undone, with why. In an `answer` a finding that holds changes neither the verdict nor `blocking`, which names only new faults
-Wait for: the review's id. Where the project sets `pr_tests`, a pass also runs the full test suite before it is recorded, which can take many minutes: wait for it. When the call gives up first, make it again; a clean run is not repeated. A refusal that names failing tests is not a verdict: report it to the planner, who fixes them on the branch
+Wait for: the review's id. Where the project sets `pr_tests`, a pass reuses the results from the review's opening; a suite whose result is gone runs before it is recorded, which can take many minutes: wait for it. When the call gives up first, make it again; a clean run is not repeated. A refusal that names failing tests is not a verdict: report it to the planner, who fixes them on the branch
 
 When the change cannot be judged, because the spec is ambiguous or evidence is missing, record nothing and say what you would need.
 

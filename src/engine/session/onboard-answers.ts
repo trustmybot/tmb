@@ -4,8 +4,8 @@ import { type Answer, AnswerError, type Answers, checkAnswer, type Question, ref
 import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
 import { NO_ACCOUNT } from "./onboard-mode-questions.ts";
-import { parseRoleModel } from "../team/index.ts";
-import { type HostBilling, type HostBillings, keyShapeRefusal, type MentionsFrom, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
+import { HOST_DEFAULT_MODEL } from "./onboard-model-questions.ts";
+import { type HostBilling, type HostBillings, keyShapeRefusal, type MentionsFrom, parseRoleModel, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
 
 /** Why an account answer is refused, before the question. */
 const NO_LOGIN = "what was given is not a GitHub login (letters, digits and hyphens, up to 39, not starting with a hyphen), nor several with commas, so it does not answer";
@@ -28,7 +28,7 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);
-    if (kind === "role_model") return roleModelText(parseRoleModel(answer as string));
+    if (kind === "role_model") return answer === HOST_DEFAULT_MODEL ? HOST_DEFAULT_MODEL : roleModelText(parseRoleModel(answer as string));
   } catch (error) {
     if (error instanceof SettingError) throw kind === "account" ? refusedAnswer(question, NO_LOGIN) : refusedAnswer(question);
     throw error;
@@ -49,8 +49,8 @@ export type OnboardAnswers = {
   issue_sync?: SyncPreset;
   mentions_from?: MentionsFrom;
   lists?: ListsAnswer;
-  /** Each role's model by the role's name: its pair, the session's included; the handler records them under the host that offered them. */
-  role_models: Record<string, RoleModel>;
+  /** Each role's model by the role's name: its pair, the session's included, or null for the host's default, which is no pair; the handler records them under the host that offered them. */
+  role_models: Record<string, RoleModel | null>;
   /** How each answered host is billed, by its id. */
   host_billing: HostBillings;
   /** In a workspace: each repo's answers, by the repo's name. */
@@ -71,7 +71,7 @@ export function onboardAnswers(answers: Answers): OnboardAnswers {
       continue;
     }
     if (kind === "role_model") {
-      if (about !== null) sorted.role_models[about] = parseRoleModel(answer as string);
+      if (about !== null) sorted.role_models[about] = answer === HOST_DEFAULT_MODEL ? null : parseRoleModel(answer as string);
       continue;
     }
     if (kind === "host_billing") {

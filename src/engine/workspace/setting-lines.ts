@@ -2,7 +2,8 @@
 import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
-import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
+import { roleModelText } from "./role-model-text.ts";
+import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostBillings, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, PR_TESTS_PARTS, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
 import { syncOf } from "./settings.ts";
 
 const LABELS: Record<SettingName, string> = {
@@ -28,12 +29,6 @@ const LABELS: Record<SettingName, string> = {
   dashboard: "dashboard",
   host_billing: "host billing",
 };
-
-/** A role's model as one text: the model, then a colon and the effort when one is named, then its local server when one is named. */
-export function roleModelText(pair: RoleModel): string {
-  const base = pair.effort === undefined ? pair.model : `${pair.model}:${pair.effort}`;
-  return pair.server === undefined ? base : `${base} at ${pair.server}`;
-}
 
 const FOLLOWS = "follows the remote";
 
@@ -70,6 +65,12 @@ function syncSetText(sync: SyncSettings): string {
   return keys.map(([key, value]) => `${key} ${Array.isArray(value) ? `[${value.join(", ")}]` : value}`).join(", ") || "(nothing set)";
 }
 
+/** The tests of a review in a line: each command and report, a part's after its name. */
+function prTestsText(tests: PrTests): string {
+  const suites = [{ name: "", suite: tests }, ...PR_TESTS_PARTS.map((part) => ({ name: `${part} `, suite: tests[part] }))];
+  return suites.flatMap(({ name, suite }) => (suite?.command === undefined ? [] : [`${name}${JSON.stringify(suite.command)}, report ${suite.report}`])).join(", ");
+}
+
 /** One repo's policy in a line: its base branch and checks, or exempt. */
 export function repoPolicyLine(name: string, policy: RepoPolicy): string {
   if (policy.git === false) return `${name} (not a repo)`;
@@ -78,7 +79,7 @@ export function repoPolicyLine(name: string, policy: RepoPolicy): string {
   const strategy = policy.graph_resolution === undefined ? "" : `, graph resolution ${policy.graph_resolution}`;
   const issues = policy.issue_remote === undefined ? "" : `, issues from ${policy.issue_remote}`;
   const shared = (policy.shared_folders ?? []).length === 0 ? "" : `, shared folders ${policy.shared_folders!.join(", ")}`;
-  const prTests = policy.pr_tests === undefined ? "" : `, pull request tests ${JSON.stringify(policy.pr_tests.command)}, report ${policy.pr_tests.report}`;
+  const prTests = policy.pr_tests === undefined ? "" : `, pull request tests ${prTestsText(policy.pr_tests)}`;
   const labels = policy.labels === undefined ? "" : `, labels ${policy.labels === FROM_REMOTE ? FOLLOWS : listInForceText(labelListInForce({ labels: policy.labels } as Settings))}`;
   const types = policy.types === undefined ? "" : `, issue types ${typesText(policy.types)}`;
   const fields = policy.fields === undefined ? "" : `, issue fields ${fieldsText(policy.fields)}`;
@@ -164,7 +165,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     if (name === "tmb_files" && value === null) return `${LABELS[name]}: ${DEFAULT_TMB_FILES} (not set)`;
     if (name === "pr_tests") {
       const tests = value as PrTests | null;
-      return `${LABELS[name]}: ${tests === null ? "(not set; a pass or a waiver runs no tests)" : `${JSON.stringify(tests.command)}, report ${tests.report}`}`;
+      return `${LABELS[name]}: ${tests === null ? "(not set; a review's opening, a pass or a waiver runs no tests)" : prTestsText(tests)}`;
     }
     if (name === "labels") return `${LABELS[name]}: ${listInForceText(labelListInForce(settings))}`;
     // These three have a line only when set: unset, tmb checks nothing.

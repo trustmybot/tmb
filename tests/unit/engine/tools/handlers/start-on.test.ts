@@ -94,7 +94,7 @@ describe("the reviewer on another host", () => {
     const brief = await featureBrief();
     const line = `feature=${FEATURE}`;
     expect(brief.startOn).toEqual({ host: OTHER, argv: [...TMB, "role", "start", "reviewer", line, "--review", "standard"], command: `'/opt/my tmb' entry role start reviewer ${line} --review standard`, folder: brief.worktree! });
-    expect(await featureBrief("deep")).toMatchObject({ review: { value: "standard" }, startOn: { argv: [...TMB, "role", "start", "reviewer", line, "--review", "deep"] } });
+    expect(await featureBrief("deep")).toMatchObject({ review: { value: "deep" }, startOn: { argv: [...TMB, "role", "start", "reviewer", line, "--review", "deep"] } });
     expect("spawnName" in brief).toBe(false);
   });
 
@@ -150,7 +150,7 @@ describe("what the command runs", () => {
     await taskClose(store, WORKER, allDone(store, started.id), context());
     roleHosts({ reviewer: OTHER });
     const prompt = `feature=${FEATURE}`;
-    expect(refused({ role: "reviewer", prompt })).toContain("call feature_brief first");
+    expect(refused({ role: "reviewer", prompt })).toContain("open its review first, with feature_brief and review");
     const { worktree } = (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as FeatureBrief;
     expect(plan({ role: "reviewer", prompt, review: "deep" })).toEqual({ host: OTHER, argv: ["run it", "reviewer", "m2", "high", worktree!, `${prompt}\n\nReview: deep.`], folder: worktree! });
   });

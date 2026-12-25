@@ -113,7 +113,7 @@ describe("the questions on each role's model", () => {
       const workerOption = modelQuestion("worker").options[0]!;
       const reviewerOption = modelQuestion("reviewer").options[0]!;
       expect(workerOption).toMatchObject({ value: `gpt-oss:20b at ${server}`, stored: true });
-      expect(reviewerOption).toMatchObject({ value: `gpt-oss:20b:medium at ${server}`, stored: true });
+      expect(reviewerOption).toMatchObject({ value: `gpt-oss:20b, medium effort at ${server}`, stored: true });
 
       const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
       const result = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": workerOption.value, "role_model:reviewer": reviewerOption.value } }, ui);

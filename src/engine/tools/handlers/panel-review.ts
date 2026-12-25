@@ -8,7 +8,7 @@ import { PANEL_REPORT, panelAt, PLANNER_ROLE, REVIEWER, rulingOf } from "../../r
 import { openRunsOf, roleCommandOf, STOPPED } from "../../team/index.ts";
 import { hostsSetUp, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
-import { type OperationContext, PANEL_REVIEW } from "./common.ts";
+import { type AskedReview, type OperationContext, PANEL_REVIEW } from "./common.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
 import { behindBase, openReviewWorktree, refuseReviewWithOpenTasks, requireTipHoldsBase, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
 import { answeredBy, firstReviewItems, type ReviewItem, reviewItemsOf } from "./review-checklist.ts";
@@ -417,31 +417,32 @@ export function endReplacedRuns(store: Store, projectDir: string, feature: Featu
 }
 
 /** What the planner asks of the panel with feature_brief's `review` and `approval`. */
-export type PanelRequest = { review?: string; approval?: string };
+export type PanelRequest = { review?: AskedReview; approval?: string };
+
+/** Whether `actor` opens reviews: only the planner, or the user, does. */
+export const opensReviews = (actor: Actor): boolean => actor.kind !== "agent" || actor.role === PLANNER_ROLE;
 
 /**
- * Opens or ends the branch's panel at `tip` as `asked`, and returns the feature branch as it then stands. Only the
- * planner, or the user, does either; a reviewer that names a review changes nothing at a tip that holds a panel.
- * `closed` is why the branch takes no review now, when it takes none.
+ * What the call asks of the branch's panel at `tip`: the panel to open, null to end the one there, or undefined for no
+ * change. A reviewer that names a review changes nothing at a tip that holds a panel. `closed` is why the branch takes
+ * no review now, when it takes none. Refuses what cannot be done, and writes nothing.
  */
-export function settlePanel(store: Store, projectDir: string, actor: Actor, feature: Feature, tip: string, { review, approval }: PanelRequest, closed?: string): Feature {
+export function panelChangeOf(store: Store, projectDir: string, actor: Actor, feature: Feature, tip: string, { review, approval }: PanelRequest, closed?: string): Panel | null | undefined {
   if (approval !== undefined && review !== PANEL_REVIEW) throw new HandlerError("invalid_input", `approval is the user's yes to a panel review, so it goes with review ${JSON.stringify(PANEL_REVIEW)}`);
   const holds = takesReview(feature) && panelAt(feature, tip) !== null;
-  if (review === undefined || (review === PANEL_REVIEW) === holds) return feature;
-  const settles = actor.kind !== "agent" || actor.role === PLANNER_ROLE;
-  if (!settles && holds) return feature;
+  if (review === undefined || (review === PANEL_REVIEW) === holds) return undefined;
+  const settles = opensReviews(actor);
+  if (!settles && holds) return undefined;
   if (!holds) {
     if (!settles) throw refused(`no panel review of ${feature.name} is open at ${tip}, and only the planner opens one, with the user's yes`);
-    store.updateFeature(actor, feature.id, { panel: newPanel(store, projectDir, feature, tip, approval, closed) });
-  } else {
-    const startable = panelHosts(store);
-    const running = runsAtWork(store, feature).filter((run) => holdsPanel(startable, hostOfRun(run)));
-    if (running.length > 0) {
-      throw refused(`the panel review of ${feature.name} at ${tip} cannot end for a ${review} review while a reviewer runs on the branch: ${running.map((run) => `run ${run.id} on ${hostOfRun(run) ?? "an unnamed host"}`).join(", ")}. Wait for each to end, then ask again; when one is dead, start that host's reviewer again, which ends it`);
-    }
-    store.updateFeature(actor, feature.id, { panel: null });
+    return newPanel(store, projectDir, feature, tip, approval, closed);
   }
-  return store.getFeature(feature.id)!;
+  const startable = panelHosts(store);
+  const running = runsAtWork(store, feature).filter((run) => holdsPanel(startable, hostOfRun(run)));
+  if (running.length > 0) {
+    throw refused(`the panel review of ${feature.name} at ${tip} cannot end for a ${review} review while a reviewer runs on the branch: ${running.map((run) => `run ${run.id} on ${hostOfRun(run) ?? "an unnamed host"}`).join(", ")}. Wait for each to end, then ask again; when one is dead, start that host's reviewer again, which ends it`);
+  }
+  return null;
 }
 
 const PANEL_NOT_OPENED: TipRefusal = {

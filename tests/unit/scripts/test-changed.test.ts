@@ -2,9 +2,10 @@
 // Each stub test prints RAN <its name>, so the output says which ran.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { parseJunit } from "../../../src/engine/gates/index.ts";
 import { git } from "../../lib/git.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
@@ -309,6 +310,129 @@ describe("test:changed", () => {
     const run = changed(() => stub("tests/unit/a/a.test.ts", "a", "", `throw new Error("broken");`));
     expect(run.code).toBe(1);
     expect(run.ran).toEqual(["a", "lint"]);
+  });
+
+  describe("given both commits", () => {
+    /** Commits `change` on the base, then runs the script with both commits in a checkout of each. */
+    function compared(change: () => void, before: () => void = () => {}) {
+      before();
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "--allow-empty", "-m", "before");
+      const from = git(repo, "rev-parse", "HEAD");
+      change();
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "--allow-empty", "-m", "change");
+      const to = git(repo, "rev-parse", "HEAD");
+      const at = (commit: string) => {
+        git(repo, "checkout", "-q", "--detach", commit);
+        const run = spawnSync(process.execPath, [SCRIPT, from, to, "--report", "out.xml"], { cwd: repo, encoding: "utf8", env: { ...process.env, TMB_TEST_PARALLEL: "2" } });
+        const report = path.join(repo, "out.xml");
+        const outcomes = existsSync(report) ? parseJunit(readFileSync(report, "utf8")).outcomes : null;
+        const tests = outcomes && Object.keys(outcomes).sort();
+        const failed = Object.entries(outcomes ?? {}).flatMap(([key, outcome]) => (outcome === "failed" ? [key] : [])).sort();
+        rmSync(report, { force: true });
+        return { code: run.status, tests, failed, output: run.stdout + run.stderr };
+      };
+      try {
+        return { tip: at(to), base: at(from) };
+      } finally {
+        git(repo, "checkout", "-q", "main");
+        git(repo, "reset", "-q", "--hard", "base");
+        git(repo, "clean", "-qfd");
+      }
+    }
+    const A = "tests/unit/a/a.test.ts > a";
+    const LINT = "tests/lint/l.test.ts > lint";
+
+    test("reports the same tests from either checkout: those the change reaches", () => {
+      const { tip, base } = compared(() => write("src/a/a.ts", "export const a = 2;\n"));
+      expect(tip).toMatchObject({ code: 0, tests: [LINT, A].sort() });
+      expect(base).toMatchObject({ code: 0, tests: tip.tests });
+    });
+
+    test("follows an import through other files of the module, past one that is missing", () => {
+      const { tip, base } = compared(
+        () => write("src/a/deep.ts", "export const deep = 2;\n"),
+        () => {
+          write("src/a/deep.ts", "export const deep = 1;\n");
+          write("src/a/mid.ts", `export { deep } from "./deep.ts";\nexport const built = () => import("./not-built.js");\n`);
+          stub("tests/unit/a/mid.test.ts", "mid", `import { deep } from "../../../src/a/mid.ts";`, "deep;");
+        },
+      );
+      expect(tip.tests).toEqual([LINT, "tests/unit/a/mid.test.ts > mid"].sort());
+      expect(base.tests).toEqual(tip.tests);
+    });
+
+    test("a test file the change added is left out at the base, and one it deleted at both", () => {
+      const { tip, base } = compared(() => {
+        write("src/a/a.ts", "export const a = 2;\n");
+        stub("tests/unit/a/new.test.ts", "new");
+        rmSync(path.join(repo, "tests/unit/a/other.test.ts"));
+      });
+      expect(tip.tests).toEqual([LINT, A, "tests/unit/a/new.test.ts > new"].sort());
+      expect(base.tests).toEqual([LINT, A].sort());
+    });
+
+    test("a failing lint test stops no other test, so both reports still hold the same ones", () => {
+      const { tip, base } = compared(() => {
+        write("src/a/a.ts", "export const a = 2;\n");
+        stub("tests/lint/l.test.ts", "lint", "", `throw new Error("broken");`);
+      });
+      expect(tip).toMatchObject({ code: 1, tests: [LINT, A].sort() });
+      expect(base).toMatchObject({ code: 0, tests: tip.tests });
+    });
+
+    const notLoaded = (file: string) => `${file} > the test file did not load`;
+
+    test("a test file that crashes on load is a failing test, and one whose tests are all skipped is not", () => {
+      const { tip, base } = compared(() => {
+        stub("tests/unit/a/a.test.ts", "a", `import "./missing.ts";`);
+        write("tests/unit/a/late&new.test.ts", `import { test } from "bun:test";\ntest("late", () => {});\nthrow new Error("late");\n`);
+        write("tests/unit/a/skipped.test.ts", `import { describe, test } from "bun:test";\ndescribe.skip("all", () => test("skipped", () => {}));\n`);
+      });
+      expect(tip).toMatchObject({ code: 1, failed: [notLoaded("tests/unit/a/a.test.ts"), notLoaded("tests/unit/a/late&new.test.ts")] });
+      expect(tip.tests).toContain("tests/unit/a/skipped.test.ts > all > skipped");
+      expect(tip.tests).toContain(LINT);
+      expect(base).toMatchObject({ code: 0, tests: [LINT, A].sort(), failed: [] });
+    });
+
+    test("with every test file crashing on load, the report still names each", () => {
+      const { tip } = compared(() => write("tests/lint/l.test.ts", `throw new Error("broken");\n`));
+      expect(tip).toMatchObject({ code: 1, failed: [notLoaded("tests/lint/l.test.ts")] });
+    });
+
+    test("a file with no test in a run that passes is no failure", () => {
+      const { tip } = compared(() => write("tests/unit/a/empty.test.ts", "export {};\n"));
+      expect(tip).toMatchObject({ code: 0, tests: [LINT] });
+    });
+
+    test("with no test there to run, writes an empty report and runs none", () => {
+      const { base } = compared(() => stub("tests/lint/m.test.ts", "m"), () => rmSync(path.join(repo, "tests/lint/l.test.ts")));
+      expect(base).toMatchObject({ code: 0, tests: [] });
+      expect(base.output).not.toContain("RAN");
+    });
+
+    test("a change that reaches every test runs them all", () => {
+      const { tip, base } = compared(() => write("package.json", "{}\n\n"));
+      expect(tip.tests).toHaveLength(EVERY_UNIT.length);
+      expect(base.tests).toEqual(tip.tests);
+    });
+
+    test("a report takes both commits, and an unknown option or tip is an error", () => {
+      const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repo, encoding: "utf8" });
+      for (const [args, says] of [
+        [["base", "--report", "out.xml"], "--report takes both commits"],
+        [["base", "main", "--report"], "--report"],
+        [["base", "main", "main"], "at most two commits"],
+        [["base", "no-such-ref"], "the tip ref 'no-such-ref' does not resolve"],
+        [["base", "--wrong"], "--wrong"],
+      ] as const) {
+        const { status, stderr, stdout } = run(...args);
+        expect(status).toBe(1);
+        expect(stderr).toContain(says);
+        expect(stdout).not.toContain("RAN");
+      }
+    });
   });
 
   test("a base ref that does not resolve is an error, and nothing runs", () => {
