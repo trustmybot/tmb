@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { type LocalSession, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath, readSettings } from "../../../../../src/engine/workspace/index.ts";
 import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { localSessionPair } from "../../../../../src/engine/tools/handlers/start-on.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -362,6 +363,60 @@ describe("a role on a local model server", () => {
         command: `'/opt/my tmb' entry role start worker task_id=${second.id}`,
         folder: second.worktree,
       });
+    });
+
+    test("hostStartPlan and startOn share localSessionPair: a role_models pair naming another server wins over localSession, and a hosted pair falls back to localSession", () => {
+      const altServer = "http://127.0.0.1:8080";
+      expect(localSessionPair({ [LOCAL]: { worker: { model: "qwen3:14b", effort: "low", server: altServer } } }, LOCAL, "worker", SESSION)).toEqual({
+        server: altServer,
+        model: "qwen3:14b",
+        effort: "low",
+      });
+      expect(localSessionPair({ [LOCAL]: { worker: { model: "known-1", effort: "high" } } }, LOCAL, "worker", SESSION)).toEqual(SESSION);
+
+      writeSetting(store, HUMAN, "role_models", {
+        [LOCAL]: {
+          worker: { model: "qwen3:14b", effort: "low", server: altServer },
+          reviewer: { model: "known-1", effort: "high" },
+        },
+      });
+      const started = taskStart(store, LOCAL_PLANNER, spec(), localContext());
+      const prompt = `task_id=${started.id}`;
+      // Both startOn and a typed hostStartPlan with no --server pick the role_models local pair.
+      expect(started.brief.startOn?.argv).toEqual([
+        ...TMB, "role", "start", "worker", prompt, "--host", LOCAL, "--server", altServer, "--model", "qwen3:14b", "--effort", "low",
+      ]);
+      expect(hostStartPlan(store, project, { role: "worker", prompt, host: LOCAL }, SESSION)).toEqual({
+        host: LOCAL,
+        argv: ["run-local", "worker", "qwen3:14b", "low", altServer, started.worktree, prompt],
+        folder: started.worktree,
+        local: { server: altServer, model: "qwen3:14b", effort: "low" },
+      });
+
+      // Explicit --server/--model still wins over both role_models and localSession.
+      const explicitServer = "http://127.0.0.1:9090";
+      expect(hostStartPlan(store, project, { role: "worker", prompt, host: LOCAL, server: explicitServer, model: "llama3:8b" }, SESSION)).toEqual({
+        host: LOCAL,
+        argv: ["run-local", "worker", "llama3:8b", "-", explicitServer, started.worktree, prompt],
+        folder: started.worktree,
+        local: { server: explicitServer, model: "llama3:8b" },
+      });
+
+      // A hosted role_models pair (no server) falls back to localSession in both startOn and hostStartPlan.
+      commitWork(started.worktree);
+      return (async () => {
+        await taskClose(store, { kind: "agent", role: "worker", host: LOCAL }, allDone(store, started.id), context());
+        const reviewBrief = (await OPERATIONS.feature_brief.run(store, LOCAL_PLANNER, { feature: FEATURE }, localContext())) as FeatureBrief;
+        expect(reviewBrief.startOn?.argv).toEqual([
+          ...TMB, "role", "start", "reviewer", `feature=${FEATURE}`, "--review", "standard", "--host", LOCAL, "--server", SERVER, "--model", "gpt-oss:20b", "--effort", "medium",
+        ]);
+        expect(hostStartPlan(store, project, { role: "reviewer", prompt: `feature=${FEATURE}`, review: "standard", host: LOCAL }, SESSION)).toEqual({
+          host: LOCAL,
+          argv: ["run-local", "reviewer", "gpt-oss:20b", "medium", SERVER, reviewBrief.worktree!, `feature=${FEATURE}\n\nReview: standard.`],
+          folder: reviewBrief.worktree!,
+          local: SESSION,
+        });
+      })();
     });
 
     test("hostStartPlan uses localSession when no --server is given, and plans interactive planner starts", () => {

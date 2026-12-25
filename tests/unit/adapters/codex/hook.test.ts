@@ -561,3 +561,30 @@ describe("the session start's attribution lines", () => {
     expect(given("anthropic/claude-sonnet-5-5")).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
   });
 });
+
+describe("a local planner session on Codex", () => {
+  test("records the server's model, effort, provider local and no price on the planner's session and its runs", () => {
+    const localRun = { ...RUN, localSession: { server: "http://127.0.0.1:11434", model: "qwen3:8b", effort: "medium" } };
+    const rollout = path.join(project, "local-planner-rollout.jsonl");
+    const usedAt = "2026-12-25T10:00:00.000Z";
+    writeFileSync(
+      rollout,
+      [
+        JSON.stringify({ type: "session_meta", payload: { id: SESSION, model_provider: "openai" } }),
+        JSON.stringify({ type: "turn_context", timestamp: usedAt, payload: { model: "gpt-6.2-sol", effort: "high" } }),
+        JSON.stringify({ type: "event_msg", timestamp: usedAt, payload: { type: "token_count", info: { total_token_usage: { input_tokens: 200, cached_input_tokens: 40, output_tokens: 50 } } } }),
+      ].join("\n") + "\n",
+    );
+
+    adapter.answerHook("session-start", sessionStart(), localRun);
+    adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), transcript_path: rollout }), localRun);
+    adapter.answerHook("session-end", JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: "SessionEnd", transcript_path: rollout }), localRun);
+
+    const row = withStore((store) => store.sessionOf("codex", SESSION))!;
+    expect(row.role).toBe("planner");
+    expect(row.provider).toBe("local");
+    expect(row.amountSource).toBeNull();
+    expect(row.cost).toEqual([expect.objectContaining({ model: "qwen3:8b", inputTokens: 160, cacheReadTokens: 40, outputTokens: 50, cacheWriteTokens: 0 })]);
+    expect(row.amount).toEqual({ lines: [], missing: [{ model: "qwen3:8b", day: "2026-12-25", why: "no_price" }] });
+  });
+});

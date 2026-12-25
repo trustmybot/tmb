@@ -10,7 +10,7 @@ import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
 import { endReplacedRuns, reviewFolderOn } from "./panel-review.ts";
 import { reviewLine, featureNameInPrompt, takesReview } from "./review-brief.ts";
 import { changesInForce } from "./roles.ts";
-import { agentNameInPrompt, agentStartLine, roleHostOf } from "./start-on.ts";
+import { agentNameInPrompt, agentStartLine, localSessionPair, roleHostOf } from "./start-on.ts";
 import { taskIdInPrompt, taskStartLine } from "./task-brief.ts";
 
 /** A role to start: its name, what it is told, opening with its start line, and for the reviewer the review picked; `host`, when given, names the host for this start in place of `role_hosts`, and is required with a panel's review; `server`, `model` and `effort`, when given, run it on a local server for this start alone, winning over `role_models`. */
@@ -79,14 +79,15 @@ function validateLocalOptions(host: string, server: string | undefined, model: s
   return { server: validatedServer, model: trimmedModel, ...(trimmedEffort === undefined ? {} : { effort: trimmedEffort }) };
 }
 
-/** Resolves a local server pair from the start's options, else from `localSession` when in a local planner session, else from the host's `role_models` pair when it has a server. Throws a refusal on invalid options or a host that takes no server. */
+/** Resolves a local server pair from the start's options, else in a local planner session from the role's own `role_models` pair on that host when it names a server else `localSession`, else from `role_models`. Throws a refusal on invalid options or a host that takes no server. */
 function localStartOf(host: string, role: string, request: RoleStartRequest, settings: ReturnType<typeof readSettings>, localSession?: LocalSession): LocalStart | undefined {
   const { server, model, effort } = request;
   if (server !== undefined || model !== undefined || effort !== undefined) {
     return validateLocalOptions(host, server, model, effort);
   }
   if (localSession !== undefined) {
-    return validateLocalOptions(host, localSession.server, localSession.model, localSession.effort);
+    const pair = localSessionPair(settings.role_models, host, role, localSession);
+    return validateLocalOptions(host, pair.server, pair.model, pair.effort);
   }
   const pair = settings.role_models?.[host]?.[role];
   if (pair?.server === undefined) return undefined;
@@ -102,7 +103,7 @@ function plannerStartPlan(store: Store, projectDir: string, request: RoleStartRe
   roleHostOf(store, PLANNER_ROLE, host, "--host");
   if (!hostTakesServer(host)) throw refused(`${hostLabel(host)} takes no local server`);
   const interactive = interactiveCommandOf(host);
-  if (interactive === null) throw refused(`starting a local planner on ${hostLabel(host)} is not built yet`);
+  if (interactive === null) throw refused(`${hostLabel(host)} cannot start an interactive local planner`);
   if (request.server === undefined && request.model === undefined && request.effort === undefined) {
     throw refused(`the ${PLANNER_ROLE} needs --server <url> and --model <name>`);
   }

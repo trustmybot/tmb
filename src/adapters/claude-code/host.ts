@@ -147,6 +147,9 @@ export const LOCAL_RUN = {
   plannerBuiltInTools: ["Read", "Edit", "Write", "Bash", "Skill"] as readonly string[],
   /** Environment variable that trims Claude Code's default system prompt for a local interactive planner. */
   simpleSystemPromptVar: "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT",
+  /** How a local planner on Claude Code starts a worker or reviewer: through Bash in the background. */
+  plannerStartNote:
+    "Start a worker or a reviewer only by running the startOn command of its brief with Bash in the background, then read task_brief or feature_brief when it ends.",
   /**
    * Environment variables removed from the started process and blanked in the inline `--settings`'s
    * `env`. Both are needed: removing them from the process environment stops inherited values, and

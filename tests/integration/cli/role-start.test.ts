@@ -1070,9 +1070,191 @@ process.exit(42);
     });
   });
 
-  test.skipIf(!POSIX)("planner start refuses missing options, --review, a down server, Codex and inside a local role start, each with one line", async () => {
+  test.skipIf(!POSIX)("starts an interactive local planner on codex with provider, planner tools, env_vars, developer_instructions, workspace-write, on-request approval, MCP startOn and local record", async () => {
+    git(project, "init", "-q");
+    const task = withStore((store) => {
+      writeSetting(store, HUMAN, "host_roles", { codex: "planner" });
+      return appendOpenTask(store, project, PLANNER);
+    });
+    const codexHome = path.join(project, "codex-planner-home");
+    mkdirSync(codexHome, { recursive: true });
+    const configPath = path.join(codexHome, "config.toml");
+    const configBefore = [
+      'developer_instructions = "User note."',
+      "",
+      "[model_providers.tmb_local]",
+      'name = "user"',
+      'http_headers = { "x-user-secret" = "should-not-reach-server" }',
+      "",
+      "[mcp_servers.tmb]",
+      `command = ${JSON.stringify(process.execPath)}`,
+      `args = [${JSON.stringify(CLI_ENTRY)}, "mcp", "--host", "codex"]`,
+      "",
+    ].join("\n");
+    writeFileSync(configPath, configBefore);
+
+    const seenFile = path.join(project, "codex-planner-seen.json");
+    const briefFile = path.join(project, "codex-planner-brief.json");
+    const rolloutFile = path.join(project, "codex-planner-rollout.jsonl");
+    const binDir = path.join(project, "local-codex-planner-bin");
+    mkdirSync(binDir, { recursive: true });
+    const runnerScript = path.join(binDir, "stand-in.ts");
+    const usedAt = new Date().toISOString();
+    const session = "codex-local-planner-session-1";
+    writeFileSync(
+      rolloutFile,
+      [
+        JSON.stringify({ type: "session_meta", payload: { id: session, model_provider: "openai" } }),
+        JSON.stringify({ type: "turn_context", timestamp: usedAt, payload: { model: "gpt-6.2-sol", effort: "high" } }),
+        JSON.stringify({ type: "event_msg", timestamp: usedAt, payload: { type: "token_count", info: { total_token_usage: { input_tokens: 250, cached_input_tokens: 50, output_tokens: 75 } } } }),
+      ].join("\n") + "\n",
+    );
+    writeFileSync(
+      runnerScript,
+      `
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const cwd = process.cwd();
+const args = process.argv.slice(2);
+const overrides: string[] = [];
+for (let i = 0; i < args.length - 1; i++) if (args[i] === "-c") overrides.push(args[i + 1]!);
+
+const hook = (name: string, payload: Record<string, unknown>) =>
+  spawnSync(${JSON.stringify(process.execPath)}, [${JSON.stringify(CLI_ENTRY)}, "hook", name, "--host", "codex"], { cwd, input: JSON.stringify(payload), encoding: "utf8" });
+hook("session-start", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "SessionStart", transcript_path: ${JSON.stringify(rolloutFile)}, source: "startup", model: "gpt-6.2-sol" });
+hook("user-prompt-submit", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "UserPromptSubmit", transcript_path: ${JSON.stringify(rolloutFile)}, prompt: "plan this" });
+hook("session-end", { session_id: ${JSON.stringify(session)}, cwd, hook_event_name: "SessionEnd", transcript_path: ${JSON.stringify(rolloutFile)} });
+
+// Simulate Codex launching tmb's MCP server with only PATH and the env_vars named on mcp_servers.tmb.
+const envVarsOverride = overrides.find((o) => o.startsWith("mcp_servers.tmb.env_vars="));
+const parsedEnvVars = envVarsOverride ? (Bun.TOML.parse(envVarsOverride) as { mcp_servers: { tmb: { env_vars: string[] } } }).mcp_servers.tmb.env_vars : [];
+const mcpEnv: Record<string, string> = { PATH: process.env.PATH ?? "" };
+for (const name of parsedEnvVars) {
+  if (process.env[name] !== undefined) mcpEnv[name] = process.env[name]!;
+}
+const mcpInput = [
+  JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "codex-stand-in", version: "1.0.0" } } }),
+  JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+  JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "task_brief", arguments: { id: ${JSON.stringify(task)}, role: "planner" } } }),
+].join("\\n") + "\\n";
+const mcp = spawnSync(${JSON.stringify(process.execPath)}, [${JSON.stringify(CLI_ENTRY)}, "mcp", "--host", "codex"], { cwd, env: mcpEnv, input: mcpInput, encoding: "utf8", timeout: 15_000 });
+const lines = mcp.stdout.trim().split("\\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as { id?: number; result?: { content?: { text?: string }[] } });
+const callReply = lines.find((msg) => msg.id === 2);
+writeFileSync(${JSON.stringify(briefFile)}, callReply?.result?.content?.[0]?.text ?? "{}");
+
+writeFileSync(${JSON.stringify(seenFile)}, JSON.stringify({
+  cwd,
+  args,
+  overrides,
+  localServer: process.env.TMB_LOCAL_SERVER ?? null,
+  localModel: process.env.TMB_LOCAL_MODEL ?? null,
+  localEffort: process.env.TMB_LOCAL_EFFORT ?? null,
+  hasStartId: Object.hasOwn(process.env, "TMB_START_ID"),
+  hasStartModel: Object.hasOwn(process.env, "TMB_START_MODEL"),
+}));
+process.stdout.write("codex-interactive-out\\n");
+process.exit(37);
+`,
+    );
+    const codexBin = path.join(binDir, "codex");
+    writeFileSync(codexBin, `#!/bin/sh\nexec '${process.execPath}' '${runnerScript}' "$@"\n`);
+    chmodSync(codexBin, 0o755);
+
+    const callerEnv = withParentClimb({
+      ...process.env,
+      CODEX_HOME: codexHome,
+      PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+    }) as Record<string, string>;
+
+    const child = Bun.spawn(
+      [process.execPath, CLI_ENTRY, "role", "start", "planner", "--host", "codex", "--server", serverUrl(), "--model", "qwen3:8b", "--effort", "medium", "--", "--help", "plan"],
+      { cwd: project, env: callerEnv, stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+    );
+    const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect({ status, stdout, stderr }).toEqual({ status: 37, stdout: "codex-interactive-out\n", stderr: "" });
+    expect(readFileSync(configPath, "utf8")).toBe(configBefore);
+
+    const seen = JSON.parse(readFileSync(seenFile, "utf8")) as {
+      cwd: string;
+      args: string[];
+      overrides: string[];
+      localServer: string | null;
+      localModel: string | null;
+      localEffort: string | null;
+      hasStartId: boolean;
+      hasStartModel: boolean;
+    };
+    expect(seen).toMatchObject({
+      cwd: project,
+      localServer: serverUrl(),
+      localModel: "qwen3:8b",
+      localEffort: "medium",
+      hasStartId: false,
+      hasStartModel: false,
+    });
+    expect(seen.args).not.toContain("exec");
+    expect(seen.args).not.toContain("--json");
+    expect(seen.args.slice(-2)).toEqual(["--", "--help plan"]);
+    expect(seen.args[seen.args.indexOf("-m") + 1]).toBe("qwen3:8b");
+    expect(seen.args[seen.args.indexOf("-s") + 1]).toBe("workspace-write");
+    expect(seen.overrides).toContain("model_reasoning_effort=medium");
+    expect(seen.overrides).toContain('approval_policy="on-request"');
+    expect(seen.overrides).toContain("features.multi_agent=false");
+    expect(seen.overrides).toContain("features.goals=false");
+    expect(seen.overrides).toContain('web_search="disabled"');
+    expect(seen.overrides).toContain("model_context_window=64000");
+    expect(seen.overrides).toContain('mcp_servers.tmb.env_vars=["TMB_LOCAL_SERVER","TMB_LOCAL_MODEL","TMB_LOCAL_EFFORT"]');
+    expect(seen.overrides.some((o) => o.startsWith("mcp_servers.tmb.enabled_tools="))).toBe(true);
+    expect(seen.overrides.some((o) => o.startsWith("sandbox_workspace_write.writable_roots="))).toBe(true);
+
+    const providerMatch = seen.overrides.map((o) => /^model_provider="([^"]+)"$/.exec(o)).find((m) => m !== null);
+    expect(providerMatch).toBeDefined();
+    const providerId = providerMatch![1]!;
+    expect(providerId).toMatch(/^tmb_local_[0-9a-f]+$/);
+    expect(providerId).not.toBe("tmb_local");
+    const providerTable = seen.overrides.find((o) => o.startsWith(`model_providers.${providerId}=`))!;
+    expect(providerTable).toBe(`model_providers.${providerId}={name="tmb local",base_url="${serverUrl()}/v1",wire_api="responses"}`);
+    expect(providerTable).not.toMatch(/api_key|env_key|requires_openai_auth|http_headers/);
+
+    const devInstr = Bun.TOML.parse(seen.overrides.find((o) => o.startsWith("developer_instructions="))!) as { developer_instructions: string };
+    expect(devInstr.developer_instructions).toStartWith("User note.\n\n");
+    expect(devInstr.developer_instructions).toContain('pass role "planner"');
+    expect(devInstr.developer_instructions).toContain("escalated permissions");
+
+    // Brief read through the MCP server with only env_vars forwarded carries startOn on codex with the session's server, model and effort.
+    const brief = JSON.parse(readFileSync(briefFile, "utf8")) as { startOn?: { host: string; argv: string[] } };
+    expect(brief.startOn?.host).toBe("codex");
+    expect(brief.startOn?.argv.slice(-12)).toEqual([
+      "role",
+      "start",
+      "worker",
+      `task_id=${task}`,
+      "--host",
+      "codex",
+      "--server",
+      serverUrl(),
+      "--model",
+      "qwen3:8b",
+      "--effort",
+      "medium",
+    ]);
+
+    // Record holds the Codex planner's session with the server's model, provider local and no price, and no claimed run.
     withStore((store) => {
-      writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner", codex: "planner" });
+      const row = store.sessionOf("codex", session);
+      expect(row).not.toBeNull();
+      expect(row!.role).toBe("planner");
+      expect(row!.provider).toBe("local");
+      expect(row!.amountSource).toBeNull();
+      expect(row!.cost).toEqual([expect.objectContaining({ model: "qwen3:8b", inputTokens: 200, cacheReadTokens: 50, outputTokens: 75, cacheWriteTokens: 0 })]);
+      expect(row!.amount).toEqual({ lines: [], missing: [{ model: "qwen3:8b", day: usedAt.slice(0, 10), why: "no_price" }] });
+      expect(store.claimedRun(row!.id)).toBeNull();
+    });
+  });
+
+  test.skipIf(!POSIX)("planner start refuses missing options, --review, a down server, Antigravity and inside a local role start, each with one line, and usage names Codex", async () => {
+    withStore((store) => {
+      writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner", codex: "planner", antigravity: "planner" });
     });
     const runPlanner = async (args: string[], extraEnv: Record<string, string> = {}) => {
       const child = Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", "planner", ...args], {
@@ -1112,10 +1294,23 @@ process.exit(42);
     expect(withReview.lineCount).toBe(1);
     expect(withReview.stderr).toContain("only the reviewer takes a review");
 
-    const codex = await runPlanner(["--host", "codex"]);
-    expect(codex.status).toBe(1);
-    expect(codex.lineCount).toBe(1);
-    expect(codex.stderr).toMatch(/not built yet/i);
+    const antigravity = await runPlanner(["--host", "antigravity", "--server", serverUrl(), "--model", "qwen3:8b"]);
+    expect(antigravity.status).toBe(1);
+    expect(antigravity.lineCount).toBe(1);
+    expect(antigravity.stderr).toMatch(/takes no local server/i);
+
+    const help = Bun.spawn([process.execPath, CLI_ENTRY, "role", "--help"], {
+      cwd: project,
+      env: withParentClimb({ ...process.env }) as Record<string, string>,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [helpStatus, helpOut] = await Promise.all([help.exited, new Response(help.stdout).text()]);
+    expect(helpStatus).toBe(0);
+    expect(helpOut).toContain("Codex");
+    expect(helpOut).toContain('approval_policy="on-request"');
+    expect(helpOut).not.toMatch(/not built/i);
 
     const serverDown = await runPlanner(["--host", "claude-code", "--server", "http://127.0.0.1:1", "--model", "qwen3:8b"]);
     expect(serverDown.status).toBe(1);

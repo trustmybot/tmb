@@ -110,10 +110,13 @@ export class RoleCommand extends RecordCommand {
                             Open an interactive planner session on a local model server on a host
                             whose adapter supports it, with optional first words as its opening
                             prompt. Every role started from it runs on the same local server, with
-                            no credentials sent. Leaves out other MCP servers, built-in tools
-                            outside the host's core set, and tmb tools outside the planner's short
-                            list (settings, onboarding, doc, rules, paper, skill_eval, feedback
-                            and most code-graph tools)
+                            no credentials sent. Leaves out other MCP servers where the host allows
+                            it, built-in tools outside the host's core set, and tmb tools outside
+                            the planner's short list (settings, onboarding, doc, rules, paper,
+                            skill_eval, feedback and most code-graph tools). On Codex, runs with
+                            approval_policy="on-request" in the workspace-write sandbox, so
+                            starting a role asks once to escalate past the sandbox, which blocks
+                            the network and cannot hold a second Codex
 ${JSON_NOTE}`;
   }
 

@@ -811,7 +811,7 @@ describe("roleCommand", () => {
       expect(flagValue(argv, "--tools")).toBe("Read,Edit,Write,Bash,Skill");
       const appended = flagValue(argv, "--append-system-prompt");
       expect(appended).toContain('pass role "planner"');
-      expect(appended).toContain("startOn");
+      expect(appended).toContain("Start a worker or a reviewer only by running the startOn command of its brief with Bash in the background, then read task_brief or feature_brief when it ends.");
       expect(appended).not.toMatch(/without asking/i);
 
       expect(env).toEqual({

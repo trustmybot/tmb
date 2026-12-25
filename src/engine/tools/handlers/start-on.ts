@@ -39,6 +39,24 @@ export function roleHostOf(store: Store, role: string, host: string, namedBy = "
 }
 
 /**
+ * The local server, model and optional effort `role` runs on in a local planner session on `host`:
+ * the role's own `role_models` pair on that host when it names a server, else the session's pair.
+ * Shared by `startOn` in briefs and by a typed `tmb role start` with no `--server`.
+ */
+export function localSessionPair(
+  roleModels: ReturnType<typeof readSettings>["role_models"],
+  host: string,
+  role: string,
+  localSession: LocalSession,
+): LocalSession {
+  const configured = roleModels?.[host]?.[role];
+  if (configured?.server !== undefined) {
+    return { server: configured.server, model: configured.model, ...(configured.effort === undefined ? {} : { effort: configured.effort }) };
+  }
+  return localSession;
+}
+
+/**
  * How `role` starts on the host `role_hosts` names, or on the caller's own host when `role_hosts`
  * leaves the role out (or names the caller's host) and the role's pair on that host names a local
  * server (a subagent runs on its session's own server, so a local model starts through `tmb role start`).
@@ -62,11 +80,7 @@ export function hostStartOf(
   if (localSession !== undefined) {
     if (actor.role === role) return null;
     roleHostOf(store, role, actor.host);
-    const configured = settings.role_models?.[actor.host]?.[role];
-    const pair: LocalSession =
-      configured?.server !== undefined
-        ? { server: configured.server, model: configured.model, ...(configured.effort === undefined ? {} : { effort: configured.effort }) }
-        : localSession;
+    const pair = localSessionPair(settings.role_models, actor.host, role, localSession);
     const localFlags = [
       "--host",
       actor.host,

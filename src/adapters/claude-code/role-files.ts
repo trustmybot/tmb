@@ -210,7 +210,11 @@ function localSetup(
   };
   const entry = projectDir === undefined ? null : toolServerEntry(toolServer, projectDir);
   const disallowed = localDisallowedTmbTools(role);
-  const instruction = localRoleInstruction(role.name, (tool) => tmbToolNames(tool, { kind: "project" })[0]!);
+  const instruction = localRoleInstruction(
+    role.name,
+    (tool) => tmbToolNames(tool, { kind: "project" })[0]!,
+    role.name === "planner" ? LOCAL_RUN.plannerStartNote : undefined,
+  );
   return { env, inlineSettings, entry, disallowed, instruction };
 }
 

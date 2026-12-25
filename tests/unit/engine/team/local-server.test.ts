@@ -1,6 +1,6 @@
 // Pre-flight check of a local model server before a host starts, and pair comparison with `server`.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { checkLocalModel, LOCAL_ROLE_TOOLS, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, localSessionEnvironment, localSessionOf, OPERATIONS, registerHostModels, sameRoleModel, servedCodeGraphToolNames, subagentRolesOf, withoutLocalSessionVariables, withRoleModels } from "../../../../src/engine/index.ts";
+import { checkLocalModel, LOCAL_ROLE_TOOLS, LOCAL_SESSION_VARIABLES, localRoleInstruction, LOCAL_SERVER_TIMEOUT_MS, type LocalServerFetch, localSessionEnvironment, localSessionOf, OPERATIONS, registerHostModels, sameRoleModel, servedCodeGraphToolNames, subagentRolesOf, withoutLocalSessionVariables, withRoleModels } from "../../../../src/engine/index.ts";
 import { openRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -149,13 +149,19 @@ describe("LOCAL_ROLE_TOOLS", () => {
 describe("localRoleInstruction", () => {
   const hostTool = (tool: string) => `mcp__tmb__${tool}`;
 
-  test("builds the planner instruction with its tools, role, startOn via Bash in background, optional-input rule, and no unattended wording", () => {
+  test("builds the planner instruction with its tools, role, host-neutral default or adapter-supplied startOn sentence, optional-input rule, and no unattended wording", () => {
     const planner = localRoleInstruction("planner", hostTool);
     expect(planner).not.toMatch(/without asking/i);
+    expect(planner).not.toContain("Bash");
     expect(planner).toContain(`tmb's tools are named ${LOCAL_ROLE_TOOLS.planner!.map(hostTool).join(", ")}.`);
     expect(planner).toContain('On each call to a tool of tmb\'s, pass role "planner".');
-    expect(planner).toContain("Start a worker or a reviewer only by running the startOn command of its brief with Bash in the background, then read task_brief or feature_brief when it ends.");
+    expect(planner).toContain("Start a worker or a reviewer only by running the startOn command of its brief, then read task_brief or feature_brief when it ends.");
     expect(planner).toContain("Leave out each optional input of a tool that you do not need.");
+
+    const hostSentence = "Start a worker or a reviewer with escalated permissions, then read its brief.";
+    const withHost = localRoleInstruction("planner", hostTool, hostSentence);
+    expect(withHost).toContain(hostSentence);
+    expect(withHost).not.toContain("running the startOn command of its brief,");
   });
 
   test("builds the worker instruction with host-named tools, role, task_close end and optional-input rule", () => {
@@ -190,6 +196,7 @@ describe("localRoleInstruction", () => {
 
 describe("localSessionEnvironment, localSessionOf and withoutLocalSessionVariables", () => {
   test("round-trips server, model and optional effort and strips them cleanly", () => {
+    expect(LOCAL_SESSION_VARIABLES).toEqual(["TMB_LOCAL_SERVER", "TMB_LOCAL_MODEL", "TMB_LOCAL_EFFORT"]);
     const withEffort = localSessionEnvironment({ server: SERVER, model: "gpt-oss:20b", effort: "medium" });
     expect(localSessionOf(withEffort)).toEqual({ server: SERVER, model: "gpt-oss:20b", effort: "medium" });
 

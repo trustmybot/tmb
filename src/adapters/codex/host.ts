@@ -159,6 +159,7 @@ export const ROLE_RUN = {
   model: "-m",
   config: "-c",
   approval: 'approval_policy="never"',
+  interactiveApproval: 'approval_policy="on-request"',
   projectRoot: `project_root_markers=[${JSON.stringify(PROJECT_DIR_NAME)}]`,
   prompt: "-",
   sandbox: "-s",
@@ -193,6 +194,11 @@ export const LOCAL_RUN = {
   ],
   /** The key under `mcp_servers.<server>` that narrows a server's tools for one run. */
   enabledToolsKey: "enabled_tools",
+  /** The key under `mcp_servers.<server>` that forwards named environment variables to the tool server. */
+  envVarsKey: "env_vars",
+  /** How a local planner on Codex starts a worker or reviewer: escalated past the sandbox, which blocks the network and cannot hold a second Codex. */
+  plannerStartNote:
+    "Start a worker or a reviewer only by running the startOn command of its brief with escalated permissions (your shell tool's escalated-permissions option), then read task_brief or feature_brief when it ends.",
 } as const;
 
 /**

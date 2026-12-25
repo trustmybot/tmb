@@ -40,7 +40,7 @@ export const LOCAL_ROLE_TOOLS: Readonly<Record<string, readonly string[]>> = {
  * without it, small local models stop early, guess wrong MCP tool names, pass a wrong `role` such as
  * `"assistant"` to tmb's tools, or try to start subagents directly instead of running `startOn`.
  */
-export function localRoleInstruction(roleName: string, toolName: (tool: string) => string): string {
+export function localRoleInstruction(roleName: string, toolName: (tool: string) => string, plannerStartSentence?: string): string {
   const tools = Object.hasOwn(LOCAL_ROLE_TOOLS, roleName) ? LOCAL_ROLE_TOOLS[roleName] : undefined;
   const sentences: string[] = [];
   if (roleName !== "planner") {
@@ -52,7 +52,10 @@ export function localRoleInstruction(roleName: string, toolName: (tool: string) 
   }
   sentences.push(`On each call to a tool of tmb's, pass role "${roleName}".`);
   if (roleName === "planner") {
-    sentences.push("Start a worker or a reviewer only by running the startOn command of its brief with Bash in the background, then read task_brief or feature_brief when it ends.");
+    sentences.push(
+      plannerStartSentence ??
+        "Start a worker or a reviewer only by running the startOn command of its brief, then read task_brief or feature_brief when it ends.",
+    );
   } else if (roleName === "worker") {
     sentences.push("You are done only when task_close says the task is closed.");
   } else if (roleName === "reviewer") {
@@ -68,6 +71,9 @@ export type LocalSession = { readonly server: string; readonly model: string; re
 const LOCAL_SERVER_VARIABLE = "TMB_LOCAL_SERVER";
 const LOCAL_MODEL_VARIABLE = "TMB_LOCAL_MODEL";
 const LOCAL_EFFORT_VARIABLE = "TMB_LOCAL_EFFORT";
+
+/** The environment variable names a local planner session carries to its tool server, hooks and shell. */
+export const LOCAL_SESSION_VARIABLES: readonly string[] = [LOCAL_SERVER_VARIABLE, LOCAL_MODEL_VARIABLE, LOCAL_EFFORT_VARIABLE];
 
 /** The environment variables a local planner session carries to its tool server, hooks and shell. */
 export function localSessionEnvironment({ server, model, effort }: LocalSession): Record<string, string> {
