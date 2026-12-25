@@ -5,13 +5,13 @@
 // those come from the parent session, so the role's capabilities are not written.
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import type { CommandPair, HostAgentFile, HostCommand, RoleRun, SubagentRole } from "../../engine/index.ts";
+import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_ROLE_TOOLS, type RoleRun, type SubagentRole } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
-import { tomlString } from "./config-toml.ts";
-import { outsideProjectWarning, projectRootOverride } from "./project-hooks.ts";
+import { CodexConfigFile, type ConfigTable, tomlString } from "./config-toml.ts";
+import { foldersRead, outsideProjectWarning, projectRootOverride } from "./project-hooks.ts";
 import { commitRootsOverride } from "./sandbox.ts";
 import { UserWideWiring } from "./user-wide.ts";
-import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN } from "./host.ts";
+import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -57,16 +57,53 @@ export function commandPair(role: RoleRun): CommandPair {
   return model === undefined ? {} : { model, ...(effort ? { effort } : {}) };
 }
 
+/** Whether a config file Codex will read for this run registers tmb's tool server: the user's own, or a project's that Codex loads here. */
+function tmbServerLoaded(userConfig: ConfigTable, folder: string, projectDir: string | undefined, projectRoot: string | null): boolean {
+  if (userConfig.registers()) return true;
+  const projectConfig = new CodexConfigFile();
+  if (projectRoot !== null && projectDir !== undefined && projectConfig.registers(projectDir)) return true;
+  return foldersRead(folder).some((dir) => projectConfig.registers(dir));
+}
+
+/** `-c` overrides that point Codex at a local server with a short prompt and no sign-in. */
+function localOverrides(
+  role: RoleRun & { readonly server: string },
+  userConfig: ConfigTable,
+  folder: string,
+  projectDir: string | undefined,
+  projectRoot: string | null,
+): string[] {
+  const base = role.server.replace(/\/+$/, "");
+  const provider = `{name=${tomlString(LOCAL_RUN.providerName)},base_url=${tomlString(`${base}/v1`)},wire_api=${tomlString(LOCAL_RUN.wireApi)}}`;
+  const overrides: string[] = [
+    `model_provider=${tomlString(LOCAL_RUN.provider)}`,
+    `model_providers.${LOCAL_RUN.provider}=${provider}`,
+    ...LOCAL_RUN.shortPrompt,
+    `model_context_window=${LOCAL_RUN.contextWindow}`,
+  ];
+  const tools = LOCAL_ROLE_TOOLS[role.name];
+  if (tools !== undefined && tmbServerLoaded(userConfig, folder, projectDir, projectRoot)) {
+    overrides.push(`${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.enabledToolsKey}=[${tools.map(tomlString).join(",")}]`);
+  }
+  return overrides.flatMap((override) => [ROLE_RUN.config, override]);
+}
+
 /**
  * `codex exec` as the role in `folder`, telling its run as JSON lines, on the model and effort its agent file names; with no
- * model Codex knows, on the user's own. A role that writes may also commit there, and write where the user's own config lets it.
- * In a worktree under `projectDir`, the project folder tmb resolved for the start, Codex also loads that folder's own config
- * and hooks; in a folder outside it Codex loads neither, and the command carries a warning that says so.
+ * model Codex knows, on the user's own. When `role.server` is set, `-c` overrides point Codex at that local server on the
+ * server's model with a short prompt and no sign-in, without writing any config file. A role that writes may also commit
+ * there, and write where the user's own config lets it. In a worktree under `projectDir`, the project folder tmb resolved
+ * for the start, Codex also loads that folder's own config and hooks; in a folder outside it Codex loads neither, and the
+ * command carries a warning that says so.
  */
 export function roleCommand(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand {
-  const { model, effort } = commandPair(role);
+  const local = role.server !== undefined;
+  const { model, effort } = local
+    ? { model: role.model, effort: role.effort?.trim() || undefined }
+    : commandPair(role);
   const reads = role.name === ROLE_RUN.reader;
-  const roots = reads ? null : commitRootsOverride(folder, new UserWideWiring().config.settings());
+  const userConfig = new UserWideWiring().config;
+  const roots = reads ? null : commitRootsOverride(folder, userConfig.settings());
   const projectRoot = projectRootOverride(folder, projectDir);
   const warning = projectDir === undefined ? null : outsideProjectWarning(folder, projectDir);
   const argv = [
@@ -75,6 +112,7 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
     ROLE_RUN.output,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
+    ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot) : []),
     ROLE_RUN.config,
     ROLE_RUN.approval,
     ROLE_RUN.sandbox,

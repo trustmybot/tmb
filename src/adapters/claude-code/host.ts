@@ -141,7 +141,9 @@ export const LOCAL_RUN = {
   /**
    * Environment variables removed from the started process. Started from the Claude desktop app with
    * `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, Claude Code ignores the given token and sends the user's
-   * own sign-in token to the server; the rest are sign-in tokens, cloud providers and model overrides.
+   * own sign-in token to the server; `ANTHROPIC_CUSTOM_HEADERS` can hold a key for the user's own
+   * gateway and is sent to whatever address Claude Code talks to; the rest are sign-in tokens, cloud
+   * providers and model overrides.
    */
   unsetEnv: [
     "CLAUDE_CODE_ENTRYPOINT",
@@ -149,6 +151,7 @@ export const LOCAL_RUN = {
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_CUSTOM_HEADERS",
     "ANTHROPIC_MODEL",
     "ANTHROPIC_DEFAULT_OPUS_MODEL",
     "ANTHROPIC_DEFAULT_SONNET_MODEL",

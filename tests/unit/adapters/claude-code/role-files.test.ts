@@ -670,6 +670,7 @@ describe("roleCommand", () => {
         CLAUDE_CODE_USE_BEDROCK: undefined,
         CLAUDE_CODE_USE_VERTEX: undefined,
         CLAUDE_CODE_USE_FOUNDRY: undefined,
+        ANTHROPIC_CUSTOM_HEADERS: undefined,
         ANTHROPIC_MODEL: undefined,
         ANTHROPIC_DEFAULT_OPUS_MODEL: undefined,
         ANTHROPIC_DEFAULT_SONNET_MODEL: undefined,
