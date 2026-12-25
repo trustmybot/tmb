@@ -27,7 +27,7 @@ import type { ActivityProbe } from "./session/index.ts";
 export type EngineEvent =
   | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart }
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
-  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; start?: RoleStart }
+  | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; start?: RoleStart; updateNotice?: () => string | null }
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: () => SessionReading }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean }
   | { type: "session-in-use"; projectDir: string; host: string; hostSessionId?: string }

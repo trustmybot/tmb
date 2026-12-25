@@ -12,6 +12,7 @@ export { HistoryCommand } from "./history.ts";
 export { HookCommand } from "./hook.ts";
 export { InitCommand } from "./init.ts";
 export { IssueCommand } from "./issue.ts";
+export { LookForUpdateCommand } from "./look-for-update.ts";
 export { McpCommand } from "./mcp.ts";
 export { PlaceCodeGraphCommand } from "./place-code-graph.ts";
 export { PrePushCommand } from "./pre-push.ts";

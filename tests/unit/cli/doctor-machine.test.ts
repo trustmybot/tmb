@@ -160,8 +160,9 @@ describe("the machine", () => {
     writeFileSync(file, "");
     writeFileSync(path.join(stateDir, "staged.json"), JSON.stringify({ version: "1.3.0", channel: "stable", from: VERSION, file, sha256: "x" }));
     const [update] = of(runChecks(env({ installed })), "update");
-    expect(update!.status).toBe("warn");
-    expect(update!.summary).toContain("tmb 1.3.0 is downloaded and not applied yet");
+    // The next look installs it, so nothing needs doing.
+    expect(update!.status).toBe("ok");
+    expect(update!.summary).toContain("tmb 1.3.0 is downloaded and not applied yet: an open session's next look");
     expect(update!.fix!.say).toBe("`tmb update`");
   });
 

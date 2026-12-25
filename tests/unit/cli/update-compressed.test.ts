@@ -89,7 +89,7 @@ describe("a release with a .gz copy of the build", () => {
     const seen = serveRelease({ build, gz });
     const tmb = updater();
     const reports: UpdateProgress[] = [];
-    expect(await tmb.check({ force: true, onProgress: (progress) => reports.push(progress) })).toEqual({ outcome: "staged", version: NEXT });
+    expect(await tmb.check({ onProgress: (progress) => reports.push(progress) })).toEqual({ outcome: "staged", version: NEXT });
     expect(requested(seen, `${asset()}.gz`)).toBe(1);
     expect(requested(seen, asset())).toBe(0);
     expect(reports).toContainEqual({ stage: "downloading", version: NEXT, totalBytes: gz.byteLength });
@@ -108,7 +108,7 @@ describe("a release with no .gz falls back to the raw build", () => {
     const seen = serveRelease({ build, gzListed: true });
     const tmb = updater();
     const reports: UpdateProgress[] = [];
-    expect(await tmb.check({ force: true, onProgress: (progress) => reports.push(progress) })).toEqual({ outcome: "staged", version: NEXT });
+    expect(await tmb.check({ onProgress: (progress) => reports.push(progress) })).toEqual({ outcome: "staged", version: NEXT });
     expect(requested(seen, `${asset()}.gz`)).toBe(1);
     expect(requested(seen, asset())).toBe(1);
     expect(reports).toContainEqual({ stage: "downloading", version: NEXT, totalBytes: build.byteLength });
@@ -120,7 +120,7 @@ describe("a release with no .gz falls back to the raw build", () => {
     const build = buildBytes(64 * 1024);
     const seen = serveRelease({ build, gz: gzipSync(build), gzListed: false });
     const tmb = updater();
-    expect(await tmb.check({ force: true })).toEqual({ outcome: "staged", version: NEXT });
+    expect(await tmb.check()).toEqual({ outcome: "staged", version: NEXT });
     expect(requested(seen, `${asset()}.gz`)).toBe(0);
     expect(requested(seen, asset())).toBe(1);
     expect(readFileSync(tmb.staged()!.file)).toEqual(Buffer.from(build));
@@ -134,7 +134,7 @@ describe("a bad .gz is a failed download", () => {
     other[100] = other[100]! ^ 0xff;
     const seen = serveRelease({ build, gz: gzipSync(other) });
     const tmb = updater();
-    const checked = await tmb.check({ force: true });
+    const checked = await tmb.check();
     expect(checked.outcome).toBe("failed");
     expect(checked.error).toContain("checksum mismatch");
     expect(tmb.staged()).toBeNull();
@@ -150,7 +150,7 @@ describe("a bad .gz is a failed download", () => {
     corrupt.fill(0xaa, 20, 60);
     const seen = serveRelease({ build, gz: corrupt });
     const tmb = updater();
-    const checked = await tmb.check({ force: true });
+    const checked = await tmb.check();
     expect(checked.outcome).toBe("failed");
     expect(tmb.staged()).toBeNull();
     expect(partFiles(path.join(scratch, "state"))).toEqual([]);

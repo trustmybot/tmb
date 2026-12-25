@@ -51,15 +51,17 @@ The examples on this page say `tmb`; use the name of the program you installed.
 |---|---|
 | `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. It also brings the newest code-graph this program takes, names the one in use and each newer one it refused, with the reason, and puts the `code-graph` command back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
 | `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it. It also says when a newer code-graph is there |
+| `tmb update mode` | Show what tmb does by itself about a newer build on this machine, and the build that waits, if any |
+| `tmb update mode auto`, `notify` or `off` | Set it: `auto` installs a newer build at once, `notify` keeps it and has the planner tell you once, `off` never looks. You can ask the planner to set it ([1_INSTALL.md](../flows/1_INSTALL.md#an-open-session-looks-for-updates)) |
 | `tmb code-graph install [<version>]` | Install the code-graph release you name, such as `0.1.0-dev.41.gh114`, older or newer than the one in use, or the newest this program takes when you name none. A running session moves to it at its next tool call. A named one, the one in use included, stays until a release newer than all that were out when you chose it ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
 | `tmb --version` | Print the program's name, its version, the source commit it was built from and the channel it follows. A dev build's version is `X.Y.Z-dev.<n>.gh<PR>`: `<n>` counts the commits since the last stable release and `<PR>` is the pull request that brought in the build's commit |
 
 Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows/1_INSTALL.md) has the steps):
 
-- **A look at session start,** at most once an hour. A newer build is downloaded in the background and checked against the published checksums. `tmb update`, or the end of any session, installs it at once. With no network tmb runs the version it has.
+- **A look while a session is open and in use,** at most every 2 minutes on dev and every hour on rc and stable, for the whole machine. A newer build is downloaded in the background, checked against the published checksums and, in the default mode, installed at once. With no network tmb runs the version it has.
 - **An update is hot.** Every tmb call runs the installed build at once, and a running session's tool server moves to it at its next tool call, whatever tasks and runs are open ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). It says so in one line, which also names the tools that changed, and the conversation is kept. If the move fails, it says why and to restart the host (in Claude Code: restart Claude).
-- **Old builds are kept.** tmb says how many no session uses and their size; [`tmb doctor`](#check-this-machine-and-project) deletes them on your yes.
-- **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project whose wiring calls another channel's program is left alone.
+- **Old builds go by themselves.** Each install deletes the ones no running session uses; [`tmb doctor`](#check-this-machine-and-project) deletes what is left on your yes.
+- **Each project catches up by itself.** Its record is upgraded the first time tmb opens it, after a copy of it is made ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The files `tmb init` wrote are refreshed at the next session start, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project whose wiring calls another channel's program is left alone.
 - **`TMB_NO_UPDATE=1` turns updates off,** those of code-graph included, but not `tmb code-graph install`, and the [daily price copy](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day). A tmb run from source does neither by itself.
 - **Each program has a state folder of its own name,** such as `~/.local/state/tmb-dev` (`$XDG_STATE_HOME/tmb-dev` when that is set; Windows: `%LOCALAPPDATA%\tmb-dev`), so one never swaps another.
 
@@ -237,7 +239,7 @@ For more information, try 'tmb --help'.
 |---|---|
 | The program: its name, version, channel, where it is installed, and whether it is the one on the PATH | The install step |
 | Old builds kept on disk, each with its version, its size and the sessions that use it | Deletes each one no running session uses, on your yes. One a session uses is never offered |
-| A downloaded update that has not applied, and why: how far behind the installed build is, in builds and in days, and which sessions hold it; a look for an update that failed | `tmb update` |
+| The update mode, and the last look for an update with its outcome, reason and time; a downloaded update that has not applied, and why, with how far behind the installed build is, in builds and in days. Failures are a warning once they last a day | `tmb update` |
 | Entries of sessions whose process ended | Removes them, on your yes |
 | Files an update left when it stopped half-way | Removes them, on your yes |
 | Other channels' programs installed side by side, each with its version | Shown only |

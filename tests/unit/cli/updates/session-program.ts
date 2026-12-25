@@ -2,7 +2,7 @@
 // from this source, whose engine is stall-engine.ts. It lets two builds of one source run as two
 // programs. STALL_ENGINE_PROTOCOL is the protocol version its engine offers besides `initialize`.
 // With SESSION_REAL_ENGINE its engine is tmb's own. An engine appends its process id to the file
-// SESSION_ENGINES names as it starts, before it loads anything more.
+// SESSION_ENGINES names as it starts, before it loads anything more; a look for an update appends its version to SESSION_LOOKS.
 // Only what runs tmb's `mcp` loads tmb's source, which takes most of a start's time.
 import { appendFileSync } from "node:fs";
 import path from "node:path";
@@ -14,7 +14,8 @@ if (version === undefined) throw new Error("usage: session-program.ts <version> 
 const isEngine = args.includes("--engine");
 if (isEngine && process.env.SESSION_ENGINES) appendFileSync(process.env.SESSION_ENGINES, `${process.pid}\n`);
 
-if (args.includes("--version")) console.log(`tmb ${version}`);
+if (args[0] === "look-for-update") appendFileSync(process.env.SESSION_LOOKS!, `${version}\n`);
+else if (args.includes("--version")) console.log(`tmb ${version}`);
 else if (isEngine && !process.env.SESSION_REAL_ENGINE) {
   process.argv = [process.execPath, "stall-engine.ts", version, ...(process.env.STALL_ENGINE_PROTOCOL ? [process.env.STALL_ENGINE_PROTOCOL] : [])];
   await import(path.join(import.meta.dir, "stall-engine.ts"));

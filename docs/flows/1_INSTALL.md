@@ -63,21 +63,22 @@ An unattended first contact stores the base branch, the checks and the shared fo
 | Install, a downgrade by a reinstall included | The program just installed brings its code-graph. |
 | `tmb update` | The installed program brings the newest code-graph it takes, also when tmb itself has nothing newer or its channel cannot be reached, which still exits 1. It then names the version in use and each newer one it refused, with the reason. `--check` says the same, and when a newer one is there, and changes nothing. |
 | `tmb code-graph install [<version>]` | The program brings that release, a tag with or without its leading `v`, older or newer than the one in use, or the newest it takes when none is named. When it cannot, it says why, keeps the one in use and exits 1. |
-| An update at a session's end | The same, in the background: the session's end never waits for a download. |
-| Session start | A missing or damaged command is put back in a process of its own, so the host's answers never wait for it. Else, an hour after the last look, the program looks for a newer code-graph the same way. The planner's session start names a newer one that was refused, with the reason. |
+| An update by itself, from an open session or at a session's end | The same, in the background: no session waits for a download. |
+| Session start | A missing or damaged command is put back in a process of its own, so the host's answers never wait for it. The planner's session start names a newer one that was refused, with the reason. |
+| [An open session's look for updates](#an-open-session-looks-for-updates) | In mode `auto`, when tmb itself has nothing newer or its channel cannot be reached, the program brings the newest code-graph it takes. In mode `notify` it brings none by itself, as in `off`. |
 | A command that needs code-graph finds none it can use | It brings one first, then runs. While another process brings a newer one, it waits only until the copy in use is checked. This covers the first start after an update from a build that held code-graph inside its program. |
 | `tmb doctor` | It names the version in use, whether it was chosen by name, a newer one this program refused with the reason, which is a warning, and each session that could not move to the one in use. It names a missing or damaged command, and `--fix` puts it back. |
 | Uninstall | See [Uninstall](#uninstall). |
 
 - **Whose command wins.** The programs share the one link, and one graph file per repo, so the newest code-graph has the link. A program takes the link when there is none, when it is broken, when it is its own, or when it leads to another tmb program's older copy.
 - **Which version.** `tmb-dev` takes the newest code-graph. `tmb-rc`, `tmb` and a `tmb-<version>` take the newest inside [a range each carries](../contributing/RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release).
-- **Which programs look for a newer one.** All but a `tmb-<version>`, unless `TMB_NO_UPDATE=1` is set. Those bring one only when they have none they can use, or when you run `tmb code-graph install`.
+- **Which programs look for a newer one.** All but a `tmb-<version>`, unless `TMB_NO_UPDATE=1` is set or, for a look by itself, the [update mode](#an-open-session-looks-for-updates) is `notify` or `off`. Any program that does not look brings one only when it has none it can use, or when you run `tmb code-graph install`.
 - **A version chosen by name is no pin.** It is checked like any other, may lie outside the program's range, and is tried also when it was refused before. It stays in use past every version already released when it was chosen, so an update does not bring back the one you left. The next release the program takes replaces it, and so does `tmb code-graph install` with no version. `tmb update` and `tmb doctor` say that it was chosen and which newer one it passes over. If its copy is damaged, or tmb itself was updated, the same version is brought or checked again. Naming the version already in use records that choice too, with no download, and says so.
 - **After you go back to an older code-graph, its answers are its own.** The same holds when tmb itself puts an older one in the place of the version in use: its check refused that one, it is outside the program's range, or it is damaged and cannot be brought again. That is no choice of yours, so `tmb update` and `tmb doctor` do not say it was chosen; they name a version the check refused. What happens to a graph the newer one built depends on the graph's schema, the shape of its file:
   - **The same schema.** The next lookup rebuilds the graph whole with the older version, at the newest commit, and reuses nothing the newer one read. This holds only for a version chosen by name, or one that took the place of a newer one, until that one or a newer one is in use: else a program leaves a graph that a newer code-graph built as it is, and says so.
   - **A newer schema.** The older one cannot read the file, so lookups are refused and the file is left as it is. For a version chosen by name, the line says so and that a later one is needed: `tmb code-graph install` returns to the newest, or name a release after the one in use. Else it says to run `tmb code-graph install`, or to name the version that wrote the graph.
   - **Edge case.** Two tmb programs work in one project, one gone back to an older code-graph and one on a newer code-graph. They share the graph file, so each may rebuild it after the other. So may a session that stays on the newer one, as with `TMB_NO_UPDATE=1`, until you restart it.
-- **When a program looks for a newer one.** At `tmb update`, and at a session start at most once an hour. A session left open never looks by itself.
+- **When a program looks for a newer one.** At `tmb update`, and with each look for a newer tmb by an open session.
 - **A newer one that fails the check** is refused: the program keeps the copy that worked and says so. The same tmb version never downloads or tries the refused one again; another tmb version checks it anew.
 - **One copy is left.** An older copy is deleted when no running session has it loaded and another took its place over an hour ago, which leaves time to a command still running on it. This happens whenever the program looks for a newer one. A copy that cannot be deleted, as one Windows holds open, stays until the next time.
 - **Example.** `tmb` and `tmb-dev` are both installed, and `tmb-dev` uses the newer code-graph. The link leads to `tmb-dev`'s copy, and an update of `tmb` leaves it there until `tmb` uses a newer one.
@@ -166,22 +167,52 @@ What else a session start does:
 
 ```mermaid
 flowchart TD
-    A["Session start"] --> B{"Looked within the hour, or updates off?"}
+    A["A session is open on this machine and was active in the last 30 minutes"] --> B{"Did the last look start within the interval, or are updates off?"}
     B -- yes --> R["Run the installed build"]
-    B -- no --> C["Look for a newer build on the channel, in the background"]
+    B -- no --> C["The installed program looks for a newer build on the channel, in the background"]
     C --> D{"Newer build that matches its checksum?"}
     D -- "no, or no network" --> R
-    D -- yes --> E["Keep it"]
-    E --> F["Installed at a session's end, or by the update command"]
+    D -- yes --> E{"Update mode?"}
+    E -- auto --> F["Installed at once"]
+    E -- notify --> N["Kept; the planner tells the Human once"]
+    N -- "on the Human's yes, the update command" --> F
     F --> G["Every tmb call runs the installed build at once: host events, git's push hook, a command the Human types, the dashboard"]
     G --> J["A running session's next tool call runs on the new build and says so; a call already running ends on the old one"]
     J --> K["The next open of the record upgrades it"]
     K --> M["Next session start: init's wiring is redone; the host reads the new files at the following session"]
 ```
 
+### An open session looks for updates
+
+**While a session is open and in use, the installed program looks for a newer build by itself, and the update mode says what it does with one.** The look runs in a process of its own: no session waits for it, and it prints nothing.
+
+| Channel | One look at most every |
+|---|---|
+| dev | 2 minutes |
+| rc and stable | 1 hour |
+
+| Update mode | What tmb does by itself |
+|---|---|
+| `auto`, the default | Installs a newer build at once. |
+| `notify` | Downloads a newer build and keeps it, and installs nothing, also not at a session's end. The planner tells the Human once per build, in its first answer after the look, and runs `tmb update` on their yes. |
+| `off` | Never looks and never installs. |
+
+The mode is one value per machine for each channel's program. The Human tells the planner, as in "ask me before you update", and it runs `tmb update mode notify`; `tmb update mode` shows the mode. `tmb update` works in every mode.
+
+- **Example 1.** Four sessions are open in three projects. They share one look per interval, which counts from its start, so a look that fails also waits for the next interval.
+- **Example 2.** A pull request merges and its dev build is published. An open session installs it within about two and a half minutes, and its next tool call runs on it.
+- **Example 3.** Every session has been inactive for 30 minutes: the looks pause, in every mode. The first prompt after that starts one at once when one is due, and does not wait for it. A session is active when its host says its agent did something, as on the dashboard's Live page, also during long work with no tmb call, or when its tool server heard from the host.
+- **Edge case 1.** `TMB_NO_UPDATE=1`, a program pinned to a version, `tmb-local` and a tmb run from source never look by themselves, whatever the mode.
+- **Edge case 2.** A look fails, as with no network. No session is disturbed; `tmb doctor` shows the mode and the last look's outcome, reason and time. When looks or installs have failed for a day in which sessions were in use, the planner's session start says so, with the reason.
+- **Edge case 3.** A session's tool server is older than the installed build. It never puts its own newer build in that one's place: what it kept is dropped, and the installed program looks for itself.
+- **Edge case 4.** The process of a look ends half-way. Its claim holds nothing back, and the next look comes an interval later.
+- **Edge case 5.** A host has no event for a prompt, as Antigravity. In mode `notify` its planner tells of the build at the next session start.
+- **Edge case 6.** Another tmb installs a build while a look is under way. The look installs nothing and keeps no failure: the other's outcome stands.
+- **Edge case 7.** tmb's state folder cannot be written. No look can claim its interval, so prompts and tool calls start none.
+
 ### An update installs at once
 
-**An update installs at a session's end or on `tmb update`, whatever is running.**
+**An update installs as soon as an open session's look finds it in mode `auto`, or on `tmb update`, whatever is running.** A build kept in mode `auto` and not installed, as by `tmb update --check`, is installed by the next look or at a session's end.
 
 `tmb update` prints each stage to stderr as it starts, with a byte bar for the download only when stderr is a terminal.
 In the chart, `<channel>` is the program's own channel (stable, rc or dev), `<version>` the newer build and `<program>` the program's name.
@@ -197,13 +228,14 @@ flowchart TD
     E -- yes --> X3["Ready, not installed; kept for the next run"]
     E -- no --> F["Installing…: no second hash"]
     F --> G["Updated &lt;program&gt; to &lt;version&gt;; the new program brings the newest code-graph it takes"]
-    G --> H["The waiting sessions and the old builds"]
+    G --> H["The waiting sessions, and the old builds it could not delete"]
 ```
 
-- **Example 1.** `tmb update --check` downloads and verifies a newer build and keeps it for the next run, but does not install it. `TMB_NO_UPDATE=1` turns updates off.
+- **Example 1.** `tmb update --check` downloads and verifies a newer build and keeps it for the next run, but does not install it.
 - **Example 2.** `tmb --version` prints the program's name, its version, its source commit and its channel. It always runs the installed build, in every project (see "Hot update").
 - **Edge case 1.** A tmb run from source never updates itself.
-- **Edge case 2.** tmb never deletes an old build by itself. It says how many old builds no session uses and their size. `tmb doctor` lists them and deletes them on the Human's yes.
+- **Edge case 2.** Each install deletes the old builds no running session uses, right after the swap. While a running session's entry cannot be read, it deletes none, as that session may use any of them. What is left, such as the build of a session that ended since, goes with the next install; `tmb doctor` lists it and deletes it on the Human's yes.
+- **Edge case 3.** On Windows a running program cannot be replaced, so an install renames it to `<program>.old`, or to `<program>.<n>.old` while a session still runs from an earlier one. A later look deletes each once no session runs from it.
 
 ### Hot update
 
@@ -248,8 +280,12 @@ The line then says that the host may still show the old definition, that a call 
 
 **A newer tmb that opens a record upgrades it by itself.** It runs every pending step in one transaction, so the record is never left between versions.
 
-- **Example.** tmb takes no backup before an upgrade.
-- **Edge case.** An older tmb refuses a record that a newer one reshaped. It names the program that wrote it and the command that moves on, never a version number. Such a project never holds this tmb's update back.
+**Before the first step it copies the whole record to `.tmb/trajectory.before-upgrade.db`.** The copy holds the record as the upgrade found it. Each upgrade replaces the copy before, so one is kept. A new record, and one that needs no upgrade, gets none.
+
+- **Example 1.** Two sessions open the same older record at once. One copies and upgrades it; the other waits, then finds it upgraded.
+- **Example 2.** An upgrade went wrong, and the Human goes back to the copy. What was written since the upgrade is not in it. Quit every session and `tmb dashboard` of the project, and move `trajectory.db`, `trajectory.db-wal` and `trajectory.db-shm` out of `.tmb/`, all that are there: a `-wal` file left behind would be read into the copy. Then copy `trajectory.before-upgrade.db` to `trajectory.db`. Open it with the older build, or one that corrects the upgrade: the build that ran it would run it again.
+- **Edge case 1.** The copy cannot be written, as on a full disk. The upgrade does not run and the command is refused, with the reason and the fix: free space, then try again. The record is unchanged, the older build still reads it, and the copy before stays.
+- **Edge case 2.** An older tmb refuses a record that a newer one reshaped. It names the program that wrote it and the command that moves on, never a version number. Such a project never holds this tmb's update back.
 
 ### The host files follow at a session start
 

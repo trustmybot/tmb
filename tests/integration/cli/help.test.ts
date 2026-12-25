@@ -45,7 +45,7 @@ describe("tmb help", () => {
 
   test("the commands only a host, git or tmb itself calls are hidden, and listed last with --all", () => {
     const short = run(["--help"]).stdout;
-    for (const hidden of ["mcp", "hook", "pre-push", "place-code-graph"]) expect(short).not.toContain(`  ${hidden} `);
+    for (const hidden of ["mcp", "hook", "pre-push", "place-code-graph", "look-for-update"]) expect(short).not.toContain(`  ${hidden} `);
     expect(short).not.toContain("Called by a host, git or tmb itself:");
     const all = run(["help", "--all"]).stdout;
     expect(all).toContain("\nCalled by a host, git or tmb itself:\n  mcp ");
@@ -55,7 +55,7 @@ describe("tmb help", () => {
   });
 
   test("every command answers --help with its own detail", () => {
-    for (const command of ["init", "config", "remove", "purge", "role", "issue", "feature", "task", "search", "history", "tools", "dashboard", "update", "code-graph", "help", "mcp", "hook", "pre-push", "place-code-graph"]) {
+    for (const command of ["init", "config", "remove", "purge", "role", "issue", "feature", "task", "search", "history", "tools", "dashboard", "update", "code-graph", "help", "mcp", "hook", "pre-push", "place-code-graph", "look-for-update"]) {
       const result = run([command, "--help"]);
       expect(result.status).toBe(0);
       expect(result.stdout).toStartWith(`Usage:\n  tmb ${command}`);

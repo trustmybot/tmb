@@ -237,7 +237,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | cmd:sync | tmb sync |  |
 | cmd:tools | tmb tools, tmb tools install |  |
 | cmd:dashboard | tmb dashboard |  |
-| cmd:update | tmb update |  |
+| cmd:update | tmb update, tmb update mode |  |
 | cmd:doctor | tmb doctor |  |
 | cmd:feedback | tmb feedback |  |
 | cmd:help | tmb help |  |

@@ -91,32 +91,32 @@ describe.skipIf(process.platform === "win32")("a session start", () => {
     const { version } = new Runtime({ main: "/src/main.ts", env: {}, stderr: { isTTY: false } } as unknown as ProcessPorts);
     await placeCodeGraph({ version, target: installed, stateDir: path.join(root, "state") }, { env: { HOME: root, ...releases.env() }, check: async () => null });
     releases.stop();
-    writeFileSync(path.join(root, "state", "code-graph", "last-look.json"), JSON.stringify({ at: new Date(Date.now() - minutes * 60_000).toISOString() }));
+    writeFileSync(path.join(root, "state", "check.json"), JSON.stringify({ at: new Date(Date.now() - minutes * 60_000).toISOString() }));
   }
   /** Updates are on, and tmb's own look, which fails, reaches nothing. */
   const UPDATES_ON = { TMB_NO_UPDATE: "", TMB_RELEASES_URL: "http://127.0.0.1:9", TMB_RELEASES_API: "http://127.0.0.1:9" };
 
-  test("has the installed program look for a newer one an hour after the last look, waiting for nothing", async () => {
+  test("has the installed program look for a newer one and a newer build once a look is due, waiting for nothing", async () => {
     await inPlace(61);
     writeFileSync(installed, `#!/bin/sh\necho "$*" >>'${log()}'\nwhile [ ! -e '${release()}' ]; do sleep 0.05; done\n`);
     try {
       const running = await session({ env: UPDATES_ON });
       await until(() => existsSync(log()));
       expect(await running.end()).toBe(0);
-      expect(readFileSync(log(), "utf8")).toContain("place-code-graph --newest\n");
+      expect(readFileSync(log(), "utf8")).toBe("look-for-update\n");
     } finally {
       writeFileSync(release(), "");
     }
   });
 
   test.each<[string, number, Record<string, string>]>([
-    ["within the hour", 59, UPDATES_ON],
+    ["within the interval", 1, UPDATES_ON],
     ["with TMB_NO_UPDATE=1", 61, {}],
   ])("%s it looks for none", async (_, minutes, env) => {
     await inPlace(minutes);
     const running = await session({ env });
     await running.end();
-    expect(existsSync(log()) ? readFileSync(log(), "utf8") : "").not.toContain("place-code-graph");
+    expect(existsSync(log()) ? readFileSync(log(), "utf8") : "").toBe("");
   });
 
   test.each<[string, Parameters<typeof session>[0]]>([
