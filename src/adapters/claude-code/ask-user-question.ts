@@ -23,16 +23,24 @@ export type AskUserQuestionLayout = {
 /** The option a part of a split question adds, for an answer that is in another part or not on the card. */
 const NOT_HERE = "None of these";
 
-/** A card question with what its labels mean in the questionnaire. */
-type Part = { id: string; card: CardQuestion; values: Map<string, string> };
+/** A card question with the option each of its labels stands for in the questionnaire. */
+type Part = { id: string; card: CardQuestion; labelled: { label: string; option: QuestionOption }[] };
 
 function clip(text: string, length: number): string {
   return text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`;
 }
 
+const MARKS = { both: " (stored now, recommended)", stored: " (stored now)", recommended: " (Recommended)" } as const;
+
 function labelOf(option: QuestionOption): string {
-  const mark = option.stored && option.recommended ? " (stored now, recommended)" : option.stored ? " (stored now)" : option.recommended ? " (Recommended)" : "";
-  return `${clip(option.label, ASK_TOOL.labelLength - mark.length)}${mark}`;
+  const mark = option.stored && option.recommended ? MARKS.both : option.stored ? MARKS.stored : option.recommended ? MARKS.recommended : "";
+  return `${option.whole ? option.label : clip(option.label, ASK_TOOL.labelLength - mark.length)}${mark}`;
+}
+
+/** A picked label without the mark labelOf put on it: the options may have changed since the cards were laid out. */
+function unmarked(label: string): string {
+  const mark = Object.values(MARKS).find((each) => label.toLowerCase().endsWith(each.toLowerCase()));
+  return mark === undefined ? label : label.slice(0, -mark.length);
 }
 
 function header(topic: string, part: number, parts: number): string {
@@ -41,9 +49,9 @@ function header(topic: string, part: number, parts: number): string {
   return `${clip(topic, ASK_TOOL.headerLength - count.length)}${count}`;
 }
 
-/** The question as one text: what tmb does here, what it found, then the decision. */
+/** The question as one text: what tmb does here, what it found, then the decision. A split question says what it found in its first part alone, as each text is in the answer twice for every part. */
 function textOf(question: Question, part: number, parts: number): string {
-  const text = [question.leadIn, foundSentence(question), question.question].filter((piece) => piece !== "").join(" ");
+  const text = [question.leadIn, part === 1 ? foundSentence(question) : "", question.question].filter((piece) => piece !== "").join(" ");
   const typed = question.other === null ? "" : ` Pick Other to type ${question.other}.`;
   return parts === 1 ? `${text}${typed}` : `${text}${typed} (Part ${part} of ${parts}: the options do not fit one card.)`;
 }
@@ -58,17 +66,13 @@ function partsOf(question: Question): Part[] {
   const groups: QuestionOption[][] = [];
   for (let at = 0; at < question.options.length; at += size) groups.push(question.options.slice(at, at + size));
   return groups.map((group, at) => {
-    const values = new Map<string, string>();
-    const options = group.map((option) => {
-      const label = labelOf(option);
-      values.set(label.toLowerCase(), option.value);
-      return { label, description: option.detail };
-    });
+    const labelled = group.map((option) => ({ label: labelOf(option), option }));
+    const options = labelled.map(({ label, option }) => ({ label, description: option.detail }));
     if (padded) options.push({ label: NOT_HERE, description: split ? "The answer is in another part of this question, or is not listed." : "Leave this as it is." });
     return {
       id: question.id,
       card: { question: textOf(question, at + 1, groups.length), header: header(question.topic, at + 1, groups.length), multiSelect: question.kind === "pick_several", options },
-      values,
+      labelled,
     };
   });
 }
@@ -88,11 +92,25 @@ function picked(question: Question, part: Part, given: unknown): string[] {
   const texts = Array.isArray(given) ? given : [given];
   return texts.flatMap((text) => {
     if (typeof text !== "string") throw refusedAnswer(question);
-    const known = (label: string) => part.values.has(label.trim().toLowerCase()) || label.trim().toLowerCase() === NOT_HERE.toLowerCase();
+    const known = (label: string) => part.labelled.some((each) => each.label.toLowerCase() === label.trim().toLowerCase()) || label.trim().toLowerCase() === NOT_HERE.toLowerCase();
     // The tool joins the labels picked in a pick-several question with commas.
     const labels = text.split(",");
     return part.card.multiSelect && !known(text) && labels.every(known) ? labels : [text];
   });
+}
+
+/**
+ * What a picked label or a typed text answers: the value of the option it names exactly, by its label on
+ * the card or without its mark, else of one whose label it matches in another case, else the text itself.
+ */
+function valueOf({ labelled }: Part, given: string): string {
+  const text = given.trim();
+  const bare = unmarked(text);
+  const named =
+    labelled.find(({ label }) => label === text) ??
+    labelled.find(({ option }) => option.value === bare || option.label === bare) ??
+    labelled.find(({ label, option }) => !option.whole && label.toLowerCase() === text.toLowerCase());
+  return named?.option.value ?? bare;
 }
 
 /**
@@ -105,7 +123,16 @@ function cardPartFor(parts: Part[], key: string): Part | undefined {
   if (byText !== undefined) return byText;
   const byId = parts.filter((candidate) => candidate.id === key);
   if (byId.length === 0) return undefined;
-  return { id: key, card: byId[0]!.card, values: new Map(byId.flatMap((candidate) => [...candidate.values])) };
+  return { id: key, card: byId[0]!.card, labelled: byId.flatMap((candidate) => candidate.labelled) };
+}
+
+/**
+ * The id of the one question whose own sentence `key` holds: what tmb found and the number of parts,
+ * which a card's text also says, may differ by the time its answer comes.
+ */
+function idAsked(questionnaire: Questionnaire, key: string): string | undefined {
+  const asked = questionnaire.questions.filter((question) => key.includes(question.question));
+  return asked.length === 1 ? asked[0]!.id : undefined;
 }
 
 export const askUserQuestion: QuestionUi = {
@@ -126,12 +153,14 @@ export const askUserQuestion: QuestionUi = {
     const { parts, typed } = layOutParts(questionnaire);
     const questions = new Map(questionnaire.questions.map((question) => [question.id, question]));
     const lists = new Map<string, string[]>();
-    for (const [key, answer] of Object.entries(given)) {
+    const exact = new Set([...questions.keys(), ...parts.map((part) => part.card.question), ...typed.map(({ question }) => question)]);
+    for (const [under, answer] of Object.entries(given)) {
+      const key = exact.has(under) ? under : (idAsked(questionnaire, under) ?? under);
       const part = cardPartFor(parts, key);
       if (part !== undefined) {
         const values = picked(questions.get(part.id)!, part, answer)
           .filter((label) => label.trim().toLowerCase() !== NOT_HERE.toLowerCase())
-          .map((label) => part.values.get(label.trim().toLowerCase()) ?? label.trim());
+          .map((label) => valueOf(part, label));
         lists.set(part.id, [...(lists.get(part.id) ?? []), ...values]);
         continue;
       }
