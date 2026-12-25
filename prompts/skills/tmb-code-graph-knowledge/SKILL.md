@@ -62,13 +62,13 @@ Wait for: the entry in the answer, `topics` or `also`. Not being first is fine; 
 On a miss, find what kind of word the entry lacks and add that, not the query itself. Then try a new query once; the same query again proves nothing. Still a miss: leave it and go on.
 
 ### Step 5: Have another agent read them
-In one project 244 of 962 concepts had to be corrected here, though their writers knew the rules above. For more than two concepts written or written again, start a subagent that wrote none of them, one for about 150, with this:
+In one project 244 of 962 concepts had to be corrected here, though their writers knew the rules above. So whatever you wrote or wrote again is read by a subagent that wrote none of it, one for about 150 concepts. Its prompt holds:
 - the concepts' names, or the folder their first anchors are in;
 - read the code at the anchors, and the branches and callers each claim speaks of; look first at "all", "each", "every", "only", "never" and "always";
 - for each concept: true, or the wrong claim with the file and line that shows it, and the smallest change to the text that makes it true; the same for a search word or a question that claims what the code does not do;
 - two concepts that one question would bring someone to for the same reason: name the pair.
 Then write the corrections (Step 3), keep the better one of each pair and add to it what only the other says.
-For one or two concepts, read the code at their anchors once more yourself.
+Only when it is one concept or two, read the code at their anchors once more yourself instead.
 
 ### Step 6: Keep them current
 Call MCP tool: `code_graph_area_list`
