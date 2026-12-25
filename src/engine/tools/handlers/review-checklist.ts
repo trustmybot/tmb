@@ -82,8 +82,9 @@ export function numbered(items: readonly ReviewItem[]): string[] {
  * Returns what the marks leave on the verdict, each as a finding that does not block: what became of every
  * finding a panel reported, and what a fail left undone, with why and `range`, the commits this round judged;
  * an item carried from an earlier round keeps its finding's text and range, and adds why again. Writes nothing.
+ * The list of a `ruling` can have grown since the planner read it, so its refusal says to read it again.
  */
-export function checklistFindings(name: string, verdict: Verdict, checklist: readonly ReviewItem[], given: readonly ReviewItemMark[], range: string): Finding[] {
+export function checklistFindings(name: string, verdict: Verdict, checklist: readonly ReviewItem[], given: readonly ReviewItemMark[], range: string, ruling = false): Finding[] {
   const items = checklist.map((item) => item.text);
   const marks: CriterionMark[] = given.map((mark) => ({ ...mark, note: mark.note ?? "" }));
   const problems = markProblems(items, marks, `the review's checklist, which ends at ${items.length}`);
@@ -98,7 +99,7 @@ export function checklistFindings(name: string, verdict: Verdict, checklist: rea
   if (problems.length > 0) {
     throw new HandlerError(
       "refused",
-      `a verdict on ${name} is recorded only when each item of its checklist is marked once, so no test ran and nothing was recorded:\n${problems.join("\n")}\nPass checklist with one entry per item of feature_brief's checklist: item (its number, from 1), done (true, also for an item that does not apply, or false) and note (one line, required when not done: why; for a finding a panel reported: what you ran; and for an answer never started: why), then record the verdict again.`,
+      `a verdict on ${name} is recorded only when each item of its checklist is marked once, so no test ran and nothing was recorded:\n${problems.join("\n")}\n${ruling ? "The list grows when a host hands in late, so read feature_brief again first. " : ""}Pass checklist with one entry per item of feature_brief's checklist: item (its number, from 1), done (true, also for an item that does not apply, or false) and note (one line, required when not done: why; for a finding a panel reported: what you ran; and for an answer never started: why), then record the verdict again.`,
     );
   }
   const ordered = inItemOrder(marks);

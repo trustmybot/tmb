@@ -37,13 +37,15 @@ type RunningHost = { part: PanelPart; host: string; runs: Run[] };
  * A panel at its tip, as the record stands: who reported and answered, who did not, and which of those still runs. `settled`
  * is the planner's ruling, null until one is recorded; `findings` are the blocking findings that ruling has to settle.
  */
-type PanelState = {
+export type PanelState = {
   feature: Feature;
   panel: Panel;
   settled: Review | null;
   reports: HostReport[];
   answers: HostReport[];
   missing: MissingReport[];
+  /** Every host the reports gave something to answer, whatever became of its answer, in the panel's order; `since` is the id of the report from which on it owed one. */
+  owed: { host: string; since: string }[];
   /** The hosts that owe an answer and gave none; empty until the reports are in. */
   missingAnswers: MissingReport[];
   /** Those of them no run of which started: the ruling waits for each until the planner says why it cannot answer. */
@@ -173,7 +175,12 @@ export function panelStateOf(store: Store, feature: Feature, panel: Panel): Pane
   const reportsIn = newest !== undefined && reporting.length === 0;
 
   // A host answers what the others reported, so one with nothing of theirs to answer owes nothing.
-  const owing = reportsIn ? panel.hosts.filter((host) => has(reports, host) && !has(answers, host) && reports.some((report) => report.host !== host && findingsOf(report.review).some(answerable))) : [];
+  const owed = panel.hosts.flatMap((host): PanelState["owed"] => {
+    const own = reports.find((report) => report.host === host);
+    const first = reports.find((report) => report.host !== host && findingsOf(report.review).some(answerable));
+    return own === undefined || first === undefined ? [] : [{ host, since: own.review.id > first.review.id ? own.review.id : first.review.id }];
+  });
+  const owing = reportsIn ? owed.map(({ host }) => host).filter((host) => !has(answers, host)) : [];
   const answering = runningOf("answer", owing, atWork);
   const unstarted = owing.filter((host) => holdsPanel(startable, host) && !has(answering, host) && answerRunsOf(host).length === 0);
   const why = (host: string, runs: readonly Run[], part: PanelPart): MissingReport => ({ host, why: holdsPanel(startable, host) ? whyMissing(runs, runsOn(atWork, host).at(-1), part) : "it is no longer set up in the project" });
@@ -184,6 +191,7 @@ export function panelStateOf(store: Store, feature: Feature, panel: Panel): Pane
     reports,
     answers,
     missing: unreported.map((host) => why(host, runsOn(all, host).filter((run) => run.startedAt >= panel.at), "report")),
+    owed,
     missingAnswers: owing.map((host) => why(host, answerRunsOf(host), "answer")),
     unstarted,
     reportsClosed: begun !== undefined,
@@ -271,10 +279,10 @@ export function partOf(state: PanelState, host: string): PanelPart {
 
 /** Refuses the planner's verdict anywhere but on a panel at the tip whose reports are in and no answer is at work; its checklist asks why an answer never started. `state` is null with no panel there. */
 export function requireRuling(state: PanelState | null, name: string): asserts state is PanelState {
-  const only = "the planner records a verdict only as its ruling on a panel review, once the reports and answers are in; any other review is recorded by the reviewer";
+  const only = "the planner records a verdict only as its ruling on a panel review, once the reports are in and each answer is in or accounted for; any other review is recorded by the reviewer";
   if (state === null) throw refused(`no panel review of ${name} is open at its tip, so the verdict was not recorded: ${only}. Start the reviewer with the ${reviewLine(name)} line in its prompt`);
   const waits = settledOf(state) ?? rulingHeldBy(state);
-  if (waits !== null) throw refused(`the panel review of ${name} at ${state.panel.commit} takes no ruling now, so the verdict was not recorded: ${state.settled === null ? `it waits for ${waits}` : waits}. ${only[0]!.toUpperCase()}${only.slice(1)}`);
+  if (waits !== null) throw refused(`the panel review of ${name} at ${state.panel.commit} takes no ruling now, so the verdict was not recorded: ${state.settled === null ? `it waits for ${waits}. Then read feature_brief again and mark its checklist anew` : waits}. ${only[0]!.toUpperCase()}${only.slice(1)}`);
 }
 
 /** The run a panel's reviewer on `host` hands its part in by: the newest open one that wrote nothing yet and names the branch, else names nothing; undefined when none is open. */
@@ -296,15 +304,41 @@ export function panelItemsOf(store: Store, state: PanelState, part: PanelPart, h
   );
 }
 
-/** The checklist of the planner's ruling: each answer never started, each blocking finding with what the others answered, then what the verdict as a whole takes. */
+/** Refuses a ruling when a report or an answer was handed in since `before`, the state its marks were checked on: nobody read it. */
+export function refuseHandedInSince(before: PanelState, now: PanelState | null, notDone: string): void {
+  if (now === null) return;
+  const known = new Set([...before.reports, ...before.answers].map(({ review }) => review.id));
+  const since = (part: PanelPart, list: readonly HostReport[]): string[] => list.filter(({ review }) => !known.has(review.id)).map(({ host }) => `the ${part} of ${host}`);
+  const came = [...since("report", now.reports), ...since("answer", now.answers)];
+  if (came.length > 0) throw refused(`${came.join(" and ")} came in while its tests ran, so ${notDone}. Read feature_brief again, judge what came in, mark its checklist anew and rule again`);
+}
+
+/** The item for a host that owed an answer, whatever became of it; only one never started asks for the planner's reason. */
+function answerItem({ answers, missingAnswers, unstarted }: PanelState, host: string): ReviewItem {
+  if (answers.some((each) => each.host === host)) return { text: `The answer of ${host} is in: read, with what it says of each finding and what it found itself` };
+  if (unstarted.includes(host)) return { text: `The answer of ${host} is missing and no run of it started: start it, or mark this done with why ${host} cannot answer`, unstarted: host };
+  return { text: `The answer of ${host} is missing, and the ruling goes on without it: ${missingAnswers.find((each) => each.host === host)!.why}` };
+}
+
+/**
+ * The checklist of the planner's ruling: each host that owed an answer, what the verdict as a whole takes, then each
+ * blocking finding with what the others answered, in the order handed in. A mark names its item by number, so the list
+ * only grows while the panel holds: what a report after the first two brings, the hosts it gives something to answer
+ * included, comes after what was there before it.
+ */
 export function rulingItemsOf(state: PanelState): ReviewItem[] {
   const own = [
     "Each note in the brief's panel.notes, with its answers, read for one that should block",
     "Findings that say the same merged into one that names every host that found it",
     "Each blocking finding of the verdict names the hosts that found it, or the planner",
-  ];
-  const unstarted = state.unstarted.map((host): ReviewItem => ({ text: `The answer of ${host} is missing and no run of it started: start it, or mark this done with why ${host} cannot answer`, unstarted: host }));
-  return [...unstarted, ...state.findings.map((finding) => settleItem(finding, answersTo(state, finding))), ...own.map((text) => ({ text }))];
+  ].map((text): ReviewItem => ({ text }));
+  // No ruling opens before the second report, so all that came up to it is on the list from its start.
+  const opening = state.reports[MIN_HOSTS - 1]!.review.id;
+  const hosts = state.owed.map(({ host, since }) => ({ at: since, item: answerItem(state, host) }));
+  const findings = state.findings.map((finding) => ({ at: finding.review ?? "", item: settleItem(finding, answersTo(state, finding)) }));
+  const first = (dated: typeof hosts): ReviewItem[] => dated.filter(({ at }) => at <= opening).map(({ item }) => item);
+  const later = [...hosts, ...findings].filter(({ at }) => at > opening).sort((a, b) => (a.at === b.at ? 0 : a.at < b.at ? -1 : 1));
+  return [...first(hosts), ...own, ...first(findings), ...later.map(({ item }) => item)];
 }
 
 const modelName = (model: string | null): string => model ?? "model not known";

@@ -65,7 +65,7 @@ flowchart LR
 - **Example 2.** The reviewer failed a branch, and the planner thinks the finding is wrong. It reports to the Human and waives nothing; its `feature_waive` would be refused.
 - **Edge case.** In an unattended run no one can ask, so no review is waived ([ENGINE.md](ENGINE.md#unattended-mode)).
 
-**The cost: none for review.** Only a pass or the Human's waiver on a terminal covers a commit. The pass is the reviewer's, or the planner's ruling on a panel review the Human said yes to, which tmb takes only once the reviewers' reports and answers are in; the planner can record no other.
+**The cost: none for review.** Only a pass or the Human's waiver on a terminal covers a commit. The pass is the reviewer's, or the planner's ruling on a panel review the Human said yes to, which tmb takes only once the reviewers' reports are in and each answer is [in or accounted for](../flows/3_WORKFLOW.md#panel-review); the planner can record no other.
 
 ## 4. Roles are data
 

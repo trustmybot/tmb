@@ -19,7 +19,7 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, isAncestor } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { checksOf, docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, refuseReviewWithOpenTasks, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
-import { ordinaryItemsOf, panelItemsOf, type PanelRequest, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, requireRuling, rulingItemsOf, rulingOpen, settlePanel } from "./panel-review.ts";
+import { ordinaryItemsOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen, settlePanel } from "./panel-review.ts";
 import { checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
@@ -131,7 +131,7 @@ export class FeatureReviewService {
 
     // Every check of the call, made before the suite runs and again after it, since any of them can change meanwhile.
     const ruling = actor.role === PLANNER_ROLE;
-    const checked = () => {
+    const checked = (before?: PanelState) => {
       // The planner rules on a panel with no run of its own; only the host whose reviewer is running records a verdict: another host's open run is not this one's.
       if (!ruling && openRunsOf(store, actor.host).length === 0) {
         throw new HandlerError(
@@ -144,6 +144,7 @@ export class FeatureReviewService {
       const tip = featureTip(dir, feature);
       const panel = panelAt(feature, tip);
       const state = panel === null ? null : panelStateOf(store, feature, panel);
+      if (before !== undefined) refuseHandedInSince(before, state, PASS_NOT_RECORDED.notDone);
       if (ruling) requireRuling(state, feature.name);
       const resolved = runGit(dir, ["rev-parse", "--verify", "--quiet", `${given.commit}^{commit}`]);
       if (!resolved.ok || resolved.stdout !== tip) {
@@ -177,14 +178,14 @@ export class FeatureReviewService {
       const items = state === null ? ordinaryItemsOf(store, dir, feature, tip) : part === null ? rulingItemsOf(state) : panelItemsOf(store, state, part, actor.host);
       const range = state === null ? judgedRangeOf(store, dir, feature, tip) : wholeRangeOf(store, dir, feature, tip);
       // A report or an answer settles nothing, so what it left undone refuses no pass of it, as with a fail.
-      const marked = checklistFindings(feature.name, part === null ? given.verdict : "fail", items, given.checklist ?? [], range);
+      const marked = checklistFindings(feature.name, part === null ? given.verdict : "fail", items, given.checklist ?? [], range, ruling);
       if (state !== null && part === null) marked.push(panelNote(state, reasonsOf(items, given.checklist ?? [])));
-      return { feature, dir, tip, base, run, marked, part };
+      return { feature, dir, tip, base, run, marked, part, panel: state };
     };
     let state = checked();
     if (state.base !== null && given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
       const compared = state.base;
-      state = checked();
+      state = checked(state.panel ?? undefined);
       if (state.base !== compared) {
         throw new HandlerError("refused", `${baseMoved(state.feature, compared, state.base!)} while its tests ran, so ${PASS_NOT_RECORDED.notDone}. ${PASS_NOT_RECORDED.remedy}`);
       }
