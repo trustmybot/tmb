@@ -109,15 +109,16 @@ export class RoleCommand extends RecordCommand {
   tmb role start planner --host <id> --server <url> --model <name> [--effort <effort>] [<first words>...]
                             Open an interactive planner session on a local model server on a host
                             whose adapter supports it, with optional first words as its opening
-                            prompt; refused on a host set up as the project's reviewer. Every role
-                            started from it runs on the session's server unless its own role_models
-                            pair names another local server, with no credentials sent. Leaves out
-                            other MCP servers where the host allows it, built-in tools outside the
-                            host's core set, and tmb's tools outside the planner's short list
-                            (settings, onboarding, doc, rules, paper, skill_eval, feedback and most
-                            code-graph tools). On Codex, runs with approval_policy="on-request" in
-                            the workspace-write sandbox, so starting a role asks once to escalate
-                            past the sandbox, which blocks the network and cannot hold a second Codex
+                            prompt. Every role started from it runs on the session's server unless
+                            its own role_models pair names another local server, with no
+                            credentials sent. Leaves out other MCP servers where the host allows
+                            it, built-in tools outside the host's core set, and tmb's tools outside
+                            the planner's short list (settings, onboarding, doc, rules, paper,
+                            skill_eval, feedback and most code-graph tools). On Codex, runs with
+                            approval_policy="on-request" in the workspace-write sandbox, so
+                            starting a role asks once to escalate past the sandbox, which blocks
+                            the network and cannot hold a second Codex. Refused on a host set up
+                            as the project's reviewer
 ${JSON_NOTE}`;
   }
 
