@@ -137,7 +137,7 @@ describe("a code-graph that supports more", () => {
 describe("an empty answer to a question that must have one is refused", () => {
   test.each<[string, (answer: unknown) => unknown, string]>([
     ["listAreas", () => [], "id"],
-    ["listConcepts", () => [], "name"],
+    ["listConcepts", () => [], "id"],
     ["listDatabases", () => [], "name"],
     ["languageCounts", () => [], "language"],
     ["find", () => [], "kind"],
@@ -153,13 +153,37 @@ describe("an empty answer to a question that must have one is refused", () => {
     expect(said).toMatch(new RegExp(`^its ${name} (answers lack ${field.replace(".", "\\.")}\\b|fails: )`));
   });
 
-  test("machinePlaces with a null stateDir is refused with the field named", async () => {
-    const nullStateDir = answering("machinePlaces", (answer) => ({ ...(answer as object), stateDir: null }));
-    expect(await refusal(nullStateDir)).toBe("its machinePlaces answers lack stateDir, which tmb reads");
-  });
-
   test("parseAnchor, whose answer the concept needs", async () => {
     expect(await refusal(answering("parseAnchor", () => ({})))).toMatch(/^its upsertConcept /);
+  });
+});
+
+test("a code-graph that answers null for machinePlaces.stateDir passes, since tmb puts its own there", async () => {
+  expect(await refusal(answering("machinePlaces", (answer) => ({ ...(answer as object), stateDir: null })))).toBe("passed");
+});
+
+describe("a code-graph the concept tools would break on is refused", () => {
+  const withoutId = (answer: unknown) => without(answer, "id");
+  test.each(["upsertConcept", "getConcept"])("%s without a concept's id", async (name) => {
+    expect(await refusal(answering(name, withoutId))).toMatch(new RegExp(`^its ${name} answers lack (concept\\.)?id, which tmb reads$`));
+  });
+
+  const onGapsPage = (change: (page: object) => object) => answering("conceptPage", (page) => ("files" in (page as object) ? change(page as object) : page));
+  test.each<[string, (page: object) => object, string]>([
+    ["no files", (page) => without(page, "files") as object, "files"],
+    ["null for files", (page) => ({ ...page, files: null }), "files"],
+    ["a null file", (page) => ({ ...page, files: [null] }), "files"],
+    ["no limit", (page) => without(page, "limit") as object, "limit"],
+    ["null for limit", (page) => ({ ...page, limit: null }), "limit"],
+    ["none of the sample's files", (page) => ({ ...without(page, "nextOffset") as object, files: [] }), "nextOffset"],
+    ["no nextOffset", (page) => without(page, "nextOffset") as object, "nextOffset"],
+  ])("a page of the files no concept anchors with %s", async (_, change, field) => {
+    expect(await refusal(onGapsPage(change))).toBe(`its conceptPage answers lack ${field}, which tmb reads`);
+  });
+
+  test("the sample has files no concept anchors, so the question has something to answer", () => {
+    const { ask } = QUESTIONS.find(({ fields }) => fields.includes("files[]!"))!;
+    expect((ask(sample) as { files: string[] }).files).toContain("src/said.ts");
   });
 });
 

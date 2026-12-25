@@ -97,14 +97,14 @@ function toolCopy({ cg }: Sample, language: string, kind: "library" | "program")
 const nowhere = ({ stateDir }: Sample) => ({ searchPath: "", stateDir });
 
 const AREA_FIELDS = ["id", "name!", "purpose!", "parent", "include[]!", "exclude!", "symbols[].path!", "symbols[].qualifiedName!", "symbols[].present", "builtin", "status", "statusReason", "files"];
-const CONCEPT_FIELDS = ["name!", "kind!", "body!", "designPage", "status", "statusReason", "anchors[].path!", "anchors[].qualifiedName!", "anchors[].present"];
+const CONCEPT_FIELDS = ["id", "name!", "kind!", "body!", "designPage", "status", "statusReason", "anchors[].path!", "anchors[].qualifiedName!", "anchors[].present"];
 const DATABASE_FIELDS = ["name!", "purpose!", "include!", "exclude!"];
 const CALL_COUNTS = ["resolved", "external", "unresolved"];
 const under = (path: string, fields: readonly string[]): string[] => fields.map((field) => `${path}.${field}`);
 
 /** In order: a question may need what one before it wrote, and reads only fields one before it checked. */
 export const QUESTIONS: readonly Question[] = [
-  { name: "machinePlaces", ask: ({ cg }) => cg.machinePlaces(process.env, runningName()), fields: ["searchPath!", "stateDir!"] },
+  { name: "machinePlaces", ask: ({ cg }) => cg.machinePlaces(process.env, runningName()), fields: ["searchPath!", "stateDir"] },
   {
     name: "buildLayer",
     ask: ({ cg, db, repoDir, stateDir }) => cg.buildLayer(db, repoDir, "HEAD", cg.BASE_LAYER, { places: { ...cg.machinePlaces(process.env, runningName()), stateDir } }),
@@ -137,6 +137,9 @@ export const QUESTIONS: readonly Question[] = [
   { name: "getConcept", ask: ({ cg, db }) => cg.getConcept(db, "hello"), fields: CONCEPT_FIELDS },
   { name: "conceptPage", ask: ({ cg, db }) => cg.conceptPage(db, cg.BASE_LAYER), fields: under("concepts[]", CONCEPT_FIELDS) },
   { name: "conceptPage", ask: ({ cg, db }) => cg.conceptPage(db, cg.BASE_LAYER, { area: AREA, namesOnly: true, limit: 1 }), fields: ["concepts[].name", "nextOffset!"] },
+  // Asked with no limit, as skip_areas asks it, then with one, since only a page before the last has a next.
+  { name: "conceptPage", ask: ({ cg, db }) => cg.conceptPage(db, cg.BASE_LAYER, { gaps: "files" }), fields: ["files[]!", "limit!"] },
+  { name: "conceptPage", ask: ({ cg, db }) => cg.conceptPage(db, cg.BASE_LAYER, { gaps: "files", limit: 1 }), fields: ["nextOffset!"] },
   { name: "removeConcept", ask: ({ cg, db }) => cg.removeConcept(db, "no such concept"), fields: ["reason!"] },
 
   { name: "upsertDatabase", ask: (sample) => database(sample, "Holds the sales."), fields: under("database", DATABASE_FIELDS) },
