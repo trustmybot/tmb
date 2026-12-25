@@ -7,7 +7,7 @@ import { RoleCommand } from "../../../src/cli/commands/role.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
 import { git } from "../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
-import { openRecord, registerRoleCommand, type TestRecord } from "../../lib/record.ts";
+import { openRecord, registerCommandPair, registerRoleCommand, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -74,4 +74,25 @@ test("the printed brief says that the base moved under an open panel, and keeps 
   const brief = await printed();
   expect(brief).toContain("merge it into the branch once the panel is ruled on");
   expect(brief).toMatch(/the base moved: .*fetch main, merge it into feat\/x, and open the pull request only once the new tip is reviewed\. Do so once you ruled/u);
+});
+
+test("a panel's start takes a model and an effort for itself alone", async () => {
+  const { store, dir } = record;
+  gitRepo(dir, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
+  git(dir, "branch", "feat/x");
+  const brief: string[] = [];
+  await new FeatureCommand({ output: { out: (text) => brief.push(text), err: () => {} }, cwd: () => dir }).run(["brief", "feat/x", "--json"]);
+  mkdirSync(`${(JSON.parse(brief.join("\n")) as { worktree: string }).worktree}-host-a`);
+  store.updateFeature(HUMAN, store.findFeature("feat/x")!.id, { panel: { commit: git(dir, "rev-parse", "feat/x"), hosts: ["host-a", "host-b"], approval: "yes", at: new Date().toISOString() } });
+  const started: { model?: string; effort?: string }[] = [];
+  registerRoleCommand("host-a", ({ model, effort }) => {
+    started.push({ model, effort });
+    return { argv: ["true"] };
+  });
+  registerCommandPair("host-a", ({ model, effort }) => ({ model, effort }));
+  const reader = { read: () => true, end: () => ({ report: { hostSessionId: null, error: null }, answer: null, model: null }) };
+  const host = { id: "host-a", name: "Host A", runReader: () => reader } as unknown as HostAdapter;
+  const command = new RoleCommand({ output: { out: () => {}, err: () => {} }, cwd: () => dir }, [host]);
+  expect(await command.run(["start", "reviewer", "feature=feat/x", "--review", "panel", "--host", "host-a", "--model", "model-named", "--effort", "low"])).toBe(0);
+  expect(new Set(started.map((pair) => JSON.stringify(pair)))).toEqual(new Set(['{"model":"model-named","effort":"low"}']));
 });

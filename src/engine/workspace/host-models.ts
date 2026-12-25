@@ -11,6 +11,10 @@ export type HostModelRules = {
   takesNoEffort?: boolean;
   /** Whether the host can run a role on a model a local server serves (`server` in `role_models` or `--server` on `tmb role start`). */
   takesServer?: boolean;
+  /** The efforts the host takes; an effort named for one start that is not among them is refused. Left out, the host's own command judges it. */
+  efforts?: readonly string[];
+  /** Whether a model's name is a full id, which a run's reported model can be compared with, and not an alias. Left out, every name is one. */
+  isFullModelId?: (model: string) => boolean;
 };
 
 const hosts = new Map<string, HostModelRules>();
@@ -49,6 +53,23 @@ export function hostTakesEffort(id: string): boolean {
 /** Whether host `id` can run a role on a local server; false for a host that says nothing of it. */
 export function hostTakesServer(id: string): boolean {
   return hosts.get(id)?.takesServer === true;
+}
+
+/** The efforts host `id` takes, or null while it lists none. */
+export function effortsOf(id: string): readonly string[] | null {
+  return hosts.get(id)?.efforts ?? null;
+}
+
+/** What a host may add to a full id for the very same model: its context size, such as `[1m]`. */
+const CONTEXT_SIZE = /\[[^\]]*\]$/u;
+/** The release date that ends an id's dated form: `-20251001`, `@20251001` or `-2025-10-01`. */
+const RELEASE_DATE = /(?:[-@]\d{8}|-\d{4}-\d{2}-\d{2})$/u;
+
+/** Whether `reported` is another model than the full id `named` on host `id`; false for an alias, which names no one model. The dated form of `named` is the same model. */
+export function isAnotherModel(id: string, named: string, reported: string): boolean {
+  if (hosts.get(id)?.isFullModelId?.(named) === false) return false;
+  const [asked, ran] = [named, reported].map((model) => model.replace(CONTEXT_SIZE, "").toLowerCase()) as [string, string];
+  return ran !== asked && ran.replace(RELEASE_DATE, "") !== asked;
 }
 
 /** The id of the host an old role-to-pair `role_models` reads as, or null while no host claims it. */

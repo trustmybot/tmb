@@ -1,7 +1,7 @@
 // A role that role_hosts gives to another host starts as a tmb command, which the briefs carry in place of the
 // hints for a subagent, and what that command runs on the host. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type LocalSession, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
+import { type LocalSession, registerCommandPair, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath, readSettings } from "../../../../../src/engine/workspace/index.ts";
 import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { localSessionPair } from "../../../../../src/engine/tools/handlers/start-on.ts";
@@ -215,6 +215,64 @@ describe("what the command runs", () => {
   });
 });
 
+describe("a hosted model named for one start", () => {
+  const HOSTED = "host-hosted-start";
+  const SERVER = "http://127.0.0.1:11434";
+  registerHostModels(HOSTED, { knownModels: ["m1", "m2", "fixed-low"], takesServer: true, efforts: ["low", "high"] });
+  registerRoleCommand(HOSTED, (role) => ({ argv: [role.model ?? "-", role.effort ?? "-", role.server ?? "-"] }));
+  registerCommandPair(HOSTED, ({ model, effort }) => (model === undefined || model === "session" ? {} : { model, ...(model === "fixed-low" ? { effort: "low" } : effort === undefined ? {} : { effort }) }));
+
+  let prompt: string;
+  const pairOf = (worker?: { model: string; effort?: string; server?: string }) => writeSetting(store, HUMAN, "role_models", { [HOSTED]: worker === undefined ? {} : { worker } });
+  const start = (request: Partial<RoleStartRequest>, session?: LocalSession) => {
+    const { argv, local, asked } = hostStartPlan(store, project, { role: "worker", prompt, host: HOSTED, ...request }, session);
+    return { argv, ...(local === undefined ? {} : { local }), ...(asked === undefined ? {} : { asked }) };
+  };
+  const refused = (request: Partial<RoleStartRequest>, session?: LocalSession) => refusal(() => start(request, session)).message;
+
+  beforeEach(() => {
+    writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", [HOSTED]: "planner" });
+    prompt = `task_id=${taskStart(store, PLANNER, spec(), context()).id}`;
+  });
+
+  test("either option alone keeps the other half of the stored pair, and no setting changes", () => {
+    pairOf({ model: "m1", effort: "low" });
+    expect(start({})).toEqual({ argv: ["m1", "low", "-"] });
+    expect(start({ model: " m2 ", effort: "high" })).toEqual({ argv: ["m2", "high", "-"], asked: { model: "m2", effort: "high" } });
+    expect(start({ model: "m2" })).toEqual({ argv: ["m2", "low", "-"], asked: { model: "m2", effort: "low" } });
+    expect(start({ effort: "high" })).toEqual({ argv: ["m1", "high", "-"], asked: { effort: "high" } });
+    expect(readSettings(store).role_models).toEqual({ [HOSTED]: { worker: { model: "m1", effort: "low" } } });
+    pairOf({ model: "m1", effort: "high" });
+    expect(start({ model: "fixed-low" }).asked).toEqual({ model: "fixed-low", effort: "low" });
+    pairOf({ model: "m1" });
+    expect(start({ model: "m2" })).toEqual({ argv: ["m2", "-", "-"], asked: { model: "m2" } });
+  });
+
+  test("a stored local pair is replaced whole by a model, and kept with the new effort by an effort alone", () => {
+    pairOf({ model: "qwen3:8b", effort: "low", server: SERVER });
+    expect(start({ model: "m2" })).toEqual({ argv: ["m2", "-", "-"], asked: { model: "m2" } });
+    expect(start({ effort: "high" })).toEqual({ argv: ["qwen3:8b", "high", SERVER], local: { model: "qwen3:8b", effort: "high", server: SERVER } });
+  });
+
+  test("refuses a blank, the session word, a model the host does not know and an effort it does not take", () => {
+    pairOf({ model: "m1", effort: "low" });
+    expect(refused({ model: " " })).toContain("--model must be a non-empty model name");
+    expect(refused({ effort: "" })).toContain("--effort must be a non-empty effort");
+    expect(refused({ model: "Session" })).toContain("--model names a model, not session");
+    expect(refused({ model: "m9" })).toContain(`${HOSTED} does not know the model "m9"; it knows m1, m2, fixed-low`);
+    expect(refused({ effort: "max" })).toContain(`${HOSTED} does not take the effort "max"; it takes low, high`);
+    expect(refused({ model: "fixed-low", effort: "high" })).toContain('at the effort "high"; it would run at "low"');
+    pairOf({ model: "session" });
+    expect(refused({ effort: "high" })).toContain("the worker names no model on host-hosted-start, so it takes no effort there; name one with --model");
+  });
+
+  test("in a local planner session a hosted model is refused, and an effort alone keeps the session's server and model", () => {
+    const session: LocalSession = { server: SERVER, model: "gpt-oss:20b", effort: "low" };
+    expect(refused({ model: "m1" }, session)).toContain("runs on that session's server; pass --server <url> with it");
+    expect(start({ effort: "high" }, session)).toEqual({ argv: ["gpt-oss:20b", "high", SERVER], local: { ...session, effort: "high" } });
+  });
+});
+
 describe("a role on a local model server", () => {
   const LOCAL = "host-local-start";
   const SERVER = "http://127.0.0.1:11434";
@@ -298,8 +356,7 @@ describe("a role on a local model server", () => {
     const { id } = taskStart(store, LOCAL_PLANNER, spec(), context());
     const prompt = `task_id=${id}`;
     expect(refused({ role: "worker", prompt, host: LOCAL, server: SERVER })).toContain("--server <url> and --model <name> must be given together");
-    expect(refused({ role: "worker", prompt, host: LOCAL, model: "qwen3:8b" })).toContain("--server <url> and --model <name> must be given together");
-    expect(refused({ role: "worker", prompt, host: LOCAL, effort: "low" })).toContain("--effort needs --server <url> and --model <name>");
+    expect(refused({ role: "worker", prompt, host: LOCAL, server: SERVER, effort: "low" })).toContain("--effort needs --server <url> and --model <name>");
     expect(refused({ role: "worker", prompt, host: LOCAL, server: "ftp://127.0.0.1:11434", model: "qwen3:8b" })).toContain("must be an http or https address");
     expect(refused({ role: "worker", prompt, host: LOCAL, server: SERVER, model: "session" })).toContain("cannot be used with the session model");
     expect(refused({ role: "worker", prompt, host: OTHER, server: SERVER, model: "qwen3:8b" })).toContain(`${OTHER} takes no local server`);

@@ -7,7 +7,7 @@ import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, H
 import { lastActivityOf } from "./activity.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
-import { FILES, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
+import { FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
 import { commandPair, interactiveCommand, isTmbFile, RoleFiles, roleCommand } from "./role-files.ts";
 import { ClaudeRunReader } from "./run-stream.ts";
@@ -20,7 +20,7 @@ import { providerOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile
 import { WorktreeLinks } from "./worktree-links.ts";
 
 // A role_models of roles straight to pairs is the shape this host's files had before one table per host; it names no model list, as Claude Code takes a full ID or an alias.
-registerHostModels(HOST_ID, { readsOldRoleModels: true, takesServer: true });
+registerHostModels(HOST_ID, { readsOldRoleModels: true, takesServer: true, efforts: MODELS.efforts, isFullModelId: (model) => model.startsWith(FULL_MODEL_ID_PREFIX) });
 registerCommandPair(HOST_ID, commandPair);
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */

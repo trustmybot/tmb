@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { beginHostStart, checkLocalModel, HandlerError, type HostProcess, hostStartPlan, type HostStartPlan, inLocalRoleStart, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables, withoutLocalSessionVariables } from "../../engine/index.ts";
+import { beginHostStart, checkLocalModel, HandlerError, type HostProcess, type HostRunReading, hostStartPlan, type HostStartPlan, inLocalRoleStart, isAnotherModel, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -66,10 +66,13 @@ export class RoleStarter {
     }
     if (request.role === REVIEWER && this.planOf(projectDir, request, true, localSession) === null) return NOT_STARTED;
     const reader = adapter.runReader();
+    const pair = plan.local ?? plan.asked;
     const start: RoleStart = {
       line: request.prompt,
       id: randomUUID(),
-      ...(plan.local === undefined ? {} : { requestedModel: plan.local.model, ...(plan.local.effort === undefined ? {} : { effort: plan.local.effort }) }),
+      ...(pair?.model === undefined ? {} : { requestedModel: pair.model }),
+      ...(pair?.effort === undefined ? {} : { effort: pair.effort }),
+      ...(plan.local === undefined ? {} : { local: true }),
     };
     if (plan.warning !== undefined) this.error(plan.warning);
     const ended = await this.run(plan, roleStartEnvironment(start, projectDir), (line) => {
@@ -91,8 +94,15 @@ export class RoleStarter {
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
     }
+    if (plan.asked?.model !== undefined) this.tellOtherModel(adapter, plan.asked.model, reading);
     if (reading.answer !== null) this.output.out(reading.answer.trimEnd());
     return ended.exitCode;
+  }
+
+  /** Says when the host reports that it ran another model than the full id this start named: its output's model, else the one its session's own files name. */
+  private tellOtherModel(adapter: HostAdapter, named: string, { model, report }: HostRunReading): void {
+    const ran = model ?? (report.hostSessionId === null ? null : mainModelOf(adapter.readSession?.(report.hostSessionId).cost ?? []));
+    if (ran !== null && isAnotherModel(adapter.id, named, ran)) this.error(`this start named the model ${named}, and ${adapter.name} reports that it ran on ${ran}`);
   }
 
   /**
@@ -174,8 +184,8 @@ export class RoleStarter {
   private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
     const began = Date.now();
     const [program, ...args] = argv;
-    // A started role gets TMB_START_* and never the local planner's TMB_LOCAL_* variables.
-    const env = this.childEnv(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env)), variables, commandEnv, unsetEnvPrefixes);
+    // A started role gets its own TMB_START_* alone and never the local planner's TMB_LOCAL_* variables.
+    const env = this.childEnv(withoutRoleStartVariables(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env))), variables, commandEnv, unsetEnvPrefixes);
     const child = spawn(program!, args, { cwd: folder, env, stdio: ["pipe", "pipe", "inherit"] });
     // A host that ends before it read its prompt closes the pipe; its exit says why.
     child.stdin.on("error", () => {});
