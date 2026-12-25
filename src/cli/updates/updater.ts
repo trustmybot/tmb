@@ -225,15 +225,16 @@ export class Updater {
     if (lease) writeJson(file, { ...lease, ...change });
   }
 
-  /** Adds a host session named by a tool call to a running server's lease, once, keeping every other field and any sessions already on disk. */
-  addHostSession(pid: number, session: HostSession): void {
+  /** Adds a host session named by a tool call to a running server's lease, once, keeping every other field and any sessions already on disk. Returns whether the lease now holds the session. */
+  addHostSession(pid: number, session: HostSession): boolean {
     const file = path.join(this.leaseDir, `${pid}.json`);
     const lease = readJson<Lease>(file);
-    if (!lease) return;
-    if (lease.hostSession?.host === session.host && lease.hostSession.id === session.id) return;
+    if (!lease) return false;
+    if (lease.hostSession?.host === session.host && lease.hostSession.id === session.id) return true;
     const existing = Array.isArray(lease.hostSessions) ? lease.hostSessions : [];
-    if (existing.some((held) => held.host === session.host && held.id === session.id)) return;
+    if (existing.some((held) => held.host === session.host && held.id === session.id)) return true;
     writeJson(file, { ...lease, hostSessions: [...existing, session] });
+    return true;
   }
 
   endSession(pid: number = process.pid): void {
@@ -266,7 +267,7 @@ export class Updater {
     if (!this.tracksSessions) return null;
     const leases = this.leases(-1).filter((lease) => path.resolve(lease.project) === path.resolve(projectDir));
     const sessionsOf = (lease: Lease): HostSession[] => [
-      ...(lease.hostSession === undefined ? [] : [lease.hostSession]),
+      ...(lease.hostSession === undefined || lease.hostSession === null ? [] : [lease.hostSession]),
       ...(Array.isArray(lease.hostSessions) ? lease.hostSessions : []),
     ];
     const seen = new Set<string>();

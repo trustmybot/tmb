@@ -144,6 +144,34 @@ describe("refreshing a project's host files after an update", () => {
     expect(readFileSync(file("reviewer"), "utf8")).toBe(edited);
   });
 
+  test("refreshing an Antigravity project adds timeoutSeconds 3600 when absent and keeps a number the user set", () => {
+    const missing = newProject("agy-no-timeout");
+    wire(missing, A);
+    antigravity.setup(missing, COMMAND);
+    withStore(missing, (store) => writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner", antigravity: "planner" }));
+    const missingConfig = path.join(missing, ".agents", "mcp_config.json");
+    const withoutTimeout = JSON.parse(readFileSync(missingConfig, "utf8")) as { mcpServers: { tmb: Record<string, unknown> } };
+    delete withoutTimeout.mcpServers.tmb.timeoutSeconds;
+    writeFileSync(missingConfig, JSON.stringify(withoutTimeout, null, 2));
+
+    refresh(missing);
+    const refreshedMissing = JSON.parse(readFileSync(missingConfig, "utf8")) as { mcpServers: { tmb: { timeoutSeconds?: unknown } } };
+    expect(refreshedMissing.mcpServers.tmb.timeoutSeconds).toBe(3600);
+
+    const custom = newProject("agy-custom-timeout");
+    wire(custom, A);
+    antigravity.setup(custom, COMMAND);
+    withStore(custom, (store) => writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner", antigravity: "planner" }));
+    const customConfig = path.join(custom, ".agents", "mcp_config.json");
+    const withCustom = JSON.parse(readFileSync(customConfig, "utf8")) as { mcpServers: { tmb: Record<string, unknown> } };
+    withCustom.mcpServers.tmb.timeoutSeconds = 900;
+    writeFileSync(customConfig, JSON.stringify(withCustom, null, 2));
+
+    refresh(custom);
+    const refreshedCustom = JSON.parse(readFileSync(customConfig, "utf8")) as { mcpServers: { tmb: { timeoutSeconds?: unknown } } };
+    expect(refreshedCustom.mcpServers.tmb.timeoutSeconds).toBe(900);
+  });
+
   test("a skill without tmb's mark is named with the step that takes tmb's, and following that step replaces its whole folder", async () => {
     const dir = newProject("unmarked");
     wire(dir, A);
