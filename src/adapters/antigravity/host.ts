@@ -2,7 +2,7 @@
 // One place, so no other file spells an Antigravity path or key of its own. The formats are agy 1.6.1's,
 // as real runs showed them (trustmybot/tmb#785).
 import path from "node:path";
-import { type Capability, PROJECT_DIR_NAME } from "../../engine/index.ts";
+import { type Capability, PROJECT_DIR_NAME, runningName } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 
 export { SERVER_KEY };
@@ -158,18 +158,36 @@ export const SPAWN_RESULT_PREFIX = "Created the following subagent:";
 export const MCP_TOOL = "call_mcp_tool";
 export const MCP_FIELDS = { server: "ServerName", tool: "ToolName", args: "Arguments" } as const;
 
+/** The tool that starts a new turn later, and the arguments of a one-shot timer: the wait, and the prompt the new turn gets as a system message. */
+export const TIMER_TOOL = "schedule";
+export const TIMER_FIELDS = { seconds: "DurationSeconds", prompt: "Prompt" } as const;
+/** The waits, in seconds, of the first timer for a tool server still connecting and of the second, the last. */
+export const CONNECT_WAITS = { first: 3, second: 10 } as const;
+
 /** The tools tmb's PreToolUse hook judges; agy runs it for no other. */
 export const PRE_TOOL_MATCHER = [SPAWN_TOOL, DEFINE_AGENT_TOOL, ...EDIT_TOOLS, MCP_TOOL].join("|");
 
 /** The key of a tool call's `_meta` that names the main agent's conversation, the same id hooks give as rootConversationId. */
 export const ROOT_CONVERSATION_META_KEY = "antigravity.google/root_conversation_id";
 
+/**
+ * The planner's steps when its first turn has no call_mcp_tool, for its attended session start: the app starts a project's
+ * tool servers at the first message and fixes that turn's tool list at the same moment, so only a new turn has the tool.
+ */
+export function connectingNote(): string {
+  return `First look for \`${MCP_TOOL}\` in your tool list. When it is there, set no timer. When it is missing, tmb is still connecting: nothing is wrong and no setting needs a change. Your list is fixed for this turn, so waiting inside the turn, a shell command or tmb's command line does not bring the tool. Then:
+
+1. Before anything else, call \`${TIMER_TOOL}\` once, with \`${TIMER_FIELDS.seconds}\` ${CONNECT_WAITS.first} and a \`${TIMER_FIELDS.prompt}\` that says to go on with the user's request with tmb's tools. Tell the user in one short line that tmb is connecting and you go on by yourself, and end the turn.
+2. In the turn the timer starts, go on with the user's request. If \`${MCP_TOOL}\` is still missing, do step 1 once more, with ${CONNECT_WAITS.second} seconds.
+3. If it is missing after that too, set no more timers: tell the user that tmb's server did not start, and to look at MCP Servers in the app or run \`${runningName()} doctor\`.`;
+}
+
 /** The planner's line on calling tmb's tools, for its session start: agy lists a tool server's tools by name only, so a planner that looks for them among its own tools takes tmb for not connected. */
 export const CALL_TOOLS_NOTE =
-  `tmb's tools are not in your native tool list. Call each one with the ${MCP_TOOL} tool: \`${MCP_FIELDS.server}\` set to \`${SERVER_KEY}\`, ` +
-  `\`${MCP_FIELDS.tool}\` to the tool's name, such as \`issue_get\`, and \`${MCP_FIELDS.args}\` to its parameters. ` +
+  `tmb's own tool names, such as \`issue_get\`, are never in your tool list, even when tmb is connected. Call each one with the ${MCP_TOOL} tool: \`${MCP_FIELDS.server}\` set to \`${SERVER_KEY}\`, ` +
+  `\`${MCP_FIELDS.tool}\` to the tool's name, and \`${MCP_FIELDS.args}\` to its parameters. ` +
   "For those, read the tool's schema file in the MCP folder your system prompt names. " +
-  "Never say tmb is not connected before such a call has failed; then quote the call's error.";
+  `With \`${MCP_TOOL}\` in your list, never say tmb is not connected before such a call has failed; then quote the call's error.`;
 
 /** The planner's line on starting a subagent in Antigravity, for its session start. */
 export const START_SUBAGENT_NOTE =
