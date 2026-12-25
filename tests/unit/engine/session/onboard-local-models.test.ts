@@ -4,8 +4,9 @@
 import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer as createTcpServer, type Socket } from "node:net";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
-import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, MAX_LOCAL_MODEL_OPTIONS, onboardQuestionnaire, type Question, readSettings, registerHostModels, registerHostName, writeSetting } from "../../../../src/engine/index.ts";
+import { hostStartPlan, onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
+import { hostStartOf } from "../../../../src/engine/tools/handlers/start-on.ts";
+import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, MAX_LOCAL_MODEL_OPTIONS, onboardQuestionnaire, type Question, readSettings, registerHostModels, registerHostName, registerRoleCommand, writeSetting } from "../../../../src/engine/index.ts";
 import { ADVICE, context, HUMAN, PLANNER, project, setUpEachTest, store } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -180,9 +181,11 @@ describe("settings_questions and settings_answer with local servers", () => {
     }
   });
 
-  test("answering by label or value works after the stub server has stopped, and keep-default stores nothing", async () => {
+  test("answering by label or value works after the stub server has stopped, keep-default stores nothing, and role start names that server", async () => {
     registerHostModels("host-a", { takesServer: true });
     registerHostName("host-a", "HostA");
+    registerRoleCommand("host-a", (role, prompt) => ({ argv: ["host-a", role.model ?? "", role.server ?? ""], stdin: prompt }));
+    writeSetting(store, HUMAN, "host_roles", { "host-a": "planner" });
     const stub = await startStubOllama([
       { id: "qwen3:8b", capabilities: ["completion", "tools"] },
       { id: "gemma:2b", capabilities: ["completion"] },
@@ -200,6 +203,7 @@ describe("settings_questions and settings_answer with local servers", () => {
       expect(workerQ.options.map((o) => o.label)).toEqual(["Keep HostA's default", "qwen3:8b"]);
       expect(workerQ.found).toEqual(["gemma:2b (cannot call tools)"]);
       expect(reviewerQ.found).toEqual(["gemma:2b (cannot call tools)"]);
+      expect(JSON.stringify(workerQ)).not.toContain("nomic-embed-text");
 
       // Stop the stub server BEFORE answering.
       await stub.close();
@@ -210,6 +214,28 @@ describe("settings_questions and settings_answer with local servers", () => {
       expect(readSettings(store).role_models).toEqual({
         "host-a": { worker: { model: "qwen3:8b", server: stub.url } },
       });
+
+      // Role start names that server for worker, and returns null (subagent) for reviewer.
+      const hostPlanner = { ...PLANNER, host: "host-a" };
+      const workerStart = hostStartOf(store, hostPlanner, "worker");
+      expect(workerStart).not.toBeNull();
+      expect(workerStart!("task_id=01TEST", project).command).toContain("role start worker");
+      expect(hostStartOf(store, hostPlanner, "reviewer")).toBeNull();
+
+      const issueId = store.createIssue(PLANNER, { title: "local-start" });
+      const featureId = store.createFeature(PLANNER, { name: "feat/local-start", baseBranch: "trunk", baseCommit: "0000000000000000000000000000000000000000" });
+      const taskId = store.appendTask(PLANNER, {
+        issueId,
+        featureId,
+        title: "local-start",
+        state: "in_progress",
+        branch: "tmb/local-start",
+        worktree: project,
+        spec: "test",
+        baseCommit: "0000000000000000000000000000000000000000",
+      });
+      const plan = hostStartPlan(store, project, { role: "worker", prompt: `task_id=${taskId}`, host: "host-a" });
+      expect(plan.local).toEqual({ server: stub.url, model: "qwen3:8b" });
 
       // Answer reviewer by value after stub is gone.
       const res2 = onboardAnswer(store, PLANNER, { answers: { "role_model:reviewer": `qwen3:8b at ${stub.url}` } }, ctx);
@@ -223,6 +249,59 @@ describe("settings_questions and settings_answer with local servers", () => {
     } finally {
       await stub.close().catch(() => {});
       registerHostModels("host-a", {});
+    }
+  });
+
+  test("host with hosted advice and card UI offers local model after hosted ones and stores by label after stub stops", async () => {
+    registerHostModels("host-a", { takesServer: true });
+    const stub = await startStubOllama([
+      { id: "qwen3:8b", capabilities: ["completion", "tools"] },
+      { id: "gemma:2b", capabilities: ["completion"] },
+      { id: "nomic-embed-text", capabilities: ["embedding"] },
+    ]);
+    try {
+      const ctx = {
+        ...context({ ui: true }),
+        modelAdvice: ADVICE,
+        localModels: (roleModels: ReturnType<typeof readSettings>["role_models"]) =>
+          findLocalModels({ roleModels, candidates: [{ name: "Ollama", url: stub.url }] }),
+      };
+      const layout = (await onboardQuestions(store, PLANNER, {}, ctx)).ask as { cards: { questions: { header: string; question: string; options: { label: string }[] }[] }[] };
+      const workerCard = layout.cards.flatMap((c) => c.questions).find((q) => q.header === "Worker model")!;
+      expect(workerCard.options.map((o) => o.label)).toContain("qwen3:8b");
+      expect(workerCard.options.map((o) => o.label)).not.toContain("gemma:2b");
+      expect(workerCard.options.map((o) => o.label)).not.toContain("nomic-embed-text");
+
+      await stub.close();
+
+      const res = onboardAnswer(store, PLANNER, { answers: { [workerCard.question]: "qwen3:8b" } }, ctx);
+      expect(res).toEqual({ stored: ["Worker model"], unchanged: [] });
+      expect(readSettings(store).role_models).toEqual({
+        "host-a": { worker: { model: "qwen3:8b", server: stub.url } },
+      });
+    } finally {
+      await stub.close().catch(() => {});
+      registerHostModels("host-a", {});
+    }
+  });
+
+  test("host that takes no local server searches nothing and offers no local model", async () => {
+    registerHostModels("host-no-srv", { takesServer: false });
+    try {
+      let searches = 0;
+      const ctx = {
+        ...context({ ui: false }),
+        host: "host-no-srv",
+        localModels: async () => {
+          searches++;
+          return [{ name: "Ollama", url: "http://127.0.0.1:11434", models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }];
+        },
+      };
+      const asked = (await onboardQuestions(store, PLANNER, {}, ctx)).ask as Question[];
+      expect(searches).toBe(0);
+      expect(asked.some((q) => q.id.startsWith("role_model:"))).toBe(false);
+    } finally {
+      registerHostModels("host-no-srv", {});
     }
   });
 
