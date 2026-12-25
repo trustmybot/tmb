@@ -36,9 +36,14 @@ const TREE_OUTPUT_BYTES = 256 * 1024 * 1024;
 const RAN = "tmb ran these tests once, when the review was opened. A reviewer does not run them again: with a doubt it runs that one test and says why in its report.";
 const NO_SUITE = "The project names no full suite (its setting pr_tests), so none ran.";
 const NONE_FOR_THIS = "The project names no tests for this review in its setting pr_tests, so none ran for it.";
+const NO_CLEAN_RESULT = " Those in noCleanResult have none at this tip: they did not run, or failed.";
 const SKIPPED_ON_BASE = " Those in failingSkippedOnBase fail at the tip and were skipped on the base, so the comparison cannot say whether the branch broke them.";
 const NOT_OPENED =
   "The review's tests have no clean result at this tip, so no reviewer starts and there is nothing to review yet: the planner opens the review by calling feature_brief with review standard, deep or panel, which runs them. A reviewer stops here and tells the planner so.";
+
+const listed = (strategies: readonly AskedReview[]): string => strategies.join(" and ");
+const noTestsSetNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The setting pr_tests sets no tests of its own for ${listed(strategies)}.`);
+const emptyNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The report of the ${listed(strategies)} tests held no test, so that result shows nothing.`);
 
 /** Whether a path, a folder's too, is in the tree of `commit`, from `dir`; the tree is read once, when first asked. */
 export function pathsAt(dir: string, commit: string): (file: string) => boolean {
@@ -61,14 +66,15 @@ function capped(names: readonly string[]): { named: string[]; leftOut: number } 
  */
 export function reviewTestsAt(store: Store, dir: string, feature: Feature, strategy: AskedReview, tip: string, base: string): { open: boolean; tests: ReviewTests } {
   const suites = suitesOfReview(store, feature, ASKED_REVIEWS.at(-1)!);
-  if (suites.length === 0) return { open: true, tests: { results: [], notRun: [], means: NO_SUITE } };
+  const noTestsSet = ASKED_REVIEWS.filter((each) => stricterReview(each, strategy) === strategy && !suites.some((suite) => suite.strategy === each));
+  if (suites.length === 0) return { open: true, tests: { results: [], noCleanResult: [], noTestsSet, means: NO_SUITE } };
   const atTip = pathsAt(dir, tip);
   const results: SuiteResult[] = [];
-  const notRun: AskedReview[] = [];
+  const noCleanResult: AskedReview[] = [];
   for (const suite of suites) {
     const clean = keptCleanResult(suite, tip, base, store.folder, atTip);
     if (clean === null) {
-      notRun.push(suite.strategy);
+      noCleanResult.push(suite.strategy);
       continue;
     }
     const both = capped(clean.failingOnBoth);
@@ -79,13 +85,20 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
       commit: tip,
       base,
       passed: clean.passed,
+      ...(clean.noTest ? { noTest: true as const } : {}),
       failingOnBoth: both.named,
       ...(both.leftOut > 0 ? { failingOnBothLeftOut: both.leftOut } : {}),
       ...(skipped.named.length > 0 ? { failingSkippedOnBase: skipped.named } : {}),
       ...(skipped.leftOut > 0 ? { failingSkippedOnBaseLeftOut: skipped.leftOut } : {}),
     });
   }
-  const open = notRun.every((each) => each !== strategy && stricterReview(each, strategy) === each);
-  const means = !open ? NOT_OPENED : results.length === 0 ? NONE_FOR_THIS : `${RAN}${results.some((result) => result.failingSkippedOnBase !== undefined) ? SKIPPED_ON_BASE : ""}`;
-  return { open, tests: { results, notRun, means } };
+  const open = noCleanResult.every((each) => each !== strategy && stricterReview(each, strategy) === each);
+  const means = [
+    !open ? NOT_OPENED : results.length === 0 ? NONE_FOR_THIS : RAN,
+    open && results.some((result) => result.failingSkippedOnBase !== undefined) ? SKIPPED_ON_BASE : "",
+    emptyNote(results.filter((result) => result.noTest).map((result) => result.strategy)),
+    noCleanResult.length === 0 ? "" : NO_CLEAN_RESULT,
+    noTestsSetNote(noTestsSet),
+  ].join("");
+  return { open, tests: { results, noCleanResult, noTestsSet, means } };
 }

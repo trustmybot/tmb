@@ -94,7 +94,7 @@ describe("the reviewer on another host", () => {
     const brief = await featureBrief();
     const line = `feature=${FEATURE}`;
     expect(brief.startOn).toEqual({ host: OTHER, argv: [...TMB, "role", "start", "reviewer", line, "--review", "standard"], command: `'/opt/my tmb' entry role start reviewer ${line} --review standard`, folder: brief.worktree! });
-    expect(await featureBrief("deep")).toMatchObject({ review: { value: "standard" }, startOn: { argv: [...TMB, "role", "start", "reviewer", line, "--review", "deep"] } });
+    expect(await featureBrief("deep")).toMatchObject({ review: { value: "deep" }, startOn: { argv: [...TMB, "role", "start", "reviewer", line, "--review", "deep"] } });
     expect("spawnName" in brief).toBe(false);
   });
 

@@ -2,10 +2,11 @@
 // write it; the regressions from the base to the tip; the base's outcomes kept per base commit and
 // command; and a suite run whose report is missing or unreadable.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, missingTests, parseJunit, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
+import { keepOutcomes, keptOutcomes } from "../../../../src/engine/gates/pr-tests.ts";
 
 setDefaultTimeout(30_000);
 
@@ -221,7 +222,7 @@ describe("comparePrTests", () => {
 
   test("a clean result names apart the tests failing on both and those skipped on the base", async () => {
     await comparePrTests(PR_TESTS, "tip", "base", folder, runner({ tip: { outcomes: { a: "failed", b: "failed", c: "passed" } }, base: { outcomes: { a: "failed", b: "skipped", c: "failed" } } }).runAt);
-    expect(keptCleanResult(PR_TESTS, "tip", "base", folder)).toEqual({ command: PR_TESTS.command, passed: 1, failingOnBoth: ["a"], skippedOnBase: ["b"] });
+    expect(keptCleanResult(PR_TESTS, "tip", "base", folder)).toEqual({ command: PR_TESTS.command, passed: 1, noTest: false, failingOnBoth: ["a"], skippedOnBase: ["b"] });
   });
 
   test("a run tmb cannot read names its commit, and a base it cannot read is not kept", async () => {
@@ -231,6 +232,79 @@ describe("comparePrTests", () => {
     const again = runner({ tip: { outcomes: {} }, base: { outcomes: {} } });
     await comparePrTests(PR_TESTS, "tip", "base", folder, again.runAt);
     expect(again.ran).toEqual(["tip", "base"]);
+  });
+});
+
+describe("one run for one suite", () => {
+  const SUITE = { command: "t", report: "out.xml" };
+  const log = () => path.join(folder, "ran.log");
+  const ran = () => (existsSync(log()) ? readFileSync(log(), "utf8").trim().split("\n") : []);
+  /** A process that compares SUITE at `tip` and `base`, its runs logged and as long as told. */
+  const opener = (tipMs: number, baseMs: number) => Bun.spawn([process.execPath, path.join(import.meta.dir, "suite-opener.ts"), folder, log(), String(tipMs), String(baseMs)], { stdout: "pipe", stderr: "inherit" });
+  const until = async (done: () => boolean) => {
+    while (!done()) await Bun.sleep(10);
+  };
+  /** Compares SUITE here, and returns the commits it ran and what it found. */
+  async function compareHere(outcome: TestOutcome = "passed") {
+    const here: string[] = [];
+    const found = await comparePrTests(SUITE, "tip", "base", folder, async (commit) => (here.push(commit), { outcomes: { a: commit === "tip" ? outcome : "passed" } }));
+    return { here, found };
+  }
+
+  test("processes that compare one tip at once run each commit once, and all have the result", async () => {
+    const openers = [opener(400, 400), opener(400, 400), opener(400, 400)];
+    const said = await Promise.all(openers.map(({ stdout }) => new Response(stdout).json()));
+    await Promise.all(openers.map(({ exited }) => exited));
+    expect(said).toEqual(Array.from({ length: 3 }, () => ({ regressions: [], missing: [] })));
+    expect(ran()).toEqual(["tip", "base"]);
+  });
+
+  test("a run whose process died is taken over", async () => {
+    const dying = opener(20_000, 0);
+    await until(() => ran().length === 1);
+    const joined = compareHere();
+    dying.kill("SIGKILL");
+    await dying.exited;
+    expect(await joined).toEqual({ here: ["tip", "base"], found: { regressions: [], missing: [] } });
+  });
+
+  test("a process that dies during the base's run loses only that, and the tip's outcomes are clean nowhere until compared", async () => {
+    const dying = opener(0, 20_000);
+    await until(() => ran().length === 2);
+    dying.kill("SIGKILL");
+    await dying.exited;
+    expect(keptOutcomes(folder, "tip", SUITE)).toBeNull();
+    // Another branch keeps this base's outcomes meanwhile.
+    keepOutcomes(folder, "base", SUITE, { outcomes: { a: "passed" } });
+    expect(keptCleanResult(SUITE, "tip", "base", folder)).toBeNull();
+    expect((await compareHere()).here).toEqual([]);
+    expect(keptCleanResult(SUITE, "tip", "base", folder)).toMatchObject({ passed: 1 });
+  });
+
+  test("the outcomes of a refused comparison are used by no later call", async () => {
+    expect((await compareHere("failed")).found).toEqual({ regressions: ["a"], missing: [] });
+    expect(keptCleanResult(SUITE, "tip", "base", folder)).toBeNull();
+    expect(await compareHere()).toEqual({ here: ["tip"], found: { regressions: [], missing: [] } });
+  });
+
+  test("a wait ends at the run's own time limit, naming it", async () => {
+    const compare = (ms: number) => comparePrTests(SUITE, "tip", "base", folder, async () => (await Bun.sleep(ms), { outcomes: { a: "passed" } }), undefined, 300);
+    const slow = compare(1_000);
+    const from = Date.now();
+    const waited = await compare(0);
+    expect(Date.now() - from).toBeLessThan(900);
+    expect(waited).toEqual({ commit: "tip", problem: expect.stringContaining("time limit") });
+    expect(await slow).toEqual({ regressions: [], missing: [] });
+  });
+
+  test("a run that throws leaves the next call free, and its waiter runs the suite itself", async () => {
+    const broken = comparePrTests(SUITE, "tip", "base", folder, async () => {
+      await Bun.sleep(50);
+      throw new Error("disk full");
+    });
+    const joined = compareHere();
+    expect(broken).rejects.toThrow("disk full");
+    expect((await joined).here).toEqual(["tip", "base"]);
   });
 });
 

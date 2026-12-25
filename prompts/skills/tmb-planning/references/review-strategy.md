@@ -13,7 +13,7 @@ Read from the tmb-planning skill, Steps 1, 5, 9 and 12. You pick how a change is
 The project's own commands decide what each part runs, and a part it does not set adds none. Under every strategy, write one end-to-end example per outcome of the issue at planning, and run it before the pull request. The worker's checks at each close are the same in both. A Full system review, across the whole system, runs only when the user asks.
 
 ## Pick
-Give the pick and its reason to `task_start` as `review` and `review_reason`; the reviewer's brief shows them. A pull request gets the strictest review picked for any of its tasks. Judge from evidence; no scores or thresholds.
+Give the pick and its reason to `task_start` as `review` and `review_reason`; the reviewer's brief shows them. A pull request gets the strictest review picked for any of its tasks, or the one you opened when that is stricter. Judge from evidence; no scores or thresholds.
 
 These risks call for a deep review:
 - **At planning:** a new core architecture or subsystem, an unfamiliar domain, a critical unverified assumption, a dependency of uncertain feasibility, an expensive or hard-to-reverse choice, or a conflict with approved requirements. Where practical, make the first task the cheapest experiment that could disprove the assumption, and expand only on its evidence.
@@ -22,13 +22,14 @@ These risks call for a deep review:
 
 ## Open the review
 Every review, standard, deep or panel, opens with your `feature_brief` call with `review`: the strictest one picked for the branch's tasks, or the one you changed it to. Open it anew at each new tip.
-- **The tests run once, before any reviewer starts.** tmb runs the suites of the stricter of the review you ask for and the one picked, in order, at the tip and at its base, which can take many minutes: wait for it. When the call gives up first, make it again; a clean run is not repeated.
-- **A new failure starts no reviewer.** The refusal names the tests: fix them in a task on the branch, then open the review again.
-- **Every brief shows the results** in `tests`, one per suite with the strategy that adds it, those not run in `notRun`, also that the project names none. Look yourself at a test in `failingSkippedOnBase`: the base skipped it, so nothing says whether the branch broke it. A reviewer does not run the tests again, and a pass reuses the results.
+- **tmb remembers it.** The standard or deep you last asked for stays the branch's at every later tip, also when its tests refused the opening: the brief's `review`, the start and the pass go by the stricter of it and the tasks' picks. Asking for standard again takes a raise back, never a task's pick.
+- **The tests run once, before any reviewer starts.** tmb runs that strategy's suites in order, at the tip and at its base, which can take many minutes: wait for it. When the call gives up first, make it again: it joins the run still going on, and a clean run is not repeated.
+- **A new failure starts no reviewer.** The refusal names the tests. When one looks flaky, open the review again, which runs the tip's tests anew; otherwise fix them in a task on the branch, then open it again.
+- **Every brief shows the results** in `tests`, one per suite with the strategy that adds it. `noCleanResult` names the strategies whose tests did not run or failed, and `noTestsSet` those the project sets none for. A result with `noTest` came from a report that held no test, so it shows nothing: tell the user. Look yourself at a test in `failingSkippedOnBase`: the base skipped it, so nothing says whether the branch broke it. A reviewer does not run the tests again, and a pass reuses the results.
 - **Reading runs nothing.** Without `review`, the call only reads the brief; while the tests have no clean result it gives no start and says to open the review.
 
 ## Change the pick
-Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and name it in the reviewer's start prompt: it replaces the picks in the brief. Open the review again under the new pick: at the same tip only the tests it adds run. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits and what a carried checklist item names.
+Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and name it in the reviewer's start prompt: the brief shows a stricter one in `review.opened`, while a task's stricter pick stays. Open the review again under the new pick: at the same tip only the tests it adds run. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits and what a carried checklist item names.
 
 ## Run a panel
 For a change whose miss would cost far more than several reviews. Ask the user first, naming the branch, the hosts and the cost: one whole review per host, a shorter run per host to answer the others, and another review after any fix. When `pr_tests` has no `panel` part, tell the user before their yes which tests will run, or that none will, and that this setting names them. It takes at least two hosts set up, every task on the branch closed and the base merged in. An earlier pass at the tip keeps covering it until your ruling: open or merge no pull request meanwhile. `task_start`'s `review` stays standard or deep; the doc and system reviews go as in a deep one.
