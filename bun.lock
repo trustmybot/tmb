@@ -11,7 +11,7 @@
         "@modelcontextprotocol/server": "^2.6.0",
         "@primer/octicons-react": "19.44.0",
         "@tanstack/react-query": "5.108.9",
-        "@tanstack/react-table": "9.3.3",
+        "@tanstack/react-table": "9.3.7",
         "@trustmybot/code-graph": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.44.gh122/trustmybot-code-graph-0.1.0-dev.44.gh122.tgz",
         "@trustmybot/code-graph-darwin-arm64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.44.gh122/trustmybot-code-graph-darwin-arm64-0.1.0-dev.44.gh122.tgz",
         "@trustmybot/code-graph-darwin-x64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.44.gh122/trustmybot-code-graph-darwin-x64-0.1.0-dev.44.gh122.tgz",
@@ -24,7 +24,7 @@
         "@visx/scale": "4.0.0",
         "@visx/shape": "4.0.0",
         "bun-plugin-tailwind": "0.1.2",
-        "lucide-react": "1.94.0",
+        "lucide-react": "1.95.0",
         "motion": "15.0.3",
         "react": "19.3.1",
         "react-dom": "19.3.1",
@@ -99,11 +99,11 @@
 
     "@tanstack/react-store": ["@tanstack/react-store@0.11.4", "", { "dependencies": { "@tanstack/store": "0.11.3", "use-sync-external-store": "^1.6.0" }, "peerDependencies": { "@types/react": "*", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0", "react-dom": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-JAQz7LcABVRbxZ6qCd4u/KqDaqBc1qmcOWz7XBTdav1Ib363HQdihCQF1A755nDhoi9VEd6UqZ5thWVKTwIIXw=="],
 
-    "@tanstack/react-table": ["@tanstack/react-table@9.3.3", "", { "dependencies": { "@tanstack/react-store": "^0.11.4", "@tanstack/table-core": "9.3.3" }, "peerDependencies": { "react": ">=18" } }, "sha512-eq9AUuDL2TdiMai3GoisZC/T/Vcr6AUNpI31AXeiF4nq2BfX47cFAXygsp3SB16//F1l1TcPYHLoBFqTC9zXqw=="],
+    "@tanstack/react-table": ["@tanstack/react-table@9.3.7", "", { "dependencies": { "@tanstack/react-store": "^0.11.4", "@tanstack/table-core": "9.3.7" }, "peerDependencies": { "react": ">=18" } }, "sha512-x9LUOPHPDDa7wj7xy+0NxCjOM2/UvwFokgiQhtdQjjd1LgG7mUl6XWAHP+RIWmAs9S/fAtHTkO60RlF55UrpnQ=="],
 
     "@tanstack/store": ["@tanstack/store@0.11.3", "", {}, "sha512-/Mt3h2Qe67HmRMc5SJ+8jM2Fp7O4fBbwOlS0ujUvx34KgAvkvdLSHrJatv0PJG5fbvlDsACTawMMY4ptCpVI8w=="],
 
-    "@tanstack/table-core": ["@tanstack/table-core@9.3.3", "", { "dependencies": { "@tanstack/store": "^0.11.3" } }, "sha512-8otYA5iJCimwFp6b/gnZDPCgK8JMAfU6NM3tlAx4Oj25DX6tDQPICdXppD3OHS0Rjj+ILxpO3FFzkb6rDBsi1Q=="],
+    "@tanstack/table-core": ["@tanstack/table-core@9.3.7", "", { "dependencies": { "@tanstack/store": "^0.11.3" } }, "sha512-0D9ii8HNe+Age0UbklhwG3AJfim+vXwuwljfa+UNfuNHG0nKFeVCahryRTKkLgBp5K5/gbhLkgz2nOE6uD1TEA=="],
 
     "@trustmybot/code-graph": ["@trustmybot/code-graph@https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.44.gh122/trustmybot-code-graph-0.1.0-dev.44.gh122.tgz", { "dependencies": { "@modelcontextprotocol/sdk": "^1.32.2", "typescript5": "npm:typescript@5.9.3", "web-tree-sitter": "^0.27.2" }, "optionalDependencies": { "@trustmybot/code-graph-darwin-arm64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.44.gh122/trustmybot-code-graph-darwin-arm64-0.1.0-dev.44.gh122.tgz", "@trustmybot/code-graph-darwin-x64": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.44.gh122/trustmybot-code-graph-darwin-x64-0.1.0-dev.44.gh122.tgz", "@trustmybot/code-graph-linux-arm64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.44.gh122/trustmybot-code-graph-linux-arm64-gnu-0.1.0-dev.44.gh122.tgz", "@trustmybot/code-graph-linux-x64-gnu": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.44.gh122/trustmybot-code-graph-linux-x64-gnu-0.1.0-dev.44.gh122.tgz", "@trustmybot/code-graph-linux-x64-musl": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.44.gh122/trustmybot-code-graph-linux-x64-musl-0.1.0-dev.44.gh122.tgz", "@trustmybot/code-graph-win32-x64-msvc": "https://github.com/trustmybot/code-graph/releases/download/v0.1.0-dev.44.gh122/trustmybot-code-graph-win32-x64-msvc-0.1.0-dev.44.gh122.tgz" }, "bin": { "code-graph": "bin/code-graph.js" } }, "sha512-SnTh9ILj+tZpN8Ycc0nlpbKpNHFP/qBPMNVIm9CUDzAoe++oUD2CLzPr3mkRe2X6k9gpdpDP9SIfhKqYcXww4w=="],
 
@@ -457,7 +457,7 @@
 
     "longest-streak": ["longest-streak@3.1.0", "", {}, "sha512-9Ri+o0JYgehTaVBBDoMqIl8GXtbWg711O3srftcHhZ0dqnETqLaoIK0x17fUw9rFSlK/0NlsKe0Ahhyl5pXE2g=="],
 
-    "lucide-react": ["lucide-react@1.94.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-24k8ZpNKUwjFWDVjNwywaE6Do7tWZNidqAk2oRWxvRd8u6xVOnmrcqUHpnwAJey76Kv3HHGZb0F/doLvuunJSQ=="],
+    "lucide-react": ["lucide-react@1.95.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-fPg1dm4dSJH0dxfjPSm08KfAXWxOm4p/uUJABiN4usg3fYueVD7pMkp7ndtHigv84aKGSTQFnpdN41f8cP0Bfg=="],
 
     "markdown-table": ["markdown-table@3.1.0", "", {}, "sha512-xpeSCdM+B+6P3ncfgaB7FoDbtJ30xAe6Z18TGT7AgXJsHqCElCICZovQqdRMm7kHgpTyYv36EupqewoFFSB8vw=="],
 
