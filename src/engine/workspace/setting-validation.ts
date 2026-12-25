@@ -8,6 +8,7 @@ import { isNamedHost, knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_BILLINGS, type HostBilling, type HostBillings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 import { settledSync, syncOverridden } from "./sync-preset.ts";
+import { tomlComments } from "./toml.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -60,6 +61,23 @@ export function keyShapeRefusal(value: unknown, keyPath: readonly string[] = [])
     if (found !== null) return found;
   }
   return null;
+}
+
+/**
+ * The lines of the comments in a config file's text that hold the shape of a key, a private key by the line of
+ * its header. A comment is no setting, so it stops no read: `tmb doctor` warns of it.
+ */
+export function keyCommentLines(text: string): number[] {
+  const comments = tomlComments(text);
+  return comments
+    .filter((comment, index) => {
+      if (hasKeyShape(comment.text)) return true;
+      if (!comment.text.includes("PRIVATE KEY-----")) return false;
+      // The header, the two lines an encrypted key has and an empty one, then the key's first line.
+      const next = comments.slice(index + 1, index + 5).filter((each) => !hasKeyShape(each.text));
+      return hasKeyShape([comment, ...next].map((each) => each.text).join("\n"));
+    })
+    .map((comment) => comment.line);
 }
 
 /** Runs `check`, naming `keyPath` on a SettingError it throws that names no key of its own. */

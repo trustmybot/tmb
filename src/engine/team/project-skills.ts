@@ -8,6 +8,7 @@
 import { rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { type Actor, type Extension, ROLES, type Store, ValueError } from "../record/index.ts";
+import { withoutCredentials } from "../platform/index.ts";
 import { SKILL_NAME } from "./prompt-headers.ts";
 
 /** What the host knows of its project skills: where each one's skill file is, and which carry tmb's mark. */
@@ -49,8 +50,11 @@ function rolesOf(extension: Extension): string[] {
   return first.roles.filter((role): role is string => typeof role === "string");
 }
 
+/** An extension's source with no credentials: a row an older tmb wrote may hold the address as it was typed. */
+const shownSource = ({ source }: Extension): string | null => (source === null ? null : withoutCredentials(source));
+
 export function viewOf(extension: Extension): ProjectSkill {
-  return { id: extension.id, name: extension.name, source: extension.source, state: extension.state, roles: rolesOf(extension) };
+  return { id: extension.id, name: extension.name, source: shownSource(extension), state: extension.state, roles: rolesOf(extension) };
 }
 
 /**
@@ -78,7 +82,7 @@ export function listProjectSkills(store: Store): ProjectSkill[] {
 export function refuseHeldName(store: Store, name: string, source: string): void {
   const holder = store.listExtensions({ kind: "skill" }).find((extension) => extension.name === name && extension.state !== "removed" && extension.source !== source);
   if (holder === undefined) return;
-  const held = holder.source === PROJECT_SKILL_SOURCE ? "a project skill" : `the published skill from ${holder.source ?? "(no source)"}`;
+  const held = holder.source === PROJECT_SKILL_SOURCE ? "a project skill" : `the published skill from ${shownSource(holder) ?? "(no source)"}`;
   throw new ValueError(`${name} is held already by ${held}; a name is one folder, so remove it first with \`skill remove ${name}\``);
 }
 

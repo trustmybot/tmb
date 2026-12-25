@@ -398,6 +398,8 @@ describe("an ordinary value of a setting", () => {
     ["base_branch", "main"],
     ["base_branch", `release/${HASH}`],
     ["base_branch", HASH.slice(0, 40)],
+    ["base_branch", `users/sk-${HASH.slice(0, 40)}`],
+    ["base_branch", `sk-${HASH}`],
     ["base_branch", "feat/sk-learn-pipeline-for-the-nightly-classifier-and-its-many-reports"],
     ["base_branch", "task-sk-refactor-the-settings-reader-and-every-one-of-its-callers"],
     ["checks", ['test -n "$API_KEY" && bun test', "OPENAI_API_KEY=$OPENAI_API_KEY bun test", "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:?} make e2e", `git diff ${HASH.slice(0, 40)} --stat`, "pytest -k sk-llama-3-8b-instruct", `docker run app@sha256:${HASH}`]],
@@ -457,6 +459,22 @@ describe("the shape of a key in a setting", () => {
     expect(hasKeyShape(`KEY='${key}'`)).toBe(true);
   });
 
+  test.each([
+    ["as many small letters and digits as some vendors' keys have", "0a1b2c3d".repeat(4)],
+    ["one character more than a hash", `${"0a1b2c3d".repeat(5)}0`],
+    ["a hash's length, with a letter no hash has", "0a1b2c3z".repeat(5)],
+    ["a hash's length, with a capital", "0A1b2c3d".repeat(5)],
+  ])("is known after sk- for %s", (_, run) => {
+    const key = ["sk", run].join("-");
+    expect(hasKeyShape(key)).toBe(true);
+    expect(withoutKeys(`it is ${key}.`)).toBe("it is <removed>.");
+  });
+
+  test.each([`sk-${"0a1b2c3d".repeat(5)}`, `sk-${"0a1b2c3d".repeat(8)}`, "sk-add-retry-to-the-uploader", "sk-add_oauth_2_to_uploader"])("is not a name that starts with sk-, which stays in a message (%#)", (name) => {
+    expect(hasKeyShape(`users/${name}`)).toBe(false);
+    expect(withoutKeys(`on users/${name}, pushed`)).toBe(`on users/${name}, pushed`);
+  });
+
   test("a private key's header alone has none", () => {
     expect(hasKeyShape(PRIVATE_HEADER)).toBe(false);
   });
@@ -497,6 +515,40 @@ describe("a private key in a text that is cleaned", () => {
     expect(clean).not.toContain(PIECE);
     expect(clean).toStartWith(`a header, ${PRIVATE_HEADER}, then a key:\n<removed>`);
     expect(clean).toEndWith(AFTER);
+  });
+});
+
+describe("a private key that is cut off", () => {
+  const QUOTED = (text: string): string => text.replaceAll("\n", "\n> ");
+  const SMALL = "ab3cde";
+
+  test.each([
+    ["with a last piece of small letters and digits", `\n${PRIVATE_BODY}\n${SMALL}`],
+    ["with a last piece of small letters", `\n${PRIVATE_BODY}\n${PRIVATE_BODY}\nabcde`],
+    ["quoted, after a line", QUOTED(`\n${PRIVATE_BODY}\n${PRIVATE_BODY}`)],
+    ["quoted, within a line", QUOTED(`\n${PRIVATE_BODY}\n${PIECE}`)],
+    ["quoted, with a last piece of small letters", QUOTED(`\n${PRIVATE_BODY}\n${SMALL}`)],
+    ["with its line ends escaped", `\\n${PRIVATE_BODY}\\n${SMALL}`],
+    ["on one line", ` ${PRIVATE_BODY} ${SMALL}`],
+    ["within its first line, after six letters", "\nMIIEvQ"],
+    ["within its first line, with no digit", "\nMIIEvQIBADANBg"],
+    ["after two letters", "\nMI"],
+    ["encrypted, within its first line", `\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${"0A".repeat(16)}\n\n${SMALL}`],
+    ["encrypted and quoted", QUOTED(`\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${"0A".repeat(16)}\n\n${PRIVATE_BODY}\n${SMALL}`)],
+  ])("leaves none of its characters: %s", (_, body) => {
+    for (const after of ["", "\n", "\n  1a2b3c4 fix the parser\nThen push again.", '"', "…"]) expect(withoutKeys(`it holds ${PRIVATE_HEADER}${body}${after}`)).toBe(`it holds <removed>${after}`);
+  });
+
+  test.each([
+    ["words on the next line", "\nthen push again"],
+    ["a commit's line", "\n1a2b3c4 fix the parser"],
+    ["a quoted line of words", "\n> then push again"],
+  ])("leaves the text after it: %s", (_, after) => {
+    expect(withoutKeys(`${PRIVATE_HEADER}\n${PRIVATE_BODY}${after}`)).toBe(`<removed>${after}`);
+  });
+
+  test.each(["\n> then push again", "\nMain branch first", " > out.txt", "\ndone"])("a header alone stays, with the text after it (%#)", (after) => {
+    expect(withoutKeys(`${PRIVATE_HEADER}${after}`)).toBe(`${PRIVATE_HEADER}${after}`);
   });
 });
 
@@ -595,6 +647,12 @@ describe("the shapes on a long text", () => {
     ["a private key's header, then line ends", PEM + filled("\n")],
     ["a private key's header, then backslashes", PEM + filled("\\")],
     ["sk- before letters with no digit", "sk-" + filled("a")],
+    ["a private key's header, then quote marks", PEM + filled("> ")],
+    ["a private key's lines, quoted", PEM + filled(`\n> ${PRIVATE_BODY}`)],
+    ["sk- before words", "sk-" + filled("ab-")],
+    ["an address with no end", "https://" + filled("a?b@")],
+    ["an address of backslashes", `https://${filled("\\")}@h`],
+    ...["://", "?token", "?token=", "&a=", "&token=a&", "a@", "aaaaaaaaaaaaaaaaaaaa@", "ssh://a@"].map((unit) => [`${unit}, repeated`, filled(unit)]),
     ["a private key whose end never closes", PEM + filled("-----END PRIVATE KEY ")],
   ])("are read in linear time (%s)", (_, text) => {
     const start = performance.now();

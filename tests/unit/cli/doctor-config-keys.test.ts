@@ -4,6 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
+import { readProjectSettings } from "../../../src/engine/index.ts";
 import { answering, env, io, of, project, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -83,6 +84,34 @@ describe("retired and unknown config keys", () => {
     const key = ["sk", "ant", "Ab1c".repeat(10)].join("-");
     writeFileSync(file(), `"${key}" = 1\n${readFileSync(file(), "utf8")}`);
     expect(keysFindings()[0]!.summary).toContain("tmb does not know: <removed>");
+    for (const args of [[], ["--json"], ["--fix"]]) {
+      const run = io(null);
+      await runDoctorCommand(args, env(), run.io);
+      expect(run.out.join("\n")).not.toContain("Ab1cAb1c");
+    }
+  });
+
+  test("a comment with a key's shape is named by its line, not repeated, and the settings are still read", async () => {
+    const key = ["sk", "ant", "Ab1c".repeat(10)].join("-");
+    const header = ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" ");
+    const before = readFileSync(file(), "utf8");
+    const above = [
+      `# old: ${key}`,
+      `account = ["octo"] # ${key}`,
+      `checks = [ # a list`,
+      `  "echo '# not a comment'", # ${key}`,
+      "]",
+      `# ${header}`,
+      `# ${"Ab1c".repeat(16)}`,
+      `# a scan for ${header} holds no key`,
+      "# plain",
+    ];
+    const rest = before.split("\n").filter((line) => !/^(account|checks)\b/.test(line)).join("\n");
+    writeFileSync(file(), `${above.join("\n")}\n${rest}\n[dashboard] # ${key}\n`);
+    const last = above.length + rest.split("\n").length + 1;
+    const findings = keysFindings();
+    expect(findings.map((finding) => [finding.status, finding.summary])).toEqual([1, 2, 4, 6, last].map((line) => ["warn", `${file()}:${line}: a comment has the shape of an API key or a private key`]));
+    expect(readProjectSettings(project).account).toEqual(["octo"]);
     for (const args of [[], ["--json"], ["--fix"]]) {
       const run = io(null);
       await runDoctorCommand(args, env(), run.io);

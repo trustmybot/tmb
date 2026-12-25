@@ -186,6 +186,8 @@ Installing loads a published extension; attachment decides which role can use it
 
 This part ships. A published skill is a folder holding a `SKILL.md` in a git repository. The Human vets it, then installs it pinned to the commit the vet showed. tmb runs `git` itself and needs no other tool; the record holds the source, the commit and a hash of the files, so no lock file is kept beside it.
 
+**Credentials in the git url are taken out of the recorded source and of the install command the vet prints:** a user, a password or a token, in the query too, and an ssh login that looks like a token. An ordinary ssh login such as `git` stays. git still gets the url as you typed it, so a source that needs credentials takes them again in the install's `--from`.
+
 | Step | Command | What it does |
 |---|---|---|
 | Vet | `tmb skill vet --from <git url> [--path <folder>] [--ref <tag, branch or commit>]` | Reads only. Fetches the source into a temporary folder, resolves the ref to a commit, and reports the tier (`unlisted`), the commit, each file with its size, and the `allowed-tools` the skill asks for. It ends with the install command, pinned to that commit. |
@@ -199,7 +201,7 @@ This part ships. A published skill is a folder holding a `SKILL.md` in a git rep
 - **Edge case 2.** The folder holds no `SKILL.md`, its name is not a valid skill name, or it carries tmb's mark. The vet and the install refuse it.
 - **Edge case 3.** A project skill already holds the name, or a published skill from another source does. A name is one folder, so the install is refused and names the holder.
 - **Edge case 4.** The copy lands but writing an agent file fails. As for a project skill, the skill stays recorded; the command names the failed write and says `tmb init` writes the agent files again.
-- **Edge case 5.** The Human runs install again with other roles. With the same source and commit, the roles are replaced and nothing is fetched again. Another commit of the installed skill is refused, naming the one installed: the Human removes it, then vets and installs the new commit.
+- **Edge case 5.** The Human runs install again with other roles. With the same source and commit, the roles are replaced and nothing is fetched again; the two urls are compared without their credentials. Another commit of the installed skill is refused, naming the one installed: the Human removes it, then vets and installs the new commit.
 - **Edge case 6.** `--commit` is a short sha. It is refused: an install names the full commit the vet printed.
 - **Edge case 7.** The skill's folder holds a symbolic link, or the `--path` is a link or goes through one. The vet and the install refuse it, so nothing outside the folder is copied.
 - **Edge case 8.** The host's skill folder already has a folder of that name that no row holds, or the project is not a git repository. The install is refused: it overwrites nothing, and it cannot keep the folder out of git.
