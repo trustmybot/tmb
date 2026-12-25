@@ -28,6 +28,7 @@ import {
   type RepoPolicies,
   type Settings,
   AREA_GROUP,
+  keyShapeRefusal,
   NOT_REPEATED,
   REPOS_SHAPE,
   SettingError,
@@ -392,6 +393,9 @@ export class SettingsService {
   }
 
   private change(input: unknown): SettingsSetResult {
+    // Before the input's shape is checked, so a key in any field, session_areas included, is refused in the same words.
+    const keyed = keyShapeRefusal(input);
+    if (keyed !== null) throw new HandlerError("invalid_input", keyed.message);
     if (typeof input === "object" && input !== null && !Array.isArray(input)) {
       const keys = Object.keys(input);
       const hint = renamedHint(keys);

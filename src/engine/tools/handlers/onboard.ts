@@ -32,6 +32,8 @@ import {
   changedSync,
   type HostRoleModels,
   keepRemoteLists,
+  KEY_BELONGS,
+  keyShapeRefusal,
   keptListsOf,
   knownModelsOf,
   listRepos,
@@ -306,7 +308,10 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
     }
     answers = onboardAnswers(checked);
   } catch (error) {
-    if (error instanceof AnswerError) throw new HandlerError("invalid_input", `${error.message} Nothing was stored.`);
+    if (error instanceof AnswerError) {
+      const belongs = keyShapeRefusal(given) === null ? "" : ` Text with the shape of an API key was given: ${KEY_BELONGS}.`;
+      throw new HandlerError("invalid_input", `${error.message}${belongs} Nothing was stored.`);
+    }
     throw error;
   }
   if (context.unattended === true && Object.keys(answers.host_billing).length > 0) {

@@ -15,6 +15,9 @@ const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
 /** How a refusal ends whose value or name may be a key pasted by mistake, so it is left out (trustmybot/tmb#838). */
 export const NOT_REPEATED = "what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key";
 
+/** Where a key goes instead of a setting, as a refusal says it. */
+export const KEY_BELONGS = "a key belongs in the operating system's credential store or an environment variable";
+
 /** What `repos` must be, as a refusal of a value that is no object says it. */
 export const REPOS_SHAPE = "repos must be an object of each repo's policy, {<repo>: {...}}";
 
@@ -31,6 +34,32 @@ export class SettingError extends Error {
     super(withoutKeys(message));
     this.keyPath = keyPath;
   }
+}
+
+/** What sits at `keyPath`, in a refusal's words. A host's name under host_billing may be a key of no known shape, so it is left out. */
+function placeOf(keyPath: readonly string[]): string {
+  const field = keyPath.at(-1);
+  // role_models.<host>.<role>.model, or role_models.<role>.model in an old file.
+  if (keyPath[0] === "role_models" && keyPath.length > 2 && (field === "model" || field === "effort")) return `the role ${keyPath.at(-2)}'s ${field}`;
+  return keyPath[0] === "host_billing" ? "host_billing" : keyPath.join(".");
+}
+
+/**
+ * The refusal of the first name or text at any depth of `value` with the shape of an API key, or null when
+ * none has it. `keyPath` is where `value` sits, from the setting's name down; empty for a table of settings.
+ * Every value on its way into a setting passes here before any other check (trustmybot/tmb#1059).
+ */
+export function keyShapeRefusal(value: unknown, keyPath: readonly string[] = []): SettingError | null {
+  const refusal = (what: string, at: readonly string[]) => new SettingError(`${what} has the shape of an API key; ${KEY_BELONGS}; ${NOT_REPEATED}`, at.length === 0 ? null : at);
+  if (typeof value === "string") return hasKeyShape(value) ? refusal(keyPath.length === 0 ? "a value" : placeOf(keyPath), keyPath) : null;
+  if (typeof value !== "object" || value === null) return null;
+  for (const [name, inner] of Object.entries(value)) {
+    // A list's item is named by its list.
+    if (!Array.isArray(value) && hasKeyShape(name)) return refusal(keyPath.length === 0 ? "a setting's name" : `a name in ${placeOf(keyPath)}`, [...keyPath, name]);
+    const found = keyShapeRefusal(inner, Array.isArray(value) ? keyPath : [...keyPath, name]);
+    if (found !== null) return found;
+  }
+  return null;
 }
 
 /** Runs `check`, naming `keyPath` on a SettingError it throws that names no key of its own. */
@@ -218,10 +247,6 @@ function hostRoleModels(host: string, value: unknown): RoleModels {
     if (unknown.length > 0) throw new SettingError(`the role ${role}'s model takes model and effort, not ${unknown.join(", ")}`, [...at, unknown[0]!]);
     const model = atKey([...at, "model"], () => nonEmptyText(`the role ${role}'s model`, fields.model));
     const effort = fields.effort === undefined ? undefined : atKey([...at, "effort"], () => nonEmptyText(`the role ${role}'s effort`, fields.effort));
-    // Before the host's list, whose refusal names the model given.
-    for (const [field, typed] of [["model", model], ["effort", effort]] as const) {
-      if (typed !== undefined && hasKeyShape(typed)) throw new SettingError(`the role ${role}'s ${field} has the shape of an API key; ${NOT_REPEATED}`, [...at, field]);
-    }
     // The session word in any case is stored as the CLI's parseRoleModel stores it, so every reader matches it (trustmybot/tmb#564).
     const onSession = model.toLowerCase() === SESSION_MODEL;
     if (!onSession && known !== null && !known.includes(model)) {
@@ -605,8 +630,15 @@ export function validateLegacyHost(value: unknown): string {
   return nonEmptyText("host", value);
 }
 
-/** Checks a value for a setting and returns it as it is stored: text trimmed. Throws SettingError. */
+/** Checks a value for a setting and returns it as it is stored: text trimmed. Throws SettingError, before any other for a key in it. */
 export function validateSetting<N extends SettingName>(name: N, value: unknown): SettingValues[N] {
+  const keyed = keyShapeRefusal(value, [name]);
+  if (keyed !== null) throw keyed;
+  return validateShape(name, value);
+}
+
+/** validateSetting without its refusal of a key: for a remote's own lists, which no one typed as a setting and whose readers must not fail on one. */
+export function validateShape<N extends SettingName>(name: N, value: unknown): SettingValues[N] {
   switch (name) {
     case "host_roles":
       return hostRoles(value) as SettingValues[N];

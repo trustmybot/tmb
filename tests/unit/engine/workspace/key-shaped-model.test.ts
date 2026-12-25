@@ -1,13 +1,16 @@
-// A key pasted where a model is named, and in the other settings' refused values (trustmybot/tmb#1059):
-// refused, repeated nowhere and stored nowhere, while every real model name is still taken.
+// A key pasted into any setting, as a value or a name (trustmybot/tmb#1059): refused, repeated nowhere and
+// stored nowhere, while every real model name and every ordinary value is still taken.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { saveLabels } from "../../../../src/dashboard/routes/labels.ts";
+import { saveTheme } from "../../../../src/dashboard/routes/theme.ts";
+import { saveTypes } from "../../../../src/dashboard/routes/types.ts";
 import { hasKeyShape, withoutKeys } from "../../../../src/engine/platform/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
-import { configFilePath, readSettings, registerHostModels, validateSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, DEFAULT_LABEL_LIST, readProjectSettings, readSettings, registerHostModels, removeRetiredKey, SETTING_NAMES, type SettingName, settingsFromRemoteLists, validateSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -215,6 +218,218 @@ describe("a key given where another setting is refused", () => {
     }
     expect(message).not.toBe("");
     expect(message).not.toContain(PIECE);
+  });
+});
+
+const BELONGS = "a key belongs in the operating system's credential store or an environment variable";
+
+/** For each setting that takes free text, or names of the caller's own, a value whole but for the key in it, and how a refusal names its place. */
+const TAKEN: [SettingName, string, unknown][] = [
+  ["base_branch", "base_branch", KEY],
+  ["base_branch", "base_branch", `feature/${KEY}`],
+  ["checks", "checks", ["bun test", `API_KEY=${KEY} bun test`]],
+  ["checks", "checks", [`curl -H "x-api-key: ${KEY}" localhost`]],
+  ["shared_folders", "shared_folders", ["node_modules", KEY]],
+  ["pr_tests", "pr_tests.command", { command: `KEY='${KEY}' bun test`, report: "out.xml" }],
+  ["pr_tests", "pr_tests.report", { command: "bun test", report: `${KEY}/out.xml` }],
+  ["account", "account", ["octo", ["gh" + "p", KEYS[10]!.slice(4)].join("_")]],
+  ["issue_remote", "issue_remote", `octo/${KEY}`],
+  ["types", "types.Bug", { Bug: `Broken ${KEY}` }],
+  ["types", "a name in types", { [KEY]: "Broken" }],
+  ["fields", "fields.Priority", { Priority: ["P0", KEY] }],
+  ["fields", "a name in fields", { [KEY]: [] }],
+  ["required", "required.labels", { labels: [KEY] }],
+  ["labels", "labels.groups.area.labels.area/web", { groups: { area: { labels: { "area/web": KEY } } } }],
+  ["labels", "a name in labels.other", { groups: {}, other: { [KEY]: "x" } }],
+  ["labels", "a name in labels.mapping", { groups: {}, other: { a: "x" }, mapping: { [KEY]: "a" } }],
+  ["host_roles", "a name in host_roles", { [KEY]: "planner" }],
+  ["role_hosts", "role_hosts.worker", { worker: KEY }],
+  ["host_billing", "a name in host_billing", { [KEY.toLowerCase()]: "api" }],
+  ["dashboard", "dashboard.theme", { theme: KEY }],
+  ["sync", "sync.issues.filter", { issues: { filter: [KEY] } }],
+  ["graph_resolution", "graph_resolution", KEY],
+  ["attribution", "attribution", KEY],
+  ["pr_merger", "pr_merger", KEY],
+  ["tmb_files", "tmb_files", KEY],
+  ["role_models", "the role worker's model", { "claude-code": { worker: { model: KEY } } }],
+  ["repos", "a name in repos", { [KEY]: { base_branch: "main" } }],
+  ["repos", "repos.apps/web.base_branch", { "apps/web": { base_branch: KEY } }],
+  ["repos", "repos.web.checks", { web: { base_branch: "main", checks: [KEY] } }],
+  ["repos", "repos.web.shared_folders", { web: { base_branch: "main", shared_folders: [KEY] } }],
+  ["repos", "repos.web.labels.other.a", { web: { base_branch: "main", labels: { groups: {}, other: { a: KEY } } } }],
+];
+
+/** The message `use` throws; empty when it throws none. */
+function thrownBy(use: () => unknown): string {
+  try {
+    use();
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return "";
+}
+
+/** A refusal in the one form: the place, where a key belongs, and nothing of the key. */
+function expectKeyRefused(message: string, place: string): void {
+  expect(message).toContain(`${place} has the shape of an API key; ${BELONGS}`);
+  expect(message.toLowerCase()).not.toContain(PIECE.toLowerCase());
+}
+
+function expectNowhere(): void {
+  expect(JSON.stringify(store.listSettingChanges()).toLowerCase()).not.toContain(PIECE.toLowerCase());
+  for (const piece of [PIECE, PIECE.toLowerCase()]) expect(filesHolding(piece)).toEqual([]);
+}
+
+describe("a key in any setting", () => {
+  test("has a case here for every setting", () => {
+    expect([...new Set(TAKEN.map(([name]) => name))].sort()).toEqual([...SETTING_NAMES].sort());
+  });
+
+  test.each(TAKEN)("is refused by the engine's write, which the command line and the dashboard use: %s, %s (%#)", (name, place, value) => {
+    const before = readFileSync(configFilePath(store.folder), "utf8");
+    expectKeyRefused(thrownBy(() => writeSetting(store, HUMAN, name, value)), place);
+    expectKeyRefused(thrownBy(() => validateSetting(name, value)), place);
+    expect(readFileSync(configFilePath(store.folder), "utf8")).toBe(before);
+    expectNowhere();
+  });
+
+  test.each(TAKEN.filter(([name]) => name !== "host_roles"))("is refused by settings_set: %s, %s (%#)", async (name, place, value) => {
+    if (name === "repos") writeSetting(store, HUMAN, "repos", { web: { base_branch: "main" }, "apps/web": { base_branch: "main" } });
+    expectKeyRefused(await refusedAndNowhere("settings_set", { [name]: value }, PIECE), place);
+    expectNowhere();
+  });
+
+  test("is refused by settings_set as an area of the session, and as a field's name", async () => {
+    expectKeyRefused(await refusedAndNowhere("settings_set", { session_areas: [KEY] }, PIECE), "session_areas");
+    expectKeyRefused(await refusedAndNowhere("settings_set", { [KEY]: "x" }, PIECE), "a setting's name");
+  });
+
+  test("beside a setting that is right leaves both unset", async () => {
+    await refusedAndNowhere("settings_set", { pr_merger: "planner", checks: [KEY] }, PIECE);
+    expect(readSettings(store).pr_merger).toBeNull();
+  });
+
+  test.each(TAKEN)("is refused by a read of config.toml, at its line: %s, %s (%#)", async (name, place, value) => {
+    const file = configFilePath(store.folder);
+    // As dotted keys, one to a line, so the line of each is its own.
+    const lines = (at: string, inner: unknown): string[] =>
+      typeof inner === "object" && inner !== null && !Array.isArray(inner) ? Object.entries(inner).flatMap(([key, next]) => lines(`${at}.${JSON.stringify(key)}`, next)) : [`${at} = ${JSON.stringify(inner)}`];
+    const text = ["# made up", ...lines(name, value)];
+    writeFileSync(file, `${text.join("\n")}\n`);
+    const line = text.findIndex((each) => each.toLowerCase().includes(PIECE.toLowerCase())) + 1;
+    expect(line).toBeGreaterThan(1);
+    for (const read of [() => readSettings(store), () => readProjectSettings(project)]) {
+      const message = thrownBy(read);
+      expectKeyRefused(message, place);
+      expect(message).toStartWith(`${file}:${line}: `);
+    }
+    const { text: answer, isError } = await call("settings_get", {});
+    expect(isError).toBe(true);
+    expect(answer.toLowerCase()).not.toContain(PIECE.toLowerCase());
+  });
+
+  test.each([
+    [`[repo_defaults]\nbase_branch = "${KEY}"`, 2, "repo_defaults.base_branch"],
+    [`# x\nhost = "${KEY}"`, 2, "host"],
+    [`graph_links = "${KEY}"`, 1, "graph_links"],
+    [`issue_sync = "${KEY}"`, 1, "issue_sync"],
+    [`review_mode = "${KEY}"`, 1, "review_mode"],
+    [`[repos.web]\nbase_branch = "main"\nbranching_strategy = "${KEY}"`, 3, "repos.web.branching_strategy"],
+    [`[role_models]\nworker = { model = "${KEY}" }`, 2, "the role worker's model"],
+    [`"${KEY}" = 1`, 1, "a setting's name"],
+  ])("under an old, an ignored or an unknown name in config.toml is refused at its line (%#)", (text, line, place) => {
+    writeFileSync(configFilePath(store.folder), `${text}\n`);
+    const message = thrownBy(() => readSettings(store));
+    expect(message).toStartWith(`${configFilePath(store.folder)}:${line}: `);
+    expectKeyRefused(message, place);
+  });
+
+  test("already in config.toml stops every write until its line is mended, and no write copies it", async () => {
+    const file = configFilePath(store.folder);
+    const held = `base_branch = "main"\nchecks = ["API_KEY=${KEY} bun test"]\n`;
+    writeFileSync(file, held);
+    const { text, isError } = await call("settings_set", { checks: ["bun test"] });
+    expect(isError).toBe(true);
+    expect(text).toContain(`${file}:2: checks has the shape of an API key`);
+    expect(text).not.toContain(PIECE);
+    expect(readFileSync(file, "utf8")).toBe(held);
+    expect(JSON.stringify(store.listSettingChanges())).not.toContain(PIECE);
+    writeFileSync(file, 'base_branch = "main"\nchecks = ["bun test"]\n');
+    expect(readSettings(store).checks).toEqual(["bun test"]);
+  });
+
+  test("in a row from before config.toml is not copied into the file by another setting's write", () => {
+    const old = mkdtempSync(path.join(tmpdir(), "tmb-key-row-"));
+    const opened = openCopiedProjectStore(old);
+    if (!opened.ok) throw opened.error;
+    try {
+      opened.store.recordSettingChange(HUMAN, { key: "base_branch", oldValue: null, newValue: JSON.stringify(KEY) });
+      expectKeyRefused(thrownBy(() => writeSetting(opened.store, HUMAN, "pr_merger", "human")), "base_branch");
+      expect(existsSync(configFilePath(opened.store.folder))).toBe(false);
+      writeSetting(opened.store, HUMAN, "base_branch", "main");
+      writeSetting(opened.store, HUMAN, "pr_merger", "human");
+      expect(readFileSync(configFilePath(opened.store.folder), "utf8")).not.toContain(PIECE);
+    } finally {
+      opened.store.close();
+      rmSync(old, { recursive: true, force: true });
+    }
+  });
+
+  test("in the retired host key is not folded into host_roles by doctor's fix", () => {
+    expectKeyRefused(thrownBy(() => removeRetiredKey(`host = "${KEY}"\n`, "host")), "host");
+  });
+
+  test("is refused on the dashboard's Labels, Types and Theme writes", () => {
+    const writes: [() => unknown, string][] = [
+      [() => saveLabels(store, HUMAN, { read: DEFAULT_LABEL_LIST, list: { groups: {}, other: { a: KEY } } }), "labels.other.a"],
+      [() => saveTypes(store, HUMAN, { read: {}, list: { [KEY]: "x" } }), "a name in types"],
+      [() => saveTheme(store, HUMAN, { key: "theme", value: KEY }), "dashboard.theme"],
+      [() => saveTheme(store, HUMAN, { key: KEY, value: "x" }), "a name in dashboard"],
+    ];
+    for (const [write, place] of writes) expectKeyRefused(thrownBy(write), place);
+    expectNowhere();
+  });
+
+  test.each([[{ [CARD]: KEY }], [{ [CARD]: [KEY, "opus"] }], [{ [KEY]: "opus" }], [{ issue_sync: KEY }]])("is refused on a card, saying where a key belongs (%#)", async (answers) => {
+    expect(await refusedAndNowhere("settings_answer", { answers }, PIECE)).toContain(BELONGS);
+  });
+
+  test("on a remote's own label leaves its lists readable, as no one typed it as a setting", () => {
+    const read = settingsFromRemoteLists({ labels: [{ name: "a", description: KEY }], types: null, fields: null, openMilestone: null });
+    expect(Object.keys(read.labels.other!)).toEqual(["a"]);
+  });
+});
+
+describe("an ordinary value of a setting", () => {
+  const HASH = "0123456789abcdef".repeat(4);
+  const PLAIN: [SettingName, unknown][] = [
+    ["base_branch", "main"],
+    ["base_branch", `release/${HASH}`],
+    ["base_branch", HASH.slice(0, 40)],
+    ["base_branch", "feat/sk-learn-pipeline-for-the-nightly-classifier-and-its-many-reports"],
+    ["base_branch", "task-sk-refactor-the-settings-reader-and-every-one-of-its-callers"],
+    ["checks", ['test -n "$API_KEY" && bun test', "OPENAI_API_KEY=$OPENAI_API_KEY bun test", "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:?} make e2e", `git diff ${HASH.slice(0, 40)} --stat`, "pytest -k sk-llama-3-8b-instruct", `docker run app@sha256:${HASH}`]],
+    ["shared_folders", ["node_modules", "apps/web/.venv", "packages/sk-learn-helpers-and-other-things/node_modules"]],
+    ["account", ["octo-cat", "a".repeat(39)]],
+    ["issue_remote", "octo/sk-support-classifier"],
+    ["labels", { groups: { area: { labels: { "area/sk-tokens": "What reads an sk- or ghp_ token" } } }, other: { "good first issue": "Small" } }],
+    ["types", { Bug: "Something broken" }],
+    ["fields", { Priority: ["P0", "P1"] }],
+    ["pr_tests", { command: "bun test --reporter=junit", report: ".tmb-pr-tests.xml" }],
+    ["repos", { "apps/sk-learn-and-other-long-names": { base_branch: "main", checks: ["test -n \"$API_KEY\""] } }],
+  ];
+
+  test.each(PLAIN)("is stored and read back: %s (%#)", (name, value) => {
+    writeSetting(store, HUMAN, name, value);
+    expect(readSettings(store)[name] as unknown).toEqual(value);
+  });
+
+  test("such as this repo's own checks is stored and read back", () => {
+    const { scripts } = JSON.parse(readFileSync(path.join(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> };
+    const checks = [...Object.keys(scripts).map((name) => `bun run ${name}`), ...Object.values(scripts)];
+    expect(checks.length).toBeGreaterThan(5);
+    writeSetting(store, HUMAN, "checks", checks);
+    expect(readSettings(store).checks).toEqual(checks);
   });
 });
 

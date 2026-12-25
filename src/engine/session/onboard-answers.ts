@@ -3,10 +3,9 @@
 import { type Answer, AnswerError, type Answers, checkAnswer, type Question, refusedAnswer, YES } from "./questionnaire.ts";
 import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
-import { hasKeyShape } from "../platform/index.ts";
 import { NO_ACCOUNT } from "./onboard-mode-questions.ts";
 import { parseRoleModel } from "../team/index.ts";
-import { type HostBilling, type HostBillings, type MentionsFrom, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
+import { type HostBilling, type HostBillings, keyShapeRefusal, type MentionsFrom, type RoleModel, roleModelText, SettingError, type SyncPreset, validateSetting } from "../workspace/index.ts";
 
 /** Why an account answer is refused, before the question. */
 const NO_LOGIN = "what was given is not a GitHub login (letters, digits and hyphens, up to 39, not starting with a hyphen), nor several with commas, so it does not answer";
@@ -20,17 +19,15 @@ const typedLogins = (typed: string): string[] => typed.split(",").map((login) =>
  */
 export function checkOnboardAnswer(question: Question, given: unknown): Answer {
   const kind = onboardQuestionOf(question.id)?.kind;
+  // A text is taken as typed on many cards, so only the shape stops a pasted key (trustmybot/tmb#1059).
+  if (keyShapeRefusal(given) !== null) throw refusedAnswer(question);
   const answer = checkAnswer(question, given);
   try {
     if (kind === "account") return answer === NO_ACCOUNT ? [] : validateSetting("account", typedLogins(answer as string));
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);
-    if (kind === "role_model") {
-      // A host that lists no models takes any name, so only the shape stops a pasted key (trustmybot/tmb#1059).
-      if (hasKeyShape(answer as string)) throw refusedAnswer(question);
-      return roleModelText(parseRoleModel(answer as string));
-    }
+    if (kind === "role_model") return roleModelText(parseRoleModel(answer as string));
   } catch (error) {
     if (error instanceof SettingError) throw kind === "account" ? refusedAnswer(question, NO_LOGIN) : refusedAnswer(question);
     throw error;

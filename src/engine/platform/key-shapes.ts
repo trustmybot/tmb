@@ -1,6 +1,6 @@
 // The shapes of keys and tokens, told by a vendor's prefix (trustmybot/tmb#1059). Text that tmb sends or
 // prints is cleaned of anything that may be a key: a word lost too many costs little, a key left in costs
-// an account. A model's name is refused only where it can be nothing but a key, since a name refused by
+// an account. A setting's value or name is refused only where it can be nothing but a key, since one refused by
 // mistake in config.toml stops every read of the settings. The two differ in `sk-` alone, which names hold too.
 // Every shape reads a text of any length in linear time: a shape that can fail far from its start may start
 // only once per run of characters.
@@ -43,7 +43,7 @@ export function withoutKeys(text: string): string {
   return IN_TEXT.reduce((out, shape) => out.replace(shape, REMOVED), text);
 }
 
-/** Whether `name`, given for a model or an effort, holds what can only be a key. */
+/** Whether `name`, a value or a name given in a setting, holds what can only be a key. */
 export function hasKeyShape(name: string): boolean {
   return IN_NAME.some((shape) => shape.test(name));
 }

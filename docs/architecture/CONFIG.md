@@ -52,7 +52,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Example 8.** The file does not parse. tmb refuses to read it, naming the file and the line. It does not fall back to the record.
 - **Example 9.** Every read checks each key by the rules a write is checked by: a known key, the right shape, no blank text, an allowed value. A key that breaks one is refused with the file's full path, the key's line and the rule, in the words a write's refusal uses, such as `/home/ana/shop/.tmb/config.toml:4: checks must be a list of commands, got "bun test"`. A key with no line of its own, inside an inline table, is named by its dotted key instead. Nothing reads past it, and nothing falls back to the record.
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
-- **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
+- **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)), unless it [holds a key](#no-setting-holds-a-key), which refuses the read.
 
 tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Remote, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Remote group ends with the [`sync`](#sync) setting as dotted keys, [in up to three parts](#the-parts-of-sync-in-the-file). In TOML a table takes every key after it, so a `[sync]` table there would take the keys of the Hosts group. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order, whose own `sync` comes last in it, in the same parts.
 
@@ -127,6 +127,19 @@ required.type = true # true | false; labels and fields also take names
 [repos.tmb]
 base_branch = "main" # a branch name
 ```
+
+### No setting holds a key
+
+**Text with the shape of an API key is refused in every setting, as a value or as a name, at any depth. A key belongs in the operating system's credential store, such as the macOS Keychain, or in an environment variable, never in a file of the project.**
+
+- **On every way in:** `settings_set`, onboarding's cards, the dashboard, the command line and a read of `config.toml`, whose old names and [ignored keys](#retired-keys) count too. Nothing is stored, in the file or the record.
+- **The refusal** names the setting, and the line for the file, says where a key belongs and never repeats it: `/home/ana/shop/.tmb/config.toml:4: checks has the shape of an API key`. A card's refusal names its question.
+- **The shape** is a vendor's prefix, such as `sk-`, `AIza`, `gsk_`, `xai-`, `ghp_`, `github_pat_` or `AKIA`, followed by enough characters, never a length alone, so a commit hash or a long branch name is taken. Names such as `sk-llama-3-8b-instruct` start with `sk-` too, so it counts only before a vendor's word, as in `sk-ant-`, or before one long run with no hyphen.
+- **Example.** A check that needs a key reads it from the environment: `test -n "$API_KEY" && bun test` is taken, and `API_KEY=<the key itself> bun test` is refused.
+- **If `config.toml` already holds a key**, stored before tmb refused it, every read of the settings is refused, and so every write through tmb. Take the key out of that line by hand, then revoke it with its vendor, as it stood in a plain file.
+- **Known limit: a key with no known prefix is not caught.** Nor is an `sk-` key with hyphens in it and no vendor's word, since it looks like a name.
+- **Known limit: a name can have a key's shape.** `sk-` and 20 or more letters, digits or underscores in a row, as in a branch `sk-<commit hash>`, is refused.
+- **Known limit: a key stored before stays in the setting history**, in the record. tmb takes no old row out, which is one more reason to revoke it.
 
 ## Keys
 
@@ -359,11 +372,7 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 - **Default:** unset: a host not in it is not asked about yet and reads as `unknown`
 - **Set by:** the Human's answer alone: [onboarding's card](../flows/2_ONBOARD.md#how-each-host-is-billed-is-asked-once), or the planner via `settings_set` on the Human's word, which keeps the answers of the hosts it leaves out. An unattended run sets none
 - **Effect:** Each run and session records the answer of the host it ran on when it starts ([TRAJECTORY.md](TRAJECTORY.md#how-a-run-was-billed-and-by-whom-its-model-was-served)); a later answer changes no earlier one. The answer `unknown` is "Not sure", and is not asked again. Only a host set up in the project, a key of [`host_roles`](#host_roles), can be named.
-- **It holds no key.** tmb asks for no API key, reads none and writes one nowhere, and it looks at no login, credential file or environment variable to find out how a host is billed. A key belongs in the operating system's credential store, such as the macOS Keychain, or in an environment variable the host reads, never in `.tmb/config.toml` or another file of the project. A value or a host's name that tmb refuses here is not repeated in the refusal, as it may be a key pasted by mistake: a refusal of the file gives its line. A host tmb does not know, neither set up in the project nor one it supports, is refused when the file is read. Nor does any refusal of an answer to onboarding's cards repeat what was typed.
-- **A key given as a role's model.** A model or an effort with the shape of an API key is refused on the card, in `settings_set` and when the file is read, though a host that lists no models, such as Claude Code, takes any other name as typed. The shape is a vendor's prefix, such as `sk-`, `AIza`, `gsk_`, `xai-`, `ghp_`, `github_pat_` or `AKIA`, followed by enough characters, never a length alone. Model names such as `sk-llama-3-8b-instruct` start with `sk-` too, so it counts only before a vendor's word, as in `sk-ant-`, or before one long run with no hyphen. No refusal of any setting, from `settings_set`, `settings_answer` or a read of the file, repeats a value or a name of that shape.
-    - **If `config.toml` already holds a key**, stored before tmb refused it, every read of the settings is refused, naming the line and not the key: `the role worker's model has the shape of an API key`. Take the key out of that line, by writing the model's name or `session` in its place, then revoke the key with its vendor, as it stood in a plain file.
-    - **Known limit: a key with no known prefix is not caught.** Nor, as a model, is an `sk-` key with hyphens in it and no vendor's word, since it looks like a name.
-    - **Known limit: a key stored before stays in the setting history**, in the record. tmb takes no old row out, which is one more reason to revoke it.
+- **It holds no key.** tmb asks for no API key, reads none and writes one nowhere, and it looks at no login, credential file or environment variable to find out how a host is billed. [No setting takes one](#no-setting-holds-a-key). Here, where no text is free, the refusal is stricter: a value or a host's name that tmb refuses here is not repeated in the refusal, as it may be a key pasted by mistake: a refusal of the file gives its line. A host tmb does not know, neither set up in the project nor one it supports, is refused when the file is read. Nor does any refusal of an answer to onboarding's cards repeat what was typed.
 
 ### `role_hosts`
 

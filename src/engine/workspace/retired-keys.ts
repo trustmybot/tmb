@@ -4,6 +4,7 @@
 // string one stays in the file.
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES } from "./setting-types.ts";
+import { keyShapeRefusal } from "./setting-validation.ts";
 import { tomlKey, tomlKeyLines, tomlLines } from "./toml.ts";
 
 export type RetiredKey = {
@@ -111,11 +112,14 @@ function withoutLegacyHost(text: string): string {
 
 /**
  * The config file's text with the retired key `key` removed and its value folded into its
- * replacement, every other line and comment kept. Throws Error for a key that is not retired, or
+ * replacement, every other line and comment kept. Throws Error for a key that is not retired, for a text
+ * with the shape of an API key, which the fold would write again, or
  * when the result would not parse.
  */
 export function removeRetiredKey(text: string, key: string): string {
   if (retiredKey(key) === null) throw new Error(`${key} is not a retired key`);
+  const keyed = keyShapeRefusal(Bun.TOML.parse(text));
+  if (keyed !== null) throw keyed;
   const removed = withoutLegacyHost(text);
   Bun.TOML.parse(removed);
   return removed;
