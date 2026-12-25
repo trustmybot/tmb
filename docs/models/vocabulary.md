@@ -4,7 +4,7 @@ One row per thing the docs and prompts name: its key, the other words pages use 
 
 The docs task that renames a thing adds the old name to the retired column in the same commit.
 
-The Human on the high-level pages ([docs/README.md](../README.md), [the architecture's README](../architecture/README.md) and [PRINCIPLES.md](../architecture/PRINCIPLES.md)) is the user everywhere else. The name stays an alias, not a retired one, because the doc review would refuse those pages.
+The Human on three pages ([docs/README.md](../README.md), [the architecture's README](../architecture/README.md) and [PRINCIPLES.md](../architecture/PRINCIPLES.md)) is the user in the other pages, the prompts and the tools. The name stays an alias, not a retired one, because the doc review would refuse those pages.
 
 | key | aliases | retired |
 |---|---|---|

@@ -117,7 +117,7 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | This page | Engine | tmb without its adapters: the harness, the record and the code graph. |
 | [ENGINE](ENGINE.md) | Gate | A point where the engine judges an outcome, such as an agent's start, a task's close, the review or a push, and stops a step the workflow does not allow. |
 | [Contributing](../contributing/README.md) | Entry point | A folder's one `index.ts`. Code outside the folder imports only it. |
-| [ROLES](ROLES.md) | The Human | The developer tmb works for. Every other page, prompt and message says the user. |
+| [ROLES](ROLES.md) | The Human | The developer tmb works for, the user on most pages: [the vocabulary](../models/vocabulary.md) names the pages that say the Human. |
 | [ROLES](ROLES.md) | Planner | The role that plans, writes the spec and talks to the Human: the host's main agent. It is addressed as bro in conversation. |
 | [ROLES](ROLES.md) | Worker | The role that carries out one task, of any kind. |
 | [ROLES](ROLES.md) | Reviewer | The role that judges a diff and records a verdict. It edits nothing. |
