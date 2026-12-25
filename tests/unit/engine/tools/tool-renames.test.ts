@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Store } from "../../../../src/engine/index.ts";
+import { FORMER_SKILLS, FORMER_TOOLS as TEAM_FORMER_TOOLS, SKILLS } from "../../../../src/engine/team/index.ts";
 import { FORMER_INPUTS, FORMER_TOOLS } from "../../../../src/engine/tools/former-names.ts";
 import { listTools, ToolSession } from "../../../../src/engine/tools/server.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -74,8 +75,11 @@ describe("the former names a call may still use", () => {
   });
 
   test("are of a listed tool and a listed input, and are listed nowhere", () => {
+    expect(TEAM_FORMER_TOOLS).toBe(FORMER_TOOLS);
     const tools = new Map(listTools().map((tool) => [tool.name, tool]));
     for (const [old, now] of Object.entries(FORMER_TOOLS)) expect([tools.has(old), tools.has(now)]).toEqual([false, true]);
+    const skills = new Set(SKILLS.map((skill) => skill.name));
+    for (const [old, now] of Object.entries(FORMER_SKILLS)) expect([skills.has(old), skills.has(now)]).toEqual([false, true]);
     for (const [tool, inputs] of Object.entries(FORMER_INPUTS)) {
       const fields = Object.keys(tools.get(tool)!.inputSchema.properties!);
       for (const [old, now] of Object.entries(inputs)) expect([fields.includes(old), fields.includes(now)]).toEqual([false, true]);

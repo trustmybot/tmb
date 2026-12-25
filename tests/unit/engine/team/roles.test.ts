@@ -51,6 +51,27 @@ describe("subagent roles", () => {
     expect(created.prompt).toBe(withRules('You draw screens.\n\nPass `role: "designer"` on every call to tmb\'s tools.\n', "designer"));
   });
 
+  test("a created role's prompt rewrites former skill and tool names as whole names only, leaving the stored prompt unchanged", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-renames-"));
+    copyEmptyRecord(path.join(dir, "tmb.db"));
+    const opened = openStore(path.join(dir, "tmb.db"), { create: true });
+    if (!opened.ok) throw opened.error;
+    try {
+      const storedPrompt = [
+        "Load `tmb-codebase-upkeep` (or tmb-codebase-upkeep/SKILL.md), `tmb-truest`, `tmb-spec`, and call `team_role_change` or team_role_change.",
+        "Leave my-tmb-codebase-upkeep, tmb-codebase-upkeep-extra, tmb-codebase-upkeep2, my-tmb-truest, tmb-spec-v2, my_team_role_change, team_role_change_log, team_role_changes and team_role_change-v2 alone.",
+      ].join("\n");
+      opened.store.createRole({ kind: "human" }, { name: "janitor", purpose: "Tidies code.", prompt: storedPrompt });
+      const written = subagentRolesOf(opened.store, "host-a").find((entry) => entry.name === "janitor")!;
+      expect(written.prompt).toContain("Load `tmb-code-cleanup` (or tmb-code-cleanup/SKILL.md), `tmb-planning`, `tmb-planning`, and call `team_role_permission_set` or team_role_permission_set.");
+      expect(written.prompt).toContain("Leave my-tmb-codebase-upkeep, tmb-codebase-upkeep-extra, tmb-codebase-upkeep2, my-tmb-truest, tmb-spec-v2, my_team_role_change, team_role_change_log, team_role_changes and team_role_change-v2 alone.");
+      expect(opened.store.listRoles().find((entry) => entry.name === "janitor")!.prompt).toBe(storedPrompt);
+    } finally {
+      opened.store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("what each role may do, its skills, model, effort, turns and cache time come from its header", () => {
     for (const entry of SUBAGENT_ROLES) {
       const header = parseRoleFolder(entry.name, readFileSync(path.join(ROOT, "prompts", "roles", entry.name, "ROLE.md"), "utf8"), { subagent: true }).header!;
