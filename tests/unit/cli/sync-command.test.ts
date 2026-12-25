@@ -185,7 +185,7 @@ describe("tmb sync backfill", () => {
   test("with no kind lists each with what it owes and costs, and --dry-run says what it would do; neither asks the remote", async () => {
     hold();
     const asks = recordedAsk([]);
-    expect(await sync({ askFor: () => asks.ask }, ["backfill"])).toEqual({ code: 0, lines: [expect.stringMatching(/^github-fields: 1 item owed, 1 request: the commit ids, size/), expect.stringMatching(/^pull-request-links: 0 items owed, 0 requests: the tasks/), expect.stringMatching(/^change-accounts: 0 items owed, 0 requests: the newest timeline/), expect.stringMatching(/^list-fields: 1 item owed, 1 request: the description, title/)] });
+    expect(await sync({ askFor: () => asks.ask }, ["backfill"])).toEqual({ code: 0, lines: [expect.stringMatching(/^github-fields: 1 item owed, 1 request: the commit ids, size/), expect.stringMatching(/^pull-request-links: 0 items owed, 0 requests: the tasks/), expect.stringMatching(/^change-accounts: 0 items owed, 0 requests: the newest timeline/), expect.stringMatching(/^list-fields: 1 item owed, 1 request: the author, description, title/)] });
     const { code, lines } = await sync({ askFor: () => asks.ask }, ["backfill", "github-fields", "--dry-run"]);
     expect({ code, lines }).toEqual({ code: 0, lines: [`github-fields (${REMOTE}): would read 1 item in 1 request; 1 left, as another account wrote them (--author <login> covers one)`] });
     expect(asks.asked).toEqual([]);

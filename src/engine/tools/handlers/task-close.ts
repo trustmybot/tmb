@@ -1,13 +1,13 @@
 // A task's close short of its fold: the committed head, the checks run on it, what the close
 // finds beyond the checks, and the result it returns.
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { type CheckCommandResult, CHECK_TIMEOUT_MS, overallResult, runChecks } from "../../gates/index.ts";
 import { type Git, gitFailure, readLock, runGit, SYSTEM_GIT, takeLock } from "../../platform/index.ts";
 import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
 import { type Finding, reviewChange } from "../../rules/index.ts";
-import type { OperationContext } from "./common.ts";
+import { IN_PROGRESS, type OperationContext } from "./common.ts";
 import { workElsewhere } from "./adopt.ts";
 import { HandlerError } from "../errors.ts";
 import { rulesRecordOf, toolCatalogOf } from "./rules-record.ts";
@@ -31,28 +31,56 @@ const DIRTY_LINES_SHOWN = 10;
 /** The lock file held in the worktree's own git folder while a close of the task is running. */
 const CLOSE_LOCK_FILE = "tmb-close.lock";
 
+/** Refuses a close of a task that is not in progress, in the words `task_close` uses. */
+export function requireInProgressToClose(store: Store, id: string): Task {
+  const task = requireTask(store, id);
+  if (task.state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} is ${task.state}; only a task in progress closes`);
+  return task;
+}
+
 /**
  * Claims the task's worktree exclusively for one close, writing this process's id and the start
  * time into the worktree's own git folder. Refuses at once when a live process — including this
- * one — already holds the claim; takes over a claim left by an ended process.
+ * one — already holds the claim; takes over a claim left by an ended process. When the worktree
+ * or lock disappears at the end of another close, re-reads the task so a finished close is
+ * refused as no longer in progress and a vanished lock on an open task is retried once.
  */
-export function claimClose(id: string, worktree: string, git: Git = SYSTEM_GIT): () => void {
-  const dir = git.run(worktree, ["rev-parse", "--absolute-git-dir"]);
-  if (!dir.ok) throw new HandlerError("refused", `git could not read the worktree ${worktree}: ${gitFailure(dir)}`);
-  const lockFile = path.join(dir.stdout, CLOSE_LOCK_FILE);
-  const release = takeLock(lockFile, new Date().toISOString());
-  if (release !== null) return release;
-  const holder = readLock(lockFile);
-  const startedAt = holder?.detail ?? statSync(lockFile, { throwIfNoEntry: false })?.mtime.toISOString() ?? null;
-  const who = [
-    holder === null ? null : `pid ${holder.pid}`,
-    startedAt === null ? null : `since ${startedAt}`,
-  ].filter((part): part is string => part !== null);
-  const detail = who.length === 0 ? "" : ` (${who.join(", ")})`;
-  throw new HandlerError(
-    "refused",
-    `a close of task ${id} is already running${detail}; wait for it to finish and read task_brief for how it ended. If no close is running, delete ${lockFile}`,
-  );
+export function claimClose(
+  store: Store,
+  id: string,
+  worktree: string,
+  git: Git = SYSTEM_GIT,
+  acquire: typeof takeLock = takeLock,
+): () => void {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const dir = git.run(worktree, ["rev-parse", "--absolute-git-dir"]);
+    if (!dir.ok) {
+      requireInProgressToClose(store, id);
+      if (!existsSync(worktree)) throw new HandlerError("refused", `task ${id}'s worktree ${worktree} is missing, so there is nothing to check`);
+      throw new HandlerError("refused", `git could not read the worktree ${worktree}: ${gitFailure(dir)}`);
+    }
+    const lockFile = path.join(dir.stdout, CLOSE_LOCK_FILE);
+    const release = acquire(lockFile, new Date().toISOString());
+    if (release !== null) return release;
+    const holder = readLock(lockFile);
+    const stat = statSync(lockFile, { throwIfNoEntry: false });
+    if (holder === null && stat === undefined) {
+      requireInProgressToClose(store, id);
+      continue;
+    }
+    const startedAt = holder?.detail ?? stat?.mtime.toISOString() ?? null;
+    const who = [
+      holder === null ? null : `pid ${holder.pid}`,
+      startedAt === null ? null : `since ${startedAt}`,
+    ].filter((part): part is string => part !== null);
+    const detail = who.length === 0 ? "" : ` (${who.join(", ")})`;
+    throw new HandlerError(
+      "refused",
+      `a close of task ${id} is already running${detail}; wait for it to finish and read task_brief for how it ended. If no close is running, delete ${lockFile}`,
+    );
+  }
+  requireInProgressToClose(store, id);
+  throw new HandlerError("refused", `a close of task ${id} just ended; read task_brief and close again if it is still in progress`);
 }
 
 /** How the closed task reached its feature branch: fast-forwarded, or rebased onto a tip that moved before its one check run. */

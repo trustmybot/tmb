@@ -11,7 +11,7 @@ import { reviewLine, featureNameInPrompt, takesReview } from "./review-brief.ts"
 import { agentNameInPrompt, agentStartLine, roleHostOf } from "./start-on.ts";
 import { taskIdInPrompt, taskStartLine } from "./task-brief.ts";
 
-/** A role to start: its name, what it is told, opening with its start line, and for the reviewer the review picked; `host` goes with a panel's review and names the host of it to start on. */
+/** A role to start: its name, what it is told, opening with its start line, and for the reviewer the review picked; `host`, when given, names the host for this start in place of `role_hosts`, and is required with a panel's review. */
 export type RoleStartRequest = { role: string; prompt: string; review?: ReviewStrategy | typeof PANEL_REVIEW; host?: string };
 /** The host that runs the role, its own run of one prompt, and the folder it runs in. */
 export type HostStartPlan = HostCommand & { host: string; folder: string };
@@ -50,16 +50,15 @@ function folderOf(store: Store, projectDir: string, host: string, { role, prompt
   return projectDir;
 }
 
-/** How the role starts on the host role_hosts names, or a panel's reviewer on the host the request names. Throws a refusal naming what is missing. */
+/** How the role starts on the host the request names or role_hosts names. Throws a refusal naming what is missing. */
 export function hostStartPlan(store: Store, projectDir: string, request: RoleStartRequest): HostStartPlan {
   const { role, prompt, review } = request;
   if (review !== undefined && role !== REVIEWER) throw refused(`only the reviewer takes a review, not the ${role}`);
   const ofPanel = review === PANEL_REVIEW;
-  if (request.host !== undefined && !ofPanel) throw refused(`--host goes only with --review ${PANEL_REVIEW}; any other start runs on the host role_hosts names`);
   if (ofPanel && request.host === undefined) throw refused(`--review ${PANEL_REVIEW} needs --host <id>, a host the panel names; feature_brief gives the whole command`);
   const host = request.host ?? readSettings(store).role_hosts?.[role];
-  if (host === undefined) throw refused(`role_hosts names no host for the ${role}, so it starts as the planner's own subagent`);
-  roleHostOf(store, role, host, ofPanel ? "--host" : undefined);
+  if (host === undefined) throw refused(`role_hosts names no host for the ${role}, so it starts as the planner's own subagent; pass --host <id> to name one for this start`);
+  roleHostOf(store, role, host, request.host !== undefined ? "--host" : undefined);
   const run = subagentRolesOf(store, host).find(({ name }) => name === role);
   if (run === undefined) throw refused(`this project has no role ${role}`);
   const folder = folderOf(store, projectDir, host, request);

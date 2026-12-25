@@ -74,15 +74,20 @@ describe("the front forwards a tool call's _meta", () => {
         input.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
       });
     const seenMeta: unknown[] = [];
+    const order: string[] = [];
     const front = runFront({
       ownEngine: [process.execPath, ENGINE, "0.0.0-meta"],
-      installedEngine: null,
-      installedVersion: () => null,
+      installedEngine: [process.execPath, ENGINE, "0.0.0-meta"],
+      installedVersion: () => {
+        order.push("before-send");
+        return "0.0.0-meta";
+      },
       onWait: () => {},
       env: { ...process.env },
       onVersion: () => {},
       onMoveFailed: () => {},
       onToolCallMeta: (meta) => {
+        order.push("meta");
         seenMeta.push(meta);
         if ((meta as { fail?: boolean } | undefined)?.fail) throw new Error("boom");
       },
@@ -104,6 +109,7 @@ describe("the front forwards a tool call's _meta", () => {
     const second = await ask(3, "tools/call", { name: "meta", arguments: {} });
     expect(second.result?.isError).toBeFalsy();
     expect(seenMeta).toEqual([{ sessionId: "s-1", fail: true }, undefined]);
+    expect(order).toEqual(["meta", "before-send", "meta", "before-send"]);
 
     input.end();
     expect(await front).toBe(0);
