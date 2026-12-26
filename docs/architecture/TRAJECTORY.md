@@ -487,7 +487,7 @@ flowchart LR
 
 | The edit | Its base |
 |---|---|
-| Has no token | The value the record held when it was made, also once an older `base` it names was merged with that value. Where that merge is in conflict, the `base` |
+| Has no token | The value the record held when it was made, also once an older `base` it names was merged with that value. Where that merge is in conflict, the `base`, or, where that is the user's own change, the value the change replaced |
 | Has a token | The value of GitHub's which that token was shown for, found in the history of the issue's changes, also once GitHub's value or the change that waits has moved on |
 | Was made while another edit of the value was being sent, which landed | The same, merged with what that send found on GitHub; it then replaces what that send left |
 
@@ -500,14 +500,14 @@ flowchart LR
   | That merge | A mirrored issue | A local issue |
   |---|---|---|
   | No conflict | The merged value is the edit, made over the record's value; from there every rule here holds as for an edit with no `base` | It is recorded |
-  | Both changed the same lines of the body, or git does not run | The text as typed is kept over the base given, so the comparison with GitHub asks: at once, or at the next sync for an edit made offline | Refused with `field`, `mine`, `theirs` and `changedAt` in `conflicts`, no `token`, and `changedBy` null. Nothing is written. To keep theirs, the user sends the text shown as `mine`, with `base` set to `theirs` |
+  | Both changed the same lines of the body, or git does not run | The text as typed is kept over the base given, or, where that is the user's own change, over the value the change replaced, so what it asked for is not lost. The comparison with GitHub then asks: at once, or at the next sync for an edit made offline | Refused with `field`, `mine`, `theirs` and `changedAt` in `conflicts`, no `token`, and `changedBy` null. Nothing is written. To keep their own text, the user sends the one shown as `mine`, with `base` set to the one shown as `theirs` |
 
   - **Example, merged.** The user opens a description. An agent rewords its last line, and the user then saves a new first line. Both lines stand. With no `base`, the last line would be set back.
   - **Example, a label.** The page shows `bug`, and a sync brings in `api`. The user picks `ui`. With the base `bug`, `bug, api, ui` is sent.
   - **Example, the same line.** The user and `ann` both reword the first line, and a sync reads hers before the user saves. The user is asked, as if no sync had come between.
   - **Edge case.** The base is the record's value: the edit is as one with no `base`. The merge changes nothing of the record's value: that value is set again, which [takes back a change that waits](#a-change-the-remote-did-not-take-yet-is-kept).
   - **The base is the user's own change** when it is a value that change held at any time, as it was typed or as a merge left it. This holds while the change waits, is in conflict or is being sent, and once it landed or a newer edit took its place. What the record has not shown of that change is first put on the record's value, so it stands in the new edit too. Several changes may have held the value; the newest counts. A change taken back or refused is not the user's wish any more, so what only it asked for is left out. Any other base leaves a waiting change out, as an edit with no `base` does: the new edit takes its place.
-  - **How the typed value is known.** The events of a pending change hold each value it had and the value it replaced. The first is the edit as typed, over the base given; the merged value follows in the same transaction.
+  - **How the typed value is known.** The events of a pending change hold each value it had and the value it replaced. The first is the edit as typed, over the base given. The value it is kept over and the merged value follow, where they are others, in the same transaction.
   - **What the record showed since and lacks now** was changed on purpose and stays so, with one exception: the user's own newer edit took it out and was typed over a value without it, as one from another old page. Then it is put back, as an edit with no `base` would. Each name of a list is judged by itself, a body's change as a whole.
   - **Example, typed on.** GitHub and the record hold `ann, bo`, and the page still shows `ann`. The user adds `me1`, then `me2` with the base `ann, me1`. `ann, bo, me1, me2` is sent, also where the first edit is still being sent.
   - **Example, taken off since.** `me1` landed and was recorded, and `ann` then takes it off. The page still shows `ann, me1`, and the user adds `me2`. `me1` stays off.
