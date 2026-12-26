@@ -105,7 +105,14 @@ export function childIndexer(projectDir: string, run: BuildRunner = runChild, se
   };
 }
 
-const nameOf = (repo: Repo) => repo.name ?? "the project's repo";
+export const nameOf = (repo: Repo) => repo.name ?? "the project's repo";
+
+/** Every repo whose graph the dashboard can build or update: the workspace's working repos, or the project's one. */
+export function graphRepos(store: Store, projectDir: string): Repo[] {
+  const repos = workspaceRepos(store);
+  if (repos === null) return [resolveRepo(store, projectDir, undefined)];
+  return workingRepos(repos).map((name) => resolveRepo(store, projectDir, name));
+}
 
 /** The commit a build of `repo` brings its graph to: its base branch's, or null when that cannot be read. */
 function targetOf(repo: Repo): string | null {
@@ -177,9 +184,7 @@ export class GraphBuilds {
   }
 
   private repos(): Repo[] {
-    const repos = workspaceRepos(this.store);
-    if (repos === null) return [resolveRepo(this.store, this.projectDir, undefined)];
-    return workingRepos(repos).map((name) => resolveRepo(this.store, this.projectDir, name));
+    return graphRepos(this.store, this.projectDir);
   }
 
   /** Starts the build of `repo`, or joins the one queued or running; a repo that cannot be built is answered as it is, with why. */

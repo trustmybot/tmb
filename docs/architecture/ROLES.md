@@ -44,7 +44,7 @@ Each layer owns one level of quality, and no layer repeats another's check. [3_T
 **Every tmb project has the worker, the reviewer and the curator, and a host runs them.**
 
 - **Example 1.** Init writes the worker, the reviewer and the curator into the project in the host's own format.
-- **Example 2.** The planner starts a worker. tmb starts no agent on its own: even [`tmb index`](../reference/README.md#renewing-areas-and-concepts), which starts the curator, is a command the user or the planner runs. It runs no model and never reads a login ([ADAPTERS.md](ADAPTERS.md)).
+- **Example 2.** The planner starts a worker. tmb starts no agent on its own: even [`tmb index`](../reference/README.md#renewing-areas-and-concepts), which starts the curator, is a command the user, also with the dashboard's Update button, or the planner runs. It runs no model and never reads a login ([ADAPTERS.md](ADAPTERS.md)).
 - **Example 3.** A role's file is its identity. The start prompt is the task context. A skill adds a procedure the role loads when needed ([4_EXTENDING.md](../flows/4_EXTENDING.md#tmbs-own-skills)).
 - **Edge case.** A role file tmb did not write sits in the project. Init replaces and removes only role files it wrote ([ENGINE.md](ENGINE.md#what-tmb-writes-and-where)).
 
@@ -110,7 +110,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 
 | The curator | Rule |
 |---|---|
-| **Is started by its name** | [`tmb index`](../reference/README.md#renewing-areas-and-concepts) starts it for the entries that are out of date. `tmb role start curator agent=curator <instructions>` runs it in the project folder, on the host `role_hosts` or `--host` names ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). Its instructions are the repo and the names of the areas and concepts to renew. Its start is not gated, and its run is recorded. |
+| **Is started by its name** | [`tmb index`](../reference/README.md#renewing-areas-and-concepts) starts it for the entries that are out of date, also when the user presses the dashboard's Update button. `tmb role start curator agent=curator <instructions>` runs it in the project folder, on the host `role_hosts` or `--host` names ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). Its instructions are the repo and the names of the areas and concepts to renew. Its start is not gated, and its run is recorded. |
 | **Renews the named entries alone** | It does Step 6 of the [tmb-code-graph-knowledge](../../prompts/skills/tmb-code-graph-knowledge/SKILL.md) skill for them: writes each again from the current code, or removes it when the code no longer does it. It leaves every other entry alone, and writes no first areas or concepts. Its prompt sets this limit; tmb does not check the names. |
 | **Checks before it writes** | It drafts at most 10 entries, has the drafts checked against the code, writes them, and only then begins the next. A run cut short leaves each entry as it was or checked. |
 | **Holds one permission of its own** | `code_graph.write` ([PERMISSIONS.md](PERMISSIONS.md)). Starting or closing a task, changing a setting or an issue and recording a verdict are refused. So is `tmb role start` in its session: it starts no role, itself included. |
