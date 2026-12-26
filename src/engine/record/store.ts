@@ -90,13 +90,11 @@ export * from "./tasks.ts";
 export * from "./usage.ts";
 
 export { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
-/** The key under which the record keeps the newest event up to which the changes made outside the planners' chats were routed to their sessions. */
+/** The key under which the record keeps the newest event up to which the changes made outside the planners' chats, and those that wait for the remote, were routed to their sessions. */
 export const ROUTED_KEY = "routed_through";
 /** The key an older tmb kept the newest event under that it told any planner of: the first routing starts there and removes it. */
 export const PLANNER_TOLD_KEY = "planner_told_through";
-/** The key under which the record keeps the newest event up to which the changes that wait for the remote were routed. Apart from ROUTED_KEY, which an earlier tmb moved without routing these. */
-export const PENDING_ROUTED_KEY = "pending_routed_through";
-/** The key an older tmb kept the newest event under up to which it told any planner of the changes that wait for the remote: the first routing of them starts there and removes it. */
+/** The key an older tmb kept the newest event under up to which it told any planner of the changes that wait for the remote: the first routing starts them there and removes it. */
 export const PENDING_TOLD_KEY = "pending_told_through";
 /**
  * The key under which the record remembers that tmb wrote the project's config file once, so a
@@ -198,7 +196,7 @@ export class Store {
     return path.dirname(this.db.filename);
   }
 
-  /** The id of the newest event up to which outside changes were routed; null before the first routing. */
+  /** The id of the newest event up to which outside changes and those that wait for the remote were routed; null before the first routing. */
   routedThrough(): string | null {
     return this.toldThrough(ROUTED_KEY);
   }
@@ -206,11 +204,6 @@ export class Store {
   /** The id of the newest event an older tmb told a planner of; null in a record it never told one from, and once the changes since were routed. */
   plannerToldThrough(): string | null {
     return this.toldThrough(PLANNER_TOLD_KEY);
-  }
-
-  /** The id of the newest event up to which the changes that wait for the remote were routed; null before their first routing. */
-  pendingRoutedThrough(): string | null {
-    return this.toldThrough(PENDING_ROUTED_KEY);
   }
 
   /** The id of the newest event up to which an older tmb told a planner of the changes that wait for the remote; null when it never did, and once those since were routed. */
@@ -227,7 +220,6 @@ export class Store {
   setRoutedThrough(eventId: string): void {
     this.log.write(() => {
       this.setToldThrough(ROUTED_KEY, eventId);
-      this.setToldThrough(PENDING_ROUTED_KEY, eventId);
       this.db.query("DELETE FROM meta WHERE key IN (?, ?)").run(PLANNER_TOLD_KEY, PENDING_TOLD_KEY);
     });
   }

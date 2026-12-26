@@ -382,26 +382,38 @@ describe("the user's changes that GitHub did not take", () => {
     expect(store.deliveries.ofEvents(store.history(taken).map((event) => event.id))).toEqual([]);
   });
 
-  test.each([
-    ["routed already", true],
-    ["not routed yet", false],
-  ])("a record upgraded with its outside changes %s tells what was untold and nothing twice", (_, wasRouted) => {
+  test("a record upgraded from both old positions tells each untold change of either kind once, and keeps one position", () => {
     const [told, untold] = [edit(), edit()];
+    note(untold.issueId, "outside, told");
+    const outsideTold = store.newestEventId()!;
     giveWay(told.id);
-    const at = store.newestEventId()!;
+    // Between the two old positions: each kind starts at its own, not at the other's.
+    note(untold.issueId, "outside, untold");
+    const pendingTold = store.newestEventId()!;
     giveWay(untold.id);
-    setPositions({ pending_told_through: at, [wasRouted ? "routed_through" : "planner_told_through"]: store.newestEventId()! });
-    for (const each of [a, b, c]) expect(lines(askPending(each))).toEqual([expect.stringContaining(`title of ${untold.issueId}`)]);
-    expect(store.pendingToldThrough()).toBeNull();
-    expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
+    setPositions({ planner_told_through: outsideTold, pending_told_through: pendingTold });
+    for (const each of [a, b, c]) {
+      expect(lines(askPending(each))).toEqual([expect.stringContaining(`title of ${untold.issueId}`)]);
+      expect(lines(takeOutsideChanges(store, each))).toEqual([expect.stringContaining("outside, untold")]);
+    }
+    expect(onDatabase((db) => db.query("SELECT key, json_extract(value, '$') AS at FROM meta WHERE key LIKE '%_through'").all())).toEqual([{ key: "routed_through", at: store.newestEventId() }]);
+    expect([a, b, c].map((each) => askPending(each) + ask(each))).toEqual(["", "", ""]);
+    // From here the one position covers both kinds.
+    const later = edit();
+    for (const each of [a, b, c]) ask(each);
+    giveWay(later.id);
+    note(later.issueId, "outside, later");
+    for (const each of [a, b, c]) {
+      expect(lines(askPending(each))).toEqual([expect.stringContaining(`title of ${later.issueId}`)]);
+      expect(lines(takeOutsideChanges(store, each))).toEqual([expect.stringContaining("outside, later")]);
+    }
   });
 
-  test("a record routed by an earlier tmb that told none of them yet tells them all, once", () => {
+  test("a record whose older tmb told none of them tells them all, once", () => {
     const { issueId, id } = edit();
     giveWay(id);
-    setPositions({ routed_through: store.newestEventId()! });
+    setPositions({ planner_told_through: store.newestEventId()! });
     for (const each of [a, b, c]) expect(lines(askPending(each))).toEqual([expect.stringContaining(`title of ${issueId}`)]);
-    edit("sending");
     expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
   });
 });

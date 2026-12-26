@@ -148,12 +148,14 @@ class Router {
 export function routeOutsideChanges(store: Store, asking: string | null, signs: SessionSigns = {}): void {
   if (asking === null) return;
   const routed = store.routedThrough();
-  if (routed !== null && store.pendingRoutedThrough() !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed) return;
+  if (routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed) return;
   if (!store.sessions.isPlannerSession(asking)) return;
   store.transaction(() => {
     const newest = store.newestEventId() ?? BEFORE_ANY_EVENT;
-    const { events, old, settings, logins } = outsideNews(store, store.routedThrough() ?? store.plannerToldThrough() ?? newest);
-    const pending = pendingNewsSince(store, store.pendingRoutedThrough() ?? store.pendingToldThrough() ?? BEFORE_ANY_EVENT);
+    // Read again inside the transaction: another session may have routed since.
+    const from = store.routedThrough();
+    const { events, old, settings, logins } = outsideNews(store, from ?? store.plannerToldThrough() ?? newest);
+    const pending = pendingNewsSince(store, from ?? store.pendingToldThrough() ?? BEFORE_ANY_EVENT);
     const changes = [...events, ...pending.map((event) => ({ event, data: event.data, words: [] }))];
     if (changes.length + old.length > 0) {
       // Which sessions are open is read only here, as it is the slow part.

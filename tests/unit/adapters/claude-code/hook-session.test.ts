@@ -98,7 +98,7 @@ describe("hook session-start", () => {
 
 describe("hook user-prompt-submit", () => {
   const prompt = (extra: Record<string, unknown> = {}) =>
-    adapter.answerHook("user-prompt-submit", JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: project, prompt: "go on", ...extra }), ATTENDED);
+    adapter.answerHook("user-prompt-submit", JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: project, session_id: "main-session", prompt: "go on", ...extra }), ATTENDED);
 
   function closeAsHuman(title: string): string {
     const opened = openRecord({}, project);
