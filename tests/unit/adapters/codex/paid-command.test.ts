@@ -19,13 +19,12 @@ test("names a provider of its own for each start, which the session must then na
   expect(paidProvider).toMatch(PROVIDER);
   expect(stdin).toBe("feature=feat/goal");
   expect(argv).toEqual([
-    "codex", "exec", "--json", "-m", "gpt-6-luna", "-c", "model_reasoning_effort=low",
+    "codex", "exec", "--no-subagents", "--json", "-m", "gpt-6-luna", "-c", "model_reasoning_effort=low",
     "-c", `model_provider="${paidProvider}"`,
     "-c", `model_providers.${paidProvider}={name="tmb openai",base_url="https://api.openai.com/v1",wire_api="responses",env_key="TMB_OPENAI_API_KEY"}`,
     "-c", 'shell_environment_policy.exclude=["TMB_OPENAI_API_KEY"]',
     "-c", 'service_tier="default"',
     "-c", 'web_search="disabled"',
-    "-c", "agents.enabled=false",
     "-c", "features.multi_agent_v2=false",
     "-c", 'approval_policy="never"', "-s", "read-only", "-",
   ]);
@@ -51,5 +50,8 @@ test("goes on under the provider the thread names", () => {
   const next = adapter.resume.command(ROLE, thread, "The answer", dir, dir);
   expect(next.paidProvider).toBe(held);
   expect(next.argv.slice(-3)).toEqual(["resume", thread, "-"]);
+  expect(next.argv).toContain("features.multi_agent_v2=false");
+  expect(next.argv).not.toContain("--no-subagents");
+  expect(next.argv).not.toContain("agents.enabled=false");
   expect(adapter.readSession(thread).provider).toBe("openai");
 });

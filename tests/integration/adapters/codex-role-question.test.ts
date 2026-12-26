@@ -222,7 +222,8 @@ describe.skipIf(process.platform === "win32")("a role on Codex that asks a quest
     expect(await start(await answeredResume(), { tokens: 7 })).toMatchObject({ status: 0, stderr: "" });
     const next = seen();
     expect(next.prompt).toEndWith("The user's answer: JSON, as the other exports do");
-    expect(next.args).toEqual([...first.args.slice(0, -1), "resume", THREAD, "-"]);
+    expect(first.args).toContain("--no-subagents");
+    expect(next.args).toEqual([...first.args.slice(0, -1).filter((arg) => arg !== "--no-subagents"), "resume", THREAD, "-"]);
     expect(lastRun()).toMatchObject({ model: LOCAL_MODEL, provider: "local", cost: [{ model: LOCAL_MODEL, ...own(7) }] });
     expectToAddUp();
   }, SEVERAL_STARTS_MS);

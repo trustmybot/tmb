@@ -206,8 +206,16 @@ export const ROLE_RUN = {
   reader: "reviewer",
 } as const;
 
-/** Codex's own subagents off for one run: `features.multi_agent=false` alone leaves them on for GPT-6 models (measured on codex-cli 0.179.0). */
-const NO_SUBAGENTS = ["agents.enabled=false", "features.multi_agent_v2=false"] as const;
+/**
+ * Codex's own subagents off for one run (measured on codex-cli 0.179.0). A fresh `codex exec` takes `execFlag`, which Codex
+ * refuses on `resume`, whose thread keeps the choice it started with. A user's `features.multi_agent_v2=true` outranks that
+ * choice, so every run also takes `override`. Interactive `codex` has no such flag and takes `interactiveOverride`.
+ */
+export const NO_SUBAGENTS = {
+  execFlag: "--no-subagents",
+  override: "features.multi_agent_v2=false",
+  interactiveOverride: "agents.enabled=false",
+} as const;
 const NO_WEB_SEARCH = 'web_search="disabled"';
 
 /** The user's own OpenAI API key: tmb's name for it, under which the started Codex reads it too, and the one OpenAI's own programs read. */
@@ -231,7 +239,7 @@ export const API_RUN = {
   environmentTable: "shell_environment_policy",
   excludeKey: "exclude",
   /** What the limit could not see is off: the dearer priority tier a user's `fast` asks for, web search, priced by the call, and subagents, whose use goes to other session files. */
-  onlyCountedUse: ['service_tier="default"', NO_WEB_SEARCH, ...NO_SUBAGENTS],
+  onlyCountedUse: ['service_tier="default"', NO_WEB_SEARCH, NO_SUBAGENTS.override],
 } as const;
 
 /** How Codex words OpenAI's refusal of a key. */
@@ -257,7 +265,7 @@ export const LOCAL_RUN = {
   contextWindow: 64_000,
   /** Short-prompt overrides: no subagent or goal prompts and no web search tool. */
   shortPrompt: [
-    ...NO_SUBAGENTS,
+    NO_SUBAGENTS.override,
     "features.goals=false",
     NO_WEB_SEARCH,
   ],

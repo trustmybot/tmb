@@ -14,7 +14,7 @@ import { foldersRead, outsideProjectWarning, projectRootOverride } from "./proje
 import { isInlineProviderId, readRollout } from "./rollout.ts";
 import { commitRootsOverride } from "./sandbox.ts";
 import { UserWideWiring } from "./user-wide.ts";
-import { AGENT_KEYS, API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
+import { AGENT_KEYS, API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, NO_SUBAGENTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -170,6 +170,8 @@ export function interactiveCommand(role: RoleRun, prompt: string, folder: string
     HOST_COMMAND,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
+    ROLE_RUN.config,
+    NO_SUBAGENTS.interactiveOverride,
     ...localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, LOCAL_SESSION_VARIABLES),
     ROLE_RUN.config,
     ROLE_RUN.interactiveApproval,
@@ -214,6 +216,7 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
   const argv = [
     HOST_COMMAND,
     ROLE_RUN.subcommand,
+    ...((local || paidProvider !== undefined) && resumes === undefined ? [NO_SUBAGENTS.execFlag] : []),
     ROLE_RUN.output,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),

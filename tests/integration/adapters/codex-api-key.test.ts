@@ -159,6 +159,8 @@ describe.skipIf(process.platform === "win32")("a role on Codex on the user's own
     const { args, env } = seen();
     expect(Object.entries(env).filter(([, value]) => value.includes(MADE_UP))).toEqual([[VARIABLE, MADE_UP]]);
     expect(JSON.stringify(args)).not.toContain(MADE_UP);
+    expect(args).toContain("--no-subagents");
+    expect(args).not.toContain("agents.enabled=false");
     const provider = /^model_provider="(tmb_openai_[0-9a-f]{16})"$/u.exec(overrides().find((each) => each.startsWith("model_provider="))!)![1];
     expect(overrides()).toEqual(
       expect.arrayContaining([
@@ -166,7 +168,6 @@ describe.skipIf(process.platform === "win32")("a role on Codex on the user's own
         `shell_environment_policy.exclude=["MY_SECRET","${VARIABLE}"]`,
         'service_tier="default"',
         'web_search="disabled"',
-        "agents.enabled=false",
         "features.multi_agent_v2=false",
       ]),
     );
@@ -248,6 +249,8 @@ describe.skipIf(process.platform === "win32")("a role on Codex on the user's own
     const next = await start(["worker", "--resume", id, "--max-usd", "0.25"], { responses: [{ input: 200_000, waitMs: 2_500 }, { input: 100_000 }], hangs: true });
     expect(next.stderr).toBe("tmb role start: the run reached its limit of $0.25: it had used $0.3 at list prices when tmb ended it\n");
     expect(overrides()).toContain(provider!);
+    expect(overrides()).toContain("features.multi_agent_v2=false");
+    expect(seen().args).not.toContain("--no-subagents");
     expect(lastRun()).toMatchObject({ billing: "api", provider: "openai", stopCause: "max_budget", cost: [{ inputTokens: 300_000 }] });
   });
 

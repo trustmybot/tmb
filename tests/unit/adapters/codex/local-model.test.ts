@@ -96,7 +96,8 @@ describe("a role on a local model server on Codex", () => {
     const provider = overrides.find((o) => o.startsWith(`model_providers.${providerId}=`));
     expect(provider).toBe(`model_providers.${providerId}={name="tmb local",base_url="${SERVER}/v1",wire_api="responses"}`);
     expect(provider).not.toMatch(/api_key|env_key|requires_openai_auth/);
-    expect(overrides).toContain("agents.enabled=false");
+    expect(argv.slice(0, 3)).toEqual(["codex", "exec", "--no-subagents"]);
+    expect(overrides).not.toContain("agents.enabled=false");
     expect(overrides).toContain("features.multi_agent_v2=false");
     expect(overrides).toContain("features.goals=false");
     expect(overrides).toContain('web_search="disabled"');
@@ -160,6 +161,9 @@ describe("a role on a local model server on Codex", () => {
       writeFileSync(path.join(day, `rollout-2026-12-26T10-00-00-${thread}.jsonl`), `${JSON.stringify({ type: "session_meta", payload: { id: thread, model_provider } })}\n`);
       const { argv, stdin } = adapter.resume.command(role, thread, "The answer", worktree, project);
       expect(argv.slice(-3)).toEqual(["resume", thread, "-"]);
+      expect(argv).toContain("features.multi_agent_v2=false");
+      expect(argv).not.toContain("--no-subagents");
+      expect(argv).not.toContain("agents.enabled=false");
       expect(stdin).toBe("The answer");
       return configOverrides(argv).find((o) => o.startsWith("model_provider="));
     };
@@ -246,6 +250,7 @@ describe("a role on a local model server on Codex", () => {
     expect(env).toBeUndefined();
     expect(argv[0]).toBe("codex");
     expect(argv).not.toContain("exec");
+    expect(argv).not.toContain("--no-subagents");
     expect(argv).not.toContain("--json");
     expect(argv.slice(-2)).toEqual(["--", "fix the login bug"]);
     expect(argv[argv.indexOf("-m") + 1]).toBe("gpt-oss:20b");
