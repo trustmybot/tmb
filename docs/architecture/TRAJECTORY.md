@@ -487,7 +487,7 @@ flowchart LR
 
 | The edit | Its base |
 |---|---|
-| Has no token | The value the record held when it was made |
+| Has no token | The value the record held when it was made, also once an older `base` it names was merged with that value. Where that merge is in conflict, the `base`, or, where that is the user's own change, the value the change replaced |
 | Has a token | The value of GitHub's which that token was shown for, found in the history of the issue's changes, also once GitHub's value or the change that waits has moved on |
 | Was made while another edit of the value was being sent, which landed | The same, merged with what that send found on GitHub; it then replaces what that send left |
 
@@ -495,10 +495,36 @@ flowchart LR
 - **Only a lost send leaves a doubt.** Once a conflict was shown and no send is in doubt, an edit whose merge is what GitHub holds is made, with nothing to ask.
 - **Example, a lost send.** Over `a`, the user adds `b`, GitHub takes it and the answer is lost; `ann` adds `x`. The user sets `a, c`, is asked, and keeps theirs, `a, x, c`. While that is being sent they set `a`. The next sync sends `a, x`.
 - **Example, an older token.** Both reword the first line and the user is asked. `ann` adds a last line, and a sync reads it. The user answers from a dialog opened before, with the token it showed. They are asked again, and theirs holds their first line and her last one.
+- **An edit can name the older value it was typed over,** as one from a page that stayed open while the issue changed. `issue_update` takes `base`, an object with any of `body`, `labels` and `assignees`. Each named value is the base of a first merge, with what the record holds now as the other side.
+
+  | That merge | A mirrored issue | A local issue |
+  |---|---|---|
+  | No conflict | The merged value is the edit, made over the record's value; from there every rule here holds as for an edit with no `base` | It is recorded |
+  | Both changed the same lines of the body, or git does not run | The text as typed is kept over the base given, or, where that is the user's own change, over the value the change replaced, so what it asked for is not lost. The comparison with GitHub then asks: at once, or at the next sync for an edit made offline | Refused with `field`, `mine`, `theirs` and `changedAt` in `conflicts`, no `token`, and `changedBy` null. Nothing is written. To keep their own text, the user sends the one shown as `mine`, with `base` set to the one shown as `theirs` |
+
+  - **Example, merged.** The user opens a description. An agent rewords its last line, and the user then saves a new first line. Both lines stand. With no `base`, the last line would be set back.
+  - **Example, a label.** The page shows `bug`, and a sync brings in `api`. The user picks `ui`. With the base `bug`, `bug, api, ui` is sent.
+  - **Example, the same line.** The user and `ann` both reword the first line, and a sync reads hers before the user saves. The user is asked, as if no sync had come between.
+  - **Edge case.** The base is the record's value: the edit is as one with no `base`. The merge changes nothing of the record's value: that value is set again, which [takes back a change that waits](#a-change-the-remote-did-not-take-yet-is-kept).
+  - **The base is the user's own change** when it is a value that change held at any time, as it was typed or as a merge left it. This holds while the change waits, is in conflict or is being sent, and once it landed or a newer edit took its place. What the record has not shown of that change is first put on the record's value, so it stands in the new edit too. Several changes may have held the value; the newest counts. A change taken back or refused is not the user's wish any more, so what only it asked for is left out. Any other base leaves a waiting change out, as an edit with no `base` does: the new edit takes its place.
+  - **How the typed value is known.** The events of a pending change hold each value it had and the value it replaced. The first is the edit as typed, over the base given. The value it is kept over and the merged value follow, where they are others, in the same transaction.
+  - **What the record showed since and lacks now** was changed on purpose and stays so, with one exception: the user's own newer edit took it out and was typed over a value without it, as one from another old page. Then it is put back, as an edit with no `base` would. Each name of a list is judged by itself, a body's change as a whole.
+  - **Example, typed on.** GitHub and the record hold `ann, bo`, and the page still shows `ann`. The user adds `me1`, then `me2` with the base `ann, me1`. `ann, bo, me1, me2` is sent, also where the first edit is still being sent.
+  - **Example, taken off since.** `me1` landed and was recorded, and `ann` then takes it off. The page still shows `ann, me1`, and the user adds `me2`. `me1` stays off.
+  - **Edge case.** The value changes between the merge and the write. A local issue's edit is merged again; a mirrored issue's is merged with GitHub's value as ever.
+  - **Refused, with nothing written:** an agent's `base`; one of a field with no new value in the call, or of any other field; and one beside the token of `replace_remote` for that field, which names its base already.
+  - **Limit.** Where the base shows something of GitHub's that the record does not hold, as something taken off and set again there since, and the user's edit undoes it, the record's value says so already. That part of the edit is not made, and the next sync shows it still there. The mirror case is the same: the user adds a name that the record holds and GitHub has lost since, and the add is not made.
+  - **Limit.** A base that is neither a value the record held nor one a change of the user's held reads as changed back by the record. What only such a base holds is left out.
+  - **Limit.** Only the change that held the base is looked at, not the older changes it was typed over. Once the record showed one of those and the user's own edit from another old page took it out, it stays out.
+  - **Limit.** A body's change is one whole. Where a part of it was changed on purpose and the user's own edit from another old page took out the rest, both parts come back or neither does. An edit of the user's from an old page can so bring back what they took off themselves, as one with no `base` does.
 - **A token no conflict showed** names no base, so an edit of a list or a body with one is refused, nothing is sent, and the change that waits stays as it was.
 - **Limit.** A name somebody sets, or a whole body, that is just what the user's own older edit asked for, whose send got no answer, cannot be told from that edit and may be replaced.
 - **Limit.** Where both sides inserted or deleted beside the same lines, or GitHub already holds the edit from a send that got no answer, the merged text a question shows can hold a line twice, or lack a removal. The question shows it before anything is sent.
 - **Limit.** Git reads lines moved within a body as removed in one place and added in another. Where the user deletes a paragraph that somebody moved, it stays at its new place, and nothing is asked.
+- **Limit.** GitHub takes a body whole. A person or a tool that writes back a whole body read earlier undoes what landed in between, the user's edit too. tmb reads that as their change, and asks nothing.
+- **A label group's `at_most`, where each side adds another label of a group that allows one,** is checked before anything is sent, on the labels as the record knows them. An edit with a `base` is merged with the record's labels first and checked after.
+  - **The record has read the other label.** An edit with a `base` holds both labels, so it is refused and nothing is written. One with no `base` replaces the record's labels, so it holds the user's alone and is sent.
+  - **Limit. The record has not read it yet.** The check sees the user's label alone. The merge with GitHub's value then adds the other, the issue carries both, and the next edit that leaves both is refused.
 - **Limit.** Of two overlapping calls, the older may record the value it read before the newer one's write, until the next sync. An edit made over that value does not take off what the newer one added.
 
 **The comparison, the answers and what they leave open:**

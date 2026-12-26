@@ -93,29 +93,34 @@ function judgmentText({ judgment, lastActiveAt, sessionEnded }: StalledRun): str
   return judgment === "unknown" ? `${judgment}: its host cannot tell when it was last active` : `${judgment}${last}`;
 }
 
-/** One stalled run as tmb doctor and the session start tell it: the run, its figures and the judgment. */
+/** The run by its id, its role and its task. */
+function runText({ id, role, taskId }: StalledRun["run"]): string {
+  return `run ${id} (${role}${taskId === null ? "" : `, task ${taskId}`})`;
+}
+
+/** One stalled run as tmb doctor tells it: the run, its figures and the judgment. */
 export function stalledRunLine(stalled: StalledRun): string {
   const { run, ranMs, usual } = stalled;
-  const on = run.taskId === null ? "" : `, task ${run.taskId}`;
   const from = usual.p50Ms === null ? `the default, as its role has ${usual.runs} finished runs` : `p75 of its role's ${usual.runs} finished runs, p50 ${minutesText(usual.p50Ms)}`;
-  return `run ${run.id} (${run.role}${on}) has run ${minutesText(ranMs)}, past ${minutesText(usual.thresholdMs)} (${from}); ${judgmentText(stalled)}`;
+  return `${runText(run)} has run ${minutesText(ranMs)}, past ${minutesText(usual.thresholdMs)} (${from}); ${judgmentText(stalled)}`;
 }
 
 /**
  * The session start's part on the runs that may have stalled, quiet and unknown ones only: a slow run
  * is alive, so there is nothing to decide. The runs are judged once; the function returned gives the
- * part with at most `max` of them listed and the rest counted, empty when there is none. Never throws.
+ * part with at most `max` of them listed and the rest counted, empty when there is none. It is short,
+ * without the figures doctor gives, because a host's budget can leave it about 200 bytes. Never throws.
  */
 export function stalledRunsPart(store: Store, now: Date, source?: ActivitySource): (max: number) => string {
   try {
     const runLines = stalledRuns(store, now, source)
       .filter((stalled) => stalled.judgment !== "slow")
-      .map((stalled) => `- ${stalledRunLine(stalled)}`);
+      .map((stalled) => `- ${runText(stalled.run)}; ${judgmentText(stalled)}`);
     return (max) => {
       if (runLines.length === 0) return "";
       const lines = runLines.slice(0, max);
       if (runLines.length > max) lines.push(`- …and ${runLines.length - max} more; run_list with state stale shows them all.`);
-      return `\n\nOpen runs that may have stalled, oldest first (a judgment: a long build can be quiet too):\n\n${lines.join("\n")}`;
+      return `\n\nMay have stalled:\n\n${lines.join("\n")}`;
     };
   } catch {
     return () => "";

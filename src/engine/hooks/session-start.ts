@@ -9,7 +9,7 @@ import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, f
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, cutNote, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, markOutsideChangesTold, markPendingNewsTold, memoisedTipOf, missingRequiredSection, oneLineText, openWork, type OutsideChangesPlan, type PendingNewsPlan, projectMapSection, readOutsideChanges, readPendingNews, reviewsHere, skippedGatesEnded, sliceToSize, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, cutNote, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, markOutsideChangesTold, markPendingNewsTold, memoisedTipOf, missingRequiredSection, oneLineText, openWork, type OutsideChangesPlan, type PendingNewsPlan, projectMapSection, readOutsideChanges, readPendingNews, reviewsHere, skippedGatesEnded, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
@@ -408,6 +408,9 @@ type RecordStates = {
     frozen: string;
     attribution: string;
     questions: string;
+    /** The part on the runs that may have stalled, with at most `max` listed. */
+    stalled: (max: number) => string;
+    /** The shortest version's lists, without the stalled runs. */
     shortestRest: string;
   };
 };
@@ -443,9 +446,9 @@ class SessionStart {
   /**
    * The planner's state, fitted to the budget: when a version of the lists fits whole, the text is
    * the normal order; when not even the shortest fits, the host's note, freeze line, attribution
-   * lines, refreshed files, doctor, unanswered questions, then whole pending news and outside
-   * changes that fit come first, and the shortest version's lists take what is left (without
-   * repeating the questions in the settings section). Each step with an effect runs once, and
+   * lines, refreshed files, doctor, unanswered questions, then as many stalled runs as fit whole, then
+   * whole pending news and outside changes that fit come first, and the shortest version's other lists
+   * take what is left (without repeating the questions in the settings section). Each step with an effect runs once, and
    * one-time news is marked told only after fitting, in a second transaction, so two starts at the
    * same moment may tell an item twice and never lose one. Never throws: a missing record gives no
    * state, a bad one a line naming the problem.
@@ -486,6 +489,16 @@ class SessionStart {
         const parts: string[] = priority === "" ? [] : [priority];
         let used = priority === "" ? 0 : textSize(priority, unit);
         const roomForNext = () => (parts.length === 0 ? contentLimit : contentLimit - used - 2);
+
+        // Before the news and the other lists: a stalled run holds work back until the planner acts.
+        const stalledRoom = roomForNext();
+        const { stalled: stalledPart } = record.news;
+        const stalledTexts = Array.from({ length: STALLED_RUNS_MAX + 1 }, (_, left) => stalledPart(STALLED_RUNS_MAX - left).trim());
+        const stalled = stalledTexts.find((text) => textSize(text, unit) <= stalledRoom);
+        if (stalled !== undefined && stalled !== "") {
+          used += (parts.length === 0 ? 0 : 2) + textSize(stalled, unit);
+          parts.push(stalled);
+        }
 
         const pendingRoom = roomForNext();
         if (pendingRoom > 0) {
@@ -596,19 +609,21 @@ class SessionStart {
       const missingAt = missingRequiredSection(opened.store, areas);
       const missing = (size: number) => (missingAt(size) === "" ? "" : `\n\n${missingAt(size)}`);
       const renderWork = (size: ListSizes) => {
-        const work = `${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}`;
+        const issues = openWork(opened.store, size.work, tipOf, areas);
+        const afterStalled = `${missing(size.work)}${changed}${ended}${behind}`;
+        const work = `${issues}${stalled(size.stalled)}${afterStalled}`;
         // Before the titles it speaks of, where a cut at the budget never reaches it.
         const withheld = hasWithheldTitle(work) ? `${TITLES_WITHHELD_LINE}\n\n` : "";
-        return { work, withheld, map: projectMapSection(projectDir, opened.store, size.dirs) };
+        return { work, workWithoutStalled: `${issues}${afterStalled}`, withheld, map: projectMapSection(projectDir, opened.store, size.dirs) };
       };
       const rendered = sizes.map(renderWork);
       const states = rendered.map(({ work, withheld, map }) => `${head}${withheld}${work}${settings}${fromRemote}${backfills}${map}${told}`);
       const shortest = rendered.at(-1)!;
       const shortestHead = gaps === "" ? "" : `${gaps}\n\n`;
-      const shortestRest = `${shortestHead}${shortest.withheld}${shortest.work}${unsetSettings}${fromRemote}${backfills}${shortest.map}`;
+      const shortestRest = `${shortestHead}${shortest.withheld}${shortest.workWithoutStalled}${unsetSettings}${fromRemote}${backfills}${shortest.map}`;
       return {
         states,
-        news: { pending, outside, pendingFull, outsideFull, frozen, attribution, questions, shortestRest },
+        news: { pending, outside, pendingFull, outsideFull, frozen, attribution, questions, stalled, shortestRest },
       };
     } catch (error) {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };

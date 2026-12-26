@@ -2787,3 +2787,253 @@ describe("both sides' changes to a list or a body", () => {
     expect(only().state).toBe("applied");
   });
 });
+
+describe("an edit typed over an older value, which it names as its base", () => {
+  const OPENED = "Intro\n\nMiddle\n\nEnd";
+  const NEWER = OPENED.replace("End", "Their end");
+  const logins = (...list: string[]) => list.map((login) => ({ login }));
+  /** The user opened the issue at one value, and the record read a newer one since. */
+  async function opened(newer: Record<string, unknown>): Promise<GitHub> {
+    const remote = await synced();
+    remote.change({ body: OPENED, assignees: logins("ann") }, "2026-11-27T00:00:00Z");
+    await poll(remote);
+    remote.change(newer, later(0));
+    await poll(remote);
+    return remote;
+  }
+  const EDITS = [
+    { field: "body", newer: { body: NEWER }, base: OPENED, mine: OPENED.replace("Intro", "My intro"), both: NEWER.replace("Intro", "My intro") },
+    { field: "labels", newer: { labels: names("a", "x") }, base: ["a"], mine: ["a", "area/tests"], both: ["a", "x", "area/tests"] },
+    { field: "assignees", newer: { assignees: logins("ann", "bo") }, base: ["ann"], mine: ["cy"], both: ["bo", "cy"] },
+  ];
+
+  test.each(EDITS)("$field: sent at once, it holds the newer change and the user's, and so does the answer", async ({ field, newer, base, mine, both }) => {
+    const remote = await opened(newer);
+    const answer = await edit(remote.writer, { [field]: mine, base: { [field]: base } });
+    expect(remote.sent).toEqual([{ [field]: both }]);
+    expect(answer).toMatchObject({ changed: [field], issue: { [field]: both } });
+    expect(held()).toMatchObject({ [field]: both });
+  });
+
+  test.each(EDITS)("$field: kept offline, the next sync sends it with the newer change", async ({ field, newer, base, mine, both }) => {
+    const remote = await opened(newer);
+    expect((await edit(down, { [field]: mine, base: { [field]: base } })).pending).toMatchObject([{ field, value: both, state: "waiting" }]);
+    await poll(remote);
+    expect(remote.sent).toEqual([{ [field]: both }]);
+    expect(only()).toMatchObject({ state: "applied" });
+  });
+
+  test.each(EDITS)("$field: with nothing of the user's own in it, nothing is sent", async ({ field, newer, base }) => {
+    const remote = await opened(newer);
+    expect((await edit(remote.writer, { [field]: base, base: { [field]: base } })).changed).toEqual([]);
+    expect(remote.sent).toEqual([]);
+    expect(changes()).toEqual([]);
+  });
+
+  test("a base that is the record's value is as none: the list is replaced", async () => {
+    const remote = await opened({ labels: names("a", "x") });
+    await edit(remote.writer, { labels: ["a"], base: { labels: ["x", "A"] } });
+    expect(remote.sent).toEqual([{ labels: ["a"] }]);
+  });
+
+  const MINE = OPENED.replace("Intro", "My intro");
+  const THEIRS = NEWER.replace("Intro", "Their intro");
+  const MERGED = NEWER.replace("Intro", "My intro");
+
+  test("the same line changed on both sides is asked about, with nothing sent, and the token answers it", async () => {
+    const remote = await opened({ body: THEIRS });
+    const { conflicts, pending } = await refusal(edit(remote.writer, { body: MINE, base: { body: OPENED } }));
+    expect(conflicts).toEqual([{ field: "body", mine: MERGED, theirs: THEIRS, changedAt: expect.any(String), changedBy: null, token: expect.any(String) }]);
+    expect(pending).toMatchObject([{ field: "body", value: MERGED, state: "conflict", theirs: THEIRS }]);
+    expect(remote.sent).toEqual([]);
+    expect(held().body).toBe(THEIRS);
+    await edit(remote.writer, { body: conflicts[0].mine, replace_remote: { body: conflicts[0].token } });
+    expect(remote.sent).toEqual([{ body: MERGED }]);
+  });
+
+  test("the same line changed on both sides is kept offline over the base given, and the next sync asks", async () => {
+    const remote = await opened({ body: THEIRS });
+    expect((await edit(down, { body: MINE, base: { body: OPENED } })).pending).toMatchObject([{ value: MINE, base: OPENED, state: "waiting" }]);
+    await poll(remote);
+    expect(remote.sent).toEqual([]);
+    const [now] = await shown();
+    expect(now).toMatchObject({ value: MERGED, state: "conflict", theirs: THEIRS });
+    await edit(remote.writer, { body: now.value, replace_remote: { body: now.token } });
+    expect(remote.sent).toEqual([{ body: MERGED }]);
+  });
+
+  test("a body git cannot merge is asked about", async () => {
+    const remote = await opened({ body: NEWER });
+    const path = process.env.PATH;
+    process.env.PATH = "/nonexistent";
+    try {
+      expect((await refusal(edit(remote.writer, { body: MINE, base: { body: OPENED } }))).conflicts).toMatchObject([{ mine: MINE, theirs: NEWER }]);
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(remote.sent).toEqual([]);
+  });
+
+  test.each([
+    ["labels", ["a", "area/tests"], ["a", "area/tests", "theme/docs-drift"]],
+    ["body", MINE, MINE.replace("Middle", "My middle")],
+  ])("%s: made over the user's own change that still waits, it holds that change too", async (field, first, second) => {
+    const remote = await opened({});
+    await edit(down, { [field]: first });
+    await edit(remote.writer, { [field]: second, base: { [field]: first } });
+    expect(remote.sent).toEqual([{ [field]: second }]);
+  });
+
+  test("made over the user's own kept answer, what GitHub holds and the record has not read is no change of theirs", async () => {
+    const remote = await opened({});
+    remote.change({ body: OPENED.replace("Intro", "Their intro") }, later(0));
+    const { conflicts } = await refusal(edit(remote.writer, { body: MINE }));
+    const second = MINE.replace("End", "My end");
+    await refusal(edit(remote.writer, { body: second, base: { body: conflicts[0].mine } }));
+    const [now] = await shown();
+    expect(now).toMatchObject({ value: second, state: "conflict" });
+    expect(remote.sent).toEqual([]);
+  });
+
+  describe("where the base is the user's own change, which tmb merged with somebody else's", () => {
+    const paragraphs = (...texts: string[]) => texts.join("\n\n");
+    const OWN = [
+      {
+        field: "assignees",
+        opened: ["ann"],
+        theirs: { assignees: logins("ann", "bo") },
+        steps: [["ann", "me1"], ["ann", "me1", "me2"], ["ann", "me1", "me2", "me3"]],
+        ends: [["ann", "bo", "me1"], ["ann", "bo", "me1", "me2"], ["ann", "bo", "me1", "me2", "me3"]],
+        without: ["ann", "bo", "me2"],
+      },
+      {
+        field: "body",
+        opened: OPENED,
+        theirs: { body: NEWER },
+        steps: [paragraphs("My intro", "Middle", "End"), paragraphs("My intro", "My middle", "End"), paragraphs("Mine first", "My intro", "My middle", "End")],
+        ends: [paragraphs("My intro", "Middle", "Their end"), paragraphs("My intro", "My middle", "Their end"), paragraphs("Mine first", "My intro", "My middle", "Their end")],
+        without: paragraphs("Intro", "My middle", "Their end"),
+      },
+    ];
+    const holds = (remote: GitHub, field: string) => (field === "body" ? remote.issue().body : remote.issue().assignees.map(({ login }: { login: string }) => login));
+    const step = (writer: RemoteIssueWriter, field: string, mine: unknown, base: unknown) => edit(writer, { [field]: mine, base: { [field]: base } });
+    /** Runs `work` once, while the first write is on its way: before it lands, or before its answer comes. */
+    const during = (remote: GitHub, when: "write" | "writing", work: () => Promise<unknown>): void => {
+      remote.inTheWay[when] = async () => {
+        remote.inTheWay[when] = undefined;
+        setSystemTime(new Date(later(1)));
+        await work();
+        return undefined;
+      };
+    };
+    const syncTwice = async (remote: GitHub) => {
+      for (const seconds of [300, 600]) {
+        setSystemTime(new Date(later(seconds)));
+        await poll(remote);
+      }
+    };
+
+    const SENDS = OWN.flatMap((each) => (["write", "writing"] as const).flatMap((when) => ([true, false] as const).map((isOnline) => ({ ...each, when, isOnline }))));
+    test.each(SENDS)("$field: an edit made while the first is sent ($when, online $isOnline) keeps the first and theirs", async ({ field, opened: first, theirs, steps, ends, when, isOnline }) => {
+      const remote = await opened({});
+      setSystemTime(new Date(later(60)));
+      remote.change(theirs, later(0));
+      during(remote, when, () => step(isOnline ? remote.writer : down, field, steps[1], steps[0]));
+      await step(remote.writer, field, steps[0], first);
+      await syncTwice(remote);
+      expect(holds(remote, field)).toEqual(ends[1]);
+      expect(await shown()).toBeUndefined();
+    });
+
+    test.each(OWN)("$field: three edits offline, each typed over the one before, are all kept", async ({ field, opened: first, theirs, steps, ends }) => {
+      const remote = await opened(theirs);
+      for (const [at, mine] of steps.entries()) expect((await step(down, field, mine, at === 0 ? first : steps[at - 1])).pending).toMatchObject([{ value: ends[at], state: "waiting" }]);
+      await syncTwice(remote);
+      expect(holds(remote, field)).toEqual(ends[2]);
+    });
+
+    test.each(OWN)("$field: a change a sync merged before it could be sent is kept in the next edit", async ({ field, opened: first, theirs, steps, ends }) => {
+      const remote = await opened({});
+      await step(down, field, steps[0], first);
+      remote.change(theirs, later(0));
+      remote.inTheWay.write = () => status(429);
+      await poll(remote);
+      remote.inTheWay.write = undefined;
+      expect(only()).toMatchObject({ value: ends[0], state: "waiting" });
+      await step(down, field, steps[1], steps[0]);
+      await syncTwice(remote);
+      expect(holds(remote, field)).toEqual(ends[1]);
+    });
+
+    test.each(OWN)("$field: a change that landed and was read stands in the next edit, and is not made again once somebody took it off", async ({ field, opened: first, theirs, steps, ends, without }) => {
+      const remote = await opened(theirs);
+      await step(remote.writer, field, steps[0], first);
+      expect(holds(remote, field)).toEqual(ends[0]);
+      await step(remote.writer, field, steps[1], steps[0]);
+      expect(holds(remote, field)).toEqual(ends[1]);
+      remote.change(theirs, later(120));
+      await poll(remote);
+      await step(remote.writer, field, steps[1], steps[0]);
+      expect(holds(remote, field)).toEqual(without);
+    });
+
+    test.each(OWN)("$field: a change whose answer was lost is kept in the question about the next edit", async ({ field, opened: first, theirs, steps, ends }) => {
+      const remote = await opened(theirs);
+      remote.inTheWay.writing = () => {
+        throw new Error("died");
+      };
+      await step(remote.writer, field, steps[0], first);
+      remote.inTheWay.writing = undefined;
+      setSystemTime(new Date(later(300)));
+      expect((await refusal(step(remote.writer, field, steps[1], steps[0]))).conflicts).toMatchObject([{ mine: ends[1], theirs: ends[0] }]);
+    });
+
+    test.each(OWN)("$field: a change the user took back is not made again", async ({ field, opened: first, theirs, steps, without }) => {
+      const remote = await opened(theirs);
+      await step(down, field, steps[0], first);
+      await edit(remote.writer, { take_remote: [field] });
+      await step(remote.writer, field, steps[1], steps[0]);
+      expect(holds(remote, field)).toEqual(without);
+    });
+
+    test.each(OWN)("$field: a change that the user's own edit from an older page took off is kept, as with no base", async ({ field, opened: first, steps }) => {
+      const remote = await opened({});
+      const [other, all] = field === "body" ? [OPENED.replace("End", "Other end"), paragraphs("My intro", "My middle", "Other end")] : [["ann", "cy"], ["ann", "cy", "me1", "me2"]];
+      during(remote, "write", () => step(down, field, other, first));
+      await step(remote.writer, field, steps[0], first);
+      await syncTwice(remote);
+      expect(holds(remote, field)).toEqual(other);
+      await step(remote.writer, field, steps[1], steps[0]);
+      expect(holds(remote, field)).toEqual(all);
+    });
+
+    test("assignees: each name of the change is judged by itself, by who took it out", async () => {
+      const remote = await opened({ assignees: logins("ann", "bo", "cy") });
+      const first = ["ann", "bo", "me1"];
+      during(remote, "write", () => step(down, "assignees", ["ann", "bo", "cy", "di"], ["ann", "bo", "cy"]));
+      await step(remote.writer, "assignees", first, ["ann", "bo", "cy"]);
+      remote.change({ assignees: logins("ann", "bo") }, later(120));
+      await syncTwice(remote);
+      expect(holds(remote, "assignees")).toEqual(["ann", "bo", "cy", "di"]);
+      await step(remote.writer, "assignees", [...first, "me2"], first);
+      expect(holds(remote, "assignees")).toEqual(["ann", "bo", "di", "me2"]);
+    });
+
+    test.each(OWN)("$field: a change that the late answer to an older send took out of the record is kept", async ({ field, opened: first, steps }) => {
+      const remote = await opened({});
+      remote.inTheWay.write = async () => {
+        remote.inTheWay.write = undefined;
+        remote.change(field === "body" ? { body: steps[0] } : { assignees: logins(...(steps[0] as string[])) }, later(0));
+        const answer = ok(remote.issue());
+        await step(remote.writer, field, steps[1], steps[0]);
+        await poll(remote);
+        return answer;
+      };
+      await step(remote.writer, field, steps[0], first);
+      const last = steps[2]!;
+      await step(remote.writer, field, last, steps[1]);
+      await syncTwice(remote);
+      expect(holds(remote, field)).toEqual(last);
+    });
+  });
+});

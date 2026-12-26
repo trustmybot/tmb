@@ -305,6 +305,34 @@ describe("what the user changes there", () => {
     expect((await detail(id)).issue["labels"]).toContain("area/tests");
   });
 
+  for (const when of ["before the refused pick", "after it"] as const) {
+    test(`a label somebody else added ${when} stays when the refused list is put right`, async () => {
+      const id = withStore((store) => store.createIssue(HUMAN, { title: `Marked ${when}`, body: "", labels: ["old one"] }));
+      // The edit route refuses a list that keeps the old label, so theirs goes to the record itself.
+      const other = Bun.serve({
+        port: 0,
+        fetch: () => {
+          withStore((store) => store.updateIssue(PLANNER, id, { labels: ["old one", "decision/needs-human"] }));
+          return new Response("ok", { headers: { "access-control-allow-origin": "*" } });
+        },
+      });
+      const theirs: NewIssueAction = { recordEditedElsewhere: String(other.url) };
+      const refused: NewIssueAction[] = [{ menu: "Labels", pick: "area/tests" }, { wait: "Not saved: old one, area/tests." }];
+      const readAgain: NewIssueAction[] = [{ menu: "Assignees", pick: "MOmona" }, { wait: "Assignees saved" }];
+      const orders: Record<typeof when, NewIssueAction[]> = {
+        "before the refused pick": [theirs, ...refused],
+        "after it": [...refused, theirs, ...readAgain],
+      };
+      try {
+        const view = (await page(id, [{ wait: "Choose labels" }, ...orders[when], { menu: "Labels", pick: "old one" }, { wait: "Labels saved" }])).at(-1)!;
+        expect(view.alerts).toEqual([]);
+        expect((await detail(id)).issue["labels"]).toEqual(["decision/needs-human", "area/tests", "status/triage"]);
+      } finally {
+        await other.stop(true);
+      }
+    });
+  }
+
   test("a mirrored issue's labels are refused with what to do instead", async () => {
     const refused = await edit(ids.mirroredIssueId, { priority: "high" });
     expect(refused.status).toBe(409);
@@ -500,6 +528,81 @@ describe("a choice made while another change of the issue is being saved", () =>
     expect(sentIn(views.at(-1)!)).toEqual([["edit", { type: "feature" }], ["edit", { assignees: ["zax"] }]]);
     expect(views.at(-1)!.sections["Priority"]).toContain("Priority: Low");
     expect((await detail(id)).issue).toMatchObject({ type: null, priority: "low", assignees: ["zax"] });
+  });
+
+  describe("of a list somebody else changes meanwhile", () => {
+    const holding = (title: string, assignees: string[]) => withStore((store) => store.createIssue(HUMAN, { title, body: "", assignees }));
+    const elsewhere = (id: string, assignees: string[]): NewIssueAction => ({ issueEditedElsewhere: id, fields: { assignees } });
+    const pickMona: NewIssueAction[] = [{ menu: "Assignees", pick: "MOmona" }];
+    const listsSent = (view: NewIssueView) => view.writes.map(({ body }) => body["assignees"]);
+    const timesSent = (view: NewIssueView) => new Set(view.writes.map(({ body }) => body["updated_at"])).size;
+
+    test("is saved beside what they added and removed, with one write", async () => {
+      const id = holding("Two people at once", ["zax", "gone"]);
+      const view = (await page(id, [{ wait: "gone" }, elsewhere(id, ["zax", "ann"]), ...pickMona, { wait: "Assignees saved" }])).at(-1)!;
+      expect(listsSent(view)).toEqual([["zax", "ann", "mona"]]);
+      expect((await detail(id)).issue["assignees"]).toEqual(["zax", "ann", "mona"]);
+    });
+
+    test("is worked out again over a new read when the issue changed on the way", async () => {
+      const id = holding("Changed on the way", ["zax"]);
+      const view = (await page(id, [{ wait: "ZAzax" }, { holdWrites: true }, ...pickMona, { waitForWrites: 1 }, elsewhere(id, ["ann"]), { release: "oldest" }, { waitForWrites: 2 }, { release: "oldest" }, { wait: "Assignees saved" }])).at(-1)!;
+      expect(listsSent(view)).toEqual([["zax", "mona"], ["ann", "mona"]]);
+      expect(timesSent(view)).toBe(2);
+      expect((await detail(id)).issue["assignees"]).toEqual(["ann", "mona"]);
+    });
+
+    test("is refused after three sends that each came too late, and nothing of theirs is lost", async () => {
+      const id = holding("Changed again and again", ["zax"]);
+      const late = (sends: number, assignees: string[]): NewIssueAction[] => [{ waitForWrites: sends }, elsewhere(id, assignees), { release: "oldest" }];
+      const view = (await page(id, [{ wait: "ZAzax" }, { holdWrites: true }, ...pickMona, ...late(1, ["ann"]), ...late(2, ["ben"]), ...late(3, ["cat"]), { wait: "your choice was not saved" }])).at(-1)!;
+      expect(listsSent(view)).toEqual([["zax", "mona"], ["ann", "mona"], ["ben", "mona"]]);
+      expect(timesSent(view)).toBe(3);
+      expect(view.running).toBe(0);
+      expect((await detail(id)).issue["assignees"]).toEqual(["cat"]);
+    });
+
+    for (const { menu, field, first, second } of [
+      { menu: "Assignees", field: "assignees", first: { pick: "MOmona", value: "mona" }, second: { pick: "ZAzax", value: "zax" } },
+      { menu: "Labels", field: "labels", first: { pick: "area/tests", value: "area/tests" }, second: { pick: "decision/needs-human", value: "decision/needs-human" } },
+    ] as const) {
+      /** Picks both, the second while the first is being saved, and has somebody else set the list once the first is saved. */
+      const pickBoth = async (id: string, theirs: string[]) => {
+        const views = await page(id, [
+          { wait: "Choose labels" },
+          { holdWrites: true },
+          { menu, pick: first.pick },
+          { menu, pick: second.pick },
+          { release: "oldest" },
+          { waitForWrites: 2 },
+          { issueEditedElsewhere: id, fields: { [field]: theirs } },
+          { release: "oldest" },
+          { waitForWrites: 3 },
+          { release: "oldest" },
+          { wait: `${menu} saved` },
+        ]);
+        expect(views.at(-1)!.alerts).toEqual([]);
+        return (await detail(id)).issue[field] as string[];
+      };
+
+      test(`a second pick of ${field} leaves their removal of the first, saved one`, async () => {
+        const saved = await pickBoth(issueNamed(`Cleared ${field}`), []);
+        expect(saved).toContain(second.value);
+        expect(saved).not.toContain(first.value);
+      });
+
+      test(`a second pick of ${field} leaves their return of what the first took off`, async () => {
+        const id = withStore((store) => store.createIssue(HUMAN, { title: `Returned ${field}`, body: "", [field]: [first.value] }));
+        expect(await pickBoth(id, [first.value])).toEqual(expect.arrayContaining([first.value, second.value]));
+      });
+    }
+
+    test("is not sent and counts as saved when they made the same choice", async () => {
+      const id = holding("The same choice", ["zax"]);
+      const view = (await page(id, [{ wait: "ZAzax" }, elsewhere(id, ["zax", "mona"]), ...pickMona, { wait: "Assignees saved" }])).at(-1)!;
+      expect(view.writes).toEqual([]);
+      expect(view.sections["Assignees"]).toContain("MOmona");
+    });
   });
 
   test("Close Issue waits for it, and closes the issue it left", async () => {
