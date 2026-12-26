@@ -6,20 +6,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { main, type Io } from "../../../../scripts/price-list/index.ts";
 import { parseFile } from "../../../../scripts/price-list/file.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ECB_FEED, GOOGLE_PRICING, OPENAI_PRICING, OPENROUTER_MODELS } from "./fixtures.ts";
+import { GOOGLE_PRICING, OPENAI_PRICING, SAVED_PAGES } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
 const OPENAI = "https://developers.openai.com/api/docs/pricing.md";
 const GOOGLE = "https://aistudio.google.com/docs/pricing.md";
-const PAGES: Record<string, string> = {
-  "https://platform.claude.com/docs/en/about-claude/pricing.md": ANTHROPIC_PRICING,
-  "https://platform.claude.com/docs/en/about-claude/model-deprecations.md": ANTHROPIC_DEPRECATIONS,
-  [OPENAI]: OPENAI_PRICING,
-  [GOOGLE]: GOOGLE_PRICING,
-  "https://openrouter.ai/api/v1/models": OPENROUTER_MODELS,
-  "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml": ECB_FEED("2026-12-19"),
-};
 
 const DAY_1 = "2026-12-21T17:17:00.000Z";
 const DAY_2 = "2026-12-22T17:17:00.000Z";
@@ -30,7 +22,7 @@ function setup() {
   const file = path.join(dir, "prices.json");
   const err: string[] = [];
   const io = (over: Record<string, string>, time: string): Io => ({
-    fetchText: async (url) => over[url] ?? PAGES[url]!,
+    fetchText: async (url) => over[url] ?? SAVED_PAGES[url]!,
     fetchArchived: async (url) => {
       throw new Error(`the daily read asked the archive for ${url}`);
     },
