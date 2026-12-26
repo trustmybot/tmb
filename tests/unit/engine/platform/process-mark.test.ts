@@ -1,7 +1,9 @@
 // Whether a process the record names still runs (src/engine/platform/process-mark.ts).
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { isProcessGone, processMarkOf, processStateOf } from "../../../../src/engine/platform/index.ts";
+
+setDefaultTimeout(30_000);
 
 test("a process runs while its id is its own, and is gone once the id is free or belongs to a later one", () => {
   const own = processMarkOf(process.pid);

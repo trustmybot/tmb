@@ -3,7 +3,7 @@
 // names the process running the suite, and `<file>.last` holds what the last run gave, for the calls that waited for it.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type LockHolder, newId, processStartedAt, readLock, takeLock } from "../platform/index.ts";
+import { type LockHolder, newId, processStartedAt, readLock, START_ROUNDING_MS, takeLock } from "../platform/index.ts";
 
 /** Why a run gave nothing to compare. */
 type Problem = { problem: string };
@@ -16,8 +16,6 @@ type LastRun<T> = { id: string; uncompared: boolean; result: T | Problem };
 const POLL_MS = 100;
 /** How long past its limit a run may still be stopping before its lock counts as left. */
 const STOPPING_MS = 60_000;
-/** The OS gives a process's start in whole seconds: one that started this much after a lock was made did not make it. */
-const START_ROUNDING_MS = 2_000;
 
 const lockOf = (file: string): string => `${file}.lock`;
 const lastOf = (file: string): string => `${file}.last`;
