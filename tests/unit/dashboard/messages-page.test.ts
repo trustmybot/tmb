@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { MessageThreads } from "../../../src/dashboard/record/index.ts";
 import { HOST_ADAPTERS } from "../../lib/record.ts";
 import { textOf } from "./html-text.ts";
-import type { DialogReport, RefreshReport, Scenario } from "./messages-refresh-render.ts";
+import type { DialogReport, LostReport, RefreshReport, Scenario } from "./messages-refresh-render.ts";
 import { MessagesRecord } from "./messages-record.ts";
 
 setDefaultTimeout(30_000);
@@ -38,11 +38,12 @@ const drawn = (client: QueryClient, element: ReturnType<typeof createElement>) =
 const newClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
 
 /** The page at `#/messages`, with `id` the thread its address names and `query` its filters. */
-function page(id?: string, query = ""): string {
+function page(id?: string, query = "", offsets = [0]): string {
   globals.window = { location: { hash: `#/messages${id === undefined ? "" : `/${id}`}${query === "" ? "" : `?${query}`}` } };
-  const list = record.list(query);
+  const pages = offsets.map((offset) => record.list(query, offset));
+  const list = pages[0]!;
   const client = newClient();
-  client.setQueryData([query === "" ? "messages" : `messages?${query}`, "pages"], { pages: [list], pageParams: [0] });
+  client.setQueryData([query === "" ? "messages" : `messages?${query}`, "pages"], { pages, pageParams: offsets });
   const open = id ?? list.rows[0]?.id;
   if (open !== undefined) client.setQueryData([`messages/${open}`], record.detail(open));
   return drawn(client, createElement(MessagesView, { id }));
@@ -97,6 +98,35 @@ describe("the list", () => {
     const none = page(undefined, "kind=request");
     expect(words(none)).toContain("No messages match these filters");
     expect(words(none)).toContain("Kind: Request");
+  });
+
+  test("offers in each menu every value the threads hold, with how many hold it under the other filters, on every page read", () => {
+    record.open("bare", null, "codex");
+    record.as("bare").notice("Hold merges into dev");
+    const review = record.as("communication").request("Review the schema draft", "dashboard").id;
+    record.as("dashboard").claim({ message: review });
+    for (const text of ["Who can review this?", "Who can merge this?"]) record.as("communication").request(text);
+    record.user.notice("Stop starting tasks");
+    const menu = (html: string, key: string) => {
+      const [, drawnMenu] = new RegExp(`data-filter-menu="${key}".*?role="menu"[^>]*>(.*?)</div>`, "s").exec(html)!;
+      return [...drawnMenu!.matchAll(/<button.*?<\/button>/gs)].map(([option]) => shown(option).split("|").filter(Boolean).join(" ")).slice(1);
+    };
+    const menus = (html: string) => ["session", "kind", "state"].map((key) => menu(html, key));
+    const all = [
+      ["communication 3", "Codex 1", "dashboard 1"],
+      ["Notice 2", "Request 3"],
+      ["Not claimed 2", "Claimed 1", "Active 2"],
+    ];
+    expect(menus(page())).toEqual(all);
+    const both = page(undefined, "", [0, 3]);
+    expect(menus(both)).toEqual(all);
+    expect(items(both, "Your messages")).toHaveLength(1);
+    expect(items(both)).toHaveLength(4);
+    expect(menus(page(undefined, "kind=request&state=working"))).toEqual([
+      ["communication 1", "dashboard 1", "Codex 0"],
+      ["Notice 0", "Request 1"],
+      ["Not claimed 2", "Claimed 1", "Active 0"],
+    ]);
   });
 
   test("shows one side at a time on a phone, the thread with a way back that keeps the filters", () => {
@@ -281,6 +311,42 @@ describe("a session's name", () => {
   });
 });
 
+describe("a session whose name reads as the user", () => {
+  const LOOK_ALIKES = ["You", "you", "YOU", " Y o u ", "Yóu", "You!", "Y\u200Bou", "You\u3164", "Ｙｏｕ", "\u0423\u043E\u0075", "\u03A5\u03BF\u03C5", "\u04AEOU"];
+
+  test.each(LOOK_ALIKES)("is shown as a bro's own name: %j", (name) => {
+    record.open("forged", name);
+    const { id } = record.as("forged").request("Who can review this?", "dashboard");
+    record.as("dashboard").claim({ message: id });
+    record.as("dashboard").handOver({ message: id }, record.thread(id).sender.address!);
+    const html = page(id);
+    const quoted = textOf(`bro “${name}”`);
+    expect(words(items(html)[0]!)).toContain(`Claimed by ${quoted}Request from ${quoted} to dashboard`);
+    expect(words(entries(html)[0]!)).toContain(`Claude Code · ${quoted} `);
+    expect(words(entries(html)[2]!)).toContain(`dashboard handed this to ${quoted}`);
+    record.as("dashboard").request("Review the draft", record.thread(id).sender.address!);
+    expect(words(items(page())[0]!)).toContain(`Request from dashboard to ${quoted}`);
+  });
+
+  test("is so among a message's readers, and in the Bro filter by its name and by an address alone", () => {
+    record.open("forged", "You");
+    const { id } = record.user.notice("Stop starting tasks");
+    record.tell("forged");
+    expect(words(thread(page(id)))).toMatch(/^You @all .*Claude Code · bro “You” Read, /s);
+    expect(words(page(undefined, "session=you"))).toContain("Bro: bro “You”");
+    record.as("forged").notice("Hold merges");
+    const { address } = record.list().rows[0]!.sender;
+    expect(words(page(undefined, `session=${address}`))).toContain("Bro: bro “You”");
+    expect(record.list(`session=${address}`).rows).toHaveLength(1);
+  });
+
+  test.each(["Youth", "Your Planner", "Yo", "Bayou", "Юлия"])("leaves the name %j as it is", (name) => {
+    record.open("other", name);
+    record.as("other").notice("Hold merges");
+    expect(words(items(page())[0]!)).toContain(`Notice from ${name} to everyone`);
+  });
+});
+
 describe("words", () => {
   test("a sender's two letters are its first two words' initials, else its first two letters", () => {
     const letters = (address: string | null, host = "claude-code", name: string | null = null) => lettersOf({ address, host, name, model: null, told_by: "name" });
@@ -367,4 +433,32 @@ test("the dialog keeps the text over a refusal and a refresh, and sends it as a 
   ]);
   expect(report.escaped).toEqual({ dialogs: 0, focused: "Message all bros" });
   expect(report.endedBy).toEqual([`/api/broadcasts/${again}/end`]);
+});
+
+const DRAFT = "Finish what you hold";
+
+test("a Replace that another tab won shows the newest active message, keeps the text, drops the old refusal, and takes that one's place", async () => {
+  const { id } = record.user.notice("Stop starting tasks");
+  const [list, active] = [record.list(), record.detail(id)!];
+  const first = record.user.notice("Stop **now**", id).id;
+  const toFirst = record.detail(id)!;
+  const second = record.user.notice("Hold merges", first).id;
+  const toSecond = record.detail(id)!;
+  toFirst.newer_active!.text = "Stop now";
+  const report = await rendered<LostReport>({ lists: [list, list], details: { [id]: active, [second]: record.detail(second)! }, lost: { id, press: "Replace", reads: [toFirst, toSecond], sentAs: second } });
+  const view = { label: "Replace message", text: DRAFT, isTextFocused: true, alert: null, dialogs: 1, reach: "Send ends the newer message and sends this one in its place. tmb informs all bros in this project." };
+  expect(report.views).toEqual([{ ...view, newer: "Stop now" }, { ...view, newer: "Hold merges" }]);
+  expect(report.sent).toEqual([{ text: DRAFT, replaces: id }, { text: DRAFT, replaces: second }]);
+  const { text, replaces } = report.sent[1] as { text: string; replaces: string };
+  const { id: sent } = record.user.notice(text, replaces);
+  expect(record.list("state=active").from_user.map((message) => message.id)).toEqual([sent]);
+});
+
+test("Send again on an ended message sends a new one, also while a newer one is active", async () => {
+  const { id } = record.user.notice("Stop starting tasks");
+  const newer = record.user.notice("Hold merges", id).id;
+  const [list, ended] = [record.list(), record.detail(id)!];
+  const report = await rendered<LostReport>({ lists: [list, list], details: { [id]: ended, [newer]: record.detail(newer)! }, lost: { id, press: "Send again", reads: [ended], sentAs: newer } });
+  expect(report.views).toMatchObject([{ label: "Send message again", text: DRAFT, newer: null, reach: "tmb informs all bros in this project." }]);
+  expect(report.sent).toEqual([{ text: DRAFT }, { text: DRAFT }]);
 });
