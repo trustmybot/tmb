@@ -2,7 +2,7 @@
 // asked by a planner on one host, and the tmb command it answers with, which runs what the other host's real adapter builds.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
-import { readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
+import { defaultRoleModel, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import { hostStartPlan, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { context, HUMAN, project, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
 
@@ -32,6 +32,20 @@ test.each(HOST_ADAPTERS.map(({ id }) => id))("%s is given the model and the effo
   expect(named.asked).toEqual(pair);
   expect(readSettings(store).role_models).toEqual(stored);
   expect(hostStartPlan(store, project, request)).toEqual(before);
+});
+
+/** What `tmb role start` runs a worker on with the pair init writes for the host. */
+const DEFAULT_WORDS: Record<string, string> = {
+  "claude-code": "--model claude-opus-5-6 --effort medium",
+  codex: "-m gpt-6.2-sol -c model_reasoning_effort=medium",
+  antigravity: "--model gemini-4-neon-medium --effort medium",
+};
+
+test.each(HOST_ADAPTERS)("$id starts a worker on the first pair its adapter recommends", (host) => {
+  writeSetting(store, HUMAN, "host_roles", { [host.id]: "planner" });
+  writeSetting(store, HUMAN, "role_models", { [host.id]: { worker: defaultRoleModel(host.recommendModels, "worker")! } });
+  const { id } = taskStart(store, { kind: "agent", role: "planner", host: host.id }, spec(), context());
+  expect(hostStartPlan(store, project, { role: "worker", prompt: `task_id=${id}`, host: host.id }).argv.join(" ")).toContain(DEFAULT_WORDS[host.id]!);
 });
 
 for (const planner of HOST_ADAPTERS) {
