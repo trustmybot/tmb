@@ -104,6 +104,9 @@ describe("the rules, first match first", () => {
     expect(routedTo()).toEqual({ b: "named", c: "named" });
     comment(id, "bro:billing as a member", "MEMBER");
     expect(routedTo()).toEqual({ b: "named" });
+    writeSetting(store, HUMAN, "account", "zax");
+    comment(id, "bro:billing as the account", "NONE", "zax");
+    expect(routedTo()).toEqual({ b: "named" });
     comment(id, "bro:billing as a stranger", "NONE");
     expect(routedTo()).toEqual({ a: "doing" });
     note(id, "bro:nobody and embro:billing");
