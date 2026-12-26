@@ -2,9 +2,12 @@
 // adds them to a version-68 record (trustmybot/tmb#1146).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { renameSync } from "node:fs";
 import { type DeliveryRule, type Message, type MessageState, openStore, SCHEMA_VERSION, type SessionNameSource, SHAPE_WRITER_KEY, type Store, ValueError } from "../../../../src/engine/record/index.ts";
 import type { EventLog } from "../../../../src/engine/record/event-log.ts";
+import { runStep, SCHEMA_STEPS } from "../../../../src/engine/record/schema.ts";
 import { SessionRepository } from "../../../../src/engine/record/sessions.ts";
+import { upgradeUserNotices } from "../../../../src/engine/record/upgrade-user-notices.ts";
 import { dbPath, downgradeMessagesToV68, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, UNNAMED_SESSION, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -58,6 +61,59 @@ test("a v68 record upgraded keeps every row and both told-through keys, and has 
   expect(peek(rows)).toEqual({ ...old, sessions: old.sessions.map((row) => ({ ...row, ...UNNAMED_SESSION })) });
   expect([store.plannerToldThrough(), store.pendingToldThrough()]).toEqual([told, told]);
   expect(deliveries()).toEqual([]);
+  expectRebuildEqual(store);
+});
+
+test("a record from before the user's notices opens with every message, thread and delivery as it was, and then takes one", () => {
+  const { s, a, b, c, change } = setUp();
+  const notice = s.messages.create(PLANNER, { kind: "notice", fromSession: a, body: "Hold merges" });
+  s.deliveries.add(s.newestEventId()!, [b, c].map((sessionId) => ({ sessionId, messageId: notice.id })));
+  s.deliveries.markTold(b, [s.newestEventId()!]);
+  const lifted = s.messages.create(PLANNER, { kind: "notice", fromSession: b, body: "Over" });
+  s.messages.update(PLANNER, lifted.id, { state: "lifted" });
+  const { request } = s.messages.claimChange(PLANNER, { aboutEvent: change }, b);
+  s.deliveries.add(change, [{ sessionId: a, rule: "all" }]);
+  const answer = s.messages.create(PLANNER, { kind: "answer", threadId: request.id, fromSession: b, toSession: a, body: "Done" });
+  s.deliveries.add(s.newestEventId()!, [{ sessionId: a, messageId: answer.id }]);
+  s.messages.update(PLANNER, request.id, { state: "completed" });
+  s.messages.create(PLANNER, { kind: "request", fromSession: a, toSession: c, issueId: s.createIssue(HUMAN, { title: "Mine", body: "" }), body: "Review it" });
+  s.close();
+  const TABLES = ["issues", "sessions", "events", "messages", "deliveries"];
+  const rows = (db: Database) => Object.fromEntries(TABLES.map((table) => [table, db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all()]));
+  const messagesSchema = (db: Database) => db.query("SELECT type, name, sql FROM sqlite_master WHERE tbl_name IN ('messages', 'deliveries') ORDER BY type, name").all();
+  const held = peek(rows);
+  const fresh = peek(messagesSchema);
+  expect([held.messages!.length, held.deliveries!.length]).toEqual([5, 4]);
+
+  // The record as the build before made it: its own steps, with these rows.
+  const newer = `${dbPath}.newer`;
+  renameSync(dbPath, newer);
+  const before = SCHEMA_STEPS.indexOf(upgradeUserNotices);
+  const db = new Database(dbPath, { create: true });
+  try {
+    for (const step of SCHEMA_STEPS.slice(0, before)) runStep(db, step);
+    db.query("ATTACH ? AS newer").run(newer);
+    db.run("PRAGMA foreign_keys = OFF");
+    for (const table of ["repos", "search", ...TABLES]) {
+      const columns = (db.query("SELECT name FROM pragma_table_info(?)").all(table) as { name: string }[]).map(({ name }) => name).join(", ");
+      db.run(`INSERT INTO main.${table} (${columns}) SELECT ${columns} FROM newer.${table}`);
+    }
+    db.run(`PRAGMA user_version = ${before}`);
+    expect(() => db.run("UPDATE messages SET from_session = NULL")).toThrow("NOT NULL");
+  } finally {
+    db.close();
+  }
+
+  const result = openStore(dbPath, { create: false });
+  if (!result.ok) throw result.error;
+  store = result.store;
+  expect(peek(rows)).toEqual(held);
+  expect(peek(messagesSchema)).toEqual(fresh);
+  expect(peek((now) => now.query("PRAGMA foreign_key_check").all())).toEqual([]);
+  expect(store.messages.thread(request.id).map(({ id }) => id)).toEqual([request.id, answer.id]);
+  const sent = store.messages.create(HUMAN, { kind: "notice", fromSession: null, body: "Hold" });
+  expect(store.messages.activeNotices().map(({ id, fromSession }) => [id, fromSession])).toEqual([[notice.id, a], [sent.id, null]]);
+  expect(() => store!.deliveries.add(change, [{ sessionId: b, messageId: "none" }])).toThrow("FOREIGN KEY");
   expectRebuildEqual(store);
 });
 
@@ -293,6 +349,16 @@ describe("the schema refuses", () => {
   ] as [string, Record<string, string | null>][])("%s", (_, row) => {
     setUp();
     expect(() => insert("messages", message(row))).toThrow("CHECK");
+  });
+
+  test("a message from no session, but for a notice the user made", () => {
+    setUp();
+    const from = (row: Record<string, string | null>) => () => insert("messages", message({ from_session: null, to_session: null, ...row }));
+    const [user, agent] = ['{"kind":"human"}', '{"kind":"agent","role":"planner","host":"human"}'];
+    expect(from({ kind: "notice", state: "active", created_by: user })).not.toThrow();
+    for (const created_by of [agent, "{}"]) expect(from({ kind: "notice", state: "active", created_by })).toThrow("CHECK");
+    expect(from({ kind: "request", state: "submitted", created_by: user })).toThrow("CHECK");
+    expect(from({ kind: "answer", state: null, to_session: "b", created_by: user })).toThrow("CHECK");
   });
 
   test("a delivery with both a rule and a message, or neither", () => {

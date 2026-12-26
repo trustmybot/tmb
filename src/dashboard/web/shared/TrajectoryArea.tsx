@@ -46,7 +46,7 @@ export function rememberTrajectoryPage(page: TrajectoryPage): void {
   }
 }
 
-/** One Trajectory page, or a page under one, beside the side navigation that links all four. */
+/** One Trajectory page, or a page under one, beside the side navigation that links them all. */
 export function TrajectoryArea({ page, children }: { page: TrajectoryPage; children: ReactNode }) {
   return (
     <div className="tmb-beside-side-dock min-w-0 space-y-4">

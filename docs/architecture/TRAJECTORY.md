@@ -1129,7 +1129,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 72` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 73` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1156,7 +1156,7 @@ Every table, and every change to one, meets these requirements.
 
 - **The work's history.** The record exists to keep the history of the work. Every table either records a step in it (a fact) or describes something that takes part in it (a dimension). Anything else does not belong in it: a setting's value is in the config, and a choice is never a column.
 - **Consistency.** A projection table is plural and its record kind is the singular: `tasks` → `task`, `check_runs` → `check_run`. Every projection row carries its id, `created_by` (the JSON actor of its first event) and `created_at` (that event's time). Ids are ULIDs, never autoincrement.
-- **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK, but for the states of [`messages`](#messages): which ones a message may have depends on its kind.
+- **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK, but for two of [`messages`](#messages): which states a message may have depends on its kind, and only the user's notice names no session.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
 - **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `accounts`, `pending_changes`, `remote_guards`, `remotes`, `sync_state`) stay empty without one.
@@ -1216,7 +1216,7 @@ erDiagram
     tasks |o--o{ pull_requests : "carried by"
     sessions |o--o{ sessions : "started"
     sessions |o--o| sessions : "continued by"
-    sessions ||--o{ messages : "sent"
+    sessions |o--o{ messages : "sent"
     sessions |o--o{ messages : "addressed in"
     sessions |o--o{ messages : "holds"
     messages ||--o{ messages : "starts the thread of"
@@ -2041,14 +2041,14 @@ One row per design document, so the planner finds the design whether it lives in
 
 #### `messages`
 
-**One row per message between planner sessions: a notice, a request or an answer** ([COMMUNICATION.md](COMMUNICATION.md)). What it says, who sent it and its thread never change; an updated event may set only `state`, `held_by` and `to_session`. One that ends a message may also carry `why`, the reason, which stays in the event and has no column. Record kind `message`. The planner's tool `session_message` writes it.
+**One row per message to planner sessions: a notice, a request or an answer** ([COMMUNICATION.md](COMMUNICATION.md)). What it says, who sent it and its thread never change; an updated event may set only `state`, `held_by` and `to_session`. One that ends a message may also carry `why`, the reason, which stays in the event and has no column. Record kind `message`. The planner's tool `session_message` writes it, and the dashboard's server writes the user's notices.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `id` | TEXT | PK |  |
 | `thread_id` | TEXT | NOT NULL | FK → `messages.id`. The first message of its thread, itself for that one |
 | `kind` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#messageskind--what-a-message-between-sessions-is) |
-| `from_session` | TEXT | NOT NULL | FK → `sessions.id`. The session that sent it |
+| `from_session` | TEXT | nullable | FK → `sessions.id`. The session that sent it. NULL: the user sent it. CHECK: NULL only on a notice whose `created_by` is the user |
 | `to_session` | TEXT | nullable | FK → `sessions.id`. NULL for every planner session. CHECK: set on an answer |
 | `body` | TEXT | nullable | Its text. CHECK: exactly one of `body` and `about_event` is set |
 | `about_event` | TEXT | nullable | FK → `events.id`. The outside change a request is about. CHECK: only on a request. UNIQUE where it is set and `state` is none of `canceled`, `rejected` and `failed`, so a change is claimed once, and again when its request ended that way |
@@ -2059,6 +2059,7 @@ One row per design document, so the planner finds the design whether it lives in
 
 - **Example.** Two sessions claim one request at the same moment. Each claim reads the row and writes it under one write lock, so the second finds it `working` and is told who holds it.
 - **Example.** A session claims a comment on the remote that every session was told of. That makes a request with the comment's event in `about_event`, `working` and held by that session.
+- **Example.** The user announces something to every session. The notice has no `from_session`, and `created_by` is `{"kind":"human"}`.
 - **Edge case.** The session gives the comment up, and its request ends `failed`. The next claim makes a new request about the same event.
 
 #### `deliveries`

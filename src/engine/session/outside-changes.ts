@@ -568,6 +568,35 @@ export function changeLines(store: Store, eventIds: readonly string[]): Map<stri
   return new Map(store.eventsById(eventIds).map((event) => [event.id, changeLine(store, changeOf(store, event, new Map(), logins, teamsOf), logins).replace(/^- /, "")]));
 }
 
+/**
+ * What an outside change did by its own fields, for a reader that words it itself. `changed` holds the columns it set but for the quiet ones and
+ * those it only filled, `checks` how a pull request's finished checks ended, and `by` the login of who did it, null when the remote named no one.
+ */
+export type ChangeFacts = { event: StoredEvent; changed: Record<string, unknown>; checks: "passed" | "failed" | null; isUser: boolean; by: string | null };
+
+/** The login of who made the change: the account its event names, else the writer of a post that is new or whose text changed. */
+function doerOf(store: Store, { event, data }: Change, logins: LoginsByRepo): string | null {
+  if (event.recordKind === "pull_request_review") return reviewWriterOf(store, { ...columnsBefore(store, event), ...event.data }, logins).login;
+  if ("thread_resolved" in data && typeof event.data.thread_resolved_by === "string") return event.data.thread_resolved_by;
+  const account = event.actor.kind === "tmb" ? (event.actor.remote ?? null) : null;
+  const isWriters = event.type === "created" || (event.recordKind === "comment" && "body" in data);
+  return account ?? (isWriters ? (eventWriter(store, event, logins)?.login ?? null) : null);
+}
+
+/** What each of these events did; one the record lacks has none. */
+export function changeFacts(store: Store, eventIds: readonly string[]): Map<string, ChangeFacts> {
+  if (eventIds.length === 0) return new Map();
+  const { logins, teamsOf } = newsContext(store);
+  return new Map(
+    store.eventsById(eventIds).map((event) => {
+      const change = changeOf(store, event, new Map(), logins, teamsOf);
+      const isChecked = event.recordKind === "pull_request" && finishedChecks(store, event);
+      const checks = !isChecked ? null : event.data.checks === CHECKS_PASSED ? "passed" : "failed";
+      return [event.id, { event, changed: change.data, checks, isUser: event.actor.kind === "human", by: doerOf(store, change, logins) }];
+    }),
+  );
+}
+
 /** What the line of a change says of its claim: who has it, or, when it is not this session's alone, how to claim it. */
 function claimOf(store: Store, own: Delivery, isShared: boolean): string {
   const request = store.messages.ofChange(own.eventId);

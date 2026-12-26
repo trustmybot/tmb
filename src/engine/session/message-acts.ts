@@ -2,10 +2,11 @@
 // and whom it is delivered to. Each act and its deliveries are one write, so nothing is told before it is in the record, and two claims
 // at once are read one after the other.
 import { HandlerError } from "../platform/index.ts";
-import { type Actor, type Message, type MessageState, PLANNER_ROLE, type Session, sessionOfActor, type Store } from "../record/index.ts";
+import { type Actor, isFromUser, type Message, type MessageState, PLANNER_ROLE, type Session, sessionOfActor, type Store } from "../record/index.ts";
 import { addressOf, type ListedSession, listSessions, oneWordName, readHostNames, type SessionNames } from "./addresses.ts";
 import { changeLines, POST_RULES, takeOutsideChanges } from "./outside-changes.ts";
-import { NOT_THE_USER } from "./message-news.ts";
+import { whoseWords } from "./message-news.ts";
+import { isHolderGone, messageSteps, readersOf, sessionsNow } from "./message-reads.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 import { takePendingNews } from "./pending-news.ts";
 import { routeOutsideChanges } from "./routing.ts";
@@ -14,12 +15,17 @@ import { hearsAtTurns } from "../workspace/index.ts";
 /** The most characters of a message's text: with its section's head it fits the text a host takes in one turn. */
 export const MESSAGE_TEXT_MAX = 4_000;
 
+/** How the tool names the user as a sender: two words, which no address is. */
+const THE_USER = "the user";
+
 /** A message as the tool shows it, with sessions by their addresses. */
 export type ShownMessage = {
   id: string;
   thread: string;
   kind: Message["kind"];
   from: string;
+  /** Left out on a session's message. */
+  from_user?: true;
   /** Null for every planner session. */
   to: string | null;
   text?: string;
@@ -78,7 +84,7 @@ export class MessageActs {
       const shown = this.shownAll([...notices, ...requests.map(({ request }) => request)], isOpen);
       const changes = this.takeChanges();
       return {
-        note: this.noteFor(requests.map(({ request }) => request)),
+        note: this.noteFor([...notices, ...requests.map(({ request }) => request)]),
         ...(changes === "" ? {} : { changes }),
         sessions,
         notices: shown.slice(0, notices.length),
@@ -149,12 +155,14 @@ export class MessageActs {
     return this.act("own", () => {
       const answered = this.message(id);
       const request = this.store.messages.get(answered.threadId)!;
-      if (request.kind === "notice") throw refused(`notice ${request.id} takes no answer; send a request to ${this.name(request.fromSession)} instead`);
+      if (isFromUser(request)) throw refused(`notice ${request.id} is from the user and takes no answer; tell the user in this session's own chat instead`);
+      const sender = request.fromSession!;
+      if (request.kind === "notice") throw refused(`notice ${request.id} takes no answer; send a request to ${this.name(sender)} instead`);
       const completes = request.state === "working" && request.heldBy === this.me;
       const isIn = completes || request.toSession === null || request.toSession === this.me || this.knowing(request).includes(this.me);
-      if (!isIn) throw refused(`request ${request.id} is between ${this.name(request.fromSession)} and ${this.name(request.toSession!)}, and this session is not in its thread`);
-      const others = [answered.fromSession, request.fromSession, request.heldBy, request.toSession].filter((session) => session !== null && session !== this.me);
-      const target = completes && request.fromSession !== this.me ? request.fromSession : others[0];
+      if (!isIn) throw refused(`request ${request.id} is between ${this.name(sender)} and ${this.name(request.toSession!)}, and this session is not in its thread`);
+      const others = [answered.fromSession, sender, request.heldBy, request.toSession].filter((session) => session !== null && session !== this.me);
+      const target = completes && sender !== this.me ? sender : others[0];
       if (target === undefined && !completes) throw refused(`no other session is in the thread of request ${request.id} yet, so nobody would read the answer; end the request and send a new one to change what it asks`);
       const message = this.store.messages.create(this.actor, { kind: "answer", fromSession: this.me, threadId: request.id, body: checkedText(text), toSession: target ?? this.me });
       if (completes) {
@@ -202,17 +210,14 @@ export class MessageActs {
       if (isEnded(message)) throw refused(`${message.kind} ${message.id} has ended already (${message.state})`);
       const state = this.endOf(message);
       if (why === undefined && message.kind === "request") throw new HandlerError("invalid_input", "session_message end of a request needs text: why it ends, which the other session is told");
-      const knowing = this.knowing(message);
-      this.store.messages.update(this.actor, message.id, { state }, why);
-      // One not told of it yet is told of neither.
-      this.store.deliveries.removeUntoldOf(message.id);
-      this.tell(message, knowing);
+      endMessage(this.store, this.actor, message, state, why);
       return { message };
     });
   }
 
   /** How this session ends the message, by what it is to it. */
   private endOf(message: Message): MessageState {
+    if (message.fromSession === null) throw refused(`notice ${message.id} is the user's, so no session ends it: the user ends it on the dashboard`);
     const sender = this.name(message.fromSession);
     if (message.kind === "notice") {
       if (message.fromSession === this.me || !this.openNow()(message.fromSession)) return "lifted";
@@ -252,6 +257,10 @@ export class MessageActs {
   private openNow(): (session: string) => boolean {
     const open = new Set(plannerSessionsNow(this.store, this.me, this.signs).open.map(({ id }) => id));
     return (session) => open.has(session);
+  }
+
+  private sender(session: string | null): string {
+    return session === null ? THE_USER : this.name(session);
   }
 
   private name(session: string): string {
@@ -309,22 +318,12 @@ export class MessageActs {
     return found;
   }
 
-  /** The sessions that know of the message: those told of it or of the change it is about, and those that acted on it. */
-  private knowing({ id, aboutEvent }: Message): string[] {
-    const { deliveries } = this.store;
-    const told = [...deliveries.ofMessage(id), ...(aboutEvent === null ? [] : deliveries.ofEvents([aboutEvent]))].filter(({ toldAt }) => toldAt !== null);
-    return this.sessionsNow([...told, ...this.store.history(id).map(({ actor }) => ({ sessionId: sessionOfActor(actor) }))]);
+  private knowing(message: Message): string[] {
+    return knowingOf(this.store, message);
   }
 
-  /** The sessions these name, each once, or those that carry them on after a clear. */
-  private sessionsNow(named: readonly { sessionId: string | null }[]): string[] {
-    return unique(named.map(({ sessionId }) => sessionId && this.store.sessions.newestOf(sessionId)));
-  }
-
-  /** Delivers the message's newest act to these sessions, but for the one that made it. */
   private tell({ id }: Message, sessions: readonly (string | null)[]): void {
-    const event = this.store.history(id).at(-1)!.id;
-    this.store.deliveries.add(event, unique(sessions).filter((session) => session !== this.me).map((sessionId) => ({ sessionId, messageId: id })));
+    deliverNewest(this.store, id, sessions);
   }
 
   /** Takes back what the session was not told yet of the request and its change, as the act that follows says it. */
@@ -334,26 +333,25 @@ export class MessageActs {
   }
 
   private noteFor(messages: readonly Message[]): string {
-    return messages.some(({ aboutEvent }) => aboutEvent !== null) ? `${NOT_THE_USER} ${POST_RULES}` : NOT_THE_USER;
+    return messages.some(({ aboutEvent }) => aboutEvent !== null) ? `${whoseWords(messages)} ${POST_RULES}` : whoseWords(messages);
   }
 
   private shownAll(messages: readonly Message[], isOpen: (session: string) => boolean): ShownMessage[] {
     const lines = changeLines(this.store, unique(messages.map(({ aboutEvent }) => aboutEvent)));
     return messages.map((message) => {
-      const deliveries = this.store.deliveries.ofMessage(message.id);
-      const read = this.sessionsNow(deliveries.filter(({ toldAt }) => toldAt !== null));
-      const unread = this.sessionsNow(deliveries).filter((session) => !read.includes(session));
+      const { read, unread } = readersOf(this.store, message.id);
       return {
         id: message.id,
         thread: message.threadId,
         kind: message.kind,
-        from: this.name(message.fromSession),
+        from: this.sender(message.fromSession),
+        ...(isFromUser(message) ? { from_user: true as const } : {}),
         to: message.toSession === null ? null : this.name(message.toSession),
         ...(message.aboutEvent === null ? { text: message.body! } : { change: { id: message.aboutEvent, line: lines.get(message.aboutEvent) ?? "" } }),
         ...(message.issueId === null ? {} : { issue_id: message.issueId }),
         ...(message.state === null ? {} : { state: message.state }),
         ...(message.heldBy === null ? {} : { held_by: this.name(message.heldBy) }),
-        ...(message.state === "working" && !isOpen(message.heldBy!) ? { holder_gone: true as const } : {}),
+        ...(isHolderGone(message, isOpen) ? { holder_gone: true as const } : {}),
         sent_at: message.createdAt,
         read_by: read.map((session) => this.name(session)),
         unread_by: unread.map((session) => this.name(session)),
@@ -362,23 +360,44 @@ export class MessageActs {
   }
 
   private stepsOf(id: string): Step[] {
-    return this.store
-      .history(id)
+    return messageSteps(this.store, id)
       .slice(1)
-      .map(({ at, actor, data: { state, held_by, to_session, why } }) => ({
+      .map(({ at, by, state, heldBy, to, why }) => ({
         at,
-        by: this.name(sessionOfActor(actor)!),
+        by: this.sender(by),
         ...(state === undefined ? {} : { state }),
-        ...(typeof held_by === "string" ? { held_by: this.name(held_by) } : {}),
-        ...(typeof to_session === "string" ? { to: this.name(to_session) } : {}),
+        ...(heldBy === undefined ? {} : { held_by: this.name(heldBy) }),
+        ...(to === undefined ? {} : { to: this.name(to) }),
         ...(why === undefined ? {} : { why }),
       }));
   }
 }
 
-const isEnded = ({ state }: Message): boolean => state !== "active" && state !== "submitted" && state !== "working";
+export const isEnded = ({ state }: Message): boolean => state !== "active" && state !== "submitted" && state !== "working";
 
-function checkedText(text: string): string {
+/** The sessions that know of the message: those told of it or of the change it is about, and those that acted on it. */
+function knowingOf(store: Store, { id, aboutEvent }: Message): string[] {
+  const { deliveries } = store;
+  const told = [...deliveries.ofMessage(id), ...(aboutEvent === null ? [] : deliveries.ofEvents([aboutEvent]))].filter(({ toldAt }) => toldAt !== null);
+  return sessionsNow(store, [...told, ...store.history(id).map(({ actor }) => ({ sessionId: sessionOfActor(actor) }))]);
+}
+
+/** Delivers the message's newest act to these sessions, but for the one that made it. */
+export function deliverNewest(store: Store, id: string, sessions: readonly (string | null)[]): void {
+  const { id: event, actor } = store.history(id).at(-1)!;
+  const maker = sessionOfActor(actor);
+  store.deliveries.add(event, unique(sessions).filter((session) => session !== maker).map((sessionId) => ({ sessionId, messageId: id })));
+}
+
+/** Ends the message and delivers its end to the sessions that know of it; one not told of it yet is told of neither. */
+export function endMessage(store: Store, actor: Actor, message: Message, state: MessageState, why?: string): void {
+  const knowing = knowingOf(store, message);
+  store.messages.update(actor, message.id, { state }, why);
+  store.deliveries.removeUntoldOf(message.id);
+  deliverNewest(store, message.id, knowing);
+}
+
+export function checkedText(text: string): string {
   if (text.length > MESSAGE_TEXT_MAX) throw new HandlerError("invalid_input", `a message's text is at most ${MESSAGE_TEXT_MAX} characters, got ${text.length}; put the rest in a note on an issue and name it`);
   return text;
 }

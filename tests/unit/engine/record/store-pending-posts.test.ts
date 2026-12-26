@@ -1,8 +1,8 @@
-// The local issues and comments to be posted, as the record keeps them, and the schema step that adds their table to a version-71 record, alone or after the steps before it.
+// The local issues and comments to be posted, as the record keeps them, and the schema step that adds their table to a version-72 record, alone or after the steps before it.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { openStore, SCHEMA_VERSION, type Store, ValueError } from "../../../../src/engine/record/index.ts";
-import { dbPath, downgradeMessagesToV68, downgradePendingPostsToV71, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "./store-fixtures.ts";
+import { dbPath, downgradeMessagesToV68, downgradePendingPostsToV72, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -15,12 +15,13 @@ useStoreFixture(() => {
 const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const note = (s: Store, issueId: string, body = "A note") => s.appendComment(PLANNER, { issueId, kind: "note", body });
 
-test.each([[71, downgradePendingPostsToV71], [68, downgradeMessagesToV68]] as const)("a v%d record upgraded equals a fresh one, in its rows, its events and its schema, with nothing queued of the issues and notes it held", (version, downgrade) => {
+test.each([[72, downgradePendingPostsToV72], [68, downgradeMessagesToV68]] as const)("a v%d record upgraded equals a fresh one, in its rows, its events and its schema, with nothing queued of the issues and notes it held", (version, downgrade) => {
   const current = openTestStore();
   const issueId = current.createIssue(HUMAN, { title: "Older" });
   note(current, issueId);
-  if (version === 71) {
+  if (version === 72) {
     current.messages.create(PLANNER, { kind: "notice", fromSession: current.openSession({ host: "host-a", hostSessionId: "one", role: "planner" }), body: "Hold merges" });
+    current.messages.create(HUMAN, { kind: "notice", fromSession: null, body: "Hold" });
     const taskId = current.appendTask(PLANNER, { issueId, title: "Work", state: "in_progress" });
     current.questions.ask(WORKER, { runId: current.appendRun(WORKER, { taskId, role: "worker" }), question: "A or B?", options: ["A", "B"] });
   }
@@ -31,7 +32,7 @@ test.each([[71, downgradePendingPostsToV71], [68, downgradeMessagesToV68]] as co
   const db = new Database(dbPath);
   try {
     downgrade(db);
-    expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('pending_posts', 'questions', 'messages', 'deliveries') ORDER BY name").all()).toEqual(version === 71 ? [{ name: "deliveries" }, { name: "messages" }, { name: "questions" }] : []);
+    expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('pending_posts', 'questions', 'messages', 'deliveries') ORDER BY name").all()).toEqual(version === 72 ? [{ name: "deliveries" }, { name: "messages" }, { name: "questions" }] : []);
     db.run(`PRAGMA user_version = ${version}`);
   } finally {
     db.close();
@@ -41,7 +42,8 @@ test.each([[71, downgradePendingPostsToV71], [68, downgradeMessagesToV68]] as co
   store = result.store;
   expect(peek(read)).toEqual(fresh);
   expect(fresh.rows.pending_posts).toEqual([]);
-  expect(fresh.rows.questions).toHaveLength(version === 71 ? 1 : 0);
+  expect((fresh.rows.messages as { from_session: string | null }[]).filter((row) => row.from_session === null)).toHaveLength(version === 72 ? 1 : 0);
+  expect(fresh.rows.questions).toHaveLength(version === 72 ? 1 : 0);
   expect(peek((now) => now.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
   expectRebuildEqual(store);
 });
