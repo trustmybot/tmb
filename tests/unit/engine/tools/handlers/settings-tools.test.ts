@@ -361,6 +361,7 @@ describe("settings_set sync", () => {
     const issues = { direction: "bidirectional", push: ["fields"] };
     expect(settingsSet(store, PLANNER, { sync: { issues } }, context()).settings.sync).toEqual({ issues } as never);
     expect(JSON.stringify(settingsSetSchema)).toContain("issues also push (a list, empty by default, refused unless direction is bidirectional");
+    expect(JSON.stringify(settingsSetSchema)).toContain("agents' words included, and an issue not queued, such as an older one, only when the user edits it, with its whole text, under the account gh is signed in as; taking a kind out drops what waits of it; a public repo shows all of it to anyone at once");
     // The table given replaces the stored one, so its direction is left out and reads pull.
     expect(refusal(() => settingsSet(store, PLANNER, { sync: { issues: { push: ["fields"] } } }, context())).message).toContain("sync.issues.push needs sync.issues.direction");
     expect(readSettings(store).sync).toEqual({ issues } as never);
@@ -376,7 +377,7 @@ describe("settings_set sync", () => {
       [{ issues: { direction: "push" } }, "sync.issues.direction must be pull or bidirectional"],
       [{ issues: { push: ["fields"] } }, 'sync.issues.push needs sync.issues.direction = "bidirectional"'],
       [{ issues: { direction: "pull", push: ["fields"] } }, 'sync.issues.push needs sync.issues.direction = "bidirectional"'],
-      ...["issues", "notes", "decisions"].map((entry) => [{ issues: { direction: "bidirectional", push: [entry] } }, "sync.issues.push takes a list whose only value is fields"] as const),
+      [{ issues: { direction: "bidirectional", push: ["labels"] } }, "sync.issues.push takes a list of fields, issues, notes and decisions"],
       [{ pull_requests: { direction: "bidirectional" } }, "sync.pull_requests.direction must be pull"],
       [{ issues: { filter: ["assigned"] } }, "needs the account setting"],
     ] as const) {

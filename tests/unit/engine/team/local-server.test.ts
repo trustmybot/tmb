@@ -170,7 +170,11 @@ describe("localRoleInstruction", () => {
     const planner = localRoleInstruction("planner", hostTool);
     expect(planner).not.toMatch(/without asking/i);
     expect(planner).not.toContain("Bash");
-    expect(planner).toContain(`tmb's tools are named ${LOCAL_ROLE_TOOLS.planner!.map(hostTool).join(", ")}.`);
+    expect(planner).toContain(`tmb's tools are named ${[...LOCAL_ROLE_TOOLS.planner!, "tool_call"].map(hostTool).join(", ")}.`);
+    expect(planner).not.toContain("Reach these");
+    expect(localRoleInstruction("planner", hostTool, undefined, true, ["doc", "task_list"])).toContain(
+      "Reach these other tools of tmb's with mcp__tmb__tool_call: doc, task_list. Before a tool's first use, give its name alone to read its definition; then run it with name and input.",
+    );
     expect(planner).toContain('On each call to a tool of tmb\'s, pass role "planner".');
     expect(planner).toContain("Start a worker or a reviewer only by running the startOn command of its brief, then read task_brief or feature_brief when it ends.");
     expect(planner).toContain("Leave out each optional input of a tool that you do not need.");

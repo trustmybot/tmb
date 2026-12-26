@@ -1,37 +1,17 @@
-// Where each source is read from, and what reading it gives.
-import { DEPRECATIONS_URL, PRICING_URL as ANTHROPIC_URL, parseAnthropic } from "./anthropic.ts";
+// Where each source is read from, and what reading it gives: the vendors of vendors.ts, and the ECB.
 import { ECB_URL, parseEcb } from "./ecb.ts";
-import { PRICING_URL as GOOGLE_URL, parseGoogle } from "./google.ts";
-import { MODELS_URL, parseOpenRouter } from "./openrouter.ts";
-import { PRICING_URL as OPENAI_URL, parseOpenAI } from "./openai.ts";
-import type { ParsedVendor, Vendor } from "./types.ts";
+import type { ParsedVendor } from "./types.ts";
+import { VENDORS, VENDOR_SOURCES, type Fetch, type Vendor } from "./vendors.ts";
 
-export type Fetch = (url: string) => Promise<string>;
+export type { Fetch };
 export type SourceName = Vendor | "ecb";
-export const SOURCE_NAMES: readonly SourceName[] = ["anthropic", "openai", "google", "openrouter", "ecb"];
+export const SOURCE_NAMES: readonly SourceName[] = [...VENDORS, "ecb"];
 
 /** The page a row's source field names. */
-export const SOURCE_URL: Record<SourceName, string> = {
-  anthropic: ANTHROPIC_URL,
-  openai: OPENAI_URL,
-  google: GOOGLE_URL,
-  openrouter: MODELS_URL,
-  ecb: ECB_URL,
-};
+export const sourceUrl = (name: SourceName): string => (name === "ecb" ? ECB_URL : VENDOR_SOURCES[name].url);
 
 export async function readVendor(name: Vendor, fetchText: Fetch): Promise<ParsedVendor> {
-  switch (name) {
-    case "anthropic": {
-      const [pricing, deprecations] = await Promise.all([fetchText(ANTHROPIC_URL), fetchText(DEPRECATIONS_URL)]);
-      return parseAnthropic(pricing, deprecations);
-    }
-    case "openai":
-      return parseOpenAI(await fetchText(OPENAI_URL));
-    case "google":
-      return parseGoogle(await fetchText(GOOGLE_URL));
-    case "openrouter":
-      return parseOpenRouter(await fetchText(MODELS_URL));
-  }
+  return VENDOR_SOURCES[name].read(fetchText);
 }
 
 export async function readEcb(fetchText: Fetch): Promise<ReturnType<typeof parseEcb>> {

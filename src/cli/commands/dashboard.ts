@@ -1,19 +1,16 @@
 // `tmb dashboard`: serve the record as a local web page.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { activityProbeOf, HOST_ADAPTERS } from "../../adapters/index.ts";
+import { activityProbeOf, HOST_ADAPTERS, sessionWakersOf } from "../../adapters/index.ts";
 import { DEFAULT_PORT, startDashboard } from "../../dashboard/index.ts";
 import { projectRootOf } from "../../engine/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { listed, noArguments, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
 import { connectionsOf } from "./connections.ts";
-import { buildGraphs, type GraphBuildOptions } from "./graph-build.ts";
+import { BUILD_FLAG, buildGraphs, type GraphBuildOptions } from "./graph-build.ts";
 
 /** The highest port a dashboard may serve on. */
 const MAX_PORT = 65535;
-
-/** The flag the dashboard starts a code graph build of its own with, in no help, as a front starts its engine. */
-const BUILD_FLAG = "--build-graph";
 
 type DashboardOptions = { readonly build: GraphBuildOptions } | { readonly build?: undefined; readonly port: number; readonly project: string | undefined };
 
@@ -53,7 +50,7 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     // The Human's change to a mirrored issue is written to its remote first, through the syncer.
     // A page's reads bring the remote's changes in first, at most once a floor, as the planner's reads do.
     const connections = connectionsOf(this.runtime.updater());
-    const dashboard = startDashboard({ projectDir, port, remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), connections: () => connections(projectDir), onRecordRead: syncTrigger() });
+    const dashboard = startDashboard({ projectDir, port, remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), connections: () => connections(projectDir), sessionWakers: sessionWakersOf(HOST_ADAPTERS), onRecordRead: syncTrigger() });
     this.runtime.out(`tmb dashboard for ${projectDir}: ${dashboard.url}`);
     this.runtime.out("Press Ctrl+C to stop.");
     await this.runtime.untilStopped();
@@ -63,7 +60,7 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
 }
 
 function parseBuild(args: readonly string[]): GraphBuildOptions {
-  const { values, positionals } = parseArgs({ args: [...args], options: { repo: { type: "string" }, rebuild: { type: "boolean" } }, allowPositionals: true, strict: true });
+  const { values, positionals } = parseArgs({ args: [...args], options: { repo: { type: "string" }, rebuild: { type: "boolean" }, behind: { type: "boolean" } }, allowPositionals: true, strict: true });
   if (positionals.length > 0) throw new UsageError(`dashboard ${BUILD_FLAG} takes no arguments, got ${positionals.join(" ")}`);
-  return { rebuild: values.rebuild === true, repo: values.repo };
+  return { rebuild: values.rebuild === true, repo: values.repo, behind: values.behind === true };
 }

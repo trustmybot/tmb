@@ -4,7 +4,7 @@ import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
 import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerResume, registerRoleCommand } from "../engine/index.ts";
-import type { ActivityProbe, EndedUsage, SessionNames, SplitReader } from "../engine/index.ts";
+import type { ActivityProbe, EndedUsage, SessionNames, SessionWakers, SplitReader } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
 
@@ -45,6 +45,14 @@ export function sessionNamesOf(adapters: readonly HostAdapter[]): SessionNames {
   return (host) => adapters.find((adapter) => adapter.id === host)?.sessionNames?.() ?? new Map();
 }
 
+/** The command each host has to wake an idle session, from that host's adapter; undefined for a host with none. */
+export function sessionWakersOf(adapters: readonly HostAdapter[]): SessionWakers {
+  return (host) => {
+    const adapter = adapters.find(({ id }) => id === host);
+    return adapter?.wakeSession === undefined ? undefined : (hostSessionId) => adapter.wakeSession!(hostSessionId);
+  };
+}
+
 /** The split usage each waiting run and session's host finds for it; a run that names no host is asked of every one of `adapters`. */
 export function splitReaderOf(adapters: readonly HostAdapter[]): SplitReader {
   return (waiting, split) =>
@@ -56,8 +64,8 @@ export function splitReaderOf(adapters: readonly HostAdapter[]): SplitReader {
     );
 }
 
-export { type ApiKeys, takeApiKeys } from "./api-keys.ts";
-export type { ApiKeyRule, AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, HostRunReader, MachineWiring, SessionTextLimit } from "./host-adapter.ts";
+export { type ApiKeys, takeApiKeys, withoutApiKey } from "./api-keys.ts";
+export type { ApiKeyRule, AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, HostRunReader, MachineWiring, PaidUse, SessionLook, SessionTextLimit, SpendingWatch } from "./host-adapter.ts";
 // The log of the files of tmb's the Human edited, which init and the session-start refresh write and the session start reads.
 export { CONFLICT_LOG_SHOWN, conflictLogLine, readConflictLog, writeConflictLog } from "./common/index.ts";
 // Which of doctor's gap lines, and of setup's own lines, name a file that setup leaves alone; and how long a session counts as in use.

@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, cleanMessageOf, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, listsSource, syncNoEffect, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, withoutKeys, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, cleanMessageOf, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, firstBuildFailed, gapState, reindexStep, gapText, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isBuilding, isLeftToNewerReader, lacksBaseGraph, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, listsSource, syncNoEffect, shellWord, stalledRunLine, stalledRuns, startsFirstBuild, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, withoutKeys, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW, LISTS, listsSynced, REVIEWED_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -231,7 +231,7 @@ function oldGraphFinding(env: DoctorEnv, projectDir: string, settings: Settings,
     return finding("code graph", { status: "warn", summary: `${stays} it is of an older schema, and was copied into ${target} before`, fix: { say: "the next lookup of the code graph upgrades it and compares it again" } });
   }
   if (graph.lacks === null) {
-    return finding("code graph", { status: "warn", summary: `${stays} what it declares is not copied into ${target} yet`, fix: { say: "the next lookup of the code graph copies it" } });
+    return finding("code graph", { status: "warn", summary: `${stays} what it declares is not copied into ${target} yet`, fix: { say: `the ${lacksBaseGraph(projectDir, graph.repo) ? "first build" : "next lookup"} of the code graph copies it` } });
   }
   if (graph.lacks.length > 0) {
     const named = graph.lacks.filter(({ key }) => !key.startsWith("miss:"));
@@ -258,11 +258,22 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
   return [...currentGraphChecks(env, projectDir, settings), ...oldGraphs(projectDir, settings.repos === null ? null : workingRepos(settings.repos)).map((graph) => oldGraphFinding(env, projectDir, settings, graph))];
 }
 
+/** A repo with no graph: being built by the background process, or what builds it and why its last build failed. */
+function missingGraphFinding(projectDir: string, { name, dir, base }: { name: string | null; dir: string; base: string }, label: string): Finding {
+  if (isBuilding(projectDir, name)) return finding("code graph", { status: "ok", summary: `${label} is being built for the first time, which can take minutes` });
+  const failed = firstBuildFailed(projectDir, name);
+  const build = startsFirstBuild(projectDir);
+  return finding("code graph", {
+    status: "warn",
+    summary: `${label} is not indexed yet${failed === "" ? "" : `. ${failed.slice(0, -1)}`}`,
+    fix: { say: baseCommit(dir, base) === null ? `once ${base} has a commit, ${build}` : build },
+  });
+}
+
 function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
   // No lookup can build a graph of a folder that is no repo: init run again names its repos and builds theirs.
   const unnamed = unnamedRepos(projectDir, settings.repos);
   if (unnamed.length > 0) return [finding("code graph", { status: "warn", summary: unnamedSummary("no code graph can be built here", unnamed), details: unnamed, fix: unnamedFix(env) })];
-  const index = { say: "the next lookup of the code graph builds it" };
   const repos: { name: string | null; dir: string; base: string | null }[] =
     settings.repos === null
       ? [{ name: null, dir: projectDir, base: settings.base_branch ?? detectBaseBranch(projectDir) }]
@@ -276,7 +287,7 @@ function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settin
     // A newer tmb's graph is nothing broken: it warns.
     if (problem !== null) return unusable(problem, NEWER_GRAPH.test(problem.reason) ? "warn" : "fail");
     const file = graphDbPath(projectDir, name);
-    if (!existsSync(file)) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
+    if (!existsSync(file)) return missingGraphFinding(projectDir, { name, dir, base }, label);
     let db: Database | undefined;
     try {
       db = new Database(file, { readonly: true });
@@ -285,7 +296,7 @@ function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
       if (version < GRAPH_SCHEMA_VERSION) return finding("code graph", { status: "warn", summary: `${label}: built by an older indexer`, fix: { say: LOOKUP_UPDATES } });
       const layer = db.query("SELECT commit_sha, extractor, files, strategy, actionable_note FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number; strategy: string; actionable_note: string | null } | null;
-      if (layer === null) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
+      if (layer === null) return missingGraphFinding(projectDir, { name, dir, base }, label);
       const head = baseCommit(dir, base);
       // A minified bundle and a file over the size limit are skipped by design; a re-index cannot parse them.
       const unparsed = (

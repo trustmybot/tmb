@@ -26,6 +26,11 @@ export type SetupOptions = {
   feedback?: FeedbackEnv;
   /** Where init looks for the tools the repo's languages miss; this machine's places unless given. */
   tools?: Pick<InstallOptions, "places">;
+  /**
+   * Starts the one background process that builds the project's code graphs that are missing or behind;
+   * returns its process id, null when it did not start. Init then builds them while it waits, as it does when this is not given.
+   */
+  startGraphBuild?: () => number | null;
 };
 
 export class SetupError extends Error {

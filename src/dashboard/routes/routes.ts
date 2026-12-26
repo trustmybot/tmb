@@ -3,12 +3,13 @@
 // a mirrored issue reaches its remote first, as the planner's does.
 import { hostname } from "node:os";
 import path from "node:path";
-import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { endUserNotice, MESSAGE_TEXT_MAX, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { checkGranularity, type ComparedWith, type ConnectionReader, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseDeliveries, parseFilters, parseGranularity, parseMessageFilters, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { machineName, projectIdentity } from "./identity.ts";
 import { issueOptions } from "./issue-options.ts";
 import { madeOrKept } from "./kept-edit.ts";
@@ -83,9 +84,10 @@ type Handler = (req: RouteRequest) => Response | Promise<Response>;
  * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read, which may be
  * an older one where `mayBeOlder` says so of the change; one to a
  * milestone, always that; a pin names the list in its path, not an issue; a code graph build names
- * its repo in the body, a new issue or milestone has no id yet, and a setting names no record.
+ * its repo in the body, a new issue or milestone has no id yet, a setting names no record, and a
+ * notice only ends, which the engine refuses once it is over.
  */
-type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true };
+type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true } | { readonly notice: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -116,7 +118,9 @@ export class DashboardRoutes {
     const q = this.queries;
     const refreshed = <T>(read: () => T) => (this.pullRequests.refresh(), read());
     const limit = (req: Request) => clampLimit(param(req, "limit"));
-    const update = async (id: string, input: Record<string, unknown>) => madeOrKept(input, await OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, this.context));
+    // A post one of these queues starts a poll that is due, and never waits for it.
+    const issueWrites: OperationContext = { ...this.context, onPostQueued: () => void this.recordRead(false) };
+    const update = async (id: string, input: Record<string, unknown>) => madeOrKept(input, await OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, issueWrites));
     const pinRepo = (kind: PinKind, id: string) => q.pinRepo(kind, id);
     return {
       "/": page,
@@ -130,7 +134,7 @@ export class DashboardRoutes {
       // What the New issue form offers for its repo, and the issue it saves, recorded as the user's.
       "/api/issues/new": {
         GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req), param(req, "account"))),
-        POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
+        POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), issueWrites), { create: true }),
       },
       "/api/issues/:id": this.read(async (req) => {
         const detail = refreshed(() => q.issueDetail(req.params.id!));
@@ -172,6 +176,15 @@ export class DashboardRoutes {
         const { projectDir, activity } = this.context;
         return q.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
       }),
+      // What planner sessions and the user tell each other, never from the remote.
+      "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
+      "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), req.params.id!), "none"),
+      // The user's notice to every planner session, and its end.
+      "/api/broadcasts": {
+        GET: this.read(() => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
+        POST: this.write((_, body) => this.sendNotice(body), { create: true }),
+      },
+      "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
@@ -247,7 +260,7 @@ export class DashboardRoutes {
         POST: this.write((id, body) => update(id, pick(body, [...EDITED_ISSUE_FIELDS, EDITED_FROM])), { fresh: true, mayBeOlder: isMergedWhole }),
       },
       "/api/issues/:id/comment": {
-        POST: this.write((id, body) => OPERATIONS.issue_note.run(this.store, this.actor, { issue_id: id, kind: body.kind ?? "note", body: body.body }), { fresh: false }),
+        POST: this.write((id, body) => OPERATIONS.issue_note.run(this.store, this.actor, { issue_id: id, kind: body.kind ?? "note", body: body.body }, issueWrites), { fresh: false }),
       },
       "/api/issues/:id/close": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "closed" }), { fresh: true }) },
       "/api/issues/:id/reopen": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "open" }), { fresh: true }) },
@@ -273,6 +286,20 @@ export class DashboardRoutes {
       checkGranularity(granularity, [period]);
       return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity };
     });
+  }
+
+  /** What tells which sessions are open now. */
+  private sessionSigns(): SessionSigns {
+    const { projectDir, activity } = this.context;
+    return { ...(activity && { activity: { projectDir, probe: activity } }), ...(this.connections && { connections: this.connections }) };
+  }
+
+  /** Saves the user's notice, then wakes the idle sessions for it: once it is in the record, so that a woken session's hook finds it. */
+  private sendNotice({ text, replaces }: Json) {
+    const signs = this.sessionSigns();
+    const sent = sendUserNotice(this.store, this.actor, signs, text, replaces);
+    wakeAllFor(this.store, this.context.projectDir, sent.id, signs, this.context.sessionWakers);
+    return sent;
   }
 
   /** The runs a read keeps, from `role`, `vendor`, `family`, `model`, `effort` and `intent`, each repeated, `~none` for runs that name none. */
@@ -347,7 +374,7 @@ export class DashboardRoutes {
   }
 
   /**
-   * A new issue or milestone, a change to one or a pin, run through the engine's operation, a code
+   * A new issue, milestone or notice, a change to one or a pin, run through the engine's operation, a code
    * graph build or a setting; a change to an issue or a milestone is refused when it moved on since
    * the page read it.
    */
@@ -360,6 +387,7 @@ export class DashboardRoutes {
         if ("pin" in options) return json(await change(req.params.list!, body));
         if ("build" in options || "create" in options || "setting" in options) return json(await change("", body));
         const id = req.params.id!;
+        if ("notice" in options) return json(await change(id, body));
         const kind = "milestone" in options ? "milestone" : "issue";
         const held = "milestone" in options ? this.store.milestones.getMilestone(id) : this.store.getIssue(id);
         if (!held) throw new HandlerError("not_found", `no ${kind} ${id} in the record`);

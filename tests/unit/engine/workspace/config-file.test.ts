@@ -424,7 +424,7 @@ describe("the comment of each key", () => {
     expect(lines.filter((line) => line === ROLE_MODELS)).toHaveLength(1);
     expect(lines).toContain('sync.issues.direction = "bidirectional" # pull | bidirectional');
     expect(lines).toContain('sync.labels.direction = "pull" # pull');
-    expect(lines).toContain('sync.issues.push = ["fields"] # fields');
+    expect(lines).toContain('sync.issues.push = ["fields"] # fields | issues | notes | decisions');
     expect(lines.join("\n")).toContain("\n# assigned | authored | commented | mentioned | review-requested | team-mentioned\nsync.pull_requests.filter = []\n");
     expect(lines.join("\n")).toContain('\n# each host: planner | reviewer\nhost_roles.claude-code = "planner"\nhost_roles.codex = "reviewer"\n');
     expect(lines.join("\n")).toContain("\n[repos.api]\nexempt = true # true\n\n[repos.docs]\ngit = false # false\n");

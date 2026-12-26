@@ -8,6 +8,7 @@ import { openProjectStore, plannerRole, UNATTENDED_SECTION } from "../../../src/
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -125,12 +126,14 @@ describe("tmb init and remove", () => {
     // From source, init wires Bun running src/cli/index.ts, and remove must recognise that hook.
     const init = run(process.execPath, [CLI, "init"], project);
     expect(init.status).toBe(0);
+    // No build of init's outlives the test.
+    buildGraphsAt(project, testEnv());
     const afterInit = readSettings();
     expect(afterInit.permissions).toEqual(original.permissions);
     const hookCommand = (name: string) => `"${process.execPath}" "${CLI}" hook ${name}`;
     expect(afterInit.hooks.PreToolUse).toEqual([
       otherHook,
-      { matcher: "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }] },
+      { matcher: "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review|mcp__tmb__tool_call", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }] },
     ]);
     expect(afterInit.hooks.SessionStart).toEqual([hookCommand("session-start-role"), hookCommand("session-start")].map((command) => ({ hooks: [{ type: "command", command }] })));
     expect(afterInit.hooks.PostToolUseFailure).toEqual([{ matcher: "Agent|Task", hooks: [{ type: "command", command: hookCommand("post-tool-use-failure") }] }]);

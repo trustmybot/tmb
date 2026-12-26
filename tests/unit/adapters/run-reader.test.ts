@@ -1,8 +1,11 @@
 // What each host's reader takes from the output of a run tmb started, proved on one recorded run per host, and how
 // it takes an event it does not know, a line that is no event and a run cut short (trustmybot/tmb#802).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { adapterById, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import type { HostRunReading } from "../../../src/engine/index.ts";
+import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { hostRunLines, hostRunSession } from "../../lib/host-runs/index.ts";
 
 setDefaultTimeout(30_000);
@@ -178,6 +181,38 @@ test("Codex: a script's calls of tool servers are named as elsewhere, its comman
   expect(failed.nestedTools).toEqual({ toolCalls: 1, tools: { mcp__tmb__task_brief: { calls: 1, resultChars: 5 } } });
   expect(failed.tools!.toolCalls).toBe(3);
   expect(failed.report).toMatchObject({ isError: true, status: "failed", error: "usage limit" });
+});
+
+describe("Codex: the tokens of a run that goes on with a thread", () => {
+  isolateCodexHome();
+  const THREAD = "0198c0de-0000-7000-8000-000000000003";
+  const OUTPUT = [
+    { type: "thread.started", thread_id: THREAD },
+    { type: "turn.completed", usage: { input_tokens: 150, cached_input_tokens: 60, output_tokens: 9, reasoning_output_tokens: 4 } },
+  ];
+  const holdRollout = (...payloads: object[]) => {
+    const day = path.join(process.env.CODEX_HOME!, "sessions", "2026", "12", "01");
+    mkdirSync(day, { recursive: true });
+    writeFileSync(path.join(day, `rollout-2026-12-01T10-00-00-${THREAD}.jsonl`), payloads.map((payload) => `${JSON.stringify({ timestamp: "2026-12-01T10:00:00Z", type: "event_msg", payload })}\n`).join(""));
+  };
+  const total = (input: number, cached: number, output: number) => ({ type: "token_count", info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output, reasoning_output_tokens: 1 } } });
+
+  test("are the thread's totals less the last one its rollout held before the run", () => {
+    holdRollout(total(40, 10, 2), total(100, 40, 5));
+    const { report, usage } = readingOf("codex", OUTPUT, true);
+    expect(usage).toMatchObject([{ inputTokens: 30, cacheReadTokens: 20, outputTokens: 4, parts: [{ inputTokens: 30 }] }]);
+    expect(report.tokens).toEqual([{ model: null, input_tokens: 50, cached_input_tokens: 20, output_tokens: 4, reasoning_output_tokens: 3 }]);
+    expect(readingOf("codex", OUTPUT).usage).toMatchObject([{ inputTokens: 90, cacheReadTokens: 60, outputTokens: 9 }]);
+  });
+
+  test("are unknown when Codex no longer has its rollout", () => {
+    expect(readingOf("codex", OUTPUT, true)).toMatchObject({ usage: null, report: { tokens: [], status: "completed" } });
+  });
+
+  test("are all of them when the thread had used none before", () => {
+    holdRollout({ type: "token_count", info: null });
+    expect(readingOf("codex", OUTPUT, true).usage).toMatchObject([{ inputTokens: 90, cacheReadTokens: 60, outputTokens: 9 }]);
+  });
 });
 
 test("Antigravity: a run cut short has the sum of its steps' tokens", () => {

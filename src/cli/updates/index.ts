@@ -3,7 +3,7 @@
 // build. Other cli folders import this folder only through this file.
 export { BUILDS_DIR, buildsDir, formatBytes, isProcessRunning, keptBuilds, lateFront, OLDER_FRONT_STAYS, sessionEntries } from "./builds.ts";
 export { isStateFolderEntry, STATE_FOLDER_ENTRIES, unknownStateEntries } from "./state-entries.ts";
-export { applyUpdate, codeGraphError, installOutcome, PLACE_CODE_GRAPH, PLACE_TIMEOUT_MS, type PlacedCodeGraph, startPlacing, startPlacingAlone } from "./installed-code-graph.ts";
+export { applyUpdate, codeGraphError, installOutcome, PLACE_CODE_GRAPH, PLACE_TIMEOUT_MS, type PlacedCodeGraph, startAlone, startPlacing, startPlacingAlone } from "./installed-code-graph.ts";
 export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
 export { type HandOver, readHandOver, replacementBy, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer } from "./hand-over.ts";

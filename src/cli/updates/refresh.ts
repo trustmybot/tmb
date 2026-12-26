@@ -97,7 +97,7 @@ export function refreshProject(options: RefreshOptions): string | null {
   const span = `from ${from.program} ${from.version} to ${from.program === program.name ? "" : `${program.name} `}${program.version}`;
   try {
     const wired = plan.hosts.map((adapter) => ({ id: adapter.id, lines: adapter.refresh?.(projectDir, tmbCommand) ?? adapter.setup(projectDir, tmbCommand) }));
-    writeConflictLog(projectDir, plan.hosts.flatMap((adapter) => adapter.conflicts?.(projectDir) ?? []));
+    writeConflictLog(projectDir, plan.hosts.flatMap((adapter) => (adapter.conflicts?.(projectDir) ?? []).map((conflict) => ({ ...conflict, host: adapter.id }))));
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) throw new Error(opened.error.message);
     let changed: string[];

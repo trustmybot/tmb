@@ -20,7 +20,7 @@ export type SyncKind = (typeof SYNC_KINDS)[number];
 const SYNC_STATES = ["open", "closed", "all"] as const;
 /** Each kind's keys besides `enabled`, in the order the file and the refusals name them, with the values each takes; a key in SYNC_LIST_KEYS takes a list of them. */
 export const SYNC_VALUES = {
-  issues: { filter: ["assigned", "authored", "commented", "mentioned", "team-mentioned"], state: SYNC_STATES, direction: ["pull", "bidirectional"], push: ["fields"] },
+  issues: { filter: ["assigned", "authored", "commented", "mentioned", "team-mentioned"], state: SYNC_STATES, direction: ["pull", "bidirectional"], push: ["fields", "issues", "notes", "decisions"] },
   pull_requests: { filter: ["assigned", "authored", "commented", "mentioned", "review-requested", "team-mentioned"], state: SYNC_STATES, direction: ["pull"] },
   labels: { direction: ["pull"] },
   milestones: { direction: ["pull"] },
@@ -50,7 +50,7 @@ export type SyncKindInForce = { enabled: boolean; direction: "pull" };
 export type SyncItemsInForce = SyncKindInForce & { state: SyncState; filter: SyncFilter[] };
 /** `bidirectional` lets `push` name what more is written to the remote; by itself it sends nothing more than `pull`. */
 export type IssueSyncDirection = (typeof SYNC_VALUES)["issues"]["direction"][number];
-/** What `push` sends under `bidirectional`: `fields` is the Human's change to a mirrored issue's labels, type, assignees or priority. */
+/** What `push` sends under `bidirectional`: `fields` is the Human's change to a mirrored issue's labels, type, assignees or priority; `issues`, `notes` and `decisions` post what is written locally, under the account gh is signed in as. */
 export type IssueSyncPush = (typeof SYNC_VALUES)["issues"]["push"][number];
 /** `named_only`: no issue comes in by itself, only one a tool names and the open parents and blockers of a held one, as under `ignore`; no key of the file says it. */
 export type SyncIssuesInForce = Omit<SyncItemsInForce, "direction"> & { direction: IssueSyncDirection; push: IssueSyncPush[]; named_only?: true };
@@ -249,7 +249,7 @@ export type SettingValues = {
   issue_remote: string;
   /** Who merges a feature branch's pull request; unset, the Human. */
   pr_merger: PrMerger;
-  /** The test suite a pass or a waiver runs on the tip and the base; unset, none runs. */
+  /** The test suite a pass or a waiver runs on the tip and, when that run is not clean, the base; unset, none runs. */
   pr_tests: PrTests;
   /** Whether tmb's agent and skill files stay out of git or show to it; unset, private. */
   tmb_files: TmbFiles;

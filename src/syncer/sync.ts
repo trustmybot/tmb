@@ -21,6 +21,7 @@ import {
   syncerRuns,
   syncOf,
   openProjectStore,
+  type PendingPost,
   readSettings,
   repoDirOf,
   repoOfRow,
@@ -32,6 +33,8 @@ import {
   type RemoteIssueReader,
   type RemoteIssueWriter,
   sendPendingChanges,
+  dropPostsNotNamed,
+  postCounts,
   type SyncRow,
   workingRepos,
   workspaceRepos,
@@ -40,17 +43,21 @@ import { beforeBackfillFold, countBackfills } from "./backfill.ts";
 import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./failed-checks.ts";
 import { askFailures } from "./failures.ts";
 import { keepingSignIn } from "./signed-in.ts";
-import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
+import { type DetailsWanted, Folder, type FoldCount, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
-import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, noteWaiting, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
+import { explainHeldComments, holdComments, postComments } from "./comment-posts.ts";
+import { awaitsIssue, explainHeldIssues, postIssues } from "./issue-posts.ts";
+import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, noteWaiting, oweIssueDetails, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
 import { OldItems } from "./old-items.ts";
+import { remoteClock, signInOnce, takeAnswered } from "./posts.ts";
+import { numberInUrl } from "./remote-values.ts";
 import { readDetailsInScope } from "./project-scope.ts";
 import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
 import { followTeams, teamJoined } from "./teams.ts";
 import { remoteIssueWriter } from "./writer.ts";
-import { type Ask, askThroughGh } from "./transport.ts";
-import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, RELEASE_LISTS, type RemoteIssue, type RemotePullRequest } from "./types.ts";
+import { type Ask, askThroughGh, type Send, sendThroughGh } from "./transport.ts";
+import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, RELEASE_LISTS, type RemoteComment, type RemoteIssue, type RemotePullRequest } from "./types.ts";
 
 /** How many held items one poll asks for one by one, to learn whether each is gone. */
 export const GONE_CHECKS_MAX = 50;
@@ -94,6 +101,8 @@ export type SyncOptions = {
   /** How a repo's remote is asked; the user's own gh unless a test records the answers. */
   askFor?: (repoDir: string) => Ask;
   issueWriterFor?: (repoDir: string) => RemoteIssueWriter;
+  /** How a queued local issue is sent; the user's own gh, and with `askFor` alone nothing is. */
+  sendFor?: (repoDir: string) => Send;
   pageLimit?: number;
   /** Who holds the claim while the poll runs. */
   by?: string;
@@ -111,13 +120,15 @@ export type SyncOptions = {
 
 /**
  * What one poll did for one repo. `off` is the Human's setting; `held` is another poll's claim or the floor, until the time it names.
+ * `posted` is how many queued local issues it opened there, and `postedComments` how many queued notes and decisions it posted, each left out for none.
+ * `refusedPosts` and `waitingPosts` count what is queued of the repo's own issues, notes and decisions and is not on the remote after it, each left out for none.
  * `noEffect` is one line that says the repo's `sync` has no effect on what is read, when another repo decides otherwise for its remote.
  */
 export type SyncOutcome = (
-  | { repo: string; remote: string; ok: true; changed: boolean; count: FoldCount; incomplete: ListName[]; fullPass: boolean }
+  | { repo: string; remote: string; ok: true; changed: boolean; count: FoldCount; incomplete: ListName[]; fullPass: boolean; posted?: number; postedComments?: number }
   | { repo: string; remote: string | null; ok: false; cannot: "held"; why: string; until: string }
   | { repo: string; remote: string | null; ok: false; cannot: Cannot | "off" | "no_record"; why: string }
-) & { noEffect?: string };
+) & { noEffect?: string; refusedPosts?: number; waitingPosts?: number };
 
 const iso = (date: Date): string => date.toISOString();
 
@@ -258,6 +269,17 @@ function laterWait(a: string | null, b: string | null): string | null {
   return a === null ? b : b === null || a >= b ? a : b;
 }
 
+/** The outcomes with what is still queued of each repo; one that says for the whole project that sync is off counts every repo's. */
+function withPostCounts(store: Store, outcomes: readonly SyncOutcome[]): SyncOutcome[] {
+  const counts = [...postCounts(store)];
+  if (counts.length === 0) return [...outcomes];
+  return outcomes.map((outcome) => {
+    const own = outcomes.length === 1 && outcome.repo === "." ? counts : counts.filter(([repo]) => (repo ?? ".") === outcome.repo);
+    const [refused, waiting] = [own.reduce((sum, [, each]) => sum + each.refused, 0), own.reduce((sum, [, each]) => sum + each.waiting, 0)];
+    return { ...outcome, ...(refused === 0 ? {} : { refusedPosts: refused }), ...(waiting === 0 ? {} : { waitingPosts: waiting }) };
+  });
+}
+
 /** Polls every repo of the project tmb works in. Never throws. */
 export async function syncProject(projectDir: string, options: SyncOptions = {}): Promise<SyncOutcome[]> {
   let opened: ReturnType<typeof openProjectStore>;
@@ -278,8 +300,11 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
       return { ...repo, settings: inForce, runs: syncerRuns(inForce), issueRemote: issueRemoteOf(settings, name) };
     });
     keepReposOff(store, repos);
+    dropPostsNotNamed(store);
+    explainHeldIssues(store);
+    explainHeldComments(store);
     const off = (repo: string): SyncOutcome => ({ repo, remote: null, ok: false, cannot: "off", why: "sync is off" });
-    if (repos.length === 0 ? !syncerRuns(settings) : !repos.some(({ runs }) => runs)) return [off(".")];
+    if (repos.length === 0 ? !syncerRuns(settings) : !repos.some(({ runs }) => runs)) return withPostCounts(store, [off(".")]);
     // Before any read of the remote, so a changed `account` setting holds even when the remote cannot be read.
     store.accounts.applyOwn(syncerActor(null), loginsByRepo(store, settings));
     const deciderOf = syncDeciders(projectDir, settings);
@@ -297,7 +322,9 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
       const noEffect = noEffectOf(repo.path)?.line;
       outcomes.push({ ...outcome, repo: repo.path, ...(noEffect === undefined ? {} : { noEffect }) });
     }
-    return outcomes;
+    // Again, for one whose send this poll settled as not made.
+    dropPostsNotNamed(store);
+    return withPostCounts(store, outcomes);
   } catch (error) {
     return [{ repo: ".", remote: null, ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) }];
   } finally {
@@ -412,11 +439,14 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // request per closed issue the widened pass brings in, and it carries on across polls by its since-time.
   const resetLists = subset ? [] : lists.filter((list) => (COMMENT_LISTS.includes(list) && wider.items && lastFullPass(rows) !== null) || (list === "milestones" && wider.milestones));
   for (const list of resetLists) delete kept.lists[list];
-  const ask = keepingSignIn(store, remote, (options.askFor ?? askThroughGh)(dir));
+  const heard = remoteClock((options.askFor ?? askThroughGh)(dir));
+  const ask = keepingSignIn(store, remote, heard.ask);
+  // An issue whose send has no answer may be closed on the remote by now, where a read of the open ones would miss it.
+  const openIssuesOnly = openOnly && !awaitsIssue(store, remote);
   let answer: ReadAnswer;
   try {
     // The claim already kept the floor, so the reader is not asked to keep it again.
-    answer = await readRemote({ repo, kept, ask, now: started, force: true, pageLimit: options.pageLimit, openIssuesOnly: openOnly, lists });
+    answer = await readRemote({ repo, kept, ask, now: started, force: true, pageLimit: options.pageLimit, openIssuesOnly, lists });
   } catch (error) {
     answer = { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error), keep: kept };
   }
@@ -437,6 +467,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const commentsWhole = !lists.some((list) => COMMENT_LISTS.includes(list) && kept.lists[list]?.since != null);
   if (fullPass && commentsWhole && !waiting()) await followTeams(store, remote, repo, ask, clock(), settings);
   const folder = new Folder(store, path, openOnly, settings, began);
+  folder.remote = remote;
   // A whole read cut short is still that read at the next poll.
   const goesOn = !subset && isCutShort(rows, lists);
   const readBefore = lastPoll(rows);
@@ -444,6 +475,9 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   noteWaiting(store, remote, folder.old);
   const cutShort = answer.incomplete.some((list) => !RELEASE_LISTS.includes(list));
   const writer = options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined);
+  const send = options.sendFor?.(dir) ?? (options.askFor === undefined ? sendThroughGh(dir) : undefined);
+  let posted = 0;
+  let postedComments = 0;
   const backfills = { store, settings, path, remote };
   const detailsRow = byList.get(DETAILS_ROW);
   // Only a filter, state closed, or taking none but those named, leaves an open issue out for good.
@@ -511,13 +545,43 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     }
   }
 
+  /** Gives a list of issues that was empty until now its place, so the next read tells what changed of the first one posted, a close too, and not only what is open. */
+  const followFrom = (since: string | null): void => {
+    const row = store.mirror.syncRows(remote).find((each) => each.list === "issues");
+    if (since !== null && row !== undefined && row.since === null) store.mirror.putSyncRow({ ...row, since: iso(new Date(since)), tag: null });
+  };
+  const keepWait = (waitUntil: string | null): void => {
+    const row = waitUntil === null ? undefined : store.mirror.syncRows(remote).find((each) => each.list === "issues");
+    if (row !== undefined) store.mirror.putSyncRow({ ...row, waitUntil: laterWait(row.waitUntil, waitUntil) });
+  };
   try {
+    // Before the waiting changes, so what an issue opened now still owes GitHub goes with them. Only a whole read tells that a lost send never landed.
+    if (send !== undefined && lists.includes("issues") && !cutShort && !lookupHeld && !waiting()) {
+      const take: Parameters<typeof postIssues>[0]["take"] = (post, issue) =>
+        takeAnswered(store, post, issue, {
+          tie: (tied) => {
+            folder.fold({ issues: [issue], comments: [], milestones: [], pullRequests: [] }, undefined, tied);
+            oweIssueDetails(store, remote, issue.remoteId);
+          },
+          fold: () => void folder.fold({ issues: [issue], comments: [], milestones: [], pullRequests: [] }),
+        });
+      const posting = { store, repo, ask, send, signedIn: signInOnce(repo, ask, clock), readBegan: Date.parse(began()), clock, since: heard.at };
+      const sent = await postIssues({ ...posting, take });
+      posted = sent.posted;
+      if (posted > 0) followFrom(heard.first());
+      keepWait(sent.waitUntil);
+      if (sent.stoppedBy !== null) holdComments(store, repo, sent.stoppedBy);
+      else {
+        const foldComment = (comment: RemoteComment, tied?: PendingPost) => void folder.fold({ issues: [], comments: [comment], milestones: [], pullRequests: [] }, undefined, tied);
+        const answered = await postComments({ ...posting, take: (post, comment) => takeAnswered(store, post, comment, { tie: (tied) => foldComment(comment, tied), fold: () => foldComment(comment) }) });
+        postedComments = answered.posted;
+        keepWait(answered.waitUntil);
+      }
+    }
     // The issues are read and folded, so a change that waited is judged by what the remote holds now. Still under the claim, so no other
     // poll sends beside this one; with none waiting it asks the remote nothing.
     if (writer !== undefined && lists.includes("issues") && !lookupHeld && !waiting()) {
-      const waitUntil = await sendPendingChanges(store, remote, writer, clock);
-      const row = waitUntil === null ? undefined : store.mirror.syncRows(remote).find((each) => each.list === "issues");
-      if (row !== undefined) store.mirror.putSyncRow({ ...row, waitUntil: laterWait(row.waitUntil, waitUntil) });
+      keepWait(await sendPendingChanges(store, remote, writer, clock));
     }
     // A refused lookup's wait holds the batched ask back too: what it would ask is kept as missed.
     const askLater = !lookupHeld ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
@@ -558,7 +622,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // A lookup refused with no wait leaves the poll ok: the remote was read and the full pass is
   // recorded, so the session start must not say it was unread; the refusal stays in lastError.
   if (lookupHeld && lookupRefused !== null) return { repo: path, remote, ok: false, cannot: lookupRefused.cannot, why: lookupRefused.why };
-  return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
+  return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass, ...(posted === 0 ? {} : { posted }), ...(postedComments === 0 ? {} : { postedComments }) };
 }
 
 /** What asking about one pull request did: folded, or why it was not. */
@@ -676,6 +740,7 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   if (syncOf(settings).issues.state === "closed" && issue.state === "open") return "it is open, and issue sync copies closed issues only";
   store.mirror.remoteOf(syncerActor(null), remote, repo.path);
   const folder = new Folder(store, repo.path, openOnly, settings, began);
+  folder.remote = remote;
   folder.takeAnyway(issue.remoteId);
   store.transaction(() => {
     folder.fold({ issues: [issue], comments: [], milestones: [], pullRequests: [] });

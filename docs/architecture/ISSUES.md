@@ -165,7 +165,7 @@ It is never refused, and never stored as the user's when an agent wrote it, a ch
 - **Edge case 1.** A command's output holds a home folder. The post quotes only the lines that matter, with the path cut to the part inside the repo.
 - **Edge case 2.** The user asks for a post that names one of these. It is theirs to decide: the planner says once what it would show, and then posts it.
 - **Edge case 3.** The repo is private. The rule holds all the same: more people read it than use this computer, and a private repo can turn public.
-- **What enforces it.** The planner's prompt. tmb does not stand between an agent and the remote, so it cannot refuse such a post.
+- **What enforces it.** The planner's prompt. tmb does not stand between an agent and the remote, so it cannot refuse such a post. In a text tmb posts itself, as [`sync.issues.push`](CONFIG.md#sync) names its kind, it looks for bare record ids alone.
 
 ## Who wrote a post decides what the planner does with it
 
@@ -360,7 +360,7 @@ A tool names an issue by the reference a person reads, not by the record's id. A
 - **An answer carries the reference.** A tool answer about an issue on GitHub carries its reference as `ref` beside its id, so the planner names it by that and its title.
 - **Edge case.** `#N` could mean an issue of several remotes in a workspace. The call is refused, and the refusal names each full reference it could mean.
 - **Edge case.** The issue is local only. It has no reference, and the tools take its record id as before.
-- **Text sent to a remote names no bare record id.** tmb refuses, sending and changing nothing, text that would reach GitHub with a bare record id in it: the user's new title or body of a mirrored issue, and sending a feedback report. Any record id counts, upper or lower case, when it stands alone; a 26-character run inside a longer word, such as a commit sha, does not. The refusal names each id and says to name the record by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only. A local issue's own text may hold an id: it stays on this machine. Text an agent sends with other tools is not checked.
+- **Text sent to a remote names no bare record id.** tmb refuses, sending and changing nothing, text that would reach GitHub with a bare record id in it: the user's new title or body of a mirrored issue, and sending a feedback report. Any record id counts, upper or lower case, when it stands alone; a 26-character run inside a longer word, such as a commit sha, does not. The refusal names each id and says to name the record by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only. A local issue's own text may hold an id while it stays on this machine; one that [waits to be posted](TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) is not posted until the id is out. Text an agent sends with other tools is not checked.
 - **Edge case.** An id inside a dashboard link, `http://localhost:<port>/#/...` or `http://127.0.0.1:<port>/#/...`, is not bare, and is allowed.
 
 ## One board, two authors

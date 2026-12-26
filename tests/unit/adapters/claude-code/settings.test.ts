@@ -20,10 +20,10 @@ describe("settings: setup", () => {
     expect(hookCommand(BINARY, "subagent-stop")).toBe(`"${EXE}" hook subagent-stop`);
   });
 
-  test("the PreToolUse matcher covers the subagent starts, the tools a worker names its task with and those that need a run open, and no file write", () => {
+  test("the PreToolUse matcher covers the subagent starts, the tools a worker names its task with and those that need a run open, tool_call, which may run one of them, and no file write", () => {
     settingsFile.install(project, BINARY);
     const [group] = (readJson(settingsFile.path(project)) as { hooks: { PreToolUse: { matcher: string }[] } }).hooks.PreToolUse;
-    expect(group!.matcher.split("|").sort()).toEqual(["Agent", "Task", "mcp__tmb__feature_brief", "mcp__tmb__feature_review", "mcp__tmb__task_brief", "mcp__tmb__task_close"]);
+    expect(group!.matcher.split("|").sort()).toEqual(["Agent", "Task", "mcp__tmb__feature_brief", "mcp__tmb__feature_review", "mcp__tmb__task_brief", "mcp__tmb__task_close", "mcp__tmb__tool_call"]);
   });
 
   test("a project an older tmb wired with the file-write matcher loses it on the next init, and doctor and init agree on the gap", () => {
@@ -66,6 +66,7 @@ describe("settings: setup", () => {
         UserPromptSubmit: ours.UserPromptSubmit,
         Stop: [...prior.hooks.Stop, ...ours.Stop],
         SessionEnd: ours.SessionEnd,
+        FileChanged: ours.FileChanged,
       },
     });
   });
@@ -110,6 +111,17 @@ describe("settings: setup", () => {
     expect(readJson(settingsFile.path(project))).toEqual(tmbSettings);
   });
 
+  test("a wake hook wired without asyncRewake is a gap that init closes", () => {
+    settingsFile.install(project, BINARY);
+    const settings = readJson(settingsFile.path(project)) as { hooks: Record<string, { hooks: { asyncRewake?: boolean }[] }[]> };
+    delete settings.hooks.FileChanged![0]!.hooks[0]!.asyncRewake;
+    writeFileSync(settingsFile.path(project), JSON.stringify(settings));
+
+    expect(settingsFile.gaps(project, BINARY)).toEqual([".claude/settings.local.json lacks tmb's current FileChanged hook"]);
+    expect(settingsFile.install(project, BINARY).hooksAdded).toEqual(["FileChanged"]);
+    expect(readJson(settingsFile.path(project))).toEqual(tmbSettings);
+  });
+
   test("quotes a Windows executable path", () => {
     const winExe = "C:\\Users\\Jo Doe\\AppData\\Local\\tmb\\bin\\tmb.exe";
     settingsFile.install(project, [winExe]);
@@ -137,7 +149,7 @@ describe("hook commands", () => {
   });
 
   test("recognises each of tmb's hooks from a binary and from source, quoted or not", () => {
-    for (const name of ["session-start", "pre-tool-use", "post-tool-use-failure", "subagent-stop", "user-prompt-submit", "stop", "session-end"] as const) {
+    for (const name of ["session-start", "pre-tool-use", "post-tool-use-failure", "subagent-stop", "user-prompt-submit", "stop", "session-end", "wake"] as const) {
       expect(isTmbHookCommand(hookCommand(BINARY, name))).toBe(true);
       expect(isTmbHookCommand(hookCommand(SOURCE, name), name)).toBe(true);
       expect(isTmbHookCommand(`"/opt/bun/bin/bun" /srv/code/tmb/src/cli.ts hook ${name}`)).toBe(true);

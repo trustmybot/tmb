@@ -10,6 +10,7 @@ import * as graph from "../../../../../src/engine/graph/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Store } from "../../../../../src/engine/record/index.ts";
 import { runTool } from "../../../../../src/engine/tools/handlers/index.ts";
+import { buildFirstGraph } from "../../../../lib/first-graph.ts";
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
@@ -89,6 +90,7 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, { kind: "human" }, "base_branch", "main");
+  await buildFirstGraph(project, store);
 
   const call = (tool: string, input: Record<string, unknown>) => runTool(tool, store, { kind: "agent", role: "planner", host: "host-a" }, input, { projectDir: project });
   const list = (input: Record<string, unknown>) => call("code_graph_concept_list", input);

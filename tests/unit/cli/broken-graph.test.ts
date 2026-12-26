@@ -7,8 +7,10 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { watchBackgroundBuilds } from "../../lib/background-build.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { fakeClaudeFolder } from "../../lib/fake-host.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -62,6 +64,7 @@ function repoAt(dir: string, files: Record<string, string>): string {
 function project(files: Record<string, string> = { "a.ts": "export function pick() {}\n" }): string {
   const dir = repoAt(path.join(scratch, "project"), files);
   expect(tmb(dir, "init", "--host", "claude-code").status).toBe(0);
+  buildGraphsAt(dir, env);
   return dir;
 }
 
@@ -92,6 +95,7 @@ describe("a workspace with one damaged graph", () => {
     const root = path.join(scratch, "workspace");
     for (const repo of ["one", "two"]) repoAt(path.join(root, repo), { "a.ts": "export function pick() {}\n" });
     expect(tmb(root, "init", "--host", "claude-code").status).toBe(0);
+    buildGraphsAt(root, env);
     damage(path.join(root, "one/.code-graph/graph.db"));
     writeFileSync(path.join(root, "two/b.ts"), "export function newer() {}\n");
     run(path.join(root, "two"), "git", ["add", "-A"]);
@@ -143,11 +147,16 @@ describe("a workspace with one damaged graph", () => {
     expect(output).toContain(FIX);
   });
 
-  test("init run again names it and goes on with the other repo", () => {
-    const result = tmb(workspace(), "init", "--host", "claude-code");
+  test("init run again names it and goes on with the other repo", async () => {
+    const root = workspace();
+    const builds = watchBackgroundBuilds(path.join(scratch, "builds"));
+    Object.assign(env, builds.env);
+    const result = tmb(root, "init", "--host", "claude-code");
+    // Before any check, so a failed one does not remove the folder under the build.
+    await builds.untilEnded(1);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(`\n${BROKEN}`);
-    expect(result.stdout).toContain("Indexed the code graph of two");
+    expect(result.stdout).toContain("\nUpdating the code graph of two in the background;");
   });
 });
 

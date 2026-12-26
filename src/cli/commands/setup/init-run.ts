@@ -5,16 +5,20 @@
 // conflict log; init writes everything else, then ends with exit status 1 while the log names any
 // (trustmybot/tmb#461): the planner reads it and asks the Human.
 import { readdirSync } from "node:fs";
+import path from "node:path";
 import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, readConflictLog, roleFilesFailures, SUPPORTED_HOST_IDS, writeConflictLog, writeRoleFiles } from "../../../adapters/index.ts";
 import {
   DEFAULT_HOST_ROLE,
   defaultRoleModel,
+  baseGraphStanding,
   detectBaseBranch,
   detectBaseBranchWithEvidence,
   detectChecks,
   emptySettings,
   firstRunAtInit,
   gitFailure,
+  graphProblem,
+  handClaim,
   giveTasksTheirRepos,
   hasNoCommit,
   type HostRole,
@@ -27,16 +31,19 @@ import {
   machinePlaces,
   mergedRoleModels,
   lackingRuntime,
+  lacksBaseGraph,
   languageList,
   missingTools,
   openProjectStore,
   otherProjectInRepo,
+  PROJECT_DIR_NAME,
   projectElsewhereInWorktree,
   repoDirOf,
   sharedFoldersOf,
   type Repo,
   type RepoPolicies,
   repoPolicyLine,
+  resolveRepo,
   rootCommit,
   runGit,
   runningName,
@@ -53,7 +60,7 @@ import {
   worktreeProjectOf,
 } from "../../../engine/index.ts";
 import { HUMAN } from "../../program/index.ts";
-import { warnedLanguages } from "../code-languages.ts";
+import { graphLanguages, warnedLanguages } from "../code-languages.ts";
 import { CONFIG_FILE, howEmptySettingsFill, listed, noCommitYetLine, supportedHosts } from "./lines.ts";
 import { DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, SetupError, validatedFlags } from "./options.ts";
 import { NO_SETTINGS, SetupRun } from "./run.ts";
@@ -69,6 +76,8 @@ type Initialised = {
   readonly warning: string | null;
   /** The files of tmb's the Human edited, kept as theirs and named in the conflict log. */
   readonly conflicts: readonly HostFileConflict[];
+  /** The repos whose graphs the background process builds; none when init built them itself. */
+  readonly building: readonly Repo[];
 };
 
 /** How init ended, for its exit status: it fails while a file of tmb's the Human edited is in the way. */
@@ -78,6 +87,12 @@ export type InitOutcome = { readonly conflicts: readonly HostFileConflict[] };
 function worktreeLine({ mainCheckout, projectDir }: WorktreeProject): string {
   const uses = projectDir === mainCheckout ? "whose tmb project it already uses" : `so it already uses the tmb project in ${projectDir}`;
   return `This folder is a linked worktree of ${mainCheckout}, ${uses}; there is nothing to set up.`;
+}
+
+/** The graphs of `repos` as a sentence names them; a project of one repo has one. */
+function graphsOf(repos: readonly Repo[]): string {
+  const names = repos.flatMap(({ name }) => (name === null ? [] : [name]));
+  return names.length === 0 ? "the code graph" : `the code graph${names.length === 1 ? "" : "s"} of ${listed(names)}`;
 }
 
 export class InitRun extends SetupRun {
@@ -95,7 +110,7 @@ export class InitRun extends SetupRun {
     const init = await this.wire();
     this.printSettings(init.recorded);
     // Before the next steps, so they stay the last thing read.
-    this.nameMissingTools();
+    this.nameMissingTools(init.building);
     for (const { adapter, role } of init.hosts) this.sayReady(adapter, role);
     const mainRole = init.mainRole;
     // tmb has no settings command: the Human asks the planner, or edits the config file.
@@ -112,12 +127,14 @@ export class InitRun extends SetupRun {
     // Said again last, so it is not lost above init's other lines.
     if (init.warning) out(init.warning);
     // The very last line, as init then fails on it.
-    if (init.conflicts.length > 0) out(this.conflictsLine(init.conflicts.length));
+    if (init.conflicts.length > 0) out(this.conflictsLine(init.conflicts));
     return { conflicts: init.conflicts };
   }
 
   /** init's last line while files of tmb's the Human edited are in the way: where the log is, and who settles it. */
-  private conflictsLine(count: number): string {
+  private conflictsLine(conflicts: readonly HostFileConflict[]): string {
+    // Two hosts may share a file, and each has its own entry for it.
+    const count = new Set(conflicts.map(({ file }) => file)).size;
     const files = count === 1 ? "1 file of tmb's you edited is" : `${count} files of tmb's you edited are`;
     return `${files} kept as yours, so ${runningName()} init ends with exit status 1: ${CONFLICT_LOG_SHOWN} names each and how to settle it. The planner reads it at its session start and asks the user.`;
   }
@@ -172,9 +189,7 @@ export class InitRun extends SetupRun {
     // The wiring: the host's registrations, which create the record, then the workspace's repos, then git's push hooks.
     const checked = new Set(adapters.map((adapter) => adapter.id));
     const said = new Set<string>();
-    const editedBefore: HostFileConflict[] = [];
     for (const adapter of adapters) {
-      editedBefore.push(...(adapter.conflicts?.(projectDir) ?? []));
       for (const line of adapter.setup(projectDir, options.tmbCommand)) {
         out(line);
         said.add(line);
@@ -209,25 +224,28 @@ export class InitRun extends SetupRun {
     // The hosts wrote their agent files before the record held the defaults.
     const roleFiles = this.writeDefaultRoleFiles(defaults.hosts);
     for (const line of roleFiles.lines) if (!said.has(line)) out(line);
-    const conflicts = this.logConflicts(new Set([...adapters, ...roleFiles.written]), editedBefore);
+    const conflicts = this.logConflicts(new Set([...adapters, ...roleFiles.written]));
     // A hand edit of tmb_files reaches the hosts set up earlier too, which init wires no second time.
     for (const line of applyTmbFiles(projectDir, this.options.adapters)) out(line);
     const mainHost = setsHost ? first.id : (hostsSetUp(stored)[0] ?? null);
     const mainRole = (mainHost === null ? undefined : hostRoles[mainHost]) ?? DEFAULT_HOST_ROLE;
     // A repo with no commit has no graph to build yet: init names it, and the Human makes its first commit (trustmybot/tmb#464).
+    const toBuild: Repo[] = [];
     if (repos !== null) {
       for (const name of workingRepos(repos)) {
         const repo = this.repoOfPolicy(name, repos[name]!);
         if (hasNoCommit(repo.dir)) out(noCommitYetLine(name));
-        else await this.indexNamingInstalls(repo);
+        else if (this.needsBuild(repo)) toBuild.push(repo);
       }
     } else if (hasNoCommit(projectDir)) {
       out(noCommitYetLine(null));
     } else if ((stored.base_branch ?? detectBaseBranch(projectDir)) !== null) {
       // With no base branch set, the graph is built from the one tmb detects.
-      await this.indexNamingInstalls();
+      const repo = this.withStore("cannot index the code graph", (store) => resolveRepo(store, projectDir, undefined));
+      if (this.needsBuild(repo)) toBuild.push(repo);
     }
-    return { hosts, mainRole, recorded, warning, conflicts: conflicts.map(({ file, shipped }) => ({ file, shipped })) };
+    const building = (await this.buildInBackground(toBuild)) ? toBuild : [];
+    return { building, hosts, mainRole, recorded, warning, conflicts: conflicts.map(({ file, shipped }) => ({ file, shipped })) };
   }
 
   /**
@@ -261,28 +279,79 @@ export class InitRun extends SetupRun {
   }
 
   /**
-   * Writes the conflict log anew for the hosts whose files this run wrote, and returns all it names. Another
-   * host's earlier entries stay, and so does one that names no host, unless its file is one of `editedBefore` or a conflict now.
+   * Writes the conflict log anew for the hosts whose files this run wrote, and returns all it names. An
+   * earlier entry of another host, or of none, stays unless one of those hosts manages its file, as two hosts may
+   * share a skill, and the file is no conflict now. One with no host gives way to the entry that names it.
    */
-  private logConflicts(written: ReadonlySet<HostAdapter>, editedBefore: readonly HostFileConflict[]): HostFileConflict[] {
+  private logConflicts(written: ReadonlySet<HostAdapter>): HostFileConflict[] {
     const { projectDir } = this;
     const found = [...written].flatMap((adapter) => (adapter.conflicts?.(projectDir) ?? []).map((conflict) => ({ ...conflict, host: adapter.id })));
     const ids = new Set([...written].map((adapter) => adapter.id));
-    const files = new Set([...editedBefore, ...found].map((conflict) => conflict.file));
-    const earlier = readConflictLog(projectDir).filter(({ host, file }) => (host === undefined ? !files.has(file) : !ids.has(host)));
+    const inConflict = new Set(found.map((conflict) => conflict.file));
+    const earlier = readConflictLog(projectDir).filter(({ host, file }) => {
+      if (host !== undefined && ids.has(host)) return false;
+      if (inConflict.has(file)) return host !== undefined;
+      return ![...written].some((adapter) => adapter.managesFile?.(projectDir, file));
+    });
     const conflicts = [...earlier, ...found];
     writeConflictLog(projectDir, conflicts);
     return conflicts;
+  }
+
+  /** Whether the repo's graph is missing, not readable as it is, or behind; one that is to be left as it is, or cannot be built yet, is said here. */
+  private needsBuild(repo: Repo): boolean {
+    const standing = this.withStore("cannot index the code graph", (store) => baseGraphStanding(this.projectDir, store, repo));
+    if (standing.kind === "left") this.out(standing.said);
+    else if (standing.kind === "unbuildable") this.out(this.notIndexedLine(repo, standing.said));
+    else if (standing.kind === "current") this.sayCurrent(repo, standing);
+    else return true;
+    return false;
+  }
+
+  /**
+   * Has one background process build the graphs of `repos`, which count as being built from here on;
+   * whether it started. When none can start, builds them while init waits.
+   */
+  private async buildInBackground(repos: readonly Repo[]): Promise<boolean> {
+    if (repos.length === 0) return false;
+    // Looked at before the process starts, which changes both.
+    const problems = new Map(repos.map((repo) => [repo, graphProblem(this.projectDir, repo.name)]));
+    const usable = repos.filter((repo) => problems.get(repo) === null);
+    const first = usable.filter((repo) => lacksBaseGraph(this.projectDir, repo.name));
+    const pid = this.options.startGraphBuild?.() ?? null;
+    if (pid === null) {
+      for (const repo of repos) await this.indexWaiting(repo);
+      return false;
+    }
+    handClaim(path.join(this.projectDir, PROJECT_DIR_NAME), pid, repos);
+    // A file no build can use fails this one too: its fix is said now, not left to the first lookup.
+    for (const problem of problems.values()) if (problem !== null) this.out(problem.message);
+    if (usable.length === 0) return true;
+    const behind = usable.filter((repo) => !first.includes(repo));
+    const doctor = this.code(`${this.programName()} doctor`);
+    const updating = behind.length === 0 ? "" : graphsOf(behind);
+    this.out(
+      first.length === 0
+        ? `Updating ${updating} in the background; lookups work meanwhile, and ${doctor} shows the state.`
+        : `Building ${graphsOf(first)} for the first time${updating === "" ? "" : ` and updating ${updating}`} in the background; a first graph can take minutes, lookups in its repo work once it is there, and ${doctor} shows the state.`,
+    );
+    return true;
+  }
+
+  /** Builds a repo's graph while init waits, saying so first: a build prints nothing until it ends. */
+  private async indexWaiting(repo: Repo): Promise<void> {
+    this.out(`Indexing the code graph of ${repo.name ?? "this project"}; this can take minutes.`);
+    await this.indexNamingInstalls(repo);
   }
 
   /**
    * Indexes a repo's code graph, noting each tool the build installed: one the find order had no
    * copy of before the build and has one of after it.
    */
-  private async indexNamingInstalls(repo?: Repo): Promise<void> {
+  private async indexNamingInstalls(repo: Repo): Promise<void> {
     const places = this.options.tools?.places ?? machinePlaces();
     if (installsOff(places.stateDir)) return this.indexCodeGraph(repo);
-    const missing = () => missingTools(LANGUAGES.map((language) => language.name), places, repo?.dir ?? this.projectDir).offers.map((offer) => offer.tool);
+    const missing = () => missingTools(LANGUAGES.map((language) => language.name), places, repo.dir).offers.map((offer) => offer.tool);
     const before = missing();
     await this.indexCodeGraph(repo);
     const after = new Set(missing());
@@ -539,15 +608,18 @@ export class InitRun extends SetupRun {
    * The tools the repo's languages still miss after the build, which installs the ones it can
    * (CODE_GRAPH.md, "Where a language's tool comes from"): one line per language, saying what falls back
    * and the one action that fixes it. A tool the build installed is not missing, so it gets no line; a
-   * failed install or installs turned off still does. It asks nothing and downloads nothing itself (2_ONBOARD.md). A language's own command is never offered: it is named, as tmb
+   * failed install or installs turned off still does. Nor does one the background build of `building`
+   * installs itself, for a language those graphs already hold. It asks nothing and downloads nothing itself (2_ONBOARD.md). A language's own command is never offered: it is named, as tmb
    * installs no language.
    */
-  private nameMissingTools(): void {
+  private nameMissingTools(building: readonly Repo[]): void {
     const { out } = this;
     const places = this.options.tools?.places ?? machinePlaces();
     for (const tool of this.installedTools) out(`Installed ${tool}, a language tool the code graph uses.`);
     // A language with little of the code is left to `tools` and doctor.
-    const languages = warnedLanguages(this.projectDir);
+    // A first graph has nothing to read yet, and its file is the background process's to make.
+    const first = building.filter((repo) => lacksBaseGraph(this.projectDir, repo.name));
+    const languages = warnedLanguages(this.projectDir, new Set(first.map(({ name }) => name)));
     if (languages === null || languages.length === 0) return;
     const { offers, notes } = missingTools(languages, places);
     const falls = "its calls are resolved name-based, so the code graph's answers for it are less precise";
@@ -562,7 +634,9 @@ export class InitRun extends SetupRun {
     }
     const off = installsOff(places.stateDir);
     const command = this.code(`${this.programName()} tools install`);
+    const installed = new Set(off ? [] : building.flatMap((repo) => (first.includes(repo) ? [] : (graphLanguages(this.projectDir, repo.name).languages ?? []))));
     for (const offer of offers) {
+      if (offer.languages.some((language) => installed.has(language))) continue;
       // With installs off, the reason's own advice to run `tools install` would not work: only what is missing is kept.
       const line = off
         ? `${offer.why.split(/[:;] /)[0]}, so its calls are resolved name-based; installs are off on this machine, so install ${offer.tool} yourself.`
