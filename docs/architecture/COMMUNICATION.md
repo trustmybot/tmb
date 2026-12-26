@@ -134,7 +134,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Example.** The user announces "Finish what you hold, then stop starting tasks". Every open session reads it as the user's instruction: an idle one [is woken](#7-a-message-is-saved-first-then-delivered) for it where its host has a way, and any other reads it at its next turn. So does one opened the next day, until the user ends it.
 - **Edge case 1.** A session tries to end or answer it. It is refused, and told that the user ends it on the dashboard.
 - **Edge case 2.** The user tries to end a session's notice there. It is refused: a session ends it.
-- **Edge case 3.** The user replaces a notice. A session that read the old one is told of both, the end first, and one that did not is told of the new one alone.
+- **Edge case 3.** The user replaces a notice. A session that read the old one is told of both, the new one first, and one that did not is told of the new one alone.
 - **Edge case 4.** The user ends a notice. That wakes nobody: a session that read it is told at its next turn.
 - **Edge case 5.** The user replaces a notice that is over already. It is refused and nothing is sent; the page keeps the text, to send as a new one.
 - **Edge case 6.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id.
