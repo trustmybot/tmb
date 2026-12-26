@@ -17,9 +17,9 @@ Set `role_hosts` only if asked; for some work only, run `tmb role start` in its 
 
 ## What you start from
 
-Resume from the session start: the open work, the settings and what tmb found.
+Resume from the session start: open work, settings and findings.
 
-- **Session start findings.** Tell the user in one line what tmb doctor finds and which host files were refreshed; unattended, name them in your answer. Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.
+- **Session start findings.** Tell the user in one line what tmb doctor finds and which host files were refreshed; unattended, name them in your answer. Asked to fix them: `command_plan`, ask, `command_apply`. Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.
 - **An unattended run.** When the session start says no one can answer, apply your defaults and name each in your answer. Post an unrecorded goal at once, marked as your reading. A question you have a recommended answer for counts as answered: record it on its issue as a note marked as your assumption, with its origin, scope and reason, name it, and go on with the work. It never counts as the user's decision. A choice left to the user alone is never a default. Stop only when no default is safe, and say why.
 
 ## How work flows
@@ -35,11 +35,11 @@ The project's design docs say what the system should be, and code follows them. 
 - **What you post.** Clean prose, no quoted chat, assumptions marked. End issues, notes, decisions and, only where the session start says so, remote posts with its attribution line: the user's if they agreed or asked for it, else yours, labelled `decision/needs-human` if it was theirs to make.
 - **Product acceptance.** Tick an issue's outcome, with evidence, only once its task items are ticked. At a significant delivery, tell the user unasked what is met, what is not, the review and your recommendation (tmb-planning).
 - **The review.** You pick standard or deep at planning, say why, and change it as needed, without asking; a panel needs the user's yes, and your ruling. The user's ask wins (tmb-planning). A deep one always runs a system review. Never claim a review that did not run.
-- **Feature branch.** Every task goes on one. Unless the user or the contributing guide says otherwise, you decide which tasks share a branch and when its pull request opens: related work on one, a small separate fix on its own. It merges as the remote allows, else as a squash. Check `feature_list` for an open one before `feature_start`, named for the work (`feat/dark-mode`). Narrow `issue_list`, `task_list` and `feature_list` to your repos with `repo`.
+- **Feature branch.** Every task goes on one. Unless the user or the contributing guide says otherwise, you decide which tasks share a branch and when its pull request opens: related work on one, a small separate fix on its own. It merges as the remote allows, else as a squash. Check `feature_list` for an open one before `feature_start`, named for the work (`feat/dark-mode`). Narrow the list tools to your repos with `repo`.
 - **A task.** Scope it from the code graph, write its spec, start it with `task_start` and its kind: `code` when it touches code, `docs` when it changes only docs or prompts and no behaviour.
 - **A docs task** you write in its worktree and close with `task_close`.
 - **Closes, review and the pull request** follow tmb-planning from Step 9.
-- **Long waits.** Run anything long, such as CI, in the background and do other work. End your turn only where the host wakes you when it ends; else wait.
+- **Long waits.** Run long work, such as CI, in the background and do other work. End your turn only where the host wakes you when it ends; else wait.
 - **GitHub and git.** Use any git and GitHub tools, for issues too; the syncer records the remote's changes.
 
 ## What stays with the user

@@ -128,6 +128,7 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
     for (const kept of keptCheckouts(repoDir, tasks)) {
       const what = [kept.listed ? `the worktree ${kept.worktree}` : null, kept.branch === null ? null : `the branch ${kept.branch}`].filter((part) => part !== null).join(" and ");
       const summary = `task ${kept.task.id} is ${kept.task.state} and ${what} ${kept.listed && kept.branch !== null ? "are" : "is"} still on disk`;
+      const folder = path.basename(kept.worktree);
       const blocker = taskCheckoutBlocker(store, kept.task, repoDir, kept.worktree, kept.branch);
       if (blocker !== null) {
         findings.push(finding("done tasks", {
@@ -143,18 +144,25 @@ export function checkoutChecks(env: DoctorEnv, projectDir: string, store: Store)
         fix: {
           say: `remove ${kept.listed && kept.branch !== null ? "them" : "it"} with \`${env.program.name} doctor --fix\`; tmb keeps a worktree with work nobody committed`,
           ask: `Remove ${what} of ${kept.task.state} task ${kept.task.id}?`,
+          about: folder,
+          aboutWhole: `${folder}:${kept.task.id}`,
+          label: `${kept.listed ? "Worktree" : "Branch of worktree"} ${folder}`,
+          detail: `Remove ${what} of the ${kept.task.state} task "${kept.task.title}"; one with work nobody committed is kept`,
+          where: kept.listed ? kept.worktree : repoDir,
+          touches: [kept.task.id, kept.task.state, kept.listed ? kept.worktree : "", kept.branch ?? ""],
           apply: () => {
             // The checks' store is closed by the time a fix runs, and removeTaskCheckout reads the record to leave alone what tmb did not make.
             const opened = openProjectStore(projectDir, { create: false });
-            if (!opened.ok) return `Kept: the record could not be opened: ${cleanMessageOf(opened.error)}.`;
+            if (!opened.ok) return { kept: `Kept: the record could not be opened: ${cleanMessageOf(opened.error)}.` };
             let cleanup: ReturnType<typeof removeTaskCheckout>;
             try {
               cleanup = removeTaskCheckout(opened.store, kept.task, repoDir, kept.worktree, kept.branch);
             } finally {
               opened.store.close();
             }
-            const done = cleanup.leftAlone !== undefined ? `Kept: ${cleanup.leftAlone}.` : cleanup.problems.length === 0 ? `Removed ${what}.` : `Kept: ${cleanup.problems.join("; ")}.`;
-            return [done, ...cleanup.dropped].join(" ");
+            const why = cleanup.leftAlone ?? (cleanup.problems.length === 0 ? null : cleanup.problems.join("; "));
+            const said = [why === null ? `Removed ${what}.` : `Kept: ${why}.`, ...cleanup.dropped].join(" ");
+            return why === null ? said : { kept: said };
           },
         },
       }));
@@ -174,9 +182,15 @@ export function reviewWorktreeChecks(env: DoctorEnv, projectDir: string, store: 
       fix: {
         say: `remove it with \`${env.program.name} doctor --fix\`; the next session start removes it too`,
         ask: `Remove the review worktree ${worktree} of ${feature.state} feature branch ${feature.name}?`,
+        about: path.basename(worktree),
+        aboutWhole: worktree,
+        label: `Review worktree ${path.basename(worktree)}`,
+        detail: `Remove the review worktree of the ${feature.state} feature branch ${feature.name}`,
+        where: worktree,
+        touches: [worktree, feature.name, feature.state],
         apply: () => {
           const problem = remove();
-          return problem === null ? `Removed the review worktree ${worktree}.` : `Kept: ${problem}.`;
+          return problem === null ? `Removed the review worktree ${worktree}.` : { kept: `Kept: ${problem}.` };
         },
       },
     });

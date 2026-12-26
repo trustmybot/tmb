@@ -63,7 +63,7 @@ describe("the permission table", () => {
   test("the Human and the planner share what they decide together: issues, feature branches, settings, roles and feedback, not the waivers", () => {
     expect(mayTake(HUMAN, "feature.waive")).toBe(true);
     expect(mayTake(agent("planner"), "feature.waive")).toBe(false);
-    const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.abandon", "settings.set", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send"] as const;
+    const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.abandon", "settings.set", "team.role_create", "team.role_delete", "permissions.manage", "command.apply", "feedback.send"] as const;
     for (const action of shared) {
       expect(mayTake(HUMAN, action)).toBe(true);
       expect(mayTake(agent("planner"), action)).toBe(true);

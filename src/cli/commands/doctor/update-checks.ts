@@ -43,6 +43,11 @@ export function oldBuildChecks(env: DoctorEnv): Finding[] {
       fix: {
         say: `delete them with \`${name} doctor --fix\``,
         ask: `Delete ${unused.length} old builds no session uses (${total}): ${name} ${versions}?`,
+        about: unused.map((build) => build.version).join(","),
+        label: `${unused.length} old builds`,
+        detail: `Delete ${name} ${versions} and free ${total}; no running session uses them`,
+        where: path.dirname(unused[0]!.dir),
+        touches: unused.map((build) => build.dir),
         apply: () => {
           // Checked again at the moment of deleting: a session may have started on one since.
           const now = keptBuilds(env.stateDir, env.isRunning);
@@ -58,7 +63,8 @@ export function oldBuildChecks(env: DoctorEnv): Finding[] {
             deleted.push(build.version);
           }
           const didDelete = deleted.length > 0 ? `Deleted ${deleted.length} old build${deleted.length === 1 ? "" : "s"}: ${deleted.join(", ")}.` : "Deleted no old build.";
-          return kept.length > 0 ? `${didDelete} Kept ${kept.join("; ")}.` : didDelete;
+          const said = kept.length > 0 ? `${didDelete} Kept ${kept.join("; ")}.` : didDelete;
+          return deleted.length === 0 ? { kept: said } : said;
         },
       },
     }));
@@ -72,10 +78,15 @@ export function oldBuildChecks(env: DoctorEnv): Finding[] {
       fix: {
         say: `delete it with \`${env.program.name} doctor --fix\``,
         ask: `Delete the old build ${env.program.name} ${build.version} (${size}) at ${build.dir}?`,
+        about: build.version,
+        label: `Old build ${build.version}`,
+        detail: `Delete it and free ${size}; no running session uses it`,
+        where: build.dir,
+        touches: [build.dir],
         apply: () => {
           // Asked again at the moment of deleting: a session may have started on it since.
           const now = keptBuilds(env.stateDir, env.isRunning).find((kept) => kept.version === build.version);
-          if (now && now.usedBy.length > 0) return `Kept ${build.version}: ${sessionsNamed(now.usedBy.map((entry) => entry.project))} started on it meanwhile.`;
+          if (now && now.usedBy.length > 0) return { kept: `Kept ${build.version}: ${sessionsNamed(now.usedBy.map((entry) => entry.project))} started on it meanwhile.` };
           rmSync(build.dir, { recursive: true, force: true });
           return `Deleted the old build ${build.version} (${size}).`;
         },
@@ -180,6 +191,11 @@ export function staleSessionsCheck(env: DoctorEnv): Finding {
     fix: {
       say: `remove them with \`${env.program.name} doctor --fix\``,
       ask: `Remove ${stale.length} session entr${stale.length === 1 ? "y" : "ies"} of ended processes?`,
+      about: "ended",
+      label: `${stale.length} ended session entr${stale.length === 1 ? "y" : "ies"}`,
+      detail: "Remove what sessions whose process ended left; no session is touched",
+      where: path.dirname(stale[0]!.file),
+      touches: stale.map((entry) => entry.file),
       apply: () => {
         const gone = stale.filter((entry) => !env.isRunning(entry.pid));
         for (const entry of gone) rmSync(entry.file, { force: true });
@@ -232,6 +248,11 @@ export function leftoversCheck(env: DoctorEnv): Finding {
     fix: {
       say: `remove them with \`${env.program.name} doctor --fix\``,
       ask: `Remove ${left.length} file${left.length === 1 ? "" : "s"} an update left?`,
+      about: "files",
+      label: `${left.length} file${left.length === 1 ? "" : "s"} an update left`,
+      detail: "Remove what an update that stopped half-way left",
+      where: env.stateDir,
+      touches: left,
       apply: () => {
         const problems: string[] = [];
         for (const file of left) {
@@ -244,7 +265,9 @@ export function leftoversCheck(env: DoctorEnv): Finding {
             problems.push(`${file}: ${cleanMessageOf(error)}`);
           }
         }
-        return problems.length === 0 ? `Removed ${left.length} file${left.length === 1 ? "" : "s"}.` : `Removed ${left.length - problems.length}; kept ${problems.join("; ")}.`;
+        if (problems.length === 0) return `Removed ${left.length} file${left.length === 1 ? "" : "s"}.`;
+        const said = `Removed ${left.length - problems.length}; kept ${problems.join("; ")}.`;
+        return problems.length === left.length ? { kept: said } : said;
       },
     },
   });

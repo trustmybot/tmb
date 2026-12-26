@@ -85,7 +85,7 @@ describe("the former names a call may still use", () => {
       for (const [old, now] of Object.entries(inputs)) expect([fields.includes(old), fields.includes(now)]).toEqual([false, true]);
     }
     const listing = JSON.stringify([...tools.values()]);
-    for (const old of ["team_role_change", "asked_as", "askedAs", "placements"]) expect(listing).not.toContain(old);
+    for (const old of ["team_role_change", "asked_as", "askedAs", "placements", "human_answer", "add_to"]) expect(listing).not.toContain(old);
   });
 
   test("a call to a former tool name answers as the new one does, and reaches the agent files", async () => {

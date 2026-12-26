@@ -421,7 +421,7 @@ sequenceDiagram
 
 ## Questions reach the user the host's way
 
-**A command's questions come from its plan, which the engine words once (Planned, trustmybot/tmb#594: [COMMAND_PLAN.md](COMMAND_PLAN.md)). The adapter shows them with the host's own question UI. The terminal asks only where the host has none.**
+**A command's questions come from its plan, which the engine words once ([COMMAND_PLAN.md](COMMAND_PLAN.md)). The adapter shows them with the host's own question UI. Where the host has none, the planner shows the engine's numbered text.**
 
 ```mermaid
 flowchart TD
@@ -429,7 +429,7 @@ flowchart TD
     C -- yes --> D["The adapter lays the questions out as the host's cards"]
     D --> F["The planner sums up what tmb found, then shows the cards, its recommendation first"]
     F --> G["All the answers come back in one apply"]
-    C -- no --> T["The terminal asks one question at a time, as numbered choices"]
+    C -- no --> T["The planner shows the engine's text, each option numbered"]
     G --> H["The engine checks and stores them, all or none"]
     T --> H
 ```
@@ -445,11 +445,12 @@ flowchart TD
 - **Example 1: in a Claude Code session.** The planner gets onboarding's questions from `settings_questions`. The adapter has laid its questions out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once.
 - **Example 2: on a bare terminal.** `tmb doctor --fix` lists its fixes and asks once, `[y/N]`.
 - **Example 3: long output.** A command prints forty lines. In a session the planner tells the user what matters in a few lines and offers the rest.
-- **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer plan into cards. The engine knows no such limit.
-- **Edge case 2: a command typed inside a session. Planned (trustmybot/tmb#594).** No terminal is there to answer. The command prints one line saying the planner asks, and the planner shows the cards. Today such a command changes nothing and says to run it in a terminal, as `tmb doctor --fix` does.
+- **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer plan into cards. A question that takes several answers and has a "none" of its own, as doctor's fixes have, gets "None of these" on each part in its place. The engine knows no such limit.
+- **Edge case 2: a command typed inside a session.** No terminal is there to answer. `tmb doctor --fix` changes nothing and prints one line saying that the planner can ask, and the planner shows the cards.
+- **Edge case 4: the question tool is missing or refused.** The planner reads the questions again with `as_text`, and shows the numbered text as it is. Only then does a number answer: a card numbers nothing, so under one [a number is refused](COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none).
 - **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the user may take, such as waiving a review, is not taken ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-users-alone)).
 
-No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing. The one exception is the feedback draft, whose questions the feedback skill and `tmb feedback` each word.
+No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing. The feedback draft's question is one of them: `feedback_draft` lays it out in a session, and `tmb feedback` prints it as numbered text on a terminal.
 
 ## Each role runs on its own model
 
