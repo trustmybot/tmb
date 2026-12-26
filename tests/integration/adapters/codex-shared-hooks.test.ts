@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../src/adapters/codex/index.ts";
 import { OPEN_WORK_HEADING, openProjectStore, type Store } from "../../../src/engine/index.ts";
+import { buildFirstGraph } from "../../lib/first-graph.ts";
 import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { git } from "../../lib/git.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -25,25 +26,27 @@ type Ran = { line: string; status: number; stdout: string; stderr: string };
 let root: string;
 let project: string;
 
-beforeEach(() => {
+beforeEach(async () => {
   root = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-shared-")));
   mkdirSync(path.join(root, "state"));
   writeFileSync(path.join(root, "state", "tools.json"), JSON.stringify({ install: false }));
-  project = newProject("not-moved");
+  project = await newProject("not-moved");
   adapter.parts.toolServer.register(project, COMMAND);
   adapter.parts.hooksFile.install(project, COMMAND);
-  adapter.setup(newProject("moved"), COMMAND);
+  adapter.setup(await newProject("moved"), COMMAND);
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function newProject(name: string): string {
+async function newProject(name: string): Promise<string> {
   const dir = path.join(root, name);
   mkdirSync(dir);
   git(dir, "init", "-q");
   git(dir, "commit", "-q", "--allow-empty", "-m", "first");
   const opened = openProjectStore(dir, { create: true });
   if (!opened.ok) throw opened.error;
+  // With its graph there, the session start asks nothing of it.
+  await buildFirstGraph(dir, opened.store);
   opened.store.close();
   return dir;
 }
