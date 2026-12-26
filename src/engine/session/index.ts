@@ -1,5 +1,5 @@
 // The entry point to what a session is told. Other engine folders import this folder only through this file.
-export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
+export { type Answer, AnswerError, type Answers, checkAnswer, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
 export { askAsText, joinedLabels, numbersAsValues, questionnaireText, refusedNumber, type TextLayout, withoutNumbers } from "./questionnaire-text.ts";
 export { APPLY_TOOL, applyPlan, type CommandPlan, commandPlan, type CommandPlans, type PlanAnswer, type PlanApply, type PlanEffect, type PlanInput, PLANNED_COMMANDS, type PlannedCommand, type PlannedRun, type PlanOutcome } from "./command-plan.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./feedback-question.ts";

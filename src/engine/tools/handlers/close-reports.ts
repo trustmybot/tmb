@@ -5,8 +5,8 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Database } from "bun:sqlite";
 import { gitFailure, runGit, runningName } from "../../platform/index.ts";
-import { isDocsFile, openView, repoOfRow } from "../../workspace/index.ts";
-import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, layerRow, notReadNote, openGraphDb, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
+import { isDocsFile, lacksBaseGraph, noGraph, openView, repoOfRow } from "../../workspace/index.ts";
+import { BASE_LAYER, type CallerFile, callerFilesOf, graphDbPath, laneOf, notReadNote, openGraphDbReadOnly, type SpanSymbol, symbolsInFile, testFilesOf } from "../../graph/index.ts";
 import { CLOSED, MERGED, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { projectPrefix } from "./task-brief.ts";
@@ -201,19 +201,6 @@ function spanTouched(symbol: SpanSymbol, touches: readonly Touch[]): boolean {
   return touches.some((touch) => symbol.startLine! <= touch.to && end >= touch.from);
 }
 
-/** Why the repo's graph cannot answer before any read: it was never indexed; null when it was. */
-function notIndexed(projectDir: string, repo: string | null): string | null {
-  const label = repo === null ? "the code graph" : `the code graph of the repo ${repo}`;
-  const fix = `${label} is not indexed yet; the next lookup of the code graph builds it`;
-  if (!existsSync(graphDbPath(projectDir, repo))) return fix;
-  const db = openGraphDb(projectDir, repo);
-  try {
-    return layerRow(db, BASE_LAYER) === null ? fix : null;
-  } finally {
-    db.close();
-  }
-}
-
 /** The graph a removed symbol is looked up in: the task's live feature branch at its tip, else the base branch. */
 function baseSide(store: Store, task: Task): { feature: string } | null {
   const feature = task.featureId === null ? null : store.getFeature(task.featureId);
@@ -302,8 +289,7 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
   const abandoned: CallersReport = { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
   try {
     const repo = repoOfRow(store, projectDir, task);
-    const unindexed = notIndexed(projectDir, repo.name);
-    if (unindexed !== null) return { callers: null, why: unindexed, unread: [] };
+    if (lacksBaseGraph(projectDir, repo.name)) return { callers: null, why: noGraph(projectDir, repo.name).message, unread: [] };
     const worktree = task.worktree!;
     const changed = changedPaths(worktree, base, head);
     const touched = touchedLines(worktree, base, head);

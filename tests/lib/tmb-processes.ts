@@ -11,6 +11,7 @@ import { writeSettings } from "./config.ts";
 import { pathWithFakeClaude } from "./fake-host.ts";
 import { REPO_ROOT } from "./paths.ts";
 import type { OPERATIONS, OperationName } from "../../src/engine/index.ts";
+import { buildGraphsAt } from "./first-graph.ts";
 
 const ROOT = REPO_ROOT;
 export const CLI = path.join(ROOT, "src", "cli", "index.ts");
@@ -50,6 +51,8 @@ export function tmbProcesses(prefix: string) {
 
   function run(args: string[], cwd: string) {
     const result = spawnSync(process.execPath, [CLI, ...args], { cwd, env, encoding: "utf8", timeout: 60_000 });
+    // The graph is there for the test, and no build of init's outlives it.
+    if (args[0] === "init" && result.status === 0) buildGraphsAt(cwd, env);
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
 

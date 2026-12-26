@@ -28,6 +28,7 @@ import {
 import { ANSWER_CUT_FIELD, capAnswer, TOOL_ANSWER_CAP } from "../../../../src/engine/tools/answer-cap.ts";
 import { codeGraphInputFields } from "../../../../src/engine/tools/handlers/code-graph-passthrough.ts";
 import { listTools, ToolSession } from "../../../../src/engine/tools/server.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { git } from "../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -93,7 +94,7 @@ function servedListing(): ReturnType<typeof listTools> {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-code-graph-passthrough-")));
   gitRepo(project, {
     ".gitignore": ".tmb/\n",
@@ -105,6 +106,7 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["true"]);
+  await buildFirstGraph(project, store);
 });
 
 afterEach(() => {

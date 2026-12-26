@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, FormUi, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -200,6 +200,8 @@ export interface HostAdapter {
   conflicts?(projectDir: string): HostFileConflict[];
   /** The host's question UI; absent when it has none, and a questionnaire then goes out as tmb words it. */
   readonly askHuman?: AskHuman;
+  /** The forms tmb's tool server asks in, for a host whose client shows them by MCP elicitation; absent when it does not. */
+  readonly askInForms?: FormUi;
   /**
    * "Recommend models": the host's model-and-effort pairs for each role, the recommended one first,
    * which init writes for a role with none, and how one start names another where the host has a way.

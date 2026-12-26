@@ -14,6 +14,7 @@ import { programOf } from "../../src/engine/platform/program.ts";
 import { assetName, channelOf, compareVersions, isCompiledEntry } from "../../src/cli/updates/release-channel.ts";
 import { Updater } from "../../src/cli/updates/updater.ts";
 import { updaterOptions } from "../../src/cli/updates/updater-options.ts";
+import { BUILD_GRAPHS } from "../lib/first-graph.ts";
 import { signedOutGh } from "../lib/fake-gh.ts";
 import { fakeClaudeFolder, privateTmbEntry } from "../lib/fake-host.ts";
 import { CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion } from "../lib/code-graph-release.ts";
@@ -167,6 +168,7 @@ describe("an install with no code-graph (trustmybot/tmb#959)", () => {
     expect(listed).toMatchObject({ status: 0, stdout: expect.stringContaining("o issues") });
     expect(codeGraph.downloaded.slice(before)).toEqual([VERSION]);
 
+    expect((await runInstalled(scenario, [...BUILD_GRAPHS])).status).toBe(0);
     const session = await startSession(scenario);
     const card = await session.call("code_graph_symbol", { name: "Cart.total" });
     expect(card).toContain("checkout");

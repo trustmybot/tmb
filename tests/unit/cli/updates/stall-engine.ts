@@ -4,6 +4,7 @@
 // - `slow` is answered after `ms`;
 // - `refuse` is refused after `ms` as one a newer record stopped, unless this build is `reads`;
 //   with `mark: false` the refusal carries no rerun mark;
+// - `input` is answered with a request for the host's input, until the call comes with a `requestState`;
 // - `ask` asks the host for input under the id 1, and is answered with what the host said;
 // - `meta` is answered with the call's `_meta` as it came, in JSON;
 // - `issue_create` with a blank `title` is refused, as tmb's own is;
@@ -45,7 +46,7 @@ let discovered = false;
 const listens = process.argv[4] === "listens" || process.env.STALL_ENGINE_LISTENS === "1";
 
 type Arguments = { title?: string; ms?: number; gate?: string; size?: number; reads?: string; mark?: boolean };
-type Incoming = { id?: string | number; method?: string; result?: unknown; params?: { name?: string; cursor?: string; arguments?: Arguments; protocolVersion?: string; requestId?: unknown; _meta?: Record<string, unknown> } };
+type Incoming = { id?: string | number; method?: string; result?: unknown; params?: { name?: string; cursor?: string; arguments?: Arguments; requestState?: string; protocolVersion?: string; requestId?: unknown; _meta?: Record<string, unknown> } };
 
 const send = (message: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const serverInfo = { "io.modelcontextprotocol/serverInfo": { name: "tmb", version } };
@@ -117,6 +118,8 @@ lines.on("line", (line) => {
     send({ id: message.id, error: { code: -32601, message: "Method not found" } });
   } else if (message.params?.name === "meta") {
     say(message.id, JSON.stringify(message.params._meta));
+  } else if (message.params?.name === "input" && message.params.requestState === undefined) {
+    send({ id: message.id, result: { resultType: "input_required", requestState: version } });
   } else {
     if (message.params?._meta?.["io.modelcontextprotocol/protocolVersion"] !== undefined) described.add(message.id);
     void call(message.id, message.params?.name, message.params?.arguments ?? {});
