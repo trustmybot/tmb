@@ -14,22 +14,18 @@ A failure is tmb's fault when the call was right and tmb broke: a crash, an inte
 ### Step 1: Draft it
 Call MCP tool: `feedback_draft`
 Parameters: summary (one sentence on what went wrong in tmb), what_happened (what was being done, in plain words), command (the tool or command that failed), error (its exact text)
-Wait for: the whole report as it would be posted, its draft_id, its matches (earlier reports in the record and open issues on tmb's repo with the same failure) and search_skipped (each search that did not run, and why).
+Wait for: the whole report as it would be posted, its draft_id, its matches (earlier reports in the record and open issues on tmb's repo with the same failure), search_skipped (each search that did not run, and why) and ask (the question on what to do with the report).
 
-### Step 2: Show it
-Show the user the report word for word, say it becomes a public issue, and offer to change the sentence on what was being done. When they change it, call `feedback_draft` again with their words.
+### Step 2: Show it, then ask
+1. Show the user the whole report in your message, word for word, never inside a card, and offer to change the sentence on what was being done. When they change it, call `feedback_draft` again with their words and show the new draft.
+2. Name each search in search_skipped, and why it was skipped.
+3. Ask the question in ask exactly as it is written, through your host's question tool, or as its text where it comes as text. It names where the report goes and each match to add it to, so add no question of your own. When the question tool is missing or refused, call `feedback_draft` with draft_id and as_text alone: the same question comes as numbered text, and no second draft is written.
 
-| The draft has | What you show and ask |
-|---|---|
-| Matches with a link | Each match's link and title, or who wrote it when the title is withheld, then ask: add this report to one of them, or send a new report |
-| No matches | Nothing more: ask whether to send it |
-| A search in search_skipped | That it was skipped, and why; a new report can still be sent |
-
-### Step 3: Send it only on a yes
-CRITICAL: Pass human_answer `yes` only after the user's own yes in this chat; `feedback_send` cannot tell who said it.
+### Step 3: Do what the user answered
+CRITICAL: Pass only the user's own answer from this chat; `feedback_send` cannot tell who gave it. With no answer, do not call it.
 Call MCP tool: `feedback_send`
-Parameters: draft_id (from Step 1, or the newest draft from Step 2), human_answer `yes`, add_to (the match's url, only when the user chose to add to that match)
-Wait for: the issue's link, or with add_to the comment's link, or the match opened for the user to add to without gh; give it to the user. When the answer is a filled bug form instead, ask the user to submit it; no issue link comes back. On a no, or no answer, send nothing.
+Parameters: draft_id (from Step 1, or the newest draft from Step 2), answer (what the user picked, as the question tool or the user gave it)
+Wait for: the issue's link, the comment's link, the match opened for the user to add to without gh, or word that nothing was sent; tell the user. When the answer is a filled bug form instead, ask the user to submit it; no issue link comes back.
 
 ### Step 4: The feedback program at the first session
 The session start shows the program's section, with what a report holds and never holds: the notice once per program on this machine, the question at each session start until the user answers.
@@ -45,8 +41,8 @@ Example 1: a crash in a tmb tool
 User says: "code_graph_scope just crashed, report it"
 Actions:
 1. `feedback_draft` with what_happened "scoping a task from the code graph" and the error.
-2. Show the draft; the user says yes.
-3. `feedback_send` with the draft_id.
+2. Show the draft and ask its question; the user picks sending a new report.
+3. `feedback_send` with the draft_id and that answer.
 Result: the user gets the public issue's link.
 
 Example 2: a refusal that is the project's
@@ -58,8 +54,8 @@ Example 3: the same crash was reported before
 User says: "tmb task list crashed again, report it"
 Actions:
 1. `feedback_draft` with the error; its matches hold the open issue filed last week.
-2. Show the draft and the match; the user picks adding to the match and says yes.
-3. `feedback_send` with the draft_id and add_to the match's url.
+2. Show the draft and ask its question; the user picks adding to that issue.
+3. `feedback_send` with the draft_id and that answer.
 Result: the user gets the comment's link, and no second issue is filed.
 
 ## Troubleshooting
@@ -69,13 +65,13 @@ Cause: the program is off on this machine, as the refusal says: the user never j
 Solution: offer no report; the user can still run `tmb feedback`.
 
 Error: `feedback_send: no one can answer in this run, so no report is sent; …`
-Cause: an unattended run has no one to say yes.
+Cause: an unattended run has no one to answer.
 Solution: send nothing; say the user can send one later with `tmb feedback`.
 
 Error: `feedback_send: GitHub did not take the report: <error>. The draft is kept at <id>.`
 Cause: a network or GitHub failure.
 Solution: the draft is kept: tell the user, and send it again later.
 
-Error: `feedback_send: add_to <url> is not one of draft <id>'s matches; …`
-Cause: the url is not among the matches `feedback_draft` returned for this draft.
-Solution: pass a match's url exactly as returned, or leave add_to out to send a new report.
+Error: `feedback_send: Bug report: what was given is not an answer to …`
+Cause: the answer is not one clear pick among this draft's options, such as a plain yes.
+Solution: nothing was sent. Ask the question again and pass what the user picks; never choose the nearest option for them.

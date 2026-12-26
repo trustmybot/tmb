@@ -574,7 +574,7 @@ const DEFINITIONS = {
     title: "Draft a tmb bug report",
     permission: "feedback.send",
     description:
-      "Draft a bug report: tmb adds version, OS, host and error, cleans paths and secrets, returns it unsent. Use it when a tmb tool or command failed by tmb's apparent fault. Refused when the feedback program is off.",
+      "Draft a bug report: tmb adds version, OS, host and error, cleans paths and secrets, returns it unsent, with the question to ask the user. Use it when a tmb tool or command failed by tmb's apparent fault. Refused when the feedback program is off.",
     inputSchema: feedback.feedbackDraftSchema,
     run: feedback.feedbackDraft,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -583,7 +583,7 @@ const DEFINITIONS = {
     title: "Send a tmb bug report",
     permission: "feedback.send",
     description:
-      "Send a feedback_draft report as a public issue on tmb's repo from the user's GitHub account, or the filled bug form. Use it when the user read the draft whole and said yes; refused without that yes.",
+      "Do what the user answered to a feedback_draft report: send it as a public issue on tmb's repo from their GitHub account, or by the filled bug form, add it to a match, or send nothing. Use it when the user read the draft whole and answered its question; refused without that answer.",
     inputSchema: feedback.feedbackSendSchema,
     run: feedback.feedbackSend,
     repeatsOutside: "sent the report",

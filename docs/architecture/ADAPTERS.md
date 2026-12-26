@@ -401,7 +401,7 @@ flowchart TD
 - **Edge case 4: the question tool is missing or refused.** The planner reads the questions again with `as_text`, and shows the numbered text as it is.
 - **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the user may take, such as waiving a review, is not taken ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-users-alone)).
 
-No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing. The one exception is the feedback draft, whose questions the feedback skill and `tmb feedback` each word.
+No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing. The feedback draft's question is one of them: `feedback_draft` lays it out in a session, and `tmb feedback` prints it as numbered text on a terminal.
 
 ## Each role runs on its own model
 

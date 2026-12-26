@@ -29,6 +29,7 @@ Without the plan, an agent can only run a command and explain its output afterwa
 - **Example 1.** `tmb doctor --help` lists the flags. `tmb doctor --fix --plan` also says what doctor found now, such as two old builds no session uses and a record that needs repair, as the options of one question.
 - **Example 2.** `tmb doctor` alone asks nothing and has none. Onboarding has no command: its questions come from the planner's tools, `settings_questions` and `settings_answer` ([2_ONBOARD.md](../flows/2_ONBOARD.md#how-a-card-is-written)).
 - **Example 3.** `tmb init`, `tmb remove`, `tmb update` and the waivers ask no questions, so they have no plan. A step only the user may take among them stays on the terminal, where the user types yes (section 7).
+- **Example 4.** `tmb feedback` asks what to do with a report and still has no plan. Its question is about a draft that must be written first, and a plan writes nothing (section 2). In a session the question comes with the draft, from `feedback_draft`.
 - **Edge case 1.** `--plan` on a command that has none is a usage mistake: tmb names the flag as unknown and exits with code 2, as for any flag a command does not take.
 - **Edge case 2.** A command only a host or git calls, such as a hook, has no plan.
 - **Edge case 3.** `--plan` applies nothing, so with a flag that carries an answer it is a usage mistake, as are `--plan` without `--fix` and `--plan` with `--json`.
@@ -100,7 +101,7 @@ A suggestion is not a default. The default is the value a question takes when no
 - **Example 2.** The host has no question UI, or the session's question tool is missing or refused and the planner passes `as_text`. `ask` then holds one text, worded by the engine, with each option numbered. An answer is an option's number, its value or its label. A number is read as an option only when no option's value or label is that text. `settings_questions` and `settings_answer` do the same.
 - **Edge case 1.** A fix moves or rewrites the project's record, such as its repair. The session's process holds the record open, so the fix is no option of a session's plan: a note gives the command to run on a terminal.
 - **Edge case 2.** Doctor finds more than twenty fixes that need a yes. A session's plan offers twenty, so the answer reaches the planner whole, and a note says how many are left for the next plan.
-- **Edge case 3.** A tool exists for the step already, such as the settings tools or the feedback draft, which the user approves as a whole. The planner uses it; the plan is for a command's questions, not a second way to every action.
+- **Edge case 3.** A tool exists for the step already, such as the settings tools or `feedback_draft`, which asks its own question on the report it wrote. The planner uses it; the plan is for a command's questions, not a second way to every action.
 
 How the adapter lays a plan's questions out as the host's cards is in [ADAPTERS.md](ADAPTERS.md#questions-reach-the-user-the-hosts-way). Shaping a command's output after it runs, such as logs, is a separate design and not this page.
 

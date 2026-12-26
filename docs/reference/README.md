@@ -283,18 +283,18 @@ For more information, try 'tmb --help'.
 
 ## Report a bug in tmb
 
-When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public issue on `trustmybot/tmb`, from your own GitHub account. Nothing is ever sent by itself: you read each report whole and say yes or no to it.
+When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public issue on `trustmybot/tmb`, from your own GitHub account. Nothing is ever sent by itself: you read each report whole and say what to do with it.
 
 | Command | Does |
 |---|---|
-| `tmb feedback [<text>]` | Drafts a report, shows it whole and asks `[y/N]` before sending. `<text>` says what you were doing; without it tmb asks. The report includes the last error tmb gave on this machine in the past 24 hours. |
+| `tmb feedback [<text>]` | Drafts a report, shows it whole and asks one question before sending: send a new report, add it to a matching one, or send nothing. Enter, or anything but a clear pick, sends nothing. `<text>` says what you were doing; without it tmb asks. The report includes the last error tmb gave on this machine in the past 24 hours. |
 | `tmb feedback on` and `off` | Joins or leaves the feedback program. |
 | `tmb feedback status` | Shows whether the program is on, and why. |
 
 - **On or off only decides whether the planner offers a report.** With the program on, the planner may draft one when tmb breaks, and shows it to you first. `tmb feedback` works either way.
 - **The default follows the channel.** On dev and rc the program is on, and the first run says so once. On stable it is off, and the planner asks whether to join at each session start until you answer; until then it stays off ([1_INSTALL.md](../flows/1_INSTALL.md#bug-reports)). The notice comes at the end of `tmb init` on a terminal, else at the planner's first session; the question on stable is always the planner's, as init asks nothing.
 - **The setting is yours, not the project's.** It is kept once per machine for each channel's program.
-- **How a report is sent.** With GitHub's CLI signed in, tmb files the issue after your yes and prints its link. Otherwise it opens the repo's bug form in your browser, filled in, and you press submit there; with no browser it prints the link. A report too long for a link is saved to a file, and the form asks you to attach it.
+- **How a report is sent.** With GitHub's CLI signed in, tmb files the issue after your answer and prints its link. Otherwise it opens the repo's bug form in your browser, filled in, and you press submit there; with no browser it prints the link. A report too long for a link is saved to a file, and the form asks you to attach it.
 - **Without a terminal** the draft is only saved to a file, and nothing is sent.
 - **What a report holds.** tmb's version, channel and program name, your OS, your agent program and its version, the command that failed, the error and tmb's own stack, the kinds of the last ten events in the record, and your sentence on what you were doing.
 - **What it never holds.** Source code, file contents, prompts, an agent's messages or environment variables. Your home folder is written as `~` and the project's folder as `<project>`, and values that look like tokens or passwords are removed. That cleaning is best effort, which is why you read every report.
@@ -306,7 +306,7 @@ When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public
 | `DO_NOT_TRACK=1` | The same. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo, to try the two routes on a fork. |
 
-The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are the planner's alone and are refused while the program is off. `feedback_send` is refused unless it carries your yes to that draft. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
+The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are the planner's alone and are refused while the program is off. `feedback_draft` gives the question `tmb feedback` asks, as a card or as numbered text, and `feedback_send` is refused unless it carries your answer to it. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
 
 ## How the planner explains
 

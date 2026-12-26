@@ -1,9 +1,11 @@
 // The planner's two feedback tools (trustmybot/tmb#122): one drafts a bug report about tmb
-// itself, one sends a draft. The send is refused unless the Human said yes to that draft, and
-// in a run where no one can answer nothing is drafted for sending.
+// itself and asks what to do with it, one carries out the Human's answer. Nothing goes out without
+// that answer, and in a run where no one can answer nothing is drafted for sending.
 import { runningName } from "../../platform/index.ts";
 import { addToMatch, BareIdError, channelFor, type Draft, draftReport, draftReportFile, draftText, type FeedbackEnv, readDraft, type ReportMatch, routeLine, sendDraft, sentLine, skippedLine, statusOf } from "../../feedback/index.ts";
 import { type Actor, NewerRecordError, type Store } from "../../record/index.ts";
+import { AnswerError, checkAnswer, feedbackQuestion, feedbackQuestionnaire, refusedAnswer, SEND_NEW, SEND_NOTHING } from "../../session/index.ts";
+import { answersById, AS_TEXT_FIELD, askedOf } from "./asked-questions.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -37,8 +39,10 @@ export const feedbackDraftSchema: InputSchema = {
     },
     command: { type: "string", description: "The failing tmb command or tool, as `task_close` or `tmb init`." },
     error: { type: "string", description: "tmb's error, exactly, with any stack it showed." },
+    draft_id: { type: "string", description: "A draft already written, to ask its question again: give it with as_text alone. Without it, summary and what_happened are needed.", pattern: NOT_BLANK },
+    as_text: AS_TEXT_FIELD,
   },
-  required: ["summary", "what_happened"],
+  required: [],
   additionalProperties: false,
 };
 
@@ -54,19 +58,23 @@ export type FeedbackDraftResult = {
   matches: ReportMatch[];
   /** Each search for matches that did not run, and why; empty when both ran. */
   search_skipped: string[];
+  /** The question on what to do with the report, laid out to show the Human; left out where no one can answer. */
+  ask?: unknown;
   next: string;
 };
 
-/** What the planner says about the matches, before it asks to send. */
-function matchesNext(draft: Draft): string {
-  const skipped = draft.searchSkipped.length === 0 ? "" : `Tell the user the search for earlier reports was skipped (${draft.searchSkipped.map((one) => one.reason).join("; ")}); a new report can still be sent. `;
-  const addable = draft.matches.filter((match) => match.url !== null);
-  if (addable.length === 0) return skipped;
-  return (
-    skipped +
-    "Show the user each match, its title and link, before asking to send: it may be the same failure. For a match with textWithheld, give its writer and role in place of the title. Ask whether to add this report to one of them instead of sending a new one. " +
-    "On their yes to a match, call feedback_send with add_to set to that match's url; on their yes to a new report, call feedback_send without add_to. "
-  );
+type DraftInput = { summary?: string; what_happened?: string; command?: string; error?: string; draft_id?: string; as_text?: boolean };
+
+/** The searches that did not run, as the question does not name them. */
+function skippedNext(draft: Draft): string {
+  return draft.searchSkipped.length === 0 ? "" : `Tell the user the search for earlier reports was skipped (${draft.searchSkipped.map((one) => one.reason).join("; ")}). `;
+}
+
+function openDraft(env: FeedbackEnv, operation: string, id: string): Draft {
+  const draft = readDraft(env.stateDir, id.trim());
+  if (draft === null) throw new HandlerError("not_found", `${operation}: no draft ${id}; draft the report with feedback_draft and show it to the user first`);
+  if (draft.sent !== null) throw new HandlerError("refused", `${operation}: report ${draft.id} was already ${sentLine(draft.sent)}`);
+  return draft;
 }
 
 // --- feedback_send --------------------------------------------------------------------
@@ -75,18 +83,13 @@ export const feedbackSendSchema: InputSchema = {
   type: "object",
   properties: {
     draft_id: { type: "string", description: "The draft the user read.", pattern: NOT_BLANK },
-    human_answer: {
-      type: "string",
-      description: "Only `yes`, once the user read the whole draft and said yes; never your choice.",
-      enum: ["yes"],
-    },
-    add_to: {
-      type: "string",
-      description: "The url of the match the user chose to add this report to.",
-      pattern: NOT_BLANK,
+    answer: {
+      type: ["object", "string"],
+      description: "The user's own answer to the draft's question, never your choice: its value, label or number, or the question tool's answers by question text.",
+      additionalProperties: {},
     },
   },
-  required: ["draft_id", "human_answer"],
+  required: ["draft_id", "answer"],
   additionalProperties: false,
 };
 
@@ -94,9 +97,29 @@ export type FeedbackSendResult =
   | { route: "issue"; url: string; next: string }
   | { route: "form"; url: string; opened: boolean; next: string }
   | { route: "comment"; url: string; issue: string; next: string }
-  | { route: "match"; url: string; opened: boolean; next: string };
+  | { route: "match"; url: string; opened: boolean; next: string }
+  | { route: "none"; next: string };
 
-/** The feedback program's tools for one caller: draft a report, and send one the Human said yes to. */
+/**
+ * What the Human chose for the draft: SEND_NEW, a match's url or SEND_NOTHING. Throws a refusal for
+ * anything that is not one clear pick. A number is read by the draft's own options, never by those the
+ * session last showed, which may be another draft's.
+ */
+function choiceOf(env: FeedbackEnv, draft: Draft, given: string | Record<string, unknown>, context: OperationContext): string {
+  const question = feedbackQuestion(env, draft);
+  try {
+    const entries = Object.entries(typeof given === "string" ? { [question.id]: given } : given).map(([key, answer]) => [key === question.question ? question.id : key, answer] as const);
+    if (new Set(entries.map(([key]) => key)).size < entries.length) throw refusedAnswer(question, "the question takes one answer, and several were given to");
+    const { [question.id]: answer, ...others } = answersById({ name: "feedback", questions: [question] }, Object.fromEntries(entries), { ...context, shownOptions: undefined });
+    if (Object.keys(others).length > 0) throw refusedAnswer(question, "an answer is under neither the text nor the id of");
+    return checkAnswer(question, answer) as string;
+  } catch (error) {
+    if (!(error instanceof AnswerError)) throw error;
+    throw new HandlerError("invalid_input", `feedback_send: ${error.message} By value: ${question.options.map((option) => option.value).join(", ")}. Nothing was sent.`);
+  }
+}
+
+/** The feedback program's tools for one caller: draft a report, and do with it what the Human answered. */
 export class FeedbackService {
   constructor(
     private readonly store: Store,
@@ -105,14 +128,23 @@ export class FeedbackService {
   ) {}
 
   async draft(input: unknown): Promise<FeedbackDraftResult> {
-    const values = validateInput<{ summary: string; what_happened: string; command?: string; error?: string }>("feedback_draft", feedbackDraftSchema, input);
+    const values = validateInput<DraftInput>("feedback_draft", feedbackDraftSchema, input);
     const env = feedbackOf(this.context);
     requireOn(env, "feedback_draft");
-    const draft = await draftReport(
-      env,
-      { summary: values.summary, whatHappened: values.what_happened, command: values.command ?? null, error: values.error ?? null },
-      { store: this.store, projectDir: this.context.projectDir },
-    );
+    const { draft_id, as_text, ...report } = values;
+    if (draft_id === undefined) return this.shown(env, await this.written(env, report), as_text);
+    if (Object.keys(report).length > 0) throw new HandlerError("invalid_input", `feedback_draft: draft_id asks a written draft's question again and changes nothing in it, so it takes no ${Object.keys(report).join(", ")}; leave draft_id out to draft again`);
+    return this.shown(env, openDraft(env, "feedback_draft", draft_id), as_text);
+  }
+
+  private async written(env: FeedbackEnv, { summary, what_happened, command, error }: DraftInput): Promise<Draft> {
+    if (summary === undefined || what_happened === undefined) {
+      throw new HandlerError("invalid_input", `feedback_draft needs ${[...(summary === undefined ? ["summary"] : []), ...(what_happened === undefined ? ["what_happened"] : [])].join(", ")}`);
+    }
+    return draftReport(env, { summary, whatHappened: what_happened, command: command ?? null, error: error ?? null }, { store: this.store, projectDir: this.context.projectDir });
+  }
+
+  private shown(env: FeedbackEnv, draft: Draft, asText: boolean | undefined): FeedbackDraftResult {
     const form =
       draft.form.source === "default branch"
         ? `It follows ${env.repo.owner}/${env.repo.name}'s bug form as it stands on the default branch.`
@@ -122,7 +154,7 @@ export class FeedbackService {
       return {
         draft_id: draft.id,
         report: draftText(draft),
-        file: draft.file,
+        file: draftReportFile(env.stateDir, draft.id),
         route: "none: no one can answer in this run",
         form,
         sendable: false,
@@ -134,29 +166,31 @@ export class FeedbackService {
     return {
       draft_id: draft.id,
       report: draftText(draft),
-      file: draft.file,
+      file: draftReportFile(env.stateDir, draft.id),
       route: routeLine(env).line,
       form,
       sendable: true,
       matches: draft.matches,
       search_skipped,
+      ask: askedOf(feedbackQuestionnaire(env, draft), { ...this.context, shownOptions: undefined }, asText),
       next:
-        "Show the user the whole report, word for word, and where it goes; it becomes public. " +
-        matchesNext(draft) +
-        "Ask whether to send it. " +
-        "Offer to change the sentence on what happened, and draft again with their change. Call feedback_send only after their yes to this draft; on a no, send nothing.",
+        "Show the user the whole report first, word for word, in your message, and offer to change the sentence on what happened: on a change, draft again with their words. " +
+        skippedNext(draft) +
+        "Then ask the question in ask as it is written, and pass the user's answer to feedback_send; never answer for them.",
     };
   }
 
   send(input: unknown): FeedbackSendResult {
-    const values = validateInput<{ draft_id: string; human_answer: "yes"; add_to?: string }>("feedback_send", feedbackSendSchema, input);
+    const values = validateInput<{ draft_id: string; answer: string | Record<string, unknown> }>("feedback_send", feedbackSendSchema, input, {
+      answer: "feedback_send: answer must be the user's answer as text, or the question tool's answers by question text",
+    });
     const env = feedbackOf(this.context);
     if (this.context.unattended === true) throw new HandlerError("refused", `feedback_send: no one can answer in this run, so no report is sent; the user can send one later with \`${runningName()} feedback\``);
     requireOn(env, "feedback_send");
-    const draft = readDraft(env.stateDir, values.draft_id.trim());
-    if (draft === null) throw new HandlerError("not_found", `feedback_send: no draft ${values.draft_id}; draft the report with feedback_draft and show it to the user first`);
-    if (draft.sent !== null) throw new HandlerError("refused", `feedback_send: report ${draft.id} was already ${sentLine(draft.sent)}`);
-    if (values.add_to !== undefined) return this.addTo(env, draft, values.add_to);
+    const draft = openDraft(env, "feedback_send", values.draft_id);
+    const choice = choiceOf(env, draft, values.answer, this.context);
+    if (choice === SEND_NOTHING) return { route: "none", next: `Nothing was sent: tell the user so. The draft stays at ${draftReportFile(env.stateDir, draft.id)}.` };
+    if (choice !== SEND_NEW) return this.addTo(env, draft, choice);
     let result;
     try {
       result = sendDraft(env, draft, { store: this.store, actor: this.actor });
@@ -180,17 +214,9 @@ export class FeedbackService {
 
   /** Adds the draft to the match the Human chose, instead of sending a new report. */
   private addTo(env: FeedbackEnv, draft: Draft, url: string): FeedbackSendResult {
-    const target = url.trim();
-    if (!draft.matches.some((match) => match.url === target)) {
-      const links = draft.matches.flatMap((match) => (match.url === null ? [] : [match.url]));
-      throw new HandlerError(
-        "invalid_input",
-        `feedback_send: add_to ${target} is not one of draft ${draft.id}'s matches; ${links.length === 0 ? "it has none to add to, so leave add_to out to send a new report" : `pass one of ${links.join(", ")}`}`,
-      );
-    }
     let result;
     try {
-      result = addToMatch(env, draft, target, { store: this.store, actor: this.actor });
+      result = addToMatch(env, draft, url, { store: this.store, actor: this.actor });
     } catch (error) {
       // The report is out, and only the record's note of it was refused: never told as GitHub's refusal.
       if (error instanceof NewerRecordError) throw error;
