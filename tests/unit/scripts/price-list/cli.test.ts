@@ -4,20 +4,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { main, parseArgs, type Io } from "../../../../scripts/price-list/index.ts";
 import { parseFile } from "../../../../scripts/price-list/file.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ECB_FEED, GOOGLE_PRICING, OPENAI_PRICING, OPENROUTER_MODELS } from "./fixtures.ts";
+import { SOURCE_NAMES } from "../../../../scripts/price-list/sources.ts";
+import { VENDORS, VENDOR_SOURCES } from "../../../../scripts/price-list/vendors.ts";
+import { DEEPINFRA_MODELS, FIREWORKS_PRICING, GROQ_MODELS, TOGETHER_MODELS, cerebrasModel } from "./fixtures.ts";
+import { ANTHROPIC_PRICING, DEEPSEEK_PRICING, ECB_FEED, GOOGLE_PRICING, MINIMAX_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, SAVED_PAGES, XAI_PRICING, ZAI_PRICING } from "./fixtures.ts";
+import { ALIBABA_PRICING, MISTRAL_LARGE, MISTRAL_LARGE_URL, MOONSHOT_PRICING } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
-const PAGES: Record<string, string> = {
-  "https://platform.claude.com/docs/en/about-claude/pricing.md": ANTHROPIC_PRICING,
-  "https://platform.claude.com/docs/en/about-claude/model-deprecations.md": ANTHROPIC_DEPRECATIONS,
-  "https://developers.openai.com/api/docs/pricing.md": OPENAI_PRICING,
-  "https://aistudio.google.com/docs/pricing.md": GOOGLE_PRICING,
-  "https://openrouter.ai/api/v1/models": OPENROUTER_MODELS,
-  "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml": ECB_FEED("2026-12-19"),
-};
-
-function setup(pages: Record<string, string> = PAGES, at = "2026-12-21T17:17:00.000Z") {
+function setup(pages: Record<string, string> = SAVED_PAGES, at = "2026-12-21T17:17:00.000Z") {
   const dir = mkdtempSync(path.join(tmpdir(), "price-list-"));
   const file = path.join(dir, "prices.json");
   const out: string[] = [];
@@ -58,8 +53,8 @@ describe("updating the file", () => {
     expect(await main([t.file], t.io())).toBe(0);
     const file = rowsOf(t.file);
     expect(file.prices.length).toBeGreaterThan(100);
-    expect(new Set(file.prices.map((r) => r.vendor))).toEqual(new Set(["anthropic", "openai", "google", "openrouter"]));
-    expect(Object.keys(file.vendors).sort()).toEqual(["anthropic", "google", "openai", "openrouter"]);
+    expect(new Set(file.prices.map((r) => r.vendor))).toEqual(new Set(VENDORS));
+    expect(Object.keys(file.vendors).sort()).toEqual([...VENDORS].sort());
     expect(file.exchange_rates.days).toEqual([{ date: "2026-12-19", base: "EUR", rates: { USD: 1.05, JPY: 160.5, GBP: 0.84 }, fetched_at: "2026-12-21T17:17:00.000Z" }]);
     expect(t.out.some((l) => /^anthropic: \d+ rows added/.test(l))).toBe(true);
     expect(t.out).toContain("google: skipped gemini-3.5-transcribe (standard): no text input price and text output price");
@@ -129,6 +124,19 @@ describe("a source that fails", () => {
     t.done();
   });
 
+  for (const vendor of VENDORS) {
+    test(`${vendor}: a page that is not its price page leaves every other source written`, async () => {
+      const t = setup();
+      expect(await main([t.file], t.io({ [VENDOR_SOURCES[vendor].url]: "<html>moved</html>" }))).toBe(1);
+      expect(t.err).toHaveLength(1);
+      expect(t.err[0]).toStartWith(`${vendor}: `);
+      const file = rowsOf(t.file);
+      expect(new Set(file.prices.map((r) => r.vendor))).toEqual(new Set(VENDORS.filter((name) => name !== vendor)));
+      expect(file.exchange_rates.days).toHaveLength(1);
+      t.done();
+    });
+  }
+
   test("a page whose shape changed throws inside its parser, and its earlier rows and stamp stay", async () => {
     const t = setup();
     await main([t.file], t.io());
@@ -146,7 +154,7 @@ describe("a source that fails", () => {
   test("nothing is written when every source fails, and a file that does not exist stays missing", async () => {
     const t = setup({});
     expect(await main([t.file], t.io())).toBe(1);
-    expect(t.err.length).toBe(5);
+    expect(t.err.length).toBe(SOURCE_NAMES.length);
     expect(existsSync(t.file)).toBe(false);
     t.done();
   });
@@ -322,9 +330,21 @@ describe("one price that jumps on another vendor's page", () => {
     ["anthropic", "https://platform.claude.com/docs/en/about-claude/pricing.md", ANTHROPIC_PRICING, ANTHROPIC_PRICING.replace("| Claude Opus 5.6 | $4 / MTok", "| Claude Opus 5.6 | $99 / MTok")],
     ["openai", "https://developers.openai.com/api/docs/pricing.md", OPENAI_PRICING, OPENAI_PRICING.replace("| gpt-4.1 | $2.00 |", "| gpt-4.1 | $25.00 |")],
     ["google", "https://aistudio.google.com/docs/pricing.md", GOOGLE_PRICING, GOOGLE_PRICING.replace("$1.50 starting January 1, 2027.", "$15.00 starting January 1, 2027.")],
+    ["deepseek", "https://api-docs.deepseek.com/quick_start/pricing.md", DEEPSEEK_PRICING, DEEPSEEK_PRICING.replace("OFF-PEAK | $0.6 | $1.98", "OFF-PEAK | $0.6 | $19.98")],
+    ["cerebras", "https://inference-docs.cerebras.ai/models/openai-oss.md", cerebrasModel("gpt-oss-120b", "0.35", "0.75"), cerebrasModel("gpt-oss-120b", "3.85", "0.75")],
+    ["deepinfra", "https://api.deepinfra.com/models/list", DEEPINFRA_MODELS, DEEPINFRA_MODELS.replace("0.00018", "0.0018001")],
+    ["fireworks", "https://docs.fireworks.ai/serverless/pricing.md", FIREWORKS_PRICING, FIREWORKS_PRICING.replace("\\$3.00 /", "\\$33.00 /")],
+    ["groq", "https://console.groq.com/docs/models.md", GROQ_MODELS, GROQ_MODELS.replace("$0.33 input", "$3.63 input")],
+    ["together", "https://docs.together.ai/docs/serverless/models.md", TOGETHER_MODELS, TOGETHER_MODELS.replace("\\$0.006", "\\$0.066")],
+    ["minimax", "https://platform.minimax.io/docs/pricing/overview.md", MINIMAX_PRICING, MINIMAX_PRICING.replace("$0.80", "$8.80")],
+    ["alibaba", "https://www.alibabacloud.com/help/en/model-studio/model-pricing.md", ALIBABA_PRICING, ALIBABA_PRICING.replace("\\$0.06<", "\\$6.06<")],
+    ["mistral", MISTRAL_LARGE_URL, MISTRAL_LARGE, MISTRAL_LARGE.replace("| $0.7 |", "| $7.7 |")],
+    ["moonshot", "https://platform.kimi.ai/docs/pricing/chat", MOONSHOT_PRICING, MOONSHOT_PRICING.replace("$15.00", "$155.00").replace("$15.00", "$155.00")],
+    ["xai", "https://docs.x.ai/developers/pricing.md", XAI_PRICING, XAI_PRICING.replace("| 500k | $2.00 |", "| 500k | $22.00 |")],
+    ["zai", "https://docs.z.ai/guides/overview/pricing.md", ZAI_PRICING, ZAI_PRICING.replace("$1.4 ", "$14.4 ")],
   ];
   for (const [vendor, url, page, jumped] of jumps) {
-    test(`${vendor}: the source is refused and gets no row`, async () => {
+    test(`${vendor}: the source is refused and gets no row, and every other one is read`, async () => {
       const t = setup();
       await main([t.file], t.io());
       const before = rowsOf(t.file).prices;
@@ -335,6 +355,8 @@ describe("one price that jumps on another vendor's page", () => {
       expect(err).toStartWith(refusal);
       expect(err.slice(refusal.length)).toMatch(/^\d+ prices change by more than 10x/);
       expect(rowsOf(t.file).prices).toEqual(before);
+      const read = Object.entries(rowsOf(t.file).vendors).filter(([, stamp]) => stamp.checked_at === "2026-12-22T17:17:00.000Z");
+      expect(read.map(([name]) => name).sort()).toEqual(VENDORS.filter((name) => name !== vendor).sort());
       t.done();
     });
   }

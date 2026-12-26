@@ -4,7 +4,7 @@ export { isKnownKey, removeRetiredKey, RETIRED_KEYS, type RetiredKey, retiredKey
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
 export { type OldGraph, oldGraphs } from "./old-graph.ts";
-export { baseBranchOf, baseLayerState, type Freshness, graphFault, type GraphView, indexProject, LeftToNewerReader, openView, type ViewTarget } from "./fresh.ts";
+export { baseBranchOf, baseGraphStanding, baseLayerState, type Freshness, graphFault, type GraphView, indexProject, LeftToNewerReader, openView, type ViewTarget } from "./fresh.ts";
 export { GraphUnusable, graphProblem, graphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
 export { countedLanguages, gapFix, gapLine, gapState, gapText, installsTool, joinGaps, lackingRuntime, languageList, type LayerGaps, layerGaps, noteOfCounted, otherNote, projectGapLines, reindexStep, repoLabel, TOOL_WARNING_SHARE, type ToolGap } from "./tool-gaps.ts";
 export { bringGraphTools, type GraphToolsOptions } from "./graph-tools.ts";

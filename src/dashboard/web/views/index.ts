@@ -5,6 +5,7 @@ export { IssuesView, IssueView } from './issues/index.ts';
 export { LabelsView } from './labels/index.ts';
 export { LiveView } from './live/index.ts';
 export { ManageDrawer, managedPageOf } from './manage/index.ts';
+export { MessagesView } from './messages/index.ts';
 export { MilestonesView, MilestoneView } from './milestones/index.ts';
 export { OverviewView } from './overview/index.ts';
 export { PullRequestsView, PullRequestView } from './pulls/index.ts';

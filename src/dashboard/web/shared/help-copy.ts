@@ -1,6 +1,6 @@
 import { MAX_PERIODS } from '../../../compare-periods.ts';
 
-export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull';
+export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull' | 'messages';
 
 /** One step of a page's product tour, for a feature that is tmb's own or hard to find, never a common pattern. */
 export interface HelpStep {
@@ -33,7 +33,7 @@ export type TrajectoryPage = keyof typeof TRAJECTORY_PAGE_NAME;
 
 const listed = (names: readonly string[]) => `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 
-/** The step, on one Trajectory page, for the side navigation that opens the other three. */
+/** The step, on one Trajectory page, for the side navigation that opens the others. */
 const trajectoryStep = (page: TrajectoryPage): HelpStep => ({
   target: 'sections-dock',
   title: 'More pages',
@@ -102,6 +102,12 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'gate-decisions', title: 'What tmb allowed', text: '[Gate Decisions] shows what tmb decided when an agent tried to use a tool, and the reason.' },
     trajectoryStep('runs'),
   ],
+  messages: [
+    { target: 'message-all', title: 'Tell every bro', text: '[Message all bros] sends one message to every open bro, a planner session, and to each that opens while it is active. Open it to see who has read it, to [Replace] it or to [End] it.' },
+    { target: 'message-threads', title: 'What bros tell each other', text: 'Under [Between bros], each entry is a notice, or a request with its answers, with its state and the bros in it. Press one to read it from the first message on.' },
+    { target: 'filter-state', title: 'Where a request stands', text: '[State] tells apart the requests that are [Not claimed], those a bro has [Claimed], and those that are [Done].' },
+    { target: 'open-thread', title: 'A record to read', text: 'Under each message stands who read it, who has not and when they will, and between the messages who claimed the request or handed it on. Nothing here waits for you.' },
+  ],
   insights: [
     { target: 'sections-dock', title: 'Sections dock', text: 'This dock opens the other sections of Insights. When it is hidden, move the pointer to the left edge of the window to bring it out.' },
     {
@@ -135,6 +141,7 @@ export const DETAIL_PAGE: Record<'issue' | 'task' | 'pull', string> = { issue: '
 export const PAGE_NAME: Record<HelpKey, string> = {
   overview: 'Overview',
   live: 'Live',
+  messages: 'Messages',
   ...TRAJECTORY_PAGE_NAME,
   milestones: 'Milestones',
   labels: 'Labels',
