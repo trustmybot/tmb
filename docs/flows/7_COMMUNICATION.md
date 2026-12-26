@@ -7,14 +7,14 @@ All three flows are built. **Planned (trustmybot/tmb#1146):** waking an idle ses
 ```mermaid
 flowchart LR
     A["Something to tell"] --> K{"What is it?"}
-    K -- "a change on GitHub or the dashboard" --> N["7.1: to the session it concerns"]
+    K -- "a change on GitHub or the dashboard" --> N["7.1: to each session it concerns"]
     K -- "for every session to know" --> O["7.2: a notice"]
     K -- "work for one session" --> Q["7.3: a request"]
 ```
 
 ## A change reaches the right session
 
-**Flow 7.1. The change is recorded first, then the rules pick who hears of it.** The rules are [a table of six](../architecture/COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears).
+**Flow 7.1. The change is recorded first, then the rules pick who hears of it.** The rules are combined, and each open session they pick is told. They are in [a table of six](../architecture/COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
 
 ```mermaid
 flowchart TD
@@ -24,7 +24,9 @@ flowchart TD
     B -- yes --> C{"Whom do the rules pick? Asked once"}
     C -- "one open session" --> D["It is told at its next turn"]
     C -- "only sessions that are closed or hear nothing at a turn" --> E["It waits, and each open session gets one line saying so"]
-    C -- "nobody, or several" --> F["Each of them gets one line"]
+    C -- "several open sessions" --> F["Each of them gets one line"]
+    C -- "nobody" --> K["Every open session gets one line"]
+    K --> G
     D -. "it closes, or 24 hours pass, before it is told" .-> E
     E --> G["The first to claim it acts"]
     F --> G
@@ -35,8 +37,9 @@ flowchart TD
     G --> I
 ```
 
-- **Example 1.** Someone mentions the account on a pull request. The session that owns the branch is told, and the others hear nothing.
+- **Example 1.** Someone mentions the account on a pull request. The session that owns the branch is told, and so is one that owns a label of the branch's issues. The others hear nothing.
 - **Example 2.** The same mention lands on an issue that nobody has worked on. Every open session gets one line, one claims it, and the others see its name beside it.
+- **Example 3.** A change concerns two open sessions, and one claims it. It leads: it [asks the sessions the rules missed](../architecture/COMMUNICATION.md#6-a-request-is-claimed-by-one-session).
 - **Edge case 1.** The session that should hear is idle. A change never wakes it: it is told at its next turn.
 - **Edge case 2.** The closed session opens again before anyone claimed the change. It is told at its session start, and claims the change before it acts, as any session would. The others hear of the claim.
 - **Edge case 3.** The session is open when the change comes and closes before its next turn. When another session next asks for its news, the change is offered to each open one, once.

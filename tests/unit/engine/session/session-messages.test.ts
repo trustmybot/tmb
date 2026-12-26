@@ -214,7 +214,8 @@ describe("outside changes", () => {
     expect(line).toContain(`session_message claim with change ${change}`);
     news(c);
     const claimed = acts(b).claim({ change });
-    expect(claimed).toMatchObject({ state: "working", held_by: "beta", change: { id: change }, note: `${NOT_THE_USER} ${POST_RULES}` });
+    expect(claimed).toMatchObject({ state: "working", held_by: "beta", change: { id: change } });
+    expect(claimed.note).toBe(`You lead this change, which went to alpha, gamma too: send a request (session_message) to each other open session whose part the work touches. ${NOT_THE_USER} ${POST_RULES}`);
     expect(line).toContain(claimed.change!.line.slice(0, 60));
     expect(() => acts(c).claim({ change })).toThrow("claimed by beta");
     expect(told(c)).toEqual([expect.stringContaining(`beta claimed request ${claimed.id} (the change ${change})`)]);
@@ -227,6 +228,13 @@ describe("outside changes", () => {
     expect(text).toContain(claimed.change!.line);
     expect(acts(c).end(claimed.id, "Not ours").state).toBe("failed");
     expect(acts(b).claim({ change }).held_by).toBe("beta");
+  });
+
+  test("the claim of a change told to one session names no lead", () => {
+    connected = ["a"];
+    const change = outsideChange();
+    news(a);
+    expect(acts(a).claim({ change }).note).toBe(`${NOT_THE_USER} ${POST_RULES}`);
   });
 
   test("a session told of a change hands it over unclaimed; a change no line told of is refused", () => {

@@ -139,10 +139,18 @@ export class MessageActs {
     });
   }
 
-  private claimed(request: Message): { message: Message } {
+  private claimed(request: Message): { message: Message; lead?: string } {
     this.dropUntold(request, this.me);
     this.tell(request, this.knowing(request));
-    return { message: request };
+    return { message: request, lead: this.leadNote(request) };
+  }
+
+  /** What the claimer of a change that other sessions were given too does for the parts of the work that are not its own; undefined for any other claim. */
+  private leadNote({ aboutEvent }: Message): string | undefined {
+    if (aboutEvent === null) return undefined;
+    const others = this.sessionsNow(this.store.deliveries.ofEvents([aboutEvent]).filter(({ rule }) => rule !== null)).filter((session) => session !== this.me);
+    if (others.length === 0) return undefined;
+    return `You lead this change, which went to ${others.map((session) => this.name(session)).join(", ")} too: send a request (session_message) to each other open session whose part the work touches.`;
   }
 
   answer(id: string, text: string): ActAnswer {
@@ -226,14 +234,15 @@ export class MessageActs {
   }
 
   /** Runs one act in a write of its own, once this session has an address, and shows the message it left. */
-  private act(needed: "own" | "all", work: () => { message: Message; waitsFor?: string }): ActAnswer {
+  private act(needed: "own" | "all", work: () => { message: Message; waitsFor?: string; lead?: string }): ActAnswer {
     this.readNames(needed);
     return this.store.transaction(() => {
       addressOf(this.store, this.me);
-      const { message, waitsFor } = work();
+      const { message, waitsFor, lead } = work();
       const isOpen = this.openNow();
       const now = this.store.messages.get(message.id)!;
       const notes = [
+        ...(lead === undefined ? [] : [lead]),
         ...(waitsFor === undefined || isOpen(waitsFor) ? [] : [`${this.name(waitsFor)} is not open: this waits in the record until that session opens again.`]),
         // The caller's own text needs no rule.
         ...(now.fromSession === this.me && now.aboutEvent === null ? [] : [this.noteFor([now])]),

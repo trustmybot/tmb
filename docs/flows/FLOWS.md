@@ -72,7 +72,7 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner creates an agent on its own call, or drafts a project skill for the user to approve. A consultant is such an agent: it advises, and the user decides. | Built | [4_EXTENDING.md](4_EXTENDING.md) |
 | 5.1 | [Bug report](#51-bug-report) | When tmb itself breaks, or on `tmb feedback`, the user reads a cleaned draft. Nothing is sent without the user's yes. | Built | [1_INSTALL.md](1_INSTALL.md#bug-reports) |
 | 6.1 | [Paper review](#61-paper-review) | The user asks for a research paper to be checked. Code checks its structure, the rules it must follow and each claim against its data, and reports a verdict per claim; the user settles what stays judgment. | Built | [PAPER_REVIEW.md](../architecture/PAPER_REVIEW.md) |
-| 7.1 | [A change reaches the right session](#71-a-change-reaches-the-right-session) | A change or a mention on GitHub is told to the planner session it concerns, picked by fixed rules over the record. | Built | [7_COMMUNICATION.md](7_COMMUNICATION.md#a-change-reaches-the-right-session) |
+| 7.1 | [A change reaches the right session](#71-a-change-reaches-the-right-session) | A change or a mention on GitHub is told to each planner session it concerns, picked by fixed rules over the record. | Built | [7_COMMUNICATION.md](7_COMMUNICATION.md#a-change-reaches-the-right-session) |
 | 7.2 | [Notice](#72-notice) | One planner session tells all the others something that holds until it is lifted. | Built | [7_COMMUNICATION.md](7_COMMUNICATION.md#a-notice-to-every-session) |
 | 7.3 | [Request](#73-request) | A planner session asks for work, one session claims it, and the answer comes in the same thread. | Built | [7_COMMUNICATION.md](7_COMMUNICATION.md#a-request-that-one-session-claims) |
 
@@ -240,9 +240,9 @@ flowchart LR
 ```mermaid
 flowchart LR
     A["A comment on GitHub mentions the account"] --> B["The syncer records it"]
-    B --> C["bro2bro picks the session that works on it"]
+    B --> C["bro2bro picks each session it concerns"]
     C --> D["Told at its next turn"]
-    D --> E["The session acts"]
+    D --> E["One session acts"]
 ```
 
 ### 7.2 Notice

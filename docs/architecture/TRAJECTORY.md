@@ -540,7 +540,7 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 **The user is shown what waits in three places outside the issue itself.**
 
 - **`tmb sync pending`** lists every one of them across issues, and on a terminal asks the user about each ([README](../reference/README.md)). An answer is the issue_update described here, with the tokens of the values shown. With no terminal, or with `--json`, it changes nothing.
-- **The session start and the news before a turn.** Each session start says how many changes wait for the user's answer, how many wait for GitHub, and the command; a turn says it only once one began to wait that this session was not told of. A change an earlier build of tmb let give way to GitHub's newer one, as `superseded`, is named with its field and issue. Both reach the sessions [the rules](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears) pick by the change's issue, once each, as [deliveries](#deliveries); a change that is only on its way, or was settled otherwise, gets none. No build writes that state any more. The planner asks the user, and cannot answer itself.
+- **The session start and the news before a turn.** Each session start says how many changes wait for the user's answer, how many wait for GitHub, and the command; a turn says it only once one began to wait that this session was not told of. A change an earlier build of tmb let give way to GitHub's newer one, as `superseded`, is named with its field and issue. Both reach the sessions [the rules](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it) pick by the change's issue, once each, as [deliveries](#deliveries); a change that is only on its way, or was settled otherwise, gets none. No build writes that state any more. The planner asks the user, and cannot answer itself.
 - **`tmb doctor`** warns of a change that waited more than a day, or whose issue is gone.
 
 **On the dashboard, an edit, a close or a reopen that was kept answers 409**, not 200: the message says that the change is kept, not made, and why, and what else of the same call was done, and `pending` holds the kept rows.
@@ -2000,7 +2000,7 @@ One row per design document, so the planner finds the design whether it lives in
 
 - **Example.** A notice goes to three sessions, and later its sender lifts it. Each session has two rows, one for the event that made the notice and one for the event that lifted it.
 - **Edge case.** A delivery the session was not told of yet can be taken back, and its row goes. One it was told of stays.
-- **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears).
+- **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
 
 #### `sync_state`
 

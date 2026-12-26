@@ -575,7 +575,7 @@ function claimOf(store: Store, own: Delivery, isShared: boolean): string {
   return request.state === "submitted" ? `; handed to ${name}` : `; ${name} claimed it${request.state === "completed" ? " and finished" : ""}`;
 }
 
-/** What ends the line of a change that `own` delivers: its claim, and how many other sessions the same rule gave it to, or, for one it was offered on to, the sessions picked for it; nothing for a change this session alone hears of. */
+/** What ends the line of a change that `own` delivers: its claim, and how many other sessions the rules picked for it, or, for one it was offered on to, the sessions picked for it; nothing for a change this session alone hears of. */
 function sharedWith(store: Store, own: Delivery, all: readonly Delivery[]): string {
   if (own.rule === "waits_for_other") {
     const picked = all.filter(({ rule }) => rule !== "waits_for_other");
@@ -583,7 +583,7 @@ function sharedWith(store: Store, own: Delivery, all: readonly Delivery[]): stri
     const named = (told.length > 0 ? told : picked).map(({ sessionId }) => quoted(addressOf(store, sessionId) ?? sessionId)).join(", ");
     return `${claimOf(store, own, true)}${named === "" ? "" : told.length > 0 ? `; session ${named} was told of it too` : `; it waits for session ${named}, not told of it yet`}`;
   }
-  const others = all.filter(({ rule, sessionId }) => rule === own.rule && sessionId !== own.sessionId).length;
+  const others = all.filter(({ rule, sessionId }) => rule !== "waits_for_other" && sessionId !== own.sessionId).length;
   const isShared = others > 0 && own.rule !== "handed_over";
   const isOffered = all.some(({ rule }) => rule === "waits_for_other");
   return `${claimOf(store, own, isShared || isOffered || own.rule === "all")}${isShared ? `; also told to ${others} other session${others === 1 ? "" : "s"}` : ""}`;

@@ -64,7 +64,7 @@ flowchart LR
 | One | It goes there | It goes there |
 | Several | Refused, with their addresses | Each of them gets one line |
 | None, but a closed session has that address | It waits for that session | It waits for that session |
-| None at all | Refused, with the open sessions | The next rule in [section 4](#4-the-first-rule-that-matches-picks-who-hears) |
+| None at all | Refused, with the open sessions | Nobody is named, so the other rules of [section 4](#4-every-open-session-a-change-concerns-hears-of-it) decide |
 
 - **Example 1.** The host shows "Code Graph". Its address is `code-graph`, and `bro:code-graph` in a comment reaches it.
 - **Example 2.** A second session called "Billing" opens, long after the first one closed. Its address is `billing-2`, and what waits for `billing` is not given to it.
@@ -83,9 +83,11 @@ flowchart LR
 | Codex | Its local server lists each session with its id, its title and its status, by the server's own schema. **Not tried,** so tmb names the session for now | **Unconfirmed** |
 | Antigravity | Its hooks give no name, so tmb names the session | **Unconfirmed** |
 
-## 4. The first rule that matches picks who hears
+## 4. Every open session a change concerns hears of it
 
-**bro2bro picks the session by fixed rules over the record. No model guesses, and the record keeps which rule chose each delivery.** The rules hold for a change on the remote, a mention of the project's account and a change on the dashboard. They need no label and no setting.
+**bro2bro picks the sessions by fixed rules over the record, and combines what the rules pick. No model guesses, and the record keeps which rule chose each delivery.** The rules hold for a change on the remote, a mention of the project's account and a change on the dashboard. They need no label and no setting.
+
+**With several sessions open, rules 2, 3 and 5 each add the open sessions they fit.** Rule 4 adds one only when rules 2 and 3 fit no open session. A session that several rules fit gets one delivery, under the first of them in the table's order. Rule 6 holds when no rule picked a session, open or closed.
 
 | Order | Rule | Rests on |
 |---|---|---|
@@ -94,24 +96,26 @@ flowchart LR
 | 3 | A session is doing that work now: a task or a feature branch it started, that branch's pull request, or a claim it still holds on that item | The record |
 | 4 | A session worked on it before: it started a task on that issue, its parent or a sub-issue, or wrote a note or a decision there. The latest one wins | The record |
 | 5 | The issue carries a label that the user gave to a session | The project's own labels, whatever they are called. Optional |
-| 6 | None of these, or several sessions fit equally: each of them gets one line, and the first to claim it acts | Nothing |
+| 6 | None of these: every open session gets one line, and the first to claim it acts | Nothing |
 
-- **Example 1.** A check fails on a pull request. The session whose feature branch it is hears of it, and the others do not.
+- **Example 1.** A check fails on a pull request. The session whose feature branch it is hears of it. The others do not, unless one owns a label of the branch's issues.
 - **Example 2.** A comment mentions the account on an issue nobody has touched, in a project with no labels. Every open session gets one line, and the first to claim it answers.
 - **Example 3.** The user gave a session the project's `backend` label. A new issue with that label goes to that session.
-- **Edge case 1.** A closed session is doing the work, and an open one worked on it before. The open one gets it: rules 3 to 5 are read among the open sessions first.
-- **Edge case 2.** No open session fits rules 3 to 5, and a closed one did that work. The change waits for it, and each open session gets one line saying so, so one of them can claim it.
+- **Example 4.** One session works on an issue, and another owns its `frontend` label. Both hear of a comment there, each told to claim it first. A third session hears nothing.
+- **Edge case 1.** A closed session is doing the work, and an open one worked on it before. The open one gets it, and the closed one nothing: rules 3 to 5 are read among the open sessions first.
+- **Edge case 2.** No open session fits rules 2 to 5, and a closed one is named or did that work. The change waits for it, and each open session gets one line saying so, so one of them can claim it.
 - **Edge case 3.** The sessions picked for a change are told nothing of it: each one closed, had it unread for 24 hours, or is on a host that raises no turn. The change is offered on: each other open session gets the line of edge case 2. When those sessions leave it untold in the same ways, it is offered again, to each open session that has not had it, until one session is told of it or a request holds it.
 - **Edge case 4.** A picked session returns to a change that others were offered. Its line says to claim the change first, as theirs do, so one session acts.
 - **Edge case 5.** No session is open. The change waits for the next one that opens, and the rules are read then.
 - **Edge case 6.** The rules picked the wrong session. It hands the change over ([section 6](#6-a-request-is-claimed-by-one-session)).
 - **Edge case 7.** A comment says "the Billing page is broken", and a session's address is `billing`. The name is not marked, so rule 2 does not match. A stranger's comment never matches it, marked or not, so nobody outside the project steers who is told.
 - **Edge case 8.** A session changed the label of forty issues. That is not work on them, so rule 4 does not count it.
+- **Edge case 9.** The text names a closed session, and an open one is doing the work. The open one is told, the change also waits for the closed one, and the other open sessions hear nothing.
 
 **The choice is made once, and kept as one delivery for each session it picked.** A session is told from its own unread deliveries, so one session hearing of a change takes nothing from another. If each session applied the rules at its own turn, their answers could differ, and a change could reach two sessions or none.
 
 - **Example.** A change went to one session, which hands it to another a day later. The second has a new unread delivery, however much it was told in between.
-- **Edge case 1.** A session opens for the first time. It starts from the record as it is, and is told only what waited for a session: changes nobody could be picked for, changes that every session given them [left untold](#4-the-first-rule-that-matches-picks-who-hears), and active notices.
+- **Edge case 1.** A session opens for the first time. It starts from the record as it is, and is told only what waited for a session: changes nobody could be picked for, changes that every session given them [left untold](#4-every-open-session-a-change-concerns-hears-of-it), and active notices.
 - **Edge case 2.** A whole read of the remote brings in hundreds of old items. They are told as [one line that counts them](ENGINE.md#tmbs-own-events), to the open session that was active last.
 - **Edge case 3.** GitHub did not take a change the user made. The rules pick who is told of it, as for any change to that issue.
 - **Edge case 4.** A session's own changes are not news and are told to nobody, as today. A claim, a handover and a takeover are told to the sessions they concern.
@@ -132,6 +136,8 @@ What a change's line holds, and what the planner may do with a post, depend on w
 ## 6. A request is claimed by one session
 
 **A request asks for work. It goes to one named session or to all of them, and exactly one session claims it.** The others see who has it, so no work is done twice. A session claims a change on GitHub in the same way, by the id its line gives, when several sessions were told of it.
+
+**The session that claims a change others were told of too leads it.** The rules cannot know every part a change touches. So the leader sends a request to each open session whose part the work touches and that was not told of the change. The claim's answer says so, with the names of the sessions the change went to.
 
 - **Example 1.** "Please review the schema draft", to the session "Trajectory". It claims the request, does it and answers in the same thread.
 - **Example 2.** "Who can fix this check?", to everyone. The first claim wins, and a later one is refused with the winner's name.

@@ -511,6 +511,8 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks the value, 
 
 ### `deliveries.rule` — why news was delivered to a session
 
+A session that several rules fit has the first of them in the order of the table in COMMUNICATION.md.
+
 | Value | Meaning |
 |---|---|
 | `only_open` | It was the only planner session open |
@@ -518,12 +520,12 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks the value, 
 | `doing` | It does that work now |
 | `worked` | It worked on that issue before |
 | `label` | The issue carries a label the user gave to it |
-| `all` | No other rule picked one session, so each one that fits is told |
+| `all` | No other rule picked a session, so each open one is told |
 | `handed_over` | Another session handed it over |
 | `waits_for_other` | The sessions picked for the change are closed or were not told of it, and this open one is told so |
 | `counted` | One of many old items, told as one line that counts them |
 
-Owned by the code (`src/engine/record/values.ts`), which checks it when a row is written. NULL on the delivery of a message. The rules are in [COMMUNICATION.md](../architecture/COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears).
+Owned by the code (`src/engine/record/values.ts`), which checks it when a row is written. NULL on the delivery of a message. The rules are in [COMMUNICATION.md](../architecture/COMMUNICATION.md#4-every-open-session-a-change-concerns-hears-of-it).
 
 ### An amount's source — whose figure an amount of money is
 
