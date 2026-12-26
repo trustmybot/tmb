@@ -240,6 +240,10 @@ export class CodexAdapter implements HostAdapter {
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
   }
 
+  managesFile(projectDir: string, file: string): boolean {
+    return this.parts.roleFiles.manages(projectDir, file) || this.parts.skillFiles.manages(projectDir, file);
+  }
+
   /** tmb's agent and skill files, and the project's own config and hooks files while an earlier build's wiring is in them. */
   ownFiles(projectDir: string): string[] {
     const { userWide, roleFiles, skillFiles } = this.parts;

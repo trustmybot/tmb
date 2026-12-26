@@ -1,6 +1,6 @@
 // The reader of a Codex rollout: model, effort, token total and tool calls, from fixture files in a temp folder.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readRollout, totalBefore, watchThread } from "../../../../src/adapters/codex/rollout.ts";
@@ -235,11 +235,12 @@ describe("watchThread", () => {
     expect(await look()).toEqual({ provider: "another", cost: null });
   });
 
+  const aside = () => path.join(folder, "aside.jsonl");
   test.each([
-    ["deleted", (file: string) => rmSync(file), true],
-    ["replaced by a folder", (file: string) => (rmSync(file), mkdirSync(file)), true],
-    ["made unreadable", (file: string) => chmodSync(file, 0o000), process.platform !== "win32" && process.getuid?.() !== 0],
-  ] as const)("tells a file that is %s from an unchanged one, and reads it when it is back", async (_how, lose, runs) => {
+    ["moved away", (file: string) => renameSync(file, aside()), (file: string) => renameSync(aside(), file), true],
+    ["replaced by a folder", (file: string) => (renameSync(file, aside()), mkdirSync(file)), (file: string) => (rmSync(file, { recursive: true }), renameSync(aside(), file)), true],
+    ["made unreadable", (file: string) => chmodSync(file, 0o000), (file: string) => chmodSync(file, 0o600), process.platform !== "win32" && process.getuid?.() !== 0],
+  ] as const)("tells a file that is %s from an unchanged one, and reads it when it is back", async (_how, lose, restore, runs) => {
     if (!runs) return;
     const file = fileOn("26");
     write(file);
@@ -248,9 +249,53 @@ describe("watchThread", () => {
     lose(file);
     expect(await look()).toBeNull();
     expect(await look()).toBeNull();
-    rmSync(file, { recursive: true, force: true });
+    restore(file);
+    expect(await look()).toBe("unchanged");
     write(file, "back");
     expect(await look()).toEqual({ provider: "back", cost: null });
+  });
+
+  test("takes a deleted file as gone", async () => {
+    write(fileOn("26"));
+    const look = watched();
+    await look();
+    rmSync(fileOn("26"));
+    expect(await look()).toBeNull();
+  });
+
+  /** Puts a copy of `file`, its size and times the same, in its place, as a sync or backup program does; the first file goes aside. */
+  function replaceByCopy(file: string): void {
+    const { atime, mtime } = statSync(file);
+    renameSync(file, aside());
+    copyFileSync(aside(), file);
+    utimesSync(file, atime, mtime);
+    utimesSync(aside(), atime, mtime);
+  }
+
+  test("takes a file replaced by a copy as gone, whatever is written to the copy, and goes on with the first file once it is found again", async () => {
+    const file = fileOn("26");
+    write(file);
+    const look = watched();
+    await look();
+    replaceByCopy(file);
+    expect(await look()).toBeNull();
+    write(file, "copy");
+    expect(await look()).toBeNull();
+
+    appendFileSync(aside(), `${turn({ model: "m" })}\n${tokens({ total_token_usage: total })}\n`);
+    rmSync(file);
+    mkdirSync(path.dirname(fileOn("27")), { recursive: true });
+    renameSync(aside(), fileOn("27"));
+    expect(await look()).toMatchObject({ provider: "p", cost: [{ model: "m", outputTokens: 90 }] });
+  });
+
+  test("goes on reading a file that is appended to", async () => {
+    const file = fileOn("26");
+    write(file);
+    const look = watched();
+    await look();
+    appendFileSync(file, `${turn({ model: "m" })}\n${tokens({ total_token_usage: total })}\n`);
+    expect(await look()).toMatchObject({ provider: "p", cost: [{ model: "m", outputTokens: 90 }] });
   });
 
   test("follows a file that moved", async () => {

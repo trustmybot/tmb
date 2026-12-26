@@ -198,6 +198,11 @@ export interface HostAdapter {
    * caller's conflict log; none when there are none. Absent when the host writes no file it keeps. Reads only.
    */
   conflicts?(projectDir: string): HostFileConflict[];
+  /**
+   * Whether `file`, a path as `conflicts` gives it, is where this host keeps an agent or skill file of tmb's,
+   * also when it is missing or this version no longer ships it. Absent when `conflicts` is. Reads only.
+   */
+  managesFile?(projectDir: string, file: string): boolean;
   /** The host's question UI; absent when it has none, and a questionnaire then goes out as tmb words it. */
   readonly askHuman?: AskHuman;
   /** The forms tmb's tool server asks in, for a host whose client shows them by MCP elicitation; absent when it does not. */
