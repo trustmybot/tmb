@@ -5,14 +5,15 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Tool } from "@modelcontextprotocol/server";
-import { adapter as codex } from "../../../../src/adapters/codex/index.ts";
-import { defaultPermissions, localRoleTools, toolsByToolCall, toolsOutOfReach } from "../../../../src/engine/index.ts";
-import type { Store } from "../../../../src/engine/record/index.ts";
-import { TOOL_ANSWER_CAP } from "../../../../src/engine/tools/index.ts";
-import { listTools, ToolSession } from "../../../../src/engine/tools/server.ts";
-import { formClient, modernClient, PROTOCOLS } from "../../../lib/form-client.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
-import { readSessionId } from "../../../lib/session-meta.ts";
+import { adapterById } from "../../../src/adapters/index.ts";
+import { adapter as codex } from "../../../src/adapters/codex/index.ts";
+import { defaultPermissions, localRoleTools, toolsByToolCall, toolsOutOfReach } from "../../../src/engine/index.ts";
+import type { Store } from "../../../src/engine/record/index.ts";
+import { TOOL_ANSWER_CAP } from "../../../src/engine/tools/index.ts";
+import { listTools, ToolSession } from "../../../src/engine/tools/server.ts";
+import { formClient, modernClient, PROTOCOLS } from "../../lib/form-client.ts";
+import { openCopiedProjectStore } from "../../lib/record.ts";
+import { readSessionId } from "../../lib/session-meta.ts";
 
 setDefaultTimeout(30_000);
 
@@ -176,4 +177,11 @@ test("a local planner's list adds tool_call alone, whose description names the t
   expect(plain.at(-1)!.name).toBe("tool_call");
   expect(plain.at(-1)!.description).not.toContain("team_role_list");
   expect(toolSession("codex", "planner", true).tools().at(-1)!.description).toEndWith(` The names: ${toolsByToolCall(project).join(", ")}.`);
+});
+
+test("Claude Code's command gives the planner the names in its instruction, and hides none of tool_call", () => {
+  const { argv } = adapterById("claude-code").interactiveCommand!({ name: "planner", ...LOCAL }, "", project, project);
+  expect(argv[argv.indexOf("--append-system-prompt") + 1]).toContain(`with mcp__tmb__tool_call: ${toolsByToolCall(project).join(", ")}.`);
+  expect(argv[argv.indexOf("--disallowedTools") + 1]!.split(",")).not.toContain("mcp__tmb__tool_call");
+  expect(codex.namesInToolCall).toBe(true);
 });
