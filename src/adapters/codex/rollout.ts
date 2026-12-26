@@ -1,18 +1,24 @@
 // What a Codex rollout file holds that tmb records: the model and effort of the last turn_context, the provider,
 // the session's token total from the last token_count with a total, and the model's tool calls. A rollout
 // is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import type { ModelUsage, SessionReading } from "../../engine/index.ts";
 import { isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
+import type { PaidUse } from "../host-adapter.ts";
+import { rolloutOf } from "./activity.ts";
+import { API_RUN } from "./host.ts";
 
-/** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. */
-export type RolloutReading = { model: string | null; effort: string | null; provider: string | null; usage: ModelUsage[] | null; tools: ToolCounts | null };
+/** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. `providerId` is Codex's own id of the thread's provider, and `provider` what the record calls it. */
+export type RolloutReading = { model: string | null; effort: string | null; providerId: string | null; provider: string | null; usage: ModelUsage[] | null; tools: ToolCounts | null };
 
-const NOTHING: RolloutReading = { model: null, effort: null, provider: null, usage: null, tools: null };
+const NOTHING: RolloutReading = { model: null, effort: null, providerId: null, provider: null, usage: null, tools: null };
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
 }
+
+/** Whether `id` is one tmb made for a start's inline provider of `prefix`. */
+export const isInlineProviderId = (prefix: string, id: string): boolean => id.startsWith(`${prefix}_`) && /^[0-9a-f]{16}$/u.test(id.slice(prefix.length + 1));
 
 /** The prompt size at which an OpenAI model's price changes, from https://developers.openai.com/api/docs/pricing.md. */
 const PROMPT_LIMITS = [272_000];
@@ -154,10 +160,11 @@ export function readingOfRollout(rollout: string, since?: string): RolloutReadin
     const parts = usageParts(requests.get(name) ?? []);
     if (parts !== undefined) usage.parts = parts;
   }
-  // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838).
-  const provider = text(metaOf(lines)?.model_provider);
+  // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838), but for the id tmb makes for a start on the user's API key.
+  const providerId = text(metaOf(lines)?.model_provider);
+  const provider = providerId !== null && isInlineProviderId(API_RUN.providerPrefix, providerId) ? API_RUN.recordedProvider : providerId;
   const tools = lines.length === 0 ? null : toolsOf(since === undefined ? ownLines(lines) : lines.slice(start));
-  return { model, effort, provider, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools };
+  return { model, effort, providerId, provider, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools };
 }
 
 /** Reads the rollout at `file`, from `since` on when it is given; nothing when the path is missing, null or unreadable. */
@@ -168,6 +175,31 @@ export function readRollout(file: string | undefined | null, since?: string): Ro
   } catch {
     return NOTHING;
   }
+}
+
+/** What changes with each write of `file`; null when it cannot be read. */
+function versionOf(file: string): string | null {
+  try {
+    const { size, mtimeMs } = statSync(file);
+    return `${size} ${mtimeMs}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Watches the rollout of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on, or null while the file is not there or is as the last call left it. */
+export function watchThread(threadId: string, since?: string): () => PaidUse | null {
+  let file: string | null = null;
+  let seen: string | undefined;
+  return () => {
+    file ??= rolloutOf(threadId);
+    const version = file === null ? null : versionOf(file);
+    if (version === null) return null;
+    if (version === seen) return null;
+    seen = version;
+    const { providerId, usage } = readRollout(file, since);
+    return { provider: providerId, cost: usage };
+  };
 }
 
 /** The last token total the rollout at `file` held before `since`, by Codex's own names; empty when it held none, null when it cannot be read. */

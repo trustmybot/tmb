@@ -81,6 +81,10 @@ export class CodexRunReader {
     return true;
   }
 
+  hostSessionId(): string | null {
+    return this.threadId;
+  }
+
   private ended(status: string, event: JsonObject): void {
     this.status = status;
     if (isObject(event.usage)) this.usage = event.usage;

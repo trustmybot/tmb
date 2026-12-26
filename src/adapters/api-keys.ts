@@ -23,3 +23,62 @@ export function takeApiKeys(env: NodeJS.ProcessEnv, adapters: readonly HostAdapt
   }
   return keys;
 }
+
+/** What stands in a paid run's output for the key it was given, or a piece of it. */
+const HIDDEN_KEY = "<API key>";
+/** The shortest piece of a key that is taken out where no mask stands beside it. */
+const PIECE = 8;
+/** The shortest piece that shows a mask beside it to be the key's. */
+const MASKED_PIECE = 3;
+const MASK = /(?:\*|•|…|\\u2026|\\u2022){3,}|…|\\u2026|\.{3,}/gu;
+/** An OpenAI key, whole or masked. After an escape such as \n, whose letter is no part of the key. A name such as sk-learn-utils has no digit and no capital. */
+const KEY_SHAPE = /(?:(?<![A-Za-z0-9])|(?<=\\[bfnrt]))sk-(?:[\w-]{0,300}(?:\*{3,}|•+|…|\\u2026)[\w*•…-]*|(?:proj|svcacct|admin|None)-[\w-]{8,}|(?=[\w-]{0,300}[0-9A-Z])[\w-]{16,})/gu;
+
+/** The length of the longest start of `key` that ends `before`. */
+function startShown(before: string, key: string): number {
+  for (let length = Math.min(before.length, key.length); length > 0; length -= 1) if (before.endsWith(key.slice(0, length))) return length;
+  return 0;
+}
+
+/** The length of the longest end of `key` that starts `after`. */
+function endShown(after: string, key: string): number {
+  for (let length = Math.min(after.length, key.length); length > 0; length -= 1) if (after.startsWith(key.slice(-length))) return length;
+  return 0;
+}
+
+/** `text` with each masked form of `key`, its first or last characters beside a mask, hidden. */
+function withoutMasked(text: string, key: string): string {
+  let out = "";
+  let done = 0;
+  for (const { index, 0: mask } of text.matchAll(MASK)) {
+    const end = index + mask.length;
+    const start = startShown(text.slice(Math.max(done, index - key.length), index), key);
+    const rest = endShown(text.slice(end, end + key.length), key);
+    if (Math.max(start, rest) < MASKED_PIECE) continue;
+    out += text.slice(done, index - start) + HIDDEN_KEY;
+    done = end + rest;
+  }
+  return out + text.slice(done);
+}
+
+/** `text` with every piece of `key` of PIECE characters or more hidden. */
+function withoutPieces(text: string, key: string): string {
+  const pieces = new Set<string>();
+  for (let at = 0; at + PIECE <= key.length; at += 1) pieces.add(key.slice(at, at + PIECE));
+  let out = "";
+  let done = 0;
+  for (let at = 0; at + PIECE <= text.length; at += 1) {
+    if (!pieces.has(text.slice(at, at + PIECE))) continue;
+    let end = at + PIECE;
+    while (end < text.length && pieces.has(text.slice(end - PIECE + 1, end + 1))) end += 1;
+    out += text.slice(done, at) + HIDDEN_KEY;
+    done = end;
+    at = end - 1;
+  }
+  return out + text.slice(done);
+}
+
+/** `text` without `key`, whole, masked or in part, and without anything shaped like an OpenAI key: a vendor's refusal quotes the key. */
+export function withoutApiKey(text: string, key: string): string {
+  return withoutPieces(withoutMasked(text.replaceAll(key, HIDDEN_KEY), key), key).replace(KEY_SHAPE, HIDDEN_KEY);
+}

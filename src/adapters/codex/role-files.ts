@@ -11,10 +11,10 @@ import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index
 import { rolloutOf } from "./activity.ts";
 import { CodexConfigFile, type ConfigTable, tomlString } from "./config-toml.ts";
 import { foldersRead, outsideProjectWarning, projectRootOverride } from "./project-hooks.ts";
-import { readRollout } from "./rollout.ts";
+import { isInlineProviderId, readRollout } from "./rollout.ts";
 import { commitRootsOverride } from "./sandbox.ts";
 import { UserWideWiring } from "./user-wide.ts";
-import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
+import { AGENT_KEYS, API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
 
 /** tmb's mark on Codex's agent files: the marker is the file's first line, a TOML comment, and the checksum line follows it. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: [], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -68,12 +68,18 @@ function tmbServerLoaded(userConfig: ConfigTable, folder: string, projectDir: st
   return foldersRead(folder).some((dir) => projectConfig.registers(dir));
 }
 
-/** The `env_vars` strings already listed on `mcp_servers.tmb` in a config Codex reads for this run, in load order. */
-function tmbServerEnvVars(userConfig: ConfigTable, folder: string, projectDir: string | undefined, projectRoot: string | null): string[] {
+/** The configs Codex reads for this run, in load order: the user's own, then each project's. */
+function configsRead(userConfig: ConfigTable, folder: string, projectDir: string | undefined, projectRoot: string | null): JsonObject[] {
   const projectConfig = new CodexConfigFile();
-  const configs: JsonObject[] = [userConfig.settings()];
-  if (projectRoot !== null && projectDir !== undefined) configs.push(projectConfig.settings(projectDir));
-  for (const dir of foldersRead(folder)) configs.push(projectConfig.settings(dir));
+  return [
+    userConfig.settings(),
+    ...(projectRoot !== null && projectDir !== undefined ? [projectConfig.settings(projectDir)] : []),
+    ...foldersRead(folder).map((dir) => projectConfig.settings(dir)),
+  ];
+}
+
+/** The `env_vars` strings already listed on `mcp_servers.tmb` in `configs`. */
+function tmbServerEnvVars(configs: readonly JsonObject[]): string[] {
   const vars: string[] = [];
   for (const config of configs) {
     const servers = config[SERVERS_TABLE];
@@ -87,12 +93,29 @@ function tmbServerEnvVars(userConfig: ConfigTable, folder: string, projectDir: s
   return vars;
 }
 
-const LOCAL_PROVIDER_ID = new RegExp(`^${LOCAL_RUN.providerPrefix}_[0-9a-f]{16}$`, "u");
+/** The inline provider's id, of `prefix`: the one a resumed thread's rollout names, so that Codex finds it whichever of the two it reads, else a new one. */
+function inlineProviderId(prefix: string, resumes: string | undefined): string {
+  const held = resumes === undefined ? null : readRollout(rolloutOf(resumes)).providerId;
+  return held !== null && isInlineProviderId(prefix, held) ? held : `${prefix}_${randomBytes(8).toString("hex")}`;
+}
 
-/** The inline provider's id: the one a resumed thread's rollout names, so that Codex finds it whichever of the two it reads, else a new one. */
-function localProviderId(resumes: string | undefined): string {
-  const held = resumes === undefined ? null : readRollout(rolloutOf(resumes)).provider;
-  return held !== null && LOCAL_PROVIDER_ID.test(held) ? held : `${LOCAL_RUN.providerPrefix}_${randomBytes(8).toString("hex")}`;
+/**
+ * `-c` overrides that make the user's own API key pay, from the variable that holds it, with that variable kept from the
+ * commands Codex runs beside what `configs` keep from them already, as the override takes the place of their list.
+ */
+function paidOverrides(providerId: string, configs: readonly JsonObject[]): string[] {
+  const excluded = configs.flatMap((config) => {
+    const policy = config[API_RUN.environmentTable];
+    const names = isObject(policy) ? policy[API_RUN.excludeKey] : undefined;
+    return Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : [];
+  });
+  const provider = `{name=${tomlString(API_RUN.providerName)},base_url=${tomlString(API_RUN.baseUrl)},wire_api=${tomlString(API_RUN.wireApi)},env_key=${tomlString(API_KEY.hostVariable)}}`;
+  return [
+    `model_provider=${tomlString(providerId)}`,
+    `model_providers.${providerId}=${provider}`,
+    `${API_RUN.environmentTable}.${API_RUN.excludeKey}=[${[...new Set([...excluded, API_KEY.hostVariable])].map(tomlString).join(",")}]`,
+    ...API_RUN.onlyCountedUse,
+  ].flatMap((override) => [ROLE_RUN.config, override]);
 }
 
 /** `-c` overrides that point Codex at a local server with a short prompt and no sign-in. */
@@ -106,7 +129,7 @@ function localOverrides(
   resumes?: string,
 ): string[] {
   const base = role.server.replace(/\/+$/, "");
-  const providerId = localProviderId(resumes);
+  const providerId = inlineProviderId(LOCAL_RUN.providerPrefix, resumes);
   const provider = `{name=${tomlString(LOCAL_RUN.providerName)},base_url=${tomlString(`${base}/v1`)},wire_api=${tomlString(LOCAL_RUN.wireApi)}}`;
   const overrides: string[] = [
     `model_provider=${tomlString(providerId)}`,
@@ -120,7 +143,7 @@ function localOverrides(
     overrides.push(`${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.enabledToolsKey}=[${tools.map(tomlString).join(",")}]`);
   }
   if (envVars.length > 0 && loaded) {
-    const merged = [...new Set([...tmbServerEnvVars(userConfig, folder, projectDir, projectRoot), ...envVars])];
+    const merged = [...new Set([...tmbServerEnvVars(configsRead(userConfig, folder, projectDir, projectRoot)), ...envVars])];
     overrides.push(`${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.envVarsKey}=[${merged.map(tomlString).join(",")}]`);
   }
   return overrides.flatMap((override) => [ROLE_RUN.config, override]);
@@ -170,7 +193,8 @@ function localPrompt(roleName: string, prompt: string): string {
  * `codex exec` as the role in `folder`, telling its run as JSON lines, on the model and effort its agent file names; with no
  * model Codex knows, on the user's own. When `role.server` is set, `-c` overrides point Codex at that local server on the
  * server's model with a short prompt and no sign-in, without writing any config file, and the role's local instruction
- * follows the prompt after a blank line on stdin. A role that writes may also commit
+ * follows the prompt after a blank line on stdin. When `role.billing` is set, the overrides make the user's own API key pay, with
+ * everything off that its limit could not count, and `paidProvider` names the provider the thread must then be on. A role that writes may also commit
  * there, and write where the user's own config lets it. In a worktree under `projectDir`, the project folder tmb resolved
  * for the start, Codex also loads that folder's own config and hooks; in a folder outside it Codex loads neither, and the
  * command carries a warning that says so. With `resumes`, `prompt` is the next turn of that thread, which holds the local
@@ -186,6 +210,7 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
   const roots = reads ? null : commitRootsOverride(folder, userConfig.settings());
   const projectRoot = projectRootOverride(folder, projectDir);
   const warning = projectDir === undefined ? null : outsideProjectWarning(folder, projectDir);
+  const paidProvider = local || role.billing === undefined ? undefined : inlineProviderId(API_RUN.providerPrefix, resumes);
   const argv = [
     HOST_COMMAND,
     ROLE_RUN.subcommand,
@@ -193,6 +218,7 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
     ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, ROLE_START_VARIABLES, resumes) : []),
+    ...(paidProvider === undefined ? [] : paidOverrides(paidProvider, configsRead(userConfig, folder, projectDir, projectRoot))),
     ROLE_RUN.config,
     ROLE_RUN.approval,
     ROLE_RUN.sandbox,
@@ -202,7 +228,7 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
     ...(resumes === undefined ? [] : [ROLE_RUN.resume, resumes]),
     ROLE_RUN.prompt,
   ];
-  return { argv, stdin: local && resumes === undefined ? localPrompt(role.name, prompt) : prompt, ...(warning === null ? {} : { warning }) };
+  return { argv, stdin: local && resumes === undefined ? localPrompt(role.name, prompt) : prompt, ...(warning === null ? {} : { warning }), ...(paidProvider === undefined ? {} : { paidProvider }) };
 }
 
 /** tmb's agent files in the project's .codex/agents. */

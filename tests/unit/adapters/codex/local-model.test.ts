@@ -96,7 +96,8 @@ describe("a role on a local model server on Codex", () => {
     const provider = overrides.find((o) => o.startsWith(`model_providers.${providerId}=`));
     expect(provider).toBe(`model_providers.${providerId}={name="tmb local",base_url="${SERVER}/v1",wire_api="responses"}`);
     expect(provider).not.toMatch(/api_key|env_key|requires_openai_auth/);
-    expect(overrides).toContain("features.multi_agent=false");
+    expect(overrides).toContain("agents.enabled=false");
+    expect(overrides).toContain("features.multi_agent_v2=false");
     expect(overrides).toContain("features.goals=false");
     expect(overrides).toContain('web_search="disabled"');
     expect(overrides).toContain(`model_context_window=${LOCAL_RUN.contextWindow}`);
@@ -260,7 +261,8 @@ describe("a role on a local model server on Codex", () => {
     const provider = overrides.find((o) => o.startsWith(`model_providers.${providerId}=`));
     expect(provider).toBe(`model_providers.${providerId}={name="tmb local",base_url="${SERVER}/v1",wire_api="responses"}`);
     expect(provider).not.toMatch(/api_key|env_key|requires_openai_auth/);
-    expect(overrides).toContain("features.multi_agent=false");
+    expect(overrides).toContain("agents.enabled=false");
+    expect(overrides).toContain("features.multi_agent_v2=false");
     expect(overrides).toContain("features.goals=false");
     expect(overrides).toContain('web_search="disabled"');
     expect(overrides).toContain(`model_context_window=${LOCAL_RUN.contextWindow}`);
