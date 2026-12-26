@@ -5,6 +5,7 @@ import { runningName } from "../../platform/index.ts";
 import { type Permission, requirePermission } from "../../gates/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
+import * as commandPlans from "./command-plans.ts";
 import * as codeSearch from "./code-search.ts";
 import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
@@ -377,6 +378,24 @@ const DEFINITIONS = {
     run: onboard.onboardAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
+  command_plan: {
+    title: "Read a command's plan",
+    permission: "command.apply",
+    description:
+      "Read what a tmb command that asks would do now, and its questions laid out to show the user; changes nothing. Use it when the user asks to fix what tmb doctor found; then command_apply.",
+    inputSchema: commandPlans.commandPlanSchema,
+    run: commandPlans.commandPlanRead,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  command_apply: {
+    title: "Apply a command's plan",
+    permission: "command.apply",
+    description:
+      "Apply the user's answers to a command_plan: all, or none when one is wrong or the state moved, which gives the new plan. Use it once the user has answered. Only the user's answers, never yours.",
+    inputSchema: commandPlans.commandApplySchema,
+    run: commandPlans.commandApply,
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  },
   team_role_list: {
     title: "List the team's roles",
     permission: "record.read",
@@ -555,7 +574,7 @@ const DEFINITIONS = {
     title: "Draft a tmb bug report",
     permission: "feedback.send",
     description:
-      "Draft a bug report: tmb adds version, OS, host and error, cleans paths and secrets, returns it unsent. Use it when a tmb tool or command failed by tmb's apparent fault. Refused when the feedback program is off.",
+      "Draft a bug report: tmb adds version, OS, host and error, cleans paths and secrets, returns it unsent, with the question to ask the user. Use it when a tmb tool or command failed by tmb's apparent fault. Refused when the feedback program is off.",
     inputSchema: feedback.feedbackDraftSchema,
     run: feedback.feedbackDraft,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -564,7 +583,7 @@ const DEFINITIONS = {
     title: "Send a tmb bug report",
     permission: "feedback.send",
     description:
-      "Send a feedback_draft report as a public issue on tmb's repo from the user's GitHub account, or the filled bug form. Use it when the user read the draft whole and said yes; refused without that yes.",
+      "Do what the user answered to a feedback_draft report: send it as a public issue on tmb's repo from their GitHub account, or by the filled bug form, add it to a match, or send nothing. Use it when the user read the draft whole and answered its question; refused without that answer.",
     inputSchema: feedback.feedbackSendSchema,
     run: feedback.feedbackSend,
     repeatsOutside: "sent the report",

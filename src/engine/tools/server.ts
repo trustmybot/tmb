@@ -3,11 +3,11 @@
 import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { ActivityProbe, QuestionUi } from "../session/index.ts";
+import type { ActivityProbe, CommandPlans, QuestionUi } from "../session/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { currentInput, currentToolName } from "./former-names.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
@@ -154,6 +154,8 @@ export class ToolSession {
   private store: Store | null = null;
   /** The `sessions` row of each host session id a call named, once a call has found or opened it. */
   private readonly sessionIds = new Map<string, string>();
+  /** How the questions were last shown, for the numbers in an answer. */
+  private readonly shownQuestions: ShownQuestions = new Map();
 
   constructor(
     readonly projectDir: string,
@@ -204,6 +206,8 @@ export class ToolSession {
     private readonly localRoleStart?: LocalRoleStart,
     /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
     private readonly localModels?: LocalModelsFinder,
+    /** The plans of the commands that ask: the command line hands it doctor's. */
+    private readonly commandPlans?: CommandPlans,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -285,6 +289,8 @@ export class ToolSession {
         remoteIssues: this.remoteIssues,
         readRemoteIssue: this.readRemoteIssue,
         questionUi: this.questionUi,
+        shownQuestions: this.shownQuestions,
+        commandPlans: this.commandPlans,
         modelAdvice: this.modelAdvice,
         host: this.host,
         hostFamily: this.hostFamily,
@@ -449,6 +455,8 @@ export async function serveTools(options: {
   remoteIssues?: RemoteIssueWriter;
   remoteLists?: RemoteListsReader;
   localModels?: LocalModelsFinder;
+  /** The plans of the commands that ask, for the planner's command_ tools; without them those tools refuse. */
+  commandPlans?: CommandPlans;
   readRemoteIssue?: RemoteIssueReader;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
@@ -502,6 +510,7 @@ export async function serveTools(options: {
     options.hostFamily,
     options.localRoleStart,
     options.localModels,
+    options.commandPlans,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

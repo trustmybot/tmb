@@ -1,22 +1,24 @@
 // `tmb doctor`: checks the machine and the project, prints one line per check with its fix, and
 // with `--fix` runs non-destructive fixes without asking and asks at most once for the rest
 // (trustmybot/tmb#160, trustmybot/tmb#849). Doctor itself only reads.
-import { parseArgs } from "node:util";
 import { Database } from "bun:sqlite";
-import { cleanMessageOf, keepLastError, projectDbPath, projectRootOf, readSettings, runningName, SCHEMA_VERSION, Store, unnamedRepos } from "../../../engine/index.ts";
-import { asksHelp, type Command, listed, type Runtime } from "../../program/index.ts";
+import { applyPlan, cleanMessageOf, commandPlan, keepLastError, projectDbPath, projectRootOf, readSettings, runningName, SCHEMA_VERSION, Store, unnamedRepos } from "../../../engine/index.ts";
+import { asksHelp, type Command, listed, parseWithJson, type Runtime, UsageError } from "../../program/index.ts";
 import { refusedCodeGraphLine } from "./code-graph-command-check.ts";
 import { failingUpdatesLine } from "./update-checks.ts";
 export { otherCommandLines } from "./code-graph-command-check.ts";
-import { MACHINE_CHECKS } from "./machine.ts";
-import { projectFindings, runEach, UNFINISHED_CHECK } from "./project.ts";
+import { UNFINISHED_CHECK } from "./project.ts";
+import { FIXES_QUESTION, fixableOf, NO_FIX, outcomeText, plannedDoctor } from "./fix-plan.ts";
+import { runChecks } from "./run-checks.ts";
 import { unfinishedCheck } from "./state-checks.ts";
-import { type DoctorEnv, type Finding, type Fix, SLOW_CHECKS, type Status } from "./types.ts";
+import { type DoableFix, type DoctorEnv, type Finding, SLOW_CHECKS, type Status } from "./types.ts";
 
 export { type DoctorEnv, type Finding, SLOW_CHECKS } from "./types.ts";
+export { runChecks } from "./run-checks.ts";
+export { plannedDoctor } from "./fix-plan.ts";
 export { lastSynced } from "./state-checks.ts";
 
-export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix]
+export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix [--plan | --apply <fix>... [--fingerprint <value>]]]
                             Check this machine and this project: the program and its old
                             builds, its update, the code-graph command, the state folder, the
                             record, the host files,
@@ -26,12 +28,11 @@ export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix]
                             when a check failed. Changes nothing. --json prints the same as
                             data. --fix applies non-destructive fixes without asking, then
                             lists any remaining fixes and asks once; with no terminal it
-                            changes nothing when a fix needs confirmation`;
-
-/** Every check's findings, the machine's first; `skip` names checks to leave out. */
-export function runChecks(env: DoctorEnv, skip: ReadonlySet<string> = new Set()): Finding[] {
-  return [...runEach(MACHINE_CHECKS, "machine", env, skip), ...projectFindings(env, skip)];
-}
+                            changes nothing when a fix needs confirmation. --fix --plan
+                            changes nothing and prints, as JSON, the fixes and the question on
+                            them. --fix --apply <fix>, once per fix, applies those with no
+                            question, and --apply none only the ones that need no yes; with the
+                            plan's --fingerprint, nothing is applied once the state moved`;
 
 /** 1 when a check failed; a warning alone leaves 0. */
 export function exitCode(findings: readonly Finding[]): number {
@@ -81,9 +82,9 @@ export function findingsJson(findings: readonly Finding[]): string {
 
 export type Ask = (prompt: string) => Promise<string | null>;
 
-async function runFix(fix: Fix, out: (text: string) => void): Promise<boolean> {
+async function runFix(fix: DoableFix, out: (text: string) => void): Promise<boolean> {
   try {
-    out(`  ${await fix.apply!()}`);
+    out(`  ${outcomeText(await fix.apply())}`);
     return true;
   } catch (error) {
     out(`  The fix failed: ${cleanMessageOf(error)}`);
@@ -91,7 +92,7 @@ async function runFix(fix: Fix, out: (text: string) => void): Promise<boolean> {
   }
 }
 
-function fixDescription(finding: Finding, fix: Fix): string {
+function fixDescription(finding: Finding, fix: DoableFix): string {
   return fix.ask !== undefined ? fix.ask.replace(/\?$/, "") : `${finding.check}: ${fix.say}`;
 }
 
@@ -100,7 +101,7 @@ function fixDescription(finding: Finding, fix: Fix): string {
  * remaining fixes, listing them first when two or more remain. Returns how many it did.
  */
 export async function applyFixes(findings: readonly Finding[], ask: Ask | null, out: (text: string) => void): Promise<number> {
-  const actionable = findings.filter((finding): finding is Finding & { fix: Fix } => finding.status !== "ok" && finding.fix?.apply !== undefined);
+  const actionable = fixableOf(findings);
   let done = 0;
   for (const { fix } of actionable.filter((finding) => finding.fix.confirm === false)) {
     if (await runFix(fix, out)) done++;
@@ -136,29 +137,80 @@ export type DoctorIo = {
   err: (text: string) => void;
   /** Null when no one can answer: `--fix` then changes nothing if any fix needs confirmation, while still running fixes with `confirm: false` when no other fix needs confirmation. */
   ask: Ask | null;
+  /** True when no one can answer in this run: a fix that needs a yes is then never applied. */
+  unattended?: boolean;
   /** Called once for each finding that looks like tmb's own bug, to keep it for `tmb feedback`. */
   keepBug?: (finding: Finding) => void;
 };
 
-export async function runDoctorCommand(args: string[], env: DoctorEnv, io: DoctorIo): Promise<number> {
-  const { values } = parseArgs({ args, options: { json: { type: "boolean" }, fix: { type: "boolean" } }, allowPositionals: false, strict: true });
-  const findings = runChecks(env);
+type DoctorOptions = { json: boolean; fix: boolean; plan: boolean; apply: string[] | undefined; fingerprint: string | undefined };
+
+function doctorOptions(args: readonly string[]): DoctorOptions {
+  const { values, positionals } = parseWithJson(args, { fix: { type: "boolean" }, plan: { type: "boolean" }, apply: { type: "string", multiple: true }, fingerprint: { type: "string" } });
+  if (positionals.length > 0) throw new UsageError(`doctor takes no arguments, got ${positionals.join(" ")}`);
+  const { json = false, fix = false, plan = false, apply, fingerprint } = values;
+  const beside = (["plan", "apply", "fingerprint"] as const).find((flag) => values[flag] !== undefined);
+  if (!fix && beside !== undefined) throw new UsageError(`--${beside} goes with --fix`);
+  if (plan && json) throw new UsageError("--plan prints JSON already, so it takes no --json");
+  if (plan && (apply !== undefined || fingerprint !== undefined)) throw new UsageError("--plan applies nothing, so it takes no --apply and no --fingerprint");
+  if (fingerprint !== undefined && apply === undefined) throw new UsageError(`--fingerprint goes with --apply; --apply ${NO_FIX} applies only what needs no yes`);
+  return { json, fix, plan, apply, fingerprint };
+}
+
+function keepBugs(findings: readonly Finding[], io: DoctorIo): void {
   for (const finding of findings.filter((candidate) => candidate.bug === true)) io.keepBug?.(finding);
-  io.out(values.json === true ? findingsJson(findings) : formatFindings(findings, env.program.name, { fixing: values.fix === true }));
-  if (values.fix !== true) return exitCode(findings);
-  const fixable = findings.filter((finding) => finding.status !== "ok" && finding.fix?.apply !== undefined);
+}
+
+const doneLine = (done: number, program: string): string => `${done === 1 ? "1 fix" : `${done} fixes`} done. Run \`${program} doctor\` again to see where things stand.`;
+
+/** `--apply`: applies the fixes named with no question. Exits 1 when the answers were refused or the state moved. */
+async function applyNamedFixes(env: DoctorEnv, io: DoctorIo, { named, fingerprint, json }: { named: string[]; fingerprint: string | undefined; json: boolean }): Promise<number> {
+  const planned = plannedDoctor(env);
+  // With no fix that needs a yes there is no question, and `none` is still a right answer.
+  const answers = planned.questionnaire.questions.length === 0 && named.every((fix) => fix === NO_FIX) ? {} : { [FIXES_QUESTION]: named };
+  const answer = await applyPlan(planned, { answers, fingerprint, unattended: io.unattended });
+  if (json) io.out(JSON.stringify(answer, null, 2));
+  if (answer.state === "refused") {
+    io.err(answer.reason);
+    return 1;
+  }
+  if (answer.state === "stale") {
+    io.err(`What the plan was about changed since, so nothing was applied.${json ? "" : " The new plan is on stdout."}`);
+    if (!json) io.out(JSON.stringify(answer.plan, null, 2));
+    return 1;
+  }
+  for (const { change } of answer.changed) io.err(`  ${change}`);
+  for (const { what, why } of answer.not_done) io.err(`  ${what}: ${why}`);
+  io.err(doneLine(answer.changed.length, env.program.name));
+  const after = runChecks(env);
+  keepBugs(after, io);
+  return exitCode(after);
+}
+
+export async function runDoctorCommand(args: string[], env: DoctorEnv, io: DoctorIo): Promise<number> {
+  const { json, fix, plan, apply, fingerprint } = doctorOptions(args);
+  if (plan) {
+    io.out(JSON.stringify(commandPlan(plannedDoctor(env)), null, 2));
+    return 0;
+  }
+  if (apply !== undefined) return applyNamedFixes(env, io, { named: apply, fingerprint, json });
+  const findings = runChecks(env);
+  keepBugs(findings, io);
+  io.out(json ? findingsJson(findings) : formatFindings(findings, env.program.name, { fixing: fix }));
+  if (!fix) return exitCode(findings);
+  const fixable = fixableOf(findings);
   if (fixable.length === 0) {
     io.err("Nothing here doctor can fix by itself.");
     return exitCode(findings);
   }
-  const needsConfirmation = fixable.some((finding) => finding.fix?.confirm !== false);
+  const needsConfirmation = fixable.some((finding) => finding.fix.confirm !== false);
   if (io.ask === null && needsConfirmation) {
-    io.err(`No terminal to ask on: nothing was changed. Run \`${env.program.name} doctor --fix\` in a terminal to review and apply fixes.`);
+    io.err(`No terminal to ask on, so nothing was changed: the planner can ask you in a session, from \`${env.program.name} doctor --fix --plan\`.`);
     return exitCode(findings);
   }
   io.err("");
   const done = await applyFixes(fixable, io.ask, io.err);
-  io.err(`${done === 1 ? "1 fix" : `${done} fixes`} done. Run \`${env.program.name} doctor\` again to see where things stand.`);
+  io.err(doneLine(done, env.program.name));
   return exitCode(runChecks(env));
 }
 
@@ -234,6 +286,7 @@ export class DoctorCommand implements Command {
         out: runtime.out,
         err: runtime.err,
         ask: terminal?.ask ?? null,
+        unattended: runtime.hookRun().unattended,
         keepBug: (finding) => keepLastError(env.stateDir, { at: env.now().toISOString(), command: `doctor ${finding.check}`, message: finding.summary, stack: null }),
       });
     } finally {

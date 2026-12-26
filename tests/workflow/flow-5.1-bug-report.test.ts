@@ -1,5 +1,5 @@
 // Flow 5.1, Bug report (docs/flows/FLOWS.md), its ideal case: tmb breaks, the planner drafts a
-// cleaned report, the Human reads it whole, and only on their yes is it filed from their GitHub
+// cleaned report, the Human reads it whole, and only on their answer is it filed from their GitHub
 // account and recorded. Scripted as tool calls through the tool server, with no model; a fake
 // `gh` stands in for GitHub.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -29,7 +29,7 @@ mkdirSync(env.TMB_STATE_DIR, { recursive: true });
 writeFileSync(path.join(env.TMB_STATE_DIR, "tools.json"), JSON.stringify({ install: false }));
 
 describe("flow 5.1: a bug report", () => {
-  test("the planner drafts a cleaned report, nothing is sent without the Human's yes, and on a yes it is filed and recorded", async () => {
+  test("the planner drafts a cleaned report, nothing is sent without the Human's answer, and on theirs to send it is filed and recorded", async () => {
     const project = setUpProject("true");
     tmb(["feedback", "on"], project);
     const client = await connect(project);
@@ -46,17 +46,19 @@ describe("flow 5.1: a bug report", () => {
       expect(draft.report).not.toContain(project);
       expect(readFileSync(draft.file, "utf8")).toContain(SUMMARY);
 
-      // No yes, nothing sent: gh is asked nothing.
-      await callRefused(client, "feedback_send", { draft_id: draft.draft_id, human_answer: "no" });
+      // No clear answer, or an answer to send nothing: gh is asked nothing.
+      await callRefused(client, "feedback_send", { draft_id: draft.draft_id, answer: "no" });
+      expect(await callJson(client, "feedback_send", { draft_id: draft.draft_id, answer: "none" })).toMatchObject({ route: "none" });
       expect(readLog(gh.log).filter((line) => line.startsWith("api"))).toEqual([]);
 
-      // The Human's yes: filed through gh and recorded with its link.
-      const sent = await callJson(client, "feedback_send", { draft_id: draft.draft_id, human_answer: "yes" });
+      // The Human's answer by its number: filed through gh and recorded with its link.
+      expect(draft.ask.text).toContain("  1. Send a new report");
+      const sent = await callJson(client, "feedback_send", { draft_id: draft.draft_id, answer: "1" });
       expect(sent).toMatchObject({ route: "issue", url: ISSUE_URL });
       const filed = readLog(gh.log).filter((line) => line.startsWith("api"));
       expect(filed).toHaveLength(1);
       expect(filed[0]).toContain(`title=${SUMMARY}`);
-      expect(await callRefused(client, "feedback_send", { draft_id: draft.draft_id, human_answer: "yes" })).toContain("already filed");
+      expect(await callRefused(client, "feedback_send", { draft_id: draft.draft_id, answer: "new" })).toContain("already filed");
     } finally {
       await client.close();
     }

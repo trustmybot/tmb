@@ -53,6 +53,7 @@ import {
   writeSetting,
 } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
+import { answersById, AS_TEXT_FIELD, askedOf, isAskedAsText } from "./asked-questions.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
@@ -60,11 +61,11 @@ import { type ProjectSetting, emptySettings, refusingWithoutKeys } from "./setti
 
 // --- settings_questions --------------------------------------------------------------------
 
-export const onboardQuestionsSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
+export const onboardQuestionsSchema: InputSchema = { type: "object", properties: { as_text: AS_TEXT_FIELD }, required: [], additionalProperties: false };
 
 export type OnboardQuestionsResult = {
   questionnaire: string;
-  /** The questions for the Human, laid out for the host's question UI; as tmb words them when the host has none. */
+  /** The questions for the Human, laid out for the host's question UI, or as numbered text when the host has none or the call asks for it. */
   ask: unknown;
   /** What to do with the answers. */
   then: string;
@@ -181,7 +182,7 @@ function noQuestionText(empty: readonly ProjectSetting[], lists: boolean): strin
 }
 
 export async function onboardQuestions(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<OnboardQuestionsResult> {
-  validateInput("settings_questions", onboardQuestionsSchema, input);
+  const { as_text } = validateInput<{ as_text?: boolean }>("settings_questions", onboardQuestionsSchema, input);
   const settings = readSettings(store);
   // With no one to ask, nothing is read from the remote or local model servers and no list is offered.
   const attended = context.unattended !== true;
@@ -215,10 +216,10 @@ export async function onboardQuestions(store: Store, actor: Actor, input: unknow
   }
   return {
     questionnaire: ONBOARD,
-    ask: context.questionUi === undefined ? session.questions : context.questionUi.layOut(session),
+    ask: askedOf(session, context, as_text),
     then:
       "Show the user every question as it is written, all of them before you store anything, then pass all their answers to settings_answer in one call: " +
-      (context.questionUi === undefined ? "each under its question's id" : "each under its question's text, as the question UI gave it, or under its question's id, which still matches when the text changed") +
+      (isAskedAsText(context, as_text) ? "each under its question's id" : "each under its question's text, as the question UI gave it, or under its question's id, which still matches when the text changed") +
       ". An answer is the user's own: never answer for them, and leave out a question they did not answer." +
       syncText(settings, session.questions),
     recommended,
@@ -233,7 +234,7 @@ export const onboardAnswerSchema: InputSchema = {
   properties: {
     answers: {
       type: "object",
-      description: "Each answer under its question's text or id: the label(s) picked or text typed.",
+      description: "Each answer under its question's text or id: the label(s) picked, number(s) only of the numbered text, or text typed.",
       additionalProperties: {},
     },
   },
@@ -306,8 +307,7 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
   const checked: Answers = {};
   let answers: OnboardAnswers;
   try {
-    const read: Record<string, unknown> = context.questionUi === undefined ? given : context.questionUi.readAnswers(questionnaire, given);
-    for (const [id, answer] of Object.entries(read)) {
+    for (const [id, answer] of Object.entries(answersById(questionnaire, given, context))) {
       const question = byId.get(id);
       if (question === undefined) {
         throw new AnswerError(`an answer is under an id that is not one of the questions settings_questions gave; they are ${[...byId.keys()].join(", ")}. The id given is not repeated here, as it may be a key pasted by mistake.`);

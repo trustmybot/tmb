@@ -52,7 +52,7 @@ export type Answer = string | string[];
 export type Answers = Record<string, Answer>;
 
 export type Questionnaire = {
-  /** The command the questions are for. */
+  /** What the questions are for, such as a command or one drafted report: a number answers only the questions shown under the same name. */
   name: string;
   questions: Question[];
 };
@@ -93,6 +93,11 @@ function optionOf({ options }: Question, text: string): QuestionOption | undefin
     inAnyCase.find((option) => option.value.toLowerCase() === wanted) ??
     inAnyCase.find((option) => option.label.toLowerCase() === wanted)
   );
+}
+
+/** Whether a text is an option's value or label. */
+export function namesOption(question: Question, text: string): boolean {
+  return optionOf(question, text) !== undefined;
 }
 
 /**
