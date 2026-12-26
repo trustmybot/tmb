@@ -126,9 +126,16 @@ export type HumanEditTarget = RemoteIssueAddress & {
   shown: Readonly<Record<string, unknown>> | undefined;
   /** The state with its status the person was shown and answered with a token: the value the edit is to replace, in place of `base`'s. Undefined with no such token. */
   shownState: FieldValue | undefined;
+  /** Brings the edit onto the values the remote holds right now, once they are read and before anything is compared. */
+  rebase: Rebase | undefined;
   /** Whether the remote may ever have named a status of the issue: where it did not, an answer that names none is a server's that has none. */
   isStatusRead: boolean;
 };
+
+/** What the remote holds of the edited fields that are merged, each with the token that stands for it; a body without the account's attribution line. */
+export type HeldValues = Partial<Record<RemoteIssueField, { value: FieldValue; token: string }>>;
+/** Merges the edit with what the remote holds: the values to send and what they are compared by in place of the earlier ones, the fields both sides changed in ways that do not merge, and those another write of tmb's is about to replace. */
+export type Rebase = (held: HeldValues) => { edit: RemoteIssueEdit; base: RemoteIssueBase; shown: HumanEditTarget["shown"]; inConflict: readonly RemoteIssueField[]; underWay: readonly RemoteIssueField[] };
 
 /** The target of tmb's own move of an issue, which has nothing to compare by field: the writer compares `remoteUpdatedAt` alone, or reads the edit's `onlyFrom`. */
 export type OwnMoveTarget = RemoteIssueAddress & { [key in Exclude<keyof HumanEditTarget, keyof RemoteIssueAddress>]?: undefined };
