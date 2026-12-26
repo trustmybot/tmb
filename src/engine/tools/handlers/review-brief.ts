@@ -51,12 +51,14 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
       .filter((task) => task.commitSha !== null)
       .map((task) => [task.commitSha!, task]),
   );
+  const landed = lines.flatMap(([sha]) => tasks.get(sha!)?.id ?? []);
+  const answers = answersOf(store, landed);
   let from = lines[0]?.[1] ?? mergeBase;
   const groups: ReviewGroup[] = [];
   for (const [sha, ...parents] of lines) {
     const task = tasks.get(sha!);
     if (task !== undefined) {
-      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha!, ...docOf(store, task), ...answersOf(store, task.id) });
+      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha!, ...docOf(store, task), ...answers.get(task.id) });
       from = sha!;
     } else if (parents.length > 1) {
       // A merge of the base branch: what came in with it is the base's, not the next task's.

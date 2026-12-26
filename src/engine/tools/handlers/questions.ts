@@ -22,7 +22,43 @@ export function conversationOf(store: Store, projectDir: string, run: Run): Conv
   return { host: session.host, hostSessionId: session.hostSessionId, folder: path.join(projectDir, session.launchFolder), options };
 }
 
-/** A question as a brief, a list of runs and the tools show it; `next` is what it waits for, or why it waits no more. */
+/** The most of a question's and of its answer's text a view or a task's history shows, in characters of JSON, so neither pushes the rest of a tool's answer out. */
+const SHOWN_MAX = 2_000;
+/** The same for the answered questions of a feature branch's tasks in its brief: all their texts share BRIEF_TEXTS_MAX, each at least BRIEF_TEXT_MIN and at most BRIEF_TEXT_MAX. */
+const BRIEF_TEXTS_MAX = 6_000;
+const BRIEF_TEXT_MIN = 60;
+const BRIEF_TEXT_MAX = 600;
+/** The most of a question's whole text one read gives, which leaves room for the rest of the answer within the tool's cap. */
+const TEXT_PAGE_MAX = 15_000;
+
+/** The start of `text` that takes at most `max` characters of JSON, never ending inside a surrogate pair. */
+function startOf(text: string, max: number): string {
+  let end = Math.min(text.length, max);
+  for (let size = JSON.stringify(text.slice(0, end)).length - 2; size > max; size = JSON.stringify(text.slice(0, end)).length - 2) end = Math.floor((end * max) / size);
+  return /[\uD800-\uDBFF]$/u.test(text.slice(0, end)) ? text.slice(0, end - 1) : text.slice(0, end);
+}
+
+/** A question and its answer, each cut to `max`, with `cut`, how to read them whole, when one was. */
+export function shownTexts<Answer extends string | null>({ id, question, answer }: { id: string; question: string; answer: Answer }, max = SHOWN_MAX): { question: string; answer: Answer; cut?: string } {
+  const short = (text: string) => (startOf(text, max) === text ? text : `${startOf(text, max)}…`);
+  const shown = { question: short(question), answer: (answer === null ? null : short(answer)) as Answer };
+  return shown.question === question && shown.answer === answer ? shown : { ...shown, cut: `task_history with id ${id} gives this question and its answer whole` };
+}
+
+/** A part of a question's text, with its options and its answer: from `offset` on, `total` characters in all. */
+export type QuestionText = { id: string; runId: string; text: string; offset: number; total: number; more?: string; nextOffset?: number };
+
+/** A question's texts, whole or, when they are too long for one answer, the part from `offset` on. */
+export function questionText({ id, runId, question, options, recommended, answer, answeredBy }: Question, offset: number): QuestionText {
+  const listed = (options ?? (recommended === null ? [] : [recommended])).map((option) => `\n- ${option}${option === recommended ? " (recommended)" : ""}`).join("");
+  const whole = [`Question:\n${question}`, ...(listed === "" ? [] : [`Options:${listed}`]), answer === null ? "It has no answer yet." : `Answer by the ${answeredBy}:\n${answer}`].join("\n\n");
+  const text = startOf(whole.slice(offset), TEXT_PAGE_MAX);
+  const next = offset + text.length;
+  const part = { id, runId, text, offset, total: whole.length };
+  return next >= whole.length ? part : { ...part, more: `${whole.length - next} more characters are not shown; ask again with offset ${next} for the next ones.`, nextOffset: next };
+}
+
+/** A question as a brief, a list of runs and the tools show it; `cut` says how to read a long one whole, and `next` is what it waits for, or why it waits no more. */
 export type QuestionView = {
   id: string;
   runId: string;
@@ -32,6 +68,7 @@ export type QuestionView = {
   askedAt: string;
   answer?: string;
   answeredBy?: AnsweredBy;
+  cut?: string;
   next: string;
 };
 
@@ -55,7 +92,8 @@ const continueCommand = (store: Store, { id, runId }: Question, tmbCommand?: rea
   continueArgv(store.getRun(runId)!.role, id, tmbCommand).map(shellWord).join(" ");
 
 export function questionView(store: Store, question: Question, tmbCommand?: readonly string[]): QuestionView {
-  const { id, runId, options, recommended, askedAt, answer, answeredBy } = question;
+  const { id, runId, options, recommended, askedAt, answeredBy } = question;
+  const { answer, cut, question: asked } = shownTexts(question);
   const over = store.questions.over(question);
   const next =
     over !== null
@@ -66,11 +104,12 @@ export function questionView(store: Store, question: Question, tmbCommand?: read
   return {
     id,
     runId,
-    question: question.question,
+    question: asked,
     ...(options === null ? {} : { options }),
     ...(recommended === null ? {} : { recommended }),
     askedAt,
     ...(answer === null ? {} : { answer, answeredBy: answeredBy! }),
+    ...(cut === undefined ? {} : { cut }),
     next,
   };
 }
@@ -81,15 +120,20 @@ export function briefQuestion(store: Store, target: { taskId: string } | { featu
   return shown === null ? {} : { question: questionView(store, shown, tmbCommand) };
 }
 
-/** The answered questions of a task's runs, oldest first, as the review brief shows them on the task's group; `means` says what an answer is. */
-export type TaskAnswers = { means: string; answered: { question: string; answer: string; answeredBy: AnsweredBy }[] };
+/** The answered questions of a task's runs, oldest first, as the review brief shows them on the task's group; `means` says what an answer is, and `cut` how to read a long one whole. */
+export type TaskAnswers = { means: string; answered: { question: string; answer: string; answeredBy: AnsweredBy; cut?: string }[] };
 
 const ANSWERS_MEAN = "Each answer is part of what the task was asked to do, as its spec is: one by user is the user's own decision, one by planner the planner's.";
 
-/** A task's answered questions, as the `questions` field of its group; none when no question of it was answered. */
-export function answersOf(store: Store, taskId: string): { questions?: TaskAnswers } {
-  const answered = store.questions.ofTask(taskId).flatMap(({ question, answer, answeredBy }) => (answer === null || answeredBy === null ? [] : [{ question, answer, answeredBy }]));
-  return answered.length === 0 ? {} : { questions: { means: ANSWERS_MEAN, answered } };
+/** The answered questions of each of `taskIds`, as the `questions` field of its group, cut so that they never push a group out of the brief; a task none of whose questions was answered has none. */
+export function answersOf(store: Store, taskIds: readonly string[]): Map<string, { questions: TaskAnswers }> {
+  const answered = taskIds.flatMap((taskId) => {
+    const own = store.questions.ofTask(taskId).flatMap(({ id, question, answer, answeredBy }) => (answer === null || answeredBy === null ? [] : [{ id, question, answer, answeredBy }]));
+    return own.length === 0 ? [] : [{ taskId, own }];
+  });
+  const count = 2 * answered.reduce((sum, { own }) => sum + own.length, 0);
+  const max = Math.max(BRIEF_TEXT_MIN, Math.min(BRIEF_TEXT_MAX, Math.floor(BRIEF_TEXTS_MAX / count)));
+  return new Map(answered.map(({ taskId, own }) => [taskId, { questions: { means: ANSWERS_MEAN, answered: own.map(({ answeredBy, ...texts }) => ({ ...shownTexts(texts, max), answeredBy })) } }]));
 }
 
 // --- question_ask -------------------------------------------------------------------------

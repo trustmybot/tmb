@@ -7,8 +7,8 @@ import { IN_REVIEW, type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
-import { runsHiddenFrom } from "./panel-review.ts";
-import { questionView, type QuestionView } from "./questions.ts";
+import { requireShownTo, runsHiddenFrom } from "./panel-review.ts";
+import { questionText, type QuestionText, questionView, type QuestionView, shownTexts } from "./questions.ts";
 import { requireTask } from "./task-brief.ts";
 import { marksOf, storedSpec } from "./task-checklist.ts";
 import { TextWithholder } from "./withhold.ts";
@@ -281,7 +281,10 @@ export function failedCheckList(store: Store, _actor: Actor, input: unknown): Fa
 
 export const taskHistorySchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "The task's id.", pattern: RECORD_ID } },
+  properties: {
+    id: { type: "string", description: "The task's id; or a question's, for its text and answer whole.", pattern: RECORD_ID },
+    offset: { type: "integer", description: "How many entries of the trail to skip, or characters of the question's text, to read on.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+  },
   required: ["id"],
   additionalProperties: false,
 };
@@ -321,7 +324,7 @@ export type TrailEntry =
       commands: CheckCommandView[];
     }
   | { what: "run"; at: string; by: Actor; id: string; role: string; endedAt: string | null; outcome: string | null }
-  | { what: "question"; at: string; by: Actor; id: string; run: string; question: string; options?: string[]; recommended?: string; answer: string | null; answeredBy: AnsweredBy | null; answeredAt: string | null }
+  | { what: "question"; at: string; by: Actor; id: string; run: string; question: string; options?: string[]; recommended?: string; answer: string | null; answeredBy: AnsweredBy | null; answeredAt: string | null; cut?: string }
   | { what: "review"; at: string; by: Actor; id: string; verdict: string; commit: string | null; findings: unknown[] }
   | { what: "waiver"; at: string; by: Actor; id: string; commit: string; reason: string }
   | { what: "gate_denial"; at: string; by: Actor; id: string; event: string; reason: string }
@@ -333,8 +336,8 @@ type FailedCheckRef = { id: string; pullRequest: string; name: string; conclusio
 /** The failed checks of a task: those it was started or reopened to fix, and those it may have caused, a candidate and not blame. */
 export type TaskFailedChecks = { startedToFix: FailedCheckRef[]; mayHaveCaused: FailedCheckRef[]; more: string };
 
-/** `failedChecks` is left out when the task has none. */
-export type TaskHistory = { id: string; title: string; state: string; trail: TrailEntry[]; failedChecks?: TaskFailedChecks };
+/** `total` counts the whole trail's entries, and `nextOffset` is there when an answer's cap cut the trail; `failedChecks` is left out when the task has none. */
+export type TaskHistory = { id: string; title: string; state: string; trail: TrailEntry[]; total: number; nextOffset?: number; failedChecks?: TaskFailedChecks };
 
 const CLOSE_STATES: readonly string[] = [DONE, IN_REVIEW, APPROVED];
 
@@ -398,8 +401,10 @@ function checkRunEntry(check: CheckRun): TrailEntry {
   };
 }
 
-function questionEntry({ id, runId, question, options, recommended, askedAt, answer, answeredBy, answeredAt }: Question, by: Actor): TrailEntry {
-  return { what: "question", at: askedAt, by, id, run: runId, question, ...(options === null ? {} : { options }), ...(recommended === null ? {} : { recommended }), answer, answeredBy, answeredAt };
+function questionEntry(asked: Question, by: Actor): TrailEntry {
+  const { id, runId, options, recommended, askedAt, answeredBy, answeredAt } = asked;
+  const { question, answer, cut } = shownTexts(asked);
+  return { what: "question", at: askedAt, by, id, run: runId, question, ...(options === null ? {} : { options }), ...(recommended === null ? {} : { recommended }), answer, answeredBy, answeredAt, ...(cut === undefined ? {} : { cut }) };
 }
 
 /** The task's failed checks in a few fields each, with how to read the rest; null when it has none. */
@@ -417,9 +422,18 @@ function taskFailedChecks(store: Store, task: Task): TaskFailedChecks | null {
   };
 }
 
-/** The task's whole trail, oldest first, and its failed checks; refuses a task the record does not hold. */
+/** What task_history answers: a task's history, or the whole text of the question `id` names. */
+export function taskOrQuestionHistory(store: Store, actor: Actor, input: unknown): TaskHistory | QuestionText {
+  const { id, offset = 0 } = validateInput<{ id: string; offset?: number }>("task_history", taskHistorySchema, input);
+  const question = store.questions.get(id.toUpperCase());
+  if (question === null) return taskHistory(store, actor, input);
+  requireShownTo(store, actor, question.runId);
+  return questionText(question, offset);
+}
+
+/** The task's trail from `offset` on, oldest first, and its failed checks; refuses a task the record does not hold. */
 export function taskHistory(store: Store, actor: Actor, input: unknown): TaskHistory {
-  const { id } = validateInput<{ id: string }>("task_history", taskHistorySchema, input);
+  const { id, offset = 0 } = validateInput<{ id: string; offset?: number }>("task_history", taskHistorySchema, input);
   const task = requireTask(store, id);
   const hidden = runsHiddenFrom(store, actor);
   const runs = store.listTaskRuns(id).filter((run) => !hidden.includes(run.id));
@@ -446,5 +460,5 @@ export function taskHistory(store: Store, actor: Actor, input: unknown): TaskHis
   // Stable: entries at the same moment keep the order above, the task's own event first.
   trail.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   const failedChecks = taskFailedChecks(store, task);
-  return { id: task.id, title: task.title, state: task.state, trail, ...(failedChecks === null ? {} : { failedChecks }) };
+  return { id: task.id, title: task.title, state: task.state, trail: trail.slice(offset), total: trail.length, ...(failedChecks === null ? {} : { failedChecks }) };
 }

@@ -10,7 +10,8 @@ import { startableSpawns } from "../../../../../src/engine/hooks/spawn-candidate
 import type { Actor, StartOptions } from "../../../../../src/engine/record/index.ts";
 import { continueStartPlan, OPERATIONS, type QuestionAnswerResult, questionAnswer, questionAsk, runList, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { taskHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
+import type { QuestionText } from "../../../../../src/engine/tools/handlers/questions.ts";
+import { type TaskHistory, taskHistory, taskOrQuestionHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 import { commitWork, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
@@ -282,15 +283,85 @@ describe("a question once its role went on", () => {
     }
   });
 
-  test("with a text over the answer cap leaves both answers within it, each saying what was cut", async () => {
-    const id = await landed("src/a/one.ts", [{ question: "Which wording?", answer: "Say this. ".repeat(3_000), by: "user" }]);
-    for (const [whole, field] of [[await reviewed(), "groups"], [taskHistory(store, REVIEWER, { id }), "trail"]] as const) {
-      const text = JSON.stringify(whole);
-      expect(text.length).toBeGreaterThan(TOOL_ANSWER_CAP);
-      const capped = capAnswer(text, ["id"]);
-      expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
-      expect((JSON.parse(capped) as { answer_cut: string }).answer_cut).toContain(field);
+  const LONG = `First. ${'Say "this" \\ é.\n'.repeat(3_000)}Last.`;
+  type Capped<T> = T & { answer_cut?: string };
+  const capped = <T>(whole: T, tool: "feature_brief" | "task_history", input: Record<string, unknown> = {}): Capped<T> => {
+    const text = capAnswer(JSON.stringify(whole), Object.keys(OPERATIONS[tool]!.inputSchema.properties), TOOL_ANSWER_CAP, input);
+    expect(text.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    return JSON.parse(text) as Capped<T>;
+  };
+  /** A question's texts as an agent reads them, part after part. */
+  function readWhole(id: string): string {
+    let text = "";
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      const part: Capped<QuestionText> = capped(taskOrQuestionHistory(store, REVIEWER, { id, offset }) as QuestionText, "task_history", { id, offset });
+      expect(part.answer_cut).toBeUndefined();
+      expect(part.offset).toBe(text.length);
+      text += part.text;
+      offset = part.nextOffset;
+      if (offset !== undefined) expect(part.more).toContain(`offset ${offset}`);
     }
+    return text;
+  }
+
+  test("with a long answer leaves every task's entry in the reviewer's brief, which says that it was cut and where the whole of it is", async () => {
+    const id = await landed("src/a/one.ts", [{ question: "Which wording?", answer: LONG, by: "user" }, { question: "Which file?", answer: "one.ts" }]);
+    const other = await landed("src/a/two.ts", [{ question: LONG, answer: "Yes." }]);
+    const brief = capped(await reviewed(), "feature_brief");
+    expect(brief.answer_cut).toBeUndefined();
+    expect(brief.groups.map((group) => group.task)).toEqual([id, other]);
+    const [long, short] = brief.groups[0]!.questions!.answered;
+    const [question] = store.questions.ofTask(id);
+    expect(long).toEqual({ question: "Which wording?", answer: expect.stringMatching(/^First\..*…$/su), answeredBy: "user", cut: `task_history with id ${question!.id} gives this question and its answer whole` });
+    expect(short).toEqual({ question: "Which file?", answer: "one.ts", answeredBy: "planner" });
+
+    const whole = readWhole(question!.id);
+    expect(whole).toBe(`Question:\nWhich wording?\n\nOptions:\n- A\n- B (recommended)\n\nAnswer by the user:\n${LONG}`);
+  });
+
+  test("keeps every task's entry in the brief when many questions were answered at length", async () => {
+    const ids: string[] = [];
+    for (const file of ["one", "two", "three"]) ids.push(await landed(`src/a/${file}.ts`, Array.from({ length: 8 }, () => ({ question: LONG, answer: LONG }))));
+    const brief = capped(await reviewed(), "feature_brief");
+    expect(brief.answer_cut).toBeUndefined();
+    expect(brief.groups.map((group) => [group.task, group.questions!.answered.length])).toEqual(ids.map((id) => [id, 8]));
+  });
+
+  test("with a long answer leaves its task's history whole but for that text, and the rest of a long history is read by offset", async () => {
+    const id = await landed("src/a/one.ts", [{ question: "Which wording?", answer: LONG }]);
+    const history = capped(taskHistory(store, REVIEWER, { id }), "task_history", { id });
+    expect(history.answer_cut).toBeUndefined();
+    expect(history.trail.find((entry) => entry.what === "question")).toMatchObject({ answer: expect.stringMatching(/…$/u), cut: expect.stringContaining("task_history with id") });
+
+    const { id: busy } = openTask();
+    askedInTurn(busy, Array.from({ length: 12 }, () => ({ question: "Which wording?", answer: LONG })));
+    const all = taskHistory(store, REVIEWER, { id: busy }).trail;
+    const read: unknown[] = [];
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      const page: Capped<TaskHistory> = capped(taskHistory(store, REVIEWER, { id: busy, offset }), "task_history", { id: busy, offset });
+      expect(page.trail.length).toBeGreaterThan(0);
+      read.push(...page.trail);
+      offset = page.nextOffset;
+      if (offset !== undefined) expect(page.answer_cut).toContain(`offset ${offset}`);
+    }
+    expect(read).toEqual(JSON.parse(JSON.stringify(all)));
+  });
+
+  test("whose answer waits for a reviewer to go on leaves the brief's tasks in place too", async () => {
+    const id = await landed("src/a/one.ts", []);
+    const { actor, run } = started({ featureId: store.findFeature(FEATURE)!.id }, { role: "reviewer", session: "s9" });
+    const asked = asks(actor);
+    ends(actor, run);
+    answers(asked.id, { answer: LONG });
+    const brief = capped((await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, ctx())) as FeatureBrief, "feature_brief");
+    expect(brief.answer_cut).toBeUndefined();
+    expect(brief.groups.map((group) => group.task)).toEqual([id]);
+    expect(brief.question!.cut).toContain(asked.id);
+    expect(readWhole(asked.id)).toEndWith(LONG);
+  });
+
+  test("is refused for an id that names neither a task nor a question", () => {
+    expect(refusal(() => taskOrQuestionHistory(store, PLANNER, { id: "01MA0000000000000000000000" })).message).toContain("01MA0000000000000000000000");
   });
 });
 
