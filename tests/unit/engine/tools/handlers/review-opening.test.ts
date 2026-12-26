@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bu
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
-import type { Actor } from "../../../../../src/engine/record/index.ts";
+import type { Actor, Review } from "../../../../../src/engine/record/index.ts";
 import { featureStart, featureWaive, issueCreate, reviewRecord, taskClose, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief, PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
+import { reviewRangeOf } from "../../../../../src/engine/tools/handlers/review-brief.ts";
 import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
 import { git } from "../../../../lib/git.ts";
@@ -783,4 +784,79 @@ describe("a branch that changes only docs", () => {
     await taskClose(store, WORKER, allDone(store, task.id), context());
     expect(await brief(PLANNER)).not.toHaveProperty("docsOnly");
   });
+
+  const [SUBMODULE, SYMLINK] = ["160000", "120000"];
+  /** Commits an entry of `mode` at `file` in `dir`, a submodule or a symlink, beside a doc that names `text`. */
+  function commitEntry(dir: string, mode: string, file: string, text: string): void {
+    writeFileSync(path.join(dir, "beside.md"), text);
+    git(dir, "add", "beside.md");
+    const object = mode === SUBMODULE ? git(dir, "rev-parse", "HEAD") : git(dir, "hash-object", "-w", "beside.md");
+    git(dir, "update-index", "--add", "--cacheinfo", `${mode},${object},${file}`);
+    git(dir, "commit", "-q", "-m", `write ${file}`);
+    git(dir, "checkout", "-q", "--", file);
+  }
+  /** Lands a change of the entry at `file` and of a doc in one task on a new feature branch. */
+  async function landEntry(mode: string, file: string): Promise<void> {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const task = startTask([file, "beside.md"], { feature: FEATURE });
+    commitEntry(task.worktree, mode, file, "after\n");
+    await taskClose(store, WORKER, allDone(store, task.id), context());
+  }
+
+  for (const [where, hide] of [
+    [".gitmodules", () => commitFile(project, ".gitmodules", '[submodule "dep"]\n\tpath = lib/dep\n\turl = ./dep\n\tignore = all\n')],
+    ["the git config", () => git(project, "config", "diff.ignoreSubmodules", "all")],
+  ] as const) {
+    test(`a submodule change that ${where} hides is in the brief's files, and the branch is not docs-only`, async () => {
+      commitEntry(project, SUBMODULE, "lib/dep", "before\n");
+      hide();
+      await landEntry(SUBMODULE, "lib/dep");
+      const given = await brief(PLANNER);
+      expect(given.reviewRange.files).toEqual(["beside.md", "lib/dep"]);
+      expect(given).not.toHaveProperty("docsOnly");
+    });
+  }
+
+  test("a folder the git config makes diffs relative to hides no file outside it", async () => {
+    git(project, "config", "diff.relative", "true");
+    await docsBranch();
+    await land({ "src/a.ts": "export {};\n" });
+    mkdirSync(path.join(project, "docs"), { recursive: true });
+    expect(reviewRangeOf(path.join(project, "docs"), [], git(project, "rev-parse", "main"), tip(), null).files).toContain("src/a.ts");
+  });
+
+  test("a later round names a submodule a base merge put back, though the git config hides it", async () => {
+    commitEntry(project, SUBMODULE, "lib/dep", "before\n");
+    const before = git(project, "rev-parse", "HEAD:lib/dep");
+    git(project, "checkout", "-q", "-b", "work");
+    commitEntry(project, SUBMODULE, "lib/dep", "after\n");
+    const reviewed = git(project, "rev-parse", "HEAD");
+    git(project, "config", "diff.ignoreSubmodules", "all");
+    git(project, "checkout", "-q", "main");
+    const base = commitFile(project, "base.md");
+    git(project, "checkout", "-q", "work");
+    git(project, "merge", "-q", "--no-commit", "--no-ff", "main");
+    git(project, "update-index", "--cacheinfo", `${SUBMODULE},${before},lib/dep`);
+    git(project, "commit", "-q", "-m", "merge main");
+    const last = { commitSha: reviewed, verdict: "pass" } as Review;
+    expect(reviewRangeOf(project, [last], base, git(project, "rev-parse", "HEAD"), base).files).toEqual(["lib/dep"]);
+  });
+
+  for (const [what, mode] of [["symlink", SYMLINK], ["submodule", SUBMODULE]] as const) {
+    test(`a ${what} at a doc's path is not docs-only`, async () => {
+      await landEntry(mode, "docs/link.md");
+      expect(await brief(PLANNER)).not.toHaveProperty("docsOnly");
+    });
+
+    test(`an ordinary doc that replaces a ${what} is not docs-only`, async () => {
+      commitEntry(project, mode, "docs/link.md", "before\n");
+      featureStart(store, HUMAN, { name: FEATURE }, context());
+      const task = startTask(["docs/link.md"], { feature: FEATURE });
+      git(task.worktree, "rm", "-q", "--cached", "docs/link.md");
+      rmSync(path.join(task.worktree, "docs/link.md"), { recursive: true, force: true });
+      commitFile(task.worktree, "docs/link.md", "a page\n");
+      await taskClose(store, WORKER, allDone(store, task.id), context());
+      expect(await brief(PLANNER)).not.toHaveProperty("docsOnly");
+    });
+  }
 });

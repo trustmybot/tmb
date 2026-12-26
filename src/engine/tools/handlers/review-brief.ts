@@ -193,15 +193,31 @@ function baseMergesIn(dir: string, from: string, to: string, base: string): Base
     .flatMap(([commit, , ...others]) => others.filter((other) => isAncestor(dir, other, base)).map((other) => ({ commit: commit!, base: other })));
 }
 
-/** The paths `from`..`to` changes, a rename as its two paths; empty when git cannot say. */
+/** What keeps a list of changed files whole whatever git settings the repo or the user has, as one that hides submodules. */
+const WHOLE_LIST = ["--no-renames", "--ignore-submodules=none", "--no-relative", "-z"];
+
+/** Git's file modes of a path that does not exist on a side, and the start of an ordinary file's; a symlink's or a submodule's is neither. */
+const [NO_FILE_MODE, ORDINARY_FILE_MODE] = ["000000", "100"];
+
+/** The paths `from`..`to` changes, a rename as its two paths, each with whether it is an ordinary file on each side it exists; empty when git cannot say. */
+function entriesChanged(dir: string, from: string, to: string): { file: string; isOrdinary: boolean }[] {
+  const diff = runGit(dir, ["diff", "--raw", ...WHOLE_LIST, from, to, "--"]);
+  if (!diff.ok) return [];
+  // Each entry is two fields: ":<old mode> <new mode> <old id> <new id> <status>", then the path.
+  return [...diff.stdout.matchAll(/:(\d+) (\d+) [^\0]*\0([^\0]+)\0/gu)].map(([, before, after, file]) => ({
+    file: file!,
+    isOrdinary: [before!, after!].every((mode) => mode === NO_FILE_MODE || mode.startsWith(ORDINARY_FILE_MODE)),
+  }));
+}
+
+/** The paths of entriesChanged. */
 function filesChanged(dir: string, from: string, to: string): string[] {
-  const diff = runGit(dir, ["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", from, to, "--"]);
-  return diff.ok ? diff.stdout.split("\n").filter((file) => file !== "") : [];
+  return entriesChanged(dir, from, to).map(({ file }) => file);
 }
 
 /**
  * Whether `feature` changes only docs at `tip`: its diff from the base commit it holds is not empty, and every path in it
- * is prose or an image. Its review is then the doc review alone. False when git cannot say what changed.
+ * is prose or an image and an ordinary file, never a symlink or a submodule. Its review is then the doc review alone. False when git cannot say what changed.
  */
 export function docsOnlyAt(store: Store, dir: string, feature: Feature, tip: string): boolean {
   let base: string;
@@ -211,8 +227,8 @@ export function docsOnlyAt(store: Store, dir: string, feature: Feature, tip: str
     if (error instanceof HandlerError) return false;
     throw error;
   }
-  const files = filesChanged(dir, base, tip);
-  return files.length > 0 && files.every(isProseOrImage);
+  const entries = entriesChanged(dir, base, tip);
+  return entries.length > 0 && entries.every(({ file, isOrdinary }) => isOrdinary && isProseOrImage(file));
 }
 
 /**
@@ -222,8 +238,8 @@ export function docsOnlyAt(store: Store, dir: string, feature: Feature, tip: str
  */
 function mergeOwnFiles(dir: string, merge: string): string[] {
   const octopus = runGit(dir, ["rev-parse", "--verify", "--quiet", `${merge}^3`]).ok;
-  const shown = octopus ? null : runGit(dir, ["-c", "core.quotePath=false", "show", "--remerge-diff", "--name-only", "--no-renames", "--format=", merge]);
-  return shown?.ok ? shown.stdout.split("\n").filter((file) => file !== "") : filesChanged(dir, `${merge}^1`, merge);
+  const shown = octopus ? null : runGit(dir, ["show", "--remerge-diff", "--name-only", ...WHOLE_LIST, "--format=", merge]);
+  return shown?.ok ? shown.stdout.split("\0").filter((file) => file !== "") : filesChanged(dir, `${merge}^1`, merge);
 }
 
 /** The newest recorded review, pass or fail, whose commit is an ancestor of the tip and not the tip itself; with one, a review at `tip` is a later round. */
