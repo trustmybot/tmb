@@ -219,7 +219,7 @@ Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Co
 
 | What | The rule |
 |---|---|
-| It is new | It was written within the last 24 hours, by the time GitHub gives, and the record holds it as created, by a read that did not mark it old. With no such time it wakes nobody, and neither does an edit. An older one stays news |
+| It is new | It was written within the last 24 hours, by the time GitHub gives, and the record holds it as created, by a read that did not mark it old. With no such time it wakes nobody, and neither does an edit. An older one stays news. So does a review comment drafted more than 24 hours before its review was submitted, as GitHub gives the time it was drafted |
 | Its author is listed | The author is the one GitHub names, as the record mirrors it, never a name in the text. With none named, nobody is woken |
 | Its author is not the project | A login of [`account`](CONFIG.md#account), in any repo, wakes nobody, also when it is listed |
 | It is for the project | It mentions the account, or names a session as `bro:Name` by rule 2 of [section 4](#4-every-open-session-a-change-concerns-hears-of-it) |
@@ -228,9 +228,9 @@ Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Co
 
 **It wakes each open session it names or that is doing the work, by rules 2 and 3.** When none of those can be woken, and while no session was told of it, it wakes one other: of the open sessions that can be woken, the one active last. That session's line says for whom the comment waits, and to claim it first.
 
-**A comment left untold for 10 minutes wakes the next session.** It is again the one active last, of the open sessions that can be woken and were not woken yet, and so on every 10 minutes until one session was told. A session is woken at most once for a comment. However many comments come, they wake one session more at a time, besides the ones they name or that do the work.
+**A comment left untold for 10 minutes wakes the next session.** It is again the one active last, of the open sessions that can be woken and were not woken yet, and so on every 10 minutes until one session was told. A session is woken at most once for a comment. Once the 10 minutes passed, a comment that came after its wake may wake it again, so a lost wake does not silence it. However many comments come, they wake one session more at a time, besides the ones they name or that do the work.
 
-**The listener wakes, after each read of the comments and at each check.** It first routes the news that no session's turn routed yet. A session it woke is not woken again until it was told of the comment it was woken for, and in its first 10 minutes it stands for the other comments too. The wake carries no word of a comment, and neither does the listener's log.
+**The listener wakes, after each read of the comments and at each check.** It first routes the news that no session's turn routed yet. A session it woke holds the comment it was woken for until it is told of it, or until that comment may no longer wake: a session claimed it, or it is more than 24 hours old. For the first 10 minutes of that hold it stands for the other comments too, and nothing wakes it again. After them, only a comment that came after its wake does. The wake carries no word of a comment, and neither does the listener's log.
 
 - **Example 1.** `wake_from = ["ann"]`, and every session is idle. `ann` writes "@bob-bot please look at the failing import" on an issue nobody works on. Within about 2 minutes the session active last starts a turn, with the comment as the first change it is told of.
 - **Example 2.** `ann` writes "bro:schema, is this right?" on a pull request of the session "Billing". Both are woken.
@@ -244,6 +244,7 @@ Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Co
 - **Edge case 6.** The listener starts again while a comment is still unread. It keeps no memory of whom it woke, so it may wake a session once more, and the 10 minutes start again.
 - **Edge case 7.** A review's own text, a new issue or a finished check wakes nobody.
 - **Edge case 8.** A stranger comments on an old issue that the `sync` setting had left out, reopens a pull request, or an issue is assigned. The next read takes the item in with its old comments, and a comment `ann` wrote there seven weeks ago arrives as new. It wakes nobody.
+- **Edge case 9.** One session is open, and its host lost the wake. Nothing wakes it again for that comment. `ann` writes another one an hour later, and that one wakes it. With nobody reading, one open session is woken at most once in 10 minutes, and only when a new comment came.
 
 ## 8. Sessions speak A2A, and the record keeps the messages
 

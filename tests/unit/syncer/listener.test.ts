@@ -1268,7 +1268,8 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     // Read at minute 2 and each two minutes after.
     for (let n = 0; n < 25; n += 1) got.push(await read({ n: 100 + n }));
     const woke = got.flatMap((names, at) => names.map((name) => `${name} at ${(at + 1) * 2}`));
-    expect(woke).toEqual(["c at 2", "b at 12", "a at 22"]);
+    // Then each is woken again only for a comment that came after its own wake.
+    expect(woke).toEqual(["c at 2", "b at 12", "a at 22", "c at 32", "b at 42"]);
     await end();
   });
 
@@ -1312,10 +1313,81 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     expect(await read({}, { n: 10 })).toEqual(["a"]);
     const [first] = withStore((store) => store.deliveries.untold(ids.a!));
     withStore((store) => store.deliveries.markTold(ids.a!, [first!.eventId]));
+    // The check before the read wakes it for the second, so the third came after that wake and may wake it 10 minutes later.
     expect(await read({ n: 11 })).toEqual(["a"]);
+    expect(await quiet(read, 5)).toEqual([[], [], [], [], ["a"]]);
     expect((await quiet(read, 7)).flat()).toEqual([]);
     await end();
   });
+
+  test("with one open session, a comment claimed before its woken turn does not keep the next one from waking it", async () => {
+    const { read, end } = start();
+    expect(await read({})).toEqual(["c"]);
+    const claim = (): void =>
+      withStore((store) => {
+        const free = store.deliveries.untold(ids.c!).find(({ eventId }) => store.messages.ofChange(eventId) === null)!;
+        store.messages.claimChange(as("b"), { aboutEvent: free.eventId }, ids.b!);
+      });
+    claim();
+    connected = ["c"];
+    expect(await read()).toEqual([]);
+    expect(await read({ n: 10 })).toEqual(["c"]);
+    expect(await read({ n: 11 })).toEqual([]);
+    // The one left wakes it at once, though it came while the claimed one held.
+    claim();
+    expect(await read()).toEqual(["c"]);
+    await end();
+  });
+
+  test("with one open session, a comment too old to wake by now holds it no longer", async () => {
+    const { read, end } = start();
+    connected = ["c"];
+    expect(await read({ at: "2026-12-05T10:03:00Z" })).toEqual(["c"]);
+    expect(await read({ n: 10 })).toEqual(["c"]);
+    await end();
+  });
+
+  test("with one open session whose wake was lost, a later comment wakes it after 10 minutes, and without a new one nothing does", async () => {
+    const { read, end } = start();
+    connected = ["c"];
+    expect(await read({}, { n: 10 })).toEqual(["c"]);
+    expect((await quiet(read, 10)).flat()).toEqual([]);
+    expect(await read({ n: 11 })).toEqual(["c"]);
+    expect(await read({ n: 12 })).toEqual([]);
+    expect(await quiet(read, 4)).toEqual([[], [], [], ["c"]]);
+    expect((await quiet(read, 12)).flat()).toEqual([]);
+    await end();
+  });
+
+  test("a comment never wakes a session twice, also when the later one that woke it is claimed", async () => {
+    const { read, end } = start();
+    connected = ["c"];
+    expect(await read({})).toEqual(["c"]);
+    await quiet(read, 5);
+    expect(await read({ n: 10 })).toEqual(["c"]);
+    withStore((store) => store.messages.claimChange(as("b"), { aboutEvent: store.deliveries.untold(ids.c!).at(-1)!.eventId }, ids.b!));
+    expect((await quiet(read, 8)).flat()).toEqual([]);
+    await end();
+  });
+
+  for (const count of [1, 3, 8]) {
+    test(`with ${count} open and nobody reading, 60 comments over two hours wake each session at most once in 10 minutes, and one at a time`, async () => {
+      const { read, end } = start();
+      if (count === 1) connected = ["c"];
+      withStore((store) => {
+        for (let n = 3; n < count; n += 1) {
+          connected.push(`x${n}`);
+          ids[`x${n}`] = store.openSession({ host: HOST, hostSessionId: `x${n}`, role: "planner" });
+        }
+      });
+      const wakes: { name: string; minute: number }[] = [];
+      for (let minute = 2; minute <= 120; minute += 2) for (const name of await read({ n: 100 + minute })) wakes.push({ name, minute });
+      // One wake at minute 2 and one in each 10 minutes after it, whoever it is.
+      expect(wakes.map(({ minute }) => minute)).toEqual(Array.from({ length: 12 }, (_, n) => 2 + n * 10));
+      expect(new Set(wakes.map(({ name }) => name)).size).toBe(count);
+      await end();
+    });
+  }
 
   test("with no planner session open nothing is routed and nobody is woken, until one opens", async () => {
     const { read, end } = start();
