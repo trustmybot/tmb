@@ -17,6 +17,15 @@ const CHECK = "github guards";
 const PROTECTION = "repos/acme/app/branches/main/protection";
 const RULES = "repos/acme/app/rules/branches/main";
 
+/** The page of the base's rules that `endpoint` asks for, as GitHub cuts it: 30 unless the ask gives a size. */
+function rulesPage(answers: Record<string, GhResult>, endpoint: string): GhResult | undefined {
+  const [route, query] = endpoint.split("?");
+  const answer = route === RULES ? answers[RULES] : undefined;
+  if (answer?.ok !== true) return answer;
+  const rules: unknown = JSON.parse(answer.stdout);
+  return Array.isArray(rules) ? json(rules.slice(0, Number(new URLSearchParams(query).get("per_page") ?? 30))) : answer;
+}
+
 /** A fake GitHub that answers each endpoint from `answers`, and keeps what was asked. */
 function fakeGithub(answers: Record<string, GhResult>): { asked: string[]; githubApi: (repoDir: string, repo: GithubRepo, endpoint: string) => GhResult } {
   const asked: string[] = [];
@@ -25,7 +34,7 @@ function fakeGithub(answers: Record<string, GhResult>): { asked: string[]; githu
     githubApi: (_repoDir, repo, endpoint) => {
       expect(repo).toEqual({ host: "github.com", owner: "acme", name: "app" });
       asked.push(endpoint);
-      return answers[endpoint] ?? { ok: false, why: `gh: Not Found (HTTP 404) for ${endpoint}`, notFound: true };
+      return rulesPage(answers, endpoint) ?? answers[endpoint] ?? { ok: false, why: `gh: Not Found (HTTP 404) for ${endpoint}`, notFound: true };
     },
   };
 }
@@ -268,6 +277,33 @@ describe("a base with a merge queue", () => {
   test("a tmb/review job that runs only on pull_request is warned of, and the queue still lacks one", () => {
     const { said } = queued([QUEUE, requires("tmb/review")], { "mark.yml": MARK.replace("merge_group", "pull_request") });
     expect(said.map(({ summary }) => summary)).toEqual([expect.stringContaining("not on the queue's own"), expect.stringContaining("runs on pull_request")]);
+  });
+
+  test("a queue and a required check past the 30th rule are read", () => {
+    const others = Array.from({ length: 30 }, () => ({ type: "required_signatures" }));
+    const { said } = queued([...others, QUEUE, requires("test")], { "ci.yml": "on: push\njobs:\n  test:\n    runs-on: x\n" });
+    expect(said.map(({ summary }) => summary)).toEqual([expect.stringContaining("requires test,")]);
+  });
+
+  const UNSURE = [
+    ["an expression names", "jobs:\n  a:\n    name: tmb/${{ 'review' }}\n    runs-on: x\n"],
+    ["a matrix makes", "jobs:\n  a:\n    name: tmb/review\n    strategy:\n      matrix:\n        os: [a]\n    runs-on: x\n"],
+    ["a reusable workflow makes", "jobs:\n  a:\n    name: tmb/review\n    uses: ./.github/workflows/other.yml\n"],
+  ] as const;
+  test.each(UNSURE)("nothing is said of tmb/review when a job that %s may report it in the queue", (_what, jobs) => {
+    expect(queued([QUEUE, requires("tmb/review")], { "mark.yml": `on: merge_group\n${jobs}` }).said).toEqual([]);
+  });
+
+  test.each(UNSURE)("a job that %s and does not run in the queue leaves tmb/review with none", (_what, jobs) => {
+    const { said } = queued([QUEUE, requires("tmb/review")], { "mark.yml": `on: pull_request\n${jobs}` });
+    expect(said.map(({ summary }) => summary)).toEqual([expect.stringContaining("not on the queue's own")]);
+  });
+
+  test("a tmb/review job that only others call is no job elsewhere, and none in the queue", () => {
+    const called = MARK.replace("merge_group", "workflow_call");
+    expect(queued([QUEUE, requires("tmb/review")], { "called.yml": called }).said.map(({ summary }) => summary)).toEqual([expect.stringContaining("not on the queue's own")]);
+    expect(queued([QUEUE, requires("tmb/review")], { "called.yml": called, "mark.yml": MARK }).said).toEqual([]);
+    expect(queued([QUEUE, requires("tmb/review")], { "mark.yml": MARK.replace("merge_group", "[merge_group, workflow_call]") }).said).toEqual([]);
   });
 
   test("a rule that takes tmb/review from one app only is told to take any source", () => {

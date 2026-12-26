@@ -7,6 +7,8 @@ import { messageOf } from "./errors.ts";
 import { isObject } from "./values.ts";
 
 const QUEUE_EVENT = "merge_group";
+/** A workflow that others call reports under its caller's name, so on this event it passes no check of its own. */
+const CALLED_EVENT = "workflow_call";
 const WORKFLOWS = ".github/workflows";
 
 export type MergeQueueGap =
@@ -55,18 +57,18 @@ function addRequired(required: Map<string, boolean>, checks: unknown, sourceKey:
 }
 
 function checkGaps(workflows: readonly Workflow[], check: string): MergeQueueGap[] {
-  // A workflow that only others call reports under its caller's name.
-  const holders = workflows.filter((workflow) => holds(workflow, check) && workflow.events.some((event) => event !== "workflow_call"));
+  const holders = workflows.filter((workflow) => holds(workflow, check) && workflow.events.some((event) => event !== CALLED_EVENT));
   const isRun = workflows.some((workflow) => runsInQueue(workflow) && mayReport(workflow, check));
   return holders.length === 0 || isRun ? [] : [{ kind: "check_not_run", check, files: holders.map(({ file }) => file) }];
 }
 
 function markGaps(workflows: readonly Workflow[], mark: string): MergeQueueGap[] {
   const holders = workflows.filter((workflow) => holds(workflow, mark));
+  const isRun = workflows.some((workflow) => runsInQueue(workflow) && mayReport(workflow, mark));
   return [
-    ...(holders.some(runsInQueue) ? [] : [{ kind: "mark_not_run" } as const]),
+    ...(isRun ? [] : [{ kind: "mark_not_run" } as const]),
     ...holders.flatMap(({ file, events }): MergeQueueGap[] => {
-      const others = events.filter((event) => event !== QUEUE_EVENT);
+      const others = events.filter((event) => event !== QUEUE_EVENT && event !== CALLED_EVENT);
       return others.length === 0 ? [] : [{ kind: "mark_runs_elsewhere", file, events: others }];
     }),
   ];
@@ -95,7 +97,7 @@ export function mergeQueueGapsOf(read: GithubGuardReader, dir: string, repo: Git
   };
 
   const required = new Map<string, boolean>();
-  const hasQueue = ask("the merge queue's rules", `${root}/rules/branches/${branch}`, (rules) => {
+  const hasQueue = ask("the merge queue's rules", `${root}/rules/branches/${branch}?per_page=100`, (rules) => {
     if (!Array.isArray(rules)) throw new Error("GitHub's answer was not a list of rules");
     const ofType = (type: string) => rules.filter((rule) => isObject(rule) && rule.type === type);
     if (ofType("merge_queue").length === 0) return false;

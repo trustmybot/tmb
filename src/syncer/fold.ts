@@ -1054,6 +1054,8 @@ export class Folder {
         ...lockColumns(pullRequest),
         ...(stale ? { closes_read: false } : {}),
         ...(details === undefined ? {} : detailColumns(details)),
+        // The batched ask gives a place only for an open one, so the end itself ends it.
+        ...(held?.in_merge_queue === 1 && pullRequest.state !== "open" ? { in_merge_queue: false, merge_queue_position: null } : {}),
         ...this.sidebarColumns(pullRequest),
         ...attribution,
         ...openedOnRemote(pullRequest),
