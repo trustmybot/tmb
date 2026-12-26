@@ -4,7 +4,6 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { SearchCommand } from "../../../src/cli/commands/search.ts";
-import { startsFirstBuild } from "../../../src/engine/workspace/missing-graph.ts";
 import { UsageError } from "../../../src/cli/program/index.ts";
 import { buildFirstGraph } from "../../lib/first-graph.ts";
 import { git } from "../../lib/git.ts";
@@ -284,7 +283,7 @@ describe("tmb search with no graph built", () => {
     gitRepo(record.dir, { "a.ts": "export function walrus() {}\n" }, "main", OWN_IDENTITY);
     record.set("base_branch", "main");
     const issue = record.store.createIssue(HUMAN, { title: "Walrus plan" });
-    const reason = `This project has no code graph, and nothing is building it. The planner asks the user whether to build it now: ${startsFirstBuild(record.dir)}. Read the files directly meanwhile.`;
+    const reason = `This project has no code graph, and nothing is building it. The planner asks the user whether to build it now: \`tmb init\`, run again in ${record.dir}, starts the build in the background. Read the files directly meanwhile.`;
     const full = await search("walrus");
     expect(full).toMatchObject({ code: 0, err: `Areas, concepts and code were not searched: ${reason}` });
     expect(full.out).toContain(issue);
