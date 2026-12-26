@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { type ApiKeyRule, type ApiKeys, type HostAdapter, withoutApiKey } from "../../adapters/index.ts";
-import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
+import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, hostFailureOf, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runIdOfStart, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import { type SpawnListener, startPriceCopy } from "../../syncer/index.ts";
 import type { Output } from "../program/index.ts";
 import { type NeededPrices, noPriceRefusal, PaidRun, type PaidStop, WATCH_EVERY_MS } from "./paid-run.ts";
@@ -49,43 +49,78 @@ type PaidStart = { readonly key: string; readonly rule: ApiKeyRule };
 /** What follows a host's process while it runs: each line it writes on stdout, and a look every WATCH_EVERY_MS; each may end the host. */
 type RunFollower = { readonly line: (line: string, endHost: () => void) => void; readonly tick?: (endHost: () => void) => void };
 
+/** How a start ended: `failure` says why it did not end well, null when it did. */
+export type RoleStartEnd = { readonly exitCode: number; readonly answer: string | null; readonly runId: string | null; readonly failure: string | null };
+
+/** What a command that starts a role as one of its own steps gives the start. */
+export type StartFollower = {
+  /** Aborted, it ends the host, or keeps it from starting; the command then listens for the signals itself. */
+  readonly stop: AbortSignal;
+  /** Told the run's id once, as soon as the host's session claimed it. */
+  readonly claimed: (runId: string) => void;
+};
+
+/** Who asks for a start: the host of the session the command runs in, null on a terminal, and the record's id of that session when it holds one. */
+export type StartCaller = { readonly host: string | null } & Pick<RoleStart, "parent">;
+
 export class RoleStarter {
+  /** The last line this starter wrote of its own: the refusal, when nothing started. */
+  private said: string | null = null;
+
   constructor(
     private readonly output: Output,
     private readonly adapters: readonly HostAdapter[],
     private readonly ports: RoleStartPorts,
     /** Left out, a start copies no prices. */
     private readonly prices?: RoleStartPrices,
+    /** The command the lines it writes name. */
+    private readonly command = "tmb role start",
   ) {}
 
   /** Runs the role to its end; resolves to the host's exit code, or to 0 when the role asked a question, which is then printed in place of the host's answer. */
   async start(cwd: string, request: RoleStartRequest | RoleContinueRequest): Promise<number> {
-    if (inLocalRoleStart(this.ports.env)) {
-      this.error("a role on a local model starts no other role; start it from the planner's session");
-      return NOT_STARTED;
-    }
+    const { answer, exitCode } = await this.runRole(cwd, request);
+    if (answer !== null) this.output.out(answer);
+    return exitCode;
+  }
+
+  /** The last line this starter wrote of its own; null when it wrote none. */
+  get lastSaid(): string | null {
+    return this.said;
+  }
+
+  /** Who asks for a start from here; null, with a line that says why, when that session may start no role. */
+  caller(projectDir: string): StartCaller | null {
+    if (!inLocalRoleStart(this.ports.env)) return this.startedFrom(projectDir);
+    this.error("a role on a local model starts no other role; start it from the planner's session");
+    return null;
+  }
+
+  /** Runs the role to its end and prints no answer of it. */
+  async runRole(cwd: string, request: RoleStartRequest | RoleContinueRequest, follower?: StartFollower): Promise<RoleStartEnd> {
+    const notStarted = (): RoleStartEnd => ({ exitCode: NOT_STARTED, answer: null, runId: null, failure: this.said });
     const projectDir = projectRootOf(cwd);
-    const from = this.startedFrom(projectDir);
-    if (from === null) return NOT_STARTED;
+    const from = this.caller(projectDir);
+    if (from === null) return notStarted();
     const localSession = localSessionOf(this.ports.env);
     if ("resume" in request) endLostStart(projectDir, request.resume, (host) => this.adapters.find(({ id }) => id === host)?.resume?.readSession);
     const plan = this.planOf(projectDir, request, localSession);
-    if (plan === null) return NOT_STARTED;
+    if (plan === null) return notStarted();
     if (plan.local !== undefined) {
       const refusal = await checkLocalModel(plan.local.server, plan.local.model, { fetch: this.ports.fetch });
       if (refusal !== null) {
         this.error(refusal);
-        return NOT_STARTED;
+        return notStarted();
       }
     }
     const adapter = this.adapters.find(({ id }) => id === plan.host)!;
     const paid = plan.api === undefined ? undefined : this.paidStart(adapter);
-    if (paid === null) return NOT_STARTED;
+    if (paid === null) return notStarted();
     if (paid?.rule.spending !== undefined) {
       const refusal = await noPriceRefusal(projectDir, adapter.name, paid.rule.spending, plan.asked?.model, this.prices);
       if (refusal !== null) {
         this.error(refusal);
-        return NOT_STARTED;
+        return notStarted();
       }
     }
     if (plan.interactive) {
@@ -93,11 +128,11 @@ export class RoleStarter {
       const ended = await this.runInteractive(plan, localSessionEnvironment(plan.local!));
       if ("problem" in ended) {
         this.error(`${adapter.name} could not start: ${ended.problem}`);
-        return NOT_STARTED;
+        return notStarted();
       }
-      return ended.exitCode;
+      return { exitCode: ended.exitCode, answer: null, runId: null, failure: null };
     }
-    if (request.role === REVIEWER && !("resume" in request) && !this.beginReview(projectDir, request, localSession)) return NOT_STARTED;
+    if (request.role === REVIEWER && !("resume" in request) && !this.beginReview(projectDir, request, localSession)) return notStarted();
     const reader = adapter.runReader(plan.resumes !== undefined);
     const pair = plan.local ?? plan.asked;
     const start: RoleStart = {
@@ -109,10 +144,10 @@ export class RoleStarter {
       ...(plan.api === undefined ? {} : { billing: API_BILLING }),
       options: plan.options,
       ...(plan.resumes === undefined ? {} : { resumes: plan.resumes }),
-      ...from,
+      ...(from.parent === undefined ? {} : { parent: from.parent }),
     };
     const processes: ProcessMark[] = [processMarkOf(process.pid)];
-    if (plan.resumes !== undefined && !this.reserve(projectDir, plan.resumes, start.id, processes)) return NOT_STARTED;
+    if (plan.resumes !== undefined && !this.reserve(projectDir, plan.resumes, start.id, processes)) return notStarted();
     if (plan.warning !== undefined) this.error(plan.warning);
     const startedAt = new Date().toISOString();
     const paidRun =
@@ -126,6 +161,16 @@ export class RoleStarter {
       endHost();
     };
     let kept = false;
+    let told = false;
+    const tellClaimed = (runId: string | null): void => {
+      if (told || runId === null) return;
+      told = true;
+      follower?.claimed(runId);
+    };
+    const lookForClaim = (): void => {
+      if (follower !== undefined && !told) tellClaimed(runIdOfStart(projectDir, start.id));
+    };
+    const hasSpending = paid?.rule.spending !== undefined;
     const ended = await this.run(
       plan,
       roleStartEnvironment(start, projectDir),
@@ -137,16 +182,25 @@ export class RoleStarter {
         line: (line, endHost) => {
           // The host claims its run with its first hook, before it says anything of its turn.
           kept ||= keepStartProcesses({ projectDir, host: plan.host, startId: start.id }, processes);
+          lookForClaim();
           if (line.trim() !== "" && !reader.read(line) && !ending) this.error(`${adapter.name}: ${line}`);
           endOn(paidRun?.afterLine(), endHost);
         },
-        ...(paid?.rule.spending === undefined ? {} : { tick: (endHost) => endOn(paidRun!.onTick(), endHost) }),
+        ...(!hasSpending && follower === undefined
+          ? {}
+          : {
+              tick: (endHost) => {
+                lookForClaim();
+                if (hasSpending) endOn(paidRun!.onTick(), endHost);
+              },
+            }),
       },
       paid,
+      follower?.stop,
     );
     if ("problem" in ended) {
       this.error(`${adapter.name} could not start: ${ended.problem}`);
-      return NOT_STARTED;
+      return notStarted();
     }
     const read = reader.end();
     const stop = paidRun?.atEnd(ended.exitCode, read);
@@ -154,14 +208,16 @@ export class RoleStarter {
     if (stop !== undefined) this.error(paid === undefined ? stop.detail : withoutApiKey(stop.detail, paid.key));
     else if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
     let asks: string | null = null;
+    let run: string | null = null;
     try {
-      const run = recordHostRun(
+      run = recordHostRun(
         { projectDir, host: plan.host, startId: start.id, readSession: adapter.readSession, resumes: plan.resumes !== undefined, ...(plan.local === undefined ? {} : { localModel: plan.local.model }) },
         reading,
         ended,
       );
       if (run === null) this.error(`no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${this.unclaimedCause(adapter, [plan.folder, projectDir], request.role, ended.exitCode)}`);
       else {
+        tellClaimed(run);
         asks = waitingQuestionText(projectDir, run);
         // The host's own hooks may have run before its report named the provider, or not at all.
         if (this.prices?.copiesPrices) startPriceCopy(projectDir, { command: this.prices.ownCommand(), spawn: this.prices.spawn });
@@ -169,15 +225,12 @@ export class RoleStarter {
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
     }
-    if (stop?.cause === "failed") return NOT_STARTED;
+    const stopped = ({ detail }: PaidStop): RoleStartEnd => ({ exitCode: NOT_STARTED, answer: null, runId: run, failure: paid === undefined ? detail : withoutApiKey(detail, paid.key) });
+    if (stop?.cause === "failed") return stopped(stop);
     if (plan.asked?.model !== undefined) this.tellOtherModel(adapter, plan.asked.model, reading, plan.resumes === undefined ? undefined : startedAt);
-    if (asks !== null) {
-      this.output.out(asks);
-      return 0;
-    }
-    if (stop !== undefined) return NOT_STARTED;
-    if (reading.answer !== null) this.output.out(reading.answer.trimEnd());
-    return ended.exitCode;
+    if (asks !== null) return { exitCode: 0, answer: asks, runId: run, failure: null };
+    if (stop !== undefined) return stopped(stop);
+    return { exitCode: ended.exitCode, answer: reading.answer?.trimEnd() ?? null, runId: run, failure: hostFailureOf(reading.report, ended) };
   }
 
   /** The user's API key for a start on `adapter`'s host; null, with a line that says why, when the environment held none. */
@@ -216,7 +269,8 @@ export class RoleStarter {
   }
 
   private error(text: string): void {
-    this.output.err(`tmb role start: ${text}`);
+    this.said = text;
+    this.output.err(`${this.command}: ${text}`);
   }
 
   private planOf(projectDir: string, request: RoleStartRequest | RoleContinueRequest, localSession?: LocalSession): HostStart | null {
@@ -246,10 +300,10 @@ export class RoleStarter {
   }
 
   /**
-   * The record's id of the host session this command runs in, as `parent`; none on a terminal, or in a session the project's
+   * The host session this command runs in, with the record's id of it as `parent`; none on a terminal, or in a session the project's
    * record does not hold. Null, with a line that says why, when that session's role starts no other, or the record does not open.
    */
-  private startedFrom(projectDir: string): Pick<RoleStart, "parent"> | null {
+  private startedFrom(projectDir: string): StartCaller | null {
     const named = this.adapters.flatMap((adapter) => {
       const id = adapter.toolServerSessionId?.(this.ports.env) ?? null;
       return id === null ? [] : [{ host: adapter.id, id }];
@@ -260,7 +314,7 @@ export class RoleStarter {
       // A host that names no session to its commands still hands them the variables tmb started it with.
       const within = session ?? (start === undefined ? null : store.runOfStart(start.id));
       if (within !== null) requireStartsRoles(store, within.role, within.host ?? "");
-      return session === undefined ? {} : { parent: session.id };
+      return { host: within?.host ?? null, ...(session === undefined ? {} : { parent: session.id }) };
     });
   }
 
@@ -268,7 +322,8 @@ export class RoleStarter {
   private onRecord<T>(projectDir: string, use: (store: Store) => T): T | null {
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) {
-      this.output.err(cannotOpenLine(projectDir, opened.error));
+      this.said = cannotOpenLine(projectDir, opened.error);
+      this.output.err(this.said);
       return null;
     }
     try {
@@ -330,9 +385,11 @@ export class RoleStarter {
 
   /**
    * The host's process from its start to its end, `began` told its process id, with `follow` told of each line it writes on stdout as it comes; `endHost`
-   * ends it at once. With `paid`, the host alone is given the key, and nothing it writes shows it.
+   * ends it at once. With `paid`, the host alone is given the key, and nothing it writes shows it. With `stop`, that
+   * ends the host in place of the signals this command gets.
    */
-  private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, began: (pid: number) => void, follow: RunFollower, paid?: PaidStart): Promise<HostProcess | { problem: string }> {
+  private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, began: (pid: number) => void, follow: RunFollower, paid?: PaidStart, stop?: AbortSignal): Promise<HostProcess | { problem: string }> {
+    if (stop?.aborted === true) return { problem: "this command was stopped first" };
     const startedAt = Date.now();
     const [program, ...args] = argv;
     // A started role gets its own TMB_START_* alone and never the local planner's TMB_LOCAL_* variables.
@@ -344,12 +401,13 @@ export class RoleStarter {
     // A host that ends before it read its prompt closes the pipe; its exit says why.
     child.stdin!.on("error", () => {});
     child.stdin!.end(stdin);
-    for (const signal of FORWARDED) this.ports.once(signal, () => child.kill(signal));
+    if (stop === undefined) for (const signal of FORWARDED) this.ports.once(signal, () => child.kill(signal));
     let killing: Timer | undefined;
     const endHost = () => {
       child.kill("SIGTERM");
       killing = setTimeout(() => child.kill("SIGKILL"), END_GRACE_MS);
     };
+    stop?.addEventListener("abort", endHost, { once: true });
     const lines = createInterface({ input: child.stdout!, crlfDelay: Infinity });
     lines.on("line", (line) => follow.line(shown(line), endHost));
     const watch = follow.tick === undefined ? undefined : setInterval(() => follow.tick!(endHost), WATCH_EVERY_MS);

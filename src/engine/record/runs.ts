@@ -347,7 +347,7 @@ function addedTools(counted: HostToolCounts, more: HostToolCounts): HostToolCoun
 }
 
 /** Why the host's run failed, in words; null when its process and its report name no failure. */
-function failureOf(report: HostReport, { exitCode, signal }: HostProcess): string | null {
+export function hostFailureOf(report: HostReport, { exitCode, signal }: HostProcess): string | null {
   if (exitCode === 0 && report.isError !== true) return null;
   const ended = signal === null ? `the host exited with code ${exitCode}` : `the host was ended by ${signal}`;
   return report.error === null ? ended : `${ended}: ${report.error}`;
@@ -626,7 +626,7 @@ export class RunRepository {
       const model = isLocal ? localModel : (run.model ?? reading.model ?? (reported === null ? null : mainModelOf(reported)));
       const provider = isLocal ? LOCAL_PROVIDER : (run.provider ?? reading.provider);
       const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
-      const failure = failureOf(reading.report, process);
+      const failure = hostFailureOf(reading.report, process);
       const report: HostReport & HostProcess = { ...process, ...reading.report, ...(isLocal ? { vendorReportedCost: null } : {}) };
       const cutShort = reading.stop !== undefined && run.taskId === null && run.featureId === null;
       const stop = reading.stop !== undefined ? { stop_cause: reading.stop.cause, stop_detail: reading.stop.detail } : failure !== null ? { stop_cause: "failed", stop_detail: failure } : workOpen ? { stop_cause: "stuck", stop_detail: unfinishedDetail(reading.answer) } : {};

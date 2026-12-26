@@ -1,5 +1,5 @@
 // The build the dashboard starts (`tmb dashboard --build-graph`): a repo with no commit, a graph a newer
-// reader wrote and the tools its build installs. And `tmb graph` and `tmb index`, removed: one line each, and nothing built.
+// reader wrote and the tools its build installs. And `tmb graph`, removed: one line, and nothing built.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -215,32 +215,27 @@ test("a build installs the missing language tools", async () => {
   }
 });
 
-describe("tmb graph and tmb index, removed", () => {
+describe("tmb graph, removed", () => {
   const cli = (dir: string, ...args: string[]) =>
     spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(REPO_ROOT, "src", "cli", "index.ts"), ...args], { cwd: dir, encoding: "utf8", env: process.env });
-  const LINES = {
-    graph: "tmb graph is gone: run `code-graph <command>` in the repo (`code-graph --help` lists them); agents use the code_graph_* tools.\n",
-    index: "tmb index is gone: the next lookup of the code graph brings it up to date, and the Code Graph page of `tmb dashboard` has the Index and Rebuild from scratch buttons; a dashboard started before the update must be started again.\n",
-  };
+  const LINE = "tmb graph is gone: run `code-graph <command>` in the repo (`code-graph --help` lists them); agents use the code_graph_* tools.\n";
 
-  test("each prints one line naming what replaced it, exits 1 and builds nothing, whatever its arguments", () => {
+  test("prints one line naming what replaced it, exits 1 and builds nothing, whatever its arguments", () => {
     const dir = project();
-    for (const [command, line] of Object.entries(LINES)) {
-      for (const args of [[], ["--rebuild"], ["symbol", "hello", "--json"], ["--help"]]) {
-        const result = cli(dir, command, ...args);
-        expect(result.status).toBe(1);
-        expect(result.stdout).toBe("");
-        expect(result.stderr).toBe(line);
-      }
+    for (const args of [[], ["--rebuild"], ["symbol", "hello", "--json"], ["--help"]]) {
+      const result = cli(dir, "graph", ...args);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toBe(LINE);
     }
     expect(existsSync(path.join(dir, ".code-graph"))).toBe(false);
   });
 
-  test("they are in no help, and the dashboard's build flag is in none either", () => {
+  test("it is in no help, and the dashboard's build flag is in none either", () => {
     const dir = project();
     const help = cli(dir, "help", "--all").stdout;
     expect(help).toContain("tools");
-    expect(help).not.toMatch(/^\s+(graph|index)\b/m);
+    expect(help).not.toMatch(/^\s+graph\b/m);
     expect(cli(dir, "help", "dashboard").stdout).not.toContain("--build-graph");
   });
 });

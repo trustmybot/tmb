@@ -34,11 +34,5 @@ class RemovedCommand implements Command {
 export function removedCommands(context: Context): Command[] {
   return [
     new RemovedCommand(context, "graph", (program) => `${program} graph is gone: run \`code-graph <command>\` in the repo (\`code-graph --help\` lists them); agents use the code_graph_* tools.`),
-    new RemovedCommand(
-      context,
-      "index",
-      (program) =>
-        `${program} index is gone: the next lookup of the code graph brings it up to date, and the Code Graph page of \`${program} dashboard\` has the Index and Rebuild from scratch buttons; a dashboard started before the update must be started again.`,
-    ),
   ];
 }

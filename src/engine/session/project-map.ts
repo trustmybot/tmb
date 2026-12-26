@@ -2,9 +2,10 @@
 // the base branch's directories, or in a workspace its repos, and the areas and concepts the index flagged.
 import { existsSync } from "node:fs";
 import { hasNoCommit, runningName } from "../platform/index.ts";
-import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, layerRow, listConcepts, openGraphDb } from "../graph/index.ts";
+import { type AreaFlags, BASE_LAYER, graphDbPath, layerRow, openGraphDb } from "../graph/index.ts";
 import { readSettings, repoDirOf, type RepoPolicies, type Settings, workspaceRepos } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
+import { knowledgeFlags } from "./knowledge-renewal.ts";
 
 export const PROJECT_MAP_HEADING = "## The project, from the code graph";
 export const PROJECT_MAP_MAX_DIRS = 40;
@@ -58,10 +59,8 @@ export function projectMapSection(projectDir: string, store: Store, maxDirs: num
 
 /** The one line on what the base layer's last index flagged, areas and concepts; null when nothing is. */
 function graphFlagLine(db: ReturnType<typeof openGraphDb>): string | null {
-  const brokenConcepts = listConcepts(db)
-    .filter((concept) => concept.status === "broken")
-    .map((concept) => concept.name);
-  return areaLine(areaFlags(db, BASE_LAYER), brokenConcepts);
+  const { areas, brokenConcepts } = knowledgeFlags(db);
+  return areaLine(areas, brokenConcepts);
 }
 
 /**
