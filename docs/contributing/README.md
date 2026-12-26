@@ -87,7 +87,7 @@ flowchart LR
 
 | When | What runs |
 |---|---|
-| A pull request | `test` (typecheck, the component boundary lint, the link lint, the lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs)). It is the one required check. |
+| A pull request, and its group in the merge queue | `test` (typecheck, the component boundary lint, the link lint, the lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs)). It is the one required check. |
 | A push to `dev` | `test` without the unit tests. |
 | After each merge to `dev` | The dev channel's build. It does not block a pull request ([RELEASE.md](RELEASE.md)). |
 | A push to `dev`, every 6 hours, and a pull request that touches how tmb uses code-graph | The tests that use code-graph, on its newest release ([RELEASE.md](RELEASE.md#9-a-new-code-graph-reaches-users-without-a-tmb-release)). |
