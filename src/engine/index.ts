@@ -145,6 +145,7 @@ export { checkCodeGraph, CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphBinaryFi
 export { type DatabaseDiagram, databaseDiagram, type DatabaseOverview, databaseOverview, diagramMermaid, UnknownDatabaseError } from "./graph/index.ts";
 export { baseBranchOf, baseGraphStanding, baseLayerState, GraphUnusable, graphProblem, graphUnusable, indexProject, LeftToNewerReader, openView, resolveRepo } from "./workspace/index.ts";
 export { bringGraphTools, type GraphToolsOptions } from "./workspace/index.ts";
+export { buildClaimed, type Claim, firstBuildFailed, handClaim, isBuilding, lacksBaseGraph, noGraph, startsFirstBuild, waitForClaim } from "./workspace/index.ts";
 export { type OldGraph, oldGraphs } from "./workspace/index.ts";
 export { countedLanguages, gapFix, gapState, gapText, installsTool, joinGaps, reindexStep, lackingRuntime, languageList, type LayerGaps, layerGaps, noteOfCounted, otherNote, TOOL_WARNING_SHARE, type ToolGap } from "./workspace/index.ts";
 export { endReadyLine, FIRST_COMMIT_EXAMPLE, namesKey, type BeforeSend, type HumanEditTarget, type OperationContext, type RemoteIssueAnswer, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, wantedState, type WrittenValue } from "./tools/handlers/index.ts";

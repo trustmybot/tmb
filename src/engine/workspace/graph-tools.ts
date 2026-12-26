@@ -44,8 +44,8 @@ type Named = string | undefined;
 
 /**
  * Installs the tools the project's graphs miss and rebuilds those base layers, and rebuilds one built while a
- * tool was missing or could not run that is found now. A repo with no graph yet is waited for until a
- * lookup builds it, or the session ends. One process per project does the work at a time; a build that does
+ * tool was missing or could not run that is found now. A repo with no graph yet is waited for until its
+ * first build ends, or the session does. One process per project does the work at a time; a build that does
  * not get a repo its tools is kept with its reason and not tried again for the same cause for 24 hours.
  * Never throws.
  */

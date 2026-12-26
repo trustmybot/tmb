@@ -1,13 +1,14 @@
-// What the background install of language tools keeps in the project's data folder: the claim of the
-// one process that does it now, and the builds that did not get a repo its tools. The install writes
-// both (graph-tools.ts); the warnings about a missing tool read them (tool-gaps.ts).
+// What the background builds of the code graph keep in the project's data folder: the claim of the one
+// process that builds now, and the builds that did not get a repo its tools or its first graph. The
+// install of language tools (graph-tools.ts) and every build a command makes (claimed-build.ts) write
+// both; what speaks of a missing tool (tool-gaps.ts) or a missing graph (missing-graph.ts) reads them.
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
 
-/** The claim of the one process that installs and rebuilds for a project, in its data folder. */
+/** The claim of the one process that builds a project's graphs, in its data folder. */
 const CLAIM_FILE = "graph-tools.claim";
-/** The builds that did not get a repo its tools, in the project's data folder. */
+/** The builds that did not get a repo its tools or its first graph, in the project's data folder. */
 const RECORD_FILE = "graph-tools.json";
 /** How long a failed cause is not tried again. */
 export const RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -15,8 +16,12 @@ export const RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
 const CLAIM_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** A claim that cannot be read is another process's write in progress for at most this long. */
 const CLAIM_WRITE_MS = 60 * 1000;
+/** How often a build looks again at a claim another process holds. */
+const CLAIM_POLL_MS = 200;
+/** The cause of a kept failure that left a repo with no graph at all; every other cause is a language tool's. */
+const FIRST_BUILD = "first build";
 
-/** A build that did not get a repo its tools. `cause` is the same for as long as a rebuild would meet the same facts. */
+/** A build that did not get a repo its tools, or its first graph. `cause` is the same for as long as a rebuild would meet the same facts. */
 export type Failure = { cause: string; reason: string; at: string; /** A tool's download is what failed. */ download?: boolean };
 type Failures = Record<string, Failure>;
 
@@ -24,34 +29,84 @@ type Failures = Record<string, Failure>;
 const keyOf = (repo: string | null): string => repo ?? "";
 
 export type Claim = {
-  /** Says which repo's graph is being rebuilt with its tools now; null when none is. */
+  /** Says which repo's graph is being built now, which takes it off the queue; null when none is. */
   building(repo: { name: string | null } | null): void;
+  /** Says which repos this process builds after the one it builds now. */
+  queued(repos: readonly { name: string | null }[]): void;
   release(): void;
 };
 
+/** What a claim's file says. `handed`: another process wrote it for `pid`, which takes it over as its own. */
+type Held = { pid: number; at: string; repo?: string; queued?: string[]; handed?: true };
+
 /**
  * Claims the project for this process: a file with its id and the time. Returns null while another
- * running process holds it or is taking it over; a claim whose process is gone is taken over.
+ * running process holds it or is taking it over; a claim whose process is gone is taken over, and one
+ * handed to this process is taken with the queue it names.
  */
 export function claim(folder: string, now: () => number): Claim | null {
-  mkdirSync(folder, { recursive: true });
   const file = path.join(folder, CLAIM_FILE);
-  const at = new Date(now()).toISOString();
-  let mine = JSON.stringify({ pid: process.pid, at });
-  const taken: Claim = {
+  const handed = handedToThis(readText(file));
+  let held: Held = { pid: process.pid, at: new Date(now()).toISOString(), ...(handed === null ? {} : { queued: handed.queued }) };
+  let mine = JSON.stringify(held);
+  if (handed !== null) replace(file, mine);
+  else if (!take(folder, mine, now)) return null;
+  const say = (next: Held) => {
+    if (readText(file) !== mine) return;
+    held = next;
+    mine = JSON.stringify(held);
+    replace(file, mine);
+  };
+  return {
     building(repo) {
-      if (readText(file) !== mine) return;
-      mine = JSON.stringify({ pid: process.pid, at, ...(repo === null ? {} : { repo: keyOf(repo.name) }) });
-      replace(file, mine);
+      const { repo: _, queued = [], ...rest } = held;
+      if (repo === null) say({ ...rest, queued });
+      else say({ ...rest, repo: keyOf(repo.name), queued: queued.filter((key) => key !== keyOf(repo.name)) });
     },
+    queued: (repos) => say({ ...held, queued: repos.map(({ name }) => keyOf(name)) }),
     release() {
       if (readText(file) === mine) rmSync(file, { force: true });
     },
   };
+}
+
+/** The project's claim for this process once no other holds it, and whether another did meanwhile. */
+export async function waitForClaim(folder: string, now: () => number = Date.now): Promise<{ claimed: Claim; waited: boolean }> {
+  for (let waited = false; ; waited = true) {
+    const claimed = claim(folder, now);
+    if (claimed !== null) return { claimed, waited };
+    await new Promise((resolve) => setTimeout(resolve, CLAIM_POLL_MS));
+  }
+}
+
+/**
+ * Claims the project for the process `pid`, just started to build `repos`, so they count as being built
+ * before it is up. Does nothing while another running process holds the claim, which `pid` then waits for.
+ */
+export function handClaim(folder: string, pid: number, repos: readonly { name: string | null }[], now: () => number = Date.now): void {
+  const held: Held = { pid, at: new Date(now()).toISOString(), queued: repos.map(({ name }) => keyOf(name)), handed: true };
+  take(folder, JSON.stringify(held), now);
+}
+
+/** The claim `text` when it was handed to this process, or to the one that started it, as a launcher may stand between; else null. */
+function handedToThis(text: string | null): Held | null {
+  if (text === null) return null;
+  try {
+    const held = JSON.parse(text) as Held;
+    return held.handed === true && (held.pid === process.pid || held.pid === process.ppid) ? held : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Writes the claim `mine` unless a running process holds one; whether it did. */
+function take(folder: string, mine: string, now: () => number): boolean {
+  mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, CLAIM_FILE);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       writeFileSync(file, mine, { flag: "wx" });
-      return taken;
+      return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
@@ -62,10 +117,10 @@ export function claim(folder: string, now: () => number): Claim | null {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
       throw error;
     }
-    if (holds(file, held, now())) return null;
-    return takeOver(file, held, mine) ? taken : null;
+    if (holds(file, held, now())) return false;
+    return takeOver(file, held, mine);
   }
-  return null;
+  return false;
 }
 
 /**
@@ -94,13 +149,14 @@ function takeOver(file: string, held: string, mine: string): boolean {
   }
 }
 
-/** Whether a running process is installing tools for the repo's graph and rebuilding it now. */
+/** Whether a running process builds the repo's graph now, or does so after the one it builds. */
 export function isBuilding(projectDir: string, repo: string | null): boolean {
   const file = path.join(projectDir, PROJECT_DIR_NAME, CLAIM_FILE);
   const held = readText(file);
   if (held === null) return false;
   try {
-    return (JSON.parse(held) as { repo?: string }).repo === keyOf(repo) && holds(file, held, Date.now());
+    const { repo: now, queued = [] } = JSON.parse(held) as Held;
+    return (now === keyOf(repo) || queued.includes(keyOf(repo))) && holds(file, held, Date.now());
   } catch {
     return false;
   }
@@ -153,10 +209,28 @@ function readFailures(folder: string): Failures {
   }
 }
 
-/** A repo's kept failed build, or null. */
+const keptFailure = (projectDir: string, repo: string | null): Failure | null => readFailures(path.join(projectDir, PROJECT_DIR_NAME))[keyOf(repo)] ?? null;
+
+/** A repo's kept build that did not get it its tools, or null. */
 export function failureOf(projectDir: string, repo: string | null): Failure | null {
-  return readFailures(path.join(projectDir, PROJECT_DIR_NAME))[keyOf(repo)] ?? null;
+  const kept = keptFailure(projectDir, repo);
+  return kept?.cause === FIRST_BUILD ? null : kept;
 }
+
+/** A repo's kept build that failed and left it with no graph, or null. */
+export function firstBuildFailureOf(projectDir: string, repo: string | null): Failure | null {
+  const kept = keptFailure(projectDir, repo);
+  return kept?.cause === FIRST_BUILD ? kept : null;
+}
+
+/** Keeps why a repo's first build failed, or with null removes that; a tool's kept failure stays, as its own rule ends it. */
+export function recordFirstBuild(projectDir: string, repo: string | null, reason: string | null): void {
+  if (reason === null && firstBuildFailureOf(projectDir, repo) === null) return;
+  recordFailure(path.join(projectDir, PROJECT_DIR_NAME), repo, reason === null ? null : { cause: FIRST_BUILD, reason, at: new Date().toISOString() });
+}
+
+/** A failure's time as a sentence gives it. */
+export const minute = (time: number): string => `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
 /** Keeps a repo's failed build, or with null removes it; the file goes with its last entry. */
 export function recordFailure(folder: string, repo: string | null, failure: Failure | null): void {

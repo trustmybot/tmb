@@ -1,6 +1,7 @@
 // What a setup run works with: the project it works on, where it writes, and its way into the
 // project's record.
-import { addToForeignHook, cleanMessageOf, foreignHooks, GraphUnusable, HandlerError, indexProject, LeftToNewerReader, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeSetting } from "../../../engine/index.ts";
+import path from "node:path";
+import { addToForeignHook, baseGraphStanding, buildClaimed, cleanMessageOf, foreignHooks, GraphUnusable, HandlerError, LeftToNewerReader, notReadSummary, openProjectStore, PROJECT_DIR_NAME, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, waitForClaim, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
 import { wiredProgramAt } from "../../updates/index.ts";
@@ -78,31 +79,44 @@ export abstract class SetupRun {
   }
 
   /**
-   * Indexes a repo's base branch into its code graph; a repo that
-   * cannot be indexed yet is told why, and the run goes on.
+   * Indexes a repo's base branch into its code graph once no other process builds the project's graphs,
+   * unless that one left it current; a repo that cannot be indexed yet is told why, and the run goes on.
    */
   protected async indexCodeGraph(repo: Repo): Promise<void> {
     const { projectDir, out } = this;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) throw new SetupError(`cannot index the code graph: ${opened.error.message}`);
     const of = repo.name ? ` of ${repo.name}` : "";
+    const { claimed, waited } = await waitForClaim(path.join(projectDir, PROJECT_DIR_NAME));
     try {
-      const stats = await indexProject(projectDir, opened.store, { rebuild: false, repo, installTools: true, places: this.options.tools?.places });
+      const standing = waited ? baseGraphStanding(projectDir, opened.store, repo) : null;
+      if (standing?.kind === "current") return this.sayCurrent(repo, standing);
+      const stats = await buildClaimed(projectDir, opened.store, repo, claimed, { rebuild: false, installTools: true, places: this.options.tools?.places });
       const what = repo.name ? `of ${repo.name} from ${stats.baseBranch}` : `of ${stats.baseBranch}`;
       out(`Indexed the code graph ${what} at ${stats.commit.slice(0, 12)}: ${stats.files} files, ${stats.symbols} symbols, ${stats.functions} functions; ${stats.notParsed} ${stats.notParsed === 1 ? "file" : "files"} not parsed${notReadSummary(stats.notRead) === "" ? "" : `; ${notReadSummary(stats.notRead)}`}.`);
     } catch (error) {
-      // The settings are stored by now, and every lookup indexes the graph itself, so a failed index never fails the run.
+      // The settings are stored by now, and init run again builds the graph, so a failed index never fails the run.
       const message = cleanMessageOf(error);
       // Both say themselves what is wrong and what comes next.
       if (error instanceof LeftToNewerReader || error instanceof GraphUnusable) return out(message);
       out(
         error instanceof HandlerError
-          ? `The code graph${of} is not indexed yet: ${message}. Lookups index it once the base branch has a commit.`
-          : `The code graph${of} could not be indexed now (${message}); the first lookup indexes it.`,
+          ? this.notIndexedLine(repo, message)
+          : `The code graph${of} could not be indexed now (${message}); run ${this.code(`${this.programName()} init`)} again to build it.`,
       );
     } finally {
+      claimed.release();
       opened.store.close();
     }
+  }
+
+  /** What init says of a repo whose graph has nothing to be built from yet. */
+  protected notIndexedLine(repo: Repo, why: string): string {
+    return `The code graph${repo.name === null ? "" : ` of ${repo.name}`} is not indexed yet: ${why}. Once the base branch has a commit, run ${this.code(`${this.programName()} init`)} again to build it.`;
+  }
+
+  protected sayCurrent(repo: Repo, { baseBranch, commit }: { baseBranch: string; commit: string }): void {
+    this.out(`The code graph${repo.name === null ? "" : ` of ${repo.name}`} is current with ${baseBranch} at ${commit.slice(0, 12)}.`);
   }
 
   /**

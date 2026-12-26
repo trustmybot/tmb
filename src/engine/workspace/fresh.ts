@@ -1,4 +1,5 @@
-// Freshness: every read first brings a graph that is behind its base branch forward. A read for
+// Freshness: every read first brings a graph that is behind its base branch forward, and is refused at
+// once where there is none, as a first build takes minutes (missing-graph.ts). A read for
 // an open task answers from the task's commit, and a read for a feature branch from the branch's
 // tip, each in a layer of its own brought forward the same way (trustmybot/tmb#182). Bringing a
 // layer forward reparses only the files whose content changed; anything else is a rebuild of it.
@@ -8,8 +9,10 @@ import { detectBaseBranch } from "./base-branch.ts";
 import { baseCommit, HandlerError, resolveCommit, runningName } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
 import { readSettings, resolutionStrategyOf } from "./settings.ts";
-import { graphUnusable, type GraphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
+import { graphUnusable, GraphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
 import { copyOldGraph } from "./old-graph.ts";
+import { firstBuildFailureOf, isBuilding } from "./graph-tools-state.ts";
+import { noGraph, openBuiltGraph, startsFirstBuild } from "./missing-graph.ts";
 import { gapWarning, noteOfCounted } from "./tool-gaps.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
 import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, isLeftToNewerReader, layerNotRead, type LayerRow, layerRow, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
@@ -139,14 +142,15 @@ export function baseLayerState(projectDir: string, store: Store, repo: Repo, com
 /**
  * Where a repo's base layer stands before a build: `current`, at the base branch's newest commit;
  * `left`, a newer reader's, with the line that says so; `behind`, there but not as a read would leave
- * it; `absent`, not there, not readable as it is, or with no base branch commit to compare to.
+ * it; `absent`, not there, or not readable as it is; `unbuildable`, with no base branch commit to
+ * build from, with the line that says why.
  */
 export type BaseGraphStanding =
   | { readonly kind: "current"; readonly baseBranch: string; readonly commit: string }
-  | { readonly kind: "left"; readonly said: string }
+  | { readonly kind: "left" | "unbuildable"; readonly said: string }
   | { readonly kind: "behind" | "absent" };
 
-/** Where the repo's base layer stands, by `baseLayerState`'s test; it builds nothing, and leaves saying why none can be built to the build. */
+/** Where the repo's base layer stands, by `baseLayerState`'s test; it builds nothing. */
 export function baseGraphStanding(projectDir: string, store: Store, repo: Repo): BaseGraphStanding {
   let baseBranch: string;
   let commit: string;
@@ -154,7 +158,7 @@ export function baseGraphStanding(projectDir: string, store: Store, repo: Repo):
     baseBranch = baseBranchOf(repo);
     commit = currentBaseCommit(repo.dir, baseBranch);
   } catch (error) {
-    if (error instanceof HandlerError) return { kind: "absent" };
+    if (error instanceof HandlerError) return { kind: "unbuildable", said: error.message };
     throw error;
   }
   const held = baseLayerState(projectDir, store, repo, commit);
@@ -266,14 +270,16 @@ export type ViewTarget = {
 /**
  * Opens the graph for a read: brought forward to the base branch's newest commit; for an open
  * task, its commit; for a feature branch, its tip. A task whose work is already folded into a
- * feature branch that is still open reads that branch. The caller closes `view.db`.
+ * feature branch that is still open reads that branch. The caller closes `view.db`. A repo with no
+ * graph is refused, and nothing is built.
  */
 export async function openView(projectDir: string, store: Store, options: ViewTarget = {}): Promise<GraphView> {
   const repo = viewRepo(store, projectDir, options);
   const baseBranch = baseBranchOf(repo);
   const commit = currentBaseCommit(repo.dir, baseBranch);
   const strategy = resolutionStrategyOf(readSettings(store), repo.name);
-  const db = openUsableGraph(projectDir, repo.name);
+  const db = openBuiltGraph(projectDir, repo.name);
+  if (db === null) throw noGraph(projectDir, repo.name);
   try {
     const { from, readerChanged, toolChanged, newer } = await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
     const notCopied = copyOldGraph(projectDir, repo, db);
@@ -340,7 +346,8 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
 /**
  * Whether a repo's graph can be brought to its base branch's commit, which it does when behind: null
  * when it can, else the refusal to give. A repo with no base branch or commit to build from is null too,
- * as its own rules refuse it. A current graph costs one read.
+ * as its own rules refuse it. A current graph costs one read. A repo with no graph is never built here:
+ * it is null, as work goes on from the files, unless its last build failed and none runs now.
  */
 export async function graphFault(projectDir: string, store: Store, repo: Repo): Promise<GraphUnusable | null> {
   let commit: string;
@@ -351,9 +358,13 @@ export async function graphFault(projectDir: string, store: Store, repo: Repo): 
     throw error;
   }
   const strategy = resolutionStrategyOf(readSettings(store), repo.name);
-  let db: Database | undefined;
+  let db: Database | null = null;
   try {
-    db = openUsableGraph(projectDir, repo.name);
+    db = openBuiltGraph(projectDir, repo.name);
+    if (db === null) {
+      const failed = isBuilding(projectDir, repo.name) ? null : firstBuildFailureOf(projectDir, repo.name);
+      return failed === null ? null : new GraphUnusable(repo.name, failed.reason, `fix what the failure names, after which ${startsFirstBuild(projectDir)}`);
+    }
     await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
     copyOldGraph(projectDir, repo, db);
     return null;
