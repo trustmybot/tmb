@@ -2,7 +2,7 @@ import { CheckCircleIcon, CircleIcon, PaperAirplaneIcon, SquareIcon, SyncIcon } 
 import { useRef } from 'react';
 import { type MessageThread, type ThreadMessage, useNoticeEnd } from '../../api/index.ts';
 import { Button, Flash, Markdown } from '../../ui/index.ts';
-import { hearsWords, MessageTime, sessionName, ThreadState, threadTitle } from './looks.tsx';
+import { hearsWords, MessageTime, modelAndName, ThreadState, threadTitle } from './looks.tsx';
 import type { Source } from './MessageDialog.tsx';
 import { MessageFrame } from './MessageFrame.tsx';
 
@@ -20,7 +20,7 @@ function WhoHasRead({ message: { read_by, unread_by }, isActive }: { message: Th
         <li key={`read-${index}`} className={READER}>
           <CheckCircleIcon size={16} aria-hidden="true" className={READER_ICON} />
           <span className="min-w-0 break-words">
-            {`${sessionName(session)} `}
+            {`${modelAndName(session)} `}
             <span className="text-fg-muted">
               {'Read, '}
               <MessageTime at={session.read_at} />
@@ -32,7 +32,7 @@ function WhoHasRead({ message: { read_by, unread_by }, isActive }: { message: Th
         <li key={`unread-${index}`} className={READER}>
           <CircleIcon size={16} aria-hidden="true" className={READER_ICON} />
           <span className="min-w-0 break-words">
-            {`${sessionName(session)} `}
+            {`${modelAndName(session)} `}
             <span className="text-fg-muted">{`Not read yet${session.hears_at === null ? '' : `: reads it ${hearsWords(session.hears_at)}`}`}</span>
           </span>
         </li>

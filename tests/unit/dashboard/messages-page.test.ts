@@ -15,6 +15,7 @@ setDefaultTimeout(30_000);
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { MessagesView } = await import(path.join(WEB, "views", "messages", "index.ts"));
 const { clockWords, lettersOf } = await import(path.join(WEB, "views", "messages", "looks.tsx"));
+const { reachWords } = await import(path.join(WEB, "views", "messages", "MessageDialog.tsx"));
 const { IssuePage } = await import(path.join(WEB, "views", "issues", "IssuePage.tsx"));
 
 const RECORD_ID = /[0-7][0-9A-HJKMNP-TV-Z]{25}/;
@@ -137,6 +138,8 @@ describe("the user's messages", () => {
   test("open as from You to @all, with who has read it and when, and when each other session will, and no field to answer in", () => {
     const quiet = HOST_ADAPTERS.find(({ newsAtStartOnly }) => newsAtStartOnly)!;
     record.open("agy", "Schema", quiet.id);
+    record.used("dashboard", { model: "claude-opus-5-6", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" });
+    record.used("code graph", { model: "claude-sonnet-5-5", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" });
     const { id } = record.user.notice("Stop starting **tasks**");
     record.tell("dashboard");
     const html = page(id);
@@ -145,12 +148,25 @@ describe("the user's messages", () => {
     expect(open).toMatch(/<span aria-hidden="true"[^>]*><svg/);
     expect(open).toContain("<strong>tasks</strong>");
     const readers = items(open.replaceAll(/<li [^>]*>/g, "<li>"), "Who has read it");
-    expect(readers.map(words)[0]).toMatch(/^dashboard Read, .*\d\d:\d\d/);
-    expect(readers.map(words).slice(1).sort()).toEqual(["Schema Not read yet: reads it when it starts or lists its messages", "code graph Not read yet: reads it at its next turn", "communication Not read yet: reads it at its next turn"]);
+    expect(readers.map(words)[0]).toMatch(/^Opus 5\.6 · dashboard Read, .*\d\d:\d\d/);
+    expect(readers.map(words).slice(1).sort()).toEqual([
+      "Antigravity · Schema Not read yet: reads it when it starts or lists its messages",
+      "Claude Code · communication Not read yet: reads it at its next turn",
+      "Sonnet 5.5 · code graph Not read yet: reads it at its next turn",
+    ]);
     for (const reader of readers) expect(reader).toMatch(/^<li><svg/);
     expect(open).not.toMatch(/<(?:textarea|input)\b/);
     expect(words(html)).not.toMatch(/Host not recorded|broadcast/i);
     expect(words(html)).not.toMatch(RECORD_ID);
+  });
+
+  test.each([
+    [undefined, "Goes to every open bro, and to each one that opens while it is active."],
+    [0, "No bro is open now. Each one that opens while it is active gets it."],
+    [1, "Goes to 1 open bro, and to each one that opens while it is active."],
+    [4, "Goes to 4 open bros, and to each one that opens while it is active."],
+  ])("say in the form whom they go to with %p sessions open", (open, told) => {
+    expect(reachWords(open === undefined ? undefined : { open_sessions: open, text_max: 4_000 })).toBe(told);
   });
 
   test("say when they ended and list their readers alone, and can then only be sent again", () => {
@@ -160,7 +176,7 @@ describe("the user's messages", () => {
     const open = thread(page(id));
     expect(words(open)).toMatch(/Ended, [^S]*\d\d:\d\d/);
     expect(buttons(open)).toEqual(["Send again"]);
-    expect(words(open)).toMatch(/Who has read itdashboard Read, /);
+    expect(words(open)).toMatch(/Who has read itClaude Code · dashboard Read, /);
     expect(words(open)).not.toContain("Not read yet");
     const unheard = record.user.notice("Never mind").id;
     record.user.end(unheard);
@@ -352,7 +368,7 @@ test("the dialog keeps the text over a refusal and a refresh, and sends it as a 
   expect(report.ended).toEqual({ ...report.refused, label: "Send message again" });
   expect(report.sent).toEqual([{ text: draft, replaces: id }, { text: draft }]);
   expect(report.after).toEqual({ dialogs: 0, hash: `#/messages/${again}`, isPageFocused: true });
-  expect(report.empty).toEqual({ label: "Message all bros", text: "", canSend: false, reach: "Goes to 3 open sessions, and to each one that opens while it is active." });
+  expect(report.empty).toEqual({ label: "Message all bros", text: "", canSend: false, reach: "Goes to 3 open bros, and to each one that opens while it is active." });
   expect(report.lengths).toEqual([
     [3_799, null, true],
     [3_800, "3,800 of 4,000 characters", true],

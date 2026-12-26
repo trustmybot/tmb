@@ -43,8 +43,8 @@ export const sessionName = (session: MessageSession): string =>
 /** Who acted, in a small line. */
 export const partyName = (party: MessageParty): string => (party.is_user ? YOU : sessionName(party));
 
-/** A message's writer at its head: "Opus 5.6 · Dashboard", or "You". */
-export function writerName(session: MessageParty): string {
+/** Who wrote or read a message, by model and name: "Opus 5.6 · Dashboard", or "You". */
+export function modelAndName(session: MessageParty): string {
   if (session.is_user) return YOU;
   const [name, model] = [shownName(session), modelOrHost(session)];
   const told = named(name, session.told_by === 'address' && session.address !== null ? [session.address] : []);

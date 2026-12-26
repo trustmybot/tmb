@@ -11,11 +11,11 @@ export type Source = { id: string; text: string };
 /** How many characters before the limit the dialog starts to count them. */
 const NEAR_LIMIT = 200;
 
-function reachWords(reach: NoticeReach | undefined): string {
-  if (reach === undefined) return 'Goes to every open session, and to each one that opens while it is active.';
+export function reachWords(reach: NoticeReach | undefined): string {
+  if (reach === undefined) return 'Goes to every open bro, and to each one that opens while it is active.';
   const { open_sessions: open } = reach;
-  if (open === 0) return 'No session is open now. Each one that opens while it is active gets it.';
-  return `Goes to ${exactCount(open)} open ${open === 1 ? 'session' : 'sessions'}, and to each one that opens while it is active.`;
+  if (open === 0) return 'No bro is open now. Each one that opens while it is active gets it.';
+  return `Goes to ${exactCount(open)} open ${open === 1 ? 'bro' : 'bros'}, and to each one that opens while it is active.`;
 }
 
 function Length({ length, max }: { length: number; max: number }) {

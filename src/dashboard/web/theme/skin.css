@@ -849,7 +849,13 @@ html[data-tmb-reveal]::view-transition-new(root) {
     line-height: 1.15;
     text-align: center;
     text-wrap: balance;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+  }
+  /* One word a line: on a phone two long names side by side on one line would touch. */
+  @media (max-width: 480px) {
+    .tmb-tab > span:last-child {
+      width: min-content;
+    }
   }
 
   .tmb-glass {

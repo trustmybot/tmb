@@ -1,7 +1,7 @@
 import { PersonIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { MessageParty } from '../../api/index.ts';
-import { lettersOf, MessageTime, writerName } from './looks.tsx';
+import { lettersOf, MessageTime, modelAndName } from './looks.tsx';
 
 /** A message under its writer: a tile, the name, whom it is to where that is said, and the time. */
 export function MessageFrame({ sender, to, at, children }: { sender: MessageParty; to?: string; at: string; children: ReactNode }) {
@@ -12,7 +12,7 @@ export function MessageFrame({ sender, to, at, children }: { sender: MessagePart
       </span>
       <div className="min-w-0 flex-1 space-y-1">
         <p className="break-words">
-          <strong className="font-semibold text-fg">{writerName(sender)}</strong>{' '}
+          <strong className="font-semibold text-fg">{modelAndName(sender)}</strong>{' '}
           <span className="text-xs text-fg-muted">
             {to !== undefined && `${to} · `}
             <MessageTime at={at} />
