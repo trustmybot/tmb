@@ -181,6 +181,10 @@ export class ClaudeCodeAdapter implements HostAdapter {
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
   }
 
+  managesFile(projectDir: string, file: string): boolean {
+    return this.parts.roleFiles.manages(projectDir, file) || this.parts.skillFiles.manages(projectDir, file);
+  }
+
   /**
    * What tmb keeps out of git: the .mcp.json when tmb made it and the settings file when it wires
    * tmb's hooks, always; each agent file and skill folder of tmb's, unless tmb_files is shared; never

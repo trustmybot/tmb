@@ -158,6 +158,10 @@ export class AntigravityAdapter implements HostAdapter {
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
   }
 
+  managesFile(projectDir: string, file: string): boolean {
+    return this.parts.roleFiles.manages(projectDir, file) || this.parts.skillFiles.manages(projectDir, file);
+  }
+
   /** tmb's agent and skill files, the config file when it holds tmb's tool server, and the hooks file when it holds tmb's hooks. */
   ownFiles(projectDir: string): string[] {
     const { roleFiles, skillFiles } = this.parts;
