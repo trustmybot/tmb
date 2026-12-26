@@ -461,7 +461,7 @@ describe("an area in the graph", () => {
     const html = areaPage("shop", "&open=payments");
     expect(boxesIn(html, "Inside shop")[0]).toEqual(["payments|Area · 1 concept|Open", "#/code?area=shop"]);
     expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
-    expect(boxesIn(html, "Inside payments")).toEqual([["Flow: |Checkout", "#/code?area=shop&open=payments%0Aconcept:Checkout".replace("%0A", "\n")]]);
+    expect(boxesIn(html, "Inside payments")).toEqual([["Flow: |Checkout", "#/code?area=shop&open=payments\nconcept:Checkout"]]);
     expect(words(panelOf(html))).toContain("|payments|");
     expect(words(panelOf(html))).toContain("|What payments does.|");
   });
