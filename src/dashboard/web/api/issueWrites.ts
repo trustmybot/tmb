@@ -37,8 +37,10 @@ export interface FieldChoice {
 /** A choice as it was made. */
 export interface Choice {
   values: string[];
-  /** What the field's menu showed as chosen then: the difference is what the person changed. */
+  /** What the field's menu showed as chosen then. */
   shown: readonly string[];
+  /** The field's value before the first of the person's picks that no send has saved yet: the difference is what is still theirs to send. */
+  base: readonly string[];
   /** The issue as the page showed it then. */
   over: Values;
   /** The field holds a list, of which the person added and removed some. */
@@ -71,12 +73,14 @@ export function valuesOf(issue: Values, field: IssueFieldName): string[] {
 
 export const sameValues = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value) => b.includes(value));
 
-/** What a choice sends over `held`, the field's value now: a list keeps what the person did not touch, such as a mark the server added. */
-export function valuesToSend({ values, shown, over, isList }: Choice, field: ChoiceFieldName, held: readonly string[]): string[] {
+/**
+ * What a choice sends over `held`, the field's value now: a list keeps what the person did not touch, such as a mark the server added.
+ * What they changed since `shown` counts beside what they changed since `base`, as a send that failed may have been saved after all.
+ */
+export function valuesToSend({ values, shown, base, isList }: Choice, held: readonly string[]): string[] {
   if (!isList) return values;
-  const saved = valuesOf(over, field);
-  const untouched = held.filter((value) => values.includes(value) || !shown.includes(value));
-  const added = values.filter((value) => !held.includes(value) && !(saved.includes(value) && shown.includes(value)));
+  const untouched = held.filter((value) => values.includes(value) || !(base.includes(value) || shown.includes(value)));
+  const added = values.filter((value) => !held.includes(value) && !(base.includes(value) && shown.includes(value)));
   return [...untouched, ...added];
 }
 
@@ -119,11 +123,12 @@ export class IssueWrites {
   }
 
   /** Takes a field's choice: the newest of those that wait replaces the others and keeps their place, and one that leaves nothing to change is not sent. */
-  choose(field: ChoiceFieldName, { values, over, isList, send }: Omit<Choice, 'shown'>): void {
+  choose(field: ChoiceFieldName, { values, over, isList, send }: Omit<Choice, 'shown' | 'base'>): void {
     const { running, waiting } = this.state(field);
     const saved = valuesOf(over, field);
     const isNoChange = sameValues(values, running?.values ?? saved);
-    this.set(field, { running, waiting: isNoChange ? null : { values, shown: waiting?.shown ?? running?.values ?? saved, over: waiting?.over ?? over, isList, send }, outcome: null });
+    const next: Choice = { values, shown: waiting?.shown ?? running?.values ?? saved, base: (waiting ?? running)?.base ?? saved, over: waiting?.over ?? over, isList, send };
+    this.set(field, { running, waiting: isNoChange ? null : next, outcome: null });
     if (!isNoChange && waiting === null) void this.inLine(() => this.sendChoice(field));
   }
 
@@ -182,7 +187,8 @@ export class IssueWrites {
     } catch (thrown) {
       error = thrown instanceof Error ? thrown : new Error(String(thrown));
     }
-    this.set(field, { running: null, waiting: this.state(field).waiting, outcome: { values: choice.values, error } });
+    const { waiting } = this.state(field);
+    this.set(field, { running: null, waiting: waiting && error === null ? { ...waiting, base: choice.values } : waiting, outcome: { values: choice.values, error } });
   }
 
   private inLine<T>(write: () => Promise<T>): Promise<T> {

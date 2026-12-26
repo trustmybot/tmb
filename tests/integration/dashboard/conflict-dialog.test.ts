@@ -190,22 +190,55 @@ describe("a conflict", () => {
     expect(text).not.toContain(" by ");
   });
 
-  test("a body merged with GitHub's says that yours has GitHub's other edits, and one with no known base says nothing of it", async () => {
-    const OTHER_EDITS = "Your version already has GitHub's other edits: only the marked lines differ.";
-    onRecord((store) => store.mirror.updateMirrored(SYNCER, "issue", issueId, { body: "One\nTwo\nThree\nFour\nFive" }));
-    remote.change({ body: "One\nTwo of theirs\nThree\nFour\nFive of theirs" });
-    const merged = await onPage([...edit({ body: "One\nTwo of mine\nThree\nFour\nFive" }), { shows: DIALOG }]);
-    const { mine, theirs } = merged.last.dialog!.fields["body"]!;
-    expect(mine).toContain(OTHER_EDITS);
-    expect(mine).toContain("Five of theirs");
-    expect(theirs).not.toContain("other edits");
-    expect(merged.last.dialog!.only).toEqual(["+only in yours: Two of mine", "−only in GitHub's: Two of theirs"]);
+  describe("of a body", () => {
+    const REPLACES = "Keep mine replaces GitHub's whole text with this one.";
+    const CHECK_FIRST = "First check the lines marked − on GitHub's side.";
+    const SAVED = "One\nTwo\nThree\nFour\nFive";
+    const THEIRS = "One\nTwo of theirs\nThree\nFour\nFive of theirs";
+    const MINE = "One\nTwo of mine\nThree\nFour\nFive";
+    const saveBody = () => {
+      remote.change({ body: SAVED });
+      onRecord((store) => store.mirror.updateMirrored(SYNCER, "issue", issueId, { body: SAVED }));
+    };
 
-    onRecord((store) => (issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "Never read", body: "", remote: "github.com/o/r", remote_id: "I2", remote_url: "https://github.com/o/r/issues/2" })));
-    const unread = await onPage([...edit({ body: "Mine" }), { shows: DIALOG }]);
-    expect(changesLeft()[0]!.base).toBeUndefined();
-    expect(unread.last.dialog!.fields["body"]!.mine).toContain("only in yours: Mine");
-    expect(unread.last.dialog!.help).not.toContain("other edits");
+    test("merged with GitHub's says that Keep mine replaces the whole text, and which lines to check first", async () => {
+      saveBody();
+      remote.change({ body: THEIRS });
+      const { last } = await onPage([...edit({ body: MINE }), { shows: DIALOG }]);
+      const { mine, theirs } = last.dialog!.fields["body"]!;
+      expect(mine).toContain(`${REPLACES} ${CHECK_FIRST}`);
+      expect(mine).toContain("Five of theirs");
+      expect(theirs).not.toContain(REPLACES);
+      expect(last.dialog!.only).toEqual(["+only in yours: Two of mine", "−only in GitHub's: Two of theirs"]);
+    });
+
+    test("left unmerged after a lost answer says the same, and never that it holds GitHub's edits", async () => {
+      saveBody();
+      let isFirst = true;
+      const lostOnce: RemoteIssueWriter = async (...asked) => {
+        if (!isFirst) return remote.writer(...asked);
+        isFirst = false;
+        await remote.writer(...asked);
+        remote.change({ body: THEIRS });
+        return { ok: false, why: "the connection died", temporary: true, unheard: true };
+      };
+      const { last } = await onPage([...edit({ body: "One\nTwo at first\nThree\nFour\nFive" }), { shows: "[data-waiting-change=body]" }, ...edit({ body: MINE }), { shows: DIALOG }], lostOnce);
+      const { mine } = last.dialog!.fields["body"]!;
+      expect(mine).not.toContain("Five of theirs");
+      expect(last.dialog!.only).toContain("−only in GitHub's: Five of theirs");
+      expect(mine).toContain(`${REPLACES} ${CHECK_FIRST}`);
+      expect(last.dialog!.help).not.toContain("already has");
+    });
+
+    test("with no known base says the same, and points to no line when GitHub's side has none of its own", async () => {
+      onRecord((store) => (issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "Never read", body: "", remote: "github.com/o/r", remote_id: "I2", remote_url: "https://github.com/o/r/issues/2" })));
+      remote.change({ body: "One" });
+      const { last } = await onPage([...edit({ body: "One\nMine" }), { shows: DIALOG }]);
+      expect(changesLeft()[0]!.base).toBeUndefined();
+      expect(last.dialog!.only).toEqual(["+only in yours: Mine"]);
+      expect(last.dialog!.fields["body"]!.mine).toContain(REPLACES);
+      expect(last.dialog!.help).not.toContain("First check");
+    });
   });
 
   test("labels chosen in the sidebar open it, saying what each side added, and the field says its edit is not made", async () => {

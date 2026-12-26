@@ -1547,7 +1547,7 @@ async function sendListChoice(client: QueryClient, id: string, field: ChoiceFiel
     for (let sends = 1; ; sends += 1) {
       const { issue, pending } = await readIssue(client, id);
       const held = valuesOf(issue, field);
-      const change = { [field]: valuesToSend(choice, field, held) };
+      const change = { [field]: valuesToSend(choice, held) };
       if (sameValues(change[field]!, held) && !pending.some((kept) => kept.field === field)) return;
       try {
         const answer = await postJson(`${issueRead(id)}/edit`, { updated_at: issue['updated_at'], ...change });

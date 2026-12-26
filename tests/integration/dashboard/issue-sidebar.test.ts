@@ -534,6 +534,41 @@ describe("a choice made while another change of the issue is being saved", () =>
       expect((await detail(id)).issue["assignees"]).toEqual(["cat"]);
     });
 
+    for (const { menu, field, first, second } of [
+      { menu: "Assignees", field: "assignees", first: { pick: "MOmona", value: "mona" }, second: { pick: "ZAzax", value: "zax" } },
+      { menu: "Labels", field: "labels", first: { pick: "area/tests", value: "area/tests" }, second: { pick: "decision/needs-human", value: "decision/needs-human" } },
+    ] as const) {
+      /** Picks both, the second while the first is being saved, and has somebody else set the list once the first is saved. */
+      const pickBoth = async (id: string, theirs: string[]) => {
+        const views = await page(id, [
+          { wait: "Choose labels" },
+          { holdWrites: true },
+          { menu, pick: first.pick },
+          { menu, pick: second.pick },
+          { release: "oldest" },
+          { waitForWrites: 2 },
+          { issueEditedElsewhere: id, fields: { [field]: theirs } },
+          { release: "oldest" },
+          { waitForWrites: 3 },
+          { release: "oldest" },
+          { wait: `${menu} saved` },
+        ]);
+        expect(views.at(-1)!.alerts).toEqual([]);
+        return (await detail(id)).issue[field] as string[];
+      };
+
+      test(`a second pick of ${field} leaves their removal of the first, saved one`, async () => {
+        const saved = await pickBoth(issueNamed(`Cleared ${field}`), []);
+        expect(saved).toContain(second.value);
+        expect(saved).not.toContain(first.value);
+      });
+
+      test(`a second pick of ${field} leaves their return of what the first took off`, async () => {
+        const id = withStore((store) => store.createIssue(HUMAN, { title: `Returned ${field}`, body: "", [field]: [first.value] }));
+        expect(await pickBoth(id, [first.value])).toEqual(expect.arrayContaining([first.value, second.value]));
+      });
+    }
+
     test("is not sent and counts as saved when they made the same choice", async () => {
       const id = holding("The same choice", ["zax"]);
       const view = (await page(id, [{ wait: "ZAzax" }, elsewhere(id, ["zax", "mona"]), ...pickMona, { wait: "Assignees saved" }])).at(-1)!;

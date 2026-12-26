@@ -81,7 +81,7 @@ describe("the choices of an issue's fields", () => {
 
   test("a list sends what the person added and removed over what the field holds by then", async () => {
     const { sent, choose } = line();
-    const sends = (held: string[]) => valuesToSend(sent[1]!.choice, "labels", held);
+    const sends = (held: string[]) => valuesToSend(sent[1]!.choice, held);
     await choose("labels", ["kept", "one"], ["kept", "gone"]);
     await choose("labels", ["one", "two"], ["kept", "gone"]);
     await sent[0]!.answer();
@@ -93,14 +93,71 @@ describe("the choices of an issue's fields", () => {
     await both.choose("labels", ["one"]);
     await both.choose("labels", ["one", "two"]);
     await both.sent[0]!.answer(new Error("a conflict"));
-    expect(valuesToSend(both.sent[1]!.choice, "labels", [])).toEqual(["one", "two"]);
+    expect(valuesToSend(both.sent[1]!.choice, [])).toEqual(["one", "two"]);
 
     const again = line();
     await again.choose("labels", [], ["one"]);
     await again.choose("labels", ["one"], ["one"]);
     await again.sent[0]!.answer();
-    expect(valuesToSend(again.sent[1]!.choice, "labels", [])).toEqual(["one"]);
+    expect(valuesToSend(again.sent[1]!.choice, [])).toEqual(["one"]);
   });
+
+  for (const field of ["assignees", "labels"] as const) {
+    describe(`two picks of ${field}, the second made while the first is being saved`, () => {
+      /** What the last of `picks` sends over `held` once each one sent before it was answered with its error, or saved. */
+      const lastSends = async (saved: string[], picks: string[][], held: string[], errors: (Error | undefined)[] = []) => {
+        const { sent, choose } = line();
+        for (const values of picks) await choose(field, values, saved);
+        await sent[0]!.answer(errors[0]);
+        expect(sent).toHaveLength(2);
+        return valuesToSend(sent[1]!.choice, held);
+      };
+      const failed = [new Error("refused")];
+
+      test("leave what somebody else did to the first one's values once it was saved", async () => {
+        expect(await lastSends([], [["mona"], ["mona", "zax"]], [])).toEqual(["zax"]);
+        expect(await lastSends(["gone"], [[], ["zax"]], ["gone"])).toEqual(["gone", "zax"]);
+        expect(await lastSends([], [["mona"], ["mona", "zax"], ["mona", "zax", "ann"]], [])).toEqual(["zax", "ann"]);
+      });
+
+      test("leave what somebody else added and removed before the first was saved", async () => {
+        expect(await lastSends(["gone"], [["gone", "mona"], ["gone", "mona", "zax"]], ["ben", "mona"])).toEqual(["ben", "mona", "zax"]);
+      });
+
+      test("are both sent by the second when the first failed, additions and removals", async () => {
+        expect(await lastSends([], [["mona"], ["mona", "zax"]], [], failed)).toEqual(["mona", "zax"]);
+        expect(await lastSends(["gone"], [[], ["zax"]], ["gone"], failed)).toEqual(["zax"]);
+        expect(await lastSends([], [["mona"], ["mona", "zax"], ["mona", "zax", "ann"]], [], failed)).toEqual(["mona", "zax", "ann"]);
+      });
+
+      test("take the first one back, also when it failed but was saved after all", async () => {
+        for (const errors of [[], failed]) {
+          expect(await lastSends([], [["mona"], []], ["mona", "ben"], errors)).toEqual(["ben"]);
+          expect(await lastSends(["zax"], [[], ["zax"]], ["ben"], errors)).toEqual(["ben", "zax"]);
+        }
+      });
+
+      test("a third made while the second is being saved carries what neither saved, and leaves what the page read meanwhile", async () => {
+        const { sent, choose } = line();
+        await choose(field, ["mona"]);
+        await choose(field, ["mona", "zax"]);
+        await sent[0]!.answer(failed[0]);
+        await choose(field, ["mona", "zax", "ann"], ["ben"]);
+        await sent[1]!.answer(failed[0]);
+        expect(valuesToSend(sent[2]!.choice, ["ben"])).toEqual(["ben", "mona", "zax", "ann"]);
+      });
+
+      test("a third sends only its own once the second, which carried the failed first, was saved", async () => {
+        const { sent, choose } = line();
+        await choose(field, ["mona"]);
+        await choose(field, ["mona", "zax"]);
+        await sent[0]!.answer(failed[0]);
+        await choose(field, ["mona", "zax", "ann"]);
+        await sent[1]!.answer();
+        expect(valuesToSend(sent[2]!.choice, [])).toEqual(["ann"]);
+      });
+    });
+  }
 });
 
 describe("a value changed elsewhere", () => {
