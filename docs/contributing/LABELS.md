@@ -56,6 +56,7 @@ Priority is an issue field on GitHub, which the organization defines, not a labe
 |---|---|
 | `area/workflow` | Issues, tasks, reviews, labels, onboarding, and the roles' prompts and skills |
 | `area/trajectory` | The record: its store, its tools, sessions, the syncer, migration from the plugin |
+| `area/communication` | What moves between places: the syncer (GitHub and this computer) and bro2bro (sessions on it) |
 | `area/code-graph` | How tmb uses code-graph: its version, language tools, lookups, areas and concepts |
 | `area/adapters` | Host adapters and what setup writes for a host |
 | `area/dashboard` | The local web page |

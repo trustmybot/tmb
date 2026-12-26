@@ -54,6 +54,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | tool:code_graph_database_list |  |  |
 | tool:code_graph_database_diagram | entity-relationship diagram |  |
 | tool:code_graph_feedback |  |  |
+| tool:session_message | message between sessions, messages between sessions |  |
 | tool:skill_eval | evaluate a skill |  |
 | tool:skill_eval_report |  |  |
 | tool:feedback_draft | draft a bug report, feedback draft |  |
@@ -115,6 +116,8 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:stop_cause.escalated | handed the work up |  |
 | term:stop_cause.stuck |  |  |
 | term:stop_cause.not_started | `not_started`, host failed to make the agent |  |
+| term:stop_cause.max_budget | `max_budget`, spending limit |  |
+| term:stop_cause.input_required | `input_required`, waits for an answer |  |
 | term:stop_cause.failed |  |  |
 | term:usage_source | runs.usage_source, host_report, not_measured |  |
 | term:review_mark | review mark, review marks, review_marks.kind |  |
@@ -193,6 +196,8 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | act:code_graph.write |  | graph.write |
 | act:command.apply | `command.apply` |  |
 | act:feedback.send | `feedback.send` |  |
+| act:session.message | `session.message` |  |
+| act:session.rename | `session.rename` |  |
 | act:skill.eval | `skill.eval` |  |
 | act:record.read | read the record |  |
 | act:code_graph.read | code graph read | graph.read |
@@ -240,6 +245,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | cmd:task | tmb task, tmb task list, tmb task brief |  |
 | cmd:search | tmb search |  |
 | cmd:history | tmb history |  |
+| cmd:session | tmb session, tmb session list, tmb session rename |  |
 | cmd:sync | tmb sync |  |
 | cmd:tools | tmb tools, tmb tools install |  |
 | cmd:dashboard | tmb dashboard |  |
@@ -321,6 +327,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:shared-folder |  |  |
 | term:code-graph | code graph, code-graph |  |
 | term:syncer | syncer |  |
+| term:bro2bro | bro2bro |  |
 | term:dashboard |  |  |
 | term:spec |  |  |
 | term:brief |  |  |

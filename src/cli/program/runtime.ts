@@ -2,7 +2,7 @@
 // the program it is. The entry makes one and hands it to each command; no command reads the
 // process itself.
 import { spawnSync } from "node:child_process";
-import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
+import { type ApiKeys, HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
 import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, ghApi, localSessionOf, type Program, roleStartOf, runningProgram, UNATTENDED_VARIABLE, version, versionLine, withoutKeys } from "../../engine/index.ts";
 import type { CodeGraphPorts } from "../code-graph-command/index.ts";
 import type { Output } from "./command.ts";
@@ -22,6 +22,8 @@ const STOP_SIGNALS = ["SIGINT", "SIGTERM"] as const;
 /** The parts of the process a run uses. */
 export type ProcessPorts = {
   readonly env: NodeJS.ProcessEnv;
+  /** The user's API keys, which `env` no longer holds. */
+  readonly apiKeys?: ApiKeys;
   readonly stdin: NodeJS.ReadStream;
   readonly stdout: NodeJS.WriteStream;
   readonly stderr: NodeJS.WriteStream;
@@ -125,7 +127,7 @@ export class Runtime {
     return new Updater(this.updaterOptions());
   }
 
-  /** Whether a session start copies the price file: an installed build, as only one updates itself, with tmb's own network use not turned off. */
+  /** Whether tmb copies the price file on its own: an installed build, as only one updates itself, with tmb's own network use not turned off. */
   get copiesPrices(): boolean {
     return this.compiled && this.updaterOptions().enabled;
   }

@@ -301,7 +301,7 @@ function report(cases: Record<string, "passed" | "failed">): string {
   return `<?xml version="1.0"?><testsuites><testsuite name="suite.test.ts">${body}</testsuite></testsuites>`;
 }
 
-describe("a pass and a waiver run pr_tests on the tip and the base", () => {
+describe("a pass and a waiver run pr_tests on the tip, and on the base when that run is not clean", () => {
   /**
    * The base commits `results.xml`, the feature branch's task replaces it, and pr_tests copies it to
    * the report, logging each run in `runs.log` outside the worktrees.
@@ -358,6 +358,16 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
     });
   }
 
+  for (const { what, call } of calls) {
+    test(`a ${what} is recorded without a run at the base when every test passes on the tip, and a second runs nothing`, async () => {
+      const { runs } = await featureWithResults({ greets: "failed" }, { greets: "passed" });
+      await call();
+      expect(runs()).toBe(1);
+      await call();
+      expect(runs()).toBe(1);
+    });
+  }
+
   test("with a remote, the pull request may open and the branch stays open", async () => {
     await featureWithResults({ greets: "passed" }, { greets: "passed" });
     const origin = path.join(scratch, "origin.git");
@@ -403,7 +413,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
         const pending = asyncRefusal(call);
         change();
         const error = await pending;
-        expect(runs()).toBe(2);
+        expect(runs()).toBe(1);
         expect(error.message).toContain(says);
         expect(state()).toBe("open");
         expect(recorded()).toBe(0);
@@ -461,7 +471,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
     await pending;
     git(project, "update-ref", `refs/heads/${FEATURE}`, before);
     expect((await passFeature(before)).covered).toBe(true);
-    expect(runs()).toBe(2);
+    expect(runs()).toBe(1);
   });
 
   test("a report that is missing refuses with the command's output, recording nothing", async () => {
@@ -485,7 +495,7 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
     writeSetting(store, HUMAN, "pr_tests", { command: `sleep 1 && cp results.xml out.xml && echo run >> '${log}'`, report: "out.xml" });
     // A close check's limit far below the run's length does not reach the gate.
     expect((await under({ checkTimeoutMs: 100, prTestsTimeoutMs: 20_000 })).covered).toBe(true);
-    expect(runs()).toBe(2);
+    expect(runs()).toBe(1);
   });
 
   test("pr_tests time limit: a run past the gate's limit refuses, recording nothing", async () => {
@@ -545,7 +555,7 @@ describe("per-repo pr_tests: a waiver runs the setting of the feature branch's r
       writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
       writeSetting(own, HUMAN, "pr_tests", command("project-wide"));
       expect((await prIn(own, dir, "api")).localMerge).not.toBeNull();
-      expect(runs()).toEqual(["api", "api"]);
+      expect(runs()).toEqual(["api"]);
     } finally {
       own.close();
       rmSync(dir, { recursive: true, force: true });
@@ -571,7 +581,7 @@ describe("per-repo pr_tests: a waiver runs the setting of the feature branch's r
       writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
       writeSetting(own, HUMAN, "pr_tests", command("project-wide"));
       expect((await prIn(own, dir, "web")).localMerge).not.toBeNull();
-      expect(runs()).toEqual(["project-wide", "project-wide"]);
+      expect(runs()).toEqual(["project-wide"]);
     } finally {
       own.close();
       rmSync(dir, { recursive: true, force: true });

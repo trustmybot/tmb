@@ -58,6 +58,21 @@ Any of these values the user can also set by editing `.tmb/config.toml`, or by a
 - **Edge case.** No supported host is installed. Init stops and changes nothing.
 - **Edge case.** Installs are turned off in `tools.json`, or an install fails (offline, a bad checksum). The build still succeeds by name-based resolution, and init names the missing tool and the command that installs it, or says installs are off.
 
+## When init builds the code graph
+
+**Init waits only for a code graph that is not there yet.** It decides per repo, by the test a lookup makes, and says what it did in one line each:
+
+| The repo's code graph | What init does |
+|---|---|
+| Current with its base branch's newest commit | Builds nothing and names the commit |
+| Written by a newer reader of the code | Leaves it as it is and says so |
+| There, but behind | Starts one background process that updates every such graph of the project, one after another, and goes on. Lookups work meanwhile, and `tmb doctor` shows each graph's state |
+| Not there, or not readable as it is | Says which repo it indexes and that it can take minutes, then builds it while it waits |
+
+- **Example.** A workspace of three repos is set up, and one has new commits. Init run again names the two current graphs, says the third is updated in the background, and ends in seconds.
+- **Edge case.** The background process cannot be started. Init builds those graphs while it waits.
+- **Edge case.** A graph that is there misses a language's tool. Init does not wait for the install: the background build of a graph that is behind installs it, and for a current graph the tool server does, in the background. With `TMB_NO_UPDATE=1` the tool server installs nothing, so for a current graph the user runs `tmb tools install`.
+
 ## A repo with no commit
 
 **Work needs a first commit to cut branches from. tmb makes it only in a repo it made itself that holds no file.**

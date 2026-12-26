@@ -36,10 +36,17 @@ export { syncOf, unsetSetting } from "../../src/engine/index.ts";
 export { registerCommandPair, registerRoleCommand } from "../../src/engine/index.ts";
 /** Whether a model a host reports is another than the one a start named. */
 export { isAnotherModel } from "../../src/engine/index.ts";
+/** A host's event as its adapter raises it, for a stand-in host whose session claims a run. */
+export { handleEvent } from "../../src/engine/index.ts";
 /** What `tmb role start` does once its host ended, for a test of what a host's own hooks and output leave together. */
 export { recordHostRun } from "../../src/engine/index.ts";
 /** The variables `tmb role start` gives the host it starts, for a test of a hook in such a session. */
 export { roleStartEnvironment } from "../../src/engine/index.ts";
+/** The acts on the messages between planner sessions, for a test of a page or a command that shows them, and what a change they claim did. */
+export { changeFacts, continueCleared, endUserNotice, messageActs, routeOutsideChanges, sendUserNotice, takeMessages, takeOutsideChanges } from "../../src/engine/session/index.ts";
+/** A host that tells its sessions nothing at a turn, for a test of what a page says of one; and the hosts tmb ships, each registered as it is. */
+export { registerNewsAtStartOnly } from "../../src/engine/index.ts";
+export { HOST_ADAPTERS } from "../../src/adapters/index.ts";
 /** The roles of a project as a host runs them, each with its capabilities. */
 export { subagentRolesOf } from "../../src/engine/index.ts";
 

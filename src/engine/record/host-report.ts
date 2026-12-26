@@ -1,6 +1,6 @@
 // What a host that tmb started itself reported of its run on its own output (trustmybot/tmb#802).
 import type { ModelUsage, ToolUse } from "./usage.ts";
-import type { AmountSource } from "./values.ts";
+import type { AmountSource, StopCause } from "./values.ts";
 
 /** One kind of event of the host's output: how many came, and those kept as read, with long texts cut. */
 export type HostEvents = { count: number; kept: unknown[] };
@@ -34,6 +34,8 @@ export type HostReport = {
   isError: boolean | null;
   error: string | null;
   serviceTier: string | null;
+  /** Where the host says the API key it signed in with came from, in its own word; absent when its output says nothing of it. */
+  apiKeySource?: string | null;
   /** The host's events by kind; prompts, answers and tool results are counted and not kept. */
   events: Record<string, HostEvents>;
 };
@@ -57,4 +59,6 @@ export type HostRunReading = {
   tools: HostToolCounts | null;
   /** The calls made inside another tool's call, which the host's transcript does not count; part of `tools` too. */
   nestedTools: HostToolCounts | null;
+  /** Why the run ended before its work did, when the host or whoever started it knows; it wins over what its exit says. */
+  stop?: { cause: StopCause; detail: string };
 };

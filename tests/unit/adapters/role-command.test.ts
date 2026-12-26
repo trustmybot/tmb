@@ -39,6 +39,36 @@ describe("Claude Code", () => {
   });
 });
 
+describe("Claude Code on the user's own API key", () => {
+  const paid = { name: "worker", model: "claude-sonnet-5-5", effort: "high", billing: "api", maxUsd: 2.5 } as const;
+  const settingsOf = (words: string[]) => JSON.parse(words[words.indexOf("--settings") + 1]!) as { hooks?: unknown; apiKeyHelper: string; env: Record<string, string> };
+
+  test("names its limit, blanks every other sign-in and address, and allows edits, which the scrubbed environment's permission mode would refuse", () => {
+    const { argv, env, unsetEnvPrefixes } = adapterById("claude-code").roleCommand(paid, LINE, outside);
+    expect(argv.slice(0, 11)).toEqual(["claude", "-p", LINE, "--agent", "worker", "--model", "claude-sonnet-5-5", "--effort", "high", "--max-budget-usd", "2.5"]);
+    expect(argv.slice(-CLAUDE_FLAGS.length - 1)).toEqual([...CLAUDE_FLAGS, "Edit(**)"]);
+    const inline = settingsOf(argv);
+    expect(inline).toMatchObject({ apiKeyHelper: "", customHeadersHelper: "" });
+    for (const name of ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_CUSTOM_HEADERS"]) expect(inline.env[name]).toBe("");
+    // Blanked there it would take the key away, so another value in a settings file is left to the variable that makes Claude Code ignore it.
+    expect(inline.env).not.toHaveProperty("ANTHROPIC_API_KEY");
+    const KEPT = { CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1", CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" };
+    expect(inline.env).toMatchObject(KEPT);
+    expect(env).toMatchObject({ ...KEPT, CLAUDE_CODE_OAUTH_TOKEN: undefined });
+    expect(unsetEnvPrefixes).toEqual(["ANTHROPIC_"]);
+  });
+
+  test("in a workspace, puts tmb's hooks in the same --settings", () => {
+    const project = path.join(outside, "workspace");
+    mkdirSync(project);
+    adapterById("claude-code").setup(project, ["tmb"]);
+    const { argv } = adapterById("claude-code").roleCommand(paid, LINE, outside, project);
+    expect(argv.filter((word) => word === "--settings")).toHaveLength(1);
+    expect(settingsOf(argv)).toMatchObject({ hooks: { SessionStart: expect.any(Array) }, apiKeyHelper: "" });
+    expect(argv).toContain("--mcp-config");
+  });
+});
+
 /** Approvals are off: a headless run has no one to give one, and the sandbox still bounds it. */
 const ASKS_NOTHING = ["-c", 'approval_policy="never"'];
 

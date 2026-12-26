@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, OUTSIDE_CHANGES_HEADING, plannerRole, takeOutsideChanges, writeSetting } from "../../../../src/engine/index.ts";
+import { handleEvent, OUTSIDE_CHANGES_HEADING, plannerRole, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, emptySyncRow, type Store } from "../../../../src/engine/record/index.ts";
 import { textSize, type TextUnit } from "../../../../src/engine/session/fit.ts";
 import { markOutsideChangesTold, readOutsideChanges } from "../../../../src/engine/session/outside-changes.ts";
+import { PLANNER_SESSION, plannerSession, routed, takeOutsideChanges } from "../../../lib/outside-changes.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -32,7 +33,10 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-const turn = () => handleEvent({ type: "planner-turn", projectDir: project }).context;
+const turn = () => {
+  plannerSession(store);
+  return handleEvent({ type: "planner-turn", projectDir: project, ...PLANNER_SESSION }).context;
+};
 
 describe("what the planner is told", () => {
   test("a mirrored issue's new priority is news, and one taken from fields the record already held is not", () => {
@@ -739,7 +743,7 @@ describe("finished checks on tmb's pull requests", () => {
     expect(turn()).toContain("pull request #26 https://github.com/o/r/pull/26 (feature branch feat/ci): checks passed");
     expect(turn()).toBe("");
     store.mirror.updateMirrored(SYNCER, "pull_request", id, { checks: "failure" });
-    const started = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
+    const started = handleEvent({ type: "session-start", projectDir: project, unattended: false, ...PLANNER_SESSION }).context;
     expect(started).toContain(OUTSIDE_CHANGES_HEADING);
     expect(started).toContain(`pull request #26 https://github.com/o/r/pull/26 (feature branch feat/ci): checks failed: "failure"`);
     expect(turn()).toBe("");
@@ -757,7 +761,7 @@ describe("when the planner is told", () => {
     expect(turn()).toBe("");
 
     store.appendComment(HUMAN, { issueId: id, kind: "decision", body: "Not needed." });
-    const started = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
+    const started = handleEvent({ type: "session-start", projectDir: project, unattended: false, ...PLANNER_SESSION }).context;
     expect(started).toContain(OUTSIDE_CHANGES_HEADING);
     expect(started).toContain(`decision added: "Not needed."`);
     expect(turn()).toBe("");
@@ -767,16 +771,16 @@ describe("when the planner is told", () => {
     const id = store.createIssue(PLANNER, { title: "Tail" });
     turn();
     store.updateIssue(HUMAN, id, { state: "closed" });
-    const started = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
+    const started = handleEvent({ type: "session-start", projectDir: project, unattended: false, ...PLANNER_SESSION }).context;
     expect(started.trimEnd().split("\n").at(-1)).toContain(`${id} "Tail": closed`);
   });
 
   test("a host set up as the reviewer is not told, and the planner still is later", () => {
     const id = store.createIssue(PLANNER, { title: "Review" });
     turn();
-    writeSetting(store, HUMAN, "host_roles", { "claude-code": "reviewer" });
+    writeSetting(store, HUMAN, "host_roles", { codex: "reviewer" });
     store.updateIssue(HUMAN, id, { state: "closed" });
-    expect(handleEvent({ type: "planner-turn", projectDir: project, host: "claude-code" }).context).toBe("");
+    expect(handleEvent({ type: "planner-turn", projectDir: project, host: "codex", hostSessionId: "reviewing" }).context).toBe("");
     expect(turn()).toContain(`${id} "Review": closed`);
   });
 
@@ -1677,6 +1681,8 @@ describe("cutting outside changes to a budget", () => {
 
     store.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: "ddd4444", checks: "failure" });
     store.appendComment(HUMAN, { issueId: issue, kind: "note", body: "Note before checks" });
+    // The checks are read after the line was routed, so they are news of their own until it names them.
+    routed(store);
     store.recordFailedChecks(
       SYNCER,
       pr,
@@ -1693,7 +1699,7 @@ describe("cutting outside changes to a budget", () => {
 
     // Budget is smaller than the full checks-failed line (which names 6 long checks),
     // but large enough for the counted checks-failed line (which replaces it because those checks are after the cut).
-    const { text } = readOutsideChanges(store, 20).fit(2_200, "bytes", true);
+    const { text } = readOutsideChanges(store, routed(store), 20).fit(2_200, "bytes", true);
     expect(textSize(text, "bytes")).toBeLessThanOrEqual(2_200);
     expect(text).toContain('checks failed: "failure" (6 failed checks)');
     expect(text).toContain("failed_check_list");
@@ -1719,10 +1725,11 @@ describe("cutting outside changes to a budget", () => {
     store.mirror.updateMirrored(SYNCER, "pull_request", pr, { head_commit: "fff6666", checks: "failure" });
     store.recordFailedChecks(SYNCER, pr, [failed("early-check")]);
     for (const tag of tags) store.appendComment(HUMAN, { issueId: issue, kind: "note", body: `${tag} ${"n".repeat(70)}` });
+    routed(store);
     store.recordFailedChecks(SYNCER, pr, [failed("late-check")]);
 
     const budget = 4_000;
-    const start = handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget } }).context;
+    const start = handleEvent({ type: "session-start", projectDir: project, unattended: false, ...PLANNER_SESSION, texts: { withRole: false, budget } }).context;
     expect(textSize(start)).toBeLessThanOrEqual(budget);
     expect(start).toContain('checks failed: "failure" (2 failed checks)');
     expect(start).toContain(tags[0]!);
@@ -1915,17 +1922,17 @@ describe("cutting outside changes to a budget", () => {
           steps++;
           const unit: TextUnit = int(0, 1) === 0 ? "bytes" : "characters";
           const budget = int(2_000, 6_500);
-          const { text, through } = readOutsideChanges(s, 100).fit(budget, unit, true);
+          const { text, told } = readOutsideChanges(s, routed(s), 100).fit(budget, unit, true);
           expect(textSize(text, unit)).toBeLessThanOrEqual(budget);
-          if (through === null) {
+          if (told.length === 0) {
             expect(text).toBe("");
             break;
           }
-          markOutsideChangesTold(s, through);
+          markOutsideChangesTold(s, plannerSession(s), told);
           if (text !== "") texts.push(text);
         }
         expect(steps).toBeLessThan(maxSteps);
-        expect(readOutsideChanges(s, 100).fit().text).toBe("");
+        expect(readOutsideChanges(s, routed(s), 100).fit().text).toBe("");
 
         // Every note and comment is told exactly once.
         for (const marker of expectedMarkers) {

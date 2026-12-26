@@ -22,6 +22,7 @@ import { behindBase, checksOf, docReviewOf, featureBriefOf, heldBaseOf, mergeBas
 import { opensReviews, ordinaryItemsOf, panelChangeOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
 import { LOWEST_REVIEW, pathsAt, type ReviewSuite, reviewTestsAt, stricterReview, suitesOfReview } from "./review-tests.ts";
+import { briefQuestion } from "./questions.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
@@ -117,7 +118,9 @@ export class FeatureReviewService {
     const { store, actor } = this;
     const { feature, ...asked } = validateInput<{ feature: string } & PanelRequest>("feature_brief", featureBriefSchema, input);
     const named = this.requireFeature(feature);
-    const brief = featureBriefOf(store, this.context.projectDir, named);
+    // The hosts of a panel review do not see each other's work, so a reviewer sees its own host's question alone.
+    const asker = actor.kind === "agent" && actor.role === "reviewer" ? actor.host : undefined;
+    const brief = { ...featureBriefOf(store, this.context.projectDir, named), ...briefQuestion(store, { featureId: named.id }, this.context.tmbCommand, asker) };
     const change = panelChangeOf(store, this.context.projectDir, actor, named, brief.tip, asked, blockedBy ?? (takesReview(named) ? undefined : `it is ${named.state}, so it takes no review`));
     const featureRepo = featureDir(store, this.context.projectDir, named);
     const testsOf = (strategy: AskedReview) => reviewTestsAt(store, featureRepo, named, strategy, brief.tip, brief.mergeBase);
@@ -331,7 +334,7 @@ export class FeatureReviewService {
       const dir = featureDir(store, this.context.projectDir, feature);
       const commit = featureTip(dir, feature);
       requireTipTmbMade(store, dir, feature, commit, WAIVER_NOT_RECORDED);
-      // A waived review drops what its strategy adds, so only the tests every review runs count; they compare the tip with the base it holds.
+      // A waived review drops what its strategy adds, so only the tests every review runs count; they may compare the tip with the base it holds.
       const suites = suitesOfReview(store, feature, LOWEST_REVIEW);
       const base = suites.length === 0 ? null : requireTipHoldsBase(store, dir, feature, commit, WAIVER_NOT_RECORDED.notDone);
       const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED).map((task) => task.id);
@@ -369,8 +372,8 @@ export class FeatureReviewService {
 
   /**
    * The pr_tests gate, before a review of `tip` opens and before a pass or a waiver of it is recorded: each of `suites`, in order,
-   * runs in throwaway worktrees at the tip and at the base commit it holds (the outcomes kept for
-   * either reused), and a test that fails on the tip and passed on the base, or is new, refuses
+   * runs in a throwaway worktree at the tip and, unless that run is clean on its own, in one at the base commit it holds (the
+   * outcomes kept for either reused), and a test that fails on the tip and passed on the base, or is new, refuses
    * the call, so no later suite runs. A report tmb cannot read refuses too. Returns false when there is no suite.
    */
   private async runPrTests(suites: readonly ReviewSuite[], feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<boolean> {
@@ -378,7 +381,7 @@ export class FeatureReviewService {
     return suites.length > 0;
   }
 
-  /** Compares one suite at the tip and at the base, and refuses the call when a test regressed. */
+  /** Runs one suite at the tip, compares it with the base where that run is not clean on its own, and refuses the call when a test regressed. */
   private async runSuite(suite: ReviewSuite, feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<void> {
     const setting = suite.strategy === LOWEST_REVIEW ? "pr_tests" : `pr_tests.${suite.strategy}`;
     // A part's own failure is named by its key; the setting's own command needs no word, as every review runs it.

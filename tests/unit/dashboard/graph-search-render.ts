@@ -170,7 +170,7 @@ async function main(): Promise<void> {
   report.afterOpening = state();
   await answer(code(hit(4, "config")));
 
-  await goTo("#/code?area=shop");
+  await goTo("#/code?in=shop");
   report.otherArea = state();
   await answer(outside("shop", "Settings"));
   report.outsideAnswered = state();
@@ -194,7 +194,7 @@ async function main(): Promise<void> {
   held.length = 0;
 
   await type("");
-  await goTo("#/code?area=shop");
+  await goTo("#/code?in=shop");
   await press("ArrowDown");
   report.areaLoading = state();
   await fail();
@@ -217,14 +217,14 @@ async function main(): Promise<void> {
   await type("zz");
   await press("ArrowDown");
   report.chosenInProject = state();
-  await goTo("#/code?area=shop");
+  await goTo("#/code?in=shop");
   await answer(code(hit(5, "zz")));
   await press("Enter");
   report.enterInArea = state();
   await goTo("#/code");
   report.backInProject = state();
   await type("zz");
-  await goTo("#/code?area=shop");
+  await goTo("#/code?in=shop");
   await press("ArrowDown");
   report.chosenInArea = state();
   await clickOn("Remove “in shop” from the search");

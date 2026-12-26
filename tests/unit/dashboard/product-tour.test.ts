@@ -21,11 +21,14 @@ const { MANAGE_LABEL, MANAGED_PAGES } = await load("views", "issues", "ManageMen
 const { ISSUE_TABS } = await load("views", "issues", "IssueList.tsx");
 const { RUN_FILTERS } = await load("views", "runs", "RunsView.tsx");
 const { PULL_REQUEST_FILTERS } = await load("views", "pulls", "PullRequestsView.tsx");
+const { MESSAGE_FILTERS } = await load("views", "messages", "index.ts");
 const { PRESET_GROUPS } = await load("ui", "rangePicking.ts");
 const { MAX_PERIODS } = await load("views", "insights", "period.ts");
 const { modelSummary } = await load("shared", "filters", "modelFilters.ts");
 
 const LIST = ["shared/DataTable.tsx", "shared/filters", "ui/ExpandingSearch.tsx"];
+/** The container an issue's, a task's and a pull request's page share. */
+const CONTAINER = "views/tasks/Section.tsx";
 const SIDE_NAV = "ui/SideNav.tsx";
 const TRAJECTORY_NAMES = Object.values(TRAJECTORY_PAGE_NAME) as string[];
 const MANAGED_NAMES = MANAGED_PAGES.map(({ page }: { page: string }) => PAGE_NAME[page]) as string[];
@@ -38,12 +41,13 @@ const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   overview: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "views/overview", "views/insights/OverviewCharts.tsx"] },
   live: { source: ["views/live"] },
   issues: { source: ["views/issues/ManageMenu.tsx", "views/manage", SIDE_NAV, "views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: [...TRAJECTORY_NAMES, ...MANAGED_NAMES, ...valueNames(ISSUE_TABS)] },
-  issue: { source: ["IssuePage", "IssueEditor", "Timeline", "Composer", "Sidebar", "ChoiceField", "Relationships", "Development", "Section", "remote"].map((name) => `views/issues/${name}.tsx`) },
+  issue: { source: ["IssuePage", "IssueEditor", "Comments", "Composer", "Sidebar", "ChoiceField", "Relationships", "Development", "Section", "remote"].map((name) => `views/issues/${name}.tsx`).concat(CONTAINER, "views/tasks/TasksSection.tsx"), composed: [TRAJECTORY_PAGE_NAME.runs] },
   pulls: { source: ["views/pulls/PullRequestsView.tsx", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, ...valueNames(PULL_REQUEST_FILTERS.find((f: { key: string }) => f.key === "linked_to"))] },
-  pull: { source: ["views/pulls/PullRequestView.tsx", "views/tasks/Section.tsx"] },
+  pull: { source: ["views/pulls/PullRequestView.tsx", "views/issues/Section.tsx", CONTAINER, "views/tasks/TasksSection.tsx"], composed: [TRAJECTORY_PAGE_NAME.runs] },
   tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", SIDE_NAV, ...LIST], composed: TRAJECTORY_NAMES },
-  task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx", "views/tasks/Section.tsx"] },
+  task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx", CONTAINER], composed: [TRAJECTORY_PAGE_NAME.runs] },
   runs: { source: ["views/runs", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, MODEL_BUTTON, ...valueNames(RUN_FILTERS.find((f: { key: string }) => f.key === "kind"))] },
+  messages: { source: ["views/messages", ...LIST], composed: [...valueNames(MESSAGE_FILTERS.find((f: { key: string }) => f.key === "state"))] },
   insights: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "ui/SideNav.tsx", "ui/SettingsMenu.tsx", "views/insights", "ui/RangeCalendar.tsx", "ui/charts/ChartCard.tsx", "shared/filters"], composed: [MODEL_BUTTON, ...PRESET_GROUPS] },
   code: { source: ["views/code", "ui/ExpandingSearch.tsx"] },
 };
@@ -158,7 +162,7 @@ describe("the product tours' steps", () => {
     expect(steps.join(" ")).not.toMatch(/first day|last day|shorten|clear|\bcross\b|\[Save\]/i);
   });
 
-  test.each(Object.keys(TRAJECTORY_PAGE_NAME))("on %s, one step points at the side navigation and names the other three Trajectory pages", (page) => {
+  test.each(Object.keys(TRAJECTORY_PAGE_NAME))("on %s, one step points at the side navigation and names the other Trajectory pages", (page) => {
     const steps = HELP[page]!.filter(({ target }) => target === "sections-dock");
     expect(steps).toHaveLength(1);
     const named = stepParts(steps[0]!.text).filter((part) => part.control).map((part) => part.text);

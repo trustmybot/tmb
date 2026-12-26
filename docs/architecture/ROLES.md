@@ -144,7 +144,7 @@ flowchart TD
 
 **tmb records each session, as a [`sessions`](TRAJECTORY.md#sessions) row with the work it took, and schedules none. It gives every session the same record, and its tools tell the planner what it needs to stay out of another session's way.**
 
-A parallel session is one session with the work it took. The host starts sessions, carries messages between them and lists them.
+A parallel session is one session with the work it took. The host starts sessions and lists them. Messages between them are in [COMMUNICATION.md](COMMUNICATION.md).
 
 - **Example 1.** Two sessions each start a task. Each task has its own branch and worktree, and both read the same open work at session start.
 - **Example 2.** A new task's spec names a file that another open task's spec also names. The task still starts, and the answer names the other task.
@@ -173,7 +173,8 @@ A parallel session is one session with the work it took. The host starts session
 ### What is left to the host
 
 - Starting a session, a worker or a reviewer, and running several at once.
-- Messages between sessions, and each session's end-of-turn report.
+- Each session's end-of-turn report.
+- Messages between sessions of one host. tmb carries its own between planner sessions, on one host or several ([COMMUNICATION.md](COMMUNICATION.md)).
 - The list of running sessions.
 - Permission prompts shown to the user.
 

@@ -5,6 +5,7 @@ import { detectBaseBranch } from "../../workspace/index.ts";
 import { detectChecks } from "../../gates/index.ts";
 import { inGitWorkTree, repoDirOf, scanRepos } from "../../workspace/index.ts";
 import {
+  API_BILLING,
   ACCOUNT_PATTERN,
   ISSUE_REMOTE_PATTERN,
   type LabelList,
@@ -134,7 +135,7 @@ export const settingsSetSchema: InputSchema = {
     },
     role_models: {
       type: "object",
-      description: "Only the user's answer: per host id, the full model ID, optional effort and optional local server base address per subagent role. A host named here has its roles replaced; the other hosts keep theirs.",
+      description: "Only the user's answer: per host id, the full model ID, optional effort and optional local server base address per subagent role; billing api, with max_usd per run, pays from the user's own API key. A host named here has its roles replaced; the other hosts keep theirs.",
       additionalProperties: {
         type: "object",
         additionalProperties: {
@@ -143,6 +144,8 @@ export const settingsSetSchema: InputSchema = {
             model: { type: "string", pattern: NOT_BLANK },
             effort: { type: "string", pattern: NOT_BLANK },
             server: { type: "string", pattern: NOT_BLANK },
+            billing: { type: "string", enum: [API_BILLING] },
+            max_usd: { type: "number", exclusiveMinimum: 0 },
           },
           required: ["model"],
           additionalProperties: false,
@@ -184,7 +187,7 @@ export const settingsSetSchema: InputSchema = {
     pr_tests: {
       type: "object",
       description:
-        "Only on the user's word: {command, report, deep, panel}, a review's tests, run on the feature tip and the base when it opens, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout; {base} and {tip} in it become the two commits. deep and panel, each its own {command, report}, are what those reviews add; with one, the first two may be left out. Replaces the whole setting: pass each part that stays.",
+        "Only on the user's word: {command, report, deep, panel}, a review's tests, run on the feature tip when it opens, then on the base unless clean; one failing only on the tip refuses. command writes a JUnit XML report at report, relative to the checkout; {base} and {tip} in it become the two commits. deep and panel, each its own {command, report}, are what those reviews add; with one, the first two may be left out. Replaces the whole setting: pass each part that stays.",
       additionalProperties: { type: ["string", "object"], pattern: NOT_BLANK, additionalProperties: { type: "string", pattern: NOT_BLANK } },
     },
     types: {

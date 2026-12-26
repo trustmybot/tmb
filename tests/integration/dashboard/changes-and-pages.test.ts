@@ -9,6 +9,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SEED } from "./record.ts";
 import { WEB, api, type ApiFailure, base, type GraphRead, ids, onceBuilt, post, projectDir, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
+import { takeMessages } from "../../lib/record.ts";
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 import type { FileResult } from "../../../src/dashboard/graph/code-graph-types.ts";
 import type { IssueDetail, TaskDetail } from "../../../src/dashboard/web/api/index.ts";
@@ -187,13 +188,13 @@ describe("every page shows its data", () => {
   });
 
   test("one issue: body, notes, the newest decision, and tasks", async () => {
-    await show(`#/issues/${ids.issueId}`, "Add a dark mode switch", "dark mode", SEED.note, SEED.oldDecision, "Earlier decision", "Newest decision", SEED.taskTitle, "0 / 1");
+    await show(`#/issues/${ids.issueId}`, "Add a dark mode switch", "dark mode", SEED.note, SEED.oldDecision, "Earlier decision", "Newest decision", SEED.taskTitle, "0 of 1 done");
     expect(root.textContent).not.toContain(SEED.featureName);
   });
 
   test("one mirrored issue: the remote's author, address and opened time, and its comment's", async () => {
     await show(`#/issues/${ids.mirroredIssueId}`, SEED.mirroredTitle, `opened on Mar 1, 2025 by ${SEED.mirroredAuthor}`, "mirrored from", "o/r#7", "tmb's syncer");
-    await show(`#/issues/${ids.mirroredIssueId}`, SEED.comment, SEED.commentAuthor, "commented on the remote on Mar 1, 2025", "mirrored comment");
+    await show(`#/issues/${ids.mirroredIssueId}`, SEED.comment, SEED.commentAuthor, "Mirrored comment", "Mar 1, 2025");
     expect(root.textContent).not.toContain("undefined");
   });
 
@@ -202,8 +203,8 @@ describe("every page shows its data", () => {
     expect(root.textContent).not.toContain(SEED.featureName);
   });
 
-  test("one task: spec, and a timeline of its worker run and its check commands with their output, without the review that did not cover it", async () => {
-    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Timeline", "Work 1", "stopped", "Not in a pull request yet");
+  test("one task: spec, and the runs and gates of its worker run and its check commands with their output, without the review that did not cover it", async () => {
+    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Runs & Gates", "Work 1", "stopped", "Not in a pull request yet");
     for (const gone of [SEED.featureName, SEED.branch, "review covering"]) expect(root.textContent).not.toContain(gone);
   });
 
@@ -266,11 +267,12 @@ describe("every page shows its data", () => {
     expect(dom().document.title).toStartWith("Overview");
   });
 
-  test("code: folders, then a file's functions, then one function", async () => {
+  test("code: the areas, folders, then a file's functions, then one function", async () => {
     // Built first: query-core polls only when it was first loaded with a window, which another file of the
     // run may have done without. graph-builds.test.ts shows the page wait for a build, in its own process.
     await onceBuilt(() => realFetch(new URL("api/graph/tree?path=.", base)));
-    await show("#/code", "Code Graph", "3 functions", "From the graph of main", "Files per Language", "Treemap", "Dependency graph");
+    await show("#/code", "Code Graph", "No areas yet", "From the graph of main");
+    await show("#/code/files", "3 functions", "From the graph of main", "Files per Language", "Treemap");
     // The tests' types have no DOM library, so the queries used here are typed by hand.
     type Found = { getAttribute(name: string): string | null; textContent: string | null; querySelectorAll(selector: string): ArrayLike<Found>; };
     const page = root as unknown as { querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Found | null };
@@ -287,12 +289,12 @@ describe("every page shows its data", () => {
     expect(languages).toEqual(["TypeScript: TypeScript1", "no language: no language1"]);
     expect(page.querySelectorAll('[aria-label="Files per language"] [role="progressbar"]').length).toBe(2);
     // The counts are the whole repo's: a folder below the top does not show them.
-    await show("#/code?dir=src", "theme.ts");
+    await show("#/code/files?dir=src", "theme.ts");
     expect(page.querySelector("[data-language]")).toBeNull();
     expect(cells('tr[data-path="src/theme.ts"]')).toEqual(["theme.ts", "—", "3", "typescript", "—"]);
     expect(current()).toBe("src");
-    // The file page: its dependency graph, then one row per named function, its callbacks folded in.
-    await show("#/code?file=src/theme.ts", "Dependency graph", "Direct dependents", "Used by", "Functions and types", "toggleTheme", "pick", "+1 callback", "3 functions in this file");
+    // The file page: the files around it, then one row per named function, its callbacks folded in.
+    await show("#/code?file=src/theme.ts", "Code Graph", "Direct dependents", "Used by", "Functions and types", "toggleTheme", "pick", "+1 callback", "3 functions in this file");
     expect(root.textContent).not.toContain("callback of `map`");
     const theme = await api<GraphRead<FileResult>>("graph/file?path=src/theme.ts");
     const pick = theme.symbols.find((s) => s.qualifiedName === "pick")!;
@@ -301,6 +303,12 @@ describe("every page shows its data", () => {
 
   test("code: the Databases part says when the project has no SQL table", async () => {
     await show("#/code/databases", "Databases", "No SQL tables in this project");
+  });
+
+  test("messages: one line while sessions sent none, and an address of a thread the record lacks is not found", async () => {
+    await show("#/messages", "No messages yet");
+    expect(dom().document.title).toStartWith("Messages");
+    expect((await realFetch(new URL("api/messages/01M00000000000000000000000", base))).status).toBe(404);
   });
 
   // Last in the file's order: the pages are done once it runs.
@@ -319,5 +327,57 @@ describe("every page shows its data", () => {
       process.off("unhandledRejection", record);
     }
     expect(errors).toEqual([]);
+  });
+});
+
+// After the pages, which show a record with no messages.
+describe("the user's notice", () => {
+  test("sends the user's notice to every planner session, one opened later too, and ends it; each refusal says why", async () => {
+    const opened = openProjectStore(projectDir(), { create: false });
+    if (!opened.ok) throw opened.error;
+    const { store } = opened;
+    try {
+      const planner = (hostSessionId: string) => store.openSession({ host: "claude-code", hostSessionId, role: "planner" });
+      const first = planner("broadcast-1");
+      const t = { "x-tmb-token": await token() };
+      const failed = async (res: Response) => [res.status, ((await res.json()) as ApiFailure).error];
+      const text = { text: "Stop starting tasks" };
+      expect(await failed(await post("broadcasts", text))).toEqual([403, "forbidden"]);
+      expect(await failed(await post("broadcasts", text, { origin: "https://evil.example", "x-tmb-token": "0".repeat(64) }))).toEqual([403, "forbidden"]);
+      expect(await failed(await realFetch(new URL("api/broadcasts", base), { method: "POST", headers: { ...t, host: "evil.example:80", "content-type": "application/json" }, body: JSON.stringify(text) }))).toEqual([403, "forbidden_host"]);
+      for (const body of [{}, { text: " " }, { text: 7 }, { text: "x".repeat(4_001) }]) expect(await failed(await post("broadcasts", body, t))).toEqual([400, "invalid_input"]);
+      expect(store.messages.activeNotices()).toEqual([]);
+
+      const sent = await post("broadcasts", text, t);
+      expect(sent.status).toBe(200);
+      const { id, ...rest } = (await sent.json()) as { id: string; state: string };
+      expect(rest).toEqual({ state: "active" });
+      expect(store.messages.get(id)).toMatchObject({ fromSession: null, createdBy: { kind: "human" } });
+      for (const session of [first, planner("broadcast-2")]) expect(takeMessages(store, session)).toContain(`Notice ${id} from the user: "Stop starting tasks"`);
+      expect(await api<object>(`messages/${id}`)).toMatchObject({ thread: { sender: { is_user: true }, state: "active" } });
+
+      expect(await failed(await post(`broadcasts/${id}/end`, {}))).toEqual([403, "forbidden"]);
+      const end = await post(`broadcasts/${id}/end`, {}, t);
+      expect([end.status, await end.json()]).toEqual([200, { id, state: "lifted" }]);
+      expect(await failed(await post(`broadcasts/${id}/end`, {}, t))).toEqual([409, "refused"]);
+      expect(await failed(await post("broadcasts/missing/end", {}, t))).toEqual([404, "not_found"]);
+      expect(takeMessages(store, first)).toContain(`The user ended notice ${id}`);
+
+      const { id: old } = (await (await post("broadcasts", { text: "Hold merges" }, t)).json()) as { id: string };
+      for (const [body, answer] of [
+        [{ text: " ", replaces: old }, [400, "invalid_input"]],
+        [{ text: "x".repeat(4_001), replaces: old }, [400, "invalid_input"]],
+        [{ text: "Merge again", replaces: 7 }, [400, "invalid_input"]],
+        [{ text: "Merge again", replaces: id }, [409, "refused"]],
+        [{ text: "Merge again", replaces: "missing" }, [404, "not_found"]],
+      ] as const) expect(await failed(await post("broadcasts", body, t))).toEqual([...answer]);
+      expect(store.messages.activeNotices().map((notice) => notice.id)).toEqual([old]);
+      const replaced = (await (await post("broadcasts", { text: "Merge again", replaces: old }, t)).json()) as { id: string };
+      expect(store.messages.activeNotices().map((notice) => notice.id)).toEqual([replaced.id]);
+      expect(await api<object>("messages")).toMatchObject({ from_user: [{ id: replaced.id, state: "active" }, { id: old, state: "lifted" }, { id, state: "lifted" }] });
+      expect(await api<object>("broadcasts")).toEqual({ text_max: 4_000 });
+    } finally {
+      store.close();
+    }
   });
 });

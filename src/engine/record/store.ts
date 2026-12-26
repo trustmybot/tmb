@@ -23,6 +23,7 @@ import {
   type SettingChange,
   SettingChangeRepository,
 } from "./audit.ts";
+import { DeliveryRepository } from "./deliveries.ts";
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
@@ -48,6 +49,7 @@ import {
   type SearchHit,
 } from "./issues.ts";
 import { LabelRepository } from "./labels.ts";
+import { MessageRepository } from "./messages.ts";
 import { MilestoneRepository } from "./milestones.ts";
 import { MirrorRepository } from "./mirror.ts";
 import { PriceRepository } from "./prices.ts";
@@ -56,12 +58,14 @@ import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests,
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { PendingChangeRepository } from "./pending-changes.ts";
+import { QuestionRepository } from "./questions.ts";
 import { RemoteGuardRepository } from "./remote-guards.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import type { UsualDuration } from "./run-durations.ts";
 import type { HostProcess, HostRunReading } from "./host-report.ts";
-import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
+import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage, type StartOptions } from "./runs.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
+import { SessionWorkRepository } from "./session-work.ts";
 import type { ModelUsage } from "./usage.ts";
 import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
@@ -87,9 +91,11 @@ export * from "./tasks.ts";
 export * from "./usage.ts";
 
 export { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
-/** The key under which the record keeps the newest event the planner was told of as a change made outside its chat. */
+/** The key under which the record keeps the newest event up to which the changes made outside the planners' chats, and those that wait for the remote, were routed to their sessions. */
+export const ROUTED_KEY = "routed_through";
+/** The key an older tmb kept the newest event under that it told any planner of: the first routing starts there and removes it. */
 export const PLANNER_TOLD_KEY = "planner_told_through";
-/** The key under which the record keeps the newest event up to which the planner was told of the changes that wait for the remote. */
+/** The key an older tmb kept the newest event under up to which it told any planner of the changes that wait for the remote: the first routing starts them there and removes it. */
 export const PENDING_TOLD_KEY = "pending_told_through";
 /**
  * The key under which the record remembers that tmb wrote the project's config file once, so a
@@ -109,6 +115,8 @@ export class Store {
   readonly tasks: TaskRepository;
   readonly features: FeatureRepository;
   readonly runs: RunRepository;
+  /** The questions roles asked the planner in the middle of a run (trustmybot/tmb#1167). */
+  readonly questions: QuestionRepository;
   readonly reviews: ReviewRepository;
   readonly settingChanges: SettingChangeRepository;
   readonly roleChanges: RoleChangeRepository;
@@ -136,6 +144,12 @@ export class Store {
   readonly remoteGuards: RemoteGuardRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
+  /** Which sessions work on an issue or a pull request, or did before (trustmybot/tmb#1146). */
+  readonly sessionWork: SessionWorkRepository;
+  /** The messages between planner sessions (trustmybot/tmb#1146). */
+  readonly messages: MessageRepository;
+  /** What each planner session is to be told of, and whether it was. */
+  readonly deliveries: DeliveryRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
   readonly docs: DocRepository;
   /** The agents, skills, tool servers and host plugins a project added to its team (trustmybot/tmb#468). */
@@ -153,6 +167,7 @@ export class Store {
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
     this.runs = new RunRepository(this.log, this.prices);
+    this.questions = new QuestionRepository(this.log);
     this.reviews = new ReviewRepository(this.log);
     this.settingChanges = new SettingChangeRepository(this.log);
     this.roleChanges = new RoleChangeRepository(this.log);
@@ -169,6 +184,9 @@ export class Store {
     this.pendingChanges = new PendingChangeRepository(this.log);
     this.remoteGuards = new RemoteGuardRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
+    this.sessionWork = new SessionWorkRepository(this.log);
+    this.messages = new MessageRepository(this.log);
+    this.deliveries = new DeliveryRepository(this.log);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);
   }
@@ -182,12 +200,17 @@ export class Store {
     return path.dirname(this.db.filename);
   }
 
-  /** The id of the newest event the planner was told of; null before it was first told. */
+  /** The id of the newest event up to which outside changes and those that wait for the remote were routed; null before the first routing. */
+  routedThrough(): string | null {
+    return this.toldThrough(ROUTED_KEY);
+  }
+
+  /** The id of the newest event an older tmb told a planner of; null in a record it never told one from, and once the changes since were routed. */
   plannerToldThrough(): string | null {
     return this.toldThrough(PLANNER_TOLD_KEY);
   }
 
-  /** The id of the newest event up to which the planner was told of the changes that wait for the remote; null before it was first told. */
+  /** The id of the newest event up to which an older tmb told a planner of the changes that wait for the remote; null when it never did, and once those since were routed. */
   pendingToldThrough(): string | null {
     return this.toldThrough(PENDING_TOLD_KEY);
   }
@@ -197,14 +220,12 @@ export class Store {
     return row ? (JSON.parse(row.value) as string) : null;
   }
 
-  /** Marks every event up to `eventId` as told to the planner. Not an event: it changes nothing in the record. */
-  setPlannerToldThrough(eventId: string): void {
-    this.setToldThrough(PLANNER_TOLD_KEY, eventId);
-  }
-
-  /** Marks what became of the changes that wait for the remote as told to the planner up to `eventId`. Not an event either. */
-  setPendingToldThrough(eventId: string): void {
-    this.setToldThrough(PENDING_TOLD_KEY, eventId);
+  /** Marks the outside changes and those that wait for the remote as routed up to `eventId`, in place of the positions an older tmb kept. Not an event: it changes nothing in the record. */
+  setRoutedThrough(eventId: string): void {
+    this.log.write(() => {
+      this.setToldThrough(ROUTED_KEY, eventId);
+      this.db.query("DELETE FROM meta WHERE key IN (?, ?)").run(PLANNER_TOLD_KEY, PENDING_TOLD_KEY);
+    });
   }
 
   private setToldThrough(key: string, eventId: string): void {
@@ -250,6 +271,7 @@ export class Store {
   recentEventKinds(limit: number): string[] { return this.log.recentEventKinds(limit); }
   firstEntryAt(): string | null { return this.log.firstEntryAt(); }
   outsideEvents(afterId: string, kinds: readonly RecordKind[]): StoredEvent[] { return this.log.outsideEvents(afterId, kinds); }
+  eventsById(ids: readonly string[]): StoredEvent[] { return this.log.eventsById(ids); }
   newestEventId(): string | null { return this.log.newestEventId(); }
   rebuildProjections(): void { this.log.rebuildProjections(); }
   /**
@@ -339,7 +361,7 @@ export class Store {
   // --- host sessions --------------------------------------------------------------------
 
   openSession(session: NewSession): string { return this.sessions.openSession(session); }
-  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean { return this.sessions.endSession(host, hostSessionId, cost); }
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared?: boolean): boolean { return this.sessions.endSession(host, hostSessionId, cost, cleared); }
   endSessionTurn(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean { return this.sessions.endTurn(host, hostSessionId, cost); }
   sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
   getSession(id: string): Session | null { return this.sessions.getSession(id); }
@@ -378,7 +400,7 @@ export class Store {
   boundAgentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.boundAgentRun(role, host, hostAgentId); }
   unboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null { return this.runs.unboundOpenRun(role, host, sessionId); }
   boundAgentId(id: string): string | null { return this.runs.boundAgentId(id); }
-  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string): void { this.runs.bindRunAgent(actor, id, hostAgentId, startId); }
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string, options?: StartOptions): void { this.runs.bindRunAgent(actor, id, hostAgentId, startId, options); }
   runOfStart(startId: string): Run | null { return this.runs.runOfStart(startId); }
   setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen?: boolean): void { this.runs.setHostReport(actor, id, reading, process, workOpen); }
   hasLaterRun(run: Run): boolean { return this.runs.hasLaterRun(run); }

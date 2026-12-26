@@ -178,9 +178,9 @@ describe("Live activity", () => {
 
 test("an issue's page and an old filtered link name the user User, never by the stored kind", () => {
   const [issue, list] = render([
-    { hash: `#/issues/${ids.issueId}`, texts: ["recorded a decision", "Participants"], selectors: ["[data-comment]"] },
+    { hash: `#/issues/${ids.issueId}`, texts: ["Newest decision", "Participants"], selectors: ["[data-comment]"] },
     { hash: "#/issues?state=closed&author=human", texts: ["Fix the login typo", "User"] },
   ]);
-  expect(issue!.found["[data-comment]"]!.some((text) => text.includes("Userrecorded a decision"))).toBe(true);
+  expect(issue!.found["[data-comment]"]!.some((text) => text.includes("decisionUser"))).toBe(true);
   for (const { text } of [issue!, list!]) expect(text.replaceAll("needs-human", "")).not.toMatch(/human/i);
 });

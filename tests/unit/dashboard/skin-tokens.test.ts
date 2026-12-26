@@ -47,7 +47,7 @@ const SCANNED = ["views", "shared", "ui"].flatMap((dir) => sources(path.join(WEB
 describe("the views, shared pieces and ui take every colour and radius from the skin", () => {
   test("the scan reads the code graph's views, the issue and task pages, and the shared pieces", () => {
     const names = SCANNED.map((f) => path.relative(WEB, f));
-    for (const name of ["views/code/DepGraph.tsx", "views/code/FolderTreemap.tsx", "views/issues/Timeline.tsx", "views/tasks/TaskPage.tsx", "shared/Avatar.tsx", "ui/DigitalRain.tsx"]) {
+    for (const name of ["views/code/DepGraph.tsx", "views/code/FolderTreemap.tsx", "views/issues/Comments.tsx", "views/tasks/TaskPage.tsx", "shared/Avatar.tsx", "ui/DigitalRain.tsx"]) {
       expect(names).toContain(name);
     }
   });
@@ -130,7 +130,7 @@ describe("the code graph's colours come from one named palette with a day and a 
     expect(languageSwatch(99)).toBe(LANGUAGE_SWATCHES.at(-1));
   });
 
-  test("the dependency graph names each language beside its swatch and each edge kind beside its line style", async () => {
+  test("the file graph names each language beside its swatch and each edge kind beside its line style", async () => {
     global.window = { location: { hash: "#/code" }, addEventListener() {}, removeEventListener() {} };
     const { DepGraph } = await import(path.join(CODE, "DepGraph.tsx"));
     const { graphQuery } = await import(path.join(CODE, "navigation.tsx"));
@@ -551,6 +551,27 @@ describe("the skin's reported defects stay fixed", () => {
     const label = /\.tmb-tab > span:last-child \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
     expect(label).not.toMatch(/text-overflow|white-space:\s*nowrap/);
     expect(label).toMatch(/text-wrap:\s*balance/);
+  });
+
+  test.each([375, 360])("in a window %ipx wide, every tab bar name fits its tile whole and stands apart from the next", async (width) => {
+    const { TABS } = await import(path.join(WEB, "App.tsx"));
+    const rule = (selector: string) => new RegExp(`${selector} \\{[^}]*\\}`).exec(SKIN)![0];
+    const px = (css: string, property: string) => Number(new RegExp(`${property}:[^;]*?([\\d.]+)px;`).exec(css)![1]);
+    const [nav, bar, tab] = [rule("  \\.tmb-nav"), rule("  \\.tmb-tabbar"), rule("  \\.tmb-tab")];
+    const narrow = /@media \(max-width: (\d+)px\) \{\s*\.tmb-tab \{[^}]*letter-spacing: (-[\d.]+)em/.exec(SKIN)!;
+    const spacing = width <= Number(narrow[1]) ? Number(narrow[2]) : Number(/letter-spacing: (-[\d.]+)em/.exec(tab)![1]);
+    const BAR_BORDERS = 2;
+    const tile = (width - 2 * px(nav, "padding-inline") - 2 * px(bar, "padding") - BAR_BORDERS) / TABS.length;
+    const JETBRAINS_MONO_ADVANCE = 0.6;
+    const CLEAR_GAP_PX = 4;
+    const oneWordALine = /@media \(max-width: (\d+)px\) \{\s*\.tmb-tab > span:last-child \{\s*width: min-content;/.exec(SKIN)!;
+    expect(width).toBeLessThanOrEqual(Number(oneWordALine[1]));
+    expect(SKIN).toMatch(/\.tmb-tab > span:last-child \{[^}]*overflow-wrap: break-word;/);
+    const nameWidths = TABS.map(([, name]: readonly [string, string]) => Math.max(...name.split(" ").map((word) => word.length)) * px(tab, "font-size") * (JETBRAINS_MONO_ADVANCE + spacing));
+    expect(tab).toContain("border-block:");
+    expect(Math.max(...nameWidths)).toBeLessThanOrEqual(tile);
+    const gaps = nameWidths.slice(1).map((own: number, i: number) => tile - (own + nameWidths[i]) / 2);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(CLEAR_GAP_PX);
   });
 
   test("the language swatch takes its radius from the chip", () => {

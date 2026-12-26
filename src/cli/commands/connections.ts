@@ -1,0 +1,18 @@
+// The project's running tool servers, as the engine's rule for an open session reads them.
+import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
+import type { ProjectConnections } from "../../engine/index.ts";
+import type { Updater } from "../updates/index.ts";
+
+/** The hosts whose tool server names its session (at its start or from its calls): only their sessions can be told live from a lease. */
+export function namingHostsOf(adapters: readonly HostAdapter[] = HOST_ADAPTERS): string[] {
+  return adapters.filter((adapter) => adapter.toolServerSessionId !== undefined || adapter.toolCallSessionId !== undefined).map((adapter) => adapter.id);
+}
+
+/** Reads the connections the leases of `updater` name for a project. */
+export function connectionsOf(updater: Pick<Updater, "connections">): ProjectConnections {
+  const namingHosts = namingHostsOf();
+  return (projectDir) => {
+    const held = updater.connections(projectDir);
+    return held && { sessions: held.sessions.map(({ host, id }) => ({ host, hostSessionId: id })), unnamed: held.unnamed, namingHosts };
+  };
+}

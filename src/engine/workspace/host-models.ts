@@ -11,6 +11,8 @@ export type HostModelRules = {
   takesNoEffort?: boolean;
   /** Whether the host can run a role on a model a local server serves (`server` in `role_models` or `--server` on `tmb role start`). */
   takesServer?: boolean;
+  /** Whether tmb can start the host on the user's own API key (`billing` in `role_models` or `--billing` on `tmb role start`). */
+  takesApiKey?: boolean;
   /** The efforts the host takes; an effort named for one start that is not among them is refused. Left out, the host's own command judges it. */
   efforts?: readonly string[];
   /** Whether a model's name is a full id, which a run's reported model can be compared with, and not an alias. Left out, every name is one. */
@@ -19,6 +21,15 @@ export type HostModelRules = {
 
 const hosts = new Map<string, HostModelRules>();
 const names = new Map<string, string>();
+const startOnly = new Set<string>();
+
+/** Records that host `id` gives tmb no way to tell a planner's session its news at each turn, so one hears of it at its start alone. */
+export function registerNewsAtStartOnly(id: string): void {
+  startOnly.add(id);
+}
+
+/** Whether a planner's session on the host is told its news at each turn; true for a host that said nothing. */
+export const hearsAtTurns = (id: string): boolean => !startOnly.has(id);
 
 /** Records the display name of host `id`, for a question that names the host to the Human. */
 export function registerHostName(id: string, name: string): void {
@@ -53,6 +64,11 @@ export function hostTakesEffort(id: string): boolean {
 /** Whether host `id` can run a role on a local server; false for a host that says nothing of it. */
 export function hostTakesServer(id: string): boolean {
   return hosts.get(id)?.takesServer === true;
+}
+
+/** Whether tmb can start host `id` on the user's own API key; false for a host that says nothing of it. */
+export function hostTakesApiKey(id: string): boolean {
+  return hosts.get(id)?.takesApiKey === true;
 }
 
 /** The efforts host `id` takes, or null while it lists none. */

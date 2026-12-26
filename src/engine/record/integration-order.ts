@@ -3,10 +3,10 @@
 // whether the record's evidence clears it for the Human's merge decision and why not. Order and clearance
 // are separate: a branch keeps its place whatever its reasons. It reads only: nothing is queued, merged
 // or written, and no remote check or branch protection is read.
-import { type FeatureDependency, type FeaturePrerequisites, featurePrerequisites, OPEN_FEATURE_STATES, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
+import { type FeatureDependency, type FeaturePrerequisites, featurePrerequisites, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
 import { type Feature, type Panel, panelAt } from "./features.ts";
 import type { Review, Store } from "./store.ts";
-import { UNCERTAIN_STAGE } from "./values.ts";
+import { OPEN_FEATURE_STATES, UNCERTAIN_STAGE } from "./values.ts";
 
 /** One open feature branch in its group's order, 1-based; ready, cleared on the record's evidence, only with no reason against it. */
 export type IntegrationEntry = { feature: string; position: number; ready: boolean; reasons: string[] };

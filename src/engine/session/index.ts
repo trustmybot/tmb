@@ -14,8 +14,16 @@ export { hasWithheldTitle, type PostRow, postRow, quoted, reviewWriterOf, strang
 export { accountBelongs } from "./account-role.ts";
 export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, STALL_JUDGMENTS, STALLED_RUNS_MAX, type StalledRun, stalledAmong, stalledRunLine, stalledRuns, stalledRunsPart, type StallJudgment } from "./stalled-runs.ts";
-export { markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
-export { markPendingNewsTold, PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
+export { type ChangeFacts, changeFacts, markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
+export { type ConnectionReader, type Connections, type LiveSignal, openRuns, type ProjectConnections, type RunSigns, runSigns, sessionLiveness, type SessionRun } from "./liveness.ts";
+export { routeOutsideChanges } from "./routing.ts";
+export { plannerSessionsNow, type SessionSigns, signsOf } from "./open-sessions.ts";
+export { ADDRESS_MAX, continueCleared, keepHostName, type ListedSession, listSessions, oneWordName, readHostNames, renameSession, type SessionNames } from "./addresses.ts";
+export { type ActAnswer, type ListAnswer, MESSAGE_TEXT_MAX, messageActs, type Named, type ShownMessage, type ThreadAnswer } from "./message-acts.ts";
+export { endUserNotice, sendUserNotice, type UserNotice } from "./user-notices.ts";
+export { isHolderGone, type MessageStep, messageSteps, readersOf } from "./message-reads.ts";
+export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages } from "./message-news.ts";
+export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
 export { plannerTurnOn, reviewsHere } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";

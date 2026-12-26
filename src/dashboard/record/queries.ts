@@ -5,6 +5,11 @@ import type { Database } from "bun:sqlite";
 import {
   type ActivitySource,
   type Actor,
+  type Connections,
+  runLastEventAt,
+  runSigns,
+  sessionLiveness,
+  type SessionSigns,
   DONE,
   type ExceptionCause,
   type FeatureTipOf,
@@ -51,7 +56,7 @@ import { type AmountRow, type BilledAmount, billedAmountOf, type HeldAmount, hel
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
 import { type ChangeImpact, changeImpactOf, type ExploredRun, type Pivot, type PivotMeasure, pivotOf, type PivotResult } from "./explore.ts";
 import { type Intent, intentFilter, keepsIntents, type WorkIntents, workIntents, type WorkRef } from "./intents.ts";
-import { type FailedRemoteCheck, failedRemoteCheckCount, failedRemoteChecks, type LinkedTask } from "./failed-checks.ts";
+import { type FailedRemoteCheck, failedRemoteCheckCount, failedRemoteChecks, failedRemoteChecksOfTask, type LinkedTask } from "./failed-checks.ts";
 import {
   addDays,
   amountChange,
@@ -159,8 +164,9 @@ import {
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
-import { type Connections, latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork, runSigns, sessionLiveness } from "./live-work.ts";
-import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup } from "./pull-request-reads.ts";
+import { latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork } from "./live-work.ts";
+import { type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
+import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
@@ -278,7 +284,7 @@ const COMMENT_SQL = "SELECT d.*, r.url AS remote FROM comments d LEFT JOIN remot
  * it by its number on the same remote.
  */
 const ISSUE_PULL_REQUEST_SQL = `
-SELECT p.id, p.url, p.draft, p.checks,
+SELECT p.id, p.url, p.title, p.draft, p.checks,
   ${PULL_REQUEST_STATE_SQL} AS state
 FROM pull_requests p
 JOIN issues i ON i.id = ?
@@ -335,7 +341,7 @@ const RUN_HOST = "COALESCE(r.host, (SELECT s.host FROM sessions s WHERE s.id = r
 const LIVE_RUN_SQL = `
 SELECT r.id, r.session_id, f.id AS feature_id, r.role, ${RUN_HOST} AS host, r.model, r.requested_model, r.effort, r.task_id, t.title AS task_title,
   ${RUN_ISSUE_COLUMNS}, r.started_at,
-  max(r.started_at, COALESCE((SELECT max(at) FROM events WHERE record_id = r.id), ''), COALESCE((SELECT max(created_at) FROM gate_decisions WHERE run_id = r.id), '')) AS last_event_at${RUN_FROM}`;
+  ${runLastEventAt("r")} AS last_event_at${RUN_FROM}`;
 const LIVE_TASK_SQL = `
 SELECT t.id, t.title, t.state, t.issue_id, i.title AS issue_title, t.feature_id, t.commit_sha, nullif(p.path, '.') AS repo,
   r.id AS run_id, r.role AS run_role, ${RUN_HOST} AS run_host, r.outcome AS run_outcome, r.ended_at AS run_ended_at
@@ -453,6 +459,8 @@ function tokenTotalOf(runs: Row[]): TaskTokenTotal {
   const measured = runs.map(usageOf).filter((usage) => usage !== null);
   return { total: measured.length === 0 ? null : measured.reduce((sum, { total }) => sum + total, 0), runs: runs.length, notMeasured: runs.length - measured.length };
 }
+
+const usageOfRuns = (runs: Row[]): TasksUsage => ({ tokens: tokenTotalOf(runs), amount: taskAmountOf(runs.map(runAmount)) });
 
 /**
  * Sums stored costs per model, in TypeScript over runCostOf so the v25 shape and the plugin's flat
@@ -1282,8 +1290,7 @@ export class RecordQueries {
       pull_requests: this.all(ISSUE_PULL_REQUEST_SQL, id).map((r) => ({ ...r, draft: r.draft === 1 })),
       comments,
       decision_in_force: decision?.id ?? null,
-      tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map(taskRow),
-      task_groups: this.taskGroups(id),
+      ...this.taskGroups(id),
       milestones: this.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone),
     };
   }
@@ -1319,9 +1326,9 @@ export class RecordQueries {
   }
 
   /** Tasks as the Tasks page lists them: their totals, the pull request each is bound to, their failed remote checks and when each was closed. */
-  private listedTasks(tasks: Row[], checks: ReturnType<typeof failedRemoteChecks>, closings: Row[], boundTo = this.bindings(tasks, closings)): Row[] {
+  private listedTasks(tasks: Row[], checks: ReturnType<typeof failedRemoteChecks>, closings: Row[], boundTo = this.bindings(tasks, closings), branchReviews = this.branchReviewsOfTasks()): Row[] {
     const closedAt = new Map(closings.map((task) => [task.id, task.at]));
-    return this.withRemoteChecks(this.withTotals(withPullRequests(tasks, boundTo)), checks).map((task) => ({ ...task, closed_at: closedAt.get(task.id) ?? null }));
+    return this.withRemoteChecks(this.withTotals(withPullRequests(tasks, boundTo), branchReviews), checks).map((task) => ({ ...task, closed_at: closedAt.get(task.id) ?? null }));
   }
 
   /** The tasks given, each with how `checks` tie it to a failed remote check: one may come from it, or it fixes one. */
@@ -1343,15 +1350,16 @@ export class RecordQueries {
     return reviewsOf;
   }
 
-  /** The tasks given, each with the tokens and the amount of its runs, those of the branch reviews that covered it included. */
-  private withTotals(tasks: Row[], branchReviews = this.branchReviewsOfTasks()): Row[] {
-    const runsOf = new Map<unknown, Row[]>(tasks.map((task) => [task.id, []]));
+  /** The runs behind each task given, those of the branch reviews that covered it included: a run that served several has a row for each. */
+  private runsBehind(tasks: Row[], branchReviews: BranchReviewsOfTasks): Row[] {
     const reviewerRuns = tasks.flatMap((task) => (branchReviews.get(String(task.id)) ?? []).map((review) => [task.id, review.runId]));
-    for (const run of this.all(TASK_RUNS_SQL, JSON.stringify([...runsOf.keys()]), JSON.stringify(reviewerRuns))) runsOf.get(run.task_id)!.push(run);
-    return tasks.map((task) => {
-      const runs = runsOf.get(task.id)!;
-      return { ...task, tokens: tokenTotalOf(runs), amount: taskAmountOf(runs.map(runAmount)) };
-    });
+    return this.all(TASK_RUNS_SQL, JSON.stringify(tasks.map((task) => task.id)), JSON.stringify(reviewerRuns));
+  }
+
+  /** The tasks given, each with the tokens and the amount of its runs. */
+  private withTotals(tasks: Row[], branchReviews: BranchReviewsOfTasks): Row[] {
+    const runsOf = Map.groupBy(this.runsBehind(tasks, branchReviews), (run) => run.task_id);
+    return tasks.map((task) => ({ ...task, ...usageOfRuns(runsOf.get(task.id) ?? []) }));
   }
 
   /** The runs given, each with its amount as the pages show it in place of the columns it is read from. */
@@ -1381,8 +1389,6 @@ export class RecordQueries {
   taskDetail(id: string): Row | null {
     const task = this.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
-    const checks = failedRemoteChecks(this.store);
-    const names = (tasks: LinkedTask[]) => tasks.some((each) => each.id === id);
     const branchReviews = this.branchReviewsOfTasks();
     const sharedWith = new Map((branchReviews.get(id) ?? []).map((review) => [review.id, review.sharedWith]));
     return {
@@ -1390,8 +1396,7 @@ export class RecordQueries {
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow)),
       reviews: this.all(TASK_REVIEW_SQL, id, JSON.stringify([...sharedWith.keys()])).map((r) => ({ ...shape(r, { findings: [] }), shared_with: sharedWith.get(String(r.id)) ?? r.shared_with, run: this.runById(r.run_id) })),
-      failed_checks: checks.filter((check) => names(check.may_come_from)),
-      fixes: checks.filter((check) => names(check.fixed_by)),
+      ...failedRemoteChecksOfTask(this.store, id),
     };
   }
 
@@ -1420,7 +1425,7 @@ export class RecordQueries {
   }
 
   /** The tasks bound to a pull request, and how each issue it closes or serves shares its tasks out between this pull request and others. */
-  private pullRequestTasks(pullRequest: { id: string; task_id: string | null; feature_id: string | null }, closedIssues: string[]): Pick<PullRequestDetail, "tasks" | "issue_tasks"> {
+  private pullRequestTasks(pullRequest: { id: string; task_id: string | null; feature_id: string | null }, closedIssues: string[]): Pick<PullRequestDetail, "tasks" | "tasks_usage" | "issue_tasks"> {
     const ofIssues = this.all(
       "SELECT t.id, t.issue_id, t.feature_id, t.commit_sha, t.state FROM tasks t WHERE t.issue_id IN (SELECT issue_id FROM tasks WHERE id = ?1 OR feature_id = ?2 UNION SELECT value FROM json_each(?3)) ORDER BY t.id",
       pullRequest.task_id as string,
@@ -1434,7 +1439,7 @@ export class RecordQueries {
     const counted = Map.groupBy(ofIssues.filter((task) => task.state !== ABANDONED), (task) => String(task.issue_id));
     const issues = new Map(this.all("SELECT i.id, i.title, i.state FROM issues i WHERE i.id IN (SELECT value FROM json_each(?))", JSON.stringify(issueIds)).map((issue) => [String(issue.id), issue]));
     return {
-      tasks: this.asPullRequestTasks(this.all(`${TASK_LIST_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow), closings),
+      ...this.asPullRequestTasks(this.all(`${TASK_LIST_SQL} WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id`, JSON.stringify(ofIssues.filter(here).map((task) => task.id))).map(taskRow), closings),
       issue_tasks: issueIds.map((id) => {
         const tasks = counted.get(id) ?? [];
         const elsewhere = new Map<string, BoundPullRequest & { tasks: number }>();
@@ -1455,18 +1460,20 @@ export class RecordQueries {
   }
 
   /** One group for each pull request that cites the issue, as it closes it or holds a task of it, oldest first, with the tasks bound to it; those bound to none last. */
-  private taskGroups(issueId: string): TaskGroup[] {
+  private taskGroups(issueId: string): { task_groups: TaskGroup[]; tasks_usage: TasksUsage } {
     const listed = this.all(`${TASK_LIST_SQL} WHERE t.issue_id = ? ORDER BY t.id`, issueId).map(taskRow);
     const closings = this.closingsOf(listed);
     const boundTo = this.bindings(listed, closings);
     const closing = closingPullRequests(this.db, issueId);
-    const tasksIn = Map.groupBy(this.asPullRequestTasks(listed, closings), (task) => boundTo.get(task.id)?.id ?? null);
+    const { tasks, tasks_usage } = this.asPullRequestTasks(listed, closings);
+    const tasksIn = Map.groupBy(tasks, (task) => boundTo.get(task.id)?.id ?? null);
     const citing = new Map([...closing.values(), ...boundTo.values()].flatMap((pullRequest) => (pullRequest === null ? [] : [[pullRequest.id, pullRequest] as const])));
     const unbound = tasksIn.get(null);
-    return [
+    const task_groups = [
       ...[...citing.values()].sort(byOpening).map((pull_request) => ({ pull_request, closes_issue: closing.has(pull_request.id), tasks: tasksIn.get(pull_request.id) ?? [] })),
       ...(unbound === undefined ? [] : [{ pull_request: null, closes_issue: false, tasks: unbound }]),
     ];
+    return { task_groups, tasks_usage };
   }
 
   /** What each piece of work on a feature branch delivers, by its id, in a fixed number of reads; one on no task is in its branch's open pull request. */
@@ -1541,12 +1548,14 @@ export class RecordQueries {
     }
   }
 
-  /** The tasks given as a pull request's page draws them, from the rows the Tasks page lists: each with its issue, its newest worker run's host and model and how long its ended worker runs took. */
-  private asPullRequestTasks(listed: Row[], closings: Row[]): PullRequestTask[] {
+  /** The tasks given as a pull request's page draws them, from the rows the Tasks page lists: each with its issue, its newest worker run's host and model and how long its ended worker runs took; and what they used together. */
+  private asPullRequestTasks(listed: Row[], closings: Row[]): { tasks: PullRequestTask[]; tasks_usage: TasksUsage } {
+    const branchReviews = this.branchReviewsOfTasks();
+    const runs = new Map(this.runsBehind(listed, branchReviews).map((run) => [run.id, run]));
     const ids = JSON.stringify(listed.map((task) => task.id));
     const workOf = Map.groupBy(this.all(WORKER_RUNS_SQL, WORKER, ids), (run) => run.task_id);
     const issueStates = new Map(this.all("SELECT i.id, i.state FROM issues i WHERE i.id IN (SELECT t.issue_id FROM tasks t WHERE t.id IN (SELECT value FROM json_each(?)))", ids).map((issue) => [issue.id, String(issue.state)]));
-    return this.listedTasks(listed, [], closings).map((task): PullRequestTask => {
+    const tasks = this.listedTasks(listed, [], closings, undefined, branchReviews).map((task): PullRequestTask => {
       const work = workOf.get(task.id) ?? [];
       const newest = work.at(-1);
       const ended = work.filter((run) => run.ended_at !== null);
@@ -1569,6 +1578,7 @@ export class RecordQueries {
         issue: { id: String(task.issue_id), title: String(task.issue_title), state: issueStates.get(task.issue_id)! },
       };
     });
+    return { tasks, tasks_usage: usageOfRuns([...runs.values()]) };
   }
 
   /** The pull request of all the record's work, in a fixed number of reads. */
@@ -3454,6 +3464,15 @@ export class RecordQueries {
     };
   }
 
+  /** The Messages page's threads, from row `offset` on. */
+  messageThreads(signs: SessionSigns, filters: MessageFilters, offset: number): MessageThreads {
+    return messageThreads(this.db, this.store, signs, filters, offset);
+  }
+
+  messageThread(signs: SessionSigns, id: string): MessageThreadDetail | null {
+    return messageThread(this.db, this.store, signs, id);
+  }
+
   /** The tasks in progress or in review, last changed first. */
   private liveTasks(repo?: string): LiveTask[] {
     const open = this.allIn(repo, LIVE_TASK_SQL, TASK_IN_REPO, [`t.state IN ('${IN_PROGRESS}', '${IN_REVIEW}')`], "ORDER BY t.updated_at DESC, t.id DESC");
@@ -3464,12 +3483,12 @@ export class RecordQueries {
   private liveSessions(named: ReadonlySet<string>, liveBy: ReturnType<typeof sessionLiveness>, repo?: string): LiveSession[] {
     const rows = this.all("SELECT id, host, role, cost, launch_folder, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
     const ids = JSON.stringify(rows.map((s) => s.id));
-    const lastEvents = new Map(this.all("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session", ids).map((e) => [e.id, String(e.at)]));
+    const lastEvents = this.store.sessions.lastEventsAt(rows.map((s) => String(s.id)));
     const repos = Map.groupBy(this.all(SESSION_REPOS_SQL, ids), (r) => r.session_id);
     return rows
       .map(({ cost, ...s }) => {
         const worked = (repos.get(s.id) ?? []).map((r) => String(r.path)).filter((path) => path !== PROJECT_FOLDER);
-        const last_event_at = lastEvents.get(s.id) ?? String(s.started_at);
+        const last_event_at = lastEvents.get(String(s.id)) ?? String(s.started_at);
         const live_by = liveBy({ id: String(s.id), host: String(s.host), last_event_at });
         return { ...s, model: latestModel(cost), repos: worked, last_event_at, live: live_by !== null, live_by } as LiveSession;
       })

@@ -6,7 +6,7 @@
 // (docs/architecture/MEMORY.md §4).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Tool } from "@modelcontextprotocol/server";
-import { defaultPermissions, LOCAL_ROLE_TOOLS, localRoleInstruction, plannerRole, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
+import { defaultPermissions, localRoleInstruction, localRoleTools, plannerRole, type RoleName, toolsOutOfReach } from "../../src/engine/index.ts";
 import { isOperationName } from "../../src/engine/tools/handlers/index.ts";
 import { ALWAYS_LOAD_KEY, listTools, SERVER_INSTRUCTIONS } from "../../src/engine/tools/server.ts";
 
@@ -81,14 +81,14 @@ describe("tool budget", () => {
   }
 
   test(`the local planner's tool definitions, role text and instruction are under ${LOCAL_PLANNER_BUDGET} characters`, () => {
-    const keep = new Set(LOCAL_ROLE_TOOLS.planner!);
+    const keep = new Set(localRoleTools("planner", true)!);
     const plannerTools = tools.filter((tool) => keep.has(tool.name));
     expect(plannerTools).toHaveLength(keep.size);
     const definitions = plannerTools.reduce(
       (sum, tool) => sum + JSON.stringify({ name: tool.name, description: tool.description, annotations: tool.annotations, inputSchema: tool.inputSchema, _meta: tool._meta }).length,
       0,
     );
-    const instruction = localRoleInstruction("planner", (name) => `mcp__tmb__${name}`);
+    const instruction = localRoleInstruction("planner", (name) => `mcp__tmb__${name}`, undefined, true);
     const total = definitions + plannerRole.length + instruction.length;
     if (total >= LOCAL_PLANNER_BUDGET) {
       throw new Error(`local planner first-request size is ${total} characters (tools ${definitions}, role ${plannerRole.length}, instruction ${instruction.length}), not under ${LOCAL_PLANNER_BUDGET}`);

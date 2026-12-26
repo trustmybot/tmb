@@ -86,7 +86,7 @@ describe("a chosen entry", () => {
 
   test("is forgotten when the address changes the area, there and back", () => {
     expect(report.chosenInProject.chosen).toEqual(["Functionzzsrc/a.ts:5"]);
-    expect(report.enterInArea).toMatchObject({ ...NONE_CHOSEN, options: report.chosenInProject.options, hash: "#/code?area=shop" });
+    expect(report.enterInArea).toMatchObject({ ...NONE_CHOSEN, options: report.chosenInProject.options, hash: "#/code?in=shop" });
     expect(report.backInProject).toMatchObject({ ...NONE_CHOSEN, options: report.chosenInProject.options });
   });
 
@@ -115,7 +115,7 @@ describe("the Code group", () => {
   const none = { first: [], mayHaveMore: false };
   const kindWords = (kinds: string[]) => {
     const hits = kinds.map((kind, id) => ({ id, name: "x", qualifiedName: "x", kind, path: "src/a.ts", line: 1 }));
-    const [group] = groupsOf({ concepts: none, areas: none, hits }, "x") as { label: string; entries: { kind: string }[] }[];
+    const [group] = groupsOf({ concepts: none, areas: none, hits }) as { label: string; entries: { kind: string }[] }[];
     return { label: group!.label, words: group!.entries.map((entry) => entry.kind) };
   };
 

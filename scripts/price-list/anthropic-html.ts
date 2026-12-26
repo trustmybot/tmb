@@ -19,7 +19,7 @@ const PRICES: Pick<Key, "kind" | "cache_ttl">[] = [
 export const isInHtmlTable = (key: Key): boolean => key.tier === "standard" && key.region === null && key.prompt_over === null && key.prompt_up_to === null;
 
 /** The pieces of text between a cell's tags. A comment does not end a piece, and a tag that never closes is no text. */
-function textsIn(html: string): string[] {
+export function textsIn(html: string): string[] {
   const pieces = [""];
   for (const [part] of html.matchAll(/<!--[\s\S]*?-->|<[^>]*(?:>|$)|[^<]+/g)) {
     if (!part.startsWith("<")) pieces[pieces.length - 1] += part;

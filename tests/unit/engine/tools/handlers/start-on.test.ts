@@ -1,7 +1,7 @@
 // A role that role_hosts gives to another host starts as a tmb command, which the briefs carry in place of the
 // hints for a subagent, and what that command runs on the host. Runs against a real git repository, with stand-in host commands.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type LocalSession, registerCommandPair, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, writeSetting } from "../../../../../src/engine/index.ts";
+import { type LocalSession, registerCommandPair, registerHostModels, registerInteractiveCommand, registerRoleCommand, type Settings, subagentRolesOf, writeSetting } from "../../../../../src/engine/index.ts";
 import { configFilePath, readSettings } from "../../../../../src/engine/workspace/index.ts";
 import { hostStartPlan, OPERATIONS, roleCreate, roleList, type RoleStartRequest, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { localSessionPair } from "../../../../../src/engine/tools/handlers/start-on.ts";
@@ -270,6 +270,50 @@ describe("a hosted model named for one start", () => {
     const session: LocalSession = { server: SERVER, model: "gpt-oss:20b", effort: "low" };
     expect(refused({ model: "m1" }, session)).toContain("runs on that session's server; pass --server <url> with it");
     expect(start({ effort: "high" }, session)).toEqual({ argv: ["gpt-oss:20b", "high", SERVER], local: { ...session, effort: "high" } });
+  });
+});
+
+describe("a role on the user's own API key", () => {
+  const PAID = "host-paid-start";
+  const ON_PAID = { kind: "agent", role: "planner", host: PAID } as const;
+  registerHostModels(PAID, { takesApiKey: true, takesServer: true });
+  registerCommandPair(PAID, ({ model, effort }) => ({ ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }) }));
+  registerRoleCommand(PAID, ({ model, effort, server, billing, maxUsd }) => ({ argv: [model ?? "-", effort ?? "-", server ?? "-", billing ?? "-", String(maxUsd)] }));
+  const pairOf = (worker: NonNullable<Settings["role_models"]>[string][string]) => writeSetting(store, HUMAN, "role_models", { [PAID]: { worker } });
+
+  beforeEach(() => void writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", [PAID]: "planner" }));
+
+  test("starts by tmb's command on the planner's own host too, and its agent files are written as if it had no pair", () => {
+    const withoutPair = subagentRolesOf(store, PAID).find(({ name }) => name === "worker");
+    pairOf({ model: "m1", effort: "low", billing: "api" });
+    const { id, brief } = taskStart(store, ON_PAID, spec(), hostContext());
+    expect(brief.startOn).toMatchObject({ host: PAID, argv: [...TMB, "role", "start", "worker", `task_id=${id}`, "--host", PAID] });
+    expect(JSON.stringify(subagentRolesOf(store, PAID).find(({ name }) => name === "worker"))).toBe(JSON.stringify(withoutPair));
+  });
+
+  test("runs on its pair up to its limit, else $5; a start's own options win, and a stored server's pair gives way to them", () => {
+    const { id } = taskStart(store, ON_PAID, spec(), hostContext());
+    const plan = (more: Partial<RoleStartRequest> = {}) => {
+      const { argv, api, asked, local } = hostStartPlan(store, project, { role: "worker", prompt: `task_id=${id}`, host: PAID, ...more });
+      return { argv, api, asked, local };
+    };
+    pairOf({ model: "m1", effort: "low", billing: "api", max_usd: 2 });
+    expect(plan()).toEqual({ argv: ["m1", "low", "-", "api", "2"], api: { maxUsd: 2 }, asked: { model: "m1", effort: "low" }, local: undefined });
+    expect(plan({ model: "m2", maxUsd: 7 })).toEqual({ argv: ["m2", "low", "-", "api", "7"], api: { maxUsd: 7 }, asked: { model: "m2", effort: "low" }, local: undefined });
+    expect(plan({ server: "http://127.0.0.1:11434", model: "q" })).toMatchObject({ argv: ["q", "-", "http://127.0.0.1:11434", "-", "undefined"], api: undefined });
+    pairOf({ model: "q", server: "http://127.0.0.1:11434" });
+    expect(plan({ billing: "api", model: "m1" })).toMatchObject({ argv: ["m1", "-", "-", "api", "5"], api: { maxUsd: 5 }, local: undefined });
+    pairOf({ model: "m1" });
+    expect(plan()).toMatchObject({ argv: ["m1", "-", "-", "-", "undefined"], api: undefined, asked: undefined });
+  });
+
+  test("a local planner's session refuses it, and its roles run on the session's server whatever the pair's billing", () => {
+    const { id } = taskStart(store, ON_PAID, spec(), hostContext());
+    const session: LocalSession = { server: "http://127.0.0.1:11434", model: "q" };
+    const request = { role: "worker", prompt: `task_id=${id}`, host: PAID };
+    expect(refusal(() => hostStartPlan(store, project, { ...request, billing: "api" }, session)).message).toContain("runs on that session's server");
+    pairOf({ model: "m1", billing: "api" });
+    expect(hostStartPlan(store, project, request, session)).toMatchObject({ local: session, argv: ["q", "-", session.server, "-", "undefined"] });
   });
 });
 

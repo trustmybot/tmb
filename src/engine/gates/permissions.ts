@@ -24,6 +24,8 @@ export const PERMISSIONS = {
   "issue.create": "record an issue",
   "issue.update": "change an issue",
   "issue.note": "add a note to an issue",
+  "session.message": "send, claim, answer and end messages between planner sessions",
+  "session.rename": "give a planner session another address",
   "doc.manage": "add, update or retire a design doc",
   "feature.start": "start a feature branch",
   "feature.abandon": "abandon a feature branch",
@@ -37,6 +39,8 @@ export const PERMISSIONS = {
   "command.apply": "read the plan of a tmb command that asks, such as doctor's fixes, and apply the user's answers",
   "feedback.send": "draft and send feedback to tmb",
   "skill.eval": "evaluate a skill and read its evaluation",
+  "question.ask": "ask the planner a question in the middle of a run",
+  "question.answer": "answer a question a role asked",
   "record.read": "read the record",
   "code_graph.read": "read the code graph",
 } as const;
@@ -46,10 +50,13 @@ export type Permission = keyof typeof PERMISSIONS;
 /** What every role may do, a role with no row included. */
 export const EVERY_ROLE: readonly Permission[] = ["record.read", "code_graph.read"];
 
+/** What a role the project created may do besides, which a project may revoke. */
+const CREATED_ROLE: readonly Permission[] = ["question.ask"];
+
 /**
  * The command-line steps with no tool: the Human's alone, and no role may be granted one.
  */
-export const FIXED_HUMAN_PERMISSIONS: readonly Permission[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "extension.install", "extension.remove"];
+export const FIXED_HUMAN_PERMISSIONS: readonly Permission[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "extension.install", "extension.remove", "session.rename"];
 
 /**
  * The waiver: the Human's alone, by the command line after a typed yes, and no role is granted one.
@@ -101,9 +108,9 @@ export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = 
   // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
   // It evaluates the skills it writes; the evaluation runs on the host, not under the Human's hand.
   // It records a verdict only as its ruling on a panel review: feature_review refuses any other.
-  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "review.record", "checks.dry-run", "skill.eval"],
-  worker: ["task.close"],
-  reviewer: ["review.record"],
+  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "review.record", "checks.dry-run", "skill.eval", "question.answer", "session.message"],
+  worker: ["task.close", "question.ask"],
+  reviewer: ["review.record", "question.ask"],
 } satisfies Record<ShippedRole, readonly Permission[]>;
 
 export function isPermission(name: string): name is Permission {
@@ -116,9 +123,9 @@ export function roleOf(actor: Actor): RoleName | null {
   return actor.kind === "agent" ? actor.role : null;
 }
 
-/** The permissions `role` holds by default: tmb's defaults for a role it ships, plus what every role may do. */
+/** The permissions `role` holds by default: tmb's defaults for a role it ships, or for one a project creates, plus what every role may do. */
 export function defaultPermissions(role: RoleName): ReadonlySet<Permission> {
-  const own = Object.hasOwn(DEFAULT_ROLES, role) ? DEFAULT_ROLES[role]! : [];
+  const own = Object.hasOwn(DEFAULT_ROLES, role) ? DEFAULT_ROLES[role]! : CREATED_ROLE;
   return new Set([...EVERY_ROLE, ...own]);
 }
 
@@ -205,8 +212,8 @@ function named(role: RoleName): string {
   return role === HUMAN_ROLE ? "the user" : `the ${role}`;
 }
 
-/** What a consultant holds, whatever its grants say: it reads, and advises through notes on an issue. */
-const CONSULTANT_PERMISSIONS: readonly Permission[] = [...EVERY_ROLE, "issue.note"];
+/** What a consultant holds, whatever its grants say: it reads, asks the planner, and advises through notes on an issue. */
+const CONSULTANT_PERMISSIONS: readonly Permission[] = [...EVERY_ROLE, ...CREATED_ROLE, "issue.note"];
 
 /** Why a consultant `role` neither takes nor is granted `permission`, or null for one it keeps. */
 export function consultantRefusal(role: RoleName, permission: string): string | null {

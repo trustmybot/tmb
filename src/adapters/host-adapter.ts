@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -41,7 +41,19 @@ export type HookReply = { readonly stdout: string; readonly stderr: string; read
 export type HostRunReader = {
   /** Takes one line; false when it is no event of the host's. */
   read(line: string): boolean;
+  /** Where the host says its API key came from, in its own word; null when it names no source, undefined until it says. Absent for a host tmb gives no key. */
+  apiKeySource?(): string | null | undefined;
   end(): HostRunReading;
+};
+
+/** How a host is started on the user's own API key. */
+export type ApiKeyRule = {
+  /** The variable tmb reads the user's key from. */
+  readonly variable: string;
+  /** The variable the host reads it from, which the started process alone is given. */
+  readonly hostVariable: string;
+  /** What the host names as the source of its key when it uses that one. */
+  readonly source: string;
 };
 
 /** What whoever started this tmb said about the run, as the command line read it. */
@@ -65,8 +77,10 @@ export type HookRun = {
    * start opened, which it does not count as unfinished work. Never throws.
    */
   doctor?: (projectDir: string, startingSession: string | null) => string | null;
-  /** At a session start: when an agent of any host last did something, for judging the runs that may have stalled. */
+  /** At a session start and a prompt: when an agent of any host last did something, for judging the runs that may have stalled and the sessions that are open. */
   activity?: ActivityProbe;
+  /** At a session start and a prompt: the project's running tool servers, for judging the sessions that are open. */
+  connections?: ProjectConnections;
   /** At a main agent's prompt: the line that has the planner tell the Human about a newer tmb build, or null. The engine asks for it only for the planner's session, since it is said once. Never throws. */
   updateNotice?: () => string | null;
 };
@@ -118,6 +132,8 @@ export interface HostAdapter {
   /** The program the Human runs to start the host in a project, such as `claude`. */
   readonly command: string;
   readonly limits: HostLimits;
+  /** The host raises no event before a turn, so a planner's session is told its news at its start and never at a turn; absent when each turn tells it. */
+  readonly newsAtStartOnly?: true;
   /** How long a session-start text may be; absent when the host states no cap. */
   readonly sessionText?: SessionTextLimit;
   /**
@@ -180,9 +196,11 @@ export interface HostAdapter {
    * only. Absent when the host keeps neither.
    */
   readonly teamFiles?: TeamFilesHost;
+  /** The environment variable the host names its session in, for the servers and commands it starts; a host tmb starts from there is not given it. */
+  readonly sessionIdVariable?: string;
   /**
-   * The host's own id for the session that started the tool server, from the server process's
-   * environment `env`; null when the host set none. Absent when the host passes no session id to its servers.
+   * The host's own id for the session that started the tool server, or a command such as `tmb role start`, from that
+   * process's environment `env`; null when the host set none. Absent when the host passes no session id to its servers.
    */
   toolServerSessionId?(env: Readonly<Record<string, string | undefined>>): string | null;
   /**
@@ -196,6 +214,8 @@ export interface HostAdapter {
    * names the real project, so a check that starts tmb acts on its own worktree. Absent when there are none.
    */
   readonly checkHiddenVariables?: readonly string[];
+  /** How this host runs on the user's own API key (`billing` of a role's start). Absent when tmb starts none of its roles on one yet. */
+  readonly apiKey?: ApiKeyRule;
   /** The family of the host's own models, such as Claude: what an agent's entry in the record names when its model is not known. Absent when the host names none. */
   readonly modelFamily?: string;
   /**
@@ -217,8 +237,17 @@ export interface HostAdapter {
    * in `projectDir`. Absent when the host does not support starting an interactive local planner yet.
    */
   interactiveCommand?(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand;
-  /** Reads the output of one run of `roleCommand`. */
-  runReader(): HostRunReader;
+  /**
+   * "Continue a role": how this host goes on with a session of `roleCommand` that ended to wait for an answer. Absent when
+   * the host does not support it yet; a role there cannot ask the planner midway. `readSession` reads the host's own files of
+   * such a session, from `since` on when it is given, for a run whose processes were killed before its stop hook. Never throws.
+   */
+  readonly resume?: HostResume & { readSession(hostSessionId: string, since?: string): SessionReading };
+  /**
+   * Reads the output of one run of `roleCommand`, or with `continues` of one that `resume` goes on with, whose
+   * reading never holds what the conversation's earlier runs used.
+   */
+  runReader(continues?: boolean): HostRunReader;
   /**
    * What the host's own files say of the session `hostSessionId`, for a run whose stop hook never ran: a worker's
    * close removes the folder its session runs in, and Codex runs no hook there after. Never throws. Absent when no run needs it.
@@ -283,8 +312,15 @@ export interface HostAdapter {
   sessionId?(stdinText: string): string | null;
   /** How the session listener follows this host's sessions; absent when the host runs no listener, and the syncer then polls only. */
   readonly sessionListener?: SessionListenerHooks;
+  /** The `tmb hook` names of this host that end a run or a session with its usage recorded, after which the prices of a model used for the first time are copied. Absent when the host raises none. */
+  readonly endHooks?: readonly string[];
   /** The title the Human gave the session, from a session start's input, when the host passes it; null otherwise. Never throws. */
   sessionTitle?(stdinText: string): string | null;
+  /**
+   * The names the host's open sessions show, by the host's own id for each; asked only when a session's name is needed.
+   * Never throws: a failure gives none. Absent when the host has no way to list them.
+   */
+  sessionNames?(): ReadonlyMap<string, string>;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;
   /**

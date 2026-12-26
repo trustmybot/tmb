@@ -6,6 +6,7 @@ import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_AD
 import { hasProject, hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName, startsRole } from "../../engine/index.ts";
 import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "../updates/index.ts";
+import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
@@ -111,16 +112,18 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   }
 
   private answer(event: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null, opensPlanner: boolean): number {
+    // Which sessions are open, asked only when there is news to share among them.
+    const signs = { activity: activityProbeOf(HOST_ADAPTERS), connections: (projectDir: string) => connectionsOf(this.runtime.updater())(projectDir) };
     const run =
       opensPlanner
         ? {
             ...this.runtime.hookRun(),
+            ...signs,
             feedback: this.runtime.feedbackEnvironment([adapter]),
             refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText, sync),
             doctor: (projectDir: string, startingSession: string | null) => this.doctorLine(projectDir, startingSession, adapter),
-            activity: activityProbeOf(HOST_ADAPTERS),
           }
-        : { ...this.runtime.hookRun(), updateNotice: () => this.updateNotice() };
+        : { ...this.runtime.hookRun(), ...signs, updateNotice: () => this.updateNotice() };
     const reply = adapter.answerHook(event, stdinText, run);
     const { stdout, stderr, exitCode } = typeof reply === "string" ? { stdout: reply, stderr: "", exitCode: 0 } : reply;
     // An empty answer means nothing to say, such as an allow: the host goes on as it would without tmb.
@@ -135,7 +138,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     // What renews the listener shows the session in use, as the first prompt after a pause; a session's start has its front look.
     if (adapter.sessionListener?.renew.includes(event)) startLookWhenDue(this.runtime.updater(), this.runtime.env);
-    if (event === SESSION_START_EVENT && this.runtime.copiesPrices) followPrices(adapter, stdinText, this.runtime.ownCommand(), this.listenerSeams);
+    if ((event === SESSION_START_EVENT || adapter.endHooks?.includes(event)) && this.runtime.copiesPrices) followPrices(adapter, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     // The adapter's exit code is part of its answer, such as a host that reads one code as its deny.
     return exitCode;
   }
@@ -253,8 +256,9 @@ export function followSession(adapter: HostAdapter, event: string, stdinText: st
 }
 
 /**
- * After a session start's answer, starts the day's price copy in a process of its own, with the
- * command of the build running the hook, on any host whose input names the project. Never throws.
+ * After the answer to a session start or to the end of a run or a session, starts the price copy when
+ * one is due, in a process of its own, with the command of the build running the hook, on any host
+ * whose input names the project. Never throws.
  */
 export function followPrices(adapter: HostAdapter, stdinText: string, command: readonly string[], { spawn, now }: ListenerSeams = {}): void {
   try {

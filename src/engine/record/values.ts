@@ -19,6 +19,8 @@ export const ABANDONED = "abandoned";
 export const TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, DONE, "failed", ABANDONED] as const;
 /** The states a feature branch takes; its closed is GitHub's, closed without a merge. */
 export const FEATURE_STATES = [OPEN, APPROVED, "pr_open", MERGED, CLOSED, ABANDONED] as const;
+/** The feature branch states not yet merged, closed or abandoned. */
+export const OPEN_FEATURE_STATES = [OPEN, APPROVED, "pr_open"] as const;
 /**
  * The states an event written before schema version 31 sets, and the one each now reads as. The
  * record keeps those events as they are; reading one maps its state, so a rebuild gives the rows
@@ -145,10 +147,11 @@ export const MARK_KINDS = ["pass", "fail", "waiver"] as const;
 export const MARK_STATES = ["success", "failure"] as const;
 /**
  * Why a run stopped, when tmb knows (trustmybot/tmb#256): it failed, hit its turn limit (`max_turns`, the
- * Agent SDK's word), was canceled from outside (its task abandoned), was escalated, got stuck, or never started (its host's start failed). Only a stopped
+ * Agent SDK's word), was canceled from outside (its task abandoned), was escalated, got stuck, never started (its host's start failed), reached the most
+ * it may spend (`max_budget`), or asked the planner a question and waits for its answer (`input_required`). Only a stopped
  * run has one; a finished run never does.
  */
-export const STOP_CAUSES = ["failed", "max_turns", "canceled", "escalated", "stuck", "not_started"] as const;
+export const STOP_CAUSES = ["failed", "max_turns", "canceled", "escalated", "stuck", "not_started", "max_budget", "input_required"] as const;
 export type StopCause = (typeof STOP_CAUSES)[number];
 /**
  * Why a task is rework (trustmybot/tmb#864), as task_start's caller names it: a failed check, a comment on
@@ -190,6 +193,18 @@ export const LIVE_PENDING_CHANGE_STATES = ["sending", "waiting", "conflict"] as 
 /** The states of the Human's change to a mirrored issue: the live ones, then how it was settled. */
 export const PENDING_CHANGE_STATES = [...LIVE_PENDING_CHANGE_STATES, "applied", "applied_in_part", "refused", "superseded", "discarded"] as const;
 export type PendingChangeState = (typeof PENDING_CHANGE_STATES)[number];
+/** Where the name tmb shows and routes by came from. */
+export const SESSION_NAME_SOURCES = ["host", "tmb", "user"] as const;
+export type SessionNameSource = (typeof SESSION_NAME_SOURCES)[number];
+/** What a message between sessions is. */
+export const MESSAGE_KINDS = ["notice", "request", "answer"] as const;
+export type MessageKind = (typeof MESSAGE_KINDS)[number];
+/** The states of a message: a notice's two, then a request's, by A2A's names; an answer has none. The schema checks that a state fits its kind. */
+export const MESSAGE_STATES = ["active", "lifted", "submitted", "working", "completed", "canceled", "failed", "rejected"] as const;
+export type MessageState = (typeof MESSAGE_STATES)[number];
+/** Why news was delivered to a session. */
+export const DELIVERY_RULES = ["only_open", "named", "doing", "worked", "label", "all", "handed_over", "waits_for_other", "counted"] as const;
+export type DeliveryRule = (typeof DELIVERY_RULES)[number];
 /** Whose figure an amount of money is (trustmybot/tmb#949). Worked out when it is read and never stored. */
 export const AMOUNT_SOURCES = ["computed", "estimate", "vendor_reported"] as const;
 export type AmountSource = (typeof AMOUNT_SOURCES)[number];
@@ -199,6 +214,9 @@ export type UsageSource = (typeof USAGE_SOURCES)[number];
 /** Where a run's effort came from: its start's request, its host's transcript, or tmb's own later fill of a run that had none. */
 export const EFFORT_SOURCES = ["asked", "transcript", "backfilled"] as const;
 export type EffortSource = (typeof EFFORT_SOURCES)[number];
+/** Who gave the answer to a role's question. */
+export const ANSWERED_BY = ["planner", "user"] as const;
+export type AnsweredBy = (typeof ANSWERED_BY)[number];
 /** What a project did to one of a role's permissions. */
 export const ROLE_CHANGE_KINDS = ["grant", "revoke"] as const;
 /** Whether a role the project created is in use or was deleted. */
