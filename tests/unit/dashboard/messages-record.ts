@@ -2,7 +2,7 @@
 import { Database } from "bun:sqlite";
 import { type MessageFilters, type MessageThread, type MessageThreadDetail, type MessageThreads, parseMessageFilters, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
-import { continueCleared, messageActs, openRecord, routeOutsideChanges, takeMessages, takeOutsideChanges } from "../../lib/record.ts";
+import { continueCleared, endUserNotice, messageActs, openRecord, routeOutsideChanges, sendUserNotice, takeMessages, takeOutsideChanges } from "../../lib/record.ts";
 
 const PLANNER = { kind: "agent", role: "planner", host: "claude-code" } as const;
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
@@ -60,6 +60,12 @@ export class MessagesRecord {
   as(session: string) {
     return messageActs(this.store, { ...PLANNER, host: this.hostOf(session), session: this.ids.get(session)! }, this.signs);
   }
+
+  /** The user's own notice to every session, and its end. */
+  readonly user = {
+    notice: (text: string) => sendUserNotice(this.store, { kind: "human" }, this.signs, text),
+    end: (id: string) => endUserNotice(this.store, { kind: "human" }, id),
+  };
 
   /** Tells each session what waits for it, as its next turn does. */
   tell(...sessions: string[]): void {

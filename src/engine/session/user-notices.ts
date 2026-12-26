@@ -1,0 +1,39 @@
+// The user's own notices to every planner session (docs/architecture/COMMUNICATION.md, section 5): sent and ended from the dashboard's
+// server alone. No tool an agent has reaches these acts, and an actor that is not the user is refused.
+import { HandlerError } from "../platform/index.ts";
+import { type Actor, isFromUser, type Message, type Store } from "../record/index.ts";
+import { checkedText, deliverNewest, endMessage, isEnded } from "./message-acts.ts";
+import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
+
+/** What sending or ending one answers. */
+export type UserNotice = { id: string; state: Message["state"] };
+
+function requireUser(actor: Actor): void {
+  if (actor.kind !== "human") throw new HandlerError("refused", "only the user sends or ends the user's notices, on the dashboard; a session sends its own with session_message");
+}
+
+/** Saves the notice and delivers it to every open planner session; one opened while it is active hears of it as of any notice. */
+export function sendUserNotice(store: Store, actor: Actor, signs: SessionSigns, text: unknown): UserNotice {
+  requireUser(actor);
+  if (typeof text !== "string" || text.trim() === "") throw new HandlerError("invalid_input", "a notice needs a text: send what every session is to be told as text");
+  const body = checkedText(text);
+  return store.transaction(() => {
+    const { open } = plannerSessionsNow(store, null, signs);
+    const { id, state } = store.messages.create(actor, { kind: "notice", fromSession: null, body });
+    deliverNewest(store, id, open.map((session) => session.id));
+    return { id, state };
+  });
+}
+
+/** Ends the user's notice, and delivers its end to the sessions that know of it. */
+export function endUserNotice(store: Store, actor: Actor, id: string): UserNotice {
+  requireUser(actor);
+  return store.transaction(() => {
+    const message = store.messages.get(id.toUpperCase());
+    if (message === null) throw new HandlerError("not_found", `no notice ${id} in the record`);
+    if (!isFromUser(message)) throw new HandlerError("refused", `${message.kind} ${message.id} is a session's, not the user's, so only a session ends it`);
+    if (isEnded(message)) throw new HandlerError("refused", `notice ${message.id} is over already`);
+    endMessage(store, actor, message, "lifted");
+    return { id: message.id, state: "lifted" };
+  });
+}

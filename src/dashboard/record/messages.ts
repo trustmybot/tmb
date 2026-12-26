@@ -5,6 +5,9 @@ import { type ChangeFacts, changeFacts, isHolderGone, type Message, type Message
 import { changeSentence } from "./change-sentences.ts";
 import { type MessageSession, MessageSessions } from "./message-sessions.ts";
 
+/** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
+export type MessageParty = (MessageSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof MessageSession, null>);
+const THE_USER = { is_user: true, address: null, host: null, name: null, model: null, told_by: null } as const satisfies MessageParty;
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: "issue" | "pull_request"; id: string; title: string };
 
@@ -17,12 +20,12 @@ export type MessageThread = {
   holder: MessageSession | null;
   /** Whether it is claimed by a session that is no longer open. */
   holder_gone: boolean;
-  sender: MessageSession;
+  sender: MessageParty;
   /** Null for every session. */
   to: MessageSession | null;
   /** Whether it is the claim of a change on the remote, which was sent to no session. */
   about_change: boolean;
-  /** Every session that wrote in it or claimed it, the sender first. */
+  /** Every session that wrote in it or claimed it, the sender first; the user is none. */
   sessions: MessageSession[];
   issue: { id: string; title: string } | null;
   changed_at: string;
@@ -31,13 +34,13 @@ export type MessageThread = {
 /** What a session did to a message after it was sent; `taken_over` is a claim of what a session that is gone held. */
 export type MessageEventKind = "claimed" | "taken_over" | "handed_over" | "withdrawn" | "declined" | "given_up" | "done" | "lifted";
 /** `place` orders the thread's messages and events together, by when each was recorded. */
-export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageSession; to: MessageSession | null; why: string | null };
+export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: MessageSession | null; why: string | null };
 
 export type ThreadMessage = {
   id: string;
   place: number;
   /** With the model it used by then, where the record tells. */
-  sender: MessageSession;
+  sender: MessageParty;
   at: string;
   /** Its Markdown; for a claimed change, who did what as plain text, which the title of what it was done to ends. */
   text: string;
@@ -99,6 +102,11 @@ class ThreadReader {
     return this.sessions.now(id);
   }
 
+  /** The user where the record names no session. */
+  private party(id: string | null): MessageParty {
+    return id === null ? THE_USER : this.session(id);
+  }
+
   private issue(id: string): { id: string; title: string } | null {
     return this.db.query("SELECT id, title FROM issues WHERE id = ?").get(id) as { id: string; title: string } | null;
   }
@@ -134,7 +142,7 @@ class ThreadReader {
     const change = first.aboutEvent === null ? null : this.change(first.aboutEvent);
     const title = change === null ? firstLineOf(first.body!) : change.changed === null ? change.text : `${change.text} ${change.changed.title}`;
     const holders = this.steps(first).flatMap(({ heldBy }) => (heldBy === undefined ? [] : [this.store.sessions.newestOf(heldBy)]));
-    const members = new Set([...messages.map(({ fromSession }) => fromSession), ...holders]);
+    const members = new Set([...messages.flatMap(({ fromSession }) => fromSession ?? []), ...holders]);
     const issue = first.issueId === null ? (change?.changed?.kind === "issue" ? change.changed : null) : this.issue(first.issueId);
     const thread: MessageThread = {
       id: first.id,
@@ -143,7 +151,7 @@ class ThreadReader {
       state: first.state!,
       holder: first.heldBy === null ? null : this.session(first.heldBy),
       holder_gone: isHolderGone(first, (id) => this.open.has(id)),
-      sender: this.session(first.fromSession),
+      sender: this.party(first.fromSession),
       to: first.toSession === null ? null : this.session(first.toSession),
       about_change: change !== null,
       sessions: [...members].map((id) => this.session(id)),
@@ -165,7 +173,7 @@ class ThreadReader {
         return {
           id: message.id,
           place: recorded.indexOf(sent),
-          sender: this.sessions.writerAt(message.fromSession, message.createdAt),
+          sender: message.fromSession === null ? THE_USER : this.sessions.writerAt(message.fromSession, message.createdAt),
           at: message.createdAt,
           ...(message.aboutEvent === null ? { text: message.body!, changed: null } : this.change(message.aboutEvent)),
           read_by: read!,
@@ -173,7 +181,7 @@ class ThreadReader {
           events: steps.map((step) => {
             const kind = eventKind(step);
             const to = kind === "handed_over" ? (step.heldBy ?? step.to) : undefined;
-            return { place: recorded.indexOf(step.event), kind, at: step.at, by: this.session(step.by), to: to === undefined ? null : this.session(to), why: step.why ?? null };
+            return { place: recorded.indexOf(step.event), kind, at: step.at, by: this.party(step.by), to: to === undefined ? null : this.session(to), why: step.why ?? null };
           }),
         };
       }),

@@ -103,6 +103,7 @@ export { NO_VERDICT } from "./team/index.ts";
 export { type ListedSession, listSessions, oneWordName, plannerSessionsNow, readHostNames, renameSession, type SessionNames, type SessionSigns, signsOf } from "./session/index.ts";
 export { type ChangeFacts, changeFacts, isHolderGone, type MessageStep, messageSteps, readersOf } from "./session/index.ts";
 export type { Message, MessageState, Session } from "./record/index.ts";
+export { endUserNotice, sendUserNotice } from "./session/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, routeOutsideChanges, takeOutsideChanges } from "./session/index.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, type ProjectConnections, type RunSigns, runSigns, sessionLiveness } from "./session/index.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, takePendingNews } from "./session/index.ts";

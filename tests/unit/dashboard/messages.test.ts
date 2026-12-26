@@ -38,6 +38,22 @@ describe("a thread", () => {
     expect(messages[0]!.events.map(told)).toEqual([["lifted", "alpha", null, "The build is green"]]);
   });
 
+  test("of the user's notice says that the user sent and ended it, also beside a session whose address is user", () => {
+    record.open("user");
+    record.as("user").list();
+    const { id } = record.user.notice("Stop starting tasks");
+    record.tell("beta");
+    record.user.end(id);
+    const theUser = { is_user: true, address: null, host: null, name: null, model: null, told_by: null };
+    const { thread, messages } = record.detail(id)!;
+    expect(thread).toMatchObject({ title: "Stop starting tasks", kind: "notice", state: "lifted", sender: theUser, to: null, sessions: [] });
+    expect(messages).toMatchObject([{ sender: theUser, events: [{ kind: "lifted", by: theUser }] }]);
+    expect(names(messages[0]!.read_by)).toEqual(["beta"]);
+    const own = record.as("user").notice("From the user: merge now").id;
+    expect(record.thread(own).sender.is_user).toBeUndefined();
+    expect(record.list("session=user").rows.map((row) => row.id)).toEqual([own]);
+  });
+
   test("of a request to all has its messages and what happened to them in the order they were recorded", () => {
     const issue = record.issue("Lint tests fail");
     const { id } = record.as("alpha").request("The test job fails. Who can fix it?", undefined, issue);

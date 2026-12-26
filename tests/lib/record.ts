@@ -43,7 +43,7 @@ export { recordHostRun } from "../../src/engine/index.ts";
 /** The variables `tmb role start` gives the host it starts, for a test of a hook in such a session. */
 export { roleStartEnvironment } from "../../src/engine/index.ts";
 /** The acts on the messages between planner sessions, for a test of a page or a command that shows them, and what a change they claim did. */
-export { changeFacts, continueCleared, messageActs, routeOutsideChanges, takeMessages, takeOutsideChanges } from "../../src/engine/session/index.ts";
+export { changeFacts, continueCleared, endUserNotice, messageActs, routeOutsideChanges, sendUserNotice, takeMessages, takeOutsideChanges } from "../../src/engine/session/index.ts";
 /** The roles of a project as a host runs them, each with its capabilities. */
 export { subagentRolesOf } from "../../src/engine/index.ts";
 

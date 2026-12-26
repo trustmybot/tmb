@@ -47,7 +47,7 @@ flowchart TD
 
 ## A notice to every session
 
-**Flow 7.2. One session tells all of them, and the notice holds until it is lifted.**
+**Flow 7.2. One session, or the user, tells all of them, and the notice holds until its sender lifts it.** The user's goes the same way from [the dashboard](../architecture/COMMUNICATION.md#5-a-notice-tells-every-session).
 
 ```mermaid
 sequenceDiagram
@@ -67,7 +67,8 @@ sequenceDiagram
 - **Example.** A session asks all others to hold merges for an hour. Nobody answers, and the sender can see who has read it.
 - **Edge case 1.** A session never had a turn between the notice and its lifting. It is told of neither. One that was closed when the notice came, and is resumed before the lifting, is told of both.
 - **Edge case 2.** The sender's session ended. The notice stays active, and another planner session lifts it on the user's word.
-- **Edge case 3.** A session reads the notice in the middle of a step it forbids. It stops where that is safe, and tells the user what is half done.
+- **Edge case 3.** The user sent the notice. No session lifts it, open or not: the user ends it on the dashboard.
+- **Edge case 4.** A session reads the notice in the middle of a step it forbids. It stops where that is safe, and tells the user what is half done.
 
 ## A request that one session claims
 

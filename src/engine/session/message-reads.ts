@@ -2,8 +2,8 @@
 // its holder is gone. It writes nothing, so message-acts.ts and the dashboard, which has no session of its own, both read through it.
 import { type Message, type MessageState, sessionOfActor, type Store } from "../record/index.ts";
 
-/** One act on a message, the first its sending; `heldBy` and `to` are the sessions the act gave it to. */
-export type MessageStep = { event: string; at: string; by: string; state?: MessageState; heldBy?: string; to?: string; why?: string };
+/** One act on a message, the first its sending; `by` is null for the user, and `heldBy` and `to` are the sessions the act gave it to. */
+export type MessageStep = { event: string; at: string; by: string | null; state?: MessageState; heldBy?: string; to?: string; why?: string };
 
 /** The sessions these name, each once, or those that carry them on after a clear. */
 export const sessionsNow = (store: Store, named: readonly { sessionId: string | null }[]): string[] => [
@@ -25,7 +25,7 @@ export const messageSteps = (store: Store, messageId: string): MessageStep[] =>
   store.history(messageId).map(({ id, at, actor, data: { state, held_by, to_session, why } }) => ({
     event: id,
     at,
-    by: sessionOfActor(actor)!,
+    by: sessionOfActor(actor),
     ...(typeof state === "string" ? { state: state as MessageState } : {}),
     ...(typeof held_by === "string" ? { heldBy: held_by } : {}),
     ...(typeof to_session === "string" ? { to: to_session } : {}),

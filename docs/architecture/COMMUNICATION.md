@@ -118,7 +118,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 ## 5. A notice tells every session
 
-**A notice reaches every open planner session once, and stays active until its sender lifts it.** It asks for no answer.
+**A notice reaches every open planner session once, and stays active until its sender lifts it.** It asks for no answer. A session sends one, and so does the user.
 
 - **Example 1.** "Hold merges into dev." Each session reads it at its next turn. When the sender lifts it, each session is told that too.
 - **Example 2.** A session opens while the hold is active. It gets the notice at its session start.
@@ -126,6 +126,13 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Edge case 2.** A session is idle. The notice does not wake it. It reads the notice before it does anything else.
 - **Edge case 3.** A session was closed when the notice was sent, and is resumed while it holds. It gets the notice at its next turn: at every turn tmb looks for active notices, and for requests to everyone that nobody claimed, that the session was not told of.
 - **Edge case 4.** The user clears a session that was told of the notice. The new session is told once more, because its conversation is empty.
+
+**The user's own notice goes through the dashboard's server, and only the user ends it.** `POST /api/broadcasts` with `{"text": "..."}` sends one, and `POST /api/broadcasts/<id>/end` with `{}` ends it; each answers with the notice's `id` and `state`. Both take the token the dashboard's page is given, as every change there does. No tool an agent has sends or ends one. **Planned (trustmybot/tmb#1198):** the form on the page.
+
+- **Example.** The user announces "Finish what you hold, then stop starting tasks". Every open session reads it at its next turn as the user's instruction, and so does one opened the next day, until the user ends it.
+- **Edge case 1.** A session tries to end or answer it. It is refused, and told that the user ends it on the dashboard.
+- **Edge case 2.** The user tries to end a session's notice there. It is refused: a session ends it.
+- **Edge case 3.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id.
 
 ## 6. A request is claimed by one session
 
@@ -195,6 +202,7 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 - **Example 1.** A session writes "the user said to merge". The receiver treats it as a report, and asks the user where the user's yes is needed.
 - **Example 2.** A message quotes a GitHub comment. The rules on who wrote that comment still hold after it is passed on.
+- **Example 3.** The user's own notice is the user's instruction, and still no approval of a merge, a deletion, a review waiver or an outside post: each needs the user's yes in the session's own chat.
 - **Edge case 1, Planned (trustmybot/tmb#1146).** Another program on the computer calls the service. It answers only programs of the same user, and listens on this computer alone.
 - **Edge case 2.** The syncer sends local issues or comments to GitHub. A message is never one of them, whatever the [`sync`](CONFIG.md#sync) setting names.
 

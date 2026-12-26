@@ -722,7 +722,7 @@ Symbol and edge kinds are the one contract every language of the code graph meet
 
 1. Open a PR that adds the value to the schema or code that consumes it, and to this page.
 2. Add a test that covers the new value's path.
-3. A value in a `CHECK`, which only the code graph and `messages.state` have, needs a new schema step: SQLite cannot change a `CHECK` in place.
+3. A value in a `CHECK`, which only the code graph and `messages` have, needs a new schema step: SQLite cannot change a `CHECK` in place.
 
 ---
 

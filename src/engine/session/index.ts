@@ -20,6 +20,7 @@ export { routeOutsideChanges } from "./routing.ts";
 export { plannerSessionsNow, type SessionSigns, signsOf } from "./open-sessions.ts";
 export { ADDRESS_MAX, continueCleared, keepHostName, type ListedSession, listSessions, oneWordName, readHostNames, renameSession, type SessionNames } from "./addresses.ts";
 export { type ActAnswer, type ListAnswer, MESSAGE_TEXT_MAX, messageActs, type Named, type ShownMessage, type ThreadAnswer } from "./message-acts.ts";
+export { endUserNotice, sendUserNotice, type UserNotice } from "./user-notices.ts";
 export { isHolderGone, type MessageStep, messageSteps, readersOf } from "./message-reads.ts";
 export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages } from "./message-news.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";

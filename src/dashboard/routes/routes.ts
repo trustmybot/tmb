@@ -4,6 +4,7 @@
 import { hostname } from "node:os";
 import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { endUserNotice, sendUserNotice } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
@@ -83,9 +84,10 @@ type Handler = (req: RouteRequest) => Response | Promise<Response>;
  * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read, which may be
  * an older one where `mayBeOlder` says so of the change; one to a
  * milestone, always that; a pin names the list in its path, not an issue; a code graph build names
- * its repo in the body, a new issue or milestone has no id yet, and a setting names no record.
+ * its repo in the body, a new issue or milestone has no id yet, a setting names no record, and a
+ * notice only ends, which the engine refuses once it is over.
  */
-type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true };
+type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true } | { readonly notice: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -172,9 +174,12 @@ export class DashboardRoutes {
         const { projectDir, activity } = this.context;
         return q.liveWork(path.basename(projectDir), this.repoOf(req), activity && { projectDir, probe: activity }, this.connections?.());
       }),
-      // What planner sessions tell each other: read only, and never from the remote.
+      // What planner sessions and the user tell each other, never from the remote.
       "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
       "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), req.params.id!), "none"),
+      // The user's notice to every planner session, and its end.
+      "/api/broadcasts": { POST: this.write((_, body) => sendUserNotice(this.store, this.actor, this.sessionSigns(), body.text), { create: true }) },
+      "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
@@ -356,7 +361,7 @@ export class DashboardRoutes {
   }
 
   /**
-   * A new issue or milestone, a change to one or a pin, run through the engine's operation, a code
+   * A new issue, milestone or notice, a change to one or a pin, run through the engine's operation, a code
    * graph build or a setting; a change to an issue or a milestone is refused when it moved on since
    * the page read it.
    */
@@ -369,6 +374,7 @@ export class DashboardRoutes {
         if ("pin" in options) return json(await change(req.params.list!, body));
         if ("build" in options || "create" in options || "setting" in options) return json(await change("", body));
         const id = req.params.id!;
+        if ("notice" in options) return json(await change(id, body));
         const kind = "milestone" in options ? "milestone" : "issue";
         const held = "milestone" in options ? this.store.milestones.getMilestone(id) : this.store.getIssue(id);
         if (!held) throw new HandlerError("not_found", `no ${kind} ${id} in the record`);
