@@ -2,7 +2,7 @@
 
 How news reaches the right planner session, and how planner sessions on one computer talk to each other. Read it before you change the syncer's edge, who is told of a change, or a message between sessions.
 
-The syncer is built, and so are bro2bro's routing, notices, requests, claims and addresses. **Planned (trustmybot/tmb#1146):** waking an idle session and the A2A service, each marked where it stands below. The steps in time are in [7_COMMUNICATION.md](../flows/7_COMMUNICATION.md).
+The syncer is built, and so are bro2bro's routing, notices, requests, claims and addresses, and waking an idle session on Claude Code. **Planned (trustmybot/tmb#1146):** waking one on Codex and Antigravity, and the A2A service, each marked where it stands below. The steps in time are in [7_COMMUNICATION.md](../flows/7_COMMUNICATION.md).
 
 ```mermaid
 flowchart LR
@@ -150,23 +150,38 @@ A session gets its messages at two moments:
 | Moment | How |
 |---|---|
 | At work, or at its next turn | The host's hook adds the message to the turn |
-| Idle | It waits for the next turn. **Planned (trustmybot/tmb#1146):** a request may wake the session, where the host has a supported way. A notice, and news, never do |
+| Idle | It waits for the next turn, but for a request: that wakes the session, where the host has a supported way. A notice, an answer, and news never do |
 
 | Host | At work or at its next turn | Waking an idle session |
 |---|---|---|
-| Claude Code | The prompt hook tmb already uses. The session's own inbox also takes a message between two tool calls: tried | The same inbox, which its docs open to scripts and hooks: they say an idle session starts a turn. **Not tried idle** |
-| Codex | The prompt hook tmb already uses | `codex queue`: tried, and answered in about a second while the host's local server had the session loaded. With no server running, the message is kept and wakes nothing |
-| Antigravity's app | **Not tried:** the hook it runs before each model call. It raises no prompt event, so a session is told at its start. What comes later is offered to the open sessions on other hosts at once, and `session_message` with `list` shows it to this one. The first turn after the app opens may have no tmb tools | **Not tried:** a program that a plugin runs beside the app may send a message to a conversation, by its docs. The plugin is the user's to install and turn on |
+| Claude Code | The prompt hook tmb already uses | **Built:** Claude Code watches one file of the session's own, and a change to it runs tmb's `wake` hook, which starts a turn with the messages. Tried only in throwaway sessions that another program drives. **Not tried yet:** the interactive terminal and the desktop app |
+| Codex | The prompt hook tmb already uses | **Planned (trustmybot/tmb#1146).** `codex queue`: tried, and answered in about a second while the host's local server had the session loaded. With no server running, the message is kept and wakes nothing |
+| Antigravity's app | **Not tried:** the hook it runs before each model call. It raises no prompt event, so a session is told at its start. What comes later is offered to the open sessions on other hosts at once, and `session_message` with `list` shows it to this one. The first turn after the app opens may have no tmb tools | **Planned (trustmybot/tmb#1146), not tried:** a program that a plugin runs beside the app may send a message to a conversation, by its docs. The plugin is the user's to install and turn on |
 | Antigravity's command line | As in the app | No supported way is known: the message waits |
 
-- **Example, Planned (trustmybot/tmb#1146).** A request to a named session wakes it. A request to everyone wakes none while any open session is at work; when all are idle, it wakes the one that was active last.
+**How a request wakes a session on Claude Code.** Nothing runs and no token is spent while the session waits.
+
+1. The session's start makes the folder `.tmb/wake/<the host's session id>/` and names the file `tmb-wake` in it for Claude Code to watch. Only a planner's session gets one.
+2. `session_message` writes the time to that file, never any text, once the request is in the record.
+3. Claude Code runs the `wake` hook. It hands over the messages between sessions that this session was not told of, marks them told, and exits with code 2, which starts the turn. With none left to tell it says nothing, so no turn starts and nothing can loop.
+4. The folder goes when the session ends. A later session start removes one that was left behind, once the record holds its session as ended.
+
+| Act | Whom it wakes |
+|---|---|
+| A request to a named session, a hand-over | That session, if it is open |
+| A request to everyone | None while another open session is at work; else the one active last, of those whose host can be woken |
+| A notice, a claim, an answer, an end | Nobody |
+
+- **Example 1.** A planner asks the idle session "Schema" for a review. "Schema" starts a turn, reads the request and claims it.
+- **Example 2.** A request goes to everyone while one session is at work. Nobody is woken: each session reads it at its next turn.
 - **Edge case 1.** The host cannot wake a session. The message waits for its next turn, and the sender can see that it is still unread.
 - **Edge case 2.** A message does not fit in the host's text budget. It stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
-- **Edge case 3.** The service of [section 8](#8-sessions-speak-a2a-and-the-record-keeps-the-messages) is not running, or not built yet. Nothing is lost: hooks read the messages from the record, and only waking has to wait.
-- **Edge case 4.** Claude Code runs a session that skips permission prompts. By its docs it holds a message from outside until its user approves it. tmb names no permission mode to get past that.
+- **Edge case 3.** A session counts as at work for 30 minutes after it last did something in the record. A request to everyone may so wait for a next turn although no session is really busy.
+- **Edge case 4.** The file cannot be written, or the session started before tmb had this hook. The act still succeeds, and the message waits for the next turn.
+- **Edge case 5.** The service of [section 8](#8-sessions-speak-a2a-and-the-record-keeps-the-messages) is not running, or not built yet. Nothing is lost: hooks read the messages from the record, and waking on Claude Code needs no service.
 - **Never by typing.** tmb does not type into a host's terminal, because it would mix with what the user types there.
 
-Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0. Antigravity 1.6.4 was only read about. A line marked not tried or unconfirmed is tried before waking is built on that host.
+Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0. Antigravity 1.6.4 was only read about. A line marked not tried is tried before waking is built on that host; on Claude Code, before waking is relied on there.
 
 ## 8. Sessions speak A2A, and the record keeps the messages
 

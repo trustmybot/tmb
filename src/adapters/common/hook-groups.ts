@@ -57,17 +57,17 @@ export function withoutHooks(groups: readonly unknown[], isOurs: (hook: unknown)
   return kept;
 }
 
-/** A group of one command hook, with its matcher when given. */
-export function commandGroup(command: string, matcher?: string): JsonObject {
+/** A group of one command hook, with its matcher when given; `asyncRewake` has a host that knows the flag run it in the background and start a turn when it exits with 2. */
+export function commandGroup(command: string, matcher?: string, asyncRewake = false): JsonObject {
   const group: JsonObject = matcher === undefined ? {} : { matcher };
-  group.hooks = [{ type: "command", command }];
+  group.hooks = [{ type: "command", command, ...(asyncRewake ? { asyncRewake } : {}) }];
   return group;
 }
 
-/** True when the groups hold exactly one hook `isOurs` picks, and it runs `command` in a group with `matcher` (none when undefined). */
-export function wiredOnce(groups: readonly unknown[], isOurs: (hook: unknown) => boolean, command: string, matcher?: string): boolean {
+/** True when the groups hold exactly one hook `isOurs` picks, and it runs `command` in a group with `matcher` (none when undefined), and with the flag when `asyncRewake` asks for it. */
+export function wiredOnce(groups: readonly unknown[], isOurs: (hook: unknown) => boolean, command: string, matcher?: string, asyncRewake = false): boolean {
   const wired = groups.flatMap((group) => hooksOf(group).filter(isOurs).map((found) => ({ group: group as HookGroup, found })));
   if (wired.length !== 1) return false;
   const { group, found } = wired[0]!;
-  return commandOf(found) === command && group.matcher === matcher;
+  return commandOf(found) === command && group.matcher === matcher && (!asyncRewake || (found as JsonObject).asyncRewake === true);
 }

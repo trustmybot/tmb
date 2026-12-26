@@ -36,7 +36,7 @@ describe("Claude Code set up as the reviewer", () => {
 
   test("its session start briefs the reviewer and opens its run; its session end closes it", () => {
     setUpAsReviewer();
-    const started = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", cwd: project }), ATTENDED));
+    const started = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", cwd: project }), ATTENDED) as string);
     expect(started.hookSpecificOutput.additionalContext).toContain(AWAITING_REVIEW_HEADING);
     expect(openReviewerRuns()).toBe(1);
     expect(adapter.answerHook("session-end", JSON.stringify({ hook_event_name: "SessionEnd", cwd: project, reason: "exit" }), ATTENDED)).toBe("");
@@ -52,7 +52,7 @@ describe("Claude Code set up as the reviewer", () => {
 describe("hook session-start", () => {
   function sessionStartContext(unattended: boolean): string {
     const input = JSON.stringify({ hook_event_name: "SessionStart", cwd: project });
-    const output = JSON.parse(adapter.answerHook("session-start", input, { unattended }));
+    const output = JSON.parse(adapter.answerHook("session-start", input, { unattended }) as string);
     return output.hookSpecificOutput.additionalContext as string;
   }
 
@@ -89,7 +89,7 @@ describe("hook session-start", () => {
 
   test("names the family of the model the input names, and Claude for a name that tells no vendor", () => {
     wireRoleHook();
-    const given = (model: string) => JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", cwd: project, model }), ATTENDED)).hookSpecificOutput.additionalContext as string;
+    const given = (model: string) => JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", cwd: project, model }), ATTENDED) as string).hookSpecificOutput.additionalContext as string;
     expect(given("gpt-6-luna")).toContain("\nPosted by Codex via [Trust My Bot](https://trustmy.bot)\n");
     expect(given("some-local-model")).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
   });
@@ -125,7 +125,7 @@ describe("hook user-prompt-submit", () => {
 
   test("adds the Human's changes after the prompt once, in Claude Code's form", () => {
     const id = closeAsHuman("Add a dark mode toggle");
-    const output = JSON.parse(prompt());
+    const output = JSON.parse(prompt() as string);
     expect(output.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
     expect(output.hookSpecificOutput.additionalContext).toStartWith(OUTSIDE_CHANGES_HEADING);
     expect(output.hookSpecificOutput.additionalContext).toContain(`${id} "Add a dark mode toggle": closed, by the user`);
@@ -251,7 +251,7 @@ test("the session-start hook runs the run's refresh for its project and passes t
     },
   });
   expect(seen).toEqual([project]);
-  expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain(line);
+  expect(JSON.parse(output as string).hookSpecificOutput.additionalContext).toContain(line);
 });
 
 test("a clear, as Claude Code's session end and start name it, carries the planner's session on under its new id; another end or start does not", () => {
