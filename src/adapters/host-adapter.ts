@@ -235,9 +235,10 @@ export interface HostAdapter {
   interactiveCommand?(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand;
   /**
    * "Continue a role": how this host goes on with a session of `roleCommand` that ended to wait for an answer. Absent when
-   * the host does not support it yet; a role there cannot ask the planner midway.
+   * the host does not support it yet; a role there cannot ask the planner midway. `readSession` reads the host's own files of
+   * such a session, from `since` on when it is given, for a run whose processes were killed before its stop hook. Never throws.
    */
-  readonly resume?: HostResume;
+  readonly resume?: HostResume & { readSession(hostSessionId: string, since?: string): SessionReading };
   /**
    * Reads the output of one run of `roleCommand`, or with `continues` of one that `resume` goes on with, whose
    * reading never holds what the conversation's earlier runs used.

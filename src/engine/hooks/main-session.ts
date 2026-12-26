@@ -86,7 +86,7 @@ function ownStart(store: Store, session: MainSession): RoleStart | null {
   if (start === undefined) return null;
   const claimed = store.runOfStart(start.id);
   const held = runOf(store, session);
-  const free = start.resumes === undefined ? held === null : held !== null && held.id === answeredRunOf(store, start.resumes);
+  const free = start.resumes === undefined ? held === null : held !== null && held.id === answeredRunOf(store, start.resumes, start.id);
   const own = claimed === null ? free && startLineInRecord(store, start.line) : claimed.id === held?.id;
   return own ? start : null;
 }

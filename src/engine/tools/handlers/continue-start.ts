@@ -1,6 +1,7 @@
 // What `tmb role start <role> --resume <question>` runs: the next turn of the conversation that asked, with the answer as its
 // prompt. All else is read from the run that asked (ADAPTERS.md, "A role that asks a question").
 import { existsSync } from "node:fs";
+import { isProcessGone, type ProcessMark, processStateOf } from "../../platform/index.ts";
 import { resumeOf, type RoleRun, subagentRolesOf } from "../../team/index.ts";
 import { type Question, REVIEWER, type Run, type StartOptions, type Store, WORKER } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -32,10 +33,38 @@ function startFlags(host: string, { model, effort, server, billing, maxUsd, revi
   return given.flatMap(([flag, value]) => (value === undefined ? [] : [flag, value]));
 }
 
-function lostConversation(store: Store, run: Run, { host, folder, options }: Conversation): HandlerError {
+/** The ordinary start of the work of `run`, and where the answer goes in it. */
+function startAgain(store: Store, run: Run, { host, folder, options }: Conversation): string {
   const { command } = startOnOf(host, run.role, startLineOf(store, { ...run, taskId: run.role === WORKER ? run.taskId : null }), folder, startFlags(host, options));
   const answer = run.role === WORKER || run.role === REVIEWER ? "put the answer in it: the brief of the new run shows the question with its answer" : "put its instructions and the answer in it, as further words after the start line";
-  return refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. Start the ${run.role} again with \`${command}\` and ${answer}`);
+  return `Start the ${run.role} again with \`${command}\` and ${answer}`;
+}
+
+const processList = (processes: readonly ProcessMark[]): string => `process ${processes.map(({ pid }) => pid).join(" and ")}`;
+
+/** Why a run that asked and has no end is not gone on with: its start still runs, or tmb cannot tell and names the start that works either way. */
+function notEnded(store: Store, projectDir: string, run: Run): HandlerError {
+  const running = (store.runs.startProcesses(run.id) ?? []).filter((process) => !isProcessGone(process));
+  const conversation = conversationOf(store, projectDir, run);
+  const again = conversation === null ? `Start the ${run.role} again with the answer in its instructions` : startAgain(store, run, conversation);
+  if (running.length > 0) {
+    const unsure = running.every((process) => processStateOf(process) === "unknown") ? `. When that is another program, which took the id of a start that ended, this conversation does not go on. ${again}` : "";
+    return refused(`the start of run ${run.id}, which asked, still runs (${processList(running)}); wait until it exits, then run this again${unsure}`);
+  }
+  return refused(`run ${run.id}, which asked, has not ended yet, and tmb cannot tell whether its \`role start\` still runs. When it does, wait until it exits, then run this again. When it was stopped, this conversation does not go on. ${again}`);
+}
+
+/** Keeps an answered question for the start `startId`, run by `processes`, until its run is claimed; refused while another start that keeps it runs. */
+export function reserveContinuation(store: Store, questionId: string, startId: string, processes: ProcessMark[]): void {
+  store.transaction(() => {
+    const { question } = askedQuestion(store, questionId);
+    const over = store.questions.over(question);
+    if (over !== null) throw refused(`question ${question.id} continues nothing: ${overText(over)}`);
+    const held = store.questions.reservation(question.id);
+    const running = held === null || held.startId === startId ? [] : held.processes.filter((process) => !isProcessGone(process));
+    if (running.length > 0) throw refused(`question ${question.id} is not continued twice: another start goes on with it already (${processList(running)}), so wait for that one`);
+    store.questions.reserve({ kind: "tmb", source: "lifecycle" }, question, { startId, processes });
+  });
 }
 
 /** How the role goes on. Throws a refusal, which starts nothing, naming what to do instead. */
@@ -45,7 +74,7 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   const over = store.questions.over(question);
   if (over !== null) throw refused(`question ${question.id} continues nothing: ${overText(over)}`);
   if (question.answer === null) throw refused(`question ${question.id} has no answer yet; answer it first with the question_answer tool`);
-  if (run.endedAt === null) throw refused(`run ${run.id}, which asked, has not ended yet; wait until its \`role start\` exits, then run this again`);
+  if (run.endedAt === null) throw notEnded(store, projectDir, run);
   const conversation = conversationOf(store, projectDir, run);
   const own = subagentRolesOf(store, conversation?.host ?? "").find(({ name }) => name === role);
   if (own === undefined) throw refused(`this project has no role ${role} any more; give its work to another role, with the answer in its instructions`);
@@ -55,7 +84,7 @@ export function continueStartPlan(store: Store, projectDir: string, { role, resu
   if (maxUsd !== undefined && kept.billing === undefined) throw refused("--max-usd limits a start on the API, and the run that asked was not paid by an API key; leave it out");
   if (!existsSync(folder)) throw refused(`the folder the ${role} asked in, ${folder}, is gone, so its conversation does not go on; ${run.taskId === null ? "open its review again with feature_brief" : "reopen its task with task_start"}, which makes the folder again, then start the ${role} again`);
   const resume = resumeOf(host)!;
-  if (!resume.holds(hostSessionId)) throw lostConversation(store, run, conversation);
+  if (!resume.holds(hostSessionId)) throw refused(`the host no longer has the conversation of run ${run.id}, so it does not go on. ${startAgain(store, run, conversation)}`);
   const options: StartOptions = maxUsd === undefined ? kept : { ...kept, maxUsd };
   const { model, effort, server, billing } = options;
   const { model: _model, effort: _effort, ...withoutPair } = own;

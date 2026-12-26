@@ -2,7 +2,7 @@
 import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
 import { type Actor, PLANNER_ROLE, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
-import { version } from "../platform/index.ts";
+import { type ProcessMark, version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
 import { installedAgentOf } from "./extensions.ts";
@@ -22,6 +22,8 @@ const REOPENED_FOR = "reopened_for";
 const START_ID = "start_id";
 /** The event data key beside START_ID that keeps how tmb started that host, for a start that continues the conversation (trustmybot/tmb#1167). */
 const START_OPTIONS = "start_options";
+/** The event data key that names the processes of the start that runs a run: `tmb role start` and its host. */
+const START_PROCESSES = "start_processes";
 
 /**
  * How `tmb role start` ran a role, beyond what the run's own columns say: the model, effort and local server its host's command was
@@ -563,6 +565,22 @@ export class RunRepository {
       .query(`SELECT json_extract(data, '$.${START_OPTIONS}') AS options FROM events WHERE record_kind = 'run' AND record_id = ? AND type = 'updated' AND json_extract(data, '$.${START_OPTIONS}') IS NOT NULL LIMIT 1`)
       .get(id) as { options: string } | null;
     return row === null ? null : (JSON.parse(row.options) as StartOptions);
+  }
+
+  /** Names the processes that run a run tmb started, so a later command can tell that they are gone; writes nothing on a run that ended. */
+  setStartProcesses(actor: Actor, id: string, processes: readonly ProcessMark[]): void {
+    this.log.transaction(() => {
+      // An update must set a column; the run is open, so its end stays none.
+      if (this.getRun(id)?.endedAt === null) this.log.update(actor, "run", id, { ended_at: null, [START_PROCESSES]: processes });
+    });
+  }
+
+  /** The processes that run a run tmb started; null when the record names none. */
+  startProcesses(id: string): ProcessMark[] | null {
+    const row = this.log.db
+      .query(`SELECT json_extract(data, '$.${START_PROCESSES}') AS processes FROM events WHERE record_kind = 'run' AND record_id = ? AND type = 'updated' AND json_extract(data, '$.${START_PROCESSES}') IS NOT NULL ORDER BY id DESC LIMIT 1`)
+      .get(id) as { processes: string } | null;
+    return row === null ? null : (JSON.parse(row.processes) as ProcessMark[]);
   }
 
   /**

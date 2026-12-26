@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS } from "../../../../src/adapters/index.ts";
-import { holdsSession } from "../../../../src/adapters/claude-code/activity.ts";
+import { transcriptOf } from "../../../../src/adapters/claude-code/activity.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import type { RoleRun } from "../../../../src/engine/index.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
@@ -49,5 +49,5 @@ test("a session is held while its own transcript is there, and not by its subage
   const project = path.join(dir, "projects", "-one");
   mkdirSync(path.join(project, "s2"), { recursive: true });
   writeFileSync(path.join(project, "s1.jsonl"), "{}\n");
-  expect(["s1", "s2", "s3", "../s1"].map((id) => holdsSession(id, env))).toEqual([true, false, false, false]);
+  expect(["s1", "s2", "s3", "../s1"].map((id) => transcriptOf(id, env) !== undefined)).toEqual([true, false, false, false]);
 });

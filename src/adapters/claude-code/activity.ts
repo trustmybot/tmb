@@ -22,11 +22,11 @@ function projectsBySession(projects: string): Map<string, Set<string>> {
   return found;
 }
 
-/** Whether Claude Code still has the transcript it goes on from when it resumes the session; it deletes old ones itself. */
-export function holdsSession(hostSessionId: string, env: HostEnv = process.env): boolean {
-  if (!isFileNameId(hostSessionId)) return false;
+/** The transcript Claude Code goes on from when it resumes the session; undefined once it is gone, as Claude Code deletes old ones itself. */
+export function transcriptOf(hostSessionId: string, env: HostEnv = process.env): string | undefined {
+  if (!isFileNameId(hostSessionId)) return undefined;
   const projects = projectsFolder(env);
-  return [...(projectsBySession(projects).get(sessionKey(hostSessionId)) ?? [])].some((project) => existsSync(path.join(project, `${hostSessionId}.jsonl`)));
+  return [...(projectsBySession(projects).get(sessionKey(hostSessionId)) ?? [])].map((project) => path.join(project, `${hostSessionId}.jsonl`)).find((file) => existsSync(file));
 }
 
 const projectsBySessionOnce = oncePerRead(projectsBySession);

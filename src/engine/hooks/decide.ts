@@ -198,9 +198,11 @@ function askedByCommand(store: Store, event: TmbEvent): RunStart {
   }
 }
 
-/** The run whose session a start may continue with the answer to `questionId`; null when the question has no answer or waits for nothing any more. */
-export function answeredRunOf(store: Store, questionId: string): string | null {
+/** The run whose session the start `startId` may continue with the answer to `questionId`; null when the question has no answer, waits for nothing any more, or is kept for another start. */
+export function answeredRunOf(store: Store, questionId: string, startId: string | undefined): string | null {
   const question = store.questions.get(questionId);
+  const reserved = store.questions.reservation(questionId);
+  if (reserved !== null && reserved.startId !== startId) return null;
   return question === null || question.answer === null || store.questions.over(question) !== null ? null : question.runId;
 }
 
@@ -461,7 +463,7 @@ class EventRules {
     // A host may raise one prompt twice at once.
     if (session === null) return none("tmb has no row for the session");
     const held = store.claimedRun(session);
-    if (held !== null && (event.resumes === undefined || held.id !== answeredRunOf(store, event.resumes))) return none("the session claimed one already");
+    if (held !== null && (event.resumes === undefined || held.id !== answeredRunOf(store, event.resumes, event.startId))) return none("the session claimed one already");
     const refused = event.role === WORKER ? this.outsideItsWorktree() : event.role === REVIEWER ? this.waitsForNoReview() : null;
     if (refused !== null) return none(refused);
     const started = this.claimedStart(session);

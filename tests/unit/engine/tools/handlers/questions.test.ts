@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { needsAttention, stalledRuns } from "../../../../../src/engine/session/index.ts";
-import { recordHostRun, registerResume, registerRoleCommand, type RoleStart, writeSetting } from "../../../../../src/engine/index.ts";
+import { processMarkOf, recordHostRun, registerResume, registerRoleCommand, type RoleStart, writeSetting } from "../../../../../src/engine/index.ts";
 import { mainAgentTurn, ownSessionStart } from "../../../../../src/engine/hooks/main-session.ts";
 import { startableSpawns } from "../../../../../src/engine/hooks/spawn-candidates.ts";
 import type { Actor, StartOptions } from "../../../../../src/engine/record/index.ts";
@@ -173,10 +173,15 @@ describe("a continued start", () => {
     const { id } = asks(actor);
     answers(id);
     const resumes = () => continueStartPlan(store, project, { role: "worker", resume: id });
-    unchanged(resumes, "has not ended yet", "wait until");
+    const again = `role start worker task_id=${task.id} --host ${HOST} --model m1 --effort low --billing api --max-usd 2`;
+    unchanged(resumes, "has not ended yet", "tmb cannot tell", again, "put the answer in it");
+    store.runs.setStartProcesses(actor, run, [{ pid: process.pid, startedAt: null }]);
+    unchanged(resumes, "still runs", "wait until", "another program", again);
+    store.runs.setStartProcesses(actor, run, [processMarkOf(process.pid)]);
+    unchanged(resumes, "still runs", "wait until");
     ends(actor, run);
     held.clear();
-    unchanged(resumes, `role start worker task_id=${task.id} --host ${HOST} --model m1 --effort low --billing api --max-usd 2`, "put the answer in it");
+    unchanged(resumes, again, "put the answer in it");
     rmSync(task.worktree, { recursive: true });
     unchanged(resumes, "is gone", "reopen its task with task_start");
   });

@@ -1,6 +1,7 @@
 // The questions roles asked the planner in the middle of a run, and their answers (trustmybot/tmb#1167). A question goes with
 // the run that asked it; that run's continuation is a run of its own in the same session, linked by `resumed_from`.
 import { type Actor, REVIEWER } from "./actor.ts";
+import type { ProcessMark } from "../platform/index.ts";
 import { type EventLog, nowIso } from "./event-log.ts";
 import { type AnsweredBy, IN_PROGRESS, OPEN_FEATURE_STATES, PANEL_REPORT } from "./values.ts";
 
@@ -18,6 +19,12 @@ export type Question = {
   answeredBy: AnsweredBy | null;
   answeredAt: string | null;
 };
+
+/** The event data key that names the start that goes on with an answer, and its processes. */
+const RESERVED_BY = "reserved_by";
+
+/** The start that goes on with an answer, by its id, and its processes: `tmb role start` and, once it runs, its host. */
+export type QuestionReservation = { startId: string; processes: ProcessMark[] };
 
 export type NewQuestion = { runId: string; question: string; options?: readonly string[]; recommended?: string };
 
@@ -69,6 +76,20 @@ export class QuestionRepository {
   answer(actor: Actor, id: string, answer: string, answeredBy: AnsweredBy): Question {
     this.log.transaction(() => this.log.update(actor, "question", id, { answer, answered_by: answeredBy, answered_at: nowIso() }));
     return this.get(id)!;
+  }
+
+  /** Keeps an answered question for one start, which takes the place of an earlier one; nothing of the question itself changes. */
+  reserve(actor: Actor, { id, answeredAt }: Question, reservation: QuestionReservation): void {
+    // An update must set a column, so the answer's time is written as it is.
+    this.log.update(actor, "question", id, { answered_at: answeredAt, [RESERVED_BY]: reservation });
+  }
+
+  /** The newest start an answered question was kept for, whether or not it still runs; null when none was. */
+  reservation(id: string): QuestionReservation | null {
+    const row = this.log.db
+      .query(`SELECT json_extract(data, '$.${RESERVED_BY}') AS reservation FROM events WHERE record_kind = 'question' AND record_id = ? AND json_extract(data, '$.${RESERVED_BY}') IS NOT NULL ORDER BY id DESC LIMIT 1`)
+      .get(id) as { reservation: string } | null;
+    return row === null ? null : (JSON.parse(row.reservation) as QuestionReservation);
   }
 
   get(id: string): Question | null {

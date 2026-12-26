@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { ApiKeyRule, ApiKeys, HostAdapter } from "../../adapters/index.ts";
-import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, projectRootOf, recordHostRun, requireStartsRoles, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
+import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -62,6 +62,7 @@ export class RoleStarter {
     const from = this.startedFrom(projectDir);
     if (from === null) return NOT_STARTED;
     const localSession = localSessionOf(this.ports.env);
+    if ("resume" in request) endLostStart(projectDir, request.resume, (host) => this.adapters.find(({ id }) => id === host)?.resume?.readSession);
     const plan = this.planOf(projectDir, request, localSession);
     if (plan === null) return NOT_STARTED;
     if (plan.local !== undefined) {
@@ -97,12 +98,21 @@ export class RoleStarter {
       ...(plan.resumes === undefined ? {} : { resumes: plan.resumes }),
       ...from,
     };
+    const processes: ProcessMark[] = [processMarkOf(process.pid)];
+    if (plan.resumes !== undefined && !this.reserve(projectDir, plan.resumes, start.id, processes)) return NOT_STARTED;
     if (plan.warning !== undefined) this.error(plan.warning);
     let refusal: string | undefined;
+    let kept = false;
     const ended = await this.run(
       plan,
       roleStartEnvironment(start, projectDir),
+      (pid) => {
+        processes.push(processMarkOf(pid));
+        if (plan.resumes !== undefined) this.reserveForHost(projectDir, plan.resumes, start.id, processes);
+      },
       (line, endHost) => {
+        // The host claims its run with its first hook, before it says anything of its turn.
+        kept ||= keepStartProcesses({ projectDir, host: plan.host, startId: start.id }, processes);
         if (line.trim() !== "" && !reader.read(line) && refusal === undefined) this.error(`${adapter.name}: ${line}`);
         if (paid === undefined || refusal !== undefined) return;
         refusal = otherSignIn(adapter.name, paid.rule, reader.apiKeySource?.());
@@ -182,6 +192,23 @@ export class RoleStarter {
 
   private planOf(projectDir: string, request: RoleStartRequest | RoleContinueRequest, localSession?: LocalSession): HostStart | null {
     return this.onRecord(projectDir, (store) => ("resume" in request ? continueStartPlan(store, projectDir, request) : hostStartToRun(store, projectDir, request, localSession)));
+  }
+
+  /** Keeps the question a start goes on from for it, by the processes that run it; false, with a line that says why, when another start has it. */
+  private reserve(projectDir: string, questionId: string, startId: string, processes: ProcessMark[]): boolean {
+    return this.onRecord(projectDir, (store) => (reserveContinuation(store, questionId, startId, processes), true)) !== null;
+  }
+
+  /** Adds the host that now runs to the processes that keep the question, until its run is claimed; a failure leaves this process alone to keep it, as the host runs on. */
+  private reserveForHost(projectDir: string, questionId: string, startId: string, processes: ProcessMark[]): void {
+    try {
+      this.onRecord(projectDir, (store) => {
+        const question = store.questions.get(questionId);
+        if (question !== null && store.questions.over(question) === null) reserveContinuation(store, questionId, startId, processes);
+      });
+    } catch {
+      return;
+    }
   }
 
   /** Ends the runs a reviewer's start replaces in a panel review; false, with a line that says why, when it may not start now. */
@@ -273,17 +300,18 @@ export class RoleStarter {
   }
 
   /**
-   * The host's process from its start to its end, with each line it writes on stdout read as it comes; `endHost` ends it
+   * The host's process from its start to its end, `began` told its process id, with each line it writes on stdout read as it comes; `endHost` ends it
    * at once. With `paid`, the host alone is given the key, and nothing it writes shows it.
    */
-  private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, read: (line: string, endHost: () => void) => void, paid?: PaidStart): Promise<HostProcess | { problem: string }> {
-    const began = Date.now();
+  private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, began: (pid: number) => void, read: (line: string, endHost: () => void) => void, paid?: PaidStart): Promise<HostProcess | { problem: string }> {
+    const startedAt = Date.now();
     const [program, ...args] = argv;
     // A started role gets its own TMB_START_* alone and never the local planner's TMB_LOCAL_* variables.
     const env = this.childEnv(withoutRoleStartVariables(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env))), variables, commandEnv, unsetEnvPrefixes);
     if (paid !== undefined) env[paid.rule.hostVariable] = paid.key;
     const shown = (line: string) => (paid === undefined ? line : line.replaceAll(paid.key, HIDDEN_KEY));
     const child = spawn(program!, args, { cwd: folder, env, stdio: ["pipe", "pipe", paid === undefined ? "inherit" : "pipe"] });
+    if (child.pid !== undefined) began(child.pid);
     // A host that ends before it read its prompt closes the pipe; its exit says why.
     child.stdin!.on("error", () => {});
     child.stdin!.end(stdin);
@@ -303,7 +331,7 @@ export class RoleStarter {
         if (child.pid === undefined) resolve({ problem: "code" in error && error.code === "ENOENT" ? `${program} is not installed, or not on PATH` : messageOf(error) });
       });
       child.on("exit", async (code, signal) => {
-        const wallMs = Date.now() - began;
+        const wallMs = Date.now() - startedAt;
         clearTimeout(killing);
         await Promise.race([drained, Bun.sleep(DRAIN_MS)]);
         lines.close();

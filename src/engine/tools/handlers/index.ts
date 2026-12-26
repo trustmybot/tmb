@@ -41,7 +41,7 @@ export * from "./roles.ts";
 export * from "./settings.ts";
 export { PANEL_REVIEW, REVIEW_STRATEGIES } from "./common.ts";
 export { beginHostStart, DEFAULT_MAX_USD, type HostStart, type HostStartPlan, hostStartPlan, hostStartToRun, requireStartsRoles, type RoleStartRequest } from "./role-start.ts";
-export { continueStartPlan, type RoleContinueRequest } from "./continue-start.ts";
+export { continueStartPlan, reserveContinuation, type RoleContinueRequest } from "./continue-start.ts";
 export * from "./questions.ts";
 export { panelWaitsAt } from "./panel-review.ts";
 export { agentNameInPrompt, agentStartLine, startOnCommandPrefix } from "./start-on.ts";

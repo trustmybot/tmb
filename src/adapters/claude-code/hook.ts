@@ -251,16 +251,16 @@ export class HookTranslator {
     return addedText(handleEvent({ type: "planner-turn", ...turn, updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
   }
 
-  /** The main session's own transcript, from `since` on when it is given: its tokens, effort, provider and tool calls. */
-  private mainReading(input: JsonObject, since?: string): SessionReading {
-    const { usage: cost, effort, provider, tools } = this.readStopTranscript(stringField(input, "transcript_path"), since);
+  /** A main session's own transcript, from `since` on when it is given: its tokens, effort, provider and tool calls. */
+  readingOf(transcript: string | undefined, since?: string): SessionReading {
+    const { usage: cost, effort, provider, tools } = this.readStopTranscript(transcript, since);
     return { cost, effort, provider, ...(tools ?? {}) };
   }
 
   /** The end of the main agent's turn, which ends the run its session claimed. Claude Code takes no answer. */
   private stop(input: JsonObject): string {
     if (hostAgentIdOf(input) !== undefined) return "";
-    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: (since) => this.mainReading(input, since) });
+    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: (since) => this.readingOf(stringField(input, "transcript_path"), since) });
     return "";
   }
 
@@ -272,7 +272,7 @@ export class HookTranslator {
    */
   private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, read: (since) => this.mainReading(input, since) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, read: (since) => this.readingOf(stringField(input, "transcript_path"), since) });
     return "";
   }
 

@@ -1,8 +1,9 @@
 // A role tmb started on another host itself (trustmybot/tmb#802): how the host's session learns of it from its
 // environment, and what the host reported of the run, stored once its process ended.
-import { claimedRunOf, STOPPED } from "../team/index.ts";
+import { isProcessGone, type ProcessMark } from "../platform/index.ts";
+import { claimedRunOf, resumeOf, STOPPED } from "../team/index.ts";
 import { API_BILLING, openProjectStore } from "../workspace/index.ts";
-import { type HostProcess, type HostRunReading, LOCAL_PROVIDER, REVIEWER, type Run, type StartOptions, type Store, WORKER } from "../record/index.ts";
+import { costUnderModel, type HostProcess, type HostRunReading, LOCAL_PROVIDER, REVIEWER, type Run, type StartOptions, type Store, WORKER } from "../record/index.ts";
 import { mainSessionEnd, type RoleStart, type SessionReading } from "./main-session.ts";
 
 const LINE_VARIABLE = "TMB_START_LINE";
@@ -86,6 +87,52 @@ export function roleStartProjectOf(env: NodeJS.ProcessEnv): string | undefined {
  */
 function runStarted(store: Store, host: string, startId: string, hostSessionId: string | null, resumes: boolean): Run | null {
   return store.runOfStart(startId) ?? (hostSessionId === null || resumes ? null : claimedRunOf(store, host, hostSessionId));
+}
+
+/**
+ * Names on the run the start `startId` was claimed for the processes that run it, which end it when they are gone
+ * (endLostStart). Returns false while no session has claimed it, and true when there is nothing to name: the host goes on with no
+ * conversation. Never throws, as the host runs on.
+ */
+export function keepStartProcesses({ projectDir, host, startId }: { projectDir: string; host: string; startId: string }, processes: readonly ProcessMark[]): boolean {
+  if (resumeOf(host) === null) return true;
+  try {
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) return false;
+    try {
+      const run = opened.store.runOfStart(startId);
+      if (run !== null) opened.store.runs.setStartProcesses({ kind: "tmb", source: "lifecycle" }, run.id, processes);
+      return run !== null;
+    } finally {
+      opened.store.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ends the run that asked `questionId` as its host's stop would have, when it has no end and every process that ran it is
+ * gone, as after a kill; its usage is what `readerOf` its host reads of the session. Changes nothing while one of them
+ * runs, or when the record names none.
+ */
+export function endLostStart(projectDir: string, questionId: string, readerOf: (host: string) => ((hostSessionId: string, since?: string) => SessionReading) | undefined): void {
+  const opened = openProjectStore(projectDir, { create: false });
+  if (!opened.ok) return;
+  const { store } = opened;
+  try {
+    const question = store.questions.get(questionId.toUpperCase());
+    const run = question === null ? null : store.getRun(question.runId);
+    const session = run === null || run.endedAt !== null || run.sessionId === null ? null : store.getSession(run.sessionId);
+    if (session === null || store.runs.startProcesses(run!.id)?.every(isProcessGone) !== true) return;
+    const { server, model } = store.runs.startOptions(run!.id) ?? {};
+    mainSessionEnd({ projectDir, host: session.host, hostSessionId: session.hostSessionId }, (since) => {
+      const reading = readerOf(session.host)?.(session.hostSessionId, since) ?? { cost: null };
+      return server === undefined ? reading : { ...reading, cost: reading.cost === null ? null : costUnderModel(reading.cost, model!), provider: LOCAL_PROVIDER };
+    });
+  } finally {
+    store.close();
+  }
 }
 
 /** Whether an ended run left the work it claimed to do: a worker's stopped before its task closed or a reviewer's before its verdict, and no newer start took the work over. */

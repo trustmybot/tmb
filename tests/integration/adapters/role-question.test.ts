@@ -24,12 +24,15 @@ const SESSION = "asking-session";
 const API = ["--host", "claude-code", "--model", "claude-haiku-5-5", "--effort", "low", "--billing", "api", "--max-usd", "2"];
 const QUESTION = { question: "Which format does the export take?", options: ["CSV", "JSON"], recommended: "JSON" };
 
-/** One turn of the stand-in: the tools it calls in order, the tokens it reports, and how it exits. */
-type Turn = { calls?: { name: string; args: Record<string, unknown> }[]; tokens: number; cost: number; exitCode?: number };
+/** One turn of the stand-in: the tools it calls in order, the tokens it reports, how it exits, and where it hangs, if it does: before its first hook, or once its tools answered. */
+type Turn = { calls?: { name: string; args: Record<string, unknown> }[]; tokens: number; cost: number; exitCode?: number; hangs?: "unclaimed" | "asked" };
 type Seen = { args: string[]; cwd: string; env: Record<string, string>; answers: { ok: boolean; text: string }[] };
 
 const home = () => path.join(project, "claude-home");
 const transcript = () => path.join(home(), "projects", "one", `${SESSION}.jsonl`);
+const launches = () => path.join(project, "launches");
+/** The process id of each host that ran, in order. */
+const launched = () => (existsSync(launches()) ? readFileSync(launches(), "utf8").trim().split("\n").map(Number) : []);
 const seen = () => JSON.parse(readFileSync(path.join(project, "seen.json"), "utf8")) as Seen;
 
 function script(name: string, body: string): string {
@@ -41,7 +44,7 @@ function script(name: string, body: string): string {
   return file;
 }
 
-function standIn({ calls = [], tokens, cost, exitCode = 0 }: Turn): string {
+function standIn({ calls = [], tokens, cost, exitCode = 0, hangs }: Turn): string {
   const tmb = script("tmb-from-source", `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`);
   const file = script(
     "claude.ts",
@@ -54,9 +57,13 @@ const cwd = process.cwd();
 const file = ${JSON.stringify(transcript())};
 const resumed = args.includes("--resume");
 if (resumed && !existsSync(file)) process.exit(1);
+appendFileSync(${JSON.stringify(launches())}, process.pid + "\\n");
+if (${hangs === "unclaimed"}) await Bun.sleep(60_000);
 const hook = (name: string, event: string, more = {}) =>
   spawnSync(process.execPath, [${JSON.stringify(CLI_ENTRY)}, "hook", name, "--host", "claude-code"], { cwd, encoding: "utf8", input: JSON.stringify({ session_id: "${SESSION}", cwd, hook_event_name: event, transcript_path: file, ...more }) });
 hook("session-start", "SessionStart", { source: resumed ? "resume" : "startup" });
+const say = (line: object) => console.log(JSON.stringify({ session_id: "${SESSION}", ...line }));
+say({ type: "system", subtype: "init", model: "claude-haiku-5-5", apiKeySource: process.env.ANTHROPIC_API_KEY === undefined ? "none" : "ANTHROPIC_API_KEY" });
 hook("user-prompt-submit", "UserPromptSubmit", { prompt: args[args.indexOf("-p") + 1] });
 const usage = { input_tokens: ${tokens}, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
 mkdirSync(path.dirname(file), { recursive: true });
@@ -67,8 +74,7 @@ appendFileSync(file, [
 ].map((line) => JSON.stringify(line) + "\\n").join(""));
 const answers = await askToolServer(${JSON.stringify(tmb)}, cwd, { ...process.env, CLAUDE_CODE_SESSION_ID: "${SESSION}", CLAUDE_PROJECT_DIR: ${JSON.stringify(project)} }, ${JSON.stringify(calls)});
 writeFileSync(${JSON.stringify(path.join(project, "seen.json"))}, JSON.stringify({ args, cwd, env: process.env, answers }));
-const say = (line: object) => console.log(JSON.stringify({ session_id: "${SESSION}", ...line }));
-say({ type: "system", subtype: "init", model: "claude-haiku-5-5", apiKeySource: process.env.ANTHROPIC_API_KEY === undefined ? "none" : "ANTHROPIC_API_KEY" });
+if (${hangs === "asked"}) await Bun.sleep(60_000);
 hook("stop", "Stop");
 const used = (tokens: number, costUSD: number) => ({ "claude-haiku-5-5": { inputTokens: tokens, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD } });
 // The conversation's totals count its earlier processes too, as Claude Code's do.
@@ -83,11 +89,34 @@ process.exit(${exitCode});
   return path.join(project, "bin");
 }
 
-function start(args: string[], turn: Turn, over: Record<string, string | undefined> = {}) {
+function environment(turn: Turn, over: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   rmSync(path.join(project, "seen.json"), { force: true });
-  const env = withParentClimb({ ...process.env, HOME: project, CLAUDE_CONFIG_DIR: home(), TMB_ANTHROPIC_API_KEY: MADE_UP, PATH: `${standIn(turn)}${path.delimiter}${process.env.PATH ?? ""}`, ...over }) as NodeJS.ProcessEnv;
+  return withParentClimb({ ...process.env, HOME: project, CLAUDE_CONFIG_DIR: home(), TMB_ANTHROPIC_API_KEY: MADE_UP, PATH: `${standIn(turn)}${path.delimiter}${process.env.PATH ?? ""}`, ...over }) as NodeJS.ProcessEnv;
+}
+
+function start(args: string[], turn: Turn, over: Record<string, string | undefined> = {}) {
+  const env = environment(turn, over);
   const { status, stdout, stderr } = spawnSync(process.execPath, [CLI_ENTRY, "role", "start", ...args], { cwd: project, encoding: "utf8", env, input: "" });
   return { status, stdout, stderr };
+}
+
+/** The same start, still running when this returns. */
+const startBeside = (args: string[], env: NodeJS.ProcessEnv) => Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", ...args], { cwd: project, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+
+async function until(holds: () => boolean): Promise<void> {
+  for (const stop = Date.now() + 20_000; !holds(); await Bun.sleep(20)) if (Date.now() > stop) throw new Error("waited 20 s in vain");
+}
+
+const isRunning = (pid: number): boolean => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+async function killed(pid: number): Promise<void> {
+  process.kill(pid, "SIGKILL");
+  await until(() => !isRunning(pid));
 }
 
 const started = () => existsSync(path.join(project, "seen.json"));
@@ -198,6 +227,61 @@ describe.skipIf(process.platform === "win32")("a role that asks a question midwa
     writeFileSync(transcript(), kept);
     start(["worker", "--resume", id], { tokens: 3, cost: 0.1 });
     refusedWith(`run ${runs(task)[1]!.id} went on with its answer already`);
+  }, SEVERAL_STARTS_MS);
+
+  test("is continued once by two starts at the same moment: one runs, the other starts no host and exits 1 with one line", async () => {
+    const { id: task } = openTask();
+    start(["worker", `task_id=${task}`, ...API], { calls: [ask("worker")], tokens: 100, cost: 0.5 });
+    const { id } = store.questions.ofRun(runs(task)[0]!.id)!;
+    await answered(id);
+    const env = environment({ tokens: 7, cost: 0.25 });
+    const both = [1, 2].map(() => startBeside(["worker", "--resume", id], env));
+    const ended = await Promise.all(both.map(async (each) => ({ status: await each.exited, stderr: await new Response(each.stderr).text() })));
+    ended.sort((a, b) => a.status - b.status);
+    expect(ended).toEqual([{ status: 0, stderr: "" }, { status: 1, stderr: expect.stringMatching(/^tmb role start: question \w+ [^\n]*\n$/u) }]);
+    expect(launched()).toHaveLength(2);
+    expect(runs(task)).toMatchObject([{ stopCause: "input_required" }, { cost: [{ inputTokens: 7 }], vendorReportedCost: { amount: 0.25 } }]);
+  }, SEVERAL_STARTS_MS);
+
+  test("is held by a start only while it or its host runs: one that could not start or was killed before its claim leaves it free", async () => {
+    const { id: task } = openTask();
+    start(["worker", `task_id=${task}`, ...API], { calls: [ask("worker")], tokens: 100, cost: 0.5 });
+    const { id } = store.questions.ofRun(runs(task)[0]!.id)!;
+    await answered(id);
+    const resume = ["worker", "--resume", id];
+    expect(start(resume, { tokens: 1, cost: 0 }, { PATH: path.join(project, "empty") })).toMatchObject({ status: 1, stderr: expect.stringContaining("could not start") });
+
+    const held = startBeside(resume, environment({ tokens: 1, cost: 0, hangs: "unclaimed" }));
+    await until(() => launched().length === 2 && store.questions.reservation(id)?.processes.length === 2);
+    const refused = () => expect(start(resume, { tokens: 1, cost: 0 })).toMatchObject({ status: 1, stderr: expect.stringContaining("another start goes on with it already") });
+    refused();
+    held.kill("SIGKILL");
+    await held.exited;
+    refused();
+    expect(launched()).toHaveLength(2);
+    await killed(launched()[1]!);
+    expect(start(resume, { tokens: 7, cost: 0.25 })).toMatchObject({ status: 0, stderr: "" });
+    expect(runs(task)).toMatchObject([{ stopCause: "input_required" }, { cost: [{ inputTokens: 7 }] }]);
+  }, SEVERAL_STARTS_MS);
+
+  test("goes on after the start that asked and its host were killed: the run that asked ends as input_required with what it used, and not while its host runs", async () => {
+    const { id: task } = openTask();
+    const asking = startBeside(["worker", `task_id=${task}`, ...API], environment({ calls: [ask("worker")], tokens: 100, cost: 0.5, hangs: "asked" }));
+    await until(started);
+    const [run] = runs(task);
+    const { id } = store.questions.ofRun(run!.id)!;
+    asking.kill("SIGKILL");
+    await asking.exited;
+    const { argv } = await answered(id);
+    const resume = argv.slice(argv.indexOf("start") + 1);
+    expect(start(resume, { tokens: 1, cost: 0 })).toMatchObject({ status: 1, stderr: expect.stringContaining("still runs") });
+    expect(store.getRun(run!.id)!.endedAt).toBeNull();
+    await killed(launched()[0]!);
+    expect(start(resume, { tokens: 7, cost: 0.25 })).toMatchObject({ status: 0, stderr: "" });
+    expect(runs(task)).toMatchObject([
+      { id: run!.id, outcome: "stopped", stopCause: "input_required", stopDetail: QUESTION.question, usageSource: "transcript", cost: [{ inputTokens: 100 }] },
+      { resumedFrom: run!.id, cost: [{ inputTokens: 7 }], billing: "api" },
+    ]);
   }, SEVERAL_STARTS_MS);
 
   test("a reviewer's question waits on its feature branch, whose brief shows it, and is dropped once the branch is judged", async () => {
