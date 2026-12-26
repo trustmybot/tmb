@@ -224,7 +224,6 @@ describe("settings_questions and settings_answer with local servers", () => {
 
   test("answering by label or value works after the stub server has stopped, the host's default is no pair, and role start names that server", async () => {
     registerHostModels("host-a", { takesServer: true });
-    registerHostName("host-a", "HostA");
     registerRoleCommand("host-a", (role, prompt) => ({ argv: ["host-a", role.model ?? "", role.server ?? ""], stdin: prompt }));
     writeSetting(store, HUMAN, "host_roles", { "host-a": "planner" });
     const stub = await startStubOllama([
@@ -241,7 +240,7 @@ describe("settings_questions and settings_answer with local servers", () => {
       const asked = (await onboardQuestions(store, PLANNER, {}, ctx)).ask as Question[];
       const workerQ = asked.find((q) => q.id === "role_model:worker")!;
       const reviewerQ = asked.find((q) => q.id === "role_model:reviewer")!;
-      expect(workerQ.options.map((o) => o.label)).toEqual(["Use HostA's default", `qwen3:8b at ${stub.url}`]);
+      expect(workerQ.options.map((o) => o.label)).toEqual(["Use host-a's default", `qwen3:8b at ${stub.url}`]);
       expect(workerQ.found).toEqual(["gemma:2b (cannot call tools)"]);
       expect(reviewerQ.found).toEqual(["gemma:2b (cannot call tools)"]);
       expect(JSON.stringify(workerQ)).not.toContain("nomic-embed-text");
@@ -250,7 +249,7 @@ describe("settings_questions and settings_answer with local servers", () => {
       await stub.close();
 
       // Answer worker by label and reviewer with the host's default.
-      const res1 = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": `qwen3:8b at ${stub.url}`, "role_model:reviewer": "Use HostA's default" } }, ctx);
+      const res1 = onboardAnswer(store, PLANNER, { answers: { "role_model:worker": `qwen3:8b at ${stub.url}`, "role_model:reviewer": "Use host-a's default" } }, ctx);
       expect(res1).toEqual({ stored: ["Worker model"], unchanged: ["Review model"] });
       expect(readSettings(store).role_models).toEqual({
         "host-a": { worker: { model: "qwen3:8b", server: stub.url } },
@@ -328,14 +327,13 @@ describe("settings_questions and settings_answer with local servers", () => {
 
   test("the host's default removes a stored pair and leaves the other roles' and hosts', and changes nothing with none stored", () => {
     registerHostModels("host-a", { takesServer: true });
-    registerHostName("host-a", "HostA");
     try {
       const answer = (given: string) => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": given } }, context({ ui: false }));
-      expect(answer("Use HostA's default")).toEqual({ stored: [], unchanged: ["Worker model"] });
+      expect(answer("Use host-a's default")).toEqual({ stored: [], unchanged: ["Worker model"] });
       expect(readSettings(store).role_models).toBeNull();
       const pair = { model: "qwen3:8b", server: "http://127.0.0.1:11434" };
       writeSetting(store, HUMAN, "role_models", { "host-a": { worker: pair, reviewer: pair }, "host-b": { worker: { model: "m" } } });
-      expect(answer("Use HostA's default")).toEqual({ stored: ["Worker model"], unchanged: [] });
+      expect(answer("Use host-a's default")).toEqual({ stored: ["Worker model"], unchanged: [] });
       expect(readSettings(store).role_models).toEqual({ "host-a": { reviewer: pair }, "host-b": { worker: { model: "m" } } });
       expect(answer(HOST_DEFAULT_MODEL)).toEqual({ stored: [], unchanged: ["Worker model"] });
     } finally {
