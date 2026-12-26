@@ -9,7 +9,7 @@ metadata:
 
 The design docs are where the user and the planner agree, and code follows them, but they drift from what the user means, from the code and from themselves. A model checker proves the hard cases: it tries every way the stated rules can play out and answers "holds" or with a counterexample. Most findings, though, sit in plain text - an "only" that another page breaks, a retired name, a Planned mark on built code - and only reading every line finds them. A check that did not read a page has not checked it.
 
-Most of that reading needs no model: tmb's scan reports the automated check findings, at each `task_close`. So pick the smallest scope that answers the question; only a full audit starts agents.
+Most of that reading needs no model: tmb's scan reports the automated check findings, at each `task_close`. Pick the smallest scope that answers the question; only an audit starts agents.
 
 This skill judges the written contract: whether it is accurate against the code, consistent with itself and the user's decisions, and complete. Dead paths, retired names, wrong counts, stale examples, missing definitions, undocumented transitions, contradictory obligations, and whether a page describes a command, interface or benchmark as it really is. Whether the design would meet the user's goal, its failure modes, feasibility, alternatives, cost, or whether a benchmark measures the right thing belong to tmb-system-review. When a finding raises one, report it with the lines it rests on and recommend a system review; never widen this review into one.
 
@@ -65,7 +65,7 @@ Commit, then call `task_close` again.
 
 ### Phase 3: A feature branch's review
 
-The reviewer runs this phase when the review range changes a doc, prompt or skill page; in a deep review the planner runs it first, on the rules the branch changed. With `docsOnly`, this phase is the whole review. The brief carries the scan's findings, so run no scan, model checker or agent.
+The reviewer runs this phase when the review range changes a doc, prompt or skill page; in a deep review the planner runs it first, on the rules the branch changed. With `docsOnly`, it is the whole review. The brief carries the scan's findings, so run no scan, model checker or agent.
 
 #### Step 3: Judge each changed claim
 For each claim a changed line makes:
