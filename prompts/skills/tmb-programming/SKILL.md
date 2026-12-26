@@ -1,6 +1,6 @@
 ---
 name: tmb-programming
-description: Writes and unit-tests the code for one task, before, while and after coding, through to its close. Use when a worker starts a code task from its brief, or the spec says "implement", "fix the bug", "add tests", or a test fails and it is unclear whether the code or the test is wrong. Covers reuse found through the code graph, a failing test first for a bug, a unit test per success criterion, checking callers, and fixing a refused close. Do NOT use for planning or scoping a task (use tmb-planning instead) or a docs-only change (use tmb-docs instead).
+description: Writes and unit-tests the code for one task, before, while and after coding, through to its close. Use when a worker starts a code task from its brief, or the spec says "implement", "fix the bug", "add tests", or a test fails and it is unclear whether the code or the test is wrong. Covers reuse found through the code graph, a failing test first for a bug, the unit tests the task's checklist names, checking callers, and fixing a refused close. Do NOT use for planning or scoping a task (use tmb-planning instead) or a docs-only change (use tmb-docs instead).
 metadata:
   mcp-server: tmb
 ---
@@ -60,11 +60,11 @@ Before each commit, check the change against each row; a row it breaks is a chan
 ### Phase 3: After you code, before you close
 
 #### Step 5: Write the unit tests
-Write and change the tests the checklist names, and no others; where it says "Tests: none", none. Only a checklist with no tests part at all, as an older brief's, leaves them to you: one unit test or more for each success criterion, in the module it changes. Keep what a test needs beside it: a shared test helper changes only when the test scope names it, as a change to it reaches the tests of all its users. When a criterion's test passes, tick the criterion and keep the test's name as its proof. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path. Where a rule takes many inputs or orders, write a property-based test with the project's own library for it.
+Write and change the tests the checklist names, and no others; a case it does not list may join a test file it does name; where it says "Tests: none", none. Only a checklist with no tests part at all, as an older brief's, leaves them to you: one unit test or more for each success criterion, in the module it changes. Keep what a test needs beside it: a shared test helper changes only when the test scope names it, as a change to it reaches the tests of all its users. When a criterion's test passes, tick the criterion and keep the test's name as its proof. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path. Where a rule takes many inputs or orders, write a property-based test with the project's own library for it.
 When an existing test fails, decide which side is wrong before you touch either: a test asserting behaviour the spec changed is stale, so update it in this task when it is in the test scope, else raise it at Step 8; a test asserting behaviour the spec kept means your code is wrong.
 
 #### Step 6: Run the checks
-Run `<each check command from the brief>` in the brief's project folder, one by one, then Run `<the project's test command> <each test file the checklist names>`. Run no test outside the test scope.
+Run `<each check command from the brief>` in the brief's project folder, one by one, then Run `<the project's test command> <each test file the checklist names>`. The brief's checks always run, whatever tests they hold, and never count against the test scope; beyond them, run no test outside it.
 A pass exits 0. Fix every failure before you close; one whose fix lies outside your scopes you raise at Step 8. A failure from the environment, not the code (a dependency that does not resolve, a sandbox refusal), is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
 
 #### Step 7: Commit and check the callers
@@ -87,7 +87,7 @@ Wait for: its callers at every depth, nearest first, and the tests that cover th
 Call MCP tool: `task_close`
 Parameters: id (from Step 1), checklist (one entry per criterion: item, its number; done, true or false; note, one line: the test or output that proves it, or why it could not be finished)
 Wait for: the checks to pass and the task to land: fast-forward merged into the feature branch
-A refusal is yours: read it (see Troubleshooting), fix, commit and close again. Before you tick a scope item, compare `git diff --name-only --relative <the brief's base commit>`, run in the project folder, with it. When the work needs a file or a test outside a scope, do not touch it: commit what is within, mark that scope's item not done, and name in the note what is needed and why. An item marked not done keeps the task in progress with your marks: report it to the planner, who answers or changes the spec, instead of closing again. Then report what changed, any file the close names outside the spec and why, and what you did not verify.
+A refusal is yours: read it (see Troubleshooting), fix, commit and close again. Before you tick a scope item, compare it with `git diff --name-only <the brief's base commit>`, whose paths start at the repo's top. When the work needs a file or a test outside a scope, do not touch it: commit what is within, mark that scope's item not done, and name in the note what is needed and why. An item marked not done keeps the task in progress with your marks: report it to the planner, who answers or changes the spec, instead of closing again. Then report what changed, any file the close names outside the spec and why, and what you did not verify.
 
 ## Examples
 
