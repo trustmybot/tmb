@@ -1,6 +1,6 @@
 // Anthropic's pricing page (markdown): the model, fast mode and batch tables, and the data residency sentence.
 import { parseDollars, round } from "./amounts.ts";
-import { columns, plainCell, readTable, stripLinks, type RawTable } from "./markdown.ts";
+import { columns, plainCell, stripLinks, tableUnder } from "./markdown.ts";
 import { Collector, type Key, type ParsedVendor } from "./types.ts";
 
 export const PRICING_URL = "https://platform.claude.com/docs/en/about-claude/pricing.md";
@@ -10,18 +10,6 @@ export const MODEL_NAME = /^Claude [A-Za-z]+(?: [A-Za-z]+)* (\d+)(?:\.(\d+))?$/;
 
 type Model = { name: string; id: string; version: [number, number]; over: number | null; upTo: number | null };
 type Standard = Model & { input: number; write5m: number; write1h: number; read: number; output: number };
-
-/** The first table under the heading with this text; the heading or the table missing throws. */
-function tableUnder(text: string, heading: string): RawTable {
-  const lines = text.split("\n");
-  const at = lines.findIndex((l) => /^#{1,6} /.test(l) && l.replace(/^#+\s*/, "").trim() === heading);
-  if (at < 0) throw new Error(`the heading "${heading}" is gone`);
-  for (let i = at + 1; i < lines.length && !/^#{1,6} /.test(lines[i]!); i++) {
-    const table = readTable(lines, i);
-    if (table) return table;
-  }
-  throw new Error(`no table under "${heading}"`);
-}
 
 /** The API ids of the "Model status" table of the deprecations page. */
 function apiIds(deprecations: string): string[] {

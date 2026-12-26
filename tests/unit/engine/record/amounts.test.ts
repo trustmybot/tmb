@@ -68,6 +68,14 @@ describe("the price of each part", () => {
     for (const over of [{ tier: "flex" }, { region: "eu" }]) expect(amountOf([split("a", part({ ...over, inputTokens: M }))], rows)).toEqual(unpriced(NO_PRICE));
   });
 
+  test("usage of the default tier is low at the off-peak price and high at the peak one; a named tier fits only itself", () => {
+    const rows = [row(1, "input", 0.15, { tier: "off_peak" }), row(2, "input", 0.3, { tier: "peak" }), row(3, "output", 0.6, { tier: "off_peak" }), row(4, "output", 1.2, { tier: "peak" })];
+    for (const tier of [null, "standard"]) expect(amountOf([split("a", part({ tier, inputTokens: M, outputTokens: M }))], rows)).toEqual(priced(line(0.75, [1, 2, 3, 4], { high: 1.5 })));
+    expect(amountOf([split("a", part({ tier: "peak", inputTokens: M }))], rows)).toEqual(priced(line(0.3, [2])));
+    for (const tier of ["priority", "batch"]) expect(amountOf([split("a", part({ tier, inputTokens: M }))], rows)).toEqual(unpriced(NO_PRICE));
+    expect(amountOf([split("a", part({ tier: "off_peak", inputTokens: M }))], [row(1, "input", 3)])).toEqual(unpriced(NO_PRICE));
+  });
+
   test("the order of the parts does not change the figure", () => {
     const parts = [1, 7, 3, 1_234_567, 11, 999_999].map((inputTokens) => part({ inputTokens }));
     const rows = [row(1, "input", 0.01875)];
@@ -188,6 +196,28 @@ describe("the vendor that served the model", () => {
   test("prices with its own rows alone, whatever the letter case of the host's word", () => {
     const words: [string, number, number][] = [["anthropic", 3, 1], ["firstParty", 3, 1], ["FIRSTPARTY", 3, 1], ["openai", 4, 2], ["OpenAI", 4, 2], ["google", 5, 3], ["gemini", 5, 3], ["openrouter", 6, 4]];
     for (const [provider, amount, id] of words) expect(amountAt("a", provider, own)).toEqual(priced(line(amount, [id])));
+  });
+
+  test("of Alibaba, DeepSeek, MiniMax, Mistral, Moonshot, xAI or Z.ai prices with its own rows alone, never with another vendor's of an equal id", () => {
+    const vendors = ["alibaba", "deepseek", "minimax", "mistral", "moonshot", "xai", "zai"];
+    const rows = vendors.map((vendor, i) => row(i + 1, "input", i + 1, { vendor }));
+    for (const [i, vendor] of vendors.entries()) {
+      for (const word of [vendor, vendor.toUpperCase()]) expect(amountAt("a", word, [...rows, ...own.map((r) => ({ ...r, id: r.id + 10 }))])).toEqual(priced(line(i + 1, [i + 1])));
+      expect(amountAt("a", vendor, [...rows.filter((r) => r.vendor !== vendor), ...own])).toEqual(none("a"));
+      expect(amountAt("a", "openai", rows)).toEqual(none("a"));
+    }
+  });
+
+  test("of a host of open models prices with its own rows alone, by each word a coding tool has for it", () => {
+    const words: [string, string][] = [["cerebras", "cerebras"], ["deepinfra", "deepinfra"], ["fireworks", "fireworks"], ["fireworks-ai", "fireworks"], ["groq", "groq"], ["together", "together"], ["togetherai", "together"]];
+    const rows = [...new Set(words.map(([, vendor]) => vendor))].map((vendor, i) => row(i + 1, "input", i + 1, { vendor }));
+    for (const [word, vendor] of words) {
+      const { id, amount } = rows.find((r) => r.vendor === vendor)!;
+      for (const spelled of [word, word.toUpperCase()]) expect(amountAt("a", spelled, rows)).toEqual(priced(line(amount!, [id])));
+      expect(amountAt("a", word, rows.filter((r) => r.vendor !== vendor))).toEqual(none("a"));
+      expect(amountAt("a", "openrouter", rows)).toEqual(none("a"));
+    }
+    expect(amountAt("a", null, rows)).toEqual(none("a"));
   });
 
   test("with no row for the model, or not known, is never replaced by another vendor", () => {

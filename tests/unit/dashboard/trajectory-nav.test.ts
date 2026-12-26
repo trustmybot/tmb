@@ -2,6 +2,7 @@
 // a side navigation that lists the four on each of them, and the entry's memory of the page last used.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { textOf } from "./html-text.ts";
@@ -9,7 +10,7 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-const { TABS } = await import(path.join(WEB, "App.tsx"));
+const { App, TABS } = await import(path.join(WEB, "App.tsx"));
 const { TrajectoryArea, TRAJECTORY_PAGES, TRAJECTORY_TAB, trajectoryPageOf, lastTrajectoryPage, rememberTrajectoryPage } = await import(path.join(WEB, "shared", "index.ts"));
 
 const PAGES = ["issues", "pulls", "tasks", "runs"];
@@ -49,7 +50,17 @@ describe("the bottom navigation", () => {
     const entries = TABS.map(([key, label]: readonly [string, string]) => [key, label]);
     expect(entries).toContainEqual([TRAJECTORY_TAB, "Trajectory"]);
     expect(entries.filter(([key, label]: string[]) => PAGES.includes(key!) || NAMES.includes(label!))).toEqual([]);
-    expect(entries.map(([key]: string[]) => key)).toEqual(["overview", "live", "insights", TRAJECTORY_TAB, "code"]);
+    expect(entries.map(([key]: string[]) => key)).toEqual(["overview", "live", "messages", "insights", TRAJECTORY_TAB, "code"]);
+  });
+
+  test.each(["#/messages", "#/messages/01M"])("lights Messages at %s and draws no Trajectory navigation there", (hash) => {
+    withStorage({ "tmb-trajectory-page": "messages" });
+    (globals.window as { location: { hash: string } }).location.hash = hash;
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(App)));
+    const entries = links(/<nav aria-label="Pages".*?<\/nav>/s.exec(html)![0]);
+    expect(entries.filter(({ current }) => current).map(({ href, name }) => [href, name])).toEqual([["#/messages", "Messages"]]);
+    expect(entries.find(({ name }) => name === "Trajectory")!.href).toBe("#/issues");
+    expect(html).not.toContain("Trajectory pages");
   });
 
   test.each(["issues", "milestones", "labels", "types", "pulls", "tasks", "runs"])("counts %s and its sub-pages as a Trajectory page", (tab) => {
@@ -58,7 +69,7 @@ describe("the bottom navigation", () => {
 
   test("counts the Issues sub-pages as Issues, and no other page as a Trajectory page", () => {
     expect(["milestones", "labels", "types"].map(trajectoryPageOf)).toEqual(["issues", "issues", "issues"]);
-    expect(["overview", "live", "insights", "code", "trajectory", "toString", ""].map(trajectoryPageOf)).toEqual(Array(7).fill(undefined));
+    expect(["overview", "live", "messages", "insights", "code", "trajectory", "toString", ""].map(trajectoryPageOf)).toEqual(Array(8).fill(undefined));
   });
 });
 
@@ -103,8 +114,10 @@ describe("the page the Trajectory entry opens", () => {
   });
 
   test("is Issues when what the browser kept names no Trajectory page, or its storage refuses", () => {
-    withStorage({ "tmb-trajectory-page": "overview" });
-    expect(lastTrajectoryPage()).toBe("issues");
+    for (const stored of ["overview", "messages"]) {
+      withStorage({ "tmb-trajectory-page": stored });
+      expect(lastTrajectoryPage()).toBe("issues");
+    }
     withStorage({}, true);
     expect(() => rememberTrajectoryPage("tasks")).not.toThrow();
     expect(lastTrajectoryPage()).toBe("issues");

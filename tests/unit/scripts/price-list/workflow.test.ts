@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { SOURCE_NAMES } from "../../../../scripts/price-list/sources.ts";
 
 setDefaultTimeout(30_000);
 
@@ -16,9 +17,9 @@ const workflow = Bun.YAML.parse(text) as {
 const steps = workflow.jobs.update.steps;
 
 describe("the price-list workflow", () => {
-  test("runs daily at 17:17 UTC and by hand with a choice of the source to accept", () => {
+  test("runs daily at 17:17 UTC and by hand with a choice of exactly the sources to accept", () => {
     expect(workflow.on.schedule).toEqual([{ cron: "17 17 * * *" }]);
-    expect(workflow.on.workflow_dispatch.inputs.accept).toMatchObject({ type: "choice", options: ["none", "anthropic", "openai", "google", "openrouter", "ecb"] });
+    expect(workflow.on.workflow_dispatch.inputs.accept).toMatchObject({ type: "choice", options: ["none", ...SOURCE_NAMES] });
   });
 
   test("may only write contents, in one concurrency group, and checks out without keeping the token", () => {

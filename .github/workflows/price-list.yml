@@ -1,6 +1,6 @@
 name: price-list
 
-# Publishes the price list (trustmybot/tmb#840): token prices of four vendors and the ECB's exchange rates, as one
+# Publishes the price list (trustmybot/tmb#840): token prices of the vendors and the ECB's exchange rates, as one
 # JSON file on the `prices` branch. scripts/price-list/index.ts only ever adds rows, so the branch's history is the
 # record of what each page said and when: it is its own branch with its own history, never dev or main, so a
 # daily commit never lands in the code's history or triggers its workflows. The job pushes without force, and it is
@@ -17,7 +17,26 @@ on:
       accept:
         description: Let this source through the plausibility rules (lost models, big changes) after checking its page
         type: choice
-        options: [none, anthropic, openai, google, openrouter, ecb]
+        # "none", then the source names of scripts/price-list/ in its order; a test compares them.
+        options:
+          - none
+          - alibaba
+          - anthropic
+          - cerebras
+          - deepinfra
+          - deepseek
+          - fireworks
+          - google
+          - groq
+          - minimax
+          - mistral
+          - moonshot
+          - openai
+          - openrouter
+          - together
+          - xai
+          - zai
+          - ecb
         default: none
       history_since:
         description: Give prices an earlier start from archived copies of the price pages taken since this date (YYYY-MM-DD)
