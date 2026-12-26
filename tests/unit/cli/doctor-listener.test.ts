@@ -15,6 +15,9 @@ const POLLED = "2026-11-19T08:00:00.000Z";
 const STARTED = "2026-11-20T09:00:00.000Z";
 /** The row the session listener keeps in sync_state, beside the poll's. */
 const LISTENER_ROW = "listener";
+/** The row of the ask for the failed tests' names, and what the syncer keeps there when gh is too old. */
+const FAILURES_ROW = "failed_check_failures";
+const OLDER_GH = "this gh is older than 2.97; update gh";
 let record: TestRecord;
 let project: string;
 
@@ -106,4 +109,36 @@ test("with no list polled, the remote is not reported as never synced", () => {
   const [poll] = withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, { ...SETTINGS, sync }));
   expect(poll!.status).toBe("ok");
   expect(poll!.summary).toBe(`the project: ${REMOTE}: the sync setting polls no list`);
+});
+
+test("an error on the failed tests' names alone is a warning of its own, and the poll reads as synced", () => {
+  put("issues", { syncedAt: POLLED });
+  put(FAILURES_ROW, { lastError: `failed: what failed in a check: ${OLDER_GH}: some refusal` });
+  const [poll, names, ...rest] = of(check(), "remote sync");
+  expect(rest).toEqual([]);
+  expect(poll).toMatchObject({ status: "ok", summary: `the project: ${REMOTE} last synced ${POLLED}` });
+  expect(names).toMatchObject({ status: "warn", fix: { say: "update gh: https://cli.github.com" } });
+  expect(names!.summary).toContain("only the names of the failed tests");
+  expect(names!.summary).toContain("some refusal");
+  expect(names!.summary).toContain("the rest of the sync goes on");
+});
+
+test("the names' fix follows any other reason, and another row's error still says the read did not run", () => {
+  put(FAILURES_ROW, { lastError: "no_sign_in: what failed in a check: gh auth login" });
+  expect(of(check(), "remote sync")[1]!.fix!.say).toBe("`gh auth login`");
+  put(FAILURES_ROW, { lastError: "failed: what failed in a check: the remote answered 502" });
+  expect(of(check(), "remote sync")[1]!.fix!.say).toContain("tries again");
+  put("issues", { syncedAt: POLLED, lastError: "no_network: offline" });
+  const [poll, names] = of(check(), "remote sync");
+  expect(poll!.summary).toContain("did not run (no_network: offline)");
+  expect(names!.summary).toContain("only the names of the failed tests");
+});
+
+test("the names give no warning while the remote asked for a wait, or once pull requests are not synced", () => {
+  put("issues", { syncedAt: POLLED });
+  put(FAILURES_ROW, { lastError: "rate_limited: a wait", waitUntil: "2026-11-21T00:00:00.000Z" });
+  expect(of(check(), "remote sync").map(({ status }) => status)).toEqual(["ok"]);
+  put(FAILURES_ROW, { lastError: "failed: old" });
+  const off = withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, { ...SETTINGS, sync: { pull_requests: { enabled: false } } }));
+  expect(off.map(({ status }) => status)).toEqual(["ok"]);
 });
