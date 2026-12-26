@@ -3,7 +3,7 @@
 import { dirname } from "node:path";
 import { bareIdRefusal, findBareIds, isMovedTo, listsSource, type MirroredRow, type PendingPost, readSettings, sentBody, type Store, SYNCER } from "../engine/index.ts";
 import { type Repo, remoteName, repoNamed, toComment } from "./github.ts";
-import { claimPost, type Heard, hear, heldBack, isBySender, isLost, isSameRemote, recognised, releaseLost, remotesRead, sayHeldBack, SENDER_UNKNOWN, type SentPost, type SentRound, sendWaiting, type SignedIn } from "./posts.ts";
+import { claimPost, type Heard, hear, heldBack, isBySender, isLost, isSameRemote, isSendOver, recognised, releaseLost, remotesRead, sayHeldBack, SENDER_UNKNOWN, type SentPost, type SentRound, sendWaiting, type SignedIn } from "./posts.ts";
 import { readItem, readItemComments } from "./reader.ts";
 import { keyOf, numberInUrl } from "./remote-values.ts";
 import type { Answer, Ask, Send } from "./transport.ts";
@@ -127,18 +127,18 @@ type Posting = { store: Store; repo: Repo; ask: Ask; send: Send; signedIn: () =>
 
 /**
  * Looks for the notes and decisions whose send has no answer, and which the lists did not show, among the comments of their own issue: a read of
- * the old address follows the issue to where it was transferred, and the lists leave out what moved with it. One not there is set waiting again.
+ * the old address follows the issue to where it was transferred, and the lists leave out what moved with it. One not there is set waiting again once it is lost.
  * Answers until when GitHub asked to wait.
  */
-async function settleLost({ store, repo, ask, readBegan, clock, take }: Posting): Promise<string | null> {
-  const lost = queuedComments(store).filter(({ post }) => isLost(post, readBegan, clock()));
-  if (lost.length === 0) return null;
+async function settleUnheard({ store, repo, ask, readBegan, clock, take }: Posting): Promise<string | null> {
+  const unheard = queuedComments(store).filter(({ post }) => isSendOver(post, readBegan, clock()));
+  if (unheard.length === 0) return null;
   const remote = remoteName(repo);
   const read = remotesRead(store);
   const settings = readSettings(store);
   // An issue in a repository no sync reads is looked for by the one that reads its repo's issues.
   const isOurs = (issue: MirroredRow) => isSameRemote(read.has(String(issue.remote).toLowerCase()) ? String(issue.remote) : listsSource(dirname(store.folder), settings, store.repoNameById(String(issue.repo_id))).remote, remote);
-  for (const [, queued] of Map.groupBy(lost, ({ issue }) => issue.id)) {
+  for (const [, queued] of Map.groupBy(unheard, ({ issue }) => issue.id)) {
     const { issue } = queued[0]!;
     const posts = queued.map(({ post }) => post);
     const number = numberInUrl(String(issue.remote_url));
@@ -155,7 +155,7 @@ async function settleLost({ store, repo, ask, readBegan, clock, take }: Posting)
     const found = recognised(posts, untied, isAsSent);
     for (const comment of untied) if (found.has(comment.remoteId)) take(found.get(comment.remoteId)!, comment);
     const landed = new Set([...found.values()].map(({ id }) => id));
-    releaseLost(store, posts.filter(({ id }) => !landed.has(id)));
+    releaseLost(store, posts.filter((post) => !landed.has(post.id) && isLost(post, readBegan, clock())));
   }
   return null;
 }
@@ -168,7 +168,7 @@ async function settleLost({ store, repo, ask, readBegan, clock, take }: Posting)
 export async function postComments(options: Posting): Promise<SentRound> {
   const { store, repo, ask, send, signedIn, clock, since, take } = options;
   const remote = remoteName(repo);
-  const waitUntil = await settleLost(options);
+  const waitUntil = await settleUnheard(options);
   if (waitUntil !== null) return { posted: 0, waitUntil, stoppedBy: null };
   const issues = new Map(queuedComments(store).map(({ post, issue }) => [post.id, issue]));
   return sendWaiting({
