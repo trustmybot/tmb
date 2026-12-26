@@ -3,14 +3,18 @@ import { type ExchangeDay, isObject, type PriceRow, type PublishedPrice, type Pu
 
 export const PRICE_FILE_URL = "https://raw.githubusercontent.com/trustmybot/tmb/prices/prices.json";
 const TIMEOUT_MS = 20_000;
+/** The wait before each new ask after a server error or a lost connection, which often pass within seconds. */
+const RETRY_WAITS_MS = [2_000, 4_000, 8_000];
 const MAX_MB = 20;
 const MAX_BYTES = MAX_MB * 1024 * 1024;
 
 export type PriceFileAnswer = { ok: true; file: PublishedPrices } | { ok: false; why: string };
-export type ReadPriceFileOptions = { url?: string; fetch?: typeof fetch; timeoutMs?: number };
+export type ReadPriceFileOptions = { url?: string; fetch?: typeof fetch; timeoutMs?: number; wait?: (ms: number) => Promise<void> };
 
 /** What makes the file unusable. Its text names the place in the file and never quotes the file, which is public data. */
 class Unreadable extends Error {}
+/** A 5xx answer, which the next ask may not get. */
+class ServerError extends Error {}
 
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
 const isTextOrNull = (value: unknown): value is string | null => value === null || isText(value);
@@ -90,19 +94,30 @@ async function textOf(response: Response): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** Reads the published price file with one GET, whole or not at all. Never throws: `why` is one line that says what stopped it. */
+/**
+ * Reads the published price file, whole or not at all, and asks again after a server error or a lost connection.
+ * Never throws: `why` is one line that says what stopped the last ask.
+ */
 export async function readPriceFile(options: ReadPriceFileOptions = {}): Promise<PriceFileAnswer> {
-  const { url = PRICE_FILE_URL, fetch: get = fetch, timeoutMs = TIMEOUT_MS } = options;
-  try {
-    const response = await get(url, { headers: { "user-agent": "tmb" }, signal: AbortSignal.timeout(timeoutMs) });
-    if (response.status !== 200) {
-      await response.body?.cancel();
-      throw new Unreadable(`the answer was ${response.status}`);
+  const { url = PRICE_FILE_URL, fetch: get = fetch, timeoutMs = TIMEOUT_MS, wait = Bun.sleep } = options;
+  for (let asked = 1; ; asked += 1) {
+    try {
+      const response = await get(url, { headers: { "user-agent": "tmb" }, signal: AbortSignal.timeout(timeoutMs) });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        throw new (response.status >= 500 ? ServerError : Unreadable)(`the answer was ${response.status}`);
+      }
+      return { ok: true, file: parsePriceFile(await textOf(response)) };
+    } catch (error) {
+      const timedOut = error instanceof Error && error.name === "TimeoutError";
+      const pause = RETRY_WAITS_MS[asked - 1];
+      // What is neither a timeout nor an unusable file is a server error or a lost connection.
+      if (!timedOut && !(error instanceof Unreadable) && pause !== undefined) {
+        await wait(pause);
+        continue;
+      }
+      const cause = timedOut ? `no whole answer within ${timeoutMs / 1000} s` : error instanceof Error ? error.message : String(error);
+      return { ok: false, why: `could not read the price file at ${url}: ${cause.replace(/\s+/g, " ")}` };
     }
-    return { ok: true, file: parsePriceFile(await textOf(response)) };
-  } catch (error) {
-    const timedOut = error instanceof Error && error.name === "TimeoutError";
-    const cause = timedOut ? `no whole answer within ${timeoutMs / 1000} s` : error instanceof Error ? error.message : String(error);
-    return { ok: false, why: `could not read the price file at ${url}: ${cause.replace(/\s+/g, " ")}` };
   }
 }
