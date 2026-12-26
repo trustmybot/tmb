@@ -7,7 +7,7 @@ import path from "node:path";
 import { git } from "../../../../lib/git.ts";
 import { OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
 import { settingsSetSchema } from "../../../../../src/engine/tools/handlers/settings.ts";
-import { keepBackfillAccount, readSettings, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
+import { configFilePath, keepBackfillAccount, readSettings, registerHostModels, type RepoPolicies, settingLines, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
@@ -135,6 +135,31 @@ describe("settings_set: account and issue_remote (trustmybot/tmb#411)", () => {
     expect(bad.message).toContain('"up stream"');
     expect(bad.message).toContain("issue remote must be a git remote's name");
     expect(readSettings(store).repos).toEqual({ web: { base_branch: "main", issue_remote: "upstream" } });
+  });
+});
+
+describe("wake_from, which only the user sets, in the file (trustmybot/tmb#1198)", () => {
+  const LINE = 'wake_from = ["octo", "Ann"] # logins whose comments may wake a session';
+  const file = () => readFileSync(configFilePath(store.folder), "utf8");
+
+  test("settings_get shows it, and a settings_set of another key leaves its line as it is", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings.wake_from).toBeNull();
+    writeFileSync(configFilePath(store.folder), `${LINE}\n`);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.wake_from).toEqual(["octo", "Ann"]);
+    expect(settingsSet(store, PLANNER, { base_branch: "main", account: "bob" }, context()).changed).toEqual(["base_branch", "account"]);
+    expect(file().split("\n")).toContain(LINE);
+  });
+
+  test("settings_set refuses it, for the workspace and for a repo, and writes nothing", () => {
+    writeSetting(store, PLANNER, "repos", { web: { base_branch: "main" } });
+    writeFileSync(configFilePath(store.folder), `${LINE}\n${file()}`);
+    const before = file();
+    for (const input of [{ wake_from: ["eve"] }, { wake_from: [] }, { base_branch: "main", wake_from: ["eve"] }, { repos: { web: { base_branch: "main", wake_from: ["eve"] } } }]) {
+      const error = refusal(() => settingsSet(store, PLANNER, input, context()));
+      expect(error.code).toBe("invalid_input");
+      expect(error.message).toContain("wake_from");
+    }
+    expect(file()).toBe(before);
   });
 });
 

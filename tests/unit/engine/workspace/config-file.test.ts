@@ -364,6 +364,7 @@ describe("the comment of each key", () => {
       checks: [text, "bun test"],
       shared_folders: ["node_modules"],
       account: ["octo", "ann"],
+      wake_from: ["octo"],
       attribution: false,
       sync: {
         preset: "custom",
@@ -875,6 +876,7 @@ describe("TOML", () => {
         mapping: { "Bug Report": "status/triage", "needs/triage": "status/triage" },
       },
       account: ["octo-cat"],
+      wake_from: ["octo-cat"],
       attribution: false,
       issue_remote: "upstream",
       pr_merger: "planner",

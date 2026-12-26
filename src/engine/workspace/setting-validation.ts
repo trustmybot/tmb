@@ -112,19 +112,30 @@ function resolutionStrategy(value: unknown): ResolutionStrategy {
   return value as ResolutionStrategy;
 }
 
-/** Checks one GitHub login of the account setting. Throws SettingError. */
-function login(value: unknown): string {
+/** Checks one GitHub login of the named setting. Throws SettingError. */
+function login(name: "account" | "wake_from", value: unknown): string {
   if (typeof value !== "string" || !new RegExp(ACCOUNT_PATTERN).test(value)) {
-    throw new SettingError(`account must be a GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (${ACCOUNT_PATTERN}), got ${JSON.stringify(value)}`);
+    throw new SettingError(`${name} must be a GitHub login: letters, digits and hyphens, up to 39, not starting with a hyphen (${ACCOUNT_PATTERN}), got ${JSON.stringify(value)}`);
   }
   return value;
 }
 
 /** Checks the account setting: a login, or a list of them, as the list of logins, each kept once whatever its case. Throws SettingError. */
 function account(value: unknown): Account {
-  if (!Array.isArray(value)) return [login(value)];
+  if (!Array.isArray(value)) return [login("account", value)];
   if (value.length === 0) throw new SettingError("account must be a GitHub login or a list of at least one, got []");
-  const logins = value.map(login);
+  return loginList("account", value);
+}
+
+/** Checks the wake_from setting: a list of logins, empty for nobody. Throws SettingError. */
+function wakeFrom(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new SettingError(`wake_from must be a list of GitHub logins, got ${JSON.stringify(value)}`);
+  return loginList("wake_from", value);
+}
+
+/** Checks each login of the named setting's list and keeps each once whatever its case. Throws SettingError. */
+function loginList(name: "account" | "wake_from", value: readonly unknown[]): string[] {
+  const logins = value.map((each) => login(name, each));
   return logins.filter((each, at) => logins.findIndex((other) => other.toLowerCase() === each.toLowerCase()) === at);
 }
 
@@ -750,6 +761,8 @@ export function validateShape<N extends SettingName>(name: N, value: unknown): S
       return orRemote(value, labelList) as SettingValues[N];
     case "account":
       return account(value) as SettingValues[N];
+    case "wake_from":
+      return wakeFrom(value) as SettingValues[N];
     case "issue_remote":
       return issueRemote(value) as SettingValues[N];
     case "attribution":

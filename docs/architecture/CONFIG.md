@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The nineteen keys"]
+        S["The twenty-two keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,14 +20,14 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the nineteen [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the twenty-two [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 - **A session's areas** are no key of the file: they live in the record, on the session's row ([`sessions`](TRAJECTORY.md#sessions)), though `settings_set` takes them as `session_areas`.
 
 ## Project settings live in a config file
 
-**The nineteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
+**The twenty-two project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR
@@ -40,7 +40,7 @@ flowchart LR
     F --> R["settings_get, tmb config, session start, hooks"]
 ```
 
-The planner reads them with `settings_get`. Hooks only read them. Every key is set by a write through tmb, or by the user editing the file.
+The planner reads them with `settings_get`. Hooks only read them. Every key is set by a write through tmb, or by the user editing the file; [`wake_from`](#wake_from) only by the user editing the file.
 
 - **Example 1.** The record cannot be read. tmb still reads the base branch and the checks from the file: `readProjectSettings` takes the project folder alone. Planned: a caller that falls back to it when the record cannot be opened, such as the session start or a hook.
 - **Example 2.** The planner sets `base_branch` to the value already in force. Nothing is written or recorded.
@@ -75,6 +75,7 @@ base_branch = "main" # a branch name
 
 # Remote
 account = ["octo"] # your logins on the remote
+wake_from = ["ann"] # logins whose comments may wake a session
 # Ends each issue, comment and pull request body posted to the remote
 # with a line saying whose decision it was.
 # RISK when false: the user and the planner share one remote account,
@@ -192,6 +193,18 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Example.** `account = ["ann", "ann-work"]`: an issue assigned to either login is the user's.
 - **Edge case.** `account` is `ana` and `gh` is signed in as `ana-bot`, an agent's own login. The warning is right and, while `ana-bot` is an OWNER, MEMBER or COLLABORATOR of the repo, nothing needs a change, so a session start does not count it. With any other role the text of the pull requests it opens is [withheld from agents](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it): add it after your own login, `["ana", "ana-bot"]`, as the first one is assigned and asked for the review. Its posts then count as yours.
 - **Older builds:** a tmb from before lists refuses a config file whose `account` is one, and tmb's next write of any setting turns a single login into a list, so update every tmb on the project first.
+
+### `wake_from`
+
+- **Type:** string[]: logins whose comments may wake a session, each a GitHub login of the form [`account`](#account) takes. A single login as a string is refused: write a list
+- **Default:** unset, read as nobody, as `[]` is
+- **Set by:** the user alone, by hand in `config.toml`. `settings_set` refuses it, so text an agent read cannot add a login through a tool; `settings_get` shows it. No onboarding card asks for it. No guard watches the file ([Example 6](#project-settings-live-in-a-config-file))
+- **Effect:** Whose comments on the remote may start a turn in an idle planner session (trustmybot/tmb#1198). A role on the repository, an owner's included, is not enough: only a listed login counts. Case is ignored. One value holds for the workspace, so a repo's policy does not take it. **Planned (trustmybot/tmb#1198):** the waking itself. Today tmb reads, checks and shows the list, and no comment wakes a session.
+- **Example.** `wake_from = ["ann"]`: once the waking lands, a comment by `ann` or `Ann` may wake an idle planner session, and one by `bob`, a maintainer of the repo, wakes none.
+- **Edge case 1.** `wake_from = []`, or no such line: nothing on the remote wakes a session.
+- **Edge case 2, Planned (trustmybot/tmb#1198).** The project's own [`account`](#account) is in the list. It still wakes nobody.
+- **Edge case 3.** A wildcard such as `"*"`, a team such as `"octo/core"` or an empty string is no login. Every read of the file is refused, naming the key and its line, until the user fixes it.
+- **Older builds:** a tmb from before this key refuses a config file that holds it, as an unknown setting, so update every tmb on the project first.
 
 ### `attribution`
 

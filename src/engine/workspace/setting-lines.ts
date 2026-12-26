@@ -18,6 +18,7 @@ const LABELS: Record<SettingName, string> = {
   role_models: "role models",
   labels: "labels",
   account: "account",
+  wake_from: "wake from",
   attribution: "attribution",
   issue_remote: "issue remote",
   pr_merger: "pull request merger",
@@ -159,6 +160,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
     if (name === "sync") return `${LABELS[name]}: ${syncText(value as SyncSettings | null)}${value === null ? " (not set)" : ""}`;
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
     if (name === "account") return `${LABELS[name]}: ${(value as Account).join(", ")}`;
+    if (name === "wake_from") return `${LABELS[name]}: ${((value ?? []) as string[]).join(", ") || "nobody"}${value === null ? " (not set)" : ""}`;
     if (name === "attribution" && value === null) return `${LABELS[name]}: ${DEFAULT_ATTRIBUTION} (not set)`;
     if (name === "issue_remote" && value === null) return `${LABELS[name]}: origin (not set)`;
     if (name === "pr_merger" && value === null) return `${LABELS[name]}: ${DEFAULT_PR_MERGER} (not set)`;

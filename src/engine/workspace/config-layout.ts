@@ -37,6 +37,7 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
   checks: "commands run at each task's close",
   shared_folders: "folders inside the repo",
   account: "your logins on the remote",
+  wake_from: "logins whose comments may wake a session",
   attribution: ON_OR_OFF,
   tmb_files: oneOf(TMB_FILES_VALUES),
   host_roles: `each host: ${oneOf(HOST_ROLES)}`,
@@ -104,7 +105,7 @@ function commented(comment: string | null, lines: readonly string[]): string[] {
 /** The settings by group, in the file's order; a group with no key set is left out. */
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
-  { heading: "Remote", names: ["account", "attribution", "sync"] },
+  { heading: "Remote", names: ["account", "wake_from", "attribution", "sync"] },
   { heading: "Hosts", names: ["tmb_files", "host_roles", "host_billing", "role_hosts", "role_models"] },
 ];
 

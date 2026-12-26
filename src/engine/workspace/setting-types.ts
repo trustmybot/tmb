@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import { BILLINGS, type Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 
-export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard", "host_billing"] as const;
+export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "wake_from", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard", "host_billing"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -241,6 +241,8 @@ export type SettingValues = {
   labels: LabelList | FromRemote;
   /** Unset, every issue is the user's. */
   account: Account;
+  /** The logins whose comments may start a turn in an idle planner session; unset or empty, nobody's. Only the user sets it, in the file. */
+  wake_from: string[];
   /** Whether posts on the remote end with an attribution line; unset, true. */
   attribution: boolean;
   /** Where issues come from: a remote's name or an owner/name; unset, from origin. */
