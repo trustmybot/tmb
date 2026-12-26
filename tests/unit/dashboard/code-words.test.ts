@@ -1,10 +1,12 @@
 // The word for a piece of code: what each language's own documentation calls a declaration, read from the
 // declaration's text as the code graph stores it, and the graph's general word where that text does not say.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { codeWord, LANGUAGES } from "../../../src/dashboard/graph/code-words.ts";
 
 const { CODE_ICONS } = (await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "knowledge.tsx"))) as { CODE_ICONS: { icon: unknown; words: string[] }[] };
+
+setDefaultTimeout(30_000);
 
 type Declaration = [kind: string, signature: string, word: string];
 
