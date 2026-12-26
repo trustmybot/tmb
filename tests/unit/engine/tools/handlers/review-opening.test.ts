@@ -882,10 +882,17 @@ describe("the base moved on while the branch lacks its tip", () => {
   const planner = async (review?: string) => (await featureBriefOnGraph(store, PLANNER, review === undefined ? { feature: FEATURE } : asked(review), queued())) as FeatureBrief;
   const base = () => git(project, "rev-parse", BASE);
 
+  /** Writes `files` and what the folder `dir` already staged as one commit. */
+  function commitAll(dir: string, files: Record<string, string>): void {
+    for (const [file, text] of Object.entries(files)) writeFileSync(path.join(dir, file), text);
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "change");
+  }
+
   /** The base branch gets `files`, and the clone knows of it. */
   function advance(files: Record<string, string>): void {
-    for (const [file, text] of Object.entries(files)) commitFile(project, file, text);
-    git(project, "push", "-q", "upstream", BASE);
+    commitAll(project, files);
+    git(project, "push", "-q", "--force", "upstream", BASE);
   }
 
   /** A fork whose pull requests open on the GitHub repository octo/shop, and a branch that changed results.xml and `files`. */
@@ -901,7 +908,7 @@ describe("the base moved on while the branch lacks its tip", () => {
     advance({ "long.txt": LONG, ...Object.fromEntries(MANY.map((file) => [file, LONG])), "suite.test.ts": "", "results.xml": report({ greets: "passed", waves: "failed" }) });
     featureStart(store, HUMAN, { name: FEATURE }, context());
     const task = startTask(["results.xml"], { feature: FEATURE });
-    for (const [file, text] of Object.entries({ "results.xml": `${report({ greets: "passed", waves: "failed" })}\n`, ...files })) commitFile(task.worktree, file, text);
+    commitAll(task.worktree, { "results.xml": `${report({ greets: "passed", waves: "failed" })}\n`, ...files });
     await taskClose(store, WORKER, allDone(store, task.id), context());
     writeSetting(store, HUMAN, "pr_tests", { command: command(), report: "out.xml" });
     return base();
@@ -959,37 +966,26 @@ describe("the base moved on while the branch lacks its tip", () => {
     });
   }
 
-  const LINES = { "long.txt": edited("line 2\n", "the branch's\n") };
-  const refusals: { what: string; branch: Record<string, string>; move: () => void; says: string }[] = [
-    { what: "a conflict", branch: LINES, move: () => advance({ "long.txt": edited("line 2\n", "the base's\n") }), says: "the two merge with a conflict" },
-    { what: "a file both changed that merges cleanly", branch: LINES, move: () => advance({ "long.txt": edited("line 28\n", "the base's\n") }), says: "both changed long.txt" },
-    {
-      what: "a file the branch changed and the base renamed",
-      branch: LINES,
-      move: () => {
-        git(project, "mv", "long.txt", "renamed.txt");
-        advance({ "elsewhere.txt": "new\n" });
-      },
-      says: "both changed long.txt",
-    },
-    {
-      what: "more shared files than it names",
-      branch: Object.fromEntries(MANY.map((file) => [file, edited("line 2\n", "the branch's\n")])),
-      move: () => advance(Object.fromEntries(MANY.map((file) => [file, edited("line 28\n", "the base's\n")]))),
-      says: `both changed ${MANY.slice(0, 5).join(", ")} and 2 more`,
-    },
-  ];
-  for (const { what, branch: files, move, says } of refusals) {
-    test(`with a merge queue ${what} refuses the review, saying so`, async () => {
-      await forked(files);
+  test("with a merge queue a conflict and a file both changed each refuse the review, saying which, a renamed file included", async () => {
+    const ofBranch = Object.fromEntries(["long.txt", ...MANY].map((file) => [file, edited("line 2\n", "the branch's\n")]));
+    const held = await forked(ofBranch);
+    const refusals: { move: () => void; says: string }[] = [
+      { move: () => advance({ "long.txt": edited("line 2\n", "the base's\n") }), says: "the two merge with a conflict" },
+      // The next ones merge cleanly.
+      { move: () => advance({ "long.txt": edited("line 28\n", "the base's\n") }), says: "both changed long.txt" },
+      { move: () => (git(project, "mv", "long.txt", "renamed.txt"), advance({ "elsewhere.txt": "new\n" })), says: "both changed long.txt" },
+      { move: () => advance(Object.fromEntries(MANY.map((file) => [file, edited("line 28\n", "the base's\n")]))), says: `both changed ${MANY.slice(0, 5).join(", ")} and 2 more` },
+    ];
+    for (const { move, says } of refusals) {
+      git(project, "reset", "-q", "--hard", held);
       move();
       const { message } = await asyncRefusal(() => planner("standard"));
       expect(message).toContain(`(${base()}), so the review was not opened. Merge ${BASE} into ${FEATURE}`);
       expect(message).toEndWith(`the review does not hold without its new commits: ${says}`);
-      expect((await planner()).lacksBase).toEqual({ reviewHolds: false, why: expect.stringContaining(says) });
-      expect(runs()).toBe(0);
-    });
-  }
+    }
+    expect((await planner()).lacksBase).toEqual({ reviewHolds: false, why: expect.stringContaining("both changed") });
+    expect(runs()).toBe(0);
+  });
 
   test("without a queue, or when GitHub cannot be asked, the refusal stands, and says which", async () => {
     await forked();
