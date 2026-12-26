@@ -212,11 +212,11 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 ## When the syncer runs
 
-**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it. The user's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests and reads new comments every 2 minutes ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then. Apart from polls, a tool naming an issue the record lacks asks for that one issue ([ISSUES.md](ISSUES.md#how-a-tool-names-an-issue)).
+**The syncer reads the remote when a session starts, when the planner reads the issues, when the dashboard reads a page's data and when a write [queues a post](TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), at most once in two minutes, and never holds the work up for it. The user's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests and reads new comments every 2 minutes ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then. Apart from polls, a tool naming an issue the record lacks asks for that one issue ([ISSUES.md](ISSUES.md#how-a-tool-names-an-issue)).
 
 ```mermaid
 flowchart LR
-    T["A session starts, the planner lists, reads or searches issues, or the dashboard reads a page's data"] --> C{"No other poll, past two minutes, past the remote's wait?"}
+    T["A session starts, the planner lists, reads or searches issues, the dashboard reads a page's data, or a post is queued"] --> C{"No other poll, past two minutes, past the remote's wait?"}
     C -->|no| N["The record answers as it is"]
     C -->|yes| R["Read what changed since the tags it kept"]
     S["The user runs tmb sync"] --> H{"No other poll, past the remote's wait?"}

@@ -72,6 +72,8 @@ export type OperationContext = {
   connections?: ProjectConnections;
   sessionNames?: SessionNames;
   toolCatalog?: ToolCatalog;
+  /** Told that a call queued a post for the remote, once it is recorded, so a sync can start by itself; it must not wait for one. */
+  onPostQueued?: () => void;
 };
 
 /** What a host that names a subagent's start by a plain `task_name` starts: a worker on a task, a reviewer on a task or on a feature branch. */
@@ -256,7 +258,7 @@ export type SendCheck = { remote: string; differing: readonly { field: RemoteIss
 export type BeforeSend = (check: SendCheck) => readonly RemoteIssueField[] | false;
 
 /**
- * Writes a change to a mirrored issue on its remote, through the user's own login. The engine
+ * Writes a change to a mirrored issue on its remote, under the account gh is signed in as. The engine
  * names no remote: the command line hands it the syncer's writer.
  */
 export type RemoteIssueWriter = (target: RemoteIssueTarget, edit: RemoteIssueEdit, beforeSend?: BeforeSend) => Promise<RemoteIssueAnswer>;
