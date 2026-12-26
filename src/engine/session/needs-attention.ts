@@ -8,6 +8,7 @@
 import { APPROVED, type Feature, OPEN, OPEN_FEATURE_STATES, type Store, type Task, outcomeState, panelOpenAt, reopenedBy, tasksMergedAt } from "../record/index.ts";
 import { runningName } from "../platform/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";
+import { firstLines } from "./first-lines.ts";
 import { titleOf } from "./post-author.ts";
 
 /** The commit a feature branch is at now, or null when it cannot be read, as open work reads it. */
@@ -97,28 +98,37 @@ export function pendingExceptions(store: Store, tips: FeatureTips = memoisedTipO
  * The planner's "Needs attention" section, at most `max` lines and a count of what they leave out: one per question that waits and per exception, but one in all for outcomes_missing,
  * so old issues that list no outcomes cost one line; empty when there is none.
  */
-export function needsAttention(store: Store, max: number, tips: FeatureTips = memoisedTipOf(store)): string {
+export function needsAttention(store: Store, max: number, tips?: FeatureTips): string {
+  return needsAttentionAt(store, tips)(max);
+}
+
+/** needsAttention at any list size, with the record read once for all of them. */
+export function needsAttentionAt(store: Store, tips: FeatureTips = memoisedTipOf(store)): (max: number) => string {
   const questions = waitingQuestions(store);
-  const waiting = questions.slice(0, max);
   const pending = pendingExceptions(store, tips);
-  if (pending.length + questions.length === 0) return "";
+  if (pending.length + questions.length === 0) return () => "";
   const logins = loginsByRepo(store);
   // The entries keep every title, as the dashboard shows them to the Human; here a stranger's is left out.
   const named = (entry: PendingException): string => `${entry.workId} ${titleOf(store, { id: entry.workId, title: entry.workName }, logins)}`;
   const single = pending.filter((each) => each.cause !== "outcomes_missing");
   // outcomes_missing is the last cause, so its line closes the list.
   const shared = pending.filter((each) => each.cause === "outcomes_missing");
-  const room = max - waiting.length;
-  const unlisted = questions.length - waiting.length;
-  if (unlisted > 0) waiting.push(`- …and ${unlisted} more question${unlisted === 1 ? "" : "s"}; run_list shows each with its run.`);
-  const lines = single.slice(0, room).map((entry) => `- ${named(entry)}: ${described(entry.cause)} at ${entry.revision.slice(0, 12)}; ${entry.resolvedBy}`);
-  let listed = lines.length;
-  if (shared.length > 0 && lines.length < room) {
-    lines.push(sharedLine(shared, named));
-    listed += shared.length;
-  }
-  if (pending.length > listed) lines.push(`- …and ${pending.length - listed} more; each stays until its cause is resolved.`);
-  return `\n\nNeeds attention (each stays until its cause is resolved):\n\n${[...waiting, ...lines].join("\n")}`;
+  const firstSingle = firstLines(single, (entry) => `- ${named(entry)}: ${described(entry.cause)} at ${entry.revision.slice(0, 12)}; ${entry.resolvedBy}`);
+  const sharedLines = firstLines(shared.length === 0 ? [] : [shared], (entries) => sharedLine(entries, named));
+  return (max) => {
+    const waiting = questions.slice(0, max);
+    const room = max - waiting.length;
+    const unlisted = questions.length - waiting.length;
+    if (unlisted > 0) waiting.push(`- …and ${unlisted} more question${unlisted === 1 ? "" : "s"}; run_list shows each with its run.`);
+    const lines = firstSingle(room);
+    let listed = lines.length;
+    if (shared.length > 0 && lines.length < room) {
+      lines.push(...sharedLines(1));
+      listed += shared.length;
+    }
+    if (pending.length > listed) lines.push(`- …and ${pending.length - listed} more; each stays until its cause is resolved.`);
+    return `\n\nNeeds attention (each stays until its cause is resolved):\n\n${[...waiting, ...lines].join("\n")}`;
+  };
 }
 
 /** The most of a question's text its line holds; the brief and run_list hold it whole. */
