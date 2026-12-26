@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bu
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
+import type { GhResult, GithubGuardReader } from "../../../../../src/engine/platform/index.ts";
 import type { Actor, Review } from "../../../../../src/engine/record/index.ts";
 import { featureStart, featureWaive, issueCreate, reviewRecord, taskClose, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief, PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
@@ -859,4 +860,164 @@ describe("a branch that changes only docs", () => {
       expect(await brief(PLANNER)).not.toHaveProperty("docsOnly");
     });
   }
+});
+
+describe("the base moved on while the branch lacks its tip", () => {
+  const BASE = "release/next";
+  const QUEUE = JSON.stringify([{ type: "pull_request", parameters: {} }, { type: "merge_queue", parameters: { merge_method: "SQUASH" } }]);
+  const LONG = Array.from({ length: 30 }, (_, line) => `line ${line}\n`).join("");
+  const MANY = Array.from({ length: 7 }, (_, index) => `many-${index}.txt`);
+  const edited = (from: string, to: string) => LONG.replace(from, to);
+  let calls: string[];
+  let answer: GhResult;
+  beforeEach(() => {
+    calls = [];
+    answer = { ok: true, stdout: QUEUE };
+  });
+  const githubApi: GithubGuardReader = (_dir, repo, endpoint) => {
+    calls.push(`${repo.host} ${endpoint}`);
+    return answer;
+  };
+  const queued = () => ({ ...context(), githubApi });
+  const planner = async (review?: string) => (await featureBriefOnGraph(store, PLANNER, review === undefined ? { feature: FEATURE } : asked(review), queued())) as FeatureBrief;
+  const base = () => git(project, "rev-parse", BASE);
+
+  /** The base branch gets `files`, and the clone knows of it. */
+  function advance(files: Record<string, string>): void {
+    for (const [file, text] of Object.entries(files)) commitFile(project, file, text);
+    git(project, "push", "-q", "upstream", BASE);
+  }
+
+  /** A fork whose pull requests open on the GitHub repository octo/shop, and a branch that changed results.xml and `files`. */
+  async function forked(files: Record<string, string> = {}): Promise<string> {
+    git(project, "branch", "-m", "main", BASE);
+    for (const [name, url] of [["origin", path.join(scratch, "origin.git")], ["upstream", "https://github.com/octo/shop.git"]] as const) {
+      git(scratch, "init", "-q", "--bare", path.join(scratch, `${name}.git`));
+      if (name === "upstream") git(project, "config", `url.${path.join(scratch, "upstream.git")}.insteadOf`, url);
+      git(project, "remote", "add", name, url);
+    }
+    writeSetting(store, HUMAN, "base_branch", BASE);
+    writeSetting(store, HUMAN, "issue_remote", "upstream");
+    advance({ "long.txt": LONG, ...Object.fromEntries(MANY.map((file) => [file, LONG])), "suite.test.ts": "", "results.xml": report({ greets: "passed", waves: "failed" }) });
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const task = startTask(["results.xml"], { feature: FEATURE });
+    for (const [file, text] of Object.entries({ "results.xml": `${report({ greets: "passed", waves: "failed" })}\n`, ...files })) commitFile(task.worktree, file, text);
+    await taskClose(store, WORKER, allDone(store, task.id), context());
+    writeSetting(store, HUMAN, "pr_tests", { command: command(), report: "out.xml" });
+    return base();
+  }
+
+  async function pass() {
+    const { checklist } = (await featureBriefOnGraph(store, reviewer(), { feature: FEATURE }, queued())) as FeatureBrief;
+    store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id });
+    calls = [];
+    return await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, queued());
+  }
+
+  test("with a merge queue the review opens and passes against the base the tip holds, asking GitHub once a call about the repository the pull request opens on", async () => {
+    const held = await forked();
+    advance({ "elsewhere.txt": "new\n" });
+    const opened = await planner("standard");
+    expect(calls).toEqual(["github.com repos/octo/shop/rules/branches/release%2Fnext?per_page=100"]);
+    expect(opened).toMatchObject({ base: base(), holdsBase: false, lacksBase: { reviewHolds: true, why: expect.stringContaining(`${BASE} has a merge queue on GitHub`) } });
+    expect(opened.reviewLine).toBeDefined();
+    expect(opened.tests!.results).toMatchObject([{ commit: tip(), base: held, failingOnBoth: ["suite.test.ts > waves"] }]);
+    expect(runs()).toBe(2);
+    const passed = await pass();
+    expect(passed.covered).toBe(true);
+    expect(passed.next).toContain(`its pull request into ${BASE} may then open`);
+    expect(calls).toHaveLength(1);
+    expect(runs()).toBe(2);
+  });
+
+  test("with a merge queue a panel opens, and a waiver that runs tests is recorded", async () => {
+    const held = await forked();
+    advance({ "elsewhere.txt": "new\n" });
+    const opened = await planner("panel");
+    expect(feature().panel).toMatchObject({ commit: tip() });
+    expect("baseMoved" in opened.panel!).toBe(false);
+    rmSync(path.join(project, ".tmb", "pr-tests"), { recursive: true });
+    const waived = await featureWaive(store, HUMAN, { feature: FEATURE, reason: "the user waived it" }, queued());
+    expect(waived.next).toContain("may then open");
+    expect(runs()).toBe(4);
+    expect((await planner()).tests!.results).toMatchObject([{ base: held }]);
+  });
+
+  for (const { what, files, says } of [
+    { what: "to change other files, opens the review", files: { "elsewhere.txt": "new\n" }, says: null },
+    { what: "to change a file of the branch, refuses", files: { "results.xml": "other\n" }, says: "the two merge with a conflict" },
+  ]) {
+    test(`with a merge queue a base that moves while the tests run, ${what}`, async () => {
+      const held = await forked();
+      const pending = planner("standard").then((given) => given, (error: Error) => error.message);
+      while (runs() === 0) await Bun.sleep(5);
+      expect(calls).toEqual([]);
+      advance(files);
+      const given = await pending;
+      if (says !== null) expect(given).toContain(says);
+      else expect(given).toMatchObject({ holdsBase: false, tests: { results: [{ base: held }] } });
+    });
+  }
+
+  const LINES = { "long.txt": edited("line 2\n", "the branch's\n") };
+  const refusals: { what: string; branch: Record<string, string>; move: () => void; says: string }[] = [
+    { what: "a conflict", branch: LINES, move: () => advance({ "long.txt": edited("line 2\n", "the base's\n") }), says: "the two merge with a conflict" },
+    { what: "a file both changed that merges cleanly", branch: LINES, move: () => advance({ "long.txt": edited("line 28\n", "the base's\n") }), says: "both changed long.txt" },
+    {
+      what: "a file the branch changed and the base renamed",
+      branch: LINES,
+      move: () => {
+        git(project, "mv", "long.txt", "renamed.txt");
+        advance({ "elsewhere.txt": "new\n" });
+      },
+      says: "both changed long.txt",
+    },
+    {
+      what: "more shared files than it names",
+      branch: Object.fromEntries(MANY.map((file) => [file, edited("line 2\n", "the branch's\n")])),
+      move: () => advance(Object.fromEntries(MANY.map((file) => [file, edited("line 28\n", "the base's\n")]))),
+      says: `both changed ${MANY.slice(0, 5).join(", ")} and 2 more`,
+    },
+  ];
+  for (const { what, branch: files, move, says } of refusals) {
+    test(`with a merge queue ${what} refuses the review, saying so`, async () => {
+      await forked(files);
+      move();
+      const { message } = await asyncRefusal(() => planner("standard"));
+      expect(message).toContain(`(${base()}), so the review was not opened. Merge ${BASE} into ${FEATURE}`);
+      expect(message).toEndWith(`the review does not hold without its new commits: ${says}`);
+      expect((await planner()).lacksBase).toEqual({ reviewHolds: false, why: expect.stringContaining(says) });
+      expect(runs()).toBe(0);
+    });
+  }
+
+  test("without a queue, or when GitHub cannot be asked, the refusal stands, and says which", async () => {
+    await forked();
+    advance({ "elsewhere.txt": "new\n" });
+    const refused = async () => (await asyncRefusal(() => planner("standard"))).message;
+    answer = { ok: true, stdout: JSON.stringify([{ type: "pull_request" }]) };
+    expect(await refused()).toEndWith("then the branch is reviewed at its new tip");
+    expect((await planner()).lacksBase).toMatchObject({ reviewHolds: false, why: expect.stringContaining("names no merge queue") });
+    for (const [given, why] of [[{ ok: false, why: "gh: not signed in", notFound: false }, "gh: not signed in"], [{ ok: true, stdout: "<html>" }, "not a list of rules"], [{ ok: true, stdout: "[null]" }, "malformed rules"]] as const) {
+      answer = given;
+      const message = await refused();
+      expect(message).toContain(`GitHub could not be asked whether ${BASE} has a merge queue`);
+      expect(message).toContain(why);
+    }
+    calls = [];
+    writeSetting(store, HUMAN, "issue_remote", "origin");
+    git(project, "push", "-q", "origin", BASE);
+    expect(await refused()).toContain("no remote names the GitHub repository");
+    expect(calls).toEqual([]);
+    expect(runs()).toBe(0);
+  });
+
+  test("GitHub is not asked while the tip holds the base", async () => {
+    await forked();
+    const opened = await planner("standard");
+    expect(opened.holdsBase).toBe(true);
+    expect("lacksBase" in opened).toBe(false);
+    expect((await pass()).covered).toBe(true);
+    expect(calls).toEqual([]);
+  });
 });
