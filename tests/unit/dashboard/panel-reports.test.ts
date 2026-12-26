@@ -69,7 +69,7 @@ test("no pass or fail figure counts a report, alone or beside a verdict", () => 
   expect(figures()).toEqual(passed);
 });
 
-test("a tip waits on the Human since its pass, which reports before and after it neither give nor take away", () => {
+test("a tip waits on the user since its pass, which reports before and after it neither give nor take away", () => {
   report("codex", "gpt");
   expect(waiting()).toEqual([]);
   store.backdated("2099-01-01T01:00:00.000Z", () => appendPassReview(store, reviewerOn("claude-code"), TIP, { featureId }, null));

@@ -5,7 +5,7 @@ import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, type 
 
 export type Row = Record<string, unknown>;
 
-/** Who made a record: the Human, an agent named by its role and host, or tmb's own syncer or upgrade. */
+/** Who made a record: the user, an agent named by its role and host, or tmb's own syncer or upgrade. */
 export type Actor = { kind: 'human' } | { kind: 'agent'; role: string; host: string } | { kind: 'tmb'; source: string; remote?: string | null };
 
 export interface Summary {
@@ -30,7 +30,7 @@ export type IssueOfPullRequest = { id: string; title: string } | { id: null; num
 /** The work a Needs attention entry is on, which names the page it links to; `feature` is told by its delivery. */
 export type AttentionWorkKind = 'task' | 'feature' | 'issue';
 
-/** GET /api/needs-attention: the exceptions the engine's needs-attention derivation holds, in its order, then the open issues whose decision waits for the Human, newest first. */
+/** GET /api/needs-attention: the exceptions the engine's needs-attention derivation holds, in its order, then the open issues whose decision waits for the user, newest first. */
 export type AttentionEntry = {
   work_id: string;
   work_name: string;
@@ -118,7 +118,7 @@ export interface IssuePullRequest {
 /** A field's value; an issue's state goes with its status, under the field `state`. */
 export type PendingValue = string | string[] | { state?: string; status?: string | null } | null;
 
-/** One field's change that waits for GitHub, or, in `conflict`, for the Human: the value asked for, why it waits, and GitHub's value when it is in conflict with one. */
+/** One field's change that waits for GitHub, or, in `conflict`, for the user: the value asked for, why it waits, and GitHub's value when it is in conflict with one. */
 export interface PendingChange {
   id: string;
   field: string;
@@ -168,7 +168,7 @@ export interface IssueDetail {
   /** Its tasks grouped by the pull request each is bound to, oldest pull request first; a last group, `pull_request` null, holds those bound to none. */
   task_groups: TaskGroup[];
   milestones: string[];
-  /** The Human's changes GitHub did not take yet; the issue shows GitHub's value until it does. */
+  /** The user's changes GitHub did not take yet; the issue shows GitHub's value until it does. */
   pending: PendingChange[];
   /** The sidebar's fields the engine refuses to change here, as the issue is mirrored; none for a local issue. */
   changed_on_remote: string[];
@@ -683,7 +683,7 @@ export interface TaskRunsRow {
   amount: UsageAmount;
 }
 
-/** One thing that waits on the Human. `atLeast` when the record learned of the wait after it began. */
+/** One thing that waits on the user. `atLeast` when the record learned of the wait after it began. */
 export interface WaitingItem {
   kind: 'work' | 'task' | 'issue' | 'pull_request';
   id: string;
@@ -1463,7 +1463,7 @@ export interface IssueOptions {
   triage_group: string | null;
 }
 
-/** Records a new issue as the Human; a refusal comes back as the mutation's error. */
+/** Records a new issue as the user; a refusal comes back as the mutation's error. */
 export function useIssueCreate() {
   const client = useQueryClient();
   return useMutation({
@@ -1570,7 +1570,7 @@ export function useIssueChoices(issue: Row, onRefused?: (error: Error) => void):
   };
 }
 
-/** Records a new milestone as the Human; a refusal comes back as the mutation's error. */
+/** Records a new milestone as the user; a refusal comes back as the mutation's error. */
 export function useMilestoneCreate() {
   const client = useQueryClient();
   return useMutation({
@@ -1612,7 +1612,7 @@ export function useIssueLinkWrite(id: string) {
   });
 }
 
-/** A dashboard list the Human can pin rows on. */
+/** A dashboard list the user can pin rows on. */
 export type PinList = 'issues' | 'tasks' | 'runs';
 
 /** What a pin names: the kind of row, such as a run or a check run on Runs & Gates, and its id. */

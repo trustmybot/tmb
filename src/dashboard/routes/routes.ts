@@ -1,5 +1,5 @@
-// The dashboard's API, path by path. Pages are read from the read-only connection; the Human's
-// changes to an issue go through the engine's own operations, acting as the Human, so a change to
+// The dashboard's API, path by path. Pages are read from the read-only connection; the user's
+// changes to an issue go through the engine's own operations, acting as the user, so a change to
 // a mirrored issue reaches its remote first, as the planner's does.
 import { hostname } from "node:os";
 import path from "node:path";
@@ -57,7 +57,7 @@ function offsetOf(req: Request): number {
 /** What the New issue form sends to issue_create. */
 const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone", "priority", "type", "labels"];
 
-/** The tokens of the values on the remote the Human was shown and replaces. */
+/** The tokens of the values on the remote the user was shown and replaces. */
 const KEEP_MINE = "replace_remote";
 
 /** What the issue page sends to issue_update; `labels` and `assignees` each replace the list, and `state` and `status` come from an answer to a conflict over them. */
@@ -116,7 +116,7 @@ export class DashboardRoutes {
       "/api/version": this.read(() => ({ data_version: q.dataVersion() }), "start"),
       "/api/summary": this.read((req) => q.summary(this.repoOf(req))),
       "/api/issues": this.read((req) => q.issues(this.repoOf(req))),
-      // What the New issue form offers for its repo, and the issue it saves, recorded as the Human's.
+      // What the New issue form offers for its repo, and the issue it saves, recorded as the user's.
       "/api/issues/new": {
         GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req), param(req, "account"))),
         POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
@@ -131,17 +131,17 @@ export class DashboardRoutes {
       "/api/milestones/:id/edit": { POST: this.write((id, body) => editMilestone(this.store, this.actor, { ...pick(body, EDITED_MILESTONE_FIELDS), id }), { milestone: true }) },
       "/api/milestones/:id/close": { POST: this.write((id) => setMilestoneState(this.store, this.actor, { id, state: "closed" }), { milestone: true }) },
       "/api/milestones/:id/reopen": { POST: this.write((id) => setMilestoneState(this.store, this.actor, { id, state: "open" }), { milestone: true }) },
-      // The project's one label list and the Human's edit of it; the repo filter counts only where each repo follows its own remote.
+      // The project's one label list and the user's edit of it; the repo filter counts only where each repo follows its own remote.
       "/api/labels": {
         GET: this.read((req) => labelsInForce(this.store, this.context.projectDir, q, this.repoOf(req))),
         POST: this.write((_, body) => saveLabels(this.store, this.actor, body), { setting: true }),
       },
-      // The project's issue types and the Human's edit of them, as the labels are.
+      // The project's issue types and the user's edit of them, as the labels are.
       "/api/types": {
         GET: this.read((req) => typesInForce(this.store, q, this.repoOf(req))),
         POST: this.write((_, body) => saveTypes(this.store, this.actor, body), { setting: true }),
       },
-      // The page's Theme settings, the project's own, and the Human's change of one.
+      // The page's Theme settings, the project's own, and the user's change of one.
       "/api/theme": {
         GET: this.read(() => themeInForce(this.store), "none"),
         POST: this.write((_, body) => saveTheme(this.store, this.actor, body), { setting: true }),

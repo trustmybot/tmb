@@ -1,5 +1,5 @@
 import { type IssueDetail, type IssueOptions, useIssueChoices } from '../../api/index.ts';
-import { actorText, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, listValues, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
+import { actorText, authorName, Avatar, Badge, chosenRepo, ENTITY_LINK, hrefFor, listValues, repoRead, useAccountRead, useRepoFilter } from '../../shared/index.ts';
 import { Label } from '../../ui/index.ts';
 import { ChoiceField } from './ChoiceField.tsx';
 import { Development } from './Development.tsx';
@@ -13,11 +13,11 @@ import { WriteError } from './WriteError.tsx';
 const asChoice = (name: string) => ({ value: name, name });
 const PRIORITY_CHOICES = PRIORITIES.map((value) => ({ value, name: capitalized(value) }));
 
-function Person({ name }: { name: string }) {
+function Person({ name, shown = name }: { name: string; shown?: string }) {
   return (
     <span className="flex items-center gap-2 text-fg">
       <Avatar author={name} size="small" />
-      <span className="min-w-0 break-words">{name}</span>
+      <span className="min-w-0 break-words">{shown}</span>
     </span>
   );
 }
@@ -28,7 +28,7 @@ function Names({ names }: { names: string[] }) {
     <ul className="space-y-1.5">
       {names.map((name) => (
         <li key={name}>
-          <Person name={name} />
+          <Person name={name} shown={authorName(name)} />
         </li>
       ))}
     </ul>

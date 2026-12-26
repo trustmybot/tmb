@@ -6,6 +6,7 @@ export { Box, BoxHeader, BoxRow } from './Box.tsx';
 export { Button, buttonClass } from './Button.tsx';
 export { type Choice, ChoiceMenu } from './ChoiceMenu.tsx';
 export { CodeBlock } from './CodeBlock.tsx';
+export { CopyButton } from './CopyButton.tsx';
 export { CounterLabel } from './CounterLabel.tsx';
 export { COUNT_UP_MS, countAt, CountUp } from './CountUp.tsx';
 export { Elapsed, elapsedParts, elapsedSeconds, elapsedText, elapsedWords, useMinute } from './Elapsed.tsx';

@@ -70,10 +70,10 @@ export function NewIssue({ onCancel }: { onCancel: () => void }) {
   const q = useAccountRead<IssueOptions>(repoRead('issues/new', repo), { enabled: filter.ready && (!severalRepos || repo !== null) });
   const options = q.data;
   const forms = options?.forms.filter((form) => form.error === undefined) ?? [];
-  // Undefined until the Human picks: the repo's first form is then the one shown.
+  // Undefined until the user picks: the repo's first form is then the one shown.
   const [formFile, setFormFile] = useState<string | null>();
   const form = (formFile === undefined ? forms[0] : forms.find((f) => f.file === formFile)) ?? null;
-  // Null until the Human types: the form's title prefix is then the one shown.
+  // Null until the user types: the form's title prefix is then the one shown.
   const [typedTitle, setTypedTitle] = useState<string | null>(null);
   const [body, setBody] = useState('');
   // Kept per repo and form, so going to another form and back loses nothing.

@@ -1,4 +1,4 @@
-// The Human's edit of a mirrored issue that GitHub did not take at once: kept, so not an edit made, and answered as such.
+// The user's edit of a mirrored issue that GitHub did not take at once: kept, so not an edit made, and answered as such.
 import { changeField, changeLabel, type IssueUpdateResult, runningName } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 

@@ -1,5 +1,5 @@
 // The state of an edit of a list saved whole, the labels or the types: the draft, the rows open as
-// fields, and a save that is refused, waits for the Human's yes, or was made.
+// fields, and a save that is refused, waits for the user's yes, or was made.
 import type { LabelList, ProjectLabels } from '../../api/index.ts';
 import { type CarriedChange, carriedChanges, type Draft, duplicateOf, isChanged, nameOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withNewLabel, withoutEntry } from './draft.ts';
 import type { RowActions } from './LabelGroup.tsx';

@@ -1,5 +1,5 @@
 // The dashboard, run as `tmb dashboard` over a prepared record: the page and its bundled script
-// and styles, and every API read of the record and of the code graph. The Human's changes and the
+// and styles, and every API read of the record and of the code graph. The user's changes and the
 // pages rendered against the server are in changes-and-pages.test.ts.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";

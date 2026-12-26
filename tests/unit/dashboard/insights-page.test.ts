@@ -887,7 +887,7 @@ describe("rework", () => {
     const m = rework.reopenCauses(quality);
     expect(m.items.map((item: { label: string; value: number }) => [item.label, item.value])).toEqual([["reopened for more work", 3], ["fix for its open pull request", 1]]);
     const causes = ["failed_check", "review_comment", "human_feedback"].map((cause) => ({ cause, count: 1 }));
-    expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes } }).items.map((item: { label: string }) => item.label)).toEqual(["fix for a failed remote check", "fix for a pull request comment", "change the Human asked for"]);
+    expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes } }).items.map((item: { label: string }) => item.label)).toEqual(["fix for a failed remote check", "fix for a pull request comment", "change the user asked for"]);
     expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "No task was reopened in this period" });
     const unmeasured = { ...quality.rework.tasks, reopened: { count: null, total: 13, interval: null } };
     expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, tasks: unmeasured, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "Reopenings were not measured in this period", label: "Reopenings were not measured in this period" });
@@ -1171,13 +1171,13 @@ describe("quality", () => {
 
   test("gate refusals are a list, newest first, each with its gate, reason, task and time, and the older ones left out in words", () => {
     const m = map.gateRefusals(quality);
-    expect(m.table.rows).toEqual([["2026-12-21T12:00:00.000Z", "before push", "no review", "Dear", "human"], ["2026-12-20T12:00:00.000Z", "PreToolUse", "outside the worktree", "no task named", "not recorded"]]);
+    expect(m.table.rows).toEqual([["2026-12-21T12:00:00.000Z", "before push", "no review", "Dear", "User"], ["2026-12-20T12:00:00.000Z", "PreToolUse", "outside the worktree", "no task named", "not recorded"]]);
     expect(m).toMatchObject({ basis: "2 refusals, too few to compare, of 30 gate decisions", note: "1 refusal that names no repo left out" });
     const markup = renderToStaticMarkup(createElement(RefusalList, { model: m }));
     expect(markup).not.toContain("<svg");
     expect(markup).toContain('href="#/tasks/t1"');
     expect(textOf(markup).indexOf("no review")).toBeLessThan(textOf(markup).indexOf("outside the worktree"));
-    for (const words of ["before push · human · Dear", "PreToolUse · no task named", "3 older refusals left out: the list holds the newest 2"]) expect(textOf(markup)).toContain(words);
+    for (const words of ["before push · User · Dear", "PreToolUse · no task named", "3 older refusals left out: the list holds the newest 2"]) expect(textOf(markup)).toContain(words);
     const nothing = { ...quality.gateRefusals, refusals: { rows: [], more: 0 }, refused: 0 };
     expect(map.gateRefusals({ ...quality, gateRefusals: nothing })).toMatchObject({ empty: true, emptyText: "The gate refused nothing", basis: "30 gate decisions" });
     expect(map.gateRefusals({ ...quality, gateRefusals: { ...nothing, decisions: 0 } }).emptyText).toBeUndefined();
@@ -1291,7 +1291,7 @@ describe("flow", () => {
     expect(markup).toContain('href="#/issues/I1"');
     expect(markup).toContain('href="#/tasks/T1"');
     for (const words of ["at least 26 h", "Charts #2", "Charts #3", "review passed", "no passed review yet", "11 more issues left out"]) expect(textOf(markup, " ")).toContain(words);
-    expect(map.waitingOnHuman(read({}))).toMatchObject({ empty: true, emptyText: "Nothing waits on the Human now" });
+    expect(map.waitingOnHuman(read({}))).toMatchObject({ empty: true, emptyText: "Nothing waits on the user now" });
   });
 
   test("a bucket before the record held issues is not measured, never drawn as zero", () => {
@@ -1952,8 +1952,8 @@ describe("summary", () => {
     expect(model([runs]).table.rows[0]).toContain("3 measured runs, too few to compare");
   });
 
-  test("what waits on the Human is as of now: no line, no too few to compare and no baseline", () => {
-    const waiting = value({ key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", period: { value: 2, basis: 2, interval: null }, series: null, change: { kind: "no_baseline" } });
+  test("what waits on the user is as of now: no line, no too few to compare and no baseline", () => {
+    const waiting = value({ key: "waitingOnHuman", name: "Waiting on the user", unit: "count", better: "lower", period: { value: 2, basis: 2, interval: null }, series: null, change: { kind: "no_baseline" } });
     const text = textOf(tiles([waiting], before), " ");
     for (const words of ["As of now, whatever the period", "no baseline"]) expect(text).toContain(words);
     expect(text).not.toContain("few");
