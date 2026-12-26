@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readRollout } from "../../../../src/adapters/codex/rollout.ts";
+import { readRollout, totalBefore } from "../../../../src/adapters/codex/rollout.ts";
 import type { UsagePart } from "../../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
@@ -169,5 +169,31 @@ describe("the parts of a rollout's usage", () => {
   test("are absent for a model with an event that has no time, and stay on the others", () => {
     const usage = readRollout(rollout(turn({ model: "a" }), event("2026-12-01T10:00:00Z", [10, 0, 0, 1], 10), event(undefined, [20, 0, 0, 2], 10), turn({ model: "b" }), event("2026-12-01T10:00:02Z", [30, 0, 0, 3], 10))).usage!;
     expect(usage.map((u) => [u.model, u.inputTokens, u.parts?.length])).toEqual([["a", 20, undefined], ["b", 10, 1]]);
+  });
+});
+
+describe("the part of a resumed thread's rollout from a time on", () => {
+  const at = (time: string, type: string, payload: Record<string, unknown>) => JSON.stringify({ timestamp: `2026-12-01T${time}Z`, type, payload });
+  const totals = (time: string, input: number, output: number) => at(time, "event_msg", { type: "token_count", info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: output } } });
+  const call = (time: string, call_id: string) => at(time, "response_item", { type: "function_call", call_id, name: "exec" });
+  const output = (time: string, call_id: string) => at(time, "response_item", { type: "function_call_output", call_id, output: "ok" });
+  const SINCE = "2026-12-01T11:00:00.000Z";
+  const FIRST = [at("10:00:00", "session_meta", { id: "t", model_provider: "openai" }), at("10:00:00", "turn_context", { model: "m", effort: "low" }), call("10:00:01", "c1"), totals("10:00:02", 100, 5)];
+
+  test("holds only the advances and calls written then or later, and leaves out a total said again and a late output of an earlier call", () => {
+    const file = rollout(...FIRST, totals("11:00:00", 100, 5), output("11:00:01", "c1"), call("11:00:02", "c2"), output("11:00:03", "c2"), totals("11:00:04", 130, 7));
+    const whole = readRollout(file);
+    const part = readRollout(file, SINCE);
+    expect(part).toMatchObject({ model: "m", effort: "low", provider: "openai", usage: [{ inputTokens: 30, outputTokens: 2, parts: [{ inputTokens: 30, outputTokens: 2 }] }], tools: { toolCalls: 1, tools: { exec: { calls: 1, resultChars: 2 } } } });
+    expect(part.usage![0]!.parts).toHaveLength(1);
+    expect(whole).toMatchObject({ usage: [{ inputTokens: 130, outputTokens: 7 }], tools: { toolCalls: 2 } });
+    expect(totalBefore(file, SINCE)).toEqual({ input_tokens: 100, cached_input_tokens: 0, output_tokens: 5 });
+  });
+
+  test("is empty when nothing was written since, and the total before is empty when there was none, and unknown with no file", () => {
+    expect(readRollout(rollout(...FIRST), SINCE)).toMatchObject({ usage: null, tools: { toolCalls: 0, tools: {} } });
+    expect(totalBefore(rollout(FIRST[0]!, totals("11:00:04", 30, 2)), SINCE)).toEqual({});
+    expect(totalBefore(path.join(folder, "absent.jsonl"), SINCE)).toBeNull();
+    expect(totalBefore(null, SINCE)).toBeNull();
   });
 });

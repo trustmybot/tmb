@@ -91,8 +91,13 @@ export class CodexAdapter implements HostAdapter {
   readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS);
   readonly roleCommand = roleCommand;
   readonly interactiveCommand = interactiveCommand;
-  readonly runReader = () => new CodexRunReader();
-  readonly readSession = (hostSessionId: string): SessionReading => sessionReadingOf(rolloutOf(hostSessionId));
+  readonly readSession = (hostSessionId: string, since?: string): SessionReading => sessionReadingOf(rolloutOf(hostSessionId), since);
+  readonly resume: NonNullable<HostAdapter["resume"]> = {
+    command: (role, hostSessionId, prompt, folder, projectDir) => roleCommand(role, prompt, folder, projectDir, hostSessionId),
+    holds: (hostSessionId) => rolloutOf(hostSessionId) !== null,
+    readSession: this.readSession,
+  };
+  readonly runReader = (continues?: boolean) => new CodexRunReader(continues);
 
   /** Runs `codex --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

@@ -112,6 +112,7 @@ export class RoleStarter {
     const processes: ProcessMark[] = [processMarkOf(process.pid)];
     if (plan.resumes !== undefined && !this.reserve(projectDir, plan.resumes, start.id, processes)) return NOT_STARTED;
     if (plan.warning !== undefined) this.error(plan.warning);
+    const startedAt = new Date().toISOString();
     let refusal: string | undefined;
     let kept = false;
     const ended = await this.run(
@@ -157,7 +158,7 @@ export class RoleStarter {
       this.error(`the run was not recorded: ${messageOf(error)}`);
     }
     if (refusal !== undefined) return NOT_STARTED;
-    if (plan.asked?.model !== undefined) this.tellOtherModel(adapter, plan.asked.model, reading);
+    if (plan.asked?.model !== undefined) this.tellOtherModel(adapter, plan.asked.model, reading, plan.resumes === undefined ? undefined : startedAt);
     if (asks !== null) {
       this.output.out(asks);
       return 0;
@@ -185,9 +186,9 @@ export class RoleStarter {
     return { ...reading, stop: { cause: "max_budget", detail: `the run reached its limit of $${api.maxUsd}: ${reading.stop.detail}` } };
   }
 
-  /** Says when the host reports that it ran another model than the full id this start named: its output's model, else the one its session's own files name. */
-  private tellOtherModel(adapter: HostAdapter, named: string, { model, report }: HostRunReading): void {
-    const ran = model ?? (report.hostSessionId === null ? null : mainModelOf(adapter.readSession?.(report.hostSessionId).cost ?? []));
+  /** Says when the host reports that it ran another model than the full id this start named: its output's model, else the one its session's own files name, from `since` on when it is given. */
+  private tellOtherModel(adapter: HostAdapter, named: string, { model, report }: HostRunReading, since?: string): void {
+    const ran = model ?? (report.hostSessionId === null ? null : mainModelOf(adapter.readSession?.(report.hostSessionId, since).cost ?? []));
     if (ran !== null && isAnotherModel(adapter.id, named, ran)) this.error(`this start named the model ${named}, and ${adapter.name} reports that it ran on ${ran}`);
   }
 

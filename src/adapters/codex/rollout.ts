@@ -59,15 +59,29 @@ function ownLines(lines: readonly RolloutLine[]): readonly RolloutLine[] {
   return start === -1 ? lines : lines.slice(start);
 }
 
+/** The index of the first line written at `since` or later, as Codex goes on in one file when it resumes a thread; the number of lines when there is none. */
+function firstLineSince(lines: readonly RolloutLine[], since: string): number {
+  const first = lines.findIndex((line) => {
+    const at = timestamp(line.timestamp);
+    return at !== null && at >= since;
+  });
+  return first === -1 ? lines.length : first;
+}
+
+/** The thread's token total a line reports; null for any other line. */
+function totalOf({ type, payload }: RolloutLine): { info: JsonObject; total: JsonObject } | null {
+  if (type !== "event_msg" || payload.type !== "token_count" || !isObject(payload.info) || !isObject(payload.info.total_token_usage)) return null;
+  return { info: payload.info, total: payload.info.total_token_usage };
+}
+
 /** The response items that are the model's calls of a tool. A script the model runs with its `exec` tool is one call, whatever the script calls. */
 const CALL_ITEMS: readonly unknown[] = ["function_call", "custom_tool_call"];
 const OUTPUT_ITEMS: readonly unknown[] = ["function_call_output", "custom_tool_call_output"];
 
-/** The thread's own tool calls, each once by its call_id, a namespaced tool named as Codex's hooks name it: the namespace, then the name. */
-function toolsOf(lines: readonly RolloutLine[]): ToolCounts | null {
-  if (lines.length === 0) return null;
+/** The tool calls in `lines`, each once by its call_id, a namespaced tool named as Codex's hooks name it: the namespace, then the name. */
+function toolsOf(lines: readonly RolloutLine[]): ToolCounts {
   const calls = new Map<string, ToolCall>();
-  for (const { type, payload } of ownLines(lines)) {
+  for (const { type, payload } of lines) {
     const id = text(payload.call_id);
     if (type !== "response_item" || id === null) continue;
     const name = text(payload.name);
@@ -78,23 +92,28 @@ function toolsOf(lines: readonly RolloutLine[]): ToolCounts | null {
   return toolCountsOf([...calls.values()]);
 }
 
-/** Read cumulative advances under the model active when each total was reported. */
-export function readingOfRollout(rollout: string): RolloutReading {
+/**
+ * Read cumulative advances under the model active when each total was reported. With `since`, only the advances and the calls
+ * written then or later count; the lines before say what the thread had used, and the model and effort until a later line names them.
+ */
+export function readingOfRollout(rollout: string, since?: string): RolloutReading {
   let model: string | null = null;
   let effort: string | null = null;
   const previous = new Map<string, number>();
   const perModel = new Map<string, ModelUsage>();
   const requests = new Map<string, RequestUsage[]>();
   const lines = linesOf(rollout);
-  for (const entry of lines) {
+  const start = since === undefined ? 0 : firstLineSince(lines, since);
+  for (const [index, entry] of lines.entries()) {
     const { payload } = entry;
     if (entry.type === "turn_context") {
       model = text(payload.model) ?? model;
       effort = text(payload.effort);
       continue;
     }
-    if (entry.type !== "event_msg" || payload.type !== "token_count" || !isObject(payload.info) || !isObject(payload.info.total_token_usage)) continue;
-    const total = payload.info.total_token_usage;
+    const reported = totalOf(entry);
+    if (reported === null) continue;
+    const { info, total } = reported;
     const advances = COUNTERS.map((key) => {
       const current = total[key];
       const before = previous.get(key) ?? 0;
@@ -102,7 +121,7 @@ export function readingOfRollout(rollout: string): RolloutReading {
       previous.set(key, current);
       return current - before;
     });
-    if (model === null || !advances.some((n) => n > 0)) continue;
+    if (index < start || model === null || !advances.some((n) => n > 0)) continue;
     const [input = 0, cached = 0, output = 0, written = 0] = advances;
     const cacheRead = Math.min(cached, input);
     const usage = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -111,7 +130,7 @@ export function readingOfRollout(rollout: string): RolloutReading {
       firstUsedAt: at,
       tier: null,
       region: null,
-      ...promptRange(promptTokens(payload.info), PROMPT_LIMITS),
+      ...promptRange(promptTokens(info), PROMPT_LIMITS),
       // Codex counts both the cached and the written tokens inside its input.
       inputTokens: Math.max(0, input - cacheRead - written),
       outputTokens: output,
@@ -137,22 +156,35 @@ export function readingOfRollout(rollout: string): RolloutReading {
   }
   // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838).
   const provider = text(metaOf(lines)?.model_provider);
-  return { model, effort, provider, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools: toolsOf(lines) };
+  const tools = lines.length === 0 ? null : toolsOf(since === undefined ? ownLines(lines) : lines.slice(start));
+  return { model, effort, provider, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools };
 }
 
-/** Reads the rollout at `file`; nothing when the path is missing, null or unreadable. */
-export function readRollout(file: string | undefined | null): RolloutReading {
+/** Reads the rollout at `file`, from `since` on when it is given; nothing when the path is missing, null or unreadable. */
+export function readRollout(file: string | undefined | null, since?: string): RolloutReading {
   if (file === undefined || file === null || file === "") return NOTHING;
   try {
-    return readingOfRollout(readFileSync(file, "utf8"));
+    return readingOfRollout(readFileSync(file, "utf8"), since);
   } catch {
     return NOTHING;
   }
 }
 
-/** What a main session's own rollout at `file` says of it: its tokens, effort, provider and tool calls. */
-export function sessionReadingOf(file: string | undefined | null): SessionReading {
-  const { usage: cost, effort, provider, tools } = readRollout(file);
+/** The last token total the rollout at `file` held before `since`, by Codex's own names; empty when it held none, null when it cannot be read. */
+export function totalBefore(file: string | null, since: string): JsonObject | null {
+  if (file === null) return null;
+  try {
+    const lines = linesOf(readFileSync(file, "utf8"));
+    const last = lines.slice(0, firstLineSince(lines, since)).findLast((line) => totalOf(line) !== null);
+    return last === undefined ? {} : totalOf(last)!.total;
+  } catch {
+    return null;
+  }
+}
+
+/** What a main session's own rollout at `file` says of it, from `since` on when it is given: its tokens, effort, provider and tool calls. */
+export function sessionReadingOf(file: string | undefined | null, since?: string): SessionReading {
+  const { usage: cost, effort, provider, tools } = readRollout(file, since);
   return { cost, effort, provider, ...(tools ?? {}) };
 }
 

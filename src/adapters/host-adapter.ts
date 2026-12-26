@@ -250,9 +250,10 @@ export interface HostAdapter {
   runReader(continues?: boolean): HostRunReader;
   /**
    * What the host's own files say of the session `hostSessionId`, for a run whose stop hook never ran: a worker's
-   * close removes the folder its session runs in, and Codex runs no hook there after. Never throws. Absent when no run needs it.
+   * close removes the folder its session runs in, and Codex runs no hook there after. From `since` on when it is given, as
+   * for a run that goes on with an earlier one's conversation. Never throws. Absent when no run needs it.
    */
-  readSession?(hostSessionId: string): SessionReading;
+  readSession?(hostSessionId: string, since?: string): SessionReading;
   /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null

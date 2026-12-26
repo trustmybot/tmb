@@ -6,10 +6,12 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_ROLE_TOOLS, LOCAL_SESSION_VARIABLES, localRoleInstruction, ROLE_START_VARIABLES, type RoleRun, type SubagentRole } from "../../engine/index.ts";
+import { type CommandPair, type HostAgentFile, type HostCommand, LOCAL_SESSION_VARIABLES, localRoleInstruction, localRoleTools, ROLE_START_VARIABLES, type RoleRun, type SubagentRole } from "../../engine/index.ts";
 import { isObject, type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
+import { rolloutOf } from "./activity.ts";
 import { CodexConfigFile, type ConfigTable, tomlString } from "./config-toml.ts";
 import { foldersRead, outsideProjectWarning, projectRootOverride } from "./project-hooks.ts";
+import { readRollout } from "./rollout.ts";
 import { commitRootsOverride } from "./sandbox.ts";
 import { UserWideWiring } from "./user-wide.ts";
 import { AGENT_KEYS, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOST_COMMAND, LOCAL_RUN, LOCAL_WORKER_EDIT_NOTE, MARKERS, MODEL_COUNTERPARTS, ROLE_RUN, SERVER_KEY, SERVERS_TABLE, toolName } from "./host.ts";
@@ -85,6 +87,14 @@ function tmbServerEnvVars(userConfig: ConfigTable, folder: string, projectDir: s
   return vars;
 }
 
+const LOCAL_PROVIDER_ID = new RegExp(`^${LOCAL_RUN.providerPrefix}_[0-9a-f]{16}$`, "u");
+
+/** The inline provider's id: the one a resumed thread's rollout names, so that Codex finds it whichever of the two it reads, else a new one. */
+function localProviderId(resumes: string | undefined): string {
+  const held = resumes === undefined ? null : readRollout(rolloutOf(resumes)).provider;
+  return held !== null && LOCAL_PROVIDER_ID.test(held) ? held : `${LOCAL_RUN.providerPrefix}_${randomBytes(8).toString("hex")}`;
+}
+
 /** `-c` overrides that point Codex at a local server with a short prompt and no sign-in. */
 function localOverrides(
   role: RoleRun & { readonly server: string },
@@ -93,9 +103,10 @@ function localOverrides(
   projectDir: string | undefined,
   projectRoot: string | null,
   envVars: readonly string[] = [],
+  resumes?: string,
 ): string[] {
   const base = role.server.replace(/\/+$/, "");
-  const providerId = `${LOCAL_RUN.providerPrefix}_${randomBytes(8).toString("hex")}`;
+  const providerId = localProviderId(resumes);
   const provider = `{name=${tomlString(LOCAL_RUN.providerName)},base_url=${tomlString(`${base}/v1`)},wire_api=${tomlString(LOCAL_RUN.wireApi)}}`;
   const overrides: string[] = [
     `model_provider=${tomlString(providerId)}`,
@@ -104,7 +115,7 @@ function localOverrides(
     `model_context_window=${LOCAL_RUN.contextWindow}`,
   ];
   const loaded = tmbServerLoaded(userConfig, folder, projectDir, projectRoot);
-  const tools = LOCAL_ROLE_TOOLS[role.name];
+  const tools = localRoleTools(role.name, true);
   if (tools !== undefined && loaded) {
     overrides.push(`${SERVERS_TABLE}.${SERVER_KEY}.${LOCAL_RUN.enabledToolsKey}=[${tools.map(tomlString).join(",")}]`);
   }
@@ -150,7 +161,7 @@ export function interactiveCommand(role: RoleRun, prompt: string, folder: string
 
 /** The prompt on stdin for a role on a local server: the given prompt, a blank line, then its role's instruction. */
 function localPrompt(roleName: string, prompt: string): string {
-  const base = localRoleInstruction(roleName, toolName);
+  const base = localRoleInstruction(roleName, toolName, undefined, true);
   const instruction = roleName === "worker" ? `${base} ${LOCAL_WORKER_EDIT_NOTE}` : base;
   return `${prompt}\n\n${instruction}`;
 }
@@ -162,9 +173,10 @@ function localPrompt(roleName: string, prompt: string): string {
  * follows the prompt after a blank line on stdin. A role that writes may also commit
  * there, and write where the user's own config lets it. In a worktree under `projectDir`, the project folder tmb resolved
  * for the start, Codex also loads that folder's own config and hooks; in a folder outside it Codex loads neither, and the
- * command carries a warning that says so.
+ * command carries a warning that says so. With `resumes`, `prompt` is the next turn of that thread, which holds the local
+ * instruction already.
  */
-export function roleCommand(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand {
+export function roleCommand(role: RoleRun, prompt: string, folder: string, projectDir?: string, resumes?: string): HostCommand {
   const local = role.server !== undefined;
   const { model, effort } = local
     ? { model: role.model, effort: role.effort?.trim() || undefined }
@@ -180,16 +192,17 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
     ROLE_RUN.output,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort ? [ROLE_RUN.config, `${AGENT_KEYS.effort}=${effort}`] : []),
-    ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, ROLE_START_VARIABLES) : []),
+    ...(local ? localOverrides(role as RoleRun & { readonly server: string }, userConfig, folder, projectDir, projectRoot, ROLE_START_VARIABLES, resumes) : []),
     ROLE_RUN.config,
     ROLE_RUN.approval,
     ROLE_RUN.sandbox,
     reads ? ROLE_RUN.reads : ROLE_RUN.writes,
     ...(roots === null ? [] : [ROLE_RUN.config, roots]),
     ...(projectRoot === null ? [] : [ROLE_RUN.config, projectRoot]),
+    ...(resumes === undefined ? [] : [ROLE_RUN.resume, resumes]),
     ROLE_RUN.prompt,
   ];
-  return { argv, stdin: local ? localPrompt(role.name, prompt) : prompt, ...(warning === null ? {} : { warning }) };
+  return { argv, stdin: local && resumes === undefined ? localPrompt(role.name, prompt) : prompt, ...(warning === null ? {} : { warning }) };
 }
 
 /** tmb's agent files in the project's .codex/agents. */

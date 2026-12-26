@@ -197,6 +197,8 @@ export const ROLE_RUN = {
   approval: 'approval_policy="never"',
   interactiveApproval: 'approval_policy="on-request"',
   projectRoot: `project_root_markers=[${JSON.stringify(PROJECT_DIR_NAME)}]`,
+  /** Goes on with the thread whose id follows it; the flags of the first start come before it, and the prompt after the id. */
+  resume: "resume",
   prompt: "-",
   sandbox: "-s",
   writes: "workspace-write",
