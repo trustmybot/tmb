@@ -315,6 +315,7 @@ export class ToolSession {
         activity: this.activity,
         connections: this.connections,
         sessionNames: this.sessionNames,
+        onPostQueued: () => void this.recordRead(),
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {

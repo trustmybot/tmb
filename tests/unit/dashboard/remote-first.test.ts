@@ -2,6 +2,7 @@
 // a slow or failing poll never holds up or fails the page. The open page's own check for new data
 // starts a poll that is due and never waits; what never comes from the remote tells no one.
 import { Database } from "bun:sqlite";
+import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import type { GraphReads } from "../../../src/dashboard/graph/index.ts";
 import { type RouteRequest, RequestGuard } from "../../../src/dashboard/http/index.ts";
@@ -38,11 +39,59 @@ function routesWith(onRecordRead?: RecordReadListener) {
   const none = { refresh: () => undefined, route: () => () => new Response(null) };
   const routes = new DashboardRoutes(store, HUMAN, new RecordQueries(db), guard, none as unknown as GraphReads, none as unknown as PullRequestRefresher, { projectDir: record.dir }, onRecordRead);
   const table = routes.table(null) as unknown as Record<string, (req: RouteRequest) => Response | Promise<Response>>;
-  return async (route: string) => {
-    const req = Object.assign(new Request(`http://127.0.0.1:${PORT}${route}`, { headers: { host: `127.0.0.1:${PORT}` } }), { params: {} });
-    return await table[route]!(req);
+  const origin = `http://127.0.0.1:${PORT}`;
+  const headers = { host: `127.0.0.1:${PORT}` };
+  const get = async (route: string) => await table[route]!(Object.assign(new Request(`${origin}${route}`, { headers }), { params: {} }));
+  const post = async (route: string, body: Record<string, unknown>, params: Record<string, string> = {}) => {
+    const request = new Request(`${origin}${route}`, { method: "POST", headers: { ...headers, origin, "content-type": "application/json", "x-tmb-token": guard.token }, body: JSON.stringify(body) });
+    return await (table[route] as unknown as { POST: (req: RouteRequest) => Promise<Response> }).POST(Object.assign(request, { params }));
   };
+  return Object.assign(get, { post });
 }
+
+test("the user's issue and note that are queued for GitHub each start a poll and wait for none; with nothing queued, none starts", async () => {
+  let told = 0;
+  const { post } = routesWith(() => {
+    told += 1;
+    return new Promise<void>(() => {});
+  });
+  expect((await post("/api/issues/new", { title: "Local" })).status).toBe(200);
+  expect(told).toBe(0);
+  spawnSync("git", ["init", "-q", record.dir]);
+  spawnSync("git", ["-C", record.dir, "remote", "add", "origin", "https://github.com/o/r.git"]);
+  record.set("sync", { issues: { direction: "bidirectional", push: ["issues", "notes"] } });
+  const started = Date.now();
+  const made = (await (await post("/api/issues/new", { title: "Posted" })).json()) as { id: string };
+  expect(told).toBe(1);
+  expect((await post("/api/issues/:id/comment", { body: "A thought" }, { id: made.id })).status).toBe(200);
+  expect(told).toBe(2);
+  expect(Date.now() - started).toBeLessThan(RECORD_READ_WAIT_MS);
+});
+
+test("the user's edit of an issue that is queued for GitHub starts a poll, also one merged over an older read, and so does a reopen", async () => {
+  let told = 0;
+  const { post } = routesWith(() => {
+    told += 1;
+    return new Promise<void>(() => {});
+  });
+  const older = (await (await post("/api/issues/new", { title: "Local", body: "First" })).json()) as { id: string; updatedAt: string };
+  spawnSync("git", ["init", "-q", record.dir]);
+  spawnSync("git", ["-C", record.dir, "remote", "add", "origin", "https://github.com/o/r.git"]);
+  record.set("sync", { issues: { direction: "bidirectional", push: ["issues"] } });
+  const params = { id: older.id };
+  const now = () => store.getIssue(older.id)!.updatedAt;
+  expect(told).toBe(0);
+
+  expect((await post("/api/issues/:id/edit", { title: "Renamed", updated_at: now() }, params)).status).toBe(200);
+  expect(told).toBe(1);
+  expect(now()).not.toBe(older.updatedAt);
+  expect((await post("/api/issues/:id/edit", { body: "Second", base: { body: "First" }, updated_at: older.updatedAt }, params)).status).toBe(200);
+  expect(told).toBe(2);
+  expect((await post("/api/issues/:id/close", { updated_at: now() }, params)).status).toBe(200);
+  expect(told).toBe(2);
+  expect((await post("/api/issues/:id/reopen", { updated_at: now() }, params)).status).toBe(200);
+  expect(told).toBe(3);
+});
 
 test("a read of a page's data tells the syncer first, and reads what its poll brought in", async () => {
   const told: string[] = [];

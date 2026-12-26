@@ -60,7 +60,9 @@ export { oldTasksInReview, ownsBranch } from "./old-tasks.ts";
 
 export { closeIssuesIfDone, issuesNoLongerKeptOpen, pendingIssueClose } from "./issue-close.ts";
 export { followBody } from "./mirrored-issue.ts";
-export { mergeOnto } from "./mirrored-issue.ts";
+export { isMovedTo, isSameBody, loginsOnIssue, mergeOnto, sentBody } from "./mirrored-issue.ts";
+export { type PostKind, postsNotSent } from "./fields-sent.ts";
+export { askedSinceLeft, dropPostsNotNamed, issuesLeft, OPENED_WITHOUT, postCounts, writtenOut } from "./pending-posts.ts";
 export { MERGED_FIELDS } from "./value-merge.ts";
 export { sendPendingChanges, shownPending } from "./pending-changes.ts";
-export { type ListedPendingChange, listPending, type PendingItem } from "./pending-list.ts";
+export { type ListedPendingChange, listPending, listPosts, type PendingItem, type PendingPostItem } from "./pending-list.ts";
