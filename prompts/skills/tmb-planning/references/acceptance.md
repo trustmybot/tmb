@@ -80,9 +80,9 @@ tmb closes the issue once every outcome is ticked or struck out.
 
 A merge that renames, moves or removes code leaves the areas and concepts that name it out of date. No lookup renews them.
 
-1. Run `git fetch` in the repo: the graph is read at the newest base commit the clone holds.
+1. Run `git fetch` in the repo: the graph is read at the newest base commit the clone holds. With no remote there is nothing to fetch: skip this.
 2. Run `tmb index` in the background, with the repo's name in a workspace, such as `tmb index shop`. Do not ask the user first. One run covers every merge fetched.
-3. Read how it ended:
+3. Read how it ended. A run that failed, or found a curator running, may also name entries out of date: take its own row.
 
 | It says | What you do |
 |---|---|
