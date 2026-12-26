@@ -470,7 +470,9 @@ pr_tests.panel.report = "all.xml" # the path of the JUnit XML report it writes
 
 ```toml
 [repo_defaults]
+# the command that runs the tests of every review
 pr_tests.command = "[ -d node_modules ] || bun install --frozen-lockfile; bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml"
+# the path of the JUnit XML report it writes
 pr_tests.report = ".tmb-pr-tests.xml"
 ```
 
