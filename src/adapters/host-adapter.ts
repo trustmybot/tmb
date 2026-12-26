@@ -41,7 +41,19 @@ export type HookReply = { readonly stdout: string; readonly stderr: string; read
 export type HostRunReader = {
   /** Takes one line; false when it is no event of the host's. */
   read(line: string): boolean;
+  /** Where the host says its API key came from, in its own word; null when it names no source, undefined until it says. Absent for a host tmb gives no key. */
+  apiKeySource?(): string | null | undefined;
   end(): HostRunReading;
+};
+
+/** How a host is started on the user's own API key. */
+export type ApiKeyRule = {
+  /** The variable tmb reads the user's key from. */
+  readonly variable: string;
+  /** The variable the host reads it from, which the started process alone is given. */
+  readonly hostVariable: string;
+  /** What the host names as the source of its key when it uses that one. */
+  readonly source: string;
 };
 
 /** What whoever started this tmb said about the run, as the command line read it. */
@@ -196,6 +208,8 @@ export interface HostAdapter {
    * names the real project, so a check that starts tmb acts on its own worktree. Absent when there are none.
    */
   readonly checkHiddenVariables?: readonly string[];
+  /** How this host runs on the user's own API key (`billing` of a role's start). Absent when tmb starts none of its roles on one yet. */
+  readonly apiKey?: ApiKeyRule;
   /** The family of the host's own models, such as Claude: what an agent's entry in the record names when its model is not known. Absent when the host names none. */
   readonly modelFamily?: string;
   /**

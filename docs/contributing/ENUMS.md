@@ -439,6 +439,8 @@ Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.
 | `escalated` | The agent handed the work up |
 | `stuck` | The agent made no progress: it ended with its work still open and handed nothing up; `stop_detail` holds its last words |
 | `not_started` | The host failed to make the agent after the gate allowed its start; `stop_detail` holds the host's words |
+| `max_budget` | The run reached the most it may spend; `stop_detail` names the limit |
+| `input_required` | The agent waits for an answer; nothing writes it yet |
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it, and refuses one on any run that did not end `stopped`. NULL when tmb does not know the cause (trustmybot/tmb#256). Before schema version 34 `max_turns` was stored `out_of_turns` and `canceled` was `killed`; the upgrade rewrites the rows, and an older event's old value reads as the new one.
 

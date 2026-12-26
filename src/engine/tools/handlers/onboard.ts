@@ -26,7 +26,7 @@ import {
   sessionQuestions,
   signedInLogins,
 } from "../../session/index.ts";
-import { type FoundLocalServer, isSessionModel, mergedRoleModels, sameRoleModel } from "../../team/index.ts";
+import { type FoundLocalServer, isSessionModel, mergedRoleModels, sameRoleModel, withStoredBilling } from "../../team/index.ts";
 import {
   ACCOUNT_PATTERN,
   changedSync,
@@ -338,7 +338,11 @@ function storeAnswers(store: Store, actor: Actor, input: unknown, context: Opera
       if (roles.length > 0 && context.host === undefined) throw new HandlerError("invalid_input", "a model is recorded under the host that offered it, and this call names no host. Nothing was stored.");
       const host = context.host ?? "";
       // The host's default for a role with no pair changes nothing, so it writes nothing.
-      const changes = Object.fromEntries(Object.entries(answers.role_models).filter(([role, pair]) => pair !== null || before?.[host]?.[role] !== undefined));
+      const changes = Object.fromEntries(
+        Object.entries(answers.role_models)
+          .filter(([role, pair]) => pair !== null || before?.[host]?.[role] !== undefined)
+          .map(([role, pair]) => [role, pair === null ? null : withStoredBilling(pair, before?.[host]?.[role])]),
+      );
       if (Object.keys(changes).length > 0) writeSetting(store, actor, "role_models", mergedRoleModels(before, host, changes));
       const after = readSettings(store).role_models;
       // Before the preset, which may need it.

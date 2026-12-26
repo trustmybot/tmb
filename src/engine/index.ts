@@ -114,7 +114,7 @@ export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo,
 export { detectChecks } from "./gates/index.ts";
 export { parseRoleModel, roleModelText, settingLines } from "./workspace/index.ts";
 export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, type LabelListInForce, labelsInForce, listsInForce, type ListsInForce, unreadLists, type ListName, FROM_REMOTE } from "./workspace/index.ts";
-export { type HostModelRules, hostTakesServer, isAnotherModel, registerHostModels, registerHostName } from "./workspace/index.ts";
+export { API_BILLING, type HostModelRules, hostTakesServer, isAnotherModel, registerHostModels, registerHostName } from "./workspace/index.ts";
 export { accountTeams, keepTeams, TEAMS_ROW, teamsReadDue, teamsReadFailed } from "./workspace/index.ts";
 export { LISTS_EVERY_MS, listRepos, listsReadDue, listsReadFailed, listsSource, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW } from "./workspace/index.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./workspace/index.ts";
@@ -146,7 +146,7 @@ export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCh
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
 export { type FeatureBrief, type FeatureDropResult, type FeatureSummary, type GraphAnswer, type IssueDetail, isPullRequestDetail, type PullRequestDetail, type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, type IssueList, type IssueUpdateResult, markLine, type OperationName, type PanelStatus, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type WaiveResult } from "./tools/handlers/index.ts";
 export { type CodeSearchAnswer, type CodeSearchQuestion, SEARCHED_KINDS, type SearchedKind, searchCode, searchWhole, type TopicFound } from "./tools/handlers/index.ts";
-export { beginHostStart, hostStartPlan, type HostStartPlan, PANEL_REVIEW, REVIEW_STRATEGIES, type RoleStartRequest, startOnCommandPrefix } from "./tools/handlers/index.ts";
+export { beginHostStart, DEFAULT_MAX_USD, hostStartPlan, type HostStartPlan, PANEL_REVIEW, REVIEW_STRATEGIES, type RoleStartRequest, startOnCommandPrefix } from "./tools/handlers/index.ts";
 export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";

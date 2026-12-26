@@ -10,7 +10,7 @@ import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
-import { type Actor, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
+import { type Actor, type Billing, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
 
@@ -78,6 +78,8 @@ export type TmbEvent = {
   folder?: string;
   /** For a prompt of the main agent: the id of tmb's own start of the host, when its start line came from tmb and not from the prompt. */
   startId?: string;
+  /** For such a start that the user's own API key pays for: its billing, which wins over the host's on the run and the session. */
+  billing?: Billing;
   /** For a worker naming its task: true when the call closes the task, which only that task's worker may do. */
   closing?: boolean;
   /**
@@ -130,10 +132,10 @@ function actorOf(event: TmbEvent, session: string | null, main: boolean): Actor 
  * when finding or opening the row fails: the gate's answer must not hang on the sessions write, so
  * the event is then decided and recorded as one with no session.
  */
-export function eventSession(store: Store, host: string, hostSessionId: string | undefined, startedAs?: RoleName): string | null {
+export function eventSession(store: Store, host: string, hostSessionId: string | undefined, startedAs?: RoleName, billing?: Billing): string | null {
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: startedAs ?? hostRole(store, host), billing: billingOf(store, host) });
+    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: startedAs ?? hostRole(store, host), billing: billing ?? billingOf(store, host) });
   } catch {
     return null;
   }
@@ -197,6 +199,7 @@ function runStart(store: Store, event: TmbEvent): RunStart {
     ...(effort === undefined ? {} : { effort }),
     ...(requestedModel === undefined ? {} : { requestedModel }),
     ...(runner === undefined ? {} : { runner }),
+    ...(event.billing === undefined ? {} : { billing: event.billing }),
   };
 }
 
@@ -383,7 +386,7 @@ class EventRules {
     const frozen = this.frozen(`a ${role}'s start`);
     if (frozen !== null) return frozen;
     const openTask = this.createdRunTask(this.event.action);
-    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), ...runStart(this.store, this.event), billing: billingOf(this.store, this.event.host) });
+    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), billing: billingOf(this.store, this.event.host), ...runStart(this.store, this.event) });
     this.run = runId;
     return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
   }
@@ -810,7 +813,7 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
   try {
     asked = store.transaction(() => {
       if (event.role === MAIN_AGENT) event = { ...event, role: mainAgentRole(store, event) };
-      session = eventSession(store, event.host, event.parentHostSessionId ?? event.hostSessionId, startedAs);
+      session = eventSession(store, event.host, event.parentHostSessionId ?? event.hostSessionId, startedAs, event.billing);
       return store.askGateDecision(actorOf(event, session, main), recordedEvent(event));
     });
   } catch (error) {

@@ -1,7 +1,7 @@
 // A role tmb started on another host itself (trustmybot/tmb#802): how the host's session learns of it from its
 // environment, and what the host reported of the run, stored once its process ended.
 import { claimedRunOf, STOPPED } from "../team/index.ts";
-import { openProjectStore } from "../workspace/index.ts";
+import { API_BILLING, openProjectStore } from "../workspace/index.ts";
 import { type HostProcess, type HostRunReading, LOCAL_PROVIDER, REVIEWER, type Run, type Store, WORKER } from "../record/index.ts";
 import { mainSessionEnd, type RoleStart, type SessionReading } from "./main-session.ts";
 
@@ -12,12 +12,13 @@ const MODEL_VARIABLE = "TMB_START_MODEL";
 const EFFORT_VARIABLE = "TMB_START_EFFORT";
 const LOCAL_VARIABLE = "TMB_START_LOCAL";
 const IS_LOCAL = "1";
+const BILLING_VARIABLE = "TMB_START_BILLING";
 
 /** The environment variable names a role start carries to the started host, its hooks and its tool server. */
-export const ROLE_START_VARIABLES: readonly string[] = [LINE_VARIABLE, ID_VARIABLE, PROJECT_VARIABLE, MODEL_VARIABLE, EFFORT_VARIABLE, LOCAL_VARIABLE];
+export const ROLE_START_VARIABLES: readonly string[] = [LINE_VARIABLE, ID_VARIABLE, PROJECT_VARIABLE, MODEL_VARIABLE, EFFORT_VARIABLE, LOCAL_VARIABLE, BILLING_VARIABLE];
 
-/** The variables tmb starts a host with, which the host's hooks inherit: the start (with the model and effort asked for it alone, and whether a local server serves it), and the project folder tmb resolved for it when given. */
-export function roleStartEnvironment({ line, id, requestedModel, effort, local }: RoleStart, projectDir?: string): Record<string, string> {
+/** The variables tmb starts a host with, which the host's hooks inherit: the start (with the model and effort asked for it alone, and whether a local server serves it or the user's API key pays for it), and the project folder tmb resolved for it when given. */
+export function roleStartEnvironment({ line, id, requestedModel, effort, local, billing }: RoleStart, projectDir?: string): Record<string, string> {
   return {
     [LINE_VARIABLE]: line,
     [ID_VARIABLE]: id,
@@ -25,6 +26,7 @@ export function roleStartEnvironment({ line, id, requestedModel, effort, local }
     ...(requestedModel === undefined ? {} : { [MODEL_VARIABLE]: requestedModel }),
     ...(effort === undefined ? {} : { [EFFORT_VARIABLE]: effort }),
     ...(local === true ? { [LOCAL_VARIABLE]: IS_LOCAL } : {}),
+    ...(billing === undefined ? {} : { [BILLING_VARIABLE]: billing }),
   };
 }
 
@@ -38,6 +40,7 @@ export function roleStartOf(env: NodeJS.ProcessEnv): RoleStart | undefined {
     ...(model === undefined || model === "" ? {} : { requestedModel: model }),
     ...(effort === undefined || effort === "" ? {} : { effort }),
     ...(inLocalRoleStart(env) ? { local: true as const } : {}),
+    ...(env[BILLING_VARIABLE] === API_BILLING ? { billing: API_BILLING } : {}),
   };
 }
 

@@ -116,6 +116,7 @@ export const ROLE_RUN = {
   agent: "--agent",
   model: "--model",
   effort: "--effort",
+  maxBudget: "--max-budget-usd",
   addFolder: "--add-dir",
   settings: "--settings",
   mcpConfig: "--mcp-config",
@@ -216,6 +217,36 @@ export const LOCAL_RUN = {
     "CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
   ],
 } as const;
+
+/** The user's own Anthropic API key: tmb's name for it, and Claude Code's, which its first event names as the key's source. */
+export const API_KEY = {
+  variable: "TMB_ANTHROPIC_API_KEY",
+  hostVariable: "ANTHROPIC_API_KEY",
+  source: "ANTHROPIC_API_KEY",
+} as const;
+
+const PROVIDER_MANAGED_VAR = "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST";
+
+/**
+ * Claude Code's environment for a role the user's own API key pays for. Every other sign-in and provider is cleared as a
+ * local run clears it (LOCAL_RUN); the key itself goes into the process's environment alone, never into the inline
+ * `--settings`, which is an argument that every user of the machine can read.
+ */
+export const API_RUN = {
+  env: {
+    /** Claude Code then ignores the sign-in, address and provider variables of settings files, which would replace the process's own (code.claude.com/docs/en/env-vars). */
+    [PROVIDER_MANAGED_VAR]: "1",
+    /** Claude Code then keeps the key from the commands, hooks and tool servers it starts, and runs in its default permission mode whatever `--permission-mode` says. */
+    CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+  },
+  /** Blanked in the inline settings beside LOCAL_RUN's list: other sign-ins and addresses, for a Claude Code that does not know the variable above. */
+  blankedEnv: ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_API_BASE_URL"] as readonly string[],
+  /** The rule that lets a role edit files in its folder in the default permission mode; its agent file still denies a role that may not edit. */
+  editRule: "Edit(**)",
+} as const;
+
+/** The end of a run that reached `--max-budget-usd`, as its `result` event names it. */
+export const BUDGET_REACHED = "error_max_budget_usd";
 
 /**
  * The prompt cache lifetimes an agent file's `experimental.cacheTtl` takes (code.claude.com/docs/en/sub-agents).

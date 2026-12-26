@@ -119,6 +119,17 @@ test("Claude Code: a failed run names its error, and a subagent's calls are not 
   expect(failed.report).toMatchObject({ isError: true, status: "error_during_execution", error: "API error 529: Overloaded" });
 });
 
+test("Claude Code: names the source of its key once its first event does, and a run at its spending limit names that as its stop", () => {
+  const reader = adapterById("claude-code").runReader();
+  reader.read(JSON.stringify({ type: "system", subtype: "hook_started" }));
+  expect(reader.apiKeySource!()).toBeUndefined();
+  expect(reader.end().report).not.toHaveProperty("apiKeySource");
+  reader.read(JSON.stringify({ type: "system", subtype: "init", apiKeySource: "none" }));
+  expect(reader.apiKeySource!()).toBe("none");
+  reader.read(JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true, errors: ["Reached maximum budget ($1)"] }));
+  expect(reader.end()).toMatchObject({ report: { apiKeySource: "none", status: "error_max_budget_usd" }, stop: { cause: "max_budget", detail: "Reached maximum budget ($1)" } });
+});
+
 test("Codex: a script's calls of tool servers are named as elsewhere, its command is no second call, a call outside one is not nested, and a failed turn names its error", () => {
   const item = (event: string, body: object) => ({ type: `item.${event}`, item: body });
   const failed = readingOf("codex", [

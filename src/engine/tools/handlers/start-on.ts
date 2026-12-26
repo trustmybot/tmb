@@ -2,7 +2,7 @@
 // briefs, and team_role_list for a role the project created, carry the tmb command that runs the role there, in place of the hints for starting a subagent
 // (ADAPTERS.md, "A worker or reviewer on another host"). role-start.ts says what that command runs.
 import { runningName } from "../../platform/index.ts";
-import { type LocalSession, roleCommandOf, shellWord } from "../../team/index.ts";
+import { type LocalSession, roleCommandOf, shellWord, startsByCommand } from "../../team/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { hostsSetUp, readSettings, roleHostRefusal } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -59,7 +59,7 @@ export function localSessionPair(
 /**
  * How `role` starts on the host `role_hosts` names, or on the caller's own host when `role_hosts`
  * leaves the role out (or names the caller's host) and the role's pair on that host names a local
- * server (a subagent runs on its session's own server, so a local model starts through `tmb role start`).
+ * server or the API's billing (a subagent runs on its session's own server and sign-in, so such a pair starts through `tmb role start`).
  * In a local planner session (`localSession` given), always gives `startOn` on the caller's own host
  * with `--server`, `--model` and optional `--effort` from the role's own local `role_models` pair on
  * that host when it has a server, else from `localSession`, so `role_hosts` never sends a role to a
@@ -98,7 +98,8 @@ export function hostStartOf(
     roleHostOf(store, role, named);
     return (startLine, folder, review) => startOnOf(named, role, startLine, folder, review === undefined ? [] : ["--review", review], tmbCommand);
   }
-  if (actor.role === role || settings.role_models?.[actor.host]?.[role]?.server === undefined) return null;
+  const pair = settings.role_models?.[actor.host]?.[role];
+  if (actor.role === role || pair === undefined || !startsByCommand(pair)) return null;
   roleHostOf(store, role, actor.host);
   return (startLine, folder, review) =>
     startOnOf(actor.host, role, startLine, folder, [...(review === undefined ? [] : ["--review", review]), ...(named === undefined ? ["--host", actor.host] : [])], tmbCommand);

@@ -39,7 +39,7 @@ export * from "./review-inputs.ts";
 export * from "./roles.ts";
 export * from "./settings.ts";
 export { PANEL_REVIEW, REVIEW_STRATEGIES } from "./common.ts";
-export { beginHostStart, type HostStartPlan, hostStartPlan, type RoleStartRequest } from "./role-start.ts";
+export { beginHostStart, DEFAULT_MAX_USD, type HostStartPlan, hostStartPlan, type RoleStartRequest } from "./role-start.ts";
 export { panelWaitsAt } from "./panel-review.ts";
 export { agentNameInPrompt, agentStartLine, startOnCommandPrefix } from "./start-on.ts";
 export * from "./rules-scan.ts";

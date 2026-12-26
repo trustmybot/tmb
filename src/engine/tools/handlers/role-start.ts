@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { effectivePermissions } from "../../gates/index.ts";
 import { commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, subagentRolesOf } from "../../team/index.ts";
 import { IN_PROGRESS, PLANNER_ROLE, REVIEWER, type Store, WORKER } from "../../record/index.ts";
-import { effortsOf, hostNameOf, hostTakesServer, knownModelsOf, readSettings, SettingError, validateServerUrl } from "../../workspace/index.ts";
+import { API_BILLING, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, knownModelsOf, readSettings, type RoleModel, SettingError, validateServerUrl } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
 import { endReplacedRuns, reviewFolderOn } from "./panel-review.ts";
@@ -13,14 +13,18 @@ import { changesInForce } from "./roles.ts";
 import { agentNameInPrompt, agentStartLine, localSessionPair, roleHostOf } from "./start-on.ts";
 import { taskIdInPrompt, taskStartLine } from "./task-brief.ts";
 
-/** A role to start: its name, what it is told, opening with its start line, and for the reviewer the review picked; `host`, when given, names the host for this start in place of `role_hosts`, and is required with a panel's review; `model` and `effort`, when given, are its pair for this start alone, winning over `role_models`: on the local server `server` names, else the host's own. */
-export type RoleStartRequest = { role: string; prompt: string; review?: ReviewStrategy | typeof PANEL_REVIEW; host?: string; server?: string; model?: string; effort?: string };
+/** A role to start: its name, what it is told, opening with its start line, and for the reviewer the review picked; `host`, when given, names the host for this start in place of `role_hosts`, and is required with a panel's review; `model` and `effort`, when given, are its pair for this start alone, winning over `role_models`: on the local server `server` names, else the host's own; `billing` and `maxUsd`, when given, win over that pair's for this start alone. */
+export type RoleStartRequest = { role: string; prompt: string; review?: ReviewStrategy | typeof PANEL_REVIEW; host?: string; server?: string; model?: string; effort?: string; billing?: typeof API_BILLING; maxUsd?: number };
 /** The local server and model a start runs on, when one is named by options or by `role_models`. */
 export type LocalStart = { readonly server: string; readonly model: string; readonly effort?: string };
 /** The hosted model and effort one start was given in place of the role's own: the model as named, and the effort the host's command runs it at. */
 export type AskedPair = { readonly model?: string; readonly effort?: string };
-/** The host that runs the role, its own run of one prompt (or interactive session when `interactive` is true), the folder it runs in, `local` when a local server serves its model, and `asked` when the start named a hosted model or effort. */
-export type HostStartPlan = HostCommand & { host: string; folder: string; local?: LocalStart; asked?: AskedPair; interactive?: true };
+/** What a start on the user's own API key may spend, in US dollars, when neither the start nor its role's pair says. */
+export const DEFAULT_MAX_USD = 5;
+/** A start the user's own API key pays for, and the most it may spend. */
+export type ApiStart = { readonly maxUsd: number };
+/** The host that runs the role, its own run of one prompt (or interactive session when `interactive` is true), the folder it runs in, `local` when a local server serves its model, `api` when the user's own API key pays for it, and `asked` when the start named a hosted model or effort, or has a pair of its own that no agent file holds. */
+export type HostStartPlan = HostCommand & { host: string; folder: string; local?: LocalStart; asked?: AskedPair; api?: ApiStart; interactive?: true };
 
 const refused = (why: string): HandlerError => new HandlerError("refused", why);
 
@@ -135,9 +139,34 @@ function hostedRun(host: string, run: RoleRun, request: RoleStartRequest, stored
   return { target, asked: { ...(model === undefined ? {} : { model }), ...(pair.effort === undefined ? {} : { effort: pair.effort }) } };
 }
 
+/**
+ * How the user's own API key pays for a start: as its options say, else as the role's stored pair on the host does. Undefined
+ * for a start that is paid as its host is, as one on a local server always is. Throws a refusal on options that do not fit.
+ */
+function apiStartOf(host: string, { server, billing, maxUsd }: RoleStartRequest, stored: RoleModel | undefined, localSession?: LocalSession): ApiStart | undefined {
+  if (billing !== undefined && server !== undefined) throw refused(`--billing ${API_BILLING} and --server do not go together: a local server takes no key`);
+  if (billing !== undefined && localSession !== undefined) throw refused(`a role started in a local planner session runs on that session's server, so --billing ${API_BILLING} does not go with it`);
+  const onApi = billing !== undefined || (server === undefined && localSession === undefined && stored?.billing !== undefined);
+  if (!onApi) {
+    if (maxUsd !== undefined) throw refused(`--max-usd needs --billing ${API_BILLING}: it limits what a start may spend on the API`);
+    return undefined;
+  }
+  if (!hostTakesApiKey(host)) throw refused(`${hostLabel(host)} takes no API key from tmb yet, so no role starts there with --billing ${API_BILLING}`);
+  if (maxUsd !== undefined && !(Number.isFinite(maxUsd) && maxUsd > 0)) throw refused("--max-usd must be a positive number of US dollars");
+  return { maxUsd: maxUsd ?? stored?.max_usd ?? DEFAULT_MAX_USD };
+}
+
+/** `run` on its stored pair when that names the API's billing, which its host's agent files leave out. */
+function withApiPair(run: RoleRun, stored: RoleModel | undefined): RoleRun {
+  if (stored?.billing === undefined) return run;
+  const { effort: _effort, ...withoutEffort } = run;
+  return { ...withoutEffort, model: stored.model, ...(stored.effort === undefined ? {} : { effort: stored.effort }) };
+}
+
 /** How the planner starts interactively on a local model server. Throws a refusal naming what is missing or unsupported. */
 function plannerStartPlan(store: Store, projectDir: string, request: RoleStartRequest): HostStartPlan {
   if (request.review !== undefined) throw refused(`only the reviewer takes a review, not the ${PLANNER_ROLE}`);
+  if (request.billing !== undefined || request.maxUsd !== undefined) throw refused(`the ${PLANNER_ROLE} starts on a local model server alone, so it takes no --billing and no --max-usd`);
   if (request.host === undefined) throw refused(`the ${PLANNER_ROLE} needs --host <id>, --server <url> and --model <name>`);
   const { host } = request;
   roleHostOf(store, PLANNER_ROLE, host, "--host");
@@ -178,19 +207,25 @@ export function hostStartPlan(store: Store, projectDir: string, request: RoleSta
   roleHostOf(store, role, host, request.host !== undefined ? "--host" : undefined);
   const run = subagentRolesOf(store, host).find(({ name }) => name === role);
   if (run === undefined) throw refused(`this project has no role ${role}`);
-  const local = localStartOf(host, role, request, settings, localSession);
+  const stored = settings.role_models?.[host]?.[role];
+  const api = apiStartOf(host, request, stored, localSession);
+  const local = api === undefined ? localStartOf(host, role, request, settings, localSession) : undefined;
   const folder = folderOf(store, projectDir, host, request);
   const { effort: _effort, ...withoutEffort } = run;
   const { target, asked } =
     local === undefined
-      ? hostedRun(host, run, request, settings.role_models?.[host]?.[role]?.server)
+      ? hostedRun(host, withApiPair(run, stored), request, stored?.server)
       : { target: { ...withoutEffort, model: local.model, ...(local.effort === undefined ? {} : { effort: local.effort }), server: local.server } };
+  const paid: RoleRun = api === undefined ? target : { ...target, billing: API_BILLING, maxUsd: api.maxUsd };
+  // The host's agent files name no pair of an API start, so what its command asks for is told whole.
+  const told = api === undefined ? asked : commandPairOf(host, paid);
   return {
     host,
-    ...roleCommandOf(host)!(target, review === undefined ? prompt : `${prompt}\n\nReview: ${review}.`, folder, projectDir),
+    ...roleCommandOf(host)!(paid, review === undefined ? prompt : `${prompt}\n\nReview: ${review}.`, folder, projectDir),
     folder,
     ...(local === undefined ? {} : { local }),
-    ...(asked === undefined ? {} : { asked }),
+    ...(told === undefined ? {} : { asked: told }),
+    ...(api === undefined ? {} : { api }),
   };
 }
 

@@ -193,7 +193,7 @@ The rule of [the section above](#the-planner-starts-every-subagent) stays: the p
 
 | Step | Who |
 |---|---|
-| Name the host that runs each role, once: the `role_hosts` setting, such as `worker = "codex"`, or `--host <id>` on `tmb role start` for one start alone. Unset, each role is the planner's own subagent unless its pair in `role_models` names a server, when `tmb role start` runs it ([A role on a local model](#a-role-on-a-local-model)) | The user; the planner sets `role_hosts` or passes `--host` only when the user asks |
+| Name the host that runs each role, once: the `role_hosts` setting, such as `worker = "codex"`, or `--host <id>` on `tmb role start` for one start alone. Unset, each role is the planner's own subagent unless its pair in `role_models` names a server or the API's billing, when `tmb role start` runs it ([A role on a local model](#a-role-on-a-local-model), [A role on the user's own API key](#a-role-on-the-users-own-api-key)) | The user; the planner sets `role_hosts` or passes `--host` only when the user asks |
 | Prepare the task's branch, worktree and brief. When the role's host is not the planner's, the brief carries the tmb command to run instead of the subagent start | Engine |
 | Run that command in the folder the brief names, in the background, and wait for it to exit: the task's worktree for a worker, the review folder for a reviewer | Planner |
 | Start the host's own run of one prompt in that folder, with its stdin its prompt or nothing and the start line in its environment: `task_id=<id>` for a worker, `feature=<name>` for a reviewer, `agent=<role>` for a created role | `tmb role start`, with the command the host's adapter builds |
@@ -293,7 +293,7 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 - **Example.** `role_hosts` has `worker = "codex"` and the planner is on Claude Code. `task_start` answers with `tmb role start worker task_id=<id>`; the planner runs it in the task's worktree; tmb starts `codex exec`, whose main agent claims the task, writes it and closes it; the run names Codex and holds what Codex reported.
 - **Edge case 1.** The user pastes the start line as the first prompt of a session they opened by hand in the task's worktree. The claim is the same, so that session is the worker.
 - **Edge case 2.** The prompt names a task, but the session is in the main folder. No run opens, and the session stays the planner.
-- **Edge case 3.** `role_hosts` names the planner's own host. The role is a subagent, as when it is unset, unless its pair in `role_models` names a server, when `tmb role start` runs it ([A role on a local model](#a-role-on-a-local-model)).
+- **Edge case 3.** `role_hosts` names the planner's own host. The role is a subagent, as when it is unset, unless its pair in `role_models` names a server or the API's billing, when `tmb role start` runs it ([A role on a local model](#a-role-on-a-local-model), [A role on the user's own API key](#a-role-on-the-users-own-api-key)).
 - **Edge case 4.** A planner on Codex creates the agent `counter` with `role_hosts` naming Claude Code for it. `.claude/agents/counter.md` is written with the create, so `claude --agent counter` finds it.
 
 ## A role on a local model
@@ -346,6 +346,19 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 |---|---|---|---|
 | Claude Code | 61k characters | 76k | Nothing |
 | Codex | 74k characters | 89k | Two approvals, one per role start |
+
+## A role on the user's own API key
+
+**A worker, a reviewer or a created role can run on Claude Code paid by the user's own Claude API key, with a limit on what each run may spend, while the planner's session stays on its subscription.** Codex and Antigravity take no key from tmb yet.
+
+- **Setting and options.** [`role_models`](CONFIG.md#role_models) takes `billing = "api"` and `max_usd` beside a role's `model` and `effort`. For one start, `tmb role start` takes `--billing api` and `--max-usd <amount>`, which win over the pair and write nothing. The limit is $5 when neither names one. A subagent has its session's sign-in, so such a role starts through `tmb role start` on the planner's own host too, and the brief's `startOn` carries it. `--billing api` with `--server`, for the planner, or in a local planner's session is refused. A key is spent only on the user's word.
+- **The key** is read from the environment variable `TMB_ANTHROPIC_API_KEY` alone. When it is missing or blank, the start is refused in one line, before the host runs and before the record changes; an `ANTHROPIC_API_KEY` in the environment is not used by itself. tmb checks nothing of the key's shape. The started process gets it as `ANTHROPIC_API_KEY`, and its value is in no argument, setting, record or line of output: what the host writes is shown with the key replaced.
+- **Nothing else tmb starts has it.** tmb takes the variable out of its own environment as it starts, so no check of a task, other role's start, `git` or `gh` call inherits it. Inside a role paid by the key, tmb's hooks and tool server drop `ANTHROPIC_API_KEY` too. What the planner's own shell starts without tmb still inherits what the user exported there.
+- **No other sign-in outranks it.** The other sign-ins, providers, addresses and model overrides are cleared from the process and blanked in the inline `--settings`, as [for a local model](#a-role-on-a-local-model). `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1` makes Claude Code ignore an `ANTHROPIC_API_KEY`, address or provider in the `env` of the user's or project's settings files. An organization's managed settings, or a sign-in to a Claude apps gateway, may still win; the next point catches that.
+- **Which sign-in was used.** Claude Code's first event names its `apiKeySource`. On anything but `ANTHROPIC_API_KEY`, tmb ends the host at once, exits 1 with one line, and records the run as stopped, `failed`, with that line. A host that ends well and names no source is treated the same. Nothing falls back to the subscription.
+- **The limit** is Claude Code's `--max-budget-usd`, which counts by its own estimate and may be passed by the last answer. A run that reaches it is stopped with the cause `max_budget`, its detail naming the limit. A run that ends in an error of the API, such as an account with no credit, is stopped as `failed` with the API's words.
+- **Permissions.** `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` makes Claude Code keep the key from the commands, hooks and tool servers it starts. It also makes Claude Code ignore `--permission-mode acceptEdits`, so the command allows `Edit(**)`, edits in the role's folder; the agent file still denies them to a role that may not edit.
+- **Record.** The run and its session hold `billing` `api`, whatever [`host_billing`](CONFIG.md#host_billing) says, so the run's amount is [`computed`](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill). The planner's session keeps its own.
 
 ## Cold start
 

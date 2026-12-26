@@ -5,14 +5,16 @@ import { once } from "node:events";
 import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-import type { HostAdapter } from "../../adapters/index.ts";
-import { beginHostStart, checkLocalModel, HandlerError, type HostProcess, type HostRunReading, hostStartPlan, type HostStartPlan, inLocalRoleStart, isAnotherModel, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables } from "../../engine/index.ts";
+import type { ApiKeyRule, ApiKeys, HostAdapter } from "../../adapters/index.ts";
+import { API_BILLING, beginHostStart, checkLocalModel, HandlerError, type HostProcess, type HostRunReading, hostStartPlan, type HostStartPlan, inLocalRoleStart, isAnotherModel, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
 /** What a start uses of the process it runs in. */
 export type RoleStartPorts = {
   readonly env: NodeJS.ProcessEnv;
+  /** The user's API keys by host, taken out of `env`; none when absent. */
+  readonly apiKeys?: ApiKeys;
   readonly stdin: { readonly isTTY?: boolean };
   /** Reads all of stdin. */
   readonly readStdin: () => Promise<string>;
@@ -29,6 +31,19 @@ const FORWARDED = ["SIGINT", "SIGTERM"] as const;
 /** How long the host's output may still arrive after its process ended: a process it left running may hold the pipe open. */
 const DRAIN_MS = 2_000;
 const NOT_STARTED = 1;
+/** How long a host told to end may take before it is killed: until then it may still spend on the wrong account. */
+const END_GRACE_MS = 3_000;
+/** What stands in a host's output for the key it was given. */
+const HIDDEN_KEY = "<API key>";
+
+/** The user's own API key for one start, and how its host takes it. */
+type PaidStart = { readonly key: string; readonly rule: ApiKeyRule };
+
+/** Why a host that names `source` for its key did not sign in with the user's; undefined when it did, or has not said. */
+function otherSignIn(host: string, rule: ApiKeyRule, source: string | null | undefined): string | undefined {
+  if (source === undefined || source === rule.source) return undefined;
+  return `${host} signed in with ${source === null ? "a source it does not name" : JSON.stringify(source)} and not with the key in ${rule.variable}, so tmb ended it`;
+}
 
 export class RoleStarter {
   constructor(
@@ -55,6 +70,8 @@ export class RoleStarter {
       }
     }
     const adapter = this.adapters.find(({ id }) => id === plan.host)!;
+    const paid = plan.api === undefined ? undefined : this.paidStart(adapter);
+    if (paid === null) return NOT_STARTED;
     if (plan.interactive) {
       if (plan.warning !== undefined) this.error(plan.warning);
       const ended = await this.runInteractive(plan, localSessionEnvironment(plan.local!));
@@ -73,17 +90,30 @@ export class RoleStarter {
       ...(pair?.model === undefined ? {} : { requestedModel: pair.model }),
       ...(pair?.effort === undefined ? {} : { effort: pair.effort }),
       ...(plan.local === undefined ? {} : { local: true }),
+      ...(plan.api === undefined ? {} : { billing: API_BILLING }),
     };
     if (plan.warning !== undefined) this.error(plan.warning);
-    const ended = await this.run(plan, roleStartEnvironment(start, projectDir), (line) => {
-      if (line.trim() !== "" && !reader.read(line)) this.error(`${adapter.name}: ${line}`);
-    });
+    let refusal: string | undefined;
+    const ended = await this.run(
+      plan,
+      roleStartEnvironment(start, projectDir),
+      (line, endHost) => {
+        if (line.trim() !== "" && !reader.read(line) && refusal === undefined) this.error(`${adapter.name}: ${line}`);
+        if (paid === undefined || refusal !== undefined) return;
+        refusal = otherSignIn(adapter.name, paid.rule, reader.apiKeySource?.());
+        if (refusal !== undefined) endHost();
+      },
+      paid,
+    );
     if ("problem" in ended) {
       this.error(`${adapter.name} could not start: ${ended.problem}`);
       return NOT_STARTED;
     }
-    const reading = reader.end();
-    if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
+    // A host that ended well and never named its sign-in cannot be shown to have used the key.
+    if (paid !== undefined && ended.exitCode === 0 && reader.apiKeySource?.() === undefined) refusal = `${adapter.name} did not say how it signed in, so nothing shows that it used the key in ${paid.rule.variable}`;
+    const reading = this.stoppedReading(reader.end(), plan, refusal);
+    if (refusal !== undefined) this.error(refusal);
+    else if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
     try {
       const run = recordHostRun(
         { projectDir, host: plan.host, startId: start.id, readSession: adapter.readSession, ...(plan.local === undefined ? {} : { localModel: plan.local.model }) },
@@ -94,9 +124,29 @@ export class RoleStarter {
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
     }
+    if (refusal !== undefined) return NOT_STARTED;
     if (plan.asked?.model !== undefined) this.tellOtherModel(adapter, plan.asked.model, reading);
     if (reading.answer !== null) this.output.out(reading.answer.trimEnd());
     return ended.exitCode;
+  }
+
+  /** The user's API key for a start on `adapter`'s host; null, with a line that says why, when the environment held none. */
+  private paidStart({ id, name, apiKey: rule }: HostAdapter): PaidStart | null {
+    const key = this.ports.apiKeys?.get(id);
+    if (rule !== undefined && key !== undefined) return { key, rule };
+    this.error(rule === undefined ? `${name} takes no API key from tmb yet` : `${rule.variable} holds no API key, so ${name} was not started; set it in the environment of this command. An ${rule.hostVariable} in the environment is not used by itself`);
+    return null;
+  }
+
+  /** The reading with why the run was stopped, where a start on the API knows it: a sign-in it refused, the limit it set, or the host's own error. */
+  private stoppedReading(reading: HostRunReading, { api }: HostStartPlan, refusal: string | undefined): HostRunReading {
+    if (refusal !== undefined) return { ...reading, stop: { cause: "failed", detail: refusal } };
+    if (api === undefined) return reading;
+    const { isError, error } = reading.report;
+    // An account with no credit ends its run so, under a status that says success.
+    if (reading.stop === undefined && isError === true && error !== null) return { ...reading, stop: { cause: "failed", detail: error } };
+    if (reading.stop?.cause !== "max_budget") return reading;
+    return { ...reading, stop: { cause: "max_budget", detail: `the run reached its limit of $${api.maxUsd}: ${reading.stop.detail}` } };
   }
 
   /** Says when the host reports that it ran another model than the full id this start named: its output's model, else the one its session's own files name. */
@@ -136,7 +186,7 @@ export class RoleStarter {
     }
   }
 
-  /** Builds the child's environment from `baseEnv`, `unsetEnvPrefixes`, `variables` and `commandEnv` (undefined values delete keys). */
+  /** Builds the child's environment from `baseEnv`, `unsetEnvPrefixes`, `variables` and `commandEnv` (undefined values delete keys), with no API key of the user's. */
   private childEnv(
     baseEnv: NodeJS.ProcessEnv,
     variables: Record<string, string>,
@@ -154,6 +204,7 @@ export class RoleStarter {
       if (value === undefined) delete env[key];
       else env[key] = value;
     }
+    for (const { apiKey } of this.adapters) if (apiKey !== undefined) delete env[apiKey.variable];
     return env;
   }
 
@@ -180,29 +231,44 @@ export class RoleStarter {
     });
   }
 
-  /** The host's process from its start to its end, with each line it writes on stdout read as it comes. */
-  private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, read: (line: string) => void): Promise<HostProcess | { problem: string }> {
+  /**
+   * The host's process from its start to its end, with each line it writes on stdout read as it comes; `endHost` ends it
+   * at once. With `paid`, the host alone is given the key, and nothing it writes shows it.
+   */
+  private async run({ argv, stdin, folder, env: commandEnv, unsetEnvPrefixes }: HostStartPlan, variables: Record<string, string>, read: (line: string, endHost: () => void) => void, paid?: PaidStart): Promise<HostProcess | { problem: string }> {
     const began = Date.now();
     const [program, ...args] = argv;
     // A started role gets its own TMB_START_* alone and never the local planner's TMB_LOCAL_* variables.
     const env = this.childEnv(withoutRoleStartVariables(withoutLocalSessionVariables(withoutHandOverVariables(this.ports.env))), variables, commandEnv, unsetEnvPrefixes);
-    const child = spawn(program!, args, { cwd: folder, env, stdio: ["pipe", "pipe", "inherit"] });
+    if (paid !== undefined) env[paid.rule.hostVariable] = paid.key;
+    const shown = (line: string) => (paid === undefined ? line : line.replaceAll(paid.key, HIDDEN_KEY));
+    const child = spawn(program!, args, { cwd: folder, env, stdio: ["pipe", "pipe", paid === undefined ? "inherit" : "pipe"] });
     // A host that ends before it read its prompt closes the pipe; its exit says why.
-    child.stdin.on("error", () => {});
-    child.stdin.end(stdin);
+    child.stdin!.on("error", () => {});
+    child.stdin!.end(stdin);
     for (const signal of FORWARDED) this.ports.once(signal, () => child.kill(signal));
-    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-    lines.on("line", read);
-    const drained = once(lines, "close");
+    let killing: Timer | undefined;
+    const endHost = () => {
+      child.kill("SIGTERM");
+      killing = setTimeout(() => child.kill("SIGKILL"), END_GRACE_MS);
+    };
+    const lines = createInterface({ input: child.stdout!, crlfDelay: Infinity });
+    lines.on("line", (line) => read(shown(line), endHost));
+    const errors = child.stderr === null ? null : createInterface({ input: child.stderr, crlfDelay: Infinity });
+    errors?.on("line", (line) => this.output.err(shown(line)));
+    const drained = Promise.all([once(lines, "close"), errors === null ? null : once(errors, "close")]);
     return new Promise((resolve) => {
       child.on("error", (error) => {
         if (child.pid === undefined) resolve({ problem: "code" in error && error.code === "ENOENT" ? `${program} is not installed, or not on PATH` : messageOf(error) });
       });
       child.on("exit", async (code, signal) => {
         const wallMs = Date.now() - began;
+        clearTimeout(killing);
         await Promise.race([drained, Bun.sleep(DRAIN_MS)]);
         lines.close();
-        child.stdout.destroy();
+        errors?.close();
+        child.stdout!.destroy();
+        child.stderr?.destroy();
         resolve({ exitCode: code ?? 128 + (signal === null ? 0 : constants.signals[signal]), signal, wallMs });
       });
     });

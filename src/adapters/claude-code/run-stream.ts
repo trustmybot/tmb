@@ -2,6 +2,7 @@
 // read from 2.1.353's own output): one JSON event per line. The tokens come from the `result` event alone, since an
 // assistant event's count is of a message still being written.
 import { type HostRunReading, mainModelOf, SYNTHETIC_MODEL } from "../../engine/index.ts";
+import { BUDGET_REACHED } from "./host.ts";
 import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamNumber, streamText, toolCountsOf, usageOfTotals } from "../common/index.ts";
 
 const ENVELOPE: KnownFields = { type: true, subtype: true, uuid: true, session_id: true, timestamp: true, written_at: true, request_id: true };
@@ -37,6 +38,7 @@ export class ClaudeRunReader {
   private result: JsonObject | null = null;
   private first: string | null = null;
   private last: string | null = null;
+  private keySource: string | null | undefined;
 
   constructor(private readonly now: () => Date = () => new Date()) {}
 
@@ -55,7 +57,12 @@ export class ClaudeRunReader {
     if (type === "assistant") this.assistant(event, own);
     if (type === "user" && own) for (const block of blocksOf(event)) if (block.type === "tool_result") this.calls.answer(block.tool_use_id, block.content);
     if (type === "result") this.result = event;
+    if (kind === "system/init") this.keySource = streamText(event.apiKeySource);
     return true;
+  }
+
+  apiKeySource(): string | null | undefined {
+    return this.keySource;
   }
 
   private assistant(event: JsonObject, own: boolean): void {
@@ -96,6 +103,8 @@ export class ClaudeRunReader {
     const cost = streamNumber(result.total_cost_usd);
     const model = mainModelOf(usage) ?? [...this.models][0] ?? null;
     const calls = this.calls.all();
+    const status = streamText(result.subtype);
+    const error = errorOf(result);
     return {
       report: {
         hostSessionId: this.sessionId,
@@ -106,10 +115,11 @@ export class ClaudeRunReader {
         durationMs: streamNumber(result.duration_ms),
         timeToFirstTokenMs: streamNumber(result.ttft_ms),
         stopReason: streamText(result.stop_reason),
-        status: streamText(result.subtype),
+        status,
         isError: typeof result.is_error === "boolean" ? result.is_error : null,
-        error: errorOf(result),
+        error,
         serviceTier,
+        ...(this.keySource === undefined ? {} : { apiKeySource: this.keySource }),
         events: this.events.report(),
       },
       answer: streamText(result.result) ?? this.answer,
@@ -119,6 +129,7 @@ export class ClaudeRunReader {
       usage: usage.length === 0 ? null : usage,
       tools: this.first === null ? null : toolCountsOf(calls),
       nestedTools: null,
+      ...(status === BUDGET_REACHED ? { stop: { cause: "max_budget" as const, detail: error ?? "the run reached its spending limit" } } : {}),
     };
   }
 }

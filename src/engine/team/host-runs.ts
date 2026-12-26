@@ -2,7 +2,7 @@
 // its run. Its run opens at the host's session start, or when it next reads a brief after a
 // verdict, and ends with the verdict it records or, failing that, with the session.
 import { billingOf, hostRole } from "../workspace/index.ts";
-import { type Actor, type NewRun, type Role, type Run, type StopCause, type Store } from "../record/index.ts";
+import { type Actor, type Billing, type NewRun, type Role, type Run, type StopCause, type Store } from "../record/index.ts";
 
 /** A run that did what it was started for: a worker's task left the open state, a reviewer recorded its verdict (trustmybot/tmb#133). */
 export const FINISHED = "finished";
@@ -55,8 +55,8 @@ export function endHostReviewerRun(store: Store, host: string, outcome: string, 
   return run.id;
 }
 
-/** What a start says of its run: the effort and the model asked for, and the configured agent that runs it, each when the host says (trustmybot/tmb#256, trustmybot/tmb#411). */
-export type RunStart = { effort?: string; requestedModel?: string; runner?: string };
+/** What a start says of its run: the effort and the model asked for, and the configured agent that runs it, each when the host says (trustmybot/tmb#256, trustmybot/tmb#411), and its billing when the start has its own. */
+export type RunStart = { effort?: string; requestedModel?: string; runner?: string; billing?: Billing };
 
 /**
  * Opens a run of `role` on a task; returns its id. The task's earlier open runs of that role end
@@ -70,13 +70,13 @@ export function startTaskRun(store: Store, actor: Actor, taskId: string, role: R
 /**
  * Opens `run` and returns its id; first, in the same transaction, every open run of its role that
  * `earlier` picks ends as stopped with no cost or cause: a new start there means the old agent is gone.
- * The run is billed as the host it runs on, the one it names or else the actor's (trustmybot/tmb#838).
+ * The run is billed as it says, else as the host it runs on, the one it names or else the actor's (trustmybot/tmb#838).
  */
 export function startRunAfter(store: Store, actor: Actor, run: NewRun, earlier: (open: Run) => boolean): string {
   return store.transaction(() => {
     for (const open of store.openRuns(run.role)) if (earlier(open)) store.endRun(actor, open.id, { outcome: STOPPED, cost: null });
     const host = run.host ?? (actor.kind === "agent" ? actor.host : null);
-    return store.appendRun(actor, host === null ? run : { ...run, billing: billingOf(store, host) });
+    return store.appendRun(actor, host === null ? run : { ...run, billing: run.billing ?? billingOf(store, host) });
   });
 }
 

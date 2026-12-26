@@ -816,7 +816,7 @@ export interface InsightTools extends Sampled {
 }
 
 /** Why a stopped run stopped, as the record names it. */
-export type StopCause = 'failed' | 'max_turns' | 'canceled' | 'escalated' | 'stuck' | 'not_started';
+export type StopCause = 'failed' | 'max_turns' | 'canceled' | 'escalated' | 'stuck' | 'not_started' | 'max_budget' | 'input_required';
 
 /** GET /api/insights/outcomes: runs per day or week by outcome, the stopped ones by cause. */
 export interface InsightOutcomes extends Timed {

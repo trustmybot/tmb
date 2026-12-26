@@ -246,7 +246,7 @@ function usageData(usage: RunUsage): Record<string, unknown> {
 }
 
 /** What a run's start asked for: its effort, its model and the configured agent that runs it. */
-export type RunAsked = Pick<NewRun, "effort" | "requestedModel" | "runner">;
+export type RunAsked = Pick<NewRun, "effort" | "requestedModel" | "runner" | "billing">;
 
 /** Refuses a run's model, requested model or runner that is given and not a non-blank text (trustmybot/tmb#411). */
 function assertName(what: "model" | "requested model" | "runner", value: unknown): void {
@@ -557,7 +557,9 @@ export class RunRepository {
    * Stores what the host reported of the run it ran, once its process ended (trustmybot/tmb#802): the whole
    * report, and in each of the run's own columns only what the host's hooks and transcript left NULL. Calls
    * made inside another tool's call are added to the counted ones, as no transcript counts them. A stopped run
-   * with no cause yet gets one: `failed` when the host failed, else `stuck` when its work is still open (`workOpen`).
+   * with no cause yet gets one: the reading's own, else `failed` when the host failed, else `stuck` when its work is
+   * still open (`workOpen`). A run on no task and no feature branch counts as finished when its agent stops, so the
+   * reading's own cause makes it a stopped one.
    * When `localModel` is given (a run served by a local server), every usage entry and the run's model are
    * stored under `localModel`, its provider is `local` whatever the host called it, and `vendorReportedCost`
    * is stripped from the stored report.
@@ -576,14 +578,16 @@ export class RunRepository {
       const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
       const failure = failureOf(reading.report, process);
       const report: HostReport & HostProcess = { ...process, ...reading.report, ...(isLocal ? { vendorReportedCost: null } : {}) };
-      const stop = failure !== null ? { stop_cause: "failed", stop_detail: failure } : workOpen ? { stop_cause: "stuck", stop_detail: unfinishedDetail(reading.answer) } : {};
+      const cutShort = reading.stop !== undefined && run.taskId === null && run.featureId === null;
+      const stop = reading.stop !== undefined ? { stop_cause: reading.stop.cause, stop_detail: reading.stop.detail } : failure !== null ? { stop_cause: "failed", stop_detail: failure } : workOpen ? { stop_cause: "stuck", stop_detail: unfinishedDetail(reading.answer) } : {};
       this.log.update(actor, "run", id, {
         host_report: report,
         ...(isLocal || run.model === null ? modelData(model) : {}),
         ...(isLocal ? this.prices.providerData(LOCAL_PROVIDER, cost ?? run.cost) : run.provider === null && reading.provider !== null ? this.prices.providerData(reading.provider, run.cost) : {}),
         ...(reported !== null ? { ...this.costData(reported, provider), usage_source: "host_report" } : relabeled !== null ? this.costData(relabeled, LOCAL_PROVIDER) : {}),
         ...(tools === null ? {} : { tool_calls: tools.toolCalls, tools: tools.tools }),
-        ...(run.outcome === STOPPED_OUTCOME && run.stopCause === null ? stop : {}),
+        ...(cutShort ? { outcome: STOPPED_OUTCOME } : {}),
+        ...((cutShort || run.outcome === STOPPED_OUTCOME) && run.stopCause === null ? stop : {}),
       });
       this.endAfterUsage(actor, id, reported);
     });
@@ -627,6 +631,7 @@ export class RunRepository {
       ...effortData(asked.effort, "asked"),
       ...(asked.requestedModel == null ? {} : { requested_model: asked.requestedModel }),
       ...(asked.runner == null ? {} : { runner: asked.runner }),
+      ...(asked.billing == null ? {} : { billing: asked.billing }),
     });
   }
 

@@ -2,7 +2,7 @@
 // adapter names the pairs it offers and writes each role's pair into the host's role definitions.
 // The engine names no host and no model: it stores what it is given.
 import type { Permission } from "../gates/index.ts";
-import { type HostRoleModels, type RoleModel, SESSION_MODEL } from "../workspace/index.ts";
+import { type API_BILLING, type HostRoleModels, type RoleModel, SESSION_MODEL } from "../workspace/index.ts";
 import type { Capability } from "./prompt-types.ts";
 
 /**
@@ -18,6 +18,22 @@ export const SESSION_ROLE_MODEL: RoleModel = Object.freeze({ model: SESSION_MODE
 /** Whether a stored pair runs its role on the session's model and effort. */
 export function isSessionModel(pair: RoleModel): boolean {
   return pair.model === SESSION_MODEL;
+}
+
+/** Whether a role on this pair starts through `tmb role start` on its planner's own host too: a subagent has its session's server and sign-in. */
+export function startsByCommand(pair: RoleModel): boolean {
+  return pair.server !== undefined || pair.billing !== undefined;
+}
+
+/** A pair with nothing said of its billing, which a host's offers and a typed model never name. */
+export function withoutBilling({ billing: _billing, max_usd: _max, ...pair }: RoleModel): RoleModel {
+  return pair;
+}
+
+/** `answer`, a hosted model picked for a role, with the billing its stored pair has: a question about the model does not change who pays. */
+export function withStoredBilling(answer: RoleModel, stored: RoleModel | undefined): RoleModel {
+  if (stored?.billing === undefined || answer.server !== undefined || isSessionModel(answer)) return answer;
+  return { ...answer, billing: stored.billing, ...(stored.max_usd === undefined ? {} : { max_usd: stored.max_usd }) };
 }
 
 /** One pair a host offers for a role, worded for a person new to tmb. */
@@ -49,12 +65,14 @@ export function defaultRoleModel(advice: ModelAdvice | undefined, role: string):
   return { model, ...(effort === undefined ? {} : { effort }), ...(server === undefined ? {} : { server }) };
 }
 
-/** What a host's run of a role is built from: the role's name, its model and effort on that host, the local server's base address when a local server serves it, and its capabilities and permissions when known. */
+/** What a host's run of a role is built from: the role's name, its model and effort on that host, the local server's base address when a local server serves it, `billing` and the most it may spend when the user's API key pays for it, and its capabilities and permissions when known. */
 export type RoleRun = {
   readonly name: string;
   readonly model?: string;
   readonly effort?: string;
   readonly server?: string;
+  readonly billing?: typeof API_BILLING;
+  readonly maxUsd?: number;
   readonly capabilities?: readonly Capability[];
   readonly permissions?: readonly Permission[];
 };
@@ -115,9 +133,9 @@ export function interactiveCommandOf(id: string): RoleCommand | null {
   return interactiveCommands.get(id) ?? null;
 }
 
-/** Whether two pairs name the same model, effort and server. */
+/** Whether two pairs name the same model, effort, server and billing. */
 export function sameRoleModel(a: RoleModel, b: RoleModel): boolean {
-  return a.model === b.model && a.effort === b.effort && a.server === b.server;
+  return a.model === b.model && a.effort === b.effort && a.server === b.server && a.billing === b.billing && a.max_usd === b.max_usd;
 }
 
 /** The stored role models with `changes` applied to the host's own map: a pair sets the role's own, null takes it away. Other hosts' maps stay. */

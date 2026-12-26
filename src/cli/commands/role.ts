@@ -1,7 +1,7 @@
 // `tmb role`: list each role's permissions in this project, grant or revoke one, and start a role on its own host.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
-import { type RoleChangeResult, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
+import { API_BILLING, DEFAULT_MAX_USD, type RoleChangeResult, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { type RoleStartPorts, RoleStarter } from "./role-start.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
@@ -17,11 +17,17 @@ function roleLine(view: RoleView): string {
 /** The roles whose brief holds their work, so their start takes a start line and nothing after it. */
 const BRIEFED_ROLES: readonly string[] = [WORKER, REVIEWER];
 
+/** Where the user puts each host's API key, as the usage names it. */
+const API_KEY_VARIABLES = HOST_ADAPTERS.flatMap(({ name, apiKey }) => (apiKey === undefined ? [] : [`${apiKey.variable} for ${name}`])).join(" or ");
+
 /** What a reviewer may be started for: a review of its own, or its part in a panel review. */
 const STARTED_REVIEWS = [...REVIEW_STRATEGIES, PANEL_REVIEW] as const;
 
 /** The argument that stands for what standard input holds. */
 const STDIN_ARGUMENT = "-";
+
+/** An amount as `--max-usd` takes it: digits, with a decimal part or none. */
+const DOLLARS = /^\d+(?:\.\d+)?$/u;
 
 /** A start's request, its prompt the start line alone, and the instructions typed after the start line. */
 function startRequest(args: readonly string[]): { request: RoleStartRequest; instructions: string[] } {
@@ -33,6 +39,8 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
       server: { type: "string" },
       model: { type: "string" },
       effort: { type: "string" },
+      billing: { type: "string" },
+      "max-usd": { type: "string" },
     },
     allowPositionals: true,
     strict: true,
@@ -49,6 +57,9 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
   if (!isPlanner && values.server !== undefined && values.model === undefined) {
     throw new UsageError(values.effort === undefined ? "--server <url> and --model <name> must be given together" : "--effort needs --server <url> and --model <name>");
   }
+  const { billing, "max-usd": maxUsd } = values;
+  if (billing !== undefined && billing !== API_BILLING) throw new UsageError(`--billing takes ${API_BILLING} alone, got ${JSON.stringify(billing)}; left out, the start is paid as its role's pair or its host says`);
+  if (maxUsd !== undefined && !(DOLLARS.test(maxUsd) && Number(maxUsd) > 0)) throw new UsageError(`--max-usd takes a positive number of US dollars, such as 2.50, got ${JSON.stringify(maxUsd)}`);
   return {
     request: {
       role,
@@ -58,6 +69,8 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
       ...(values.server === undefined ? {} : { server: values.server }),
       ...(values.model === undefined ? {} : { model: values.model }),
       ...(values.effort === undefined ? {} : { effort: values.effort }),
+      ...(billing === undefined ? {} : { billing }),
+      ...(maxUsd === undefined ? {} : { maxUsd: Number(maxUsd) }),
     },
     instructions,
   };
@@ -86,6 +99,7 @@ export class RoleCommand extends RecordCommand {
   tmb role revoke <role> <permission>
                             Take a permission away from a role (the user only, on a terminal)
   tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>] [--model <model>] [--effort <effort>] [--server <url>]
+                            [--billing api] [--max-usd <amount>]
                             Run a role on the host --host or role_hosts names for it, in the folder
                             of its work, and record what that host reports; prints its final answer
                             and exits with its exit code. A brief's startOn holds the whole command.
@@ -98,6 +112,11 @@ export class RoleCommand extends RecordCommand {
                             model than the full id named, tmb says so.
                             With --server <url>, --model names a model of that local model server
                             instead, and is required. All need a host from --host or role_hosts.
+                            --billing api runs this start alone on the user's own API key, read from
+                            ${API_KEY_VARIABLES}, on the user's word: a missing key is
+                            refused, and nothing falls back to the subscription. --max-usd <amount>
+                            is the most the run may spend, in US dollars, $${DEFAULT_MAX_USD} when neither it nor
+                            the role's pair says.
                             The start line is the prompt's first line. For a role the project
                             created, what it is to do comes after the start line, as further
                             arguments; tmb puts it on the lines after the start line. A lone -
