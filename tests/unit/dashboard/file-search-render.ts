@@ -19,6 +19,8 @@ type El = {
 type Dom = { HTMLInputElement: { prototype: object }; IS_REACT_ACT_ENVIRONMENT?: boolean; document: { body: El; createElement(tag: string): El } };
 
 const PATHS = { commit: "abc", baseBranch: "main", files: [{ path: "src/cart.ts", purpose: "", concepts: [] }], edges: [] };
+/** How long one wait may take: the four together stay inside the test's 30 s. */
+const STATE_LIMIT_MS = 5_000;
 
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/code/files" });
@@ -31,7 +33,11 @@ async function main(): Promise<void> {
     import("@tanstack/react-query"),
     import(path.join(web, "views", "code", "FileSearch.tsx")),
   ]);
-  const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 50))));
+  /** Past the limit it returns all the same, so the report holds what shows instead and the test names the difference. */
+  const waitUntil = async (isReached: () => boolean) => {
+    const deadline = Date.now() + STATE_LIMIT_MS;
+    while (!isReached() && Date.now() < deadline) await act(async () => void (await new Promise((done) => setTimeout(done, 10))));
+  };
   const typeCart = async (read: () => Promise<Response>) => {
     globalThis.fetch = read as unknown as typeof fetch;
     const page = dom.document.createElement("div");
@@ -44,18 +50,21 @@ async function main(): Promise<void> {
       Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(field, "cart");
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await settle();
     const texts = (selector: string) => Array.from(page.querySelectorAll(selector), (el) => el.textContent ?? "");
-    return (): Shown => ({ said: texts('[role="status"], [role="alert"]'), options: texts('[role="option"]') });
+    return async (awaited: "status" | "option" | "alert"): Promise<Shown> => {
+      await waitUntil(() => page.querySelector(`[role="${awaited}"]`) !== null);
+      return { said: texts('[role="status"], [role="alert"]'), options: texts('[role="option"]') };
+    };
   };
 
-  let give = (_: Response) => {};
+  let give: ((answer: Response) => void) | null = null;
   const shown = await typeCart(() => new Promise((done) => (give = done)));
-  const loading = shown();
-  give(Response.json(PATHS));
-  await settle();
-  const loaded = shown();
-  const failed = (await typeCart(async () => Response.json({ message: "the graph is locked" }, { status: 500 })))();
+  await waitUntil(() => give !== null);
+  const loading = await shown("status");
+  give!(Response.json(PATHS));
+  const loaded = await shown("option");
+  const shownOnFailure = await typeCart(async () => Response.json({ message: "the graph is locked" }, { status: 500 }));
+  const failed = await shownOnFailure("alert");
   process.stdout.write(JSON.stringify({ loading, loaded, failed } satisfies FileSearchReport));
   process.exit(0);
 }

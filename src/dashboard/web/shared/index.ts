@@ -3,7 +3,7 @@ export { ESTIMATE_MARK, estimatesIn, sumSourceWords } from './amountSource.ts';
 export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, hasFigure, isExplained, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
 export { Avatar } from './Avatar.tsx';
 export { BackButton } from './BackButton.tsx';
-export { EntryRow, hostAndModel, MARKER, MarkerTile, RailEntry, TITLE_LINE } from './EntryRow.tsx';
+export { EntryRow, hostAndModel, MARKER, MarkerTile } from './EntryRow.tsx';
 export { EntryKind } from './EntryKind.tsx';
 export { entryHref, FoldsProvider, useFold, useFolds } from './folds.tsx';
 export { Facts, joinedFacts } from './Facts.tsx';

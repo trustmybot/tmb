@@ -18,9 +18,6 @@ export const MarkerTile = ({ icon: MarkerIcon }: { icon: Icon }) => (
 
 export const ENTRY_INSET = 'px-4 py-2';
 
-/** An entry's kind, title and state on one line of a wrapping row: it keeps half the row and takes what is free, so what follows it wraps under it instead of squeezing the title. */
-export const TITLE_LINE = 'flex min-w-0 grow basis-1/2 items-center gap-2';
-
 /** The host and the model an agent ran on, each null when the record names none; `hostName` writes the host. */
 export function hostAndModel(run: { host?: unknown; model?: unknown; requested_model?: unknown; created_by?: unknown }, hostName: (host: string) => string = String): (string | null)[] {
   const actor = run.created_by as Actor | null | undefined;
@@ -36,7 +33,7 @@ type RailEntryProps = {
 } & Omit<ComponentProps<'li'>, 'children' | 'className'>;
 
 /** An entry's place on the rail: its marker, the line to the next entry, and beside them whatever the entry holds. */
-export function RailEntry({ marker, rail = false, children, ...item }: RailEntryProps) {
+function RailEntry({ marker, rail = false, children, ...item }: RailEntryProps) {
   return (
     <li className="flex scroll-mt-4 gap-3" {...item}>
       <div className="flex w-10 shrink-0 flex-col items-center">
