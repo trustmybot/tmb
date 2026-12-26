@@ -34,14 +34,9 @@ export const COMMAND_RULE = "command(*)";
 export const USER_SETTINGS = "~/.gemini/antigravity-cli/settings.json";
 export const ALLOW_KEY_PATH = "permissions.allow";
 
-/** Where agy keeps the conversations, under the user's home folder, one folder each named by its id, and the transcript in it. */
-export const CONVERSATIONS = path.join(".gemini", "antigravity-cli", "brain");
+/** Where agy and then the desktop app keep their conversations, under the user's home folder, one folder each named by its id, and the transcript in it. */
+export const CONVERSATIONS: readonly string[] = [path.join(".gemini", "antigravity-cli", "brain"), path.join(".gemini", "antigravity", "brain")];
 export const CONVERSATION_TRANSCRIPT = path.join(".system_generated", "logs", "transcript_full.jsonl");
-
-/** What a Gemini model's id opens with, and who serves those models: agy names no provider, and Google serves its Gemini models itself. */
-const GEMINI = { idPrefix: "gemini-", provider: "google" } as const;
-/** Who served a run's or session's models: Google when each is a Gemini model, else null for not known. */
-export const providerOfModels = (models: readonly string[]): string | null => (models.length > 0 && models.every((model) => model.startsWith(GEMINI.idPrefix)) ? GEMINI.provider : null);
 
 /** The prompt size at which a Gemini model's price changes, from https://aistudio.google.com/docs/pricing.md. */
 export const PROMPT_LIMITS: readonly number[] = [200_000];

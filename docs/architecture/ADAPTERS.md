@@ -268,7 +268,7 @@ Otherwise a session with a pasted line stays what its host's role says. One that
 |---|---|---|---|
 | Session | `session_id` | `thread_id` | `conversation_id` |
 | Models that answered | Each message's `model`, and the keys of `modelUsage` | Not named | `init.model` |
-| Who served the model | `provider`, beside each model in `modelUsage`: `firstParty` in this run | Not named | Not named ([Who served the model](#who-served-the-model)) |
+| Who served the model | `provider`, beside each model in `modelUsage`: `firstParty` in this run | Not named | Not named |
 | Tokens | Per model, `modelUsage`: input, output, thinking, cache read, cache write by lifetime | One total: input, cached, cache write, output, reasoning | One total: input, output, thinking, cache read |
 | Cost | `total_cost_usd`, and `costUSD` per model | Not named | Not named |
 | Tool calls | `tool_use` blocks | `exec`, and each call of a tool server its script made | Steps of type `tool` |
@@ -450,7 +450,7 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 - **Example.** A worker's last Stop names a transcript with four responses of `gemini-4-neon-medium`. Its run ends with that model, `medium` as its effort, the four responses' tokens and the usage source `transcript`.
 - **Edge case 1.** A worker starts a test run in the background and ends its turn. Its Stop says `fullyIdle` false: it waits for a background command or another agent, so its run stays open. agy raises Stop again when the worker is done, with `fullyIdle` true, and that one ends the run.
 - **Edge case 2.** The transcript is missing, unreadable or holds no model response. The run ends with no cost and the usage source not measured; a session keeps its last measured cost.
-- **Edge case 3.** A run [tmb started](#a-worker-or-reviewer-on-another-host) ends and its Stop read no usage. tmb looks for the session's transcript itself, in `~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript_full.jsonl`. With none there, the run gets the totals agy's output reports. Those say no request's time or prompt size, so they have no parts and the amount says `not_split`.
+- **Edge case 3.** A run [tmb started](#a-worker-or-reviewer-on-another-host) ends and its Stop read no usage. tmb looks for the session's transcript itself, `<conversation id>/.system_generated/logs/transcript_full.jsonl` in `~/.gemini/antigravity-cli/brain`, where agy keeps its conversations, then in `~/.gemini/antigravity/brain`, where the desktop app keeps its own. With none there, the run gets the totals agy's output reports. Those say no request's time or prompt size, so they have no parts and the amount says `not_split`.
 
 **The same read counts the tool calls, on every host in one shape: per tool, its calls and the characters of their results.** A call is one the model made. A tool server's tool is named `mcp__<server>__<tool>`.
 
@@ -466,13 +466,13 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 
 ### Who served the model
 
-**A run's and a session's `provider` is the word the host itself gives for it, never derived from a login, the environment or a key ([TRAJECTORY.md](TRAJECTORY.md#runs)). Antigravity gives none and serves its Gemini models itself, so there alone the models' names decide.**
+**A run's and a session's `provider` is the word the host itself gives for it, never derived from a model's name, a login, the environment or a key ([TRAJECTORY.md](TRAJECTORY.md#runs)).**
 
 | Host | What names it | Else |
 |---|---|---|
 | Claude Code | The last `api-request-route` line of the session's own transcript that names one, such as `anthropic`, read with its next prompt or its end. Claude Code writes the line in an interactive session and in one [tmb started](#a-worker-or-reviewer-on-another-host). A subagent's own transcript holds no such line, so its run gets its session's, read at its stop. Where the transcript of a run tmb started names none, the `provider` beside the model in its `result`, such as `firstParty` | Unknown, as with `unrecorded`, Claude Code's word for a route it did not record, and in a version that writes no such line |
 | Codex | `session_meta.model_provider` in the thread's own rollout, such as `openai` or the name of a provider the user configured. It is read with the tokens, so a session's comes with its next prompt or its end | Unknown |
-| Antigravity | Nothing in its hooks, transcript or output. It is `google` when the id of every model the transcript names opens with `gemini-`, or with no transcript, the one model the output of a run tmb started names | Unknown, as with any other model beside them |
+| Antigravity | Nothing in its hooks, transcript or output | Always unknown |
 
 - **Edge case.** Claude Code's `result` also names an `apiKeySource`, a service tier and a region, and its `api-request-route` line a `credential`. None is a provider, so tmb takes none of them as one.
 - **Edge case.** Claude Code uses two words: `firstParty` in a `result` and `anthropic` in a transcript. tmb stores each as given, so runs of an older version may hold the first and newer ones the second. The transcript is read first, so the `result`'s word is kept only on a run whose transcript named none. Both give [the same prices](TRAJECTORY.md#whose-prices-make-an-amount).

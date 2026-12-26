@@ -1,4 +1,4 @@
-// The transcripts agy keeps, found again: a session's by its id, and the split of usage stored as totals only.
+// The transcripts agy and the desktop app keep, found again: a session's by its id, and the split of usage stored as totals only.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,6 +46,22 @@ describe("splitsOf", () => {
     expect(found(waits())).toEqual(["r1"]);
   });
 
+  test("gives a run and a session the parts of a conversation in the app's folder, with or without agy's folder", () => {
+    writeConversation(home, "root", agyTranscript(RESPONSES), "antigravity");
+    const session = waits({ of: "session", id: "s1" });
+    expect(found(waits())).toEqual(["r1"]);
+    expect(found(session)).toEqual(["s1"]);
+    writeConversation(home, "other", agyTranscript([{ ...RESPONSES[0]!, input: 7 }]));
+    expect(found(waits())).toEqual(["r1"]);
+    expect(found(session)).toEqual(["s1"]);
+  });
+
+  test("counts a conversation in both folders once, so two runs that fit it get none", () => {
+    for (const keeper of ["antigravity-cli", "antigravity"] as const) writeConversation(home, "subagent", agyTranscript(RESPONSES), keeper);
+    expect(found(waits())).toEqual(["r1"]);
+    expect(found(waits(), waits({ id: "r2" }))).toEqual([]);
+  });
+
   test("gives none when the totals or the times differ, a response has no time, or no transcript is kept", () => {
     expect(found(waits())).toEqual([]);
     writeConversation(home, "subagent", agyTranscript(RESPONSES));
@@ -62,7 +78,16 @@ describe("splitsOf", () => {
   });
 });
 
+test("a session's transcript is the one kept, in agy's folder or the app's, and agy's when both have it", () => {
+  const kept = () => transcriptOf("root", { HOME: home });
+  const inFolder = (keeper: string) => path.join(home, ".gemini", keeper, "brain", "root", ".system_generated", "logs", "transcript_full.jsonl");
+  expect(kept()).toBeUndefined();
+  writeConversation(home, "root", "", "antigravity");
+  expect(kept()).toBe(inFolder("antigravity"));
+  writeConversation(home, "root", "");
+  expect(kept()).toBe(inFolder("antigravity-cli"));
+});
+
 test("a session id that is no file name names no transcript", () => {
-  expect(transcriptOf("root", { HOME: home })).toStartWith(home);
   for (const id of ["../root", "a/b", ""]) expect(transcriptOf(id, { HOME: home })).toBeUndefined();
 });

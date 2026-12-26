@@ -4,7 +4,6 @@
 // their split comes from the run's transcript alone.
 import type { HostRunReading } from "../../engine/index.ts";
 import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamNumber, streamText, toolCountsOf } from "../common/index.ts";
-import { providerOfModels } from "./host.ts";
 import { toolNameOf } from "./transcript.ts";
 
 const SUCCEEDED = "SUCCESS";
@@ -108,7 +107,7 @@ export class AntigravityRunReader {
       },
       answer: streamText(result.response) ?? streamText(this.answer),
       model,
-      provider: model === null ? null : providerOfModels([model]),
+      provider: null,
       usage: tokens === null ? null : [{ model, inputTokens: streamCount(tokens.input_tokens), outputTokens: streamCount(tokens.output_tokens), cacheReadTokens: streamCount(tokens.cache_read_tokens), cacheWriteTokens: 0, firstUsedAt: this.first!, lastUsedAt: this.last! }],
       tools: this.first === null ? null : toolCountsOf(this.calls.all()),
       nestedTools: null,

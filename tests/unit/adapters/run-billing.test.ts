@@ -1,6 +1,6 @@
 // How a run and a session were billed and which provider served their model, from each host's own hooks
 // (trustmybot/tmb#838): the billing is the Human's answer for the host the row ran on, when the row was made; the
-// provider is the host's own word, or Google for Antigravity's Gemini models, and NULL where neither says.
+// provider is the host's own word, and NULL where it gives none.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -169,16 +169,9 @@ describe("the provider of a run tmb started itself", () => {
     expect(reported(claudeCode, lines)).toEqual({ run: null, session: null });
   });
 
-  test("on Codex is unknown, as its output names none", () => {
-    expect(reported(codex, hostRunLines("codex"))).toEqual({ run: null, session: null });
-  });
-
-  test("on Antigravity is google for the Gemini model its output names", () => {
-    expect(reported(antigravity, hostRunLines("antigravity"))).toEqual({ run: "google", session: "google" });
-  });
-
-  test("on Antigravity is unknown for a model that is not Gemini's", () => {
-    const lines = hostRunLines("antigravity").map((line) => line.replaceAll("gemini-4-hydrogen-low", "claude-opus-5-5"));
-    expect(reported(antigravity, lines)).toEqual({ run: null, session: null });
-  });
+  for (const host of [codex, antigravity]) {
+    test(`on ${host.name} is unknown, as its output names none`, () => {
+      expect(reported(host, hostRunLines(host.id))).toEqual({ run: null, session: null });
+    });
+  }
 });

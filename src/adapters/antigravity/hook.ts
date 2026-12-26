@@ -268,7 +268,7 @@ export class AntigravityHookTranslator {
   }
 
   /**
-   * An agent's turn ended, with its tokens, effort, provider and tool calls read from the transcript the input names. A subagent's ends its
+   * An agent's turn ended, with its tokens, effort and tool calls read from the transcript the input names. A subagent's ends its
    * run, except when `fullyIdle` is false: it waits for a background command or another agent, and agy
    * raises Stop again. agy has no session end event, so each Stop of the main agent saves the session's
    * tokens so far, or ends the run its session claimed, which its next tmb call reopens. One that is not
@@ -279,13 +279,12 @@ export class AntigravityHookTranslator {
     if (subagentIdOf(input) === undefined) return this.mainAgentStop(input);
     const subagent = this.subagentOf(input);
     if (subagent === null || input.fullyIdle === false) return NOTHING;
-    const { usage: cost, effort, provider, tools } = readTranscript(stringField(input, "transcriptPath"));
+    const { usage: cost, effort, tools } = readTranscript(stringField(input, "transcriptPath"));
     decide({
       ...this.eventOf(input, "after-agent-stop", subagent.role, subagent.role, subagent.id),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
-      ...(provider === null ? {} : { provider }),
       ...(tools ?? {}),
     });
     return NOTHING;
@@ -295,7 +294,7 @@ export class AntigravityHookTranslator {
     const reading = sessionReadingOf(stringField(input, "transcriptPath"));
     const session = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input) };
     handleEvent({ type: "main-agent-stop", ...session, read: () => reading });
-    handleEvent({ type: "session-usage", ...session, cost: reading.cost, provider: reading.provider, idle: input.fullyIdle !== false });
+    handleEvent({ type: "session-usage", ...session, cost: reading.cost, idle: input.fullyIdle !== false });
     return NOTHING;
   }
 

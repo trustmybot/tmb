@@ -30,7 +30,7 @@ export type EngineEvent =
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
   | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; start?: RoleStart; localSession?: LocalSession; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit }
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: () => SessionReading }
-  | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; provider?: string | null; idle?: boolean; localSession?: LocalSession }
+  | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean; localSession?: LocalSession }
   | { type: "session-in-use"; projectDir: string; host: string; hostSessionId?: string }
   | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string; localSession?: LocalSession } & Partial<SessionReading>);
 
@@ -48,7 +48,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
       mainAgentStop(event, event.read);
       return { context: "" };
     case "session-usage":
-      recordTurnUsage(event, event.cost, event.idle === true, event.provider);
+      recordTurnUsage(event, event.cost, event.idle === true);
       return { context: "" };
     case "session-in-use":
       sessionInUse(event);

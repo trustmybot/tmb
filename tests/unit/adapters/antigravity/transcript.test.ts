@@ -134,22 +134,12 @@ describe("readTranscript", () => {
   test("reads the file at the path", () => {
     const file = path.join(folder, "transcript.jsonl");
     writeFileSync(file, `${response(1)}\n`);
-    expect(readTranscript(file)).toEqual({ usage: [usage("m", 10, 4, 2)], effort: null, provider: null, tools: { toolCalls: 0, tools: {} } });
-  });
-
-  test("Google served the models when each is a Gemini model; with any other the provider is not known", () => {
-    const file = path.join(folder, "transcript.jsonl");
-    const providerOf = (...models: string[]) => {
-      writeFileSync(file, models.map((model, step) => response(step, { model })).join("\n"));
-      return readTranscript(file).provider;
-    };
-    expect(providerOf("gemini-helium-low", "gemini-pro-orchestrator")).toBe("google");
-    for (const models of [["claude-opus-5-5"], ["gemini-helium-low", "claude-opus-5-5"], ["my-gemini-x"]]) expect(providerOf(...models)).toBeNull();
+    expect(readTranscript(file)).toEqual({ usage: [usage("m", 10, 4, 2)], effort: null, tools: { toolCalls: 0, tools: {} } });
   });
 
   test("a missing path, a missing or empty file and a folder give null", () => {
     const empty = path.join(folder, "empty.jsonl");
     writeFileSync(empty, "");
-    for (const file of [undefined, path.join(folder, "absent.jsonl"), empty, folder]) expect(readTranscript(file)).toEqual({ usage: null, effort: null, provider: null, tools: null });
+    for (const file of [undefined, path.join(folder, "absent.jsonl"), empty, folder]) expect(readTranscript(file)).toEqual({ usage: null, effort: null, tools: null });
   });
 });

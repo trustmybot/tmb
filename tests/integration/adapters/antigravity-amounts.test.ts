@@ -66,10 +66,10 @@ test("a record with no Google row gets them with one copy after a run, and the r
     if (saved !== undefined) process.env.TMB_TEST = saved;
   }
   const run = () => withStore((store) => store.listTaskRuns(task)[0]!);
-  expect(run()).toMatchObject({ model: MODEL, provider: "google", amount: { lines: [], missing: [{ why: "no_price" }] } });
+  expect(run()).toMatchObject({ model: MODEL, provider: null, amount: { lines: [], missing: [{ why: "no_price" }] } });
 
   expect(await copy()).toMatchObject({ ok: true, added: { rows: 4 } });
-  expect(run()).toMatchObject({ model: MODEL, cost: [{ model: MODEL }], amount: { lines: [{ model: MODEL, day: "2026-12-21", low: TOTAL, high: TOTAL, prices: [1, 2, 3, 4] }], missing: [] } });
+  expect(run()).toMatchObject({ model: MODEL, provider: null, cost: [{ model: MODEL }], amount: { lines: [{ model: MODEL, day: "2026-12-21", low: TOTAL, high: TOTAL, prices: [1, 2, 3, 4] }], missing: [] } });
   expect(await copy()).toMatchObject({ ok: true, added: { rows: 0 } });
 });
 
@@ -87,3 +87,29 @@ test("an older run whose transcript is kept gets its parts and amount at the nex
     expect(store.getRun(lost)!.amount).toEqual({ lines: [], missing: [{ model: MODEL, why: "not_split" }] });
   });
 });
+
+for (const keepers of [["antigravity-cli"], ["antigravity"], ["antigravity-cli", "antigravity"]] as const) {
+  test(`an older session and run whose transcripts are in ${keepers.join(" and ")} get their parts and amount, and no provider`, async () => {
+    const cost = [{ ...totals(MODEL, 100_001), cacheReadTokens: 300_000 }];
+    setSystemTime(new Date(START));
+    const run = withStore((store) => {
+      store.openSession({ host: "antigravity", hostSessionId: SESSION, role: "planner" });
+      return store.appendRun(WORKER, { role: "worker", startedAt: START, endedAt: END, cost: [{ ...cost[0]!, inputTokens: 100_000 }] });
+    });
+    setSystemTime(new Date(END));
+    withStore((store) => store.endSession("antigravity", SESSION, cost));
+    setSystemTime();
+    forgetAmounts(path.join(project, ".tmb", "trajectory.db"));
+    for (const keeper of keepers) {
+      writeConversation(home, SESSION, agyTranscript(RESPONSES), keeper);
+      writeConversation(home, "subagent", agyTranscript([{ ...RESPONSES[0]!, input: 49_999 }, RESPONSES[1]!]), keeper);
+    }
+
+    expect(await copy()).toMatchObject({ ok: true, split: 2 });
+    const split = { provider: null, cost: [{ parts: [{ promptUpTo: 200_000 }, { promptOver: 200_000 }] }] };
+    withStore((store) => {
+      expect(store.sessionOf("antigravity", SESSION)).toMatchObject({ ...split, amount: { lines: [{ model: MODEL, low: TOTAL, high: TOTAL }], missing: [] } });
+      expect(store.getRun(run)).toMatchObject({ ...split, amount: { lines: [{ model: MODEL }], missing: [] } });
+    });
+  });
+}

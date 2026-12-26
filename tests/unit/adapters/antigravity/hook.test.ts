@@ -210,18 +210,7 @@ describe("a subagent's start", () => {
     startBeforeTranscript();
     const task = boundWorker();
     expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
-    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript", provider: "google", ...TRANSCRIPT_TOOLS });
-  });
-
-  test("a Stop of another vendor's model leaves the provider of the run and of the session unknown", () => {
-    adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
-    boundWorker();
-    const file = path.join(project, "transcript.jsonl");
-    writeFileSync(file, JSON.stringify({ step_index: 1, model: "claude-opus-5-5", input_tokens: 1, output_tokens: 1 }));
-    adapter.answerHook("stop", subagentStop({ transcriptPath: file }), RUN);
-    adapter.answerHook("stop", payload("stopMain", { transcriptPath: file }), RUN);
-    expect(boundRun()).toMatchObject({ model: "claude-opus-5-5", provider: null });
-    expect(withStore((store) => store.sessionOf("antigravity", ROOT))).toMatchObject({ cost: [{ model: "claude-opus-5-5" }], provider: null });
+    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript", provider: null, ...TRANSCRIPT_TOOLS });
   });
 
   test("a Stop after the run ended with its task writes the tokens and model onto that ended run", () => {
@@ -280,9 +269,8 @@ describe("a subagent's start", () => {
     const events = () => withStore((store) => store.history(session().id).length);
     const unmeasured = events();
     expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
-    expect(session()).toMatchObject({ endedAt: null, cost: TRANSCRIPT_USAGE, provider: "google" });
-    // One event for the provider and one for the tokens.
-    expect(events()).toBe(unmeasured + 2);
+    expect(session()).toMatchObject({ endedAt: null, cost: TRANSCRIPT_USAGE, provider: null });
+    expect(events()).toBe(unmeasured + 1);
 
     for (const transcriptPath of [TRANSCRIPT, path.join(import.meta.dir, "absent.jsonl")]) {
       expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: true, transcriptPath }), RUN)).toBe("{}");

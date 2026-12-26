@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { mainModelOf, type ModelUsage, type SessionReading } from "../../engine/index.ts";
 import { isObject, type JsonObject, type ModelRequest, promptRange, type ToolCall, type ToolCounts, toolCountsOf, usageOf } from "../common/index.ts";
-import { EFFORT_LEVELS, MCP_FIELDS, MCP_TOOL, PROMPT_LIMITS, providerOfModels } from "./host.ts";
+import { EFFORT_LEVELS, MCP_FIELDS, MCP_TOOL, PROMPT_LIMITS } from "./host.ts";
 
 const COUNTERS = ["input_tokens", "cache_read_tokens", "output_tokens"] as const;
 
@@ -114,12 +114,12 @@ export function effortOfUsage(usage: readonly ModelUsage[]): string | null {
   return effortOfModel(mainModelOf(usage));
 }
 
-/** What an agent's stop reads from its transcript: its tokens per model, its effort, the provider of its models and its tool calls. */
-export type TranscriptReading = { usage: ModelUsage[] | null; effort: string | null; provider: string | null; tools: ToolCounts | null };
+/** What an agent's stop reads from its transcript: its tokens per model, its effort and its tool calls. */
+export type TranscriptReading = { usage: ModelUsage[] | null; effort: string | null; tools: ToolCounts | null };
 
 /** Reads the transcript at `file` once; each part is null when the path is missing or the file is empty or unreadable. */
 export function readTranscript(file: string | undefined): TranscriptReading {
-  const unread = { usage: null, effort: null, provider: null, tools: null };
+  const unread = { usage: null, effort: null, tools: null };
   if (file === undefined) return unread;
   let text: string;
   try {
@@ -128,11 +128,11 @@ export function readTranscript(file: string | undefined): TranscriptReading {
     return unread;
   }
   const usage = usageOfTranscript(text);
-  return { usage, effort: usage === null ? null : effortOfUsage(usage), provider: providerOfModels((usage ?? []).map(({ model }) => model)), tools: toolsOfTranscript(text) };
+  return { usage, effort: usage === null ? null : effortOfUsage(usage), tools: toolsOfTranscript(text) };
 }
 
-/** What a main session's own transcript at `file` says of it: its tokens, effort, provider and tool calls. */
+/** What a main session's own transcript at `file` says of it: its tokens, effort and tool calls. */
 export function sessionReadingOf(file: string | undefined): SessionReading {
-  const { usage: cost, effort, provider, tools } = readTranscript(file);
-  return { cost, effort, provider, ...(tools ?? {}) };
+  const { usage: cost, effort, tools } = readTranscript(file);
+  return { cost, effort, ...(tools ?? {}) };
 }

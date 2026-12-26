@@ -469,14 +469,14 @@ describe("a run tmb's own start ends", () => {
   test("on Antigravity takes the split of its session's kept transcript when its stop read none", async () => {
     writeConversation(path.join(project, "home"), SESSION, AGY_USAGE);
     const row = await endedAgyRun("/none");
-    expect(row).toMatchObject({ model: ANTIGRAVITY.model, provider: "google", usage_source: "transcript" });
+    expect(row).toMatchObject({ model: ANTIGRAVITY.model, provider: null, usage_source: "transcript" });
     expect(parts(row)).toEqual([[100]]);
-    expect(withStore((store) => store.sessionOf("antigravity", SESSION))).toMatchObject({ provider: "google", cost: null });
+    expect(withStore((store) => store.sessionOf("antigravity", SESSION))).toMatchObject({ provider: null, cost: null });
   });
 
   test("on Antigravity with no transcript keeps its output's totals, which say not_split", async () => {
     const row = await endedAgyRun("/none");
-    expect(row).toMatchObject({ provider: "google", usage_source: "host_report" });
+    expect(row).toMatchObject({ provider: null, usage_source: "host_report" });
     expect(parts(row)).toEqual([undefined]);
     expect(JSON.parse(String(row.amount))).toEqual({ lines: [], missing: [{ model: "gemini-4-hydrogen-low", why: "not_split" }] });
   });

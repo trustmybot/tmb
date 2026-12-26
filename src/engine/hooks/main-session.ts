@@ -20,7 +20,7 @@ export type RoleStart = { readonly line: string; readonly id: string; readonly r
 export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart; localSession?: LocalSession };
 /** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it and the provider of its model, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. */
 export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
-/** What a main session's own transcript says of it so far; `provider` is who serves its model, as its host's adapter reads it (docs/architecture/ADAPTERS.md, "Who served the model"). */
+/** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838). */
 export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null };
 
 /** Runs `use` on the project's record; `otherwise` when it has none that opens, or `use` fails, as a session's hook must not. */
@@ -220,15 +220,15 @@ function localProviderOf(provider: string | null | undefined, localSession?: Loc
 }
 
 /**
- * Saves a main session's tokens so far, and the provider of its model when given. With `idle`, the host says the main agent's turn ended with nothing
+ * Saves a main session's tokens so far. With `idle`, the host says the main agent's turn ended with nothing
  * left running, the only end a host with no session end event gives: the session's row ends now, again
  * when it had ended, so its end is its last turn's. `sessionInUse` clears that end. Never throws.
  */
-export function recordTurnUsage(session: MainSession, cost: ModelUsage[] | null | undefined, idle = false, provider?: string | null): void {
+export function recordTurnUsage(session: MainSession, cost: ModelUsage[] | null | undefined, idle = false): void {
   const { projectDir, host, hostSessionId } = session;
   const recordedCost = localCostOf(cost, session.localSession);
   onRecord(projectDir, undefined, (store) => {
-    saveProvider(store, session, session.localSession !== undefined || ownStart(store, session)?.local === true ? LOCAL_PROVIDER : provider);
+    if (session.localSession !== undefined || ownStart(store, session)?.local === true) saveProvider(store, session, LOCAL_PROVIDER);
     if (!idle) return saveTurnUsage(store, session, recordedCost);
     if (host !== undefined && hostSessionId !== undefined) store.endSessionTurn(host, hostSessionId, runOf(store, session) === null ? recordedCost : null);
   });
