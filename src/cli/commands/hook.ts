@@ -135,7 +135,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     // What renews the listener shows the session in use, as the first prompt after a pause; a session's start has its front look.
     if (adapter.sessionListener?.renew.includes(event)) startLookWhenDue(this.runtime.updater(), this.runtime.env);
-    if (event === SESSION_START_EVENT && this.runtime.copiesPrices) followPrices(adapter, stdinText, this.runtime.ownCommand(), this.listenerSeams);
+    if ((event === SESSION_START_EVENT || adapter.endHooks?.includes(event)) && this.runtime.copiesPrices) followPrices(adapter, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     // The adapter's exit code is part of its answer, such as a host that reads one code as its deny.
     return exitCode;
   }
@@ -253,8 +253,9 @@ export function followSession(adapter: HostAdapter, event: string, stdinText: st
 }
 
 /**
- * After a session start's answer, starts the day's price copy in a process of its own, with the
- * command of the build running the hook, on any host whose input names the project. Never throws.
+ * After the answer to a session start or to the end of a run or a session, starts the price copy when
+ * one is due, in a process of its own, with the command of the build running the hook, on any host
+ * whose input names the project. Never throws.
  */
 export function followPrices(adapter: HostAdapter, stdinText: string, command: readonly string[], { spawn, now }: ListenerSeams = {}): void {
   try {

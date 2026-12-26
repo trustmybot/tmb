@@ -125,7 +125,7 @@ export class Runtime {
     return new Updater(this.updaterOptions());
   }
 
-  /** Whether a session start copies the price file: an installed build, as only one updates itself, with tmb's own network use not turned off. */
+  /** Whether tmb copies the price file on its own: an installed build, as only one updates itself, with tmb's own network use not turned off. */
   get copiesPrices(): boolean {
     return this.compiled && this.updaterOptions().enabled;
   }

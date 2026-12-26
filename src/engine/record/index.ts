@@ -35,6 +35,7 @@ export {
   type SyncRow,
   type ExchangeDay,
   type PriceCopyState,
+  type UsedModels,
   type PricesAdded,
   type PublishedPrice,
   type PublishedPrices,

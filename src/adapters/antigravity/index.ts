@@ -227,6 +227,9 @@ export class AntigravityAdapter implements HostAdapter {
 
   /** SessionStart starts it; PreToolUse renews it; nothing stops it, so its 30-minute lease runs out. */
   readonly sessionListener: SessionListenerHooks = SESSION_LISTENER;
+
+  /** One Stop ends a subagent's run and the main agent's turn, which ends its session's row. */
+  readonly endHooks: readonly HookName[] = ["stop"];
 }
 
 export const adapter = new AntigravityAdapter();
