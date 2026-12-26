@@ -458,10 +458,11 @@ const PART_NEXT: Record<PanelPart, string> = {
 /**
  * Why a test run in `added` does not count: a shared folder withheld from it that the command did not make, so its tests
  * ran without the dependencies and fail alike on the tip and the base. Null when none is missing. The lockfiles are
- * those that differed before the command ran, since the command may change them.
+ * those that differed before the command ran, since the command may change them. A folder counts in the project's folder,
+ * where the command runs, or at the worktree's top, where a repo-wide install puts it.
  */
-function stillMissing({ worktree, withheld }: DetachedWorktree, setting: string): string | null {
-  const folders = (withheld?.folders ?? []).filter((folder) => !existsSync(path.join(worktree, ...folder.split("/"))));
+function stillMissing({ worktree, projectFolder, withheld }: DetachedWorktree, setting: string): string | null {
+  const folders = (withheld?.folders ?? []).filter((folder) => ![projectFolder, worktree].some((dir) => existsSync(path.join(dir, ...folder.split("/")))));
   if (withheld === undefined || folders.length === 0) return null;
   return `${folders.join(", ")} ${folders.length === 1 ? "is" : "are"} still missing after the command ran, so its tests do not count: tmb linked no shared folder, because ${withheld.lockfiles.join(", ")} differs between the main folder and that commit; the ${setting} command must install the dependencies when the folder is missing`;
 }

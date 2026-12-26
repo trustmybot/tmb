@@ -5,11 +5,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
-import { featureStart, featureWaive, reviewRecord, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, featureWaive, issueCreate, reviewRecord, taskClose, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief, PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
 import { git } from "../../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { asyncRefusal, commitFile, context, FEATURE, HUMAN, mergeInto, PLANNER, project, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -271,6 +272,54 @@ describe("a run whose shared folder was withheld, since the lockfiles differ", (
     expect(message).toContain("wrote no report at out.xml");
     expect(message).toContain("no packages");
   });
+});
+
+describe("a project in a subfolder of its repo", () => {
+  const outcomes = { greets: "passed", waves: "failed" } as const;
+  const writeReport = "cp results.xml out.xml";
+
+  /** Opens a standard review for the project in `app` of the repo, whose main folder has node_modules and `mainLock` as its lockfile. */
+  async function openInSubfolder(run: string, mainLock: string): Promise<FeatureBrief> {
+    const projectDir = path.join(project, "app");
+    commitFile(project, "app/bun.lock", "new\n");
+    commitFile(project, "app/results.xml", report(outcomes));
+    const opened = openCopiedProjectStore(projectDir);
+    if (!opened.ok) throw opened.error;
+    const own = opened.store;
+    try {
+      const at = { projectDir, toolCatalog: toolCatalog() };
+      writeSetting(own, HUMAN, "base_branch", "main");
+      writeSetting(own, HUMAN, "checks", ["true"]);
+      featureStart(own, HUMAN, { name: FEATURE }, at);
+      const { id } = issueCreate(own, HUMAN, { title: "The goal" });
+      const task = taskStart(own, PLANNER, { issue_id: id, kind: "code", intent: "Change results.xml", files: ["results.xml"], criteria: ["SC1"], feature: FEATURE }, at);
+      commitFile(task.worktree, "app/results.xml", `${report(outcomes)}\n`);
+      await taskClose(own, WORKER, allDone(own, task.id), at);
+      writeFileSync(path.join(projectDir, "bun.lock"), mainLock);
+      mkdirSync(path.join(projectDir, "node_modules"));
+      writeSetting(own, HUMAN, "shared_folders", ["node_modules"]);
+      writeSetting(own, HUMAN, "pr_tests", { command: run, report: "out.xml" });
+      return (await featureBriefOnGraph(own, PLANNER, asked("standard"), at)) as FeatureBrief;
+    } finally {
+      own.close();
+    }
+  }
+
+  for (const [lockfiles, mainLock] of [["equal", "new\n"], ["differing", "old\n"]] as const) {
+    test(`${lockfiles} lockfiles: a command that makes the folder in the project's folder opens the review`, async () => {
+      const given = await openInSubfolder(`mkdir node_modules; ${writeReport}`, mainLock);
+      expect(given.reviewLine).toBeDefined();
+      expect(given.tests!.results).toMatchObject([{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }]);
+    });
+
+    test(`${lockfiles} lockfiles: a command that makes the folder at the repo's top opens the review`, async () => {
+      expect((await openInSubfolder(`mkdir ../node_modules; ${writeReport}`, mainLock)).reviewLine).toBeDefined();
+    });
+
+    test(`${lockfiles} lockfiles: a command that makes no folder is refused, naming it`, async () => {
+      expect((await asyncRefusal(() => openInSubfolder(writeReport, mainLock))).message).toContain("node_modules is still missing");
+    });
+  }
 });
 
 describe("a brief read without a clean result", () => {
