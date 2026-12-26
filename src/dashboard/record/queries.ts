@@ -5,6 +5,10 @@ import type { Database } from "bun:sqlite";
 import {
   type ActivitySource,
   type Actor,
+  type Connections,
+  runLastEventAt,
+  runSigns,
+  sessionLiveness,
   DONE,
   type ExceptionCause,
   type FeatureTipOf,
@@ -159,7 +163,7 @@ import {
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
-import { type Connections, latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork, runSigns, sessionLiveness } from "./live-work.ts";
+import { latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork } from "./live-work.ts";
 import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
@@ -335,7 +339,7 @@ const RUN_HOST = "COALESCE(r.host, (SELECT s.host FROM sessions s WHERE s.id = r
 const LIVE_RUN_SQL = `
 SELECT r.id, r.session_id, f.id AS feature_id, r.role, ${RUN_HOST} AS host, r.model, r.requested_model, r.effort, r.task_id, t.title AS task_title,
   ${RUN_ISSUE_COLUMNS}, r.started_at,
-  max(r.started_at, COALESCE((SELECT max(at) FROM events WHERE record_id = r.id), ''), COALESCE((SELECT max(created_at) FROM gate_decisions WHERE run_id = r.id), '')) AS last_event_at${RUN_FROM}`;
+  ${runLastEventAt("r")} AS last_event_at${RUN_FROM}`;
 const LIVE_TASK_SQL = `
 SELECT t.id, t.title, t.state, t.issue_id, i.title AS issue_title, t.feature_id, t.commit_sha, nullif(p.path, '.') AS repo,
   r.id AS run_id, r.role AS run_role, ${RUN_HOST} AS run_host, r.outcome AS run_outcome, r.ended_at AS run_ended_at
@@ -3464,12 +3468,12 @@ export class RecordQueries {
   private liveSessions(named: ReadonlySet<string>, liveBy: ReturnType<typeof sessionLiveness>, repo?: string): LiveSession[] {
     const rows = this.all("SELECT id, host, role, cost, launch_folder, started_at, ended_at FROM sessions WHERE ended_at IS NULL OR id IN (SELECT value FROM json_each(?))", JSON.stringify([...named]));
     const ids = JSON.stringify(rows.map((s) => s.id));
-    const lastEvents = new Map(this.all("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session", ids).map((e) => [e.id, String(e.at)]));
+    const lastEvents = this.store.sessions.lastEventsAt(rows.map((s) => String(s.id)));
     const repos = Map.groupBy(this.all(SESSION_REPOS_SQL, ids), (r) => r.session_id);
     return rows
       .map(({ cost, ...s }) => {
         const worked = (repos.get(s.id) ?? []).map((r) => String(r.path)).filter((path) => path !== PROJECT_FOLDER);
-        const last_event_at = lastEvents.get(s.id) ?? String(s.started_at);
+        const last_event_at = lastEvents.get(String(s.id)) ?? String(s.started_at);
         const live_by = liveBy({ id: String(s.id), host: String(s.host), last_event_at });
         return { ...s, model: latestModel(cost), repos: worked, last_event_at, live: live_by !== null, live_by } as LiveSession;
       })

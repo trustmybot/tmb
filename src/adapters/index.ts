@@ -3,8 +3,8 @@
 import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
-import { registerHostName, registerInteractiveCommand, registerRoleCommand } from "../engine/index.ts";
-import type { ActivityProbe, EndedUsage, SplitReader } from "../engine/index.ts";
+import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerRoleCommand } from "../engine/index.ts";
+import type { ActivityProbe, EndedUsage, SessionNames, SplitReader } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
 
@@ -26,6 +26,7 @@ for (const host of HOST_ADAPTERS) {
     registerInteractiveCommand(host.id, (role, prompt, folder, projectDir) => host.interactiveCommand!(role, prompt, folder, projectDir));
   }
   registerHostName(host.id, host.name);
+  if (host.newsAtStartOnly === true) registerNewsAtStartOnly(host.id);
 }
 
 /** The adapter with the id; throws, naming the hosts tmb knows, when there is none. */
@@ -36,6 +37,11 @@ export function adapterById(id: string): HostAdapter {
 /** When an agent on one of `adapters`' hosts last did something, asked of that host's adapter; null for a host that cannot tell. */
 export function activityProbeOf(adapters: readonly HostAdapter[]): ActivityProbe {
   return (host, target) => adapters.find((adapter) => adapter.id === host)?.lastActivity?.(target) ?? null;
+}
+
+/** The names a host's open sessions show, asked of that host's adapter; none for a host that cannot list them. */
+export function sessionNamesOf(adapters: readonly HostAdapter[]): SessionNames {
+  return (host) => adapters.find((adapter) => adapter.id === host)?.sessionNames?.() ?? new Map();
 }
 
 /** The split usage each waiting run and session's host finds for it; a run that names no host is asked of every one of `adapters`. */

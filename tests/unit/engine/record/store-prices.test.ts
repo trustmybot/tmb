@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type ExchangeDay, type PublishedPrice, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { openSplitSession, PRICED_AT, splitUsage } from "../../../lib/prices.ts";
-import { atV52, NO_COMMITS, NO_LABELS, BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
+import { atV52, NO_COMMITS, NO_LABELS, BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, UNNAMED_SESSION, useStoreFixture, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -147,7 +147,7 @@ test("a v43 record opens at the current version with every row and event kept, a
     pull_requests: atV52("pull_request", before.rows.pull_requests!).map((row) => ({ ...row, ...UNREAD_ATTRIBUTION })),
     // The step after that one fills the ended run's effort, by an event EVENTS_SQL leaves out.
     runs: withAmount(before.rows.runs!).map((row) => ({ ...row, ...BACKFILLED_EFFORT, host_report: null, billing: null, provider: null })),
-    sessions: withAmount(before.rows.sessions!).map((row) => ({ ...row, areas: null, launch_folder: null, billing: null, provider: null })),
+    sessions: withAmount(before.rows.sessions!).map((row) => ({ ...row, areas: null, launch_folder: null, billing: null, provider: null, ...UNNAMED_SESSION })),
   };
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });

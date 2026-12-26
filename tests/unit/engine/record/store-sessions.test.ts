@@ -74,7 +74,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
       expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
         "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
-        "amount", "areas", "launch_folder", "billing", "provider",
+        "amount", "areas", "launch_folder", "billing", "provider", "name", "name_source", "host_name", "continues_id",
       ]);
       expect(sessionRows(db)).toEqual([]);
       for (const [table, column] of [["events", "actor_session"], ["tasks", "session_id"], ["runs", "session_id"], ["freezes", "session_id"]] as const) {

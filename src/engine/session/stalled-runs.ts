@@ -35,7 +35,8 @@ export type StalledRun = {
   sessionEnded: boolean;
 };
 
-function lastActive(source: ActivitySource | undefined, session: Session | null, hostAgentId: string | null): Date | null {
+/** When the subagent `hostAgentId` of the session, or with null the whole session, last did something as its host shows it; null when it cannot tell. */
+export function lastActive(source: ActivitySource | undefined, session: Session | null, hostAgentId: string | null): Date | null {
   if (source === undefined || session === null) return null;
   try {
     const at = source.probe(session.host, { projectDir: source.projectDir, hostSessionId: session.hostSessionId, hostAgentId });

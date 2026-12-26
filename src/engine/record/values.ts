@@ -19,6 +19,8 @@ export const ABANDONED = "abandoned";
 export const TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, DONE, "failed", ABANDONED] as const;
 /** The states a feature branch takes; its closed is GitHub's, closed without a merge. */
 export const FEATURE_STATES = [OPEN, APPROVED, "pr_open", MERGED, CLOSED, ABANDONED] as const;
+/** The feature branch states not yet merged, closed or abandoned. */
+export const OPEN_FEATURE_STATES = [OPEN, APPROVED, "pr_open"] as const;
 /**
  * The states an event written before schema version 31 sets, and the one each now reads as. The
  * record keeps those events as they are; reading one maps its state, so a rebuild gives the rows
@@ -190,6 +192,18 @@ export const LIVE_PENDING_CHANGE_STATES = ["sending", "waiting", "conflict"] as 
 /** The states of the Human's change to a mirrored issue: the live ones, then how it was settled. */
 export const PENDING_CHANGE_STATES = [...LIVE_PENDING_CHANGE_STATES, "applied", "applied_in_part", "refused", "superseded", "discarded"] as const;
 export type PendingChangeState = (typeof PENDING_CHANGE_STATES)[number];
+/** Where the name tmb shows and routes by came from. */
+export const SESSION_NAME_SOURCES = ["host", "tmb", "user"] as const;
+export type SessionNameSource = (typeof SESSION_NAME_SOURCES)[number];
+/** What a message between sessions is. */
+export const MESSAGE_KINDS = ["notice", "request", "answer"] as const;
+export type MessageKind = (typeof MESSAGE_KINDS)[number];
+/** The states of a message: a notice's two, then a request's, by A2A's names; an answer has none. The schema checks that a state fits its kind. */
+export const MESSAGE_STATES = ["active", "lifted", "submitted", "working", "completed", "canceled", "failed", "rejected"] as const;
+export type MessageState = (typeof MESSAGE_STATES)[number];
+/** Why news was delivered to a session. */
+export const DELIVERY_RULES = ["only_open", "named", "doing", "worked", "label", "all", "handed_over", "waits_for_other", "counted"] as const;
+export type DeliveryRule = (typeof DELIVERY_RULES)[number];
 /** Whose figure an amount of money is (trustmybot/tmb#949). Worked out when it is read and never stored. */
 export const AMOUNT_SOURCES = ["computed", "estimate", "vendor_reported"] as const;
 export type AmountSource = (typeof AMOUNT_SOURCES)[number];

@@ -6,6 +6,7 @@ import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_AD
 import { hasProject, hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName, startsRole } from "../../engine/index.ts";
 import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "../updates/index.ts";
+import { connectionsOf } from "./connections.ts";
 import { skillFolderAdvice } from "./skill-advice.ts";
 import { skillReaders } from "./skill-hosts.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
@@ -111,16 +112,18 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   }
 
   private answer(event: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null, opensPlanner: boolean): number {
+    // Which sessions are open, asked only when there is news to share among them.
+    const signs = { activity: activityProbeOf(HOST_ADAPTERS), connections: (projectDir: string) => connectionsOf(this.runtime.updater())(projectDir) };
     const run =
       opensPlanner
         ? {
             ...this.runtime.hookRun(),
+            ...signs,
             feedback: this.runtime.feedbackEnvironment([adapter]),
             refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText, sync),
             doctor: (projectDir: string, startingSession: string | null) => this.doctorLine(projectDir, startingSession, adapter),
-            activity: activityProbeOf(HOST_ADAPTERS),
           }
-        : { ...this.runtime.hookRun(), updateNotice: () => this.updateNotice() };
+        : { ...this.runtime.hookRun(), ...signs, updateNotice: () => this.updateNotice() };
     const reply = adapter.answerHook(event, stdinText, run);
     const { stdout, stderr, exitCode } = typeof reply === "string" ? { stdout: reply, stderr: "", exitCode: 0 } : reply;
     // An empty answer means nothing to say, such as an allow: the host goes on as it would without tmb.
