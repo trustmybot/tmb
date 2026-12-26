@@ -6,6 +6,7 @@ import { type Actor, type Message, type MessageState, PLANNER_ROLE, type Session
 import { addressOf, type ListedSession, listSessions, oneWordName, readHostNames, type SessionNames } from "./addresses.ts";
 import { changeLines, POST_RULES, takeOutsideChanges } from "./outside-changes.ts";
 import { NOT_THE_USER } from "./message-news.ts";
+import { isHolderGone, messageSteps, readersOf, sessionsNow } from "./message-reads.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 import { takePendingNews } from "./pending-news.ts";
 import { routeOutsideChanges } from "./routing.ts";
@@ -313,12 +314,7 @@ export class MessageActs {
   private knowing({ id, aboutEvent }: Message): string[] {
     const { deliveries } = this.store;
     const told = [...deliveries.ofMessage(id), ...(aboutEvent === null ? [] : deliveries.ofEvents([aboutEvent]))].filter(({ toldAt }) => toldAt !== null);
-    return this.sessionsNow([...told, ...this.store.history(id).map(({ actor }) => ({ sessionId: sessionOfActor(actor) }))]);
-  }
-
-  /** The sessions these name, each once, or those that carry them on after a clear. */
-  private sessionsNow(named: readonly { sessionId: string | null }[]): string[] {
-    return unique(named.map(({ sessionId }) => sessionId && this.store.sessions.newestOf(sessionId)));
+    return sessionsNow(this.store, [...told, ...this.store.history(id).map(({ actor }) => ({ sessionId: sessionOfActor(actor) }))]);
   }
 
   /** Delivers the message's newest act to these sessions, but for the one that made it. */
@@ -340,9 +336,7 @@ export class MessageActs {
   private shownAll(messages: readonly Message[], isOpen: (session: string) => boolean): ShownMessage[] {
     const lines = changeLines(this.store, unique(messages.map(({ aboutEvent }) => aboutEvent)));
     return messages.map((message) => {
-      const deliveries = this.store.deliveries.ofMessage(message.id);
-      const read = this.sessionsNow(deliveries.filter(({ toldAt }) => toldAt !== null));
-      const unread = this.sessionsNow(deliveries).filter((session) => !read.includes(session));
+      const { read, unread } = readersOf(this.store, message.id);
       return {
         id: message.id,
         thread: message.threadId,
@@ -353,7 +347,7 @@ export class MessageActs {
         ...(message.issueId === null ? {} : { issue_id: message.issueId }),
         ...(message.state === null ? {} : { state: message.state }),
         ...(message.heldBy === null ? {} : { held_by: this.name(message.heldBy) }),
-        ...(message.state === "working" && !isOpen(message.heldBy!) ? { holder_gone: true as const } : {}),
+        ...(isHolderGone(message, isOpen) ? { holder_gone: true as const } : {}),
         sent_at: message.createdAt,
         read_by: read.map((session) => this.name(session)),
         unread_by: unread.map((session) => this.name(session)),
@@ -362,15 +356,14 @@ export class MessageActs {
   }
 
   private stepsOf(id: string): Step[] {
-    return this.store
-      .history(id)
+    return messageSteps(this.store, id)
       .slice(1)
-      .map(({ at, actor, data: { state, held_by, to_session, why } }) => ({
+      .map(({ at, by, state, heldBy, to, why }) => ({
         at,
-        by: this.name(sessionOfActor(actor)!),
+        by: this.name(by),
         ...(state === undefined ? {} : { state }),
-        ...(typeof held_by === "string" ? { held_by: this.name(held_by) } : {}),
-        ...(typeof to_session === "string" ? { to: this.name(to_session) } : {}),
+        ...(heldBy === undefined ? {} : { held_by: this.name(heldBy) }),
+        ...(to === undefined ? {} : { to: this.name(to) }),
         ...(why === undefined ? {} : { why }),
       }));
   }

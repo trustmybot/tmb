@@ -1,0 +1,203 @@
+// The Messages page's reads: the threads between planner sessions with their filters, and one thread in order with what happened to
+// each message, read from a record the engine's own acts wrote.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { MessageEvent, MessageThread } from "../../../src/dashboard/record/index.ts";
+import { MessagesRecord } from "./messages-record.ts";
+
+setDefaultTimeout(30_000);
+
+const RECORD_ID = /[0-7][0-9A-HJKMNP-TV-Z]{25}/;
+
+let record: MessagesRecord;
+
+beforeEach(() => {
+  record = new MessagesRecord();
+  for (const name of ["alpha", "beta", "gamma"]) record.open(name);
+});
+afterEach(() => record.close());
+
+type Session = MessageThread["sender"];
+const names = (sessions: readonly Session[]) => sessions.map(({ address, host }) => address ?? host);
+const told = ({ kind, by, to, why }: MessageEvent) => [kind, by.address, to?.address ?? null, why];
+const titles = (query?: string) => record.list(query).rows.map(({ title }) => title);
+
+describe("a thread", () => {
+  test("of a notice says who read it and who has not, and that it was lifted, by whom and why", () => {
+    const { id } = record.as("alpha").notice("Hold merges into dev\n\nThe build is red.");
+    record.tell("beta");
+    expect(record.thread(id)).toMatchObject({ title: "Hold merges into dev", kind: "notice", state: "active", to: null, holder: null, issue: null });
+    expect(record.detail(id)!.messages.map(({ read_by, unread_by }) => [names(read_by), names(unread_by)])).toEqual([[["beta"], ["gamma"]]]);
+    record.as("alpha").end(id, "The build is green");
+    const { thread, messages } = record.detail(id)!;
+    expect(thread.state).toBe("lifted");
+    expect(names(messages[0]!.read_by)).toEqual(["beta"]);
+    expect(messages[0]!.text).toBe("Hold merges into dev\n\nThe build is red.");
+    expect(messages[0]!.events.map(told)).toEqual([["lifted", "alpha", null, "The build is green"]]);
+  });
+
+  test("of a request to all has its messages and what happened to them in the order they were recorded", () => {
+    const issue = record.issue("Lint tests fail");
+    const { id } = record.as("alpha").request("The test job fails. Who can fix it?", undefined, issue);
+    record.tell("beta", "gamma");
+    record.as("beta").claim({ message: id });
+    record.as("beta").handOver({ message: id }, "gamma");
+    record.as("gamma").answer(id, "Fixed: two files had no timeout.");
+    record.tell("alpha");
+    const { thread, messages } = record.detail(id)!;
+    expect(thread).toMatchObject({ kind: "request", state: "completed", to: null, issue: { id: issue, title: "Lint tests fail" } });
+    expect(names(thread.sessions).sort()).toEqual(["alpha", "beta", "gamma"]);
+    expect(messages.map(({ sender, text }) => [sender.address, text])).toEqual([["alpha", "The test job fails. Who can fix it?"], ["gamma", "Fixed: two files had no timeout."]]);
+    expect(messages[0]!.events.map(told)).toEqual([["claimed", "beta", null, null], ["handed_over", "beta", "gamma", null], ["done", "gamma", null, null]]);
+    const inOrder = messages.flatMap((message) => [message, ...message.events]).sort((a, b) => a.place - b.place);
+    expect(inOrder.map((entry) => ("kind" in entry ? entry.kind : entry.sender.address)).slice(0, 3)).toEqual(["alpha", "claimed", "handed_over"]);
+    expect(names(messages[1]!.read_by)).toContain("alpha");
+  });
+
+  test("of a request to one session names it, and one it declined says why", () => {
+    const { id } = record.as("alpha").request("Review the schema draft", "beta");
+    expect(record.thread(id)).toMatchObject({ to: { address: "beta", host: "claude-code" }, state: "submitted" });
+    record.as("beta").end(id, "No time today");
+    const { thread, messages } = record.detail(id)!;
+    expect(thread.state).toBe("rejected");
+    expect(messages[0]!.events.map(told)).toEqual([["declined", "beta", null, "No time today"]]);
+  });
+
+  test("of a request its sender took back says it was withdrawn", () => {
+    const { id } = record.as("alpha").request("Who has the price list?");
+    record.as("alpha").end(id, "Found it");
+    expect(record.thread(id).state).toBe("canceled");
+    expect(record.detail(id)!.messages[0]!.events.map(told)).toEqual([["withdrawn", "alpha", null, "Found it"]]);
+  });
+
+  test("of a request its holder gave up says so, with the reason", () => {
+    const { id } = record.as("alpha").request("Who can review this?");
+    record.as("beta").claim({ message: id });
+    record.as("beta").end(id, "It needs a Windows machine");
+    expect(record.thread(id).state).toBe("failed");
+    expect(record.detail(id)!.messages[0]!.events.map(told).at(-1)).toEqual(["given_up", "beta", null, "It needs a Windows machine"]);
+  });
+
+  test("whose holder is no longer open says so", () => {
+    const { id } = record.as("alpha").request("Who can review this?");
+    record.as("beta").claim({ message: id });
+    expect(record.thread(id).holder_gone).toBe(false);
+    record.disconnect("beta");
+    expect(record.thread(id)).toMatchObject({ state: "working", holder: { address: "beta" }, holder_gone: true });
+    expect(record.list().rows[0]!.holder_gone).toBe(true);
+  });
+
+  test("shows a session that a clear ended as the one that carries it on", () => {
+    const { id } = record.as("alpha").request("Who can review this?");
+    record.tell("beta");
+    record.as("beta").claim({ message: id });
+    record.clear("beta", "beta again");
+    const { thread, messages } = record.detail(id)!;
+    expect(thread).toMatchObject({ holder: { address: "beta" }, holder_gone: false });
+    expect(names(messages[0]!.read_by)).toEqual(["beta"]);
+    expect(names(messages[0]!.unread_by)).toEqual(["gamma"]);
+  });
+
+  test("shows a session with no address by its host, never by its id", () => {
+    const { id } = record.as("alpha").notice("Hold merges");
+    record.open("nameless", null, "codex");
+    record.tell("nameless");
+    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex" }]);
+  });
+
+  test("the record does not hold is null, and an answer's id names no thread", () => {
+    const { id } = record.as("alpha").request("Who can review this?");
+    record.as("beta").claim({ message: id });
+    record.as("beta").answer(id, "Reviewed");
+    expect(record.detail(record.detail(id)!.messages[1]!.id)).toBeNull();
+    expect(record.detail("01M00000000000000000000000")).toBeNull();
+  });
+});
+
+describe("a claimed outside change", () => {
+  test("is named by the item's title and what changed, linked to the item, with no record id", () => {
+    const issue = record.issue('Export: the "fast" path');
+    const id = record.as("beta").claim({ change: record.comment({ issue_id: issue }, "Please look at this") }).id;
+    const { thread, messages } = record.detail(id)!;
+    expect(thread).toMatchObject({ kind: "request", state: "working", holder: { address: "beta" }, issue: { id: issue, title: 'Export: the "fast" path' } });
+    expect(messages[0]!.changed).toEqual({ kind: "issue", id: issue, title: 'Export: the "fast" path' });
+    expect(messages[0]!.text).toContain("Please look at this");
+    expect(thread.title).toBe(`Export: the "fast" path: ${messages[0]!.text}`);
+    for (const text of [thread.title, messages[0]!.text]) expect(text).not.toMatch(RECORD_ID);
+    expect(messages[0]!.text).not.toMatch(/syncer|\d{4}-\d\d-\d\dT/);
+    expect(messages[0]!.events.map(told)[0]).toEqual(["claimed", "beta", null, null]);
+  });
+
+  test("on a pull request is named by the pull request, and is about no issue", () => {
+    const pull = record.pullRequest("Add the export", 7);
+    const { id } = record.as("beta").claim({ change: record.comment({ pull_request_id: pull }, "Looks good") });
+    const { thread, messages } = record.detail(id)!;
+    expect(messages[0]!.changed).toEqual({ kind: "pull_request", id: pull, title: "Add the export" });
+    expect(thread.title).toStartWith("Add the export: ");
+    expect(thread.title).not.toMatch(/github\.com|feature branch/);
+    expect(thread.title).not.toMatch(RECORD_ID);
+    expect(thread.issue).toBeNull();
+  });
+
+  test("handed over by a session that had not claimed it says to whom", () => {
+    const change = record.comment({ issue_id: record.issue("Export") }, "Please look");
+    record.hear("alpha");
+    const { id } = record.as("alpha").handOver({ change }, "gamma");
+    const { thread, messages } = record.detail(id)!;
+    expect(messages[0]!.events.map(told)[0]).toEqual(["handed_over", "alpha", "gamma", null]);
+    expect(thread.to?.address ?? thread.holder?.address).toBe("gamma");
+  });
+});
+
+describe("the list", () => {
+  /** Each a moment after the one before, so the order is by time alone. */
+  const at = (minute: number, act: () => void) => record.store.backdated(`2026-12-20T10:${String(minute).padStart(2, "0")}:00.000Z`, act);
+  let issue: string;
+
+  beforeEach(() => {
+    issue = record.issue("Lint tests fail");
+    let review = "";
+    at(1, () => void (review = record.as("alpha").request("Review the schema draft", "beta").id));
+    at(2, () => void record.as("gamma").notice("Hold merges into dev"));
+    at(3, () => void record.as("gamma").request("Fix the lint tests\n\nThe needle is here.", undefined, issue));
+    at(4, () => void record.as("beta").claim({ message: review }));
+  });
+
+  test("has the thread with the newest message or change first", () => {
+    expect(titles()).toEqual(["Review the schema draft", "Fix the lint tests", "Hold merges into dev"]);
+    expect(record.list()).toMatchObject({ matching: 3, total: 3 });
+  });
+
+  test.each([
+    ["kind=notice", ["Hold merges into dev"]],
+    ["state=working", ["Review the schema draft"]],
+    ["state=submitted", ["Fix the lint tests"]],
+    ["session=beta", ["Review the schema draft"]],
+    ["session=gamma", ["Fix the lint tests", "Hold merges into dev"]],
+    ["session=gamma&kind=request", ["Fix the lint tests"]],
+    ["q=NEEDLE", ["Fix the lint tests"]],
+    ["q=nowhere", []],
+  ])("keeps the threads that %s finds", (query, found) => {
+    expect(titles(query)).toEqual(found);
+    expect(record.list(query)).toMatchObject({ matching: found.length, total: 3 });
+  });
+
+  test("keeps the threads about an issue: a request that names it, and a claimed change on it", () => {
+    const { id } = record.as("beta").claim({ change: record.comment({ issue_id: issue }, "Please look") });
+    const found = record.list(`issue=${issue}`).rows;
+    expect(found.map((thread) => thread.id)).toEqual([id, record.list("q=needle").rows[0]!.id]);
+  });
+
+  test("offers the menus the values of every thread the search leaves, whatever the other filters keep", () => {
+    expect(record.list("kind=notice").offered.map(({ kind }) => kind).sort()).toEqual(["notice", "request", "request"]);
+    expect(record.list("q=needle&kind=notice").offered).toHaveLength(1);
+  });
+
+  test("comes in pages", () => {
+    const { rows } = record.list("", 2);
+    expect(rows.map(({ title }) => title)).toEqual(["Hold merges into dev"]);
+  });
+});
+
+test("a record with no messages has no threads", () => {
+  expect(record.list()).toEqual({ rows: [], matching: 0, total: 0, offered: [] });
+});
