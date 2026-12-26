@@ -18,8 +18,8 @@ const HOUR = 60 * 60_000;
 const before = (ms: number): string => new Date(T0.getTime() - ms).toISOString();
 const now = () => T0;
 const useModel = (model = "a"): void => withStore((store) => openSplitSession(store, model));
-/** What a copy notes it looked for once these models were used, at a provider not named. */
-const lookedFor = (...models: string[]) => [{ provider: null, models }];
+/** What a copy notes it looked for once these models were used, with no provider named. */
+const lookedFor = (...models: string[]) => [{ vendor: null, models }];
 /** An ended run that used these input tokens of model `a`, not split. */
 const olderRun = (inputTokens: number): string =>
   withStore((store) => store.appendRun({ kind: "tmb", source: "lifecycle" }, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [totals("a", inputTokens)] }));
@@ -201,12 +201,104 @@ describe("startPriceCopy", () => {
     expect(start().started).toBe(false);
   });
 
-  test("a model looked for at one provider is new at another, whose rows price it", () => {
+  /** Whether a copy starts once model `a` is used through `provider`, when a good copy looked for it at these vendors. */
+  const startsAt = (provider: string | null, ...vendors: (string | null)[]): boolean => {
+    withStore((store) => store.setSessionProvider("claude-code", "used-a", provider));
+    setState({ ...copied(MINUTE), lookedFor: vendors.map((vendor) => ({ vendor, models: ["a"] })) });
+    return start().started;
+  };
+
+  test("a model looked for at one vendor is new at another, by whichever word the host names it", () => {
     useModel();
-    setState(copied(MINUTE, "a"));
-    withStore((store) => store.setSessionProvider("claude-code", "used-a", "openrouter"));
-    expect(start().started).toBe(true);
+    expect(startsAt("firstParty", "openai")).toBe(true);
+    expect(startsAt("anthropic", "openai", "anthropic")).toBe(false);
+    expect(startsAt("firstParty", "anthropic")).toBe(false);
+    expect(startsAt("openai", "none")).toBe(true);
   });
+
+  test("a model looked for with no provider named is not new at its vendor, but at OpenRouter, which spells ids its own way", () => {
+    useModel();
+    expect(startsAt("anthropic", null)).toBe(false);
+    expect(startsAt("openrouter", null)).toBe(true);
+    expect(startsAt("openrouter", null, "openrouter")).toBe(false);
+  });
+
+  test("a model used with no provider named is new only when no copy looked for it", () => {
+    useModel();
+    expect(startsAt(null, "none")).toBe(false);
+    expect(startsAt(null, "anthropic")).toBe(false);
+    expect(startsAt(null)).toBe(true);
+  });
+
+  test("a model of a provider that is no vendor of the price list starts none", () => {
+    useModel();
+    for (const provider of ["local", "tmb_local_1f", "bedrock"]) expect({ provider, started: startsAt(provider) }).toEqual({ provider, started: false });
+  });
+
+  test("a copy adds what it looked for to what earlier ones did, so a model that left the record and comes back is not new", async () => {
+    useModel();
+    setState({ ...copied(MINUTE), lookedFor: [{ vendor: "openai", models: ["left"] }, { vendor: null, models: ["b"] }] });
+    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price()] }) })).toMatchObject({ ok: true });
+    expect(state().lookedFor).toEqual([{ vendor: "openai", models: ["left"] }, { vendor: null, models: ["a", "b"] }]);
+    useModel("left");
+    withStore((store) => store.setSessionProvider("claude-code", "used-left", "openai"));
+    expect(start().started).toBe(false);
+  });
+
+  test("a run of a model looked for at another vendor gets a copy at once, and its amount at its own vendor's price", async () => {
+    useModel();
+    withStore((store) => store.setSessionProvider("claude-code", "used-a", "openai"));
+    const listed = [price({ vendor: "openai" }), price({ vendor: "openrouter", model: "maker/a", amount: 4 })];
+    expect(await copyPrices(dir, { now: () => new Date(before(MINUTE)), fetch: priceFetch({ prices: listed }) })).toMatchObject({ ok: true, added: { rows: 1 } });
+    const actor = { kind: "tmb", source: "lifecycle" } as const;
+    const run = withStore((store) => store.appendRun(actor, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [splitUsage("a")] }));
+    withStore((store) => store.runs.setRunProvider(actor, run, "openrouter"));
+    const amount = () => withStore((store) => store.getRun(run)!.amount);
+    expect(amount()).toMatchObject({ lines: [], missing: [{ model: "a", why: "no_price" }] });
+    expect(start().started).toBe(true);
+    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: listed }) })).toMatchObject({ ok: true, added: { rows: 1 } });
+    expect(amount()).toMatchObject({ lines: [{ model: "a", low: 0.00002, high: 0.00002 }], missing: [] });
+  });
+
+  /** The provider a run holds at its stop, at each start, and the one its host's report gives it. */
+  const REPORTED_LATER = {
+    "a local model on Codex": { atStop: (n: number) => `tmb_local_${n}`, reported: "local", starts: 0 },
+    "a local model on Claude Code": { atStop: () => null, reported: "local", starts: 1 },
+    "a vendor's model on Claude Code": { atStop: () => null, reported: "anthropic", starts: 1 },
+    "a vendor's model on Claude Code, by its other word": { atStop: () => "firstParty", reported: "anthropic", starts: 1 },
+  };
+  for (const [name, { atStop, reported, starts }] of Object.entries(REPORTED_LATER)) {
+    for (const ends of ["before", "after"] as const) {
+      test(`${name}, started three times with its provider changed by the report, starts ${starts} when the copy ends ${ends} the report`, async () => {
+        useModel("old");
+        setState(copied(MINUTE, "old"));
+        let copies = 0;
+        let clock = T0.getTime();
+        const startWhenDue = (): boolean => {
+          clock += MINUTE;
+          const started = startPriceCopy(dir, { command: ["/bin/tmb"], now: () => new Date(clock), spawn: () => 7 });
+          if (started) copies += 1;
+          return started;
+        };
+        const copy = async () => {
+          clock += MINUTE;
+          expect(await copyPrices(dir, { now: () => new Date(clock), fetch: priceFetch({ prices: [price({ model: "old" })] }) })).toMatchObject({ ok: true });
+        };
+        for (let n = 1; n <= 3; n += 1) {
+          const actor = { kind: "tmb", source: "lifecycle" } as const;
+          const run = withStore((store) => store.appendRun(actor, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [splitUsage("a")] }));
+          const provider = atStop(n);
+          if (provider !== null) withStore((store) => store.runs.setRunProvider(actor, run, provider));
+          const atItsStop = startWhenDue();
+          if (atItsStop && ends === "before") await copy();
+          withStore((store) => store.runs.setRunProvider(actor, run, reported));
+          const atItsReport = startWhenDue();
+          if ((atItsStop && ends === "after") || atItsReport) await copy();
+        }
+        expect(copies).toBe(starts);
+      });
+    }
+  }
 
   test("a state that names no models it looked for starts one early copy", () => {
     useModel();

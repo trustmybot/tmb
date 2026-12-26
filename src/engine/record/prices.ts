@@ -2,7 +2,7 @@
 // exchange days, only ever added. They copy a public file, so they are not events and a rebuild
 // leaves them alone.
 import type { Actor } from "./actor.ts";
-import { type Amount, amountOf, type PriceRow, rowsServing } from "./amounts.ts";
+import { type Amount, amountOf, NO_VENDOR, type PriceRow, rowsServing, vendorOf } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
 import { lacksSplit, type ModelUsage, runCostOf, withParts } from "./usage.ts";
 
@@ -14,10 +14,12 @@ export type PublishedPrices = { prices: PublishedPrice[]; days: ExchangeDay[] };
 
 /** How many price rows and exchange days a copy added. */
 export type PricesAdded = { rows: number; days: number };
-/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied, and only the search for older usage's split failed. `lookedFor` is the used models whose prices the last good copy looked for: a model not in it was used since. */
-export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null; lookedFor: UsedModels[] };
+/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied, and only the search for older usage's split failed. `lookedFor` is every model whose prices a good copy looked for. */
+export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null; lookedFor: LookedForModels[] };
 /** The exact ids of the models one provider served, null for a provider not named: it decides whose rows price them. */
 export type UsedModels = { provider: string | null; models: string[] };
+/** The exact ids of the models a good copy looked for as one vendor served them, as `vendorOf` gives it: a host's word for a provider may change within one run, or be a new one at each. */
+export type LookedForModels = { vendor: string | null; models: string[] };
 
 /** An ended run or session and its cost. `host` and `hostSessionId` are null on a run that names none. */
 export type EndedUsage = { of: "run" | "session"; id: string; host: string | null; hostSessionId: string | null; startedAt: string; endedAt: string; cost: ModelUsage[] };
@@ -100,6 +102,33 @@ function toPriceRow(row: StoredPrice): PriceRow {
     currency: row.currency,
     validFrom: row.valid_from,
   };
+}
+
+/** What good copies looked for once one has looked for `used` too: a pair is never taken out, so one that leaves the record and comes back is not new. */
+export function withLookedFor(held: readonly LookedForModels[], used: readonly UsedModels[]): LookedForModels[] {
+  const byVendor = new Map<string | null, Set<string>>();
+  for (const { vendor, models } of [...held, ...used.map(({ provider, models }) => ({ vendor: vendorOf(provider), models }))]) {
+    byVendor.set(vendor, new Set([...(byVendor.get(vendor) ?? []), ...models]));
+  }
+  return [...byVendor].map(([vendor, models]) => ({ vendor, models: [...models].sort() }));
+}
+
+/**
+ * Whether a model was used that no good copy looked for at its vendor. A provider the host names only after a
+ * run's stop makes no model new: with none named, a model looked for at any vendor is not new, as each copy brings
+ * the rows of its exact id at every vendor. For the same reason one looked for with none named is not new at a vendor
+ * named later, but at OpenRouter, whose own spelling of an id is looked for only there. A model of no vendor is never new.
+ */
+export function usesNewModel(held: readonly LookedForModels[], used: readonly UsedModels[]): boolean {
+  const vendorsOf = new Map<string, Set<string | null>>();
+  for (const { vendor, models } of held) for (const model of models) vendorsOf.set(model, (vendorsOf.get(model) ?? new Set()).add(vendor));
+  const isNew = (model: string, vendor: string | null): boolean => {
+    const lookedAt = vendorsOf.get(model);
+    if (vendor === NO_VENDOR) return false;
+    if (lookedAt === undefined) return true;
+    return vendor !== null && !lookedAt.has(vendor) && (vendor === "openrouter" || !lookedAt.has(null));
+  };
+  return used.some(({ provider, models }) => models.some((model) => isNew(model, vendorOf(provider))));
 }
 
 export class PriceRepository {

@@ -120,7 +120,7 @@ describe("addPrices", () => {
 test("the copy's state is empty before the first try, then what was last noted, and is no event", () => {
   const s = storeUsing();
   expect(s.prices.copyState()).toEqual({ readAt: null, triedAt: null, failure: null, lookedFor: [] });
-  const noted = { readAt: null, triedAt: PRICED_AT, failure: "down", lookedFor: [{ provider: null, models: ["a"] }] };
+  const noted = { readAt: null, triedAt: PRICED_AT, failure: "down", lookedFor: [{ vendor: null, models: ["a"] }] };
   s.prices.setCopyState(noted);
   expect(s.prices.copyState()).toEqual(noted);
   expect(s.newestEventId()).toBeNull();

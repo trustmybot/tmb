@@ -109,7 +109,7 @@ test("an adapter that cannot read its input, or names no project, starts nothing
 
 const T0 = "2026-12-21T09:00:00.000Z";
 /** The last copy, minutes before T0 and good, looked for the one model used so far. */
-const copiedMinutesAgo = (): void => record.store.prices.setCopyState({ readAt: "2026-12-21T08:55:00.000Z", triedAt: "2026-12-21T08:55:00.000Z", failure: null, lookedFor: [{ provider: null, models: ["a"] }] });
+const copiedMinutesAgo = (): void => record.store.prices.setCopyState({ readAt: "2026-12-21T08:55:00.000Z", triedAt: "2026-12-21T08:55:00.000Z", failure: null, lookedFor: [{ vendor: null, models: ["a"] }] });
 
 /** Each host's events that end a run or a session. */
 const ENDS = [
