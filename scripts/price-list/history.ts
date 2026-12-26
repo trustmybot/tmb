@@ -150,7 +150,19 @@ async function walkBack({ vendor, candidates, firstRead, copies, read, concerns,
     }
     readable++;
     const listed = new Map(page.listed.map((l) => [keyId(l.key), l.steps]));
+    /** Whether the copy shows another amount for the price this one is worked out from. That ends this one too, even where the copy says nothing of it. */
+    const hasOtherBase = ({ earliest, oldestAgreeing }: Candidate): boolean => {
+      const base = page.baseOf?.(earliest);
+      const steps = base && listed.get(keyId(base));
+      if (!steps) return false;
+      const today = candidates.get(keyId(base))?.earliest.amount;
+      return today == null || !listsThroughout(steps, today, copy.time, oldestAgreeing?.time ?? firstRead);
+    };
     for (const [id, candidate] of open) {
+      if (hasOtherBase(candidate)) {
+        candidate.endedAt = copy.time;
+        continue;
+      }
       const steps = listed.get(id);
       if (!steps && (!listsAll || page.isSilentOn?.(candidate.earliest))) continue;
       if (listsThroughout(steps ?? [], candidate.earliest.amount!, copy.time, candidate.oldestAgreeing?.time ?? firstRead)) candidate.oldestAgreeing = copy;

@@ -126,7 +126,8 @@ Copies of these vendors' pages count as one series in the same way, whatever the
 | xAI | The page's HTML, the [models page](https://docs.x.ai/developers/models), which had the prices before, and the pricing page at docs.grok.com |
 
 - **Older layouts.** Their readers also know the layouts the copies had before. xAI's HTML until July 2026 held the prices in its data, where the higher price of a long prompt stands as well.
-- **No evidence.** An xAI copy that does not state a multiplier in today's words says nothing of those prices, and its HTML says nothing of a model it leaves out: neither ends the walk back.
+- **No evidence.** An xAI copy that does not state a multiplier in today's words says nothing of those prices, as long as it shows the standard price they are worked out from at today's amount. xAI's HTML says nothing of a model it leaves out. Neither ends the walk back.
+- **Another standard price.** An xAI copy that shows another standard price ends the walk back for its batch, priority and US prices too, whatever it says of the multipliers.
 - **Z.ai's ids.** They are today's, also for an old copy: a price counts only where it matches a row the file already has.
 
 - **Example.** Copies of December 1, 6 and 11 all list $4. One row is added, valid from the copy of December 1.

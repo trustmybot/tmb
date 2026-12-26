@@ -364,6 +364,42 @@ describe("--history-since", () => {
       expect(new Set(priority)).toEqual(new Set(["2026-10-01T00:00:00.000Z"]));
     });
 
+    describe("a copy that words xAI's multipliers another way", () => {
+      const DAYS = ["20260101000000", "20260201000000", "20260301000000"] as const;
+      const reworded = XAI_PRICING.replace("The 2x multiplier applies", "A 2x multiplier applies").replace("**20% off standard rates**", "**20%-50% off standard rates**").replace("The 1.1x multiplier applies", "A 1.1x multiplier applies");
+      /** The start of each input price of a model for short prompts, by its tier and region, with this page as the copy between two of today's page. */
+      const startsWith = async (between: string, model: string) => {
+        await firstRead();
+        const { added } = await backfill({ [`${XAI}.md`]: { [DAYS[0]]: XAI_PRICING, [DAYS[1]]: between, [DAYS[2]]: XAI_PRICING } }, "2026-01-01");
+        const rows = added.filter((r) => r.model === model && r.kind === "input" && r.prompt_up_to !== null);
+        return Object.fromEntries(rows.map((r) => [`${r.tier}${r.region ? ` ${r.region}` : ""}`, r.valid_from.slice(0, 10)]));
+      };
+      const row = (model: string) => new RegExp(`^\\| \\[?${model.replaceAll(".", "\\.")}.*\\n`, "m");
+      const priced = (page: string, model: string, amount: string) => page.replace(row(model), (line) => line.replace(/\$[\d.]+/, amount));
+
+      test.each([
+        ["grok-4.20-0309-reasoning", ["standard", "priority"]],
+        ["grok-4.7", ["standard", "batch", "priority", "standard us"]],
+      ])("ends each derived price of %s where it shows another standard price", async (model, conditions) => {
+        const between = priced(reworded, model, "$9.00");
+        expect(between).toContain("$9.00");
+        expect(await startsWith(between, model)).toEqual(Object.fromEntries(conditions.map((condition) => [condition, "2026-03-01"])));
+      });
+
+      test("neither moves nor ends one where it shows today's standard price", async () => {
+        expect(await startsWith(reworded, "grok-4.7")).toEqual({ standard: "2026-01-01", batch: "2026-01-01", priority: "2026-01-01", "standard us": "2026-01-01" });
+      });
+
+      test("ends a derived price with the standard one where its table leaves the model out", async () => {
+        expect(await startsWith(reworded.replace(new RegExp(row("grok-4.20-0309-reasoning"), "gm"), ""), "grok-4.20-0309-reasoning")).toEqual({ standard: "2026-03-01", priority: "2026-03-01" });
+      });
+
+      test("ends a derived price where another multiplier makes the same product of another standard price", async () => {
+        const between = priced(XAI_PRICING, "grok-4.20-0309-reasoning", "$0.625").replace("billed at a **2x**", "billed at a **4x**").replace("**2x** standard rates |", "**4x** standard rates |").replace("The 2x multiplier", "The 4x multiplier");
+        expect(await startsWith(between, "grok-4.20-0309-reasoning")).toEqual({ standard: "2026-03-01", priority: "2026-03-01" });
+      });
+    });
+
     test("Z.ai's ids are today's, read once, and the vendor stops when they cannot be read", async () => {
       await firstRead();
       const archive = { "https://docs.z.ai/guides/overview/pricing.md": { "20260105000000": ZAI_PRICING, "20260205000000": ZAI_PRICING } };

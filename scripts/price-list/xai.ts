@@ -4,7 +4,7 @@
 import { parseDollars, round } from "./amounts.ts";
 import { asMarkdown, isHtml } from "./html.ts";
 import { cellText, columns, tableUnder } from "./markdown.ts";
-import { Collector, type Key, type ParsedVendor } from "./types.ts";
+import { Collector, type Key, keyId, type ParsedVendor } from "./types.ts";
 
 /** Redirects to docs.grok.com. */
 export const PRICING_URL = "https://docs.x.ai/developers/pricing.md";
@@ -177,12 +177,14 @@ function htmlPrices(text: string): Price[] {
 
 /**
  * Reads an archived copy: the page in markdown or as HTML. Where it does not state a multiplier in today's words, it
- * says nothing of those prices. Nor does the HTML of a model it leaves out: since December 2026 it shows the newest only.
+ * says nothing of those prices, as long as it shows the standard price they are worked out from. Nor does the HTML of a
+ * model it leaves out: since December 2026 it shows the newest only.
  */
 export function parseArchivedXai(page: string): ParsedVendor {
   const text = asMarkdown(page);
   const prices = !isHtml(page) ? textPrices(text) : page.includes(MODEL_DATA.replaceAll('"', '\\"')) ? dataPrices(page) : htmlPrices(text);
   const out = standard(prices);
+  const shown = new Set(out.result().listed.map(({ key }) => keyId(key)));
   const unread = MULTIPLIED.filter((condition) => {
     try {
       addMultiplied(out, prices, condition, text);
@@ -191,6 +193,9 @@ export function parseArchivedXai(page: string): ParsedVendor {
       return true;
     }
   });
-  const shown = new Set(prices.map((price) => price.model));
-  return { ...out.result(), isSilentOn: (key) => (isHtml(page) && !shown.has(key.model)) || unread.some(({ tier, region }) => key.tier === tier && key.region === region) };
+  const models = new Set(prices.map((price) => price.model));
+  const isUnread = (key: Key): boolean => unread.some(({ tier, region }) => key.tier === tier && key.region === region);
+  const baseOf = (key: Key): Key | null => (key.tier === "standard" && key.region === null ? null : { ...key, tier: "standard", region: null });
+  const showsBase = (key: Key): boolean => shown.has(keyId(baseOf(key) ?? key));
+  return { ...out.result(), baseOf, isSilentOn: (key) => (isHtml(page) && !models.has(key.model)) || (isUnread(key) && showsBase(key)) };
 }
