@@ -1,4 +1,4 @@
-// Schema version 69: a run's stop cause may be `max_budget`, for one that reached the most it may spend, or
+// Schema version 70: a run's stop cause may be `max_budget`, for one that reached the most it may spend, or
 // `input_required`, for one that waits for an answer. `runs.stop_cause` is plain text, so no table or row changes:
 // raising the version keeps an older tmb, whose fold refuses a cause it does not know, from opening the record.
 import type { Database } from "bun:sqlite";

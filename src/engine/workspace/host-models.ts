@@ -21,6 +21,15 @@ export type HostModelRules = {
 
 const hosts = new Map<string, HostModelRules>();
 const names = new Map<string, string>();
+const startOnly = new Set<string>();
+
+/** Records that host `id` gives tmb no way to tell a planner's session its news at each turn, so one hears of it at its start alone. */
+export function registerNewsAtStartOnly(id: string): void {
+  startOnly.add(id);
+}
+
+/** Whether a planner's session on the host is told its news at each turn; true for a host that said nothing. */
+export const hearsAtTurns = (id: string): boolean => !startOnly.has(id);
 
 /** Records the display name of host `id`, for a question that names the host to the Human. */
 export function registerHostName(id: string, name: string): void {

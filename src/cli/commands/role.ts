@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
 import { API_BILLING, DEFAULT_MAX_USD, type RoleChangeResult, type RoleContinueRequest, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
-import { type RoleStartPorts, RoleStarter } from "./role-start.ts";
+import { type RoleStartPorts, type RoleStartPrices, RoleStarter } from "./role-start.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
 
 /** One role's line: its permissions, a granted one marked +, a revoked one listed after a -. */
@@ -101,6 +101,7 @@ export class RoleCommand extends RecordCommand {
     /** The hosts tmb knows; the project's own come from its settings. */
     private readonly adapters: readonly HostAdapter[] = HOST_ADAPTERS,
     private readonly ports: RoleStartPorts = { env: process.env, stdin: process.stdin, readStdin: () => Bun.stdin.text(), once: (signal, listener) => void process.once(signal, listener) },
+    private readonly prices?: RoleStartPrices,
   ) {
     super(context);
   }
@@ -165,7 +166,7 @@ ${JSON_NOTE}`;
     const [action, ...rest] = args;
     if (action !== "start") return super.run(args);
     const asked = startRequest(rest);
-    const starter = new RoleStarter(this.context.output, this.adapters, this.ports);
+    const starter = new RoleStarter(this.context.output, this.adapters, this.ports, this.prices);
     if ("resumed" in asked) return starter.start(this.context.cwd(), asked.resumed);
     const { request, instructions } = asked;
     const prompt = [request.prompt, ...(await this.instructionLines(instructions))].filter((part) => part.trim() !== "").join("\n");

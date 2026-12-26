@@ -1,9 +1,9 @@
-// The planner is told how many of the Human's changes wait and for whom, and once of each that gave way to GitHub's newer change.
+// A planner session is told how many of the user's changes wait and for whom, and once of each that gave way to GitHub's newer change.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, PENDING_NEWS_HEADING, PENDING_NEWS_MAX, runningName, takePendingNews } from "../../../../src/engine/index.ts";
+import { handleEvent, PENDING_NEWS_HEADING, PENDING_NEWS_MAX, routeOutsideChanges, runningName, takePendingNews as takeFor, type TextUnit } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
@@ -13,6 +13,9 @@ const HUMAN: Actor = { kind: "human" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 let project: string;
 let store: Store;
+/** The one planner session of these tests. */
+let session: string;
+const ASKING = { host: "host-a", hostSessionId: "a" } as const;
 
 const open = (): Store => {
   const opened = openCopiedProjectStore(project);
@@ -22,6 +25,7 @@ const open = (): Store => {
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-pending-news-"));
   store = open();
+  session = store.openSession({ ...ASKING, role: "planner" });
 });
 afterEach(() => {
   store.close();
@@ -37,8 +41,12 @@ const mirrored = (more: Record<string, unknown> = {}): string => {
 const keep = (issueId: string, field: string, state: "waiting" | "conflict" = "waiting"): string =>
   store.pendingChanges.keep(HUMAN, { issueId, field, value: field === "state" ? { state: "closed", status: "done" } : "Mine", base: field === "state" ? { state: "open", status: "todo" } : "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state, why: null, theirs: null }).id;
 const supersede = (...ids: string[]): void => ids.forEach((id) => store.pendingChanges.update(SYNCER, id, { state: "superseded", why: "GitHub's change is newer, so its value stands" }));
-const start = () => handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
-const turn = () => handleEvent({ type: "planner-turn", projectDir: project }).context;
+const start = () => handleEvent({ type: "session-start", projectDir: project, ...ASKING, unattended: false }).context;
+const turn = () => handleEvent({ type: "planner-turn", projectDir: project, ...ASKING }).context;
+const takePendingNews = (on: Store, atStart: boolean, budget?: number, unit?: TextUnit): string => {
+  routeOutsideChanges(on, session);
+  return takeFor(on, session, atStart, budget, unit);
+};
 const listed = (text: string) => text.split("\n").filter((line) => line.startsWith("- "));
 const COUNT = `Waiting for the user's answer: 1. Waiting for GitHub: 1. \`${runningName()} sync pending\` lists them. Ask the user to answer there, in their own terminal; you cannot answer or take one back yourself.`;
 
@@ -68,7 +76,7 @@ test("an edit on its way is no news and is not counted; it is once it waits", ()
   expect(turn()).toContain("Waiting for the user's answer: 0. Waiting for GitHub: 1.");
 });
 
-test("a change that gave way is named once with its field and issue, whichever of two sessions asks, and again at no start or resume", () => {
+test("a change that gave way is named once with its field and issue, whichever of two connections asks, and again at no start or resume", () => {
   const id = mirrored();
   const changes = [keep(id, "title"), keep(id, "state")];
   start();

@@ -17,7 +17,7 @@ function projectWith(state: Partial<PriceCopyState>, model: string | null = "a")
   const project = newRecord().dir;
   withStore(project, (store) => {
     if (model !== null) openSplitSession(store, model);
-    store.prices.setCopyState({ readAt: null, triedAt: null, failure: null, ...state });
+    store.prices.setCopyState({ readAt: null, triedAt: null, failure: null, lookedFor: [], dueFor: [], ...state });
   });
   return project;
 }
@@ -33,14 +33,14 @@ test("a file that cannot be read for over 7 days is one warning with the last fa
   expect(finding).toMatchObject({ scope: "project", status: "warn", fix: { say: "`tmb sync prices` copies them now" } });
   expect(finding!.summary).toBe(`the vendors' prices are old: last copied ${before(7 * DAY)}; the last try failed: could not read the price file: the answer was 503`);
 
-  withStore(project, (store) => store.prices.setCopyState({ readAt: before(0), triedAt: before(0), failure: null }));
+  withStore(project, (store) => store.prices.setCopyState({ readAt: before(0), triedAt: before(0), failure: null, lookedFor: [], dueFor: [] }));
   expect(pricesFindings(project, later)).toEqual([]);
 });
 
 test("a file never read is a warning only after a failed try", () => {
   const project = projectWith({ triedAt: before(DAY), failure: "down" });
   expect(pricesFindings(project).map((finding) => finding.summary)).toEqual(["the vendors' prices were never copied; the last try failed: down"]);
-  withStore(project, (store) => store.prices.setCopyState({ readAt: null, triedAt: null, failure: null }));
+  withStore(project, (store) => store.prices.setCopyState({ readAt: null, triedAt: null, failure: null, lookedFor: [], dueFor: [] }));
   expect(pricesFindings(project)).toEqual([]);
 });
 

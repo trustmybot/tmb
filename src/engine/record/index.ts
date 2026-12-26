@@ -35,6 +35,10 @@ export {
   type SyncRow,
   type ExchangeDay,
   type PriceCopyState,
+  type LookedForModels,
+  type UsedModels,
+  newModels,
+  withLookedFor,
   type PricesAdded,
   type PublishedPrice,
   type PublishedPrices,
@@ -133,16 +137,19 @@ export type { PullRequestLinkSource } from "./values.ts";
 export type { NewPassedCheck } from "./passed-checks.ts";
 export { changeField, changeLabel, type FieldValue, isLive, isReplaced, isSending, isUnderWay, mayBecome, mayHaveLanded, type NewPendingChange, type PendingChange, type PendingChangeUpdate, REPLACED, SENDING_MS, type StateWithStatus } from "./pending-changes.ts";
 export type { RemoteGuard } from "./remote-guards.ts";
-export { OPEN_FEATURE_STATES } from "./values.ts";
 export { type StartOptions, stopDetailOf } from "./runs.ts";
 export type { Question, QuestionOver } from "./questions.ts";
 export { ANSWERED_BY, type AnsweredBy } from "./values.ts";
+export type { Delivery, NewDelivery } from "./deliveries.ts";
+export type { SessionWork, WorkItem } from "./session-work.ts";
+export type { Message, MessageChanges, NewMessage, RequestClaim } from "./messages.ts";
+export { DELIVERY_RULES, type DeliveryRule, MESSAGE_KINDS, MESSAGE_STATES, type MessageKind, type MessageState, SESSION_NAME_SOURCES, type SessionNameSource } from "./values.ts";
 export { LIVE_PENDING_CHANGE_STATES, PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts";
 export type { PullRequestReview } from "./pull-request-reviews.ts";
 export type { FirstRelease, ReleaseLists, RemoteRelease, RemoteTag } from "./releases.ts";
 export { HUMAN, PLANNER_ROLE, REVIEWER, SYNCER, WORKER } from "./actor.ts";
 export { CHECKS_PASSED } from "./failed-check-work.ts";
-export { IN_REVIEW, ISSUE_STATES } from "./values.ts";
+export { IN_REVIEW, ISSUE_STATES, OPEN_FEATURE_STATES } from "./values.ts";
 export { SYNTHETIC_MODEL } from "./usage.ts";
 export { BUSY_TIMEOUT_MS } from "./open.ts";
-export { costUnderModel, LOCAL_PROVIDER } from "./runs.ts";
+export { costUnderModel, LOCAL_PROVIDER, runLastEventAt } from "./runs.ts";

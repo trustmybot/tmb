@@ -1,4 +1,4 @@
-// Schema version 70: a `questions` table, one row per question a role asked the planner in the middle of its run, with its
+// Schema version 71: a `questions` table, one row per question a role asked the planner in the middle of its run, with its
 // answer (trustmybot/tmb#1167). It starts empty, as no older tmb kept one, so no event is written. Nothing here reads
 // today's projection code or lists, so a later change to either never changes this step.
 import type { Database } from "bun:sqlite";

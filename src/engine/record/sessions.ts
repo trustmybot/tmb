@@ -2,20 +2,21 @@
 // it. The host's session hooks open and end it; a tool call opens it when no hook has yet. A resume
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
-import type { Actor } from "./actor.ts";
+import { type Actor, PLANNER_ROLE } from "./actor.ts";
 import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
 import { CLAIMED_RUN_IDS } from "./runs.ts";
 import { type ModelUsage, runCostOf } from "./usage.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
-import type { Billing } from "./values.ts";
+import type { Billing, SessionNameSource } from "./values.ts";
 
 /**
  * A session to open: the host, the host's own id for it, the role its main agent takes, the session that
  * started it, the task or the feature branch in whose task or review worktree it started, if any, the
  * folder it was launched in, relative to the project root, and how its host is billed, each when that is known.
+ * `starting` is true only when the host says that the session starts or is resumed now, not for a later event or tool call of it.
  */
-export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string; launchFolder?: string | null; billing?: Billing | null };
+export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string; launchFolder?: string | null; billing?: Billing | null; starting?: boolean };
 
 /** The key of a session's created event that names the task in whose worktree it started (trustmybot/tmb#802). */
 const STARTED_IN_TASK = "started_in_task";
@@ -23,6 +24,10 @@ const STARTED_IN_TASK = "started_in_task";
 const STARTED_IN_REVIEW = "started_in_review";
 /** The sessions that started in a task's or a review's worktree: no planner's, whatever role their row holds. */
 const STARTED_IN_A_WORKTREE = `EXISTS (SELECT 1 FROM events WHERE events.record_id = sessions.id AND events.type = 'created' AND coalesce(json_extract(events.data, '$.${STARTED_IN_TASK}'), json_extract(events.data, '$.${STARTED_IN_REVIEW}')) IS NOT NULL)`;
+/** The key of a session's updated event that says why its host ended it, given only for a clear, which carries the session on under a new id. */
+const END_REASON = "end_reason";
+/** The sessions that are a planner's own. */
+const IS_PLANNERS = `role = '${PLANNER_ROLE}' AND NOT ${STARTED_IN_A_WORKTREE}`;
 
 export type Session = {
   id: string;
@@ -47,6 +52,13 @@ export type Session = {
   billing: Billing | null;
   /** The provider that serves its main agent's model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
   provider: string | null;
+  /** The name tmb shows and routes by; null on an older row and on a worker's or a reviewer's session. */
+  name: string | null;
+  nameSource: SessionNameSource | null;
+  /** The name as the host last gave it, whatever `name` is. */
+  hostName: string | null;
+  /** The session it took over from after a clear. */
+  continuesId: string | null;
   createdBy: Actor;
   createdAt: string;
   updatedAt: string;
@@ -67,6 +79,10 @@ type SessionRow = {
   launch_folder: string | null;
   billing: Billing | null;
   provider: string | null;
+  name: string | null;
+  name_source: SessionNameSource | null;
+  host_name: string | null;
+  continues_id: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -90,6 +106,10 @@ function toSession(row: SessionRow): Session {
     launchFolder: row.launch_folder,
     billing: row.billing,
     provider: row.provider,
+    name: row.name,
+    nameSource: row.name_source,
+    hostName: row.host_name,
+    continuesId: row.continues_id,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -163,12 +183,20 @@ function legacyCodexBaseline(previous: ModelUsage[] | null, measured: ModelUsage
   }).filter((usage) => TOKEN_COUNTS.some((key) => usage[key] > 0));
 }
 
+/** The session that carries on the one with this id now: the newest of those that took over from it, one after another, each after a clear; itself when none did. */
+export function newestInChain(log: EventLog, id: string): string {
+  const next = log.db.query("SELECT id FROM sessions WHERE continues_id = ?").get(id) as { id: string } | null;
+  return next === null ? id : newestInChain(log, next.id);
+}
+
 export class SessionRepository {
   constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
 
   /**
    * The session's id: its row is made on first sight, started now by this tmb, and an ended one is
    * made active again by clearing its end, its launch folder kept. Opening an active session writes nothing.
+   * One that another carries on after a clear is made active, and ends that link, only by its own start, as
+   * its user resumed it; its host may still send events and tool calls under its id for the other.
    */
   openSession(session: NewSession): string {
     const host = nonBlank("host", session.host);
@@ -176,6 +204,9 @@ export class SessionRepository {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
       if (held !== null) {
+        const next = this.log.db.query("SELECT id FROM sessions WHERE continues_id = ?").get(held.id) as { id: string } | null;
+        if (next !== null && session.starting !== true) return held.id;
+        if (next !== null) this.log.update(sessionActor(held), "session", next.id, { continues_id: null });
         if (held.endedAt !== null) this.log.update(sessionActor(held), "session", held.id, { ended_at: null });
         return held.id;
       }
@@ -193,9 +224,10 @@ export class SessionRepository {
 
   /**
    * Record a cumulative reading with its amount, and optionally end the session under the same write lock;
-   * with "again", an ended session's end moves to now.
+   * with "again", an ended session's end moves to now, and with "clear" its event says that a clear ended it.
+   * With "after", the reading of a session whose end was recorded first is added, and its end stays as it is.
    */
-  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" = false): boolean {
+  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" | "after" = false): boolean {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
       if (held === null || (!end && held.endedAt !== null)) return false;
@@ -205,10 +237,10 @@ export class SessionRepository {
       const merged = legacyCandidate && baseline === null
         ? { cost: held.cost!, delta: [] }
         : reconcileUsage(baseline ?? held.cost, cost);
-      const ending = end === "again" || (end && held.endedAt === null);
+      const ending = end === "again" || ((end === true || end === "clear") && held.endedAt === null);
       if (!ending && merged.delta.length === 0 && baseline === null) return false;
       this.log.update(sessionActor(held), "session", held.id, {
-        ...(ending ? { ended_at: nowIso() } : {}),
+        ...(ending ? { ended_at: nowIso(), ...(end === "clear" ? { [END_REASON]: end } : {}) } : {}),
         ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost, amount: this.prices.amountFor(merged.cost, held.provider) } : {}),
         ...(merged.delta.length > 0 ? { usage_delta: merged.delta } : {}),
       });
@@ -216,9 +248,9 @@ export class SessionRepository {
     });
   }
 
-  /** End a known session, preserving the last measured cost if no reading is available. */
-  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
-    return this.recordUsage(host, hostSessionId, cost, true);
+  /** End a known session, by a clear when `cleared` says so, preserving the last measured cost if no reading is available. */
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared = false): boolean {
+    return this.recordUsage(host, hostSessionId, cost, cleared ? "clear" : true);
   }
 
   /**
@@ -266,6 +298,65 @@ export class SessionRepository {
     });
   }
 
+  /** Names the session, `source` saying where the name came from; refused when another session, open or closed, has the name in any case. Writes nothing when nothing differs. */
+  setName(actor: Actor, id: string, name: string, source: SessionNameSource): void {
+    this.log.transaction(() => {
+      const held = this.getSession(id);
+      if (held === null) throw new Error(`no session ${id}`);
+      if (held.name === name && held.nameSource === source) return;
+      const other = this.log.db.query("SELECT id, name FROM sessions WHERE name = ? COLLATE NOCASE AND id != ?").get(nonBlank("name", name), id) as { id: string; name: string } | null;
+      if (other !== null) throw new Error(`session ${other.id} has the name ${JSON.stringify(other.name)} already, so session ${id} cannot take ${JSON.stringify(name)}`);
+      this.log.update(actor, "session", id, { name, name_source: source });
+    });
+  }
+
+  /** Every name a session has or had, in lower case: one that was used stays that session's in what people wrote. */
+  namesEverUsed(): Set<string> {
+    const rows = this.log.db.query("SELECT DISTINCT json_extract(data, '$.name') AS name FROM events WHERE record_kind = 'session' AND json_extract(data, '$.name') IS NOT NULL").all() as { name: string }[];
+    return new Set(rows.map(({ name }) => name.normalize("NFC").toLowerCase()));
+  }
+
+  /** Keeps the name the host gives the session now, which other sessions may have too; its `name` stays. Writes nothing when it has it. */
+  setHostName(actor: Actor, id: string, hostName: string): void {
+    this.log.transaction(() => {
+      const held = this.getSession(id);
+      if (held === null) throw new Error(`no session ${id}`);
+      if (held.hostName !== hostName) this.log.update(actor, "session", id, { host_name: nonBlank("host name", hostName) });
+    });
+  }
+
+  /** Moves the name of one session, with where it came from, to another, in place of any name that one has. */
+  moveName(actor: Actor, fromId: string, toId: string): void {
+    this.log.transaction(() => {
+      const from = this.getSession(fromId);
+      if (from === null || from.name === null) throw new Error(`session ${fromId} has no name to move`);
+      // The name is free before it is taken, so a rebuild in the order of the events never holds it twice.
+      this.log.update(actor, "session", fromId, { name: null, name_source: null });
+      this.log.update(actor, "session", toId, { name: from.name, name_source: from.nameSource });
+    });
+  }
+
+  /** Records the session this one took over from: another one while that link holds is refused, and the same one again writes nothing. */
+  setContinues(actor: Actor, id: string, continuesId: string): void {
+    this.log.transaction(() => {
+      const held = this.getSession(id);
+      if (held === null) throw new Error(`no session ${id}`);
+      if (held.continuesId === continuesId) return;
+      if (held.continuesId !== null) throw new Error(`session ${id} continues session ${held.continuesId} already, so it cannot continue ${continuesId}`);
+      this.log.update(actor, "session", id, { continues_id: continuesId });
+    });
+  }
+
+  newestOf(id: string): string {
+    return newestInChain(this.log, id);
+  }
+
+  /** The sessions whose last end was a clear and that nobody resumed, continued or not. */
+  endedByClear(): Session[] {
+    const reason = `SELECT json_extract(data, '$.${END_REASON}') FROM events WHERE record_id = sessions.id AND json_extract(data, '$.ended_at') IS NOT NULL ORDER BY id DESC LIMIT 1`;
+    return (this.log.db.query(`SELECT * FROM sessions WHERE ended_at IS NOT NULL AND (${reason}) = 'clear' ORDER BY id`).all() as SessionRow[]).map(toSession);
+  }
+
   /** The session with this record id; null when the record has none. */
   getSession(id: string): Session | null {
     const row = this.log.db.query("SELECT * FROM sessions WHERE id = ?").get(id) as SessionRow | null;
@@ -284,6 +375,27 @@ export class SessionRepository {
         : this.log.db.query(`SELECT * FROM sessions WHERE role = ? AND id != ? AND started_at <= ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, held.id, held.startedAt)
     ) as SessionRow | null;
     return row === null ? null : toSession(row);
+  }
+
+  /** Every planner's session, open or closed, oldest first: none that started in a task's or a review's worktree. */
+  plannerSessions(): Session[] {
+    return (this.log.db.query(`SELECT * FROM sessions WHERE ${IS_PLANNERS} ORDER BY id`).all() as SessionRow[]).map(toSession);
+  }
+
+  /** Every session that has a name, whatever its role now, oldest first. */
+  namedSessions(): Session[] {
+    return (this.log.db.query("SELECT * FROM sessions WHERE name IS NOT NULL ORDER BY id").all() as SessionRow[]).map(toSession);
+  }
+
+  /** Whether the session is a planner's, as `plannerSessions` counts them. */
+  isPlannerSession(id: string): boolean {
+    return this.log.db.query(`SELECT 1 FROM sessions WHERE id = ? AND ${IS_PLANNERS}`).get(id) !== null;
+  }
+
+  /** When each of these sessions last wrote to the record; one that wrote nothing is left out. */
+  lastEventsAt(ids: readonly string[]): Map<string, string> {
+    const rows = this.log.db.query("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session").all(JSON.stringify(ids));
+    return new Map((rows as { id: string; at: string }[]).map(({ id, at }) => [id, at]));
   }
 
   /** The session the host names by its own id; null when the record has none. */

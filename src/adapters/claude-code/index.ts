@@ -11,6 +11,7 @@ import { API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST
 import { claudeCodeModels } from "./models.ts";
 import { commandPair, interactiveCommand, isTmbFile, RoleFiles, roleCommand } from "./role-files.ts";
 import { ClaudeRunReader } from "./run-stream.ts";
+import { sessionNames } from "./session-names.ts";
 import { type HookName, SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
@@ -128,6 +129,9 @@ export class ClaudeCodeAdapter implements HostAdapter {
   /** SessionStart starts it; UserPromptSubmit, PreToolUse and SubagentStop renew it; SessionEnd stops it; a 30-minute lease. */
   readonly sessionListener: SessionListenerHooks = SESSION_LISTENER;
 
+  /** They end a subagent's run, the run a session claimed, and the session. */
+  readonly endHooks: readonly HookName[] = ["subagent-stop", "stop", "session-end"];
+
   sessionTitle(stdinText: string): string | null {
     // Claude Code passes `session_title` at a session start when the Human named the session (`--name` or `/rename`).
     try {
@@ -136,6 +140,10 @@ export class ClaudeCodeAdapter implements HostAdapter {
     } catch {
       return null;
     }
+  }
+
+  sessionNames(): ReadonlyMap<string, string> {
+    return sessionNames();
   }
 
   setup(projectDir: string, tmbCommand: readonly string[], given?: readonly SubagentRole[]): string[] {

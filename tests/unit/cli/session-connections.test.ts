@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { namingHostsOf } from "../../../src/cli/commands/dashboard.ts";
+import { namingHostsOf } from "../../../src/cli/commands/connections.ts";
 import { SESSIONS_DIR } from "../../../src/cli/updates/builds.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
 

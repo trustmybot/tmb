@@ -1,9 +1,9 @@
-// Schema version 70: the questions roles ask the planner in the middle of a run (trustmybot/tmb#1167): the table's step, what a
+// Schema version 71: the questions roles ask the planner in the middle of a run (trustmybot/tmb#1167): the table's step, what a
 // question holds, and when it waits for nothing any more.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { openStore, SCHEMA_VERSION, type Store, ValueError } from "../../../../src/engine/record/index.ts";
-import { dbPath, downgradeQuestionsToV69, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { dbPath, downgradeQuestionsToV70, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -31,7 +31,7 @@ function asked(target: { taskId?: string; featureId?: string }, role: "worker" |
   return { session, run, question: store.questions.ask({ ...WORKER, role, session }, { runId: run, question: "A or B?" }) };
 }
 
-test("a v69 record upgraded equals a fresh one, in its rows, its events and its schema", () => {
+test("a v70 record upgraded equals a fresh one, in its rows, its events and its schema", () => {
   open();
   store.appendRun(WORKER, { taskId: aTask(), role: "worker" });
   store.close();
@@ -39,8 +39,8 @@ test("a v69 record upgraded equals a fresh one, in its rows, its events and its 
   const read = (db: Database) => ({ rows: snapshot(db), events: db.query("SELECT * FROM events ORDER BY id").all(), schema: db.query("SELECT type, name, sql FROM sqlite_master WHERE tbl_name = 'questions' ORDER BY name").all() });
   const fresh = peek(read);
   const db = new Database(dbPath);
-  downgradeQuestionsToV69(db);
-  db.run("PRAGMA user_version = 69");
+  downgradeQuestionsToV70(db);
+  db.run("PRAGMA user_version = 70");
   db.close();
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;

@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { ApiKeyRule, ApiKeys, HostAdapter } from "../../adapters/index.ts";
 import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
+import { type SpawnListener, startPriceCopy } from "../../syncer/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -24,6 +25,14 @@ export type RoleStartPorts = {
   readonly off?: (signal: NodeJS.Signals, listener: () => void) => void;
   /** Checks a local model server before the host starts; defaults to global fetch. */
   readonly fetch?: LocalServerFetch;
+};
+
+/** What a start needs to copy the prices of a model its run used for the first time; the runtime gives the first two, and `spawn` is the OS's unless a test stands in. */
+export type RoleStartPrices = {
+  readonly copiesPrices: boolean;
+  /** The command of the running build. */
+  ownCommand(): readonly string[];
+  readonly spawn?: SpawnListener;
 };
 
 /** The signals whoever started this command stops it with, which reach the host too. */
@@ -50,6 +59,8 @@ export class RoleStarter {
     private readonly output: Output,
     private readonly adapters: readonly HostAdapter[],
     private readonly ports: RoleStartPorts,
+    /** Left out, a start copies no prices. */
+    private readonly prices?: RoleStartPrices,
   ) {}
 
   /** Runs the role to its end; resolves to the host's exit code, or to 0 when the role asked a question, which is then printed in place of the host's answer. */
@@ -137,7 +148,11 @@ export class RoleStarter {
         ended,
       );
       if (run === null) this.error(`no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${this.unclaimedCause(adapter, [plan.folder, projectDir], request.role, ended.exitCode)}`);
-      else asks = waitingQuestionText(projectDir, run);
+      else {
+        asks = waitingQuestionText(projectDir, run);
+        // The host's own hooks may have run before its report named the provider, or not at all.
+        if (this.prices?.copiesPrices) startPriceCopy(projectDir, { command: this.prices.ownCommand(), spawn: this.prices.spawn });
+      }
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
     }

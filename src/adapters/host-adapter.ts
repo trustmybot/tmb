@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -77,8 +77,10 @@ export type HookRun = {
    * start opened, which it does not count as unfinished work. Never throws.
    */
   doctor?: (projectDir: string, startingSession: string | null) => string | null;
-  /** At a session start: when an agent of any host last did something, for judging the runs that may have stalled. */
+  /** At a session start and a prompt: when an agent of any host last did something, for judging the runs that may have stalled and the sessions that are open. */
   activity?: ActivityProbe;
+  /** At a session start and a prompt: the project's running tool servers, for judging the sessions that are open. */
+  connections?: ProjectConnections;
   /** At a main agent's prompt: the line that has the planner tell the Human about a newer tmb build, or null. The engine asks for it only for the planner's session, since it is said once. Never throws. */
   updateNotice?: () => string | null;
 };
@@ -130,6 +132,8 @@ export interface HostAdapter {
   /** The program the Human runs to start the host in a project, such as `claude`. */
   readonly command: string;
   readonly limits: HostLimits;
+  /** The host raises no event before a turn, so a planner's session is told its news at its start and never at a turn; absent when each turn tells it. */
+  readonly newsAtStartOnly?: true;
   /** How long a session-start text may be; absent when the host states no cap. */
   readonly sessionText?: SessionTextLimit;
   /**
@@ -308,8 +312,15 @@ export interface HostAdapter {
   sessionId?(stdinText: string): string | null;
   /** How the session listener follows this host's sessions; absent when the host runs no listener, and the syncer then polls only. */
   readonly sessionListener?: SessionListenerHooks;
+  /** The `tmb hook` names of this host that end a run or a session with its usage recorded, after which the prices of a model used for the first time are copied. Absent when the host raises none. */
+  readonly endHooks?: readonly string[];
   /** The title the Human gave the session, from a session start's input, when the host passes it; null otherwise. Never throws. */
   sessionTitle?(stdinText: string): string | null;
+  /**
+   * The names the host's open sessions show, by the host's own id for each; asked only when a session's name is needed.
+   * Never throws: a failure gives none. Absent when the host has no way to list them.
+   */
+  sessionNames?(): ReadonlyMap<string, string>;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;
   /**

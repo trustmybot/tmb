@@ -1,9 +1,9 @@
-// Schema version 69: a run's stop cause may be `max_budget` or `input_required`. The step changes no row, so a
-// version-68 record opens with its rows and its events as they were, and then takes both causes.
+// Schema version 70: a run's stop cause may be `max_budget` or `input_required`. The step changes no row, so a
+// version-69 record opens with its rows and its events as they were, and then takes both causes.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { openStore, SCHEMA_VERSION, type Store, STOP_CAUSES } from "../../../../src/engine/record/index.ts";
-import { dbPath, downgradeQuestionsToV69, expectRebuildEqual, EVENTS_SQL, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "./store-fixtures.ts";
+import { dbPath, downgradeQuestionsToV70, expectRebuildEqual, EVENTS_SQL, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -13,7 +13,7 @@ useStoreFixture(() => {
   store = undefined;
 });
 
-test("a v68 record keeps its rows and events, and takes the two new stop causes, which a rebuild gives back", () => {
+test("a v69 record keeps its rows and events, and takes the two new stop causes, which a rebuild gives back", () => {
   const old = openTestStore();
   const taskId = old.appendTask(PLANNER, { issueId: old.createIssue(PLANNER, { title: "Goal" }), title: "Work" });
   old.endRun(WORKER, old.appendRun(WORKER, { taskId, role: "worker" }), { outcome: "stopped", stopCause: "max_turns", stopDetail: "hit 200 turns" });
@@ -21,8 +21,8 @@ test("a v68 record keeps its rows and events, and takes the two new stop causes,
   const read = (db: Database) => ({ rows: snapshot(db), events: db.query(EVENTS_SQL).all() });
   const before = peek(read);
   const db = new Database(dbPath);
-  downgradeQuestionsToV69(db);
-  db.run("PRAGMA user_version = 68");
+  downgradeQuestionsToV70(db);
+  db.run("PRAGMA user_version = 69");
   db.close();
 
   const result = openStore(dbPath, { create: false });
