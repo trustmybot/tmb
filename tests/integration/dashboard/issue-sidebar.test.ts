@@ -118,7 +118,7 @@ describe("what the sidebar shows", () => {
     expect(Object.keys(view!.sections)).toEqual(["Assignees", "Labels", "Type", "Priority", "Milestone", "Relationships", "Development", "Participants", "Sync", "Recorded By", "Id"]);
     expect(view!.sections["Sync"]).toBe("SyncLocal");
     expect(view!.sections).toMatchObject({ Relationships: "RelationshipsAddNone" });
-    expect(view!.sections["Development"]).toBe("DevelopmentTasksNonePull RequestsNone");
+    expect(view!.sections["Development"]).toBe("DevelopmentPull RequestsNone");
     for (const field of ["Assignees", "Labels", "Type", "Priority", "Milestone"]) expect(view!.sections[field]).toContain(`${field}: `);
     expect(view!.selects).toBe(0);
   });
@@ -152,7 +152,7 @@ describe("what the sidebar shows", () => {
 
   test("the pull requests of its feature branches and tasks, with state and checks in words", async () => {
     const [view] = await page(ids.issueId, [{ wait: "Participants" }]);
-    expect(view!.sections["Development"]).toContain("Pull Requestso/r#11openchecks failedo/r#12draftchecks pending");
+    expect(view!.sections["Development"]).toContain("Pull Requestso/r#11openchecks failedOnly cites this issueo/r#12draftchecks pendingOnly cites this issue");
     const [first] = (await detail(ids.issueId)).pull_requests;
     expect(view!.links["o/r#11"]).toBe(`#/pulls/${first!.id}`);
   });
@@ -644,6 +644,39 @@ describe("a choice made while another change of the issue is being saved", () =>
     expect(views.map(({ text }) => text).join()).not.toContain("changed since you started editing");
     expect(sentIn(views.at(-1)!)).toEqual([["edit", { type: "feature" }], ["edit", { title: "Retitled" }]]);
     expect((await detail(id)).issue).toMatchObject({ title: "Retitled", type: "feature" });
+  });
+});
+
+describe("a body saved with a title while the issue moves on", () => {
+  const TEXT = "One\nTwo\nThree";
+  const make = (title: string) => withStore((store) => store.createIssue(HUMAN, { title, body: TEXT }));
+  const save: NewIssueAction[] = [{ click: "Edit" }, { type: "Title", text: "Retitled" }, { type: "Body", text: "Mine\nTwo\nThree" }, { holdWrites: true }, { click: "Save" }];
+  const late = (sends: number, id: string, fields: Record<string, string | string[]>): NewIssueAction[] => [{ waitForWrites: sends }, { issueEditedElsewhere: id, fields }, { release: "oldest" }];
+  const sent = (view: NewIssueView) => view.writes.map(({ body: { updated_at: _, ...fields } }) => fields);
+  const SAVE = { title: "Retitled", body: "Mine\nTwo\nThree", base: { body: TEXT } };
+
+  test("is sent again over a new read, and what the others wrote stands", async () => {
+    const id = make("Moves on once");
+    const view = (await page(id, [...save, ...late(1, id, { body: "One\nTwo\nTheirs" }), { waitForWrites: 2 }, { release: "oldest" }, { wait: "Retitledbacklog" }])).at(-1)!;
+    expect(sent(view)).toEqual([SAVE, SAVE]);
+    expect(new Set(view.writes.map(({ body }) => body["updated_at"])).size).toBe(2);
+    expect((await detail(id)).issue).toMatchObject({ title: "Retitled", body: "Mine\nTwo\nTheirs" });
+  });
+
+  test("is refused after three sends that each came too late, and the form keeps what was typed", async () => {
+    const id = make("Moves on and on");
+    const view = (await page(id, [...save, ...late(1, id, { assignees: ["ann"] }), ...late(2, id, { assignees: ["ben"] }), ...late(3, id, { assignees: ["cat"] }), { wait: "changed since this page read it" }])).at(-1)!;
+    expect(sent(view)).toHaveLength(3);
+    expect(view.values).toMatchObject({ Title: "Retitled", Body: SAVE.body });
+    expect((await detail(id)).issue).toMatchObject({ title: "Moves on and on", body: TEXT });
+  });
+
+  test("is not sent again once the title changed elsewhere, which stays", async () => {
+    const id = make("Theirs to rename");
+    const view = (await page(id, [...save, ...late(1, id, { title: "Theirs" }), { wait: "Changed elsewhere since you were shown it (title)" }])).at(-1)!;
+    expect(sent(view)).toHaveLength(1);
+    expect(view.values).toMatchObject({ Title: "Retitled", Body: SAVE.body });
+    expect((await detail(id)).issue).toMatchObject({ title: "Theirs", body: TEXT });
   });
 });
 

@@ -73,7 +73,7 @@ async function main(): Promise<void> {
     const label = all("label").find((l) => (el.id !== "" && l.getAttribute("for") === el.id) || l.querySelector("input, textarea") === el);
     return el.getAttribute("aria-label") ?? text(label?.getAttribute("for") ? label : (label?.querySelector("span") ?? el));
   };
-  const fields = () => all("form[aria-label] input:not([type=checkbox]), form[aria-label] textarea, [data-sidebar-section] input, form label > input:not([type=checkbox])");
+  const fields = () => all("form[aria-label] input:not([type=checkbox]), form[aria-label] textarea, [data-sidebar-section] input, form label > input:not([type=checkbox]), form label > textarea[data-edit-body]");
   const menu = (label: string) => all("[data-choice-menu]").find((el) => el.getAttribute("data-choice-menu") === label);
   const names = (el: El) => Array.from(el.querySelectorAll("[role^=menuitem]"), text);
 

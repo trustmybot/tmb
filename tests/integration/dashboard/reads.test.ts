@@ -107,7 +107,7 @@ describe("the API reads the record", () => {
     expect(detail.issue.remote).toBeNull();
     expect(detail.comments.map((d) => d.body)).toEqual([SEED.note, SEED.oldDecision, SEED.decision]);
     expect(detail.decision_in_force).toBe(ids.decisionId);
-    expect(detail.tasks.map((t) => t.title)).toEqual([SEED.taskTitle]);
+    expect(detail.task_groups.flatMap((group) => group.tasks.map((t) => t.title))).toEqual([SEED.taskTitle]);
     expect(detail.milestones).toEqual([SEED.milestone]);
     expect((await realFetch(new URL("api/issues/missing", base))).status).toBe(404);
   });

@@ -18,15 +18,21 @@ export function TokenFigure({ total, named = false, note }: { total: number | nu
   );
 }
 
+/** What a figure leaves out, in words: its own line under a stacked figure, else in brackets after it in the same text. */
+export const LeftOut = ({ stacked, children }: { stacked: boolean; children: string }) => (
+  <span className="text-xs text-fg-muted">{stacked ? children : `(${children})`}</span>
+);
+
 export const hasRuns = (tokens: unknown): tokens is TaskTokenTotal => typeof tokens === 'object' && tokens !== null && (tokens as TaskTokenTotal).runs > 0;
 
-/** The total of several runs together, and in words how many of them it leaves out. */
-export function TaskTokens({ tokens: { total, runs, notMeasured }, named }: { tokens: TaskTokenTotal; named?: boolean }) {
+/** The total of several runs together, and in words how many of them it leaves out: in brackets after the total, or under it when `stacked`. */
+export function TaskTokens({ tokens: { total, runs, notMeasured }, named, stacked = false }: { tokens: TaskTokenTotal; named?: boolean; stacked?: boolean }) {
   const leftOut = notMeasured > 0 ? `${exactCount(notMeasured)} of ${exactCount(runs)} runs not measured` : undefined;
   return (
     <>
       {total !== null || named ? <TokenFigure total={total} named={named} note={leftOut} /> : null}
-      {leftOut ? <span className="text-xs text-fg-muted">{leftOut}</span> : null}
+      {leftOut && !stacked ? ' ' : null}
+      {leftOut ? <LeftOut stacked={stacked}>{leftOut}</LeftOut> : null}
     </>
   );
 }

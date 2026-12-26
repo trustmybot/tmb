@@ -4,5 +4,5 @@ import { TaskPage } from './TaskPage.tsx';
 
 export function TaskView({ id }: { id: string }) {
   const q = useApi<TaskDetail>(`tasks/${id}`);
-  return <Loading q={q}>{(d) => <TaskPage detail={d} />}</Loading>;
+  return <Loading q={q}>{(d) => <TaskPage key={id} detail={d} />}</Loading>;
 }

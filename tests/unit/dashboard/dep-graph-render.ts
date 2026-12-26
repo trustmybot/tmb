@@ -1,4 +1,4 @@
-// Renders the dependency graph in a DOM of its own process, as data-table-render.ts does, focused on
+// Renders the file graph in a DOM of its own process, as data-table-render.ts does, focused on
 // a file with 288 dependents in a graph stage 1200 by 600 pixels, and prints as JSON what a user would
 // meet: which controls sit outside the scrolling columns, the columns' entries and edges before and
 // after the "Used by" column is scrolled to its end, the line of each kind of edge with the legend's

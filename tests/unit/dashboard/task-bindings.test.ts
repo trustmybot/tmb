@@ -316,6 +316,35 @@ describe("an issue's page reads its tasks grouped by pull request", () => {
   });
 });
 
+describe("what an issue's and a pull request's tasks used together", () => {
+  const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "h" };
+  const WORKER: Actor = { kind: "agent", role: "worker", host: "h" };
+  const runOf = (by: Actor, tokens: number, fields: { taskId?: string; role: string }) => {
+    const id = store.appendRun(by, { ...fields, startedAt: now() });
+    const writable = new Database(record.path);
+    writable.query("UPDATE runs SET cost = ? WHERE id = ?").run(JSON.stringify([{ model: "opus", inputTokens: tokens, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }]), id);
+    writable.close();
+    return id;
+  };
+
+  test("counts a review of several tasks once, though each task's own total holds it", () => {
+    const [one, two] = [doneTask("One", "c1"), doneTask("Two", "c2")];
+    runOf(WORKER, 100, { taskId: one, role: "worker" });
+    runOf(WORKER, 20, { taskId: two, role: "worker" });
+    store.appendReview(REVIEWER, { featureId: feature, commitSha: "c2", verdict: "pass", findings: [], runId: runOf(REVIEWER, 3000, { role: "reviewer" }) });
+    const pull = merged(21);
+    const detail = queries.pullRequestDetail(pull)!;
+    expect(detail.tasks.map(({ tokens }) => tokens.total)).toEqual([3100, 3020]);
+    expect(detail.tasks_usage.tokens).toEqual({ total: 3120, runs: 3, notMeasured: 0 });
+    expect(detail.tasks_usage.amount.runs).toBe(3);
+    expect(queries.issueDetail(issue)!.tasks_usage).toEqual(detail.tasks_usage);
+  });
+
+  test("is of no run on an issue with no task", () => {
+    expect(queries.issueDetail(newIssue(7, "Empty"))!.tasks_usage).toMatchObject({ tokens: { total: null, runs: 0, notMeasured: 0 }, amount: { totals: [] } });
+  });
+});
+
 describe("work on a feature branch is told by what it delivers", () => {
   const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "h" };
   const NEWEST_FIRST = { filters: parseRunFilters(new URLSearchParams()), sort: parseRunSort(new URLSearchParams()), offset: 0 };

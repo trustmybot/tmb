@@ -1,5 +1,5 @@
 // Every read of a task answers its spec the same way: a spec written as fields as an object, an
-// older Markdown spec as text; the task list and an issue's tasks as the task's own page does.
+// older Markdown spec as text; the task list as the task's own page does.
 import { Database } from "bun:sqlite";
 import path from "node:path";
 import { createElement, type FunctionComponent } from "react";
@@ -37,12 +37,11 @@ describe("a task's spec in every read", () => {
     record.close();
   });
 
-  test("the task list, an issue's tasks and the task's page answer the same spec", () => {
+  test("the task list and the task's page answer the same spec", () => {
     const queries = new RecordQueries(db);
     const specs = (rows: Record<string, unknown>[]) => Object.fromEntries(rows.map((r) => [r.id as string, r.spec]));
     const expected = { [fieldsTask]: FIELDS, [markdownTask]: MARKDOWN };
     expect(specs(queries.tasks())).toEqual(expected);
-    expect(specs((queries.issueDetail(issueId)!.tasks as Record<string, unknown>[]))).toEqual(expected);
     expect((queries.taskDetail(fieldsTask)!.task as Record<string, unknown>).spec).toEqual(FIELDS);
     expect((queries.taskDetail(markdownTask)!.task as Record<string, unknown>).spec).toBe(MARKDOWN);
   });
@@ -82,5 +81,34 @@ describe("a task's criteria on its page", () => {
 
   test("with no marks they show alone", async () => {
     expect(await html({ criteria })).toContain("<li>it filters</li>");
+  });
+});
+
+describe("a task's folded spec", () => {
+  const html = async (body: unknown) => {
+    const { SpecSection } = (await import(SECTIONS)) as { SpecSection: FunctionComponent<{ body: unknown }> };
+    return renderToStaticMarkup(createElement(SpecSection, { body }));
+  };
+  const line = (markup: string) => /<summary[^>]*>.*?<span data-first-line="true"[^>]*>(.*?)<\/span>/s.exec(markup)?.[1];
+
+  test("is one closed line: the criteria done of how many, the files, the checks and the review picked", async () => {
+    const shown = await html({ ...FIELDS, criteria: ["one", "two", "three"], checklist: [{ item: 1, done: true, note: "a" }, { item: 3, done: false, note: "b" }], checks: ["bun test", "tsc"], review: { value: "deep", reason: "it moves money" } });
+    expect(line(shown)).toBe("1 of 3 criteria done · 1 file · 2 checks · deep review");
+    expect(shown).not.toMatch(/<details open/);
+    expect(shown.indexOf("Add a toggle.")).toBeGreaterThan(shown.indexOf("</summary>"));
+  });
+
+  test("leaves out what the spec lacks, the marks no close has made included, and gives its first line when it has none of them", async () => {
+    expect(line(await html({ criteria: ["one"] }))).toBe("1 criterion");
+    expect(line(await html({ intent: "**Add** a toggle.\n\nMore." }))).toBe("Add a toggle.");
+    expect(line(await html(MARKDOWN))).toBe("Add a ThemeToggle button to the header.");
+  });
+
+  test("has nothing to open when no spec is written", async () => {
+    for (const body of [null, "", {}]) {
+      const shown = await html(body);
+      expect(shown).toContain("No spec written.");
+      expect(shown).not.toContain("<details");
+    }
   });
 });

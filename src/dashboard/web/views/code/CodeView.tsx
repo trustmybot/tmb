@@ -1,38 +1,51 @@
-import { DatabaseIcon, GitBranchIcon, StackIcon, type Icon, WorkflowIcon } from '@primer/octicons-react';
-import type { ComponentType, ReactNode } from 'react';
+import { DatabaseIcon, FileDirectoryIcon, GitBranchIcon, type Icon } from '@primer/octicons-react';
+import { type ComponentType, type ReactNode, useEffect } from 'react';
 import { useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
-import { freshHref, Loading, REPO_PARAM, useHashParam, Subhead } from '../../shared/index.ts';
-import { AreasView } from './AreasView.tsx';
-import { ConceptsView } from './ConceptsView.tsx';
+import { freshHref, hrefWith, Loading, REPO_PARAM, Subhead, useHashParam, useListParams } from '../../shared/index.ts';
+import { FILTER_PARAM, graphAddress } from './address.ts';
 import { DATABASES_PATH, DatabasesView } from './DatabasesView.tsx';
-import { FileLevel } from './FileLevel.tsx';
-import { FolderLevel } from './FolderLevel.tsx';
-import { TOP } from './folders.ts';
-import { FunctionLevel } from './FunctionLevel.tsx';
-import { BuildFailure, buildOf, BuildState, GraphLoading, PartBuild } from './GraphBuild.tsx';
-import { GraphSearch } from './GraphSearch.tsx';
-import { AREAS_PATH, CONCEPTS_PATH, PartSearch } from './knowledge.tsx';
-import { functionAddress, functionRead, GraphFooter, graphQuery } from './navigation.tsx';
+import { FilesView } from './FilesView.tsx';
+import { BuildFailure, buildOf, BuildState, PartBuild } from './GraphBuild.tsx';
+import { GraphPage } from './GraphPage.tsx';
+import { FILES_PATH, GRAPH_PATH, graphQuery } from './navigation.tsx';
 import { RebuildBadge } from './RebuildBadge.tsx';
 import { RepoCards } from './RepoCards.tsx';
-import type { FileData, FunctionData, TreeData } from './types.ts';
 
-type Part = { label: string; icon: Icon; path: string; search?: string; View: ComponentType<{ repo: string | null }> };
+type Part = { label: string; icon: Icon; path: string; View: ComponentType<{ repo: string | null }> };
 
-/** The Code page's parts beside the code graph, by the name each has in the address, such as `#/code/areas`. */
-const PARTS: Readonly<Record<string, Part>> = {
-  areas: { label: 'Areas', icon: StackIcon, path: AREAS_PATH, search: 'Find an area', View: AreasView },
-  concepts: { label: 'Concepts', icon: WorkflowIcon, path: CONCEPTS_PATH, search: 'Find a concept', View: ConceptsView },
-  databases: { label: 'Databases', icon: DatabaseIcon, path: DATABASES_PATH, View: DatabasesView },
-};
+const GRAPH: Part = { label: 'Code Graph', icon: GitBranchIcon, path: GRAPH_PATH, View: GraphPage };
+const FILES: Part = { label: 'Files', icon: FileDirectoryIcon, path: FILES_PATH, View: FilesView };
+const DATABASES: Part = { label: 'Databases', icon: DatabaseIcon, path: DATABASES_PATH, View: DatabasesAt };
+const PARTS: readonly Part[] = [GRAPH, FILES, DATABASES];
+
+function DatabasesAt({ repo }: { repo: string | null }) {
+  return (
+    <>
+      <Subhead>{repo === null ? DATABASES.label : `${DATABASES.label} of ${repo}`}</Subhead>
+      <DatabasesView repo={repo} />
+    </>
+  );
+}
+
+/** The names areas and concepts had as parts of their own, which open the graph. */
+const PARTS_NOW_IN_GRAPH = ['areas', 'concepts'];
+
+/** The part an address opens, and the address it moves to when it is written as it was before the graph held the areas and the concepts. */
+function partOf(name: string | undefined, params: URLSearchParams): { part: Part; movesTo: string | null } {
+  if (name !== undefined && PARTS_NOW_IN_GRAPH.includes(name)) return { part: GRAPH, movesTo: hrefWith({ [FILTER_PARAM]: null }, GRAPH_PATH) };
+  const named = PARTS.find(({ path }) => path === `${GRAPH_PATH}/${name}`) ?? GRAPH;
+  const { area, concept, file, fn } = graphAddress(params);
+  const namesFolder = named === GRAPH && params.has('dir') && [area, concept, file, fn].every((one) => one === null);
+  return namesFolder ? { part: FILES, movesTo: hrefWith({}, FILES_PATH) } : { part: named, movesTo: null };
+}
 
 export function CodeView({ part: partName }: { part?: string }) {
-  const part = partName === undefined || !Object.hasOwn(PARTS, partName) ? undefined : PARTS[partName];
-  const dir = useHashParam('dir');
-  const file = useHashParam('file');
-  const fn = useHashParam('fn');
+  const { part, movesTo } = partOf(partName, useListParams());
   const repo = useHashParam(REPO_PARAM);
   const repos = useApi<{ repos: string[] }>('graph/repos');
+  useEffect(() => {
+    if (movesTo !== null) window.location.replace(movesTo);
+  }, [movesTo]);
   return (
     <div className="space-y-4">
       <Loading q={repos}>
@@ -41,35 +54,12 @@ export function CodeView({ part: partName }: { part?: string }) {
           // carries it, as the header's Repo filter does. A project of one repo, or a workspace with
           // one, opens straight on its graph.
           repo === null && names.length > 1 ? (
-            <RepoCards hrefOf={(name) => partHref(part?.path ?? 'code', name)} />
+            <RepoCards hrefOf={(name) => partHref(part.path, name)} />
           ) : (
-            part !== undefined ? (
-              <>
-                <PartNav current={part} repo={repo} />
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <Subhead>{repo === null ? part.label : `${part.label} of ${repo}`}</Subhead>
-                  {part.search === undefined ? null : <PartSearch key={part.search} label={part.search} />}
-                </div>
-                <GraphPart repo={repo}><part.View key={repo} repo={repo} /></GraphPart>
-              </>
-            ) : (
-              <>
-                <PartNav repo={repo} />
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <Subhead>Code Graph</Subhead>
-                  <GraphSearch key={repo} repo={repo} />
-                </div>
-                <GraphPart repo={repo}>
-                  {fn !== null ? (
-                    <FunctionPage file={file} fn={fn} repo={repo} />
-                  ) : file !== null ? (
-                    <FilePage path={file} repo={repo} />
-                  ) : (
-                    <FolderPage path={dir ?? TOP} repo={repo} />
-                  )}
-                </GraphPart>
-              </>
-            )
+            <>
+              <PartNav current={part} repo={repo} />
+              <GraphPart repo={repo}><part.View key={repo} repo={repo} /></GraphPart>
+            </>
           )
         }
       </Loading>
@@ -80,28 +70,27 @@ export function CodeView({ part: partName }: { part?: string }) {
 /** A part's link: it opens the part afresh, carrying only the header's choices, never what the current page has open or filters by. */
 const partHref = (path: string, repo: string | null) => freshHref(path, { [REPO_PARAM]: repo });
 
-/** The links between the code graph and the page's other parts, in the repo the address names. */
-function PartNav({ current: open, repo }: { current?: Part; repo: string | null }) {
-  const links = [
-    { label: 'Code graph', icon: GitBranchIcon, current: open === undefined, href: partHref('code', repo) },
-    ...Object.values(PARTS).map((part) => ({ label: part.label, icon: part.icon, current: open === part, href: partHref(part.path, repo) })),
-  ];
+/** The links between the page's parts, in the repo the address names. */
+function PartNav({ current: open, repo }: { current: Part; repo: string | null }) {
   return (
     <nav aria-label="Code page" className="flex flex-wrap gap-1 text-sm">
-      {links.map(({ label, icon: PartIcon, current, href }) => (
-        <a
-          key={label}
-          data-tour={`part-${label}`}
-          href={href}
-          aria-current={current ? 'page' : undefined}
-          className={`flex items-center gap-1.5 rounded-control border px-3 py-1 focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) ${
-            current ? 'tmb-selected font-semibold text-fg' : 'border-transparent text-fg-muted hover:bg-(--control-transparent-bgColor-hover)'
-          }`}
-        >
-          <PartIcon size={16} aria-hidden="true" />
-          {label}
-        </a>
-      ))}
+      {PARTS.map((part) => {
+        const { label, icon: PartIcon, path } = part;
+        return (
+          <a
+            key={label}
+            data-tour={`part-${label}`}
+            href={partHref(path, repo)}
+            aria-current={part === open ? 'page' : undefined}
+            className={`flex items-center gap-1.5 rounded-control border px-3 py-1 focus-visible:outline-(length:--focus-outline-width) focus-visible:outline-(--focus-outline-color) ${
+              part === open ? 'tmb-selected font-semibold text-fg' : 'border-transparent text-fg-muted hover:bg-(--control-transparent-bgColor-hover)'
+            }`}
+          >
+            <PartIcon size={16} aria-hidden="true" />
+            {label}
+          </a>
+        );
+      })}
     </nav>
   );
 }
@@ -149,23 +138,4 @@ function RebuildNotice({ since, target }: { since: string | null; target: string
       </span>
     </BuildNotice>
   );
-}
-
-function FolderPage({ path, repo }: { path: string; repo: string | null }) {
-  // The folder shown stays while the next one loads, so the tree beside it keeps what is open.
-  const q = useApi<TreeData>(`graph/tree?${graphQuery({ path }, repo)}`, { keepPrevious: true });
-  return <GraphLoading q={q}>{(data) => <><FolderLevel data={data} repo={repo} /><GraphFooter data={data} /></>}</GraphLoading>;
-}
-
-function FilePage({ path, repo }: { path: string; repo: string | null }) {
-  // The file shown stays while the next one loads, so the dependency graph moves to it rather than redrawing.
-  const q = useApi<FileData>(`graph/file?${graphQuery({ path }, repo)}`, { keepPrevious: true });
-  return <GraphLoading q={q}>{(data) => <><FileLevel data={data} /><GraphFooter data={data} /></>}</GraphLoading>;
-}
-
-function FunctionPage({ file, fn, repo }: { file: string | null; fn: string; repo: string | null }) {
-  const address = functionAddress(file, fn);
-  const q = useApi<FunctionData>(address === null ? '' : functionRead(address, repo), { enabled: address !== null });
-  if (address === null) return <p className="text-sm text-fg-muted">This address names no function.</p>;
-  return <GraphLoading q={q}>{(data) => <><FunctionLevel data={data} /><GraphFooter data={data} /></>}</GraphLoading>;
 }

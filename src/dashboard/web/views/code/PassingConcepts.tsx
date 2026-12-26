@@ -1,8 +1,7 @@
-// The concepts that pass through a file or a function, and its areas, as the Code graph view names
-// them beside the code: each linked to its own entry in the Concepts or the Areas view.
-import { Badge } from '../../shared/index.ts';
+// The concepts that pass through a file or a function, and its areas, as the graph names them beside the
+// code: each linked to its own level of the graph. One that needs an update says so there, not here.
 import { MUTED } from './graphStyle.ts';
-import { areaHref, BROKEN, CONCEPT_KINDS, conceptHref, SearchInArea } from './knowledge.tsx';
+import { areaHref, CONCEPT_KINDS, conceptHref, SearchInArea } from './knowledge.tsx';
 import { LINK } from './navigation.tsx';
 import type { PassingConcept } from './types.ts';
 
@@ -23,18 +22,14 @@ export function stepsText({ kind, steps, of }: PassingConcept): string | null {
   return `${steps.length === 1 ? 'step' : 'steps'} ${LIST.format(parts)} of ${of}`;
 }
 
-const stateOf = ({ status }: PassingConcept) => (status === BROKEN ? BROKEN : null);
-
 /** Everything known of a concept here in one line, for a title. */
 export const conceptText = (concept: PassingConcept) =>
-  [`${CONCEPT_KINDS[concept.kind].word}: ${concept.name}`, stepsText(concept), stateOf(concept)].filter((part) => part !== null).join(', ');
+  [`${CONCEPT_KINDS[concept.kind].word}: ${concept.name}`, stepsText(concept)].filter((part) => part !== null).join(', ');
 
-function KindIcon({ kind }: Pick<PassingConcept, 'kind'>) {
+export function KindIcon({ kind }: Pick<PassingConcept, 'kind'>) {
   const { icon: Icon } = CONCEPT_KINDS[kind];
   return <Icon size={12} className={`shrink-0 ${MUTED}`} aria-hidden="true" />;
 }
-
-const State = ({ concept }: { concept: PassingConcept }) => (stateOf(concept) === null ? null : <Badge value={`graph_${BROKEN}`} />);
 
 export function AreaLink({ name, title = name, className = '' }: { name: string; title?: string; className?: string }) {
   return <a className={`${LINK} ${className}`} href={areaHref(name)} title={title}>{name}</a>;
@@ -62,7 +57,7 @@ function ConceptLink({ concept, className = '' }: { concept: PassingConcept; cla
   return <a className={`${LINK} ${className}`} href={conceptHref(concept.name)} title={conceptText(concept)}>{concept.name}</a>;
 }
 
-/** The side panels' list: each concept with its kind, its state and, for a flow, its steps here. */
+/** The side panels' list: each concept with its kind and, for a flow, its steps here. */
 export function ConceptList({ concepts, label = 'Concepts' }: { concepts: PassingConcept[]; label?: string }) {
   if (concepts.length === 0) return <p data-concepts={label} className="mt-1.5 shrink-0">{label}: none</p>;
   return (
@@ -78,12 +73,7 @@ export function ConceptList({ concepts, label = 'Concepts' }: { concepts: Passin
                 <span className={`shrink-0 text-xs ${MUTED}`}>{CONCEPT_KINDS[concept.kind].word}</span>
                 <ConceptLink concept={concept} className="min-w-0 truncate" />
               </div>
-              {(steps !== null || stateOf(concept) !== null) && (
-                <div className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 pl-[18px] text-xs ${MUTED}`}>
-                  {steps !== null && <span>{steps}</span>}
-                  <State concept={concept} />
-                </div>
-              )}
+              {steps !== null && <div className={`pl-[18px] text-xs ${MUTED}`}>{steps}</div>}
             </li>
           );
         })}
@@ -104,7 +94,6 @@ export function ConceptCardLines({ concepts }: { concepts: PassingConcept[] }) {
         <div key={concept.name} data-card-concept className="flex min-w-0 shrink-0 items-center gap-1.5 text-xs" title={conceptText(concept)}>
           <KindIcon kind={concept.kind} />
           <ConceptLink concept={concept} className="min-w-0 truncate" />
-          {stateOf(concept) !== null && <span className="shrink-0">({stateOf(concept)})</span>}
         </div>
       ))}
       {rest.length > 0 && <div data-card-concept className={`shrink-0 text-xs ${MUTED}`} title={rest.map(conceptText).join('\n')}>and {rest.length} more</div>}
@@ -130,13 +119,13 @@ export function ConceptTipLines({ concepts }: { concepts: PassingConcept[] }) {
   );
 }
 
-/** The concepts in a sentence, each with its kind and state in words after its name. */
+/** The concepts in a sentence, each with its kind in words after its name. */
 export function ConceptsInText({ concepts }: { concepts: PassingConcept[] }) {
   return concepts.map((concept, i) => (
     <span key={concept.name}>
       {i > 0 && ', '}
       <span className="mr-1 inline-flex align-middle"><KindIcon kind={concept.kind} /></span>
-      <ConceptLink concept={concept} /> ({[CONCEPT_KINDS[concept.kind].word.toLowerCase(), stateOf(concept)].filter((part) => part !== null).join(', ')})
+      <ConceptLink concept={concept} /> ({CONCEPT_KINDS[concept.kind].word.toLowerCase()})
     </span>
   ));
 }
