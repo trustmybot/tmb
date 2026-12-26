@@ -67,7 +67,7 @@ sequenceDiagram
 - **Example.** A session asks all others to hold merges for an hour. Nobody answers, and the sender can see who has read it.
 - **Edge case 1.** A session never had a turn between the notice and its lifting. It is told of neither. One that was closed when the notice came, and is resumed before the lifting, is told of both.
 - **Edge case 2.** The sender's session ended. The notice stays active, and another planner session lifts it on the user's word.
-- **Edge case 3.** The user sent the notice. No session lifts it, open or not: the user ends it on the dashboard, or replaces it there: a session that read the old one is told of its end, then of the new one.
+- **Edge case 3.** The user sent the notice. No session lifts it, open or not: the user ends it on the dashboard, or replaces it there: a session that read the old one is told of the new one first, as that one wakes it, then of the old one's end.
 - **Edge case 4.** A session reads the notice in the middle of a step it forbids. It stops where that is safe, and tells the user what is half done.
 - **Edge case 5.** A session is idle. Another session's notice does not wake it: it reads the notice at its next turn. The user's own, sent from the dashboard, [wakes each idle one](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered) where its host has a way; any other hears at its next turn, or on Antigravity at its start or when it lists its messages.
 

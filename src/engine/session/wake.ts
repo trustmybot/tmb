@@ -3,9 +3,9 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
-import { isFromUser, type Session, type Store } from "../record/index.ts";
+import type { Session, Store } from "../record/index.ts";
 import { hearsAtTurns } from "../workspace/index.ts";
-import { isUntoldOf } from "./message-news.ts";
+import { isUntoldOf, wokenBy } from "./message-news.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 
 /** The name of every session's wake file, which the host's hook matches. */
@@ -52,11 +52,11 @@ export type SessionWakers = (host: string) => SessionWaker | undefined;
  */
 export function wakeFor(store: Store, projectDir: string, id: string, caller: string | null, signs: SessionSigns, wakers?: SessionWakers): void {
   try {
-    const target = sessionToWake(store, id, caller);
-    if (target === null) return;
+    const target = wokenBy(store, store.messages.get(id)!);
+    if (target === null || target === "every") return;
     const { open, lastEventAt } = plannerSessionsNow(store, caller, signs);
     const [picked] = open
-      .filter((session) => session.id !== caller && (target === "all" || session.id === target))
+      .filter((session) => session.id !== caller && (target === "one" || session.id === target))
       .sort((a, b) => lastEventAt(b).localeCompare(lastEventAt(a)))
       .flatMap((session) => {
         const wake = wayToWake(projectDir, session, wakers);
@@ -76,7 +76,7 @@ export function wakeFor(store: Store, projectDir: string, id: string, caller: st
 export function wakeAllFor(store: Store, projectDir: string, id: string, signs: SessionSigns, wakers?: SessionWakers): void {
   try {
     const message = store.messages.get(id);
-    if (message === null || !isFromUser(message)) return;
+    if (message === null || wokenBy(store, message) !== "every") return;
     for (const session of plannerSessionsNow(store, null, signs).open) {
       try {
         if (isUntoldOf(store, session.id, id)) wayToWake(projectDir, session, wakers)?.();
@@ -96,21 +96,6 @@ export type Hearing = "woken" | "next_turn" | "start_or_list";
 export function hearingOf(projectDir: string, session: Session, wakers?: SessionWakers): Hearing {
   if (wayToWake(projectDir, session, wakers) !== null) return "woken";
   return hearsAtTurns(session.host) ? "next_turn" : "start_or_list";
-}
-
-/** The session the newest act on the message is for, "all" for a request to every session, null when the act wakes nobody. */
-function sessionToWake(store: Store, id: string, caller: string | null): string | null {
-  const message = store.messages.get(id)!;
-  if (message.kind === "answer") {
-    const request = store.messages.get(message.threadId)!;
-    // The answer that completed the request comes just before the request's last event, and a later one after it.
-    const completed = request.state === "completed" && request.heldBy === caller && store.history(request.id).at(-1)!.id > store.history(id)[0]!.id;
-    return completed ? request.fromSession : null;
-  }
-  if (message.kind !== "request") return null;
-  if (message.state === "rejected" || message.state === "failed") return message.fromSession;
-  if (message.state === "submitted" || message.state === "working") return message.heldBy ?? message.toSession ?? "all";
-  return null;
 }
 
 /** How to wake the session; null when nothing can. */

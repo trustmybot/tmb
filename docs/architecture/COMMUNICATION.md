@@ -175,7 +175,7 @@ A session gets its messages at two moments:
 
 1. The session's start makes the folder `.tmb/wake/<the host's session id>/` and names the file `tmb-wake` in it for Claude Code to watch. Only a planner's session gets one.
 2. tmb writes the time to that file, never any text, once the act is in the record.
-3. Claude Code runs the `wake` hook. It hands over the messages between sessions that this session was not told of, marks them told, and exits with code 2, which starts the turn. With none left to tell it says nothing, so no turn starts and nothing can loop.
+3. Claude Code runs the `wake` hook. It hands over the messages between sessions that this session was not told of, marks them told, and exits with code 2, which starts the turn. The messages that wake a session come first, oldest first, then the others, oldest first. With none left to tell it says nothing, so no turn starts and nothing can loop. It also says nothing, and marks nothing told, when the file was deleted or the record holds the session as ended: a resume tells what waits.
 4. The folder goes when the session ends. A later session start removes one that was left behind, once the record holds its session as ended.
 
 **How a message wakes a session on Codex.** Nothing runs here either while the session waits.
@@ -196,9 +196,9 @@ A session gets its messages at two moments:
 - **Example 2.** A request goes to everyone. "Schema" was active a minute ago, the others hours ago. "Schema" alone is woken, and each other session reads the request at its next turn.
 - **Example 3.** "Schema" answers the request, which completes it. The planner that asked has gone idle, and starts a turn with the answer. Its "thanks" in the thread wakes nobody.
 - **Edge case 1.** The host cannot wake a session. The message waits for its next turn, and the sender can see that it is still unread.
-- **Edge case 2.** A message does not fit in the host's text budget. It stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
+- **Edge case 2.** A message does not fit in the host's text budget. The messages that wake a session are told first, on each host and at each read, so notices and claims that piled up do not hide a request. What does not fit stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
 - **Edge case 3.** The session that a request to everyone wakes is in the middle of a turn. It finishes that turn first, then hears the request.
-- **Edge case 4.** The file cannot be written, the session started before tmb had this hook, or `codex` is missing or fails. The act still succeeds, and the message waits for the next turn.
+- **Edge case 4.** The file cannot be written, or `codex` is missing or fails. The act still succeeds, and the message waits for the next turn. So it does for a Claude Code session whose own start first wired the `wake` hook, as after an update: Claude Code does not run that hook in it, so tmb makes no folder, and the session hears at its next turn until it starts again.
 - **Edge case 5.** The service of [section 8](#8-sessions-speak-a2a-and-the-record-keeps-the-messages) is not running, or not built yet. Nothing is lost: hooks read the messages from the record, and waking needs no service.
 - **Edge case 6.** The user sends a prompt to a Codex session just after tmb queued its line. The prompt's turn gets the messages, and the line then costs one empty turn, which is accepted. Two requests in a row may queue two lines, with the same cost.
 - **Never by typing.** tmb does not type into a host's terminal, because it would mix with what the user types there.

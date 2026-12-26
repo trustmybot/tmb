@@ -120,14 +120,16 @@ export class HookTranslator {
   /**
    * The project's state, fitted to its budget. Settings an older tmb wired have no role hook yet:
    * the role then comes in this text too, until the refresh below wires it for the next session.
+   * Claude Code runs the hooks the session began with, so the wake file too is made only when its hook was wired before that refresh.
    */
   private sessionStart(input: JsonObject, run: HookRun): string {
     const projectDir = projectDirOf(input);
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
+    const canWake = this.settings.wiresHook(projectDir, "wake");
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model") };
     const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession, cleared: input.source === "clear" });
-    const watched = sessionWakeFile({ projectDir, host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start });
+    const watched = canWake ? sessionWakeFile({ projectDir, host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start }) : null;
     return addedText(answer.context, "SessionStart", watched);
   }
 
@@ -282,10 +284,11 @@ export class HookTranslator {
 
   /**
    * The session's wake file changed: the messages it was not told of, on stderr with exit code 2, which
-   * starts a turn in an idle session. Nothing with none untold, so no turn starts.
+   * starts a turn in an idle session. Nothing with none untold, so no turn starts, nor when the file was
+   * deleted, as a session's end does.
    */
   private wake(input: JsonObject): string | HookReply {
-    if (hostAgentIdOf(input) !== undefined) return "";
+    if (hostAgentIdOf(input) !== undefined || input.event === "unlink") return "";
     const { context } = handleEvent({ type: "session-wake", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), budget: HOOK_TEXT_CAP, budgetUnit: "characters" });
     return context === "" ? "" : { stdout: "", stderr: context, exitCode: 2 };
   }

@@ -48,6 +48,25 @@ const missedBy = (store: Store, session: string): Message[] =>
 export const isUntoldOf = (store: Store, session: string, message: string): boolean =>
   store.deliveries.untold(session).some(({ messageId }) => messageId === message) || missedBy(store, session).some(({ id }) => id === message);
 
+/**
+ * Whom the message wakes as it stands now, the one rule of that: the session a request is with, or the sender of one that is completed,
+ * declined or given up. "one" is any one session, for a request to all still open to claim; "every" is each, for the user's notice; null is nobody.
+ */
+export function wokenBy(store: Store, message: Message): string | "one" | "every" | null {
+  if (message.kind === "notice") return isFromUser(message) && message.state === "active" ? "every" : null;
+  if (message.kind === "answer") {
+    const request = store.messages.get(message.threadId)!;
+    if (request.state !== "completed") return null;
+    // The answer that completed the request comes just before the request's last event; the holder may have sent others earlier or later.
+    const completedAt = store.history(request.id).at(-1)!.id;
+    const outcome = store.messages.thread(request.id).findLast(({ id, kind, fromSession }) => kind === "answer" && fromSession === request.heldBy && store.history(id)[0]!.id < completedAt);
+    return outcome?.id === message.id ? request.fromSession : null;
+  }
+  if (message.state === "rejected" || message.state === "failed") return message.fromSession;
+  if (message.state === "submitted" || message.state === "working") return message.heldBy ?? message.toSession ?? "one";
+  return null;
+}
+
 /** Delivers to the session what it missed, as one that opened or was resumed since. Most asks miss nothing and take no write lock. */
 function deliverMissed(store: Store, session: string): void {
   if (missedBy(store, session).length === 0 || !store.sessions.isPlannerSession(session)) return;
@@ -135,7 +154,7 @@ class Lines {
   }
 }
 
-/** Reads what the session was not told of the messages, without marking it told yet; nothing for a session the record has no id of. */
+/** Reads what the session was not told of the messages, those that wake it first and each group oldest first, without marking it told yet; nothing for a session the record has no id of. */
 export function readMessages(store: Store, session: string | null): MessagesPlan {
   if (session === null) return NOTHING;
   deliverMissed(store, session);
@@ -143,7 +162,11 @@ export function readMessages(store: Store, session: string | null): MessagesPlan
   if (untold.size === 0) return NOTHING;
   const lines = new Lines(store, session, changeLines(store, [...untold.values()].flatMap(({ aboutEvent }) => aboutEvent ?? [])));
   // Every line is built here, as `fit` can run after the store is closed.
-  const items = store.eventsById([...untold.keys()]).map((event) => ({ id: event.id, message: untold.get(event.id)!, ...lines.of(event, untold.get(event.id)!) }));
+  const { waking = [], others = [] } = Object.groupBy(store.eventsById([...untold.keys()]), ({ id }) => {
+    const target = wokenBy(store, untold.get(id)!);
+    return target === "one" || target === "every" || target === session ? "waking" : "others";
+  });
+  const items = [...waking, ...others].map((event) => ({ id: event.id, message: untold.get(event.id)!, ...lines.of(event, untold.get(event.id)!) }));
   const headerFor = (kept: readonly { message: Message; showsChange: boolean }[]): string => {
     const rules = [whoseWords(kept.map(({ message }) => message)), ...(kept.some(({ showsChange }) => showsChange) ? [POST_RULES] : []), ...(kept.every(({ message }) => isFromUser(message)) ? [] : [HOW_TO_ACT])];
     return `${MESSAGES_HEADING}\n\n${rules.join(" ")}\n\n`;

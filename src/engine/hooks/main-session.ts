@@ -234,11 +234,11 @@ export function sessionWakeFile(session: MainSession): string | null {
   });
 }
 
-/** The untold messages between sessions of a woken planner's session, marked told with the read; never what changed outside its chat, as news wakes nobody. Empty with none. Never throws. */
+/** The untold messages between sessions of a woken planner's session, marked told with the read; never what changed outside its chat, as news wakes nobody. Empty with none, and for an ended session, whose resume tells them. Never throws. */
 export function sessionWake({ projectDir, host, hostSessionId }: MainSession, budget?: number, unit?: TextUnit): string {
   return onRecord(projectDir, "", (store) => {
     const held = host === undefined || hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
-    return held === null || !store.sessions.isPlannerSession(held.id) ? "" : takeMessages(store, held.id, budget, unit);
+    return held === null || held.endedAt !== null || !store.sessions.isPlannerSession(held.id) ? "" : takeMessages(store, held.id, budget, unit);
   });
 }
 

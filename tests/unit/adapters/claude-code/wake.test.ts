@@ -1,21 +1,28 @@
 // Waking an idle Claude Code session (docs/architecture/COMMUNICATION.md, section 7): the file its start names to watch, and the hook that file raises.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { adapter } from "../../../../src/adapters/claude-code/index.ts";
+import { adapter, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
 import type { HookRun } from "../../../../src/adapters/host-adapter.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { ATTENDED, createRecord, project, useTempProject } from "./hook-fixture.ts";
-import { openRecord, sendUserNotice } from "../../../lib/record.ts";
+import { messageActs, openRecord, sendUserNotice } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
 useTempProject();
+beforeEach(() => void settingsFile.install(project, ["/opt/tmb/bin/tmb"]));
 
 const answer = (event: string, session_id: string, run: HookRun = ATTENDED, extra = {}) => adapter.answerHook(event, JSON.stringify({ cwd: project, session_id, ...extra }), run);
 const watched = (session: string, run?: HookRun) => JSON.parse(answer("session-start", session, run) as string).hookSpecificOutput.watchPaths as string[] | undefined;
 const fileOf = (session: string) => path.join(project, ".tmb", "wake", session, "tmb-wake");
 const folderIsThere = (session: string) => existsSync(path.dirname(fileOf(session)));
+
+/** The acts of an open session, by the host's id for it. */
+const actsOf = (store: Store, session: string) => {
+  const { id } = store.sessionOf("claude-code", session)!;
+  return messageActs(store, { kind: "agent", role: "planner", host: "claude-code", session: id }, {});
+};
 
 function onRecord<T>(use: (store: Store) => T): T {
   const { store } = openRecord({}, project);
@@ -52,6 +59,16 @@ describe("the wake file", () => {
     watched("next");
     expect(["gone", "open", "next"].map(folderIsThere)).toEqual([false, true, true]);
   });
+
+  test("a start whose own refresh first wires the wake hook names none and makes no folder; the next start does both", () => {
+    createRecord();
+    settingsFile.remove(project);
+    const refresh = () => (settingsFile.install(project, ["/opt/tmb/bin/tmb"]), "Refreshed.");
+    expect(watched("s1", { ...ATTENDED, refresh })).toBeUndefined();
+    expect(folderIsThere("s1")).toBe(false);
+    expect(watched("s1", { ...ATTENDED, refresh })).toEqual([fileOf("s1")]);
+    expect(folderIsThere("s1")).toBe(true);
+  });
 });
 
 describe("the wake hook", () => {
@@ -67,6 +84,40 @@ describe("the wake hook", () => {
     expect(answer("wake", "s2")).toEqual({ stdout: "", stderr: expect.stringContaining('"Run the billing tests"'), exitCode: 2 });
     expect(answer("wake", "s2")).toBe("");
     expect(answer("user-prompt-submit", "s2")).toBe("");
+  });
+
+  test("a deletion of the file is no wake: it answers nothing and leaves the messages untold", () => {
+    createRecord();
+    for (const session of ["s1", "s2"]) answer("session-start", session);
+    onRecord((store) => actsOf(store, "s1").request("Run the billing tests"));
+    expect(answer("wake", "s2", ATTENDED, { event: "unlink" })).toBe("");
+    expect(answer("user-prompt-submit", "s2")).toContain("Run the billing tests");
+  });
+
+  test("an ended session is told nothing, and its resume tells what waited", () => {
+    createRecord();
+    for (const session of ["s1", "s2"]) answer("session-start", session);
+    onRecord((store) => actsOf(store, "s1").request("Run the billing tests"));
+    answer("session-end", "s2", ATTENDED, { reason: "exit" });
+    expect(answer("wake", "s2")).toBe("");
+    expect(answer("session-start", "s2", ATTENDED, { source: "resume" })).toContain("Run the billing tests");
+  });
+
+  test("more notices than the budget holds hide no request, final outcome or notice of the user's", () => {
+    createRecord();
+    for (const session of ["s1", "s2"]) answer("session-start", session);
+    onRecord((store) => {
+      for (let n = 0; n < 20; n += 1) actsOf(store, "s1").notice(`Notice ${n} ${"x".repeat(1_000)}`);
+      const asked = actsOf(store, "s2").request("Is the build green?");
+      actsOf(store, "s1").claim({ message: asked.id });
+      actsOf(store, "s1").answer(asked.id, "The build is green");
+      actsOf(store, "s1").request("Run the billing tests");
+      sendUserNotice(store, { kind: "human" }, {}, "Finish what you hold");
+    });
+    const { stderr } = answer("wake", "s2") as { stderr: string };
+    for (const text of ["The build is green", "Run the billing tests", "Finish what you hold", "Notice 0 "]) expect(stderr).toContain(text);
+    expect(stderr).not.toContain("Notice 19 ");
+    expect(answer("user-prompt-submit", "s2")).toContain("Notice 10 ");
   });
 
   test("the user's notice is told as the user's instruction, not as another session's message", () => {
