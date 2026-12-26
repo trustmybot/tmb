@@ -37,7 +37,7 @@ export {
   type PriceCopyState,
   type LookedForModels,
   type UsedModels,
-  usesNewModel,
+  newModels,
   withLookedFor,
   type PricesAdded,
   type PublishedPrice,

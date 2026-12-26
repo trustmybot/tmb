@@ -1,7 +1,7 @@
 // The price copy (docs/architecture/TRAJECTORY.md "Prices are copied once a day"): what is new in the
 // published price file goes into the record, in a process of its own that no session waits for.
 import path from "node:path";
-import { openProjectStore, type PriceCopyState, type PricesAdded, PROJECT_DIR_NAME, type SplitReader, type Store, usesNewModel, withLookedFor } from "../engine/index.ts";
+import { newModels, openProjectStore, type PriceCopyState, type PricesAdded, PROJECT_DIR_NAME, type SplitReader, type Store, withLookedFor } from "../engine/index.ts";
 import { type SpawnListener, spawnDetached } from "./listener.ts";
 import { readPriceFile, type ReadPriceFileOptions } from "./price-file.ts";
 
@@ -58,10 +58,12 @@ async function copyInto(store: Store, { now = () => new Date(), splitsOf, ...rea
   try {
     return store.transaction((): PriceCopy => {
       // Read once for both, so a model used while the file was read is noted only with its rows looked up.
-      const used = store.prices.modelsByProvider();
-      const added = store.prices.addPrices(answer.file, used);
-      const lookedFor = withLookedFor(store.prices.copyState().lookedFor, used);
-      store.prices.setCopyState({ readAt: at, triedAt: at, failure: splits.splitFailure ?? null, lookedFor });
+      // The models that made the copy due are looked for too, as a host's report may have changed them in the record since.
+      const { lookedFor: held, dueFor } = store.prices.copyState();
+      const read = [...store.prices.modelsByProvider(), ...dueFor];
+      const added = store.prices.addPrices(answer.file, read);
+      const lookedFor = withLookedFor(held, read);
+      store.prices.setCopyState({ readAt: at, triedAt: at, failure: splits.splitFailure ?? null, lookedFor, dueFor: [] });
       return { ok: true, added, ...splits };
     });
   } catch (error) {
@@ -120,13 +122,13 @@ export function startPriceCopy(projectDir: string, { command, now = () => new Da
       if (!isDailyDue(held, at) && !mayCopyEarly(held, at)) return false;
       const used = store.prices.modelsByProvider();
       const hasDailyWork = isDailyDue(held, at) && (used.length > 0 || store.prices.unsplitUsages().length > 0);
-      const isDue = (state: PriceCopyState): boolean => (hasDailyWork && isDailyDue(state, at)) || (mayCopyEarly(state, at) && usesNewModel(state.lookedFor, used));
+      const isDue = (state: PriceCopyState): boolean => (hasDailyWork && isDailyDue(state, at)) || (mayCopyEarly(state, at) && newModels(state.lookedFor, used).length > 0);
       if (!isDue(held)) return false;
-      // The try is noted under the write lock before the start, so hooks that run together start one copy.
+      // The try is noted under the write lock before the start, with the models it is due for, so hooks that run together start one copy.
       const claimed = store.transaction(() => {
         const state = store.prices.copyState();
         if (!isDue(state)) return false;
-        store.prices.setCopyState({ ...state, triedAt: at.toISOString() });
+        store.prices.setCopyState({ ...state, triedAt: at.toISOString(), dueFor: newModels(state.lookedFor, used) });
         return true;
       });
       if (!claimed) return false;

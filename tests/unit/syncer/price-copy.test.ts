@@ -24,7 +24,7 @@ const lookedFor = (...models: string[]) => [{ vendor: null, models }];
 const olderRun = (inputTokens: number): string =>
   withStore((store) => store.appendRun({ kind: "tmb", source: "lifecycle" }, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [totals("a", inputTokens)] }));
 const state = (): PriceCopyState => withStore((store) => store.prices.copyState());
-const setState = (over: Partial<PriceCopyState>): void => withStore((store) => store.prices.setCopyState({ readAt: null, triedAt: null, failure: null, lookedFor: [], ...over }));
+const setState = (over: Partial<PriceCopyState>): void => withStore((store) => store.prices.setCopyState({ readAt: null, triedAt: null, failure: null, lookedFor: [], dueFor: [], ...over }));
 const amounts = (): (number | null)[] => withStore((store) => store.prices.pricesOf(["a"]).map((row) => row.amount));
 
 describe("copyPrices", () => {
@@ -33,7 +33,7 @@ describe("copyPrices", () => {
     setState({ triedAt: before(HOUR), failure: "down" });
     expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price(), price({ model: "unused" })] }) })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 0 });
     expect(amounts()).toEqual([3]);
-    expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: null, lookedFor: lookedFor("a") });
+    expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: null, lookedFor: lookedFor("a"), dueFor: [] });
   });
 
   test("a file that cannot be read changes no price, keeps the last good read and notes why", async () => {
@@ -43,7 +43,7 @@ describe("copyPrices", () => {
     const why = expect.stringContaining("prices[1] has no valid amount");
     expect(await copyPrices(dir, { now, fetch: broken })).toEqual({ ok: false, why });
     expect(amounts()).toEqual([3]);
-    expect(state()).toEqual({ readAt: before(HOUR), triedAt: T0.toISOString(), failure: why, lookedFor: lookedFor("a") });
+    expect(state()).toEqual({ readAt: before(HOUR), triedAt: T0.toISOString(), failure: why, lookedFor: lookedFor("a"), dueFor: [] });
   });
 
   test("splits older usage before the file is read, so its model's prices come in, and searches for each once", async () => {
@@ -78,7 +78,7 @@ describe("copyPrices", () => {
     const fetch = priceFetch({ prices: [price()] });
     expect(await copyPrices(dir, { now, fetch, splitsOf: breaks })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 0, splitFailure: why });
     expect(amounts()).toEqual([3]);
-    expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: why, lookedFor: lookedFor("a") });
+    expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: why, lookedFor: lookedFor("a"), dueFor: [] });
 
     expect(await copyPrices(dir, { now, fetch, splitsOf: () => new Map([[run, [splitUsage("a")]]]) })).toEqual({ ok: true, added: { rows: 0, days: 0 }, split: 1 });
     expect(state().failure).toBeNull();
@@ -96,7 +96,7 @@ describe("copyPrices", () => {
     const splitsOf = () => new Map(runs.map((id) => [id, [splitUsage("a")]]));
     const splitFailure = "could not split the older usage: disk trouble";
     expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price()] }), splitsOf })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 50, splitFailure });
-    expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: splitFailure, lookedFor: lookedFor("a") });
+    expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: splitFailure, lookedFor: lookedFor("a"), dueFor: [] });
   });
 
   test("when the search breaks and the file cannot be read either, the file's reason is noted", async () => {
@@ -107,7 +107,7 @@ describe("copyPrices", () => {
     };
     const why = expect.stringContaining("could not read the price file");
     expect(await copyPrices(dir, { now, fetch: priceFetch(null), splitsOf })).toEqual({ ok: false, why });
-    expect(state()).toEqual({ readAt: null, triedAt: T0.toISOString(), failure: why, lookedFor: [] });
+    expect(state()).toEqual({ readAt: null, triedAt: T0.toISOString(), failure: why, lookedFor: [], dueFor: [] });
   });
 
   test("holds no lock on the record while the file is read", async () => {
@@ -166,7 +166,7 @@ describe("startPriceCopy", () => {
       atSpawn = state();
     });
     expect(first).toEqual({ started: true, spawned: [{ command: ["/bin/tmb", "sync", "prices"], cwd: dir }] });
-    expect(atSpawn).toEqual({ readAt: null, triedAt: T0.toISOString(), failure: null, lookedFor: [] });
+    expect(atSpawn).toEqual({ readAt: null, triedAt: T0.toISOString(), failure: null, lookedFor: [], dueFor: [{ provider: null, models: ["a"] }] });
     expect(start()).toEqual({ started: false, spawned: [] });
   });
 
@@ -213,7 +213,6 @@ describe("startPriceCopy", () => {
     expect(startsAt("firstParty", "openai")).toBe(true);
     expect(startsAt("anthropic", "openai", "anthropic")).toBe(false);
     expect(startsAt("firstParty", "anthropic")).toBe(false);
-    expect(startsAt("openai", "none")).toBe(true);
   });
 
   test("a model looked for with no provider named is not new at its vendor, but at OpenRouter, which spells ids its own way", () => {
@@ -221,13 +220,6 @@ describe("startPriceCopy", () => {
     expect(startsAt("anthropic", null)).toBe(false);
     expect(startsAt("openrouter", null)).toBe(true);
     expect(startsAt("openrouter", null, "openrouter")).toBe(false);
-  });
-
-  test("a model used with no provider named is new only when no copy looked for it", () => {
-    useModel();
-    expect(startsAt(null, "none")).toBe(false);
-    expect(startsAt(null, "anthropic")).toBe(false);
-    expect(startsAt(null)).toBe(true);
   });
 
   test("a model of a provider that is no vendor of the price list starts none", () => {
@@ -250,9 +242,7 @@ describe("startPriceCopy", () => {
     withStore((store) => store.setSessionProvider("claude-code", "used-a", "openai"));
     const listed = [price({ vendor: "openai" }), price({ vendor: "openrouter", model: "maker/a", amount: 4 })];
     expect(await copyPrices(dir, { now: () => new Date(before(MINUTE)), fetch: priceFetch({ prices: listed }) })).toMatchObject({ ok: true, added: { rows: 1 } });
-    const actor = { kind: "tmb", source: "lifecycle" } as const;
-    const run = withStore((store) => store.appendRun(actor, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [splitUsage("a")] }));
-    withStore((store) => store.runs.setRunProvider(actor, run, "openrouter"));
+    const run = stoppedRun("openrouter");
     const amount = () => withStore((store) => store.getRun(run)!.amount);
     expect(amount()).toMatchObject({ lines: [], missing: [{ model: "a", why: "no_price" }] });
     expect(start().started).toBe(true);
@@ -260,16 +250,34 @@ describe("startPriceCopy", () => {
     expect(amount()).toMatchObject({ lines: [{ model: "a", low: 0.00002, high: 0.00002 }], missing: [] });
   });
 
-  /** The provider a run holds at its stop, at each start, and the one its host's report gives it. */
-  const REPORTED_LATER = {
-    "a local model on Codex": { atStop: (n: number) => `tmb_local_${n}`, reported: "local", starts: 0 },
-    "a local model on Claude Code": { atStop: () => null, reported: "local", starts: 1 },
-    "a vendor's model on Claude Code": { atStop: () => null, reported: "anthropic", starts: 1 },
-    "a vendor's model on Claude Code, by its other word": { atStop: () => "firstParty", reported: "anthropic", starts: 1 },
+  const TMB = { kind: "tmb", source: "lifecycle" } as const;
+  /** An ended run that used model `a`, with the provider its host named at its stop. */
+  const stoppedRun = (provider: string | null): string =>
+    withStore((store) => {
+      const run = store.appendRun(TMB, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [splitUsage("a")] });
+      store.runs.setRunProvider(TMB, run, provider);
+      return run;
+    });
+  /** Stores a host's report that names the run's provider, or that a local server served it as `localModel`. */
+  const report = (run: string, { provider = null, localModel }: { provider?: string | null; localModel?: string }): void =>
+    withStore((store) => {
+      const none = { hostSessionId: null, models: [], tokens: [], vendorReportedCost: null, turns: null, durationMs: null, timeToFirstTokenMs: null, stopReason: null, status: null, isError: false, error: null, serviceTier: null, events: {} };
+      store.runs.setHostReport(TMB, run, { report: none, answer: null, model: null, provider, usage: null, tools: null, nestedTools: null }, { exitCode: 0, signal: null, wallMs: 1 }, false, localModel);
+    });
+
+  /** The provider a run holds at its stop, at each start, what its host's report then says, and how many copies all the starts make. */
+  const REPORTED_LATER: Record<string, { atStop: (n: number) => string | null; reported: Parameters<typeof report>[1]; starts: number }> = {
+    "a random provider, then local": { atStop: (n) => `tmb_local_${n}`, reported: { localModel: "a" }, starts: 0 },
+    "no provider, then local": { atStop: () => null, reported: { localModel: "a" }, starts: 1 },
+    "no provider, then local and renamed": { atStop: () => null, reported: { localModel: "renamed" }, starts: 1 },
+    "anthropic, then local": { atStop: () => "anthropic", reported: { localModel: "a" }, starts: 1 },
+    "anthropic, then local and renamed": { atStop: () => "anthropic", reported: { localModel: "renamed" }, starts: 1 },
+    "openrouter, then local and renamed": { atStop: () => "openrouter", reported: { localModel: "renamed" }, starts: 1 },
+    "no provider, then anthropic": { atStop: () => null, reported: { provider: "anthropic" }, starts: 1 },
   };
   for (const [name, { atStop, reported, starts }] of Object.entries(REPORTED_LATER)) {
     for (const ends of ["before", "after"] as const) {
-      test(`${name}, started three times with its provider changed by the report, starts ${starts} when the copy ends ${ends} the report`, async () => {
+      test(`three runs with ${name} start ${starts} in all when the copy ends ${ends} the report`, async () => {
         useModel("old");
         setState(copied(MINUTE, "old"));
         let copies = 0;
@@ -285,13 +293,10 @@ describe("startPriceCopy", () => {
           expect(await copyPrices(dir, { now: () => new Date(clock), fetch: priceFetch({ prices: [price({ model: "old" })] }) })).toMatchObject({ ok: true });
         };
         for (let n = 1; n <= 3; n += 1) {
-          const actor = { kind: "tmb", source: "lifecycle" } as const;
-          const run = withStore((store) => store.appendRun(actor, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [splitUsage("a")] }));
-          const provider = atStop(n);
-          if (provider !== null) withStore((store) => store.runs.setRunProvider(actor, run, provider));
+          const run = stoppedRun(atStop(n));
           const atItsStop = startWhenDue();
           if (atItsStop && ends === "before") await copy();
-          withStore((store) => store.runs.setRunProvider(actor, run, reported));
+          report(run, reported);
           const atItsReport = startWhenDue();
           if ((atItsStop && ends === "after") || atItsReport) await copy();
         }
@@ -299,6 +304,45 @@ describe("startPriceCopy", () => {
       });
     }
   }
+
+  test("a run whose report names OpenRouter after a copy looked for its model with no provider starts one more, for OpenRouter's spelling, and the next runs none", async () => {
+    const copy = () => copyPrices(dir, { now, fetch: priceFetch({ prices: [price({ vendor: "openrouter", model: "maker/a", amount: 4 })] }) });
+    const first = stoppedRun(null);
+    expect(start().started).toBe(true);
+    expect(await copy()).toMatchObject({ ok: true, added: { rows: 0 } });
+    report(first, { provider: "openrouter" });
+    expect(start().started).toBe(true);
+    expect(await copy()).toMatchObject({ ok: true, added: { rows: 1 } });
+    expect(withStore((store) => store.getRun(first)!.amount)).toMatchObject({ lines: [{ model: "a" }], missing: [] });
+    const next = stoppedRun(null);
+    expect(start().started).toBe(false);
+    report(next, { provider: "openrouter" });
+    expect(start().started).toBe(false);
+  });
+
+  test("a copy looks for the models that made it due though the record no longer holds them, and notes them", async () => {
+    useModel("old");
+    setState(copied(MINUTE, "old"));
+    const run = stoppedRun("anthropic");
+    expect(start().started).toBe(true);
+    expect(state().dueFor).toEqual([{ provider: "anthropic", models: ["a"] }]);
+    report(run, { localModel: "renamed" });
+    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price()] }) })).toMatchObject({ ok: true, added: { rows: 1 } });
+    expect(amounts()).toEqual([3]);
+    expect(state()).toMatchObject({ lookedFor: [{ vendor: null, models: ["old"] }, { vendor: "anthropic", models: ["a"] }], dueFor: [] });
+  });
+
+  test("a failed copy notes none of the models that made it due as looked for, and one still used starts the next after the hour", async () => {
+    useModel("old");
+    setState(copied(MINUTE, "old"));
+    stoppedRun("anthropic");
+    expect(start().started).toBe(true);
+    expect(await copyPrices(dir, { now, fetch: priceFetch(null) })).toMatchObject({ ok: false });
+    expect(state().lookedFor).toEqual(lookedFor("old"));
+    const later = (ms: number) => startPriceCopy(dir, { command: ["/bin/tmb"], now: () => new Date(T0.getTime() + ms), spawn: () => 7 });
+    expect(later(HOUR)).toBe(false);
+    expect(later(HOUR + 1)).toBe(true);
+  });
 
   test("a state that names no models it looked for starts one early copy", () => {
     useModel();
@@ -376,6 +420,6 @@ describe("startPriceCopy", () => {
       throw new Error("spawn exploded");
     };
     expect(start(7, explode).started).toBe(false);
-    expect(state()).toEqual({ readAt: null, triedAt: T0.toISOString(), failure: "could not start /bin/tmb sync prices: spawn exploded", lookedFor: [] });
+    expect(state()).toEqual({ readAt: null, triedAt: T0.toISOString(), failure: "could not start /bin/tmb sync prices: spawn exploded", lookedFor: [], dueFor: [{ provider: null, models: ["a"] }] });
   });
 });

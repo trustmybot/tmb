@@ -14,8 +14,8 @@ export type PublishedPrices = { prices: PublishedPrice[]; days: ExchangeDay[] };
 
 /** How many price rows and exchange days a copy added. */
 export type PricesAdded = { rows: number; days: number };
-/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied, and only the search for older usage's split failed. `lookedFor` is every model whose prices a good copy looked for. */
-export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null; lookedFor: LookedForModels[] };
+/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied, and only the search for older usage's split failed. `lookedFor` is every model whose prices a good copy looked for, and `dueFor` the used ones that made the copy last started due: a host's report may change a run's provider or rename its model before that copy ends. */
+export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null; lookedFor: LookedForModels[]; dueFor: UsedModels[] };
 /** The exact ids of the models one provider served, null for a provider not named: it decides whose rows price them. */
 export type UsedModels = { provider: string | null; models: string[] };
 /** The exact ids of the models a good copy looked for as one vendor served them, as `vendorOf` gives it: a host's word for a provider may change within one run, or be a new one at each. */
@@ -104,31 +104,32 @@ function toPriceRow(row: StoredPrice): PriceRow {
   };
 }
 
-/** What good copies looked for once one has looked for `used` too: a pair is never taken out, so one that leaves the record and comes back is not new. */
-export function withLookedFor(held: readonly LookedForModels[], used: readonly UsedModels[]): LookedForModels[] {
+/**
+ * What good copies looked for once one has looked for `read` too: a pair is never taken out, so one that leaves the
+ * record and comes back is not new. A model of no vendor is left out, as it is never new.
+ */
+export function withLookedFor(held: readonly LookedForModels[], read: readonly UsedModels[]): LookedForModels[] {
   const byVendor = new Map<string | null, Set<string>>();
-  for (const { vendor, models } of [...held, ...used.map(({ provider, models }) => ({ vendor: vendorOf(provider), models }))]) {
-    byVendor.set(vendor, new Set([...(byVendor.get(vendor) ?? []), ...models]));
+  for (const { vendor, models } of [...held, ...read.map(({ provider, models }) => ({ vendor: vendorOf(provider), models }))]) {
+    if (vendor !== NO_VENDOR) byVendor.set(vendor, new Set([...(byVendor.get(vendor) ?? []), ...models]));
   }
   return [...byVendor].map(([vendor, models]) => ({ vendor, models: [...models].sort() }));
 }
 
 /**
- * Whether a model was used that no good copy looked for at its vendor. A provider the host names only after a
- * run's stop makes no model new: with none named, a model looked for at any vendor is not new, as each copy brings
- * the rows of its exact id at every vendor. For the same reason one looked for with none named is not new at a vendor
- * named later, but at OpenRouter, whose own spelling of an id is looked for only there. A model of no vendor is never new.
+ * The used models that no good copy looked for at their vendor. One looked for with no provider named is not new once
+ * its vendor is named, since each copy brings the rows of its exact id at every vendor, but at OpenRouter, whose own
+ * spelling of an id is looked for only there. A model of no vendor is never new.
  */
-export function usesNewModel(held: readonly LookedForModels[], used: readonly UsedModels[]): boolean {
-  const vendorsOf = new Map<string, Set<string | null>>();
-  for (const { vendor, models } of held) for (const model of models) vendorsOf.set(model, (vendorsOf.get(model) ?? new Set()).add(vendor));
-  const isNew = (model: string, vendor: string | null): boolean => {
-    const lookedAt = vendorsOf.get(model);
-    if (vendor === NO_VENDOR) return false;
-    if (lookedAt === undefined) return true;
-    return vendor !== null && !lookedAt.has(vendor) && (vendor === "openrouter" || !lookedAt.has(null));
-  };
-  return used.some(({ provider, models }) => models.some((model) => isNew(model, vendorOf(provider))));
+export function newModels(held: readonly LookedForModels[], used: readonly UsedModels[]): UsedModels[] {
+  const lookedForAt = (vendor: string | null) => held.find((each) => each.vendor === vendor)?.models ?? [];
+  return used.flatMap(({ provider, models }) => {
+    const vendor = vendorOf(provider);
+    if (vendor === NO_VENDOR) return [];
+    const known = new Set([...lookedForAt(vendor), ...(vendor === "openrouter" ? [] : lookedForAt(null))]);
+    const unknown = models.filter((model) => !known.has(model));
+    return unknown.length === 0 ? [] : [{ provider, models: unknown }];
+  });
 }
 
 export class PriceRepository {
@@ -297,7 +298,7 @@ export class PriceRepository {
   /** How the last copy went; before the first try every time is null and nothing was looked for. A state an earlier tmb wrote names no models, so it too looked for none. */
   copyState(): PriceCopyState {
     const row = this.log.db.query("SELECT value FROM meta WHERE key = ?").get(PRICE_COPY_KEY) as { value: string } | null;
-    return { readAt: null, triedAt: null, failure: null, lookedFor: [], ...(row === null ? {} : (JSON.parse(row.value) as Partial<PriceCopyState>)) };
+    return { readAt: null, triedAt: null, failure: null, lookedFor: [], dueFor: [], ...(row === null ? {} : (JSON.parse(row.value) as Partial<PriceCopyState>)) };
   }
 
   /** Notes how a copy goes. Not an event: a meta row. */

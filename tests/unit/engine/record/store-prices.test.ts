@@ -119,8 +119,8 @@ describe("addPrices", () => {
 
 test("the copy's state is empty before the first try, then what was last noted, and is no event", () => {
   const s = storeUsing();
-  expect(s.prices.copyState()).toEqual({ readAt: null, triedAt: null, failure: null, lookedFor: [] });
-  const noted = { readAt: null, triedAt: PRICED_AT, failure: "down", lookedFor: [{ vendor: null, models: ["a"] }] };
+  expect(s.prices.copyState()).toEqual({ readAt: null, triedAt: null, failure: null, lookedFor: [], dueFor: [] });
+  const noted = { readAt: null, triedAt: PRICED_AT, failure: "down", lookedFor: [{ vendor: null, models: ["a"] }], dueFor: [{ provider: "openai", models: ["b"] }] };
   s.prices.setCopyState(noted);
   expect(s.prices.copyState()).toEqual(noted);
   expect(s.newestEventId()).toBeNull();
@@ -135,7 +135,7 @@ test("a copy's state an earlier tmb wrote reads as having looked for no model", 
   } finally {
     db.close();
   }
-  expect(s.prices.copyState()).toEqual({ ...earlier, lookedFor: [] });
+  expect(s.prices.copyState()).toEqual({ ...earlier, lookedFor: [], dueFor: [] });
 });
 
 test("a v43 record opens at the current version with every row and event kept, and a rebuild leaves the copied prices in place", () => {
