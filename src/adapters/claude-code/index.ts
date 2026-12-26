@@ -121,6 +121,9 @@ export class ClaudeCodeAdapter implements HostAdapter {
   /** SessionStart starts it; UserPromptSubmit, PreToolUse and SubagentStop renew it; SessionEnd stops it; a 30-minute lease. */
   readonly sessionListener: SessionListenerHooks = SESSION_LISTENER;
 
+  /** They end a subagent's run, the run a session claimed, and the session. */
+  readonly endHooks: readonly HookName[] = ["subagent-stop", "stop", "session-end"];
+
   sessionTitle(stdinText: string): string | null {
     // Claude Code passes `session_title` at a session start when the Human named the session (`--name` or `/rename`).
     try {

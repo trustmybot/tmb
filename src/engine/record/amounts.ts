@@ -145,6 +145,12 @@ const VENDOR_OF_PROVIDER: ReadonlyMap<string, string> = new Map([
   ["openrouter", "openrouter"],
 ]);
 
+/** What stands for the vendor of a provider that is none of the price list's, such as a cloud or a local server: no row ever prices its models. */
+export const NO_VENDOR = "none";
+
+/** The vendor of the price list a provider stands for, `NO_VENDOR` when it is none of them, and null when the host named no provider. */
+export const vendorOf = (provider: string | null): string | null => (provider === null ? null : (VENDOR_OF_PROVIDER.get(provider.toLowerCase()) ?? NO_VENDOR));
+
 /** A model's id as OpenRouter's and a host's spelling of it share it: each `.` as `-`. */
 const dashed = (id: string): string => id.replaceAll(".", "-");
 /** An OpenRouter id without its maker's prefix. */
@@ -159,7 +165,7 @@ const EFFORT_ENDING = /-(?:low|medium|high|xhigh)$/;
  */
 export function rowsServing<Row extends Pick<PriceRow, "vendor" | "model">>(rows: readonly Row[], model: string, provider: string | null): Row[] {
   const exact = rows.filter((row) => row.model === model);
-  const vendor = provider === null ? null : VENDOR_OF_PROVIDER.get(provider.toLowerCase());
+  const vendor = vendorOf(provider);
   if (exact.length === 0 && (vendor === null || vendor === "google")) {
     const withoutEffort = model.replace(EFFORT_ENDING, "");
     return rows.filter((row) => row.vendor === "google" && row.model === withoutEffort);
