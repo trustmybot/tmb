@@ -2,7 +2,7 @@
 // copied, a start that differs in any way gets its own, and a copy shares nothing with the next.
 import { Database } from "bun:sqlite";
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { projectDbPath, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -101,7 +101,24 @@ test("a copy names its own folder where the record holds a path, and its events 
   }
 });
 
-test("a setup that leaves its scratch folder's path in a file is refused", async () => {
-  const leaves = preparedProject("leaves a path", [], async () => writeFileSync(path.join(project, "log.txt"), scratch));
-  await expect(leaves).rejects.toThrow('the setup "leaves a path" leaves the path of its scratch folder outside the record');
+test("a copy's worktree is its own, though git keeps its path in files", async () => {
+  const withWorktree = () => preparedProject("a worktree", [], async () => void git(project, "worktree", "add", "-q", path.join(project, ".tmb", "worktrees", "one"), "-b", "one"));
+  await withWorktree();
+  nextProject();
+  await withWorktree();
+  const worktree = path.join(project, ".tmb", "worktrees", "one");
+  expect(git(worktree, "rev-parse", "--show-toplevel")).toBe(worktree);
+  expect(git(project, "worktree", "list", "--porcelain")).toContain(`worktree ${worktree}\n`);
+  commitFile(worktree, "b.txt");
+  expect(git(project, "show", "one:b.txt")).toBe("b.txt");
 });
+
+const leftovers = [
+  { what: "leaves a link into its scratch folder", setup: async () => symlinkSync(scratch, path.join(project, "link")) },
+  { what: "returns a path in its scratch folder", setup: async () => project },
+];
+for (const { what, setup } of leftovers) {
+  test(`a setup that ${what} is refused`, async () => {
+    await expect(preparedProject<unknown>(what, [], setup)).rejects.toThrow("which a copy would keep");
+  });
+}

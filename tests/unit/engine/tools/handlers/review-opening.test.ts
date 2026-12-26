@@ -42,9 +42,10 @@ const logged = () => path.join(scratch, "runs.log");
 const runs = () => (existsSync(logged()) ? readFileSync(logged(), "utf8").trim().split("\n").length : 0);
 const command = () => `cp results.xml out.xml; echo run >> '${logged()}'`;
 
-/** A feature branch whose suite gives `base` on the base and `atTip`, a report's text or its outcomes, on the tip. */
-async function branch(base: Outcomes, atTip: Outcomes | string, setPrTests = true): Promise<void> {
-  await preparedProject("review-opening's branch", [base, atTip], async () => {
+/** A feature branch whose suite gives `base` on the base and `atTip`, a report's text or its outcomes, on the tip; the base holds `more` files too. */
+async function branch(base: Outcomes, atTip: Outcomes | string, setPrTests = true, more: Record<string, string> = {}): Promise<void> {
+  await preparedProject("review-opening's branch", [base, atTip, more], async () => {
+    for (const [file, text] of Object.entries(more)) commitFile(project, file, text);
     commitFile(project, "suite.test.ts");
     commitFile(project, "results.xml", report(base));
     featureStart(store, HUMAN, { name: FEATURE }, context());
@@ -205,9 +206,7 @@ describe("a run whose shared folder was withheld, since the lockfiles differ", (
 
   /** The feature branch with `atTip`, a main folder whose lockfile fits neither the tip nor the base, and `run` as the pr_tests command. */
   async function withheld(atTip: Outcomes, run: string, folders = ["node_modules"]): Promise<void> {
-    commitFile(project, "bun.lock", "new\n");
-    commitFile(project, "none.xml", report({ greets: "failed", waves: "failed" }));
-    await branch(kept, atTip, false);
+    await branch(kept, atTip, false, { "bun.lock": "new\n", "none.xml": report({ greets: "failed", waves: "failed" }) });
     writeFileSync(path.join(project, "bun.lock"), "old\n");
     for (const folder of folders) mkdirSync(path.join(project, folder));
     writeSetting(store, HUMAN, "shared_folders", folders);
@@ -376,13 +375,15 @@ describe("tests of each strategy's own", () => {
 
   /** A branch, its task picked for `pick`, whose suites of `parts` pass but for the tests that `atTip` gives on the tip. */
   async function branchOf({ parts = REVIEWS, pick = "standard", base = {}, atTip = {} }: { parts?: readonly Part[]; pick?: string; base?: Partial<Record<Part, Outcomes>>; atTip?: Partial<Record<Part, Outcomes>> } = {}): Promise<void> {
-    for (const part of REVIEWS) commitFile(project, `${part}.xml`, report(base[part] ?? { [part]: "passed" }));
-    commitFile(project, "suite.test.ts");
-    featureStart(store, HUMAN, { name: FEATURE }, context());
-    const task = startTask(["work.txt"], { feature: FEATURE, review: pick, review_reason: "its risk" });
-    commitFile(task.worktree, "work.txt");
-    for (const [part, outcomes] of Object.entries(atTip)) commitFile(task.worktree, `${part}.xml`, report(outcomes));
-    await taskClose(store, WORKER, allDone(store, task.id), context());
+    await preparedProject("review-opening's branch of parts", [pick, base, atTip], async () => {
+      for (const part of REVIEWS) commitFile(project, `${part}.xml`, report(base[part] ?? { [part]: "passed" }));
+      commitFile(project, "suite.test.ts");
+      featureStart(store, HUMAN, { name: FEATURE }, context());
+      const task = startTask(["work.txt"], { feature: FEATURE, review: pick, review_reason: "its risk" });
+      commitFile(task.worktree, "work.txt");
+      for (const [part, outcomes] of Object.entries(atTip)) commitFile(task.worktree, `${part}.xml`, report(outcomes));
+      await taskClose(store, WORKER, allDone(store, task.id), context());
+    });
     writeSetting(store, HUMAN, "pr_tests", { ...(parts.includes("standard") ? suite("standard") : {}), ...(parts.includes("deep") ? { deep: suite("deep") } : {}), ...(parts.includes("panel") ? { panel: suite("panel") } : {}) });
   }
 

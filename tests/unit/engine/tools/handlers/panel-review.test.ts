@@ -13,7 +13,7 @@ import { requireTipHoldsBase } from "../../../../../src/engine/tools/handlers/re
 import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
-import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, mergeInto, PLANNER, passFeature, project, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, mergeInto, PLANNER, passFeature, preparedProject, project, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -58,9 +58,11 @@ const rule = (given: Given = {}) =>
 const ruleRefused = async (given: Given = {}) => (await asyncRefusal(() => rule(given))).message;
 
 async function opened(hosts = [A, B]): Promise<void> {
-  writeSetting(store, HUMAN, "host_roles", Object.fromEntries(hosts.map((host) => [host, "planner"])));
-  await featureWithWork();
-  planner(ASK);
+  await preparedProject("an opened panel", [hosts], async () => {
+    writeSetting(store, HUMAN, "host_roles", Object.fromEntries(hosts.map((host) => [host, "planner"])));
+    await featureWithWork();
+    planner(ASK);
+  });
 }
 
 const land = async (file: string): Promise<void> => {

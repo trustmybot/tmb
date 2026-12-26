@@ -83,17 +83,21 @@ export function mergeInto(dir: string, holder: string, branch: string, base = "m
   return tipNow;
 }
 
-/** Every file and link under the project but the record's database, with what decides a setup: its path, whether it runs, and its bytes. */
-function projectFiles(): string[] {
+type ProjectFile = { file: string; link: boolean; runs: boolean; text: string };
+
+/** Every file and link under the project but the record's database, by its path there: `text` is the file's bytes, one character each, or where the link points. */
+function projectFiles(folder = project): ProjectFile[] {
   const db = path.basename(projectDbPath(project));
-  return readdirSync(project, { recursive: true, withFileTypes: true })
-    .filter((entry) => !entry.isDirectory() && !entry.name.startsWith(db))
-    .map((entry) => {
-      const file = path.join(entry.parentPath, entry.name);
-      const held = entry.isSymbolicLink() ? `-> ${readlinkSync(file)}` : `${statSync(file).mode & 0o111} ${readFileSync(file, "latin1")}`;
-      return `${path.relative(project, file)} ${held}`;
-    })
-    .sort();
+  // Not readdirSync's own `recursive`: bun's follows a link to a folder.
+  return readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => !entry.name.startsWith(db))
+    .sort((a, b) => (a.name < b.name ? -1 : 1))
+    .flatMap((entry) => {
+      const at = path.join(folder, entry.name);
+      if (entry.isDirectory()) return projectFiles(at);
+      const link = entry.isSymbolicLink();
+      return [{ file: path.relative(project, at), link, runs: !link && (statSync(at).mode & 0o111) !== 0, text: link ? readlinkSync(at) : readFileSync(at, "latin1") }];
+    });
 }
 
 type Table = { name: string; rows: Record<string, unknown>[] };
@@ -117,8 +121,14 @@ function columnsNamingScratch(): { table: string; column: string }[] {
   });
 }
 
-/** Puts this test's scratch folder where the copied record's `columns` name `from`; the record's triggers refuse a change of an event, so they are off meanwhile. */
-function nameThisScratch(columns: { table: string; column: string }[], from: string): void {
+type Naming = { scratch: string; files: string[]; columns: { table: string; column: string }[] };
+
+/** Puts this test's scratch folder where the copy names the one it was made in; the record's triggers refuse a change of an event, so they are off meanwhile. */
+function nameThisScratch({ scratch: from, files, columns }: Naming): void {
+  for (const file of files) {
+    const at = path.join(project, file);
+    writeFileSync(at, readFileSync(at, "latin1").replaceAll(from, scratch), "latin1");
+  }
   const db = new Database(projectDbPath(project));
   try {
     db.transaction(() => {
@@ -144,8 +154,8 @@ function withoutIdsAndTimes(rows: string): string {
  * The project as `setup` leaves it, and what `setup` returned: made once per test process for the same
  * `name`, `args` and state of the project before, then copied over this test's project, so `store` and
  * `issueId` are the copy's. `args` holds everything else that decides what `setup` does, as JSON shows it.
- * A project that names its scratch folder, or has files beside it there (a remote, a checkout), cannot
- * be copied to another folder, so `setup` then runs on it as it is.
+ * A project that names its scratch folder, or has files beside it there (a remote, a checkout), gets
+ * no copy: `setup` runs on it as it is.
  */
 export async function preparedProject<T>(name: string, args: unknown[], setup: () => Promise<T>): Promise<T> {
   const before = JSON.stringify([projectFiles(), recordTables()]);
@@ -154,16 +164,18 @@ export async function preparedProject<T>(name: string, args: unknown[], setup: (
     const result = await setup();
     // Closed, the record's database file is the whole record.
     store.close();
-    const naming = [...projectFiles(), JSON.stringify(result) ?? ""].find((held) => held.includes(scratch));
-    if (naming !== undefined) throw new Error(`the setup "${name}" leaves the path of its scratch folder outside the record, where no copy of it puts its own: ${naming.slice(0, 200)}`);
-    cpSync(project, kept, { recursive: true });
-    return { result, issueId, scratch, columns: columnsNamingScratch() };
+    const naming = projectFiles().filter(({ text }) => text.includes(scratch));
+    if (naming.some(({ link }) => link) || (JSON.stringify(result) ?? "").includes(scratch)) {
+      throw new Error(`the setup "${name}" leaves a link into its scratch folder or returns that folder's path, which a copy would keep`);
+    }
+    cpSync(project, kept, { recursive: true, verbatimSymlinks: true });
+    return { result, issueId, naming: { scratch, files: naming.map(({ file }) => file), columns: columnsNamingScratch() } };
   });
   const made = await value;
   store.close();
   rmSync(project, { recursive: true, force: true });
-  cpSync(folder, project, { recursive: true });
-  nameThisScratch(made.columns, made.scratch);
+  cpSync(folder, project, { recursive: true, verbatimSymlinks: true });
+  nameThisScratch(made.naming);
   store = openedStore(openProjectStore(project, { create: false }));
   issueId = made.issueId;
   return structuredClone(made.result);
