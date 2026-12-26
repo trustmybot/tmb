@@ -206,7 +206,7 @@ async function main(): Promise<void> {
   await goTo(atArea);
   report.inside.backTwice = inside();
   await goTo(atConcept);
-  await press('[data-column="2"] [data-connections]');
+  await press('aside [data-connections]');
   report.inside.connections = inside();
   await press('nav[aria-label="Path"] a[title="Concept: Paging"]');
   report.inside.byPath = inside();

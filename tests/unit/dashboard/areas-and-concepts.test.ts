@@ -25,6 +25,7 @@ const { ConceptLevel } = await import(path.join(CODE, "ConceptLevel.tsx"));
 const { FileLevel } = await import(path.join(CODE, "FileLevel.tsx"));
 const { FunctionLevel } = await import(path.join(CODE, "FunctionLevel.tsx"));
 const { FolderListing } = await import(path.join(CODE, "FolderListing.tsx"));
+const { AREA_KIND, CODE_KINDS, CONCEPT_KINDS, stepKind } = await import(path.join(CODE, "knowledge.tsx"));
 const { stepsText } = await import(path.join(CODE, "PassingConcepts.tsx"));
 
 const PLANNER = { kind: "agent", role: "planner", host: "h" } as never;
@@ -110,6 +111,15 @@ const conceptPage = (name: string, params = `concept=${name}`) => {
   at(`#/code?${params}`);
   return renderToStaticMarkup(createElement(ConceptLevel, { data: { ...read().concept(name), ...BASE } }));
 };
+/** What is drawn alone, without what only a screen reader reads. */
+const seen = (html: string) => words(html.replaceAll(/<span class="sr-only">[^<]*<\/span>/g, ""));
+/** Each dotted box of a concept's steps: what holds them, by kind, name and full path, and what its rows show. */
+const stepBoxesIn = (html: string) =>
+  html.split('data-holder="').slice(1).map((box) => {
+    const [kind, title, name] = [/^\w+/, /<h4 title="([^"]*)"/, /data-holder-name="true"[^>]*>([^<]*)</].map((part) => { const found = part.exec(box)!; return found[1] ?? found[0]; });
+    return { kind, title, name, rows: Array.from(box.matchAll(/<(a|div) [^>]*data-box="step"[^]*?<\/\1>/g), ([row]) => seen(row).replaceAll(/^\||\|$/g, "")) };
+  });
+const legendOf = (html: string) => /<ul [^>]*data-legend[^]*?<\/ul>/.exec(html)![0];
 const words = (html: string) => textOf(html, "|").replaceAll(/\|+/g, "|").replaceAll("&lt;", "<");
 /** The markup of the entry that starts with `mark`, up to the next `next`. */
 const partOf = (html: string, mark: string, next: string) => html.slice(html.indexOf(mark)).split(next, 2)[next.startsWith(mark.slice(0, 5)) ? 1 : 0] ?? "";
@@ -405,6 +415,37 @@ describe("the map of the areas", () => {
   });
 });
 
+const totalFunctionPage = () => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(FunctionLevel, { data: { ...read().functionByName("src/shop/cart.ts", "Cart.total")!, ...BASE } })));
+
+describe("the legend of the icons", () => {
+  const LEGEND = "Area: a part of the project and its files; Concept: one thing the code does, as a Flow (steps in order) or a Rule (what always holds); Function; Method; Type; Variable; File; Folder; Other code";
+  const read = (html: string) => Array.from(legendOf(html).matchAll(/<li>([^]*?)<\/li>/g), ([, entry]) => textOf(entry!, "")).join("; ");
+
+  test("is the same to the right of the title at every level, with no sentence on directions", () => {
+    seed();
+    for (const html of [mapPage(), mapPage(mapOf([])), areaPage("shop"), conceptPage("Checkout"), totalFunctionPage()]) {
+      const header = /<header[^]*?<\/header>/.exec(html)![0];
+      expect(read(header)).toBe(LEGEND);
+      expect(header).toMatch(/Code Graph<\/h2><ul role="list" aria-label="Icons"/);
+      expect(header).not.toMatch(/on the left|To the right|Above and below|Click/);
+    }
+  });
+
+  test("comes before the Area Graph's legend of its lines", () => {
+    const html = mapPage(mapOf(["web", "core"], [["web", "core", 9, 2]]));
+    expect(html.indexOf("data-legend")).toBeLessThan(html.indexOf('aria-label="Edge kinds"'));
+    expect(html).toContain('aria-label="Edge kinds"');
+  });
+
+  test("holds every icon that a box of an area, a concept or a step can draw", () => {
+    seed();
+    const drawn = [AREA_KIND, ...Object.values(CONCEPT_KINDS), ...Object.values(CODE_KINDS), ...["function", "method", "type", "global_variable", "field", "data_source", "setting", "selector", null].map((kind) => stepKind({ qualifiedName: "x", kind })), stepKind({ qualifiedName: "", kind: null })] as { icon: never }[];
+    const legend = legendOf(mapPage());
+    for (const { icon } of drawn) expect(legend).toContain(/octicon-[\w-]+/.exec(renderToStaticMarkup(createElement(icon)))![0]);
+    expect(stepKind({ qualifiedName: ".total", kind: "selector" }).word).toBe("Selector");
+  });
+});
+
 describe("an area in the graph", () => {
   const link = (name: string | null, calls: number, imports: number, files: number[] = []) => ({ area: name, calls, imports, files });
   const partNamed = (html: string, label: string) => labelled(html, "section", label);
@@ -439,14 +480,14 @@ describe("an area in the graph", () => {
     const html = areaPage("shop");
     expect(words(partNamed(html, "Inside shop"))).toContain("|Inside shop|· 1 smaller area, 1 concept|");
     expect(boxesIn(html, "Inside shop")).toEqual([
-      ["payments|Area · 1 concept", "#/code?area=shop&open=payments"],
+      ["Area: |payments|1 concept", "#/code?area=shop&open=payments"],
       ["Rule: |One total", "#/code?area=shop&open=concept:One+total"],
     ]);
     expect(words(partNamed(html, "Inside shop"))).toContain("|Rules|1|");
     expect(headingsIn(html, "Inside shop")).toEqual([["Rules|1", true]]);
     expect(partNamed(html, "Inside shop")).toContain('<span class="sr-only">Rule: </span>');
     for (const icon of ["octicon-stack", "octicon-law"]) expect(partNamed(html, "Inside shop")).toContain(icon);
-    for (const hidden of ["cart.ts", "refund.ts", "card.ts", "Folder"]) expect(html).not.toContain(hidden);
+    for (const hidden of ["cart.ts", "refund.ts", "card.ts", "Folder"]) expect(html.split("</header>")[1]).not.toContain(hidden);
   });
 
   test("a concept's name takes up to two lines, with no text of it in the box", () => {
@@ -459,39 +500,53 @@ describe("an area in the graph", () => {
   test("a smaller area opens to its concepts, says that it is open, and closes by a second press", () => {
     seed();
     const html = areaPage("shop", "&open=payments");
-    expect(boxesIn(html, "Inside shop")[0]).toEqual(["payments|Area · 1 concept|Open", "#/code?area=shop"]);
+    expect(boxesIn(html, "Inside shop")[0]).toEqual(["Area: |payments|1 concept|Open", "#/code?area=shop"]);
     expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
     expect(boxesIn(html, "Inside payments")).toEqual([["Flow: |Checkout", "#/code?area=shop&open=payments\nconcept:Checkout"]]);
     expect(words(panelOf(html))).toContain("|payments|");
     expect(words(panelOf(html))).toContain("|What payments does.|");
   });
 
-  test("a flow opens to its numbered steps, each opening its function with the boxes kept, and links to its own graph", () => {
+  test("a flow opens to its numbered steps, each opening its function with the boxes kept, in a dotted box named after their file", () => {
     seed();
     const html = areaPage("shop", "&open=payments%0Aconcept:Checkout");
     const open = "#/code?area=shop&open=payments\nconcept:Checkout";
     expect(boxesIn(html, "Steps of Checkout")).toEqual([
-      ["1|checkout|Function · routes.ts", `${open}&file=src/api/routes.ts&fn=checkout`],
-      ["2|Cart.total|Method · cart.ts", `${open}&file=src/shop/cart.ts&fn=Cart.total`],
-      ["3|charge|Function · card.ts", `${open}&file=src/shop/pay/card.ts&fn=charge`],
+      ["1|Function: |checkout| in src/api/routes.ts", `${open}&file=src/api/routes.ts&fn=checkout`],
+      ["2|Method: |Cart.total| in src/shop/cart.ts", `${open}&file=src/shop/cart.ts&fn=Cart.total`],
+      ["3|Function: |charge| in src/shop/pay/card.ts", `${open}&file=src/shop/pay/card.ts&fn=charge`],
     ]);
-    const link = /<a data-connections[^]*?<\/a>/.exec(partNamed(html, "Steps of Checkout"))![0];
-    expect([words(link), hrefsIn(link)]).toEqual(["|Show connections|", [`${open}&concept=Checkout`]]);
+    const column = partNamed(html, "Steps of Checkout");
+    expect(stepBoxesIn(column)).toEqual([
+      { kind: "file", title: "src/api/routes.ts", name: "routes.ts", rows: ["1|checkout"] },
+      { kind: "file", title: "src/shop/cart.ts", name: "cart.ts", rows: ["2|Cart.total"] },
+      { kind: "file", title: "src/shop/pay/card.ts", name: "card.ts", rows: ["3|charge"] },
+    ]);
+    expect(column).toContain('title="Method: Cart.total in src/shop/cart.ts"');
+    expect(words(column)).toContain("|Steps of Checkout|· 3 steps|");
+    expect(column.slice(0, column.indexOf(">"))).not.toContain("border-dashed");
+    expect(column).not.toContain("data-connections");
+    const link = /<a data-connections[^]*?<\/a>/.exec(panelOf(html))![0];
+    expect(hrefsIn(link)).toEqual([`${open}&concept=Checkout`]);
   });
 
   test("a rule opens to its places with no number, a whole file and code that is gone told in words", () => {
     seed();
     breakSome();
     const html = areaPage("shop", "&open=concept:One+total");
-    expect(boxesIn(html, "Places of One total")).toEqual([["cart.ts|File", "#/code?area=shop&open=concept:One+total&file=src/shop/cart.ts"], ["refund|Code · refund.ts|code is gone", null]]);
+    expect(boxesIn(html, "Places of One total")).toEqual([["File: |cart.ts|, src/shop/cart.ts", "#/code?area=shop&open=concept:One+total&file=src/shop/cart.ts"], ["Code: |refund| in src/shop/pay/refund.ts|code is gone", null]]);
     expect(partNamed(html, "Places of One total")).toContain("octicon-file-code");
+    expect(stepBoxesIn(partNamed(html, "Places of One total"))).toEqual([
+      { kind: "folder", title: "src/shop", name: "shop", rows: ["cart.ts"] },
+      { kind: "file", title: "src/shop/pay/refund.ts", name: "refund.ts", rows: ["refund|code is gone"] },
+    ]);
   });
 
   test("a variable among a concept's steps is told as one", () => {
     insertGraph(db, { files: { ...GRAPH.files, "src/shop/rate.ts": { lang: "typescript", symbols: [{ name: "RATE", kind: "global_variable" }] } } });
     area("shop", ["src/shop"]);
     concept("Rate", "rule", [["src/shop/rate.ts", "RATE"]]);
-    expect(boxesIn(areaPage("shop", "&open=concept:Rate"), "Places of Rate").map(([told]) => told)).toEqual(["RATE|Variable · rate.ts"]);
+    expect(boxesIn(areaPage("shop", "&open=concept:Rate"), "Places of Rate").map(([told]) => told)).toEqual(["Variable: |RATE| in src/shop/rate.ts"]);
   });
 
   test("the panel explains the open concept by its text, state and areas, with the way to its connections", () => {
@@ -569,11 +624,10 @@ describe("where a graph stands in its room", () => {
     const stage = /<div class="([^"]*)"><div data-centred="(\w+)" class="([^"]*)">/.exec(html);
     return stage && { how: stage[2], margin: stage[3], scrolls: stage[1]!.includes("overflow-x-auto") && stage[1]!.split(" ").includes("grid") };
   };
-  const functionPage = () => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(FunctionLevel, { data: { ...read().functionByName("src/shop/cart.ts", "Cart.total")!, ...BASE } })));
 
   test("the Dependency Graph of a concept and of a function is centred across it by margins that never cut its left edge", () => {
     seed();
-    for (const html of [conceptPage("Checkout"), functionPage()]) expect(centredIn(html)).toEqual({ how: "across", margin: "mx-auto", scrolls: true });
+    for (const html of [conceptPage("Checkout"), totalFunctionPage()]) expect(centredIn(html)).toEqual({ how: "across", margin: "mx-auto", scrolls: true });
   });
 
   test("the Area Graph of all top areas is centred both ways, its note outside at the top left, and that of one area starts at the left", () => {
@@ -586,11 +640,13 @@ describe("where a graph stands in its room", () => {
 });
 
 describe("a concept in the graph", () => {
+  const stepsOf = (html: string) => canvasOf(html).split("data-steps")[1]!;
+
   test("shows its text and its steps in order, each opening its function and keeping the area and the concept", () => {
     seed();
     const html = conceptPage("Checkout", "area=shop&concept=Checkout");
-    expect(words(canvasOf(html))).toContain("|Flow|Checkout|How Checkout works.|Steps in order |3|1|checkout|routes.ts|2|Cart.total|cart.ts|3|charge|card.ts");
-    expect(hrefsIn(labelled(html, "ol", "Steps in order"))).toEqual(["#/code?area=shop&concept=Checkout&file=src/api/routes.ts&fn=checkout", "#/code?area=shop&concept=Checkout&file=src/shop/cart.ts&fn=Cart.total", "#/code?area=shop&concept=Checkout&file=src/shop/pay/card.ts&fn=charge"]);
+    expect(seen(canvasOf(html))).toContain("|Flow|Checkout|How Checkout works.|Steps in order| |3|routes.ts|1|checkout|cart.ts|2|Cart.total|card.ts|3|charge|");
+    expect(hrefsIn(stepsOf(html))).toEqual(["#/code?area=shop&concept=Checkout&file=src/api/routes.ts&fn=checkout", "#/code?area=shop&concept=Checkout&file=src/shop/cart.ts&fn=Cart.total", "#/code?area=shop&concept=Checkout&file=src/shop/pay/card.ts&fn=charge"]);
     expect(hrefsIn(panelOf(html))).toContain("#/code?file=docs/shop.md");
   });
 
@@ -598,8 +654,8 @@ describe("a concept in the graph", () => {
     seed();
     breakSome();
     const html = conceptPage("One total");
-    const places = labelled(html, "ol", "Places in the code");
-    expect(words(places)).toBe("|cart.ts|refund|code is gone|");
+    const places = stepsOf(html);
+    expect(stepBoxesIn(places).map(({ name, rows }) => [name, rows])).toEqual([["shop", ["cart.ts"]], ["refund.ts", ["refund|code is gone"]]]);
     expect(places).toContain("octicon-file-removed");
     expect(hrefsIn(places)).toEqual(["#/code?concept=One+total&area=shop&file=src/shop/cart.ts"]);
     expect(words(panelOf(html))).toContain("|One total|broken|refund is gone|");

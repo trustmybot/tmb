@@ -128,7 +128,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     },
   ],
   code: [
-    { target: 'code-graph', title: 'Go from areas to functions', text: 'The page opens on the areas, the named parts of the code. Open one: the areas it is [Used by] stand above it, those it [Uses] below, and its concepts to the right, each with its functions.' },
+    { target: 'code-graph', title: 'Go from areas to functions', text: 'The page opens on the areas, each a part of the project and its files. Open one to see the areas it is [Used by], those it [Uses], and its concepts, each one thing the code does, as a Flow (steps in order) or a Rule (what always holds).' },
     { target: 'graph-path', title: 'See where you are', text: 'Each step you take is added to the path after [Code Graph]. Press a part of it to go back there.' },
     { target: 'search-Search for an area, concept, or function', title: 'Search by topic', text: 'Type a topic, such as sync, to find the [Concepts] and [Areas] about it, then the [Code] named by it.' },
     { target: 'part-Files', title: 'Browse files and databases', text: '[Files] lists the folders and finds a directory or a file by its name, and [Treemap] shows a folder as tiles, where a bigger tile holds more functions. [Databases] draws the tables of each database as a diagram.' },

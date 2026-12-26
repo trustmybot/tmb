@@ -181,6 +181,14 @@ describe("the product tours' steps", () => {
     expect(HELP["issues"]!.length).toBeLessThanOrEqual(MOST_STEPS);
   });
 
+  test("the Code Graph's tour explains an area and a concept in the words of the page's legend", async () => {
+    const { AREA_KIND, CONCEPT_KINDS, CONCEPT_MEANING } = await load("views", "code", "knowledge.tsx");
+    const step = HELP["code"]!.find(({ target }) => target === "code-graph")!.text;
+    const kinds = Object.values(CONCEPT_KINDS as Record<string, { word: string; meaning: string }>).map(({ word, meaning }) => `a ${word} (${meaning})`).join(" or ");
+    expect(step).toContain(`areas, each ${(AREA_KIND as { meaning: string }).meaning}`);
+    expect(step).toContain(`concepts, each ${CONCEPT_MEANING}, as ${kinds}`);
+  });
+
   test("no step explains a common pattern: creating, searching, sorting or clearing filters", () => {
     const steps = ALL_STEPS.map(({ text }) => text).join(" ");
     expect(steps).not.toMatch(/\[(?:New issue|Create issue|Search|Clear filters|Cancel|Add a label|Add a type)\]|\bsort\b|column name/i);

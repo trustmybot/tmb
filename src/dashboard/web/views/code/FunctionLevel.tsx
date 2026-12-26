@@ -27,7 +27,6 @@ export function FunctionLevel({ data, at = currentAddress() }: { data: FunctionD
   return (
     <LevelGraph
       label={`Callers and calls of ${data.name}`}
-      hint="What calls it is on the left, and what it calls on the right, each proven, with the line of the call. Click one to open it."
       usedBy={{ nodes: refNodes(callers, 'caller', path), more: data.more.callers, none: 'No callers proven.' }}
       uses={{ nodes: refNodes(callees, 'callee', path), more: data.more.callees, none: 'No calls proven.' }}
       focus={

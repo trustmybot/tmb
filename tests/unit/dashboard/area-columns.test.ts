@@ -3,8 +3,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { areaLayout, BOX_GAP, GROUP_HEAD_H, neighbourLink, SEARCH_REM, searchHeight } from "../../../src/dashboard/web/views/code/areaLayout.ts";
+import { areaLayout, BOX_GAP, GROUP_HEAD_H, neighbourLink, SEARCH_REM, searchHeight, stepsHeight } from "../../../src/dashboard/web/views/code/areaLayout.ts";
 import type { OpenBox } from "../../../src/dashboard/web/views/code/address.ts";
+import { CGAP, CHEAD, groupHeight } from "../../../src/dashboard/web/views/code/graphStyle.ts";
+import { holdersOf } from "../../../src/dashboard/web/views/code/holders.ts";
 import { type AreaColumn, commonFolder, FIRST_CHOICE, type InsideBox, insideColumns, type InsideRead, listed } from "../../../src/dashboard/web/views/code/inside.ts";
 import type { AreaData, ConceptData, ConceptKind } from "../../../src/dashboard/web/views/code/types.ts";
 
@@ -143,6 +145,31 @@ describe("the boxes a column lists", () => {
   });
 });
 
+describe("the boxes a concept's steps stand in", () => {
+  /** Each box of these steps, given as `path#name`, or as a path alone for a whole file: what holds them and their places. */
+  const boxesOf = (...steps: string[]) =>
+    holdersOf(steps.map((step) => ({ path: step.split("#")[0]!, qualifiedName: step.split("#")[1] ?? "", present: true, id: null, kind: null })))
+      .map(({ kind, path, name, steps: held }) => [kind, path, name, held.map(({ place }) => place)]);
+
+  test("are one for one file", () => {
+    expect(boxesOf("src/a.ts#one", "src/a.ts#two")).toEqual([["file", "src/a.ts", "a.ts", [1, 2]]]);
+    expect(boxesOf()).toEqual([]);
+  });
+
+  test("stand in the order of their first step, each step with its place in the whole concept", () => {
+    expect(boxesOf("src/b.ts#one", "src/a.ts#two", "src/b.ts#three", "lib/c.ts#four", "src/a.ts#five")).toEqual([["file", "src/b.ts", "b.ts", [1, 3]], ["file", "src/a.ts", "a.ts", [2, 5]], ["file", "lib/c.ts", "c.ts", [4]]]);
+  });
+
+  test("are the folder's for a whole file, apart from the file's own for what is inside it", () => {
+    expect(boxesOf("src/pay/a.ts", "src/pay/a.ts#one", "src/pay/b.ts", "README.md")).toEqual([["folder", "src/pay", "pay", [1, 3]], ["file", "src/pay/a.ts", "a.ts", [2]], ["folder", ".", "Top folder", [4]]]);
+  });
+
+  test("of one name show as much of the path as tells them apart, and the others their name alone", () => {
+    expect(boxesOf("a/web/index.ts#x", "b/web/index.ts#x", "b/cli/index.ts#x", "index.ts#x", "b/cli/run.ts#x").map(([, , name]) => name)).toEqual(["a/web/index.ts", "b/web/index.ts", "cli/index.ts", "index.ts", "run.ts"]);
+    expect(boxesOf("a/web/x.ts", "b/web/x.ts").map(([, , name]) => name)).toEqual(["a/web", "b/web"]);
+  });
+});
+
 describe("where the parts stand", () => {
   const column = (rows: number, openAt = -1, atMost = rows, head = 0, headings = 0, headingsToOpen = headings) => ({ rows, openAt, atMost, head, headings, headingsToOpen });
 
@@ -153,6 +180,17 @@ describe("where the parts stand", () => {
     for (const { x, y, from } of layout.columns) expect(from.x < x && y > 0 && x < layout.width && y < layout.height).toBe(true);
     // The last column stands level with the box it opens from, far down a long column.
     expect(layout.columns[2]!.y).toBeGreaterThan(3000);
+  });
+
+  test("a concept's column is as high as its heading, its boxes and the gaps between them, and the stage holds it", () => {
+    expect(stepsHeight([3])).toBe(CHEAD + groupHeight(3));
+    expect(stepsHeight([3, 1, 40])).toBe(CHEAD + groupHeight(3) + CGAP + groupHeight(1) + CGAP + groupHeight(40));
+    for (const boxes of [[1], [3, 1, 40], Array.from({ length: 60 }, () => 1)]) {
+      const layout = areaLayout(1, 1, [column(9, 3), { boxes }]);
+      const { x, y, from } = layout.columns[1]!;
+      expect(from.x < x && y > 0).toBe(true);
+      expect(y + stepsHeight(boxes)).toBeLessThan(layout.height);
+    }
   });
 
   test("a line runs into the card from an area that uses it, and out of the card to one it uses", () => {

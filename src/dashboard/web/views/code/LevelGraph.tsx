@@ -4,6 +4,7 @@
 // however many entries there are.
 import type { ReactNode } from 'react';
 import { BORDER, COLUMN_HEADER, CPAD, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GRAPH_CARD, GRAPH_HEADER, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
+import { GraphLegend } from './knowledge.tsx';
 import { type GraphPath, refStep, followed, pathHref } from './navigation.tsx';
 import type { NodeRef } from './types.ts';
 
@@ -21,11 +22,11 @@ export const LEVEL_WIDTH = RIGHT_X + COL_W;
 export type LevelNode = { key: string; path: string; name: string; note: string; title: string; href: string; isTopLevel?: boolean };
 export type LevelSide = { nodes: readonly LevelNode[]; more: number; none: string };
 
-export function GraphHeader({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+export function GraphHeader({ aside }: { aside?: ReactNode }) {
   return (
     <header data-tour="code-graph" className={`flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
       <h2 className="m-0 text-[15px] font-semibold">Code Graph</h2>
-      <span className={`text-xs ${MUTED}`}>{children}</span>
+      <GraphLegend />
       {aside}
     </header>
   );
@@ -46,7 +47,6 @@ export function GraphAndPanel({ panel, panelLabel, centre, children }: { panel: 
 
 type LevelGraphProps = {
   label: string;
-  hint: string;
   usedBy: LevelSide;
   uses: LevelSide;
   focus: ReactNode;
@@ -56,13 +56,13 @@ type LevelGraphProps = {
   panelLabel: string;
 };
 
-export function LevelGraph({ label, hint, usedBy, uses, focus, below, panel, panelLabel }: LevelGraphProps) {
+export function LevelGraph({ label, usedBy, uses, focus, below, panel, panelLabel }: LevelGraphProps) {
   const left = layoutColumn(usedBy.nodes, usedBy.more);
   const right = layoutColumn(uses.nodes, uses.more);
   const minHeight = Math.max(MIN_H, left.height, right.height);
   return (
     <section aria-label={label} className={GRAPH_CARD}>
-      <GraphHeader>{hint}</GraphHeader>
+      <GraphHeader />
       <GraphAndPanel panel={panel} panelLabel={panelLabel} centre="across">
         <div className="relative flow-root" style={{ width: LEVEL_WIDTH, minHeight }}>
           <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0" style={{ width: LEVEL_WIDTH, height: minHeight }}>

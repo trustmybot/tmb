@@ -251,7 +251,7 @@ describe("the function page's columns", () => {
     expect(top).toBeLessThan(columnHeight / 4);
     expect(focusStyle).not.toContain("translate");
     // Every caller's and callee's edge still ends on the card.
-    const edges = [...html.matchAll(/<path d="([^"]*)"/g)].map((m) => m[1]!);
+    const edges = [...html.split("</header>")[1]!.matchAll(/<path d="([^"]*)"/g)].map((m) => m[1]!);
     expect(edges).toHaveLength(32);
     for (const d of edges) expect(d).toMatch(new RegExp(`(^M[\\d.]+,${FOCUS_ANCHOR} |,${FOCUS_ANCHOR}$)`));
   });

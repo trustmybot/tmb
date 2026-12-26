@@ -3,12 +3,13 @@
 import type { ReactNode } from 'react';
 import { splitAskedAs } from '../../../../topic-search.ts';
 import { Badge } from '../../shared/index.ts';
-import { CHEAD, CPAD, FAINT, GAP, GROUP_BOX, GROUP_LABEL, MUTED, NH, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
+import { CHEAD, MUTED } from './graphStyle.ts';
 import { CONCEPT_KINDS } from './knowledge.tsx';
 import { FocusTitle, LevelGraph, refNodes, StatTiles } from './LevelGraph.tsx';
-import { AT_MAP, baseName, currentAddress, followed, type GraphAddress, type GraphPath, LINK, pathHref, pathOf, type Step } from './navigation.tsx';
-import { AreaLabels, KindIcon } from './PassingConcepts.tsx';
-import type { ConceptData, ConceptStep } from './types.ts';
+import { AT_MAP, currentAddress, type GraphAddress, type GraphPath, LINK, pathHref, pathOf } from './navigation.tsx';
+import { AreaLabels } from './PassingConcepts.tsx';
+import { StepBoxes } from './StepBoxes.tsx';
+import type { ConceptData } from './types.ts';
 
 export const conceptPath = (data: ConceptData, at: GraphAddress) => pathOf(at, null, data.areas[0] ?? null);
 
@@ -18,7 +19,6 @@ export function ConceptLevel({ data, at = currentAddress() }: { data: ConceptDat
   return (
     <LevelGraph
       label={`Steps of ${data.name} and the code around them`}
-      hint="Its steps are in the middle, what uses them on the left, and what they use on the right. Click one to open it."
       usedBy={{ nodes: refNodes(data.usedBy, 'caller', path), more: data.more.usedBy, none: 'Nothing outside it is proven to use it.' }}
       uses={{ nodes: refNodes(data.uses, 'callee', path), more: data.more.uses, none: 'It is proven to use nothing outside it.' }}
       focus={
@@ -34,39 +34,15 @@ export function ConceptLevel({ data, at = currentAddress() }: { data: ConceptDat
   );
 }
 
-function Steps({ data: { kind, steps }, path }: { data: ConceptData; path: GraphPath }) {
-  const label = CONCEPT_KINDS[kind].steps;
+function Steps({ data, path }: { data: ConceptData; path: GraphPath }) {
+  const label = CONCEPT_KINDS[data.kind].steps;
   return (
-    <div className={`relative ${GROUP_BOX}`} style={{ padding: `${CHEAD}px ${CPAD}px ${CPAD}px` }}>
-      <span className={GROUP_LABEL}>
-        {label} <b className={`font-normal ${FAINT}`}>{steps.length}</b>
-      </span>
-      <ol aria-label={label} className="m-0 flex list-none flex-col p-0" style={{ gap: GAP }}>
-        {steps.map((step, i) => (
-          <li key={`${step.path}#${step.qualifiedName}`} data-step>
-            <StepRow step={step} path={path} marker={kind === 'flow' ? <span className={`w-4 shrink-0 text-right text-[11px] tabular-nums ${MUTED}`}>{i + 1}</span> : <KindIcon kind={kind} />} />
-          </li>
-        ))}
-      </ol>
+    <div data-steps>
+      <h3 className={`m-0 text-[11px] font-normal ${MUTED}`} style={{ height: CHEAD }}>
+        <b className="font-semibold text-fg">{label}</b> <span className="tabular-nums">{data.steps.length}</span>
+      </h3>
+      <StepBoxes label={label} data={data} path={path} />
     </div>
-  );
-}
-
-function StepRow({ step: { path: file, qualifiedName, present }, path, marker }: { step: ConceptStep; path: GraphPath; marker: ReactNode }) {
-  const isFile = qualifiedName === '';
-  const target: Step = isFile ? { file } : { file, fn: qualifiedName };
-  const title = isFile ? file : `${qualifiedName} · ${file}`;
-  const inside = (
-    <>
-      {marker}
-      <span className="min-w-0 flex-1 truncate font-mono text-xs">{isFile ? baseName(file) : qualifiedName}</span>
-      {present ? !isFile && <span className={`max-w-[40%] truncate text-[11px] ${FAINT}`}>{baseName(file)}</span> : <Badge value="code_gone" />}
-    </>
-  );
-  return present ? (
-    <a href={pathHref(followed(path, target))} title={title} className={NODE_BOX} style={{ height: NH }}>{inside}</a>
-  ) : (
-    <div title={title} className={NODE_BOX_STILL} style={{ height: NH }}>{inside}</div>
   );
 }
 

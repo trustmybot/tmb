@@ -45,7 +45,7 @@ function Quiet({ data: { testFiles, unplaced, toUpdate } }: { data: AreaMapData 
 export function MapLevel({ data }: { data: AreaMapData }) {
   return (
     <section aria-label="Areas and their links" className={GRAPH_CARD}>
-      <GraphHeader aside={data.links.length > 0 && <EdgeLegend entries={LEGEND} />}>{data.areas.length === 0 ? 'The areas of the code show here.' : 'The areas of the code. A line runs from an area to one it uses. Click an area to open it.'}</GraphHeader>
+      <GraphHeader aside={data.links.length > 0 && <EdgeLegend entries={LEGEND} />} />
       {data.areas.length === 0 ? (
         <Blankslate
           icon={StackIcon}
