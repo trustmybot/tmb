@@ -1,5 +1,5 @@
 // Waking an idle Claude Code session (docs/architecture/COMMUNICATION.md, section 7): the file its start names to watch, and the hook that file raises.
-import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { adapter, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
@@ -11,7 +11,6 @@ import { messageActs, openRecord, sendUserNotice } from "../../../lib/record.ts"
 setDefaultTimeout(30_000);
 
 useTempProject();
-beforeEach(() => void settingsFile.install(project, ["/opt/tmb/bin/tmb"]));
 
 const answer = (event: string, session_id: string, run: HookRun = ATTENDED, extra = {}) => adapter.answerHook(event, JSON.stringify({ cwd: project, session_id, ...extra }), run);
 const watched = (session: string, run?: HookRun) => JSON.parse(answer("session-start", session, run) as string).hookSpecificOutput.watchPaths as string[] | undefined;
@@ -60,12 +59,10 @@ describe("the wake file", () => {
     expect(["gone", "open", "next"].map(folderIsThere)).toEqual([false, true, true]);
   });
 
-  test("a start whose own refresh first wires the wake hook names none and makes no folder; the next start does both", () => {
+  test("a start whose own refresh first wires the wake hook makes the folder and names the file, as Claude Code runs that hook in it too", () => {
     createRecord();
-    settingsFile.remove(project);
+    expect(settingsFile.wiresHook(project, "wake")).toBe(false);
     const refresh = () => (settingsFile.install(project, ["/opt/tmb/bin/tmb"]), "Refreshed.");
-    expect(watched("s1", { ...ATTENDED, refresh })).toBeUndefined();
-    expect(folderIsThere("s1")).toBe(false);
     expect(watched("s1", { ...ATTENDED, refresh })).toEqual([fileOf("s1")]);
     expect(folderIsThere("s1")).toBe(true);
   });

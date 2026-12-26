@@ -198,12 +198,12 @@ A session gets its messages at two moments:
 - **Edge case 1.** The host cannot wake a session. The message waits for its next turn, and the sender can see that it is still unread.
 - **Edge case 2.** A message does not fit in the host's text budget. The messages that wake a session are told first, on each host and at each read, so notices and claims that piled up do not hide a request. What does not fit stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
 - **Edge case 3.** The session that a request to everyone wakes is in the middle of a turn. It finishes that turn first, then hears the request.
-- **Edge case 4.** The file cannot be written, or `codex` is missing or fails. The act still succeeds, and the message waits for the next turn. So it does for a Claude Code session whose own start first wired the `wake` hook, as after an update: Claude Code does not run that hook in it, so tmb makes no folder, and the session hears at its next turn until it starts again.
+- **Edge case 4.** The file cannot be written, the session started before tmb had this hook, or `codex` is missing or fails. The act still succeeds, and the message waits for the next turn.
 - **Edge case 5.** The service of [section 8](#8-sessions-speak-a2a-and-the-record-keeps-the-messages) is not running, or not built yet. Nothing is lost: hooks read the messages from the record, and waking needs no service.
 - **Edge case 6.** The user sends a prompt to a Codex session just after tmb queued its line. The prompt's turn gets the messages, and the line then costs one empty turn, which is accepted. Two requests in a row may queue two lines, with the same cost.
 - **Never by typing.** tmb does not type into a host's terminal, because it would mix with what the user types there.
 
-Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Codex with 0.180.0. Antigravity 1.6.4 was only read about. A line marked not tried is tried before waking is built on that host; on Claude Code and Codex, before waking is relied on there.
+Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Codex with 0.180.0. On 2026-12-26, Claude Code 2.1.328 also ran a `FileChanged` hook that the session's own start had written to the settings, and it started a turn. Antigravity 1.6.4 was only read about. A line marked not tried is tried before waking is built on that host; on Claude Code and Codex, before waking is relied on there.
 
 ## 8. Sessions speak A2A, and the record keeps the messages
 
