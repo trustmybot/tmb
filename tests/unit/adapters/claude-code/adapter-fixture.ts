@@ -48,7 +48,7 @@ export function gitInit(dir: string): void {
   expect(result.status).toBe(0);
 }
 
-export const GUARDED_MATCHER = "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review";
+export const GUARDED_MATCHER = "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review|mcp__tmb__tool_call";
 export const tmbHooks = (tmbCommand: readonly string[]) => ({
   SessionStart: [
     { hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-start-role") }] },

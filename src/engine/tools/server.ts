@@ -4,17 +4,18 @@ import { type CallToolResult, CLIENT_CAPABILITIES_META_KEY, type ClientCapabilit
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
 import type { ActivityProbe, CommandPlans, FormUi, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
-import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf } from "../team/index.ts";
+import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphListingOf, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { type FormClient, FormNeeded, FormRounds } from "./form-rounds.ts";
 import { currentInput, currentToolName } from "./former-names.ts";
-import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
-import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
+import { namesByToolCall, readToolCall, toolCallDefinition, type ToolCallRequest } from "./tool-call.ts";
+import { TOOL_GROUP_KEY } from "../graph/index.ts";
+import { openProjectStore, type RemoteListsReader } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
 import { billingOf, hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
-import { type Actor, NewerRecordError, ROLES, type Store } from "../record/index.ts";
+import { type Actor, NewerRecordError, PLANNER_ROLE, ROLES, type Store } from "../record/index.ts";
 
 export const SERVER_NAME = "tmb";
 // Every subagent's prompt says to pass its role (src/engine/team/roles.ts). The description is kept
@@ -217,6 +218,8 @@ export class ToolSession {
     private readonly sessionWakers?: SessionWakers,
     /** The host's forms, for a client that shows them: the command line hands it the adapter's. */
     private readonly formUi?: FormUi,
+    /** Whether tool_call's description names the tools it reaches, for a host whose planner instruction has no room for them. */
+    private readonly namesInToolCall = false,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -261,8 +264,9 @@ export class ToolSession {
     return (session === null ? null : store.claimedRun(session)?.role) ?? hostRole(store, this.host);
   }
 
-  /** Whether `role` can call `tool` here: on a local model a shipped role's host is given a short list of tmb's tools. */
+  /** Whether `role` can call `tool` here: on a local model a shipped role's host is given a short list of tmb's tools, and the planner reaches the rest with tool_call. */
   private hasTool(role: string, tool: string): boolean {
+    if (this.localSession !== undefined && role === PLANNER_ROLE) return true;
     const local = this.localSession !== undefined || this.localRoleStart !== undefined;
     return !local || (localRoleTools(role, resumeOf(this.host) !== null)?.includes(tool) ?? true);
   }
@@ -283,6 +287,7 @@ export class ToolSession {
   async call(named: string, args: Record<string, unknown> | undefined, meta: unknown, client: FormClient): Promise<CallToolResult | InputRequiredResult>;
   async call(named: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult>;
   async call(named: string, args: Record<string, unknown> | undefined, meta?: unknown, client?: FormClient): Promise<CallToolResult | InputRequiredResult> {
+    if (named === TOOL_CALL && this.localSession !== undefined) return this.callByName(args, meta, client);
     const name = currentToolName(named);
     if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
     const { role, ...given } = args ?? {};
@@ -377,6 +382,23 @@ export class ToolSession {
     }
   }
 
+  /** Answers tool_call: a tool's definition, or the answer of `call` for the tool it names, in the role either input gives. */
+  private async callByName(args: Record<string, unknown> | undefined, meta: unknown, client: FormClient | undefined): Promise<CallToolResult | InputRequiredResult> {
+    const { role, ...given } = args ?? {};
+    let request: ToolCallRequest;
+    try {
+      request = readToolCall(given, this.tools());
+    } catch (error) {
+      return textResult(describe(error), true);
+    }
+    if ("definition" in request) {
+      const { name, description, inputSchema } = request.definition;
+      return textResult(JSON.stringify({ name, description, inputSchema }));
+    }
+    const input = role === undefined ? request.input : { role, ...request.input };
+    return client === undefined ? this.call(request.name, input, meta) : this.call(request.name, input, meta, client);
+  }
+
   /** The answer of a call that repeats one which asked in a form; the tool ran in that one. */
   private async repeated(name: string, input: Record<string, unknown>, completed: Promise<unknown>): Promise<CallToolResult | InputRequiredResult> {
     try {
@@ -388,11 +410,22 @@ export class ToolSession {
 
   /** Where tools/list reads which code-graph tools the project's graph lists: its default repo's graph, or the project's own folder with no record. */
   listing(): CodeGraphListing {
+    return codeGraphListingOf(this.storeIfAny(), this.projectDir);
+  }
+
+  /** The tools tools/list gives this session: tool_call is one in a planner's session on a local model alone. */
+  tools(): Tool[] {
+    const listed = listTools(this.listing());
+    if (this.localSession === undefined) return listed;
+    const names = this.namesInToolCall ? namesByToolCall(listed.map((tool) => tool.name), this.storeIfAny()) : [];
+    return [...listed, toolCallDefinition(ROLE_FIELD, names)];
+  }
+
+  private storeIfAny(): Store | null {
     try {
-      const repo = resolveRepo(this.openStore(), this.projectDir, undefined);
-      return { repoDir: repo.dir, db: graphDbPath(this.projectDir, repo.name) };
+      return this.openStore();
     } catch {
-      return projectListing(this.projectDir);
+      return null;
     }
   }
 
@@ -467,7 +500,7 @@ export function toolServer(session: ToolSession, version: string, codeGraph: str
     capabilities: { tools: {} },
     ...(SERVER_INSTRUCTIONS === undefined ? {} : { instructions: SERVER_INSTRUCTIONS }),
   }, codeGraph);
-  server.setRequestHandler("tools/list", async () => ({ tools: listTools(session.listing()) }));
+  server.setRequestHandler("tools/list", async () => ({ tools: session.tools() }));
   server.setRequestHandler("tools/call", async (request, context) => {
     const result = await session.call(request.params.name, request.params.arguments, request.params._meta, formClientOf(server, context));
     return isInputRequiredResult(result) ? result : server.projectCallToolResult(result, undefined);
@@ -560,6 +593,8 @@ export async function serveTools(options: {
   sessionWakers?: SessionWakers;
   /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
   onTmbFiles?: TmbFilesListener;
+  /** Whether a local planner's tool_call names the tools it reaches in its description, as its host's instruction has no room for them. */
+  namesInToolCall?: boolean;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -592,6 +627,7 @@ export async function serveTools(options: {
     options.commandPlans,
     options.sessionWakers,
     options.formUi,
+    options.namesInToolCall,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

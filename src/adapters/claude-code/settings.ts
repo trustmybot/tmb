@@ -14,6 +14,7 @@ import {
   TASK_CLOSE_TOOL_NAME,
   TASK_NAMING_TOOL_NAMES,
   tmbHookNameReader,
+  TOOL_CALL_TOOL,
   wiredOnce,
   withoutHooks,
   hooksOf,
@@ -39,9 +40,9 @@ export const RUN_TOOLS = RUN_TOOL_NAMES.map(toolName);
 
 /**
  * The tools whose calls raise a tmb event: subagent starts, a worker naming its task, and a subagent's
- * call that needs its run open. tmb reads no shell command.
+ * call that needs its run open, or tool_call, which may run one of these. tmb reads no shell command.
  */
-export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOLS] as const;
+export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOLS, TOOL_CALL_TOOL] as const;
 
 /**
  * Each Claude Code hook tmb wires: the hook event, its matcher, and the `tmb hook` name it runs.

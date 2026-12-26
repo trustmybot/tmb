@@ -17,7 +17,7 @@ export { answersOf, idAsked, isNotHere, LEAVE_AS_IS, NOT_HERE, notHereAlone, opt
 export { keptRecordLine, listed, setUpRecord, shown } from "./record.ts";
 export { markedSkillFileText, SkillFiles, type SkillFilesSpec } from "./skill-files.ts";
 export { CHECKSUM_LINE_PREFIX, MARKERS, TmbMark, type TmbMarkSpec } from "./tmb-mark.ts";
-export { RUN_TOOL_NAMES, SERVER_KEY, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "./tmb-tools.ts";
+export { calledTool, RUN_TOOL_NAMES, SERVER_KEY, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES, TOOL_CALL_TOOL } from "./tmb-tools.ts";
 export { type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamNumber, streamText, usageOfTotals } from "./run-stream.ts";
 export { type ToolCall, type ToolCounts, toolCountsOf } from "./tool-counts.ts";
 export { splitsIn, type Transcript } from "./splits.ts";

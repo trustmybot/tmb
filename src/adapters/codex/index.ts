@@ -99,6 +99,8 @@ export class CodexAdapter implements HostAdapter {
     spending: { provider: API_RUN.recordedProvider, vendor: API_RUN.vendor, watch: watchThread },
   };
   readonly interactiveCommand = interactiveCommand;
+  /** The instruction shares the session start's byte budget with the role and the state. */
+  readonly namesInToolCall = true;
   readonly readSession = (hostSessionId: string, since?: string): SessionReading => sessionReadingOf(rolloutOf(hostSessionId), since);
   readonly resume: NonNullable<HostAdapter["resume"]> = {
     command: (role, hostSessionId, prompt, folder, projectDir) => roleCommand(role, prompt, folder, projectDir, hostSessionId),
