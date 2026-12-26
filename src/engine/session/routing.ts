@@ -145,13 +145,13 @@ class Router {
  * and keeps their deliveries. One write transaction reads the changes and moves the position, so two sessions that ask at once route each
  * change once. Nothing for a session the record has no id of, or one that is no planner's: the changes wait for the next that asks. The
  * first time in a record nothing old is routed but what became of the user's changes, and one an older tmb told from goes on where that one stopped.
- * Then the changes that none of the sessions picked for them can be counted on to hear of are offered to the others.
+ * Then the changes that no session given them, picked or offered, can be counted on to hear of are offered to the others.
  */
 export function routeOutsideChanges(store: Store, asking: string | null, signs: SessionSigns = {}): void {
   if (asking === null) return;
   const routed = store.routedThrough();
   const isRouted = routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed;
-  if (isRouted && store.deliveries.notOffered().length === 0) return;
+  if (isRouted && store.deliveries.toldToNone().length === 0) return;
   if (!store.sessions.isPlannerSession(asking)) return;
   if (!isRouted) routeNew(store, asking, signs);
   offerOn(store, asking, signs);
@@ -179,7 +179,7 @@ function routeNew(store: Store, asking: string, signs: SessionSigns): void {
 /** How long an open session may leave a change untold before the others are offered it. */
 export const OFFER_ON_AFTER_MS = DAY_MS;
 
-/** Offers each stranded change to the open sessions, once; most asks find none and take no write lock. */
+/** Offers each stranded change to the open sessions that have no delivery of it; most asks find none and take no write lock. */
 function offerOn(store: Store, asking: string, signs: SessionSigns): void {
   if (stranded(store, asking, signs).length === 0) return;
   store.transaction(() => {
@@ -189,17 +189,17 @@ function offerOn(store: Store, asking: string, signs: SessionSigns): void {
 }
 
 /**
- * The changes that every session picked for them leaves untold: each is closed, is on a host that tells it nothing at a turn, or had OFFER_ON_AFTER_MS to hear of it.
+ * The changes that every session given them, picked or offered, leaves untold: each is closed, is on a host that tells it nothing at a turn, or had OFFER_ON_AFTER_MS to hear of it.
  * The one asking is told now. `to` are the open sessions without a delivery, the one asking among them.
  */
 function stranded(store: Store, asking: string, signs: SessionSigns): { eventId: string; to: string[] }[] {
-  const waiting = Map.groupBy(store.deliveries.notOffered(), ({ eventId }) => eventId);
+  const waiting = Map.groupBy(store.deliveries.toldToNone(), ({ eventId }) => eventId);
   if (waiting.size === 0) return [];
   const { open } = plannerSessionsNow(store, asking, signs);
   const hearing = new Set(open.filter(({ id, host }) => id === asking || hearsAtTurns(host)).map(({ id }) => id));
   const lateBefore = new Date(Date.now() - OFFER_ON_AFTER_MS).toISOString();
-  return [...waiting].flatMap(([eventId, picked]) => {
-    if (picked.some(({ sessionId, createdAt }) => sessionId === asking || (hearing.has(sessionId) && createdAt > lateBefore))) return [];
-    return [{ eventId, to: open.map(({ id }) => id).filter((id) => !picked.some(({ sessionId }) => sessionId === id)) }];
+  return [...waiting].flatMap(([eventId, given]) => {
+    if (given.some(({ sessionId, createdAt }) => sessionId === asking || (hearing.has(sessionId) && createdAt > lateBefore))) return [];
+    return [{ eventId, to: open.map(({ id }) => id).filter((id) => !given.some(({ sessionId }) => sessionId === id)) }];
   });
 }

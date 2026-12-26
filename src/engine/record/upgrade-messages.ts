@@ -51,6 +51,7 @@ CREATE TABLE deliveries (
   CHECK ((rule IS NULL) <> (message_id IS NULL))
 );
 CREATE INDEX idx_deliveries_untold ON deliveries(session_id) WHERE told_at IS NULL;
+CREATE INDEX idx_deliveries_event ON deliveries(event_id, told_at);
 CREATE INDEX idx_deliveries_message ON deliveries(message_id);
 `;
 

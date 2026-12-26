@@ -97,7 +97,7 @@ flowchart LR
 - **Example 3.** The user gave a session the project's `backend` label. A new issue with that label goes to that session.
 - **Edge case 1.** A closed session is doing the work, and an open one worked on it before. The open one gets it: rules 3 to 5 are read among the open sessions first.
 - **Edge case 2.** No open session fits rules 3 to 5, and a closed one did that work. The change waits for it, and each open session gets one line saying so, so one of them can claim it.
-- **Edge case 3.** The sessions picked for a change are told nothing of it: each one closed, had it unread for 24 hours, or is on a host that raises no turn. The change is offered on, once: each other open session gets the line of edge case 2. A change that one of them was told of, or that a request holds, is not offered.
+- **Edge case 3.** The sessions picked for a change are told nothing of it: each one closed, had it unread for 24 hours, or is on a host that raises no turn. The change is offered on: each other open session gets the line of edge case 2. When those sessions leave it untold in the same ways, it is offered again, to each open session that has not had it, until one session is told of it or a request holds it.
 - **Edge case 4.** A picked session returns to a change that others were offered. Its line says to claim the change first, as theirs do, so one session acts.
 - **Edge case 5.** No session is open. The change waits for the next one that opens, and the rules are read then.
 - **Edge case 6.** The rules picked the wrong session. It hands the change over ([section 6](#6-a-request-is-claimed-by-one-session)).
@@ -107,7 +107,7 @@ flowchart LR
 **The choice is made once, and kept as one delivery for each session it picked.** A session is told from its own unread deliveries, so one session hearing of a change takes nothing from another. If each session applied the rules at its own turn, their answers could differ, and a change could reach two sessions or none.
 
 - **Example.** A change went to one session, which hands it to another a day later. The second has a new unread delivery, however much it was told in between.
-- **Edge case 1.** A session opens for the first time. It starts from the record as it is, and is told only what waited for a session: changes nobody could be picked for, and active notices.
+- **Edge case 1.** A session opens for the first time. It starts from the record as it is, and is told only what waited for a session: changes nobody could be picked for, changes that every session given them [left untold](#4-the-first-rule-that-matches-picks-who-hears), and active notices.
 - **Edge case 2.** A whole read of the remote brings in hundreds of old items. They are told as [one line that counts them](ENGINE.md#tmbs-own-events), to the open session that was active last.
 - **Edge case 3.** GitHub did not take a change the user made. The rules pick who is told of it, as for any change to that issue.
 - **Edge case 4.** A session's own changes are not news and are told to nobody, as today. A claim, a handover and a takeover are told to the sessions they concern.

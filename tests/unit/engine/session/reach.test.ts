@@ -144,7 +144,7 @@ describe("a clear", () => {
 });
 
 describe("a change left untold", () => {
-  test("by a session that closed is offered once to each open one, which hears whom it waits for", () => {
+  test("by a session that closed is offered to each open one, which hears whom it waits for, and to nobody once one was told", () => {
     const change = note(workOf(b));
     expect(ask(a)).toEqual([]);
     connected = ["a", "c"];
@@ -153,6 +153,26 @@ describe("a change left untold", () => {
     open("d");
     connected.push("d");
     expect([ask(a), ask(c), ask(store.sessionOf("host-a", "d")!.id)]).toEqual([[], [], []]);
+  });
+
+  test("by every session it was offered to as well reaches the next one that opens, until one is told", () => {
+    const change = note(workOf(b));
+    connected = ["a", "c"];
+    routeOutsideChanges(store, a, signs);
+    expect(rulesOf(change)).toEqual({ a: "waits_for_other", b: "doing", c: "waits_for_other" });
+    const d = open("d");
+    connected = ["c", "d"];
+    expect(ask(d)).toEqual([]);
+    connected = ["d"];
+    routeOutsideChanges(store, d, signs);
+    const e = open("e");
+    connected = ["e"];
+    expect(ask(e)).toEqual([expect.stringContaining("it waits for session")]);
+    expect(rulesOf(change)).toEqual({ a: "waits_for_other", b: "doing", c: "waits_for_other", d: "waits_for_other", e: "waits_for_other" });
+    const f = open("f");
+    connected = ["f"];
+    expect(ask(f)).toEqual([]);
+    expect(rulesOf(change)).not.toHaveProperty("f");
   });
 
   test("for 24 hours by an open session is offered on, and not a moment earlier", () => {
@@ -222,16 +242,23 @@ describe("a host that raises no turn", () => {
   });
 });
 
-test("a quiet turn writes nothing and reads only the untold deliveries, with 10,000 told ones in the record", () => {
+test("a quiet turn writes nothing and reads only the untold deliveries, each change's others by its event, with 300 sessions, 500 untold rows and 10,000 told ones", () => {
+  const sessions = Array.from({ length: 300 }, (_, i) => open(`old-${i}`));
+  ask(a);
   const db = new Database(projectDbPath(project));
   try {
     const event = store.newestEventId()!;
+    const at = new Date().toISOString();
     db.run("PRAGMA foreign_keys = OFF");
-    db.query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000) INSERT INTO deliveries SELECT ?1, ?2 || '-' || i, NULL, 'all', ?3, ?3 FROM n").run(b, event, new Date().toISOString());
+    const insert = db.query("INSERT INTO deliveries (session_id, event_id, rule, created_at, told_at) VALUES (?, ?, 'all', ?, ?)");
+    db.transaction(() => {
+      for (let i = 0; i < 10_000; i++) insert.run(b, `${event}-${i}`, at, at);
+      for (let i = 0; i < 500; i++) insert.run(sessions[i % 300]!, `${event}-${i}`, at, null);
+    })();
   } finally {
     db.close();
   }
-  const read = store.deliveries.notOffered.bind(store.deliveries);
+  const read = store.deliveries.toldToNone.bind(store.deliveries);
   let sql = "";
   const { db: record } = store.deliveries["log"];
   const held = record.query.bind(record);
@@ -240,7 +267,7 @@ test("a quiet turn writes nothing and reads only the untold deliveries, with 10,
   record.query = held;
   const plan = (held(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map(({ detail }) => detail);
   expect(plan.filter((detail) => detail.includes("picked"))).toEqual(["SCAN picked USING INDEX idx_deliveries_untold"]);
-  expect(plan.filter((detail) => /\bother\b/.test(detail))).toEqual([expect.stringMatching(/^SEARCH other USING INDEX \S+ \(session_id=\? AND event_id=\?\)/)]);
+  expect(plan.filter((detail) => /\bother\b/.test(detail))).toEqual([expect.stringMatching(/^SEARCH other USING COVERING INDEX idx_deliveries_event \(event_id=\? AND told_at>\?\)/)]);
   const before = held("SELECT total_changes() AS n").get();
   expect(ask(a)).toEqual([]);
   expect(held("SELECT total_changes() AS n").get()).toEqual(before);

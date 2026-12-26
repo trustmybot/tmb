@@ -1965,6 +1965,7 @@ One row per design document, so the planner finds the design whether it lives in
 
 - **Example.** A notice goes to three sessions, and later its sender lifts it. Each session has two rows, one for the event that made the notice and one for the event that lifted it.
 - **Edge case.** A delivery the session was not told of yet can be taken back, and its row goes. One it was told of stays.
+- **Edge case.** Every session with a row of a change leaves it untold. Each open session with no row of it gets one, [until a session is told](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears).
 
 #### `sync_state`
 
@@ -2121,6 +2122,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_messages_about_event` | `messages` | `about_event` | yes |
 | `idx_messages_thread` | `messages` | `thread_id, id` | no |
 | `idx_deliveries_untold` | `deliveries` | `session_id` | no |
+| `idx_deliveries_event` | `deliveries` | `event_id, told_at` | no |
 | `idx_deliveries_message` | `deliveries` | `message_id` | no |
 | `idx_comments_issue` | `comments` | `issue_id, kind, id` | no |
 | `idx_comments_pull_request` | `comments` | `pull_request_id, kind, id` | no |
