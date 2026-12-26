@@ -78,17 +78,17 @@ export abstract class SetupRun {
   }
 
   /**
-   * Indexes the base branch into the code graph, or one workspace repo's; a project or repo that
+   * Indexes a repo's base branch into its code graph; a repo that
    * cannot be indexed yet is told why, and the run goes on.
    */
-  protected async indexCodeGraph(repo?: Repo): Promise<void> {
+  protected async indexCodeGraph(repo: Repo): Promise<void> {
     const { projectDir, out } = this;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) throw new SetupError(`cannot index the code graph: ${opened.error.message}`);
-    const of = repo?.name ? ` of ${repo.name}` : "";
+    const of = repo.name ? ` of ${repo.name}` : "";
     try {
       const stats = await indexProject(projectDir, opened.store, { rebuild: false, repo, installTools: true, places: this.options.tools?.places });
-      const what = repo?.name ? `of ${repo.name} from ${stats.baseBranch}` : `of ${stats.baseBranch}`;
+      const what = repo.name ? `of ${repo.name} from ${stats.baseBranch}` : `of ${stats.baseBranch}`;
       out(`Indexed the code graph ${what} at ${stats.commit.slice(0, 12)}: ${stats.files} files, ${stats.symbols} symbols, ${stats.functions} functions; ${stats.notParsed} ${stats.notParsed === 1 ? "file" : "files"} not parsed${notReadSummary(stats.notRead) === "" ? "" : `; ${notReadSummary(stats.notRead)}`}.`);
     } catch (error) {
       // The settings are stored by now, and every lookup indexes the graph itself, so a failed index never fails the run.
