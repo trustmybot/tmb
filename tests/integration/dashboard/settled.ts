@@ -31,7 +31,7 @@ export function settledPage(page: object, client: QueryClient, neverAnswered: ()
   return async (deadline = Date.now() + DEADLINE_MS) => {
     let rested = 0;
     while (rested < (client.isMutating() > 0 ? QUIET_DURING_WRITE_MS : QUIET_MS)) {
-      if (Date.now() > deadline) throw new Error(`the page never settled: ${pending()} reads pending; it shows: ${(page.textContent ?? "").slice(0, 1500)}`);
+      if (Date.now() > deadline) throw new Error(`the page never settled: ${pending()} reads pending; it shows: ${((page as { textContent?: string | null }).textContent ?? "").slice(0, 1500)}`);
       changed = false;
       await turn();
       // happy-dom holds an observer weakly: this use also keeps it from being collected, which would end its reports.
