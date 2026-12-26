@@ -1,0 +1,268 @@
+// A queued note or decision is posted on its issue on GitHub once, and its row stays the record's own, however the send ends. GitHub is a
+// stand-in: no network, no `gh`.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import type { PendingPost, Store } from "../../../src/engine/index.ts";
+import type { Answer } from "../../../src/syncer/index.ts";
+import { runTool } from "../../lib/record.ts";
+import { IssuesStandIn, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
+import { openedStore, dir, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
+
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+const HUMAN = { kind: "human" } as const;
+const SYNCER = { kind: "tmb", source: "syncer" } as const;
+const LONG_AFTER_MS = 180_000;
+const HUMAN_LINE = "Powered by [Trust My Bot](https://trustmy.bot)";
+
+let github: IssuesStandIn;
+let store: Store;
+let time: number;
+/** An issue GitHub had before anything was posted. */
+let there: string;
+
+const later = (ms = 60_000) => void setSystemTime(new Date((time += ms)));
+const syncLater = async () => (later(), github.sync());
+const push = (...kinds: string[]) => set("sync", { issues: { direction: "bidirectional", push: kinds } });
+
+beforeEach(async () => {
+  time = Date.parse("2026-12-01T00:00:00Z");
+  later(0);
+  store = openedStore();
+  github = new IssuesStandIn();
+  set("account", "me");
+  push("issues", "notes", "decisions");
+  github.open({ title: "There", body: "" });
+  await github.sync();
+  there = store.mirror.findMirrored("issue", "I1")!.id;
+  later();
+});
+afterEach(() => void setSystemTime());
+
+const tool = async (name: string, input: Record<string, unknown>) => (await runTool(name, store, HUMAN, input, { projectDir: dir })) as Record<string, any>;
+const write = async (body = "A thought\nof two lines", kind: "note" | "decision" = "note", issue = there) => String((await tool("issue_note", { issue_id: issue, kind, body })).id);
+const rowOf = (id: string) => store.mirror.rowOf("comment", id)!;
+const postOf = (id: string): PendingPost => store.pendingPosts.liveOf({ commentId: id })!;
+const rowCount = (issue = there) => store.listComments(issue).length;
+
+describe("a queued note or decision", () => {
+  test.each(["note", "decision"] as const)("%s is one comment after the next sync, and its row stays as written but for where the comment is", async (kind) => {
+    const id = await write(undefined, kind);
+    const before = rowOf(id);
+    expect(await syncLater()).toMatchObject([{ ok: true, postedComments: 1 }]);
+    const created = new Date(time).toISOString().replace(".000Z", "Z");
+    expect(github.commented).toEqual([{ path: "repos/trustmybot/tmb/issues/1/comments", body: `A thought\nof two lines\n\n${HUMAN_LINE}` }]);
+    const after = { ...before, remote: REMOTE, remote_id: "C1", url: `https://${REMOTE}/issues/1#issuecomment-1`, remote_created_at: created, remote_updated_at: created };
+    expect(rowOf(id)).toEqual(after);
+    expect(store.pendingPosts.lastSent({ commentId: id })).toMatchObject({ state: "sent", why: null, sendingUntil: null });
+
+    github.comments[0]!.body = "Edited there";
+    later();
+    github.comments[0]!.updated_at = new Date(time).toISOString();
+    for (let round = 0; round < 2; round++) await syncLater();
+    expect(github.commented).toHaveLength(1);
+    expect(rowCount()).toBe(1);
+    expect(rowOf(id)).toEqual(after);
+  });
+
+  test("on an issue this sync opens goes up in the same sync, in the order written", async () => {
+    const issue = String((await tool("issue_create", { title: "Mine", body: "" })).id);
+    const ids = [await write("One", "note", issue), await write("Two", "decision", issue)];
+    expect(await syncLater()).toMatchObject([{ posted: 1, postedComments: 2 }]);
+    expect(github.commented.map(({ path, body }) => [path, body.split("\n")[0]])).toEqual([["repos/trustmybot/tmb/issues/2/comments", "One"], ["repos/trustmybot/tmb/issues/2/comments", "Two"]]);
+    expect(ids.map((id) => rowOf(id).remote_id)).toEqual(["C1", "C2"]);
+    await syncLater();
+    expect(github.comments).toHaveLength(2);
+    expect(rowCount(issue)).toBe(2);
+  });
+
+  test("on an issue whose own send lost its answer waits, says so, and goes up once the issue is found", async () => {
+    const issue = String((await tool("issue_create", { title: "Mine", body: "" })).id);
+    const id = await write("One", "note", issue);
+    github.inTheWay.landed = () => refusal(502, "Bad gateway");
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("its issue is not on GitHub yet") });
+    await syncLater();
+    expect(github.comments.map(({ html_url }) => html_url)).toEqual([`https://${REMOTE}/issues/2#issuecomment-1`]);
+  });
+
+  test("a comment somebody writes on GitHub still comes in as before", async () => {
+    await write();
+    github.comment(1, "From GitHub", "stranger");
+    await syncLater();
+    github.comment(1, "Mine, by hand");
+    await syncLater();
+    expect(store.listComments(there).map(({ kind, body }) => [kind, body]).sort()).toEqual([["comment", "From GitHub"], ["comment", "Mine, by hand"], ["note", "A thought\nof two lines"]]);
+  });
+});
+
+describe("what is not sent", () => {
+  test.each([["notes", "decision", "note"], ["decisions", "note", "decision"]] as const)("with only %s named, a %s is not, though it was queued before", async (named, held, sent) => {
+    const [heldId, sentId] = [await write("Held", held), await write("Sent", sent)];
+    push(named);
+    await syncLater();
+    expect(github.commented.map(({ body }) => body.split("\n")[0])).toEqual(["Sent"]);
+    expect(rowOf(sentId).remote_id).toBe("C1");
+    expect(postOf(heldId)).toMatchObject({ state: "waiting", why: expect.stringContaining(`does not hold "${held}s"`) });
+  });
+
+  test("one held by a setting says why also while sync is off", async () => {
+    const id = await write();
+    set("sync", { enabled: false });
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("sync.enabled is false") });
+    expect(github.commented).toEqual([]);
+  });
+
+  test("one written while its kind was not named is not sent once it is", async () => {
+    push("issues");
+    await write();
+    push("issues", "notes", "decisions");
+    await syncLater();
+    expect(github.commented).toEqual([]);
+  });
+
+  test("one whose issue is gone is refused with why", async () => {
+    const id = await write();
+    store.mirror.updateMirrored(SYNCER, "issue", there, { remote_gone_at: new Date(time).toISOString() });
+    github.issues.length = 0;
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "refused", why: expect.stringContaining("gone from GitHub") });
+    expect(github.commented).toEqual([]);
+  });
+
+  test("one whose text holds a bare record id is refused with the id", async () => {
+    const id = await write(`As in ${there}`);
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "refused", why: expect.stringContaining(there) });
+    expect(github.commented).toEqual([]);
+  });
+
+  test.each([["partial", "listing", refusal(500, "no")], ["cut in the comments", "commentListing", refusal(500, "no")], ["failed", "listing", unreachable]] as const)("a sync that is %s posts none", async (_, list, answer) => {
+    const id = await write();
+    github.inTheWay[list] = () => answer;
+    await syncLater();
+    expect(github.commented).toEqual([]);
+    expect(postOf(id).state).toBe("waiting");
+  });
+
+  test("none goes after an issue's send was stopped for want of a network", async () => {
+    const id = await write();
+    await tool("issue_create", { title: "Mine", body: "" });
+    github.inTheWay.opening = () => unreachable;
+    await syncLater();
+    expect(github.commented).toEqual([]);
+    expect(postOf(id).state).toBe("waiting");
+  });
+});
+
+describe("a send with no recorded answer", () => {
+  const lost: [string, Answer][] = [["a timeout", timedOut], ["a server's error", refusal(502, "Bad gateway")], ["an answer that cannot be read", { sent: true, status: 201, headers: {}, body: "<html>" }]];
+
+  test.each(lost)("after %s, a comment that landed is found by the next sync, and none is sent again", async (_, answer) => {
+    const id = await write();
+    github.inTheWay.commentLanded = () => answer;
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "sending", why: expect.any(String) });
+    await syncLater();
+    expect(github.commented).toHaveLength(1);
+    expect(rowOf(id)).toMatchObject({ remote_id: "C1", kind: "note", body: "A thought\nof two lines" });
+    expect(rowCount()).toBe(1);
+    expect(store.pendingPosts.lastSent({ commentId: id })!.state).toBe("sent");
+  });
+
+  test.each(lost)("after %s, a comment that never landed is sent again", async (_, answer) => {
+    const id = await write();
+    github.inTheWay.commenting = () => answer;
+    await syncLater();
+    delete github.inTheWay.commenting;
+    await syncLater();
+    expect(github.commented).toHaveLength(2);
+    expect(github.comments).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("C1");
+  });
+
+  test("another process's sync that reads the comment first ties it, and the late answer changes nothing", async () => {
+    const id = await write();
+    let tied: unknown;
+    github.inTheWay.commentLanded = async () => {
+      delete github.inTheWay.commentLanded;
+      later(LONG_AFTER_MS);
+      await github.sync({ lists: ["comments"] });
+      tied = rowOf(id).remote_id;
+      return undefined;
+    };
+    await syncLater();
+    expect(tied).toBe("C1");
+    expect(github.commented).toHaveLength(1);
+    expect(rowCount()).toBe(1);
+  });
+
+  test("the same words by somebody else, on another issue or from before the send are not taken for it", async () => {
+    github.open({ title: "Another", body: "" });
+    const id = await write();
+    github.inTheWay.commenting = () => timedOut;
+    await syncLater();
+    delete github.inTheWay.commenting;
+    const { body } = github.commented[0]!;
+    github.comment(1, body, "stranger");
+    github.comment(2, body);
+    Object.assign(github.comment(1, body), { created_at: "2026-11-30T00:00:00Z" });
+    await syncLater();
+    expect(rowOf(id).remote_id).toBe("C4");
+    expect(rowCount()).toBe(3);
+  });
+
+  test("two notes with the same text are tied to two comments, the oldest first", async () => {
+    const ids = [await write("Same"), await write("Same")];
+    github.inTheWay.commentLanded = () => refusal(502, "Bad gateway");
+    await syncLater();
+    await syncLater();
+    expect(ids.map((id) => rowOf(id).remote_id)).toEqual(["C1", "C2"]);
+    expect(github.commented).toHaveLength(2);
+  });
+
+  test("a partial read of the comments sends nothing again", async () => {
+    await write();
+    github.inTheWay.commenting = () => timedOut;
+    await syncLater();
+    delete github.inTheWay.commenting;
+    github.inTheWay.commentListing = () => refusal(500, "no");
+    await syncLater();
+    expect(github.commented).toHaveLength(1);
+  });
+});
+
+describe("a refusal", () => {
+  test.each([[403, "Unable to create comment because issue is locked."], [422, "Body is too long"]])("with %d is kept in GitHub's words, and does not stop the queue", async (status, said) => {
+    const [first, second] = [await write("One"), await write("Two")];
+    github.inTheWay.commenting = ({ body }) => (String(body).startsWith("One") ? refusal(status, said) : undefined);
+    await syncLater();
+    await syncLater();
+    expect(postOf(first)).toMatchObject({ state: "refused", why: `GitHub refused it (${status}): ${said}`, sent: null });
+    expect(rowOf(first).remote_id).toBeNull();
+    expect(rowOf(second).remote_id).toBe("C1");
+    expect(github.commented).toHaveLength(2);
+  });
+
+  test("by the rate limit stops the queue and keeps the wait", async () => {
+    await write("One");
+    await write("Two");
+    github.inTheWay.commenting = () => refusal(429, "slow down", { "retry-after": "600" });
+    await syncLater();
+    delete github.inTheWay.commenting;
+    await syncLater();
+    expect(github.commented).toHaveLength(1);
+    later(660_000);
+    await github.sync();
+    expect(github.comments).toHaveLength(2);
+  });
+});
+
+test("a note gets a remote only while its post is under way, and never changes after", async () => {
+  const id = await write();
+  const tie = () => store.mirror.updateMirrored(SYNCER, "comment", id, { remote: REMOTE, remote_id: "C9" });
+  expect(tie).toThrow("is local");
+  await syncLater();
+  expect(tie).toThrow("only a comment follows the remote");
+});

@@ -107,9 +107,9 @@ export class PendingPostRepository {
     return this.liveWhere("TRUE");
   }
 
-  /** The issue's newest row of which something was sent that may be, or is, on the remote; null when it has none. */
-  lastSent(issueId: string): PendingPost | null {
-    const row = this.log.db.query("SELECT * FROM pending_posts WHERE issue_id = ? AND sent IS NOT NULL ORDER BY id DESC LIMIT 1").get(issueId) as PendingPostRow | null;
+  /** The newest row of an issue, or of a comment, of which something was sent that may be, or is, on the remote; null when it has none. */
+  lastSent({ issueId, commentId }: PostTarget): PendingPost | null {
+    const row = this.log.db.query(`SELECT * FROM pending_posts WHERE ${issueId === undefined ? "comment_id" : "issue_id"} = ? AND sent IS NOT NULL ORDER BY id DESC LIMIT 1`).get(issueId ?? commentId!) as PendingPostRow | null;
     return row === null ? null : toPendingPost(row);
   }
 

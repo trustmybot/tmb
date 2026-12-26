@@ -130,6 +130,8 @@ function columnsBefore(store: Store, event: StoredEvent): Record<string, unknown
 function isFill(event: StoredEvent, column: string, before: Record<string, unknown>): boolean {
   if (event.actor.kind === "human") return false;
   const lacks = (each: string): boolean => (before[each] ?? null) === null;
+  // The event that gives an issue its remote id takes what tmb itself posted; only a close is someone's since.
+  if (event.recordKind === "issue" && typeof event.data.remote_id === "string" && lacks("remote_id")) return column !== "state" || event.data.state !== "closed";
   // A mention is news with the text that makes it. Marked on a post whose text the event leaves as it was, it is old text read again: after the upgrade, or under a new `account`.
   if (column === "mentioned" || column === "mentioned_teams") return !("body" in event.data);
   // Before version 52 no fold kept a pull request's new title or base, so its first fold since, the one that reads `locked`, may catch up with an old change.

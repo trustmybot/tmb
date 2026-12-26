@@ -56,13 +56,16 @@ describe("tmb sync", () => {
     expect(again).toEqual({ code: 0, lines: [`. (${REMOTE}): unchanged, 0 created, 0 updated, 0 skipped`] });
   });
 
-  test("counts the local issues it posted", async () => {
+  test("counts the local issues and the comments it posted", async () => {
     set("account", "me");
-    set("sync", { issues: { direction: "bidirectional", push: ["issues"] } });
+    set("sync", { issues: { direction: "bidirectional", push: ["issues", "notes"] } });
     const github = new IssuesStandIn();
-    await withStore((store) => runTool("issue_create", store, { kind: "human" }, { title: "Mine" }, { projectDir: dir }));
+    await withStore(async (store) => {
+      const { id } = (await runTool("issue_create", store, { kind: "human" }, { title: "Mine" }, { projectDir: dir })) as { id: string };
+      await runTool("issue_note", store, { kind: "human" }, { issue_id: id, kind: "note", body: "A thought" }, { projectDir: dir });
+    });
     const { code, lines } = await sync({ askFor: () => github.ask, sendFor: () => github.send });
-    expect({ code, lines }).toEqual({ code: 0, lines: [`. (${REMOTE}): changed, 0 created, 1 updated, 0 skipped, 1 issue posted`] });
+    expect({ code, lines }).toEqual({ code: 0, lines: [`. (${REMOTE}): changed, 0 created, 2 updated, 0 skipped, 1 issue posted, 1 comment posted`] });
     expect(github.issues).toHaveLength(1);
   });
 

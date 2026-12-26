@@ -102,9 +102,9 @@ test("every live row is read issues first, and the last one sent of an issue is 
   pendingPosts.ask(HUMAN, { commentId });
   pendingPosts.ask(HUMAN, { issueId: two });
   expect(pendingPosts.live().map(({ issueId, commentId: on }) => issueId ?? on)).toEqual([one, two, commentId]);
-  expect(pendingPosts.lastSent(one)).toBeNull();
+  expect(pendingPosts.lastSent({ issueId: one })).toBeNull();
   pendingPosts.update(SYNCER, post.id, { state: "sent", sent: { title: "One" } });
-  expect(pendingPosts.lastSent(one)).toMatchObject({ state: "sent", sent: { title: "One" } });
+  expect(pendingPosts.lastSent({ issueId: one })).toMatchObject({ state: "sent", sent: { title: "One" } });
   expect(pendingPosts.live().map(({ issueId, commentId: on }) => issueId ?? on)).toEqual([two, commentId]);
 });
 

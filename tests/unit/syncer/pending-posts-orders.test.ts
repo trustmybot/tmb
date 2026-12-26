@@ -1,6 +1,6 @@
-// Local issues posted on GitHub under short random orders of events: syncs whose send lands or not and ends in every way, a killed process,
+// Local issues, and the notes on them, posted on GitHub under short random orders of events: syncs whose send lands or not and ends in every way, a killed process,
 // another process's sync in the middle, edits, closes, partial reads, and changes on GitHub. Afterwards there is one issue on GitHub and one
-// row in the record for each issue written, and neither side lost a value. GitHub is a stand-in: no network, no `gh`.
+// row in the record for each issue and each note written, and neither side lost a value. GitHub is a stand-in: no network, no `gh`.
 //
 // Not among the events, as the design accepts them: a title or a body changed on GitHub before the first read of a send that lost its
 // answer, by which that issue is no longer recognised.
@@ -33,6 +33,7 @@ function seeded(seed: number): (below: number) => number {
   };
 }
 
+type WrittenNote = { id: string; issueId: string; kind: string; body: string };
 type Written = { id: string; title: string; closed: boolean; labels: Set<string> };
 const ENDS = ["answered", "timeout", "502", "killed", "refused", "rate limit", "offline"] as const;
 const LABELS = ["area/tests", "theme/regression", "theme/tech-debt"];
@@ -40,6 +41,7 @@ const LABELS = ["area/tests", "theme/regression", "theme/tech-debt"];
 class Play {
   readonly github = new IssuesStandIn();
   readonly written: Written[] = [];
+  readonly notes: WrittenNote[] = [];
   readonly told: string[] = [];
   private time = START;
 
@@ -55,7 +57,7 @@ class Play {
     setSystemTime(new Date((this.time += ms)));
   }
 
-  private tool(name: "issue_create" | "issue_update", input: Record<string, unknown>): Promise<unknown> {
+  private tool(name: "issue_create" | "issue_update" | "issue_note", input: Record<string, unknown>): Promise<unknown> {
     return runTool(name, openedStore(), HUMAN, input, { projectDir: dir, remoteIssues: this.github.writer });
   }
 
@@ -65,6 +67,14 @@ class Play {
     const { id } = (await this.tool("issue_create", { title, body: "Text\nof two lines" })) as { id: string };
     this.written.push({ id, title, closed: false, labels: new Set() });
     this.told.push(`write ${title}`);
+  }
+
+  private async note(): Promise<void> {
+    const issue = this.oneOf(this.written);
+    const [kind, body] = [this.oneOf(["note", "decision"]), this.oneOf(["Same thought", "Same thought", "Other"])];
+    const { id } = (await this.tool("issue_note", { issue_id: issue.id, kind, body })) as { id: string };
+    this.notes.push({ id, issueId: issue.id, kind, body });
+    this.told.push(`${kind} ${body} on ${this.written.indexOf(issue)}`);
   }
 
   private async edit(): Promise<void> {
@@ -86,15 +96,16 @@ class Play {
     }
   }
 
-  /** A sync whose first send ends as `end`, on GitHub or not, with something else happening while it is under way. */
+  /** A sync one of whose sends, the first of an issue or the first of a comment, ends as `end`, on GitHub or not, with something else happening while it is under way. */
   private async sync(): Promise<void> {
     const end = this.oneOf(ENDS);
     const lands = end === "answered" || (["timeout", "502", "killed"].includes(end) && this.pick(2) === 0);
     const beside = this.oneOf(["nothing", "nothing", "edit", "sync"] as const);
-    this.told.push(`sync: ${end}, ${lands ? "landed" : "not landed"}, beside it ${beside}`);
+    const of = this.oneOf(["issue", "comment"] as const);
+    this.told.push(`sync: ${of} ${end}, ${lands ? "landed" : "not landed"}, beside it ${beside}`);
     const reached = Promise.withResolvers<void>();
     const answers: Partial<Record<(typeof ENDS)[number], Answer>> = { timeout: timedOut, "502": refusal(502, "Bad gateway"), refused: refusal(422, "no"), "rate limit": refusal(429, "slow", { "retry-after": "60" }), offline: unreachable };
-    this.github.inTheWay[lands ? "landed" : "opening"] = async () => {
+    this.github.inTheWay[of === "issue" ? (lands ? "landed" : "opening") : lands ? "commentLanded" : "commenting"] = async () => {
       this.github.inTheWay = {};
       if (beside === "edit") await this.edit();
       if (beside === "sync") {
@@ -110,11 +121,12 @@ class Play {
 
   private async partialSync(): Promise<void> {
     this.told.push("a sync that reads a part");
-    const before = this.github.opened.length;
-    this.github.inTheWay = { listing: () => this.oneOf([refusal(500, "no"), unreachable]) };
+    const sends = () => this.github.opened.length + this.github.commented.length;
+    const before = sends();
+    this.github.inTheWay = { [this.oneOf(["listing", "commentListing"] as const)]: () => this.oneOf([refusal(500, "no"), unreachable]) };
     await this.github.sync();
     this.github.inTheWay = {};
-    if (this.github.opened.length !== before) throw new Error("a partial read opened an issue");
+    if (sends() !== before) throw new Error("a partial read posted something");
   }
 
   private changeOnGithub(): void {
@@ -130,20 +142,41 @@ class Play {
   async run(): Promise<void> {
     await this.github.sync();
     await this.write();
+    await this.note();
     for (let event = 0; event < EVENTS; event++) {
       this.later(this.oneOf([1_000, LAPSED_MS]));
-      const next = this.pick(10);
+      const next = this.pick(12);
       if (next < 1 && this.written.length < 3) await this.write();
       else if (next < 4) await this.edit();
       else if (next < 8) await this.sync();
       else if (next < 9) await this.partialSync();
-      else this.changeOnGithub();
+      else if (next < 10) this.changeOnGithub();
+      else await this.note();
     }
     for (const { id } of this.written) if (openedStore().pendingPosts.liveOf({ issueId: id })?.state === "refused") await this.tool("issue_update", { id, body: "Another text" });
     for (let settle = 0; settle < 4; settle++) {
       this.later();
       await this.github.sync();
     }
+  }
+
+  private wrongNotes(): string[] {
+    const store = openedStore();
+    const wrong: string[] = [];
+    const rows = this.written.flatMap(({ id }) => store.listComments(id));
+    if (rows.length !== this.notes.length) wrong.push(`${rows.length} rows for ${this.notes.length} notes`);
+    const tied = this.notes.flatMap(({ id }) => store.mirror.rowOf("comment", id)!.remote_id ?? []);
+    if (new Set(tied).size !== tied.length || tied.length !== this.github.comments.length) wrong.push(`${this.github.comments.length} comments on GitHub, tied to ${tied.join(", ")}`);
+    for (const [index, { id, issueId, kind, body }] of this.notes.entries()) {
+      const row = store.mirror.rowOf("comment", id)!;
+      const on = this.github.comments.find(({ node_id }) => node_id === row.remote_id);
+      const live = store.pendingPosts.liveOf({ commentId: id });
+      if (row.kind !== kind || row.body !== body) wrong.push(`note ${index} is now ${row.kind} ${row.body}`);
+      if (live !== null && live.state !== "refused") wrong.push(`note ${index} is still ${live.state}`);
+      const issue = store.mirror.rowOf("issue", issueId)!;
+      if (on === undefined ? issue.remote_id !== null && live === null : !on.body.startsWith(body) || !on.html_url.startsWith(`${issue.remote_url}#`)) wrong.push(`note ${index} is ${on === undefined ? "not on GitHub" : `${on.body} at ${on.html_url}`}`);
+    }
+    return wrong;
   }
 
   /** What is wrong once all is settled. */
@@ -169,16 +202,16 @@ class Play {
       if ([...issue.labels].some((label) => !labels.includes(label))) wrong.push(`${name} lost a label: ${labels.join(", ")} for ${[...issue.labels].join(", ")}`);
       if (JSON.stringify((JSON.parse(String(row.labels)) as string[]).sort()) !== JSON.stringify(labels)) wrong.push(`${name} has ${row.labels} here, ${labels.join(", ")} on GitHub`);
     }
-    return wrong;
+    return [...wrong, ...this.wrongNotes()];
   }
 }
 
 beforeEach(() => {
   set("account", "me");
-  set("sync", { issues: { direction: "bidirectional", push: ["issues", "fields"] } });
+  set("sync", { issues: { direction: "bidirectional", push: ["issues", "fields", "notes", "decisions"] } });
 });
 
-test.each(Array.from({ length: ORDERS }, (_, seed) => seed))("order %d leaves one issue on GitHub and one row for each issue written", async (seed) => {
+test.each(Array.from({ length: ORDERS }, (_, seed) => seed))("order %d leaves one issue or comment on GitHub and one row for each written", async (seed) => {
   const play = new Play(seeded(seed));
   try {
     await play.run();

@@ -3,15 +3,17 @@
 // or a transfer changes the row and never makes a second one. A held row that already says what
 // the remote says gets no event, so a poll that finds nothing new writes nothing. A local row,
 // with no remote id, is never found here and never changed, but for a local milestone whose title the
-// remote's takes, and a local issue tmb posted, which becomes the row of the issue that made; notes and decisions stay local, and one an older tmb published is found by its
-// comment's id and left as the record holds it.
+// remote's takes, and a local issue tmb posted, which becomes the row of the issue that made; a note or a decision tmb posted takes only
+// its comment's place on the remote, is found by its id from then on, as one an older tmb published is, and is left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { accountTeams, attributionColumns, attributionOf, type PendingPost, closeIssuesIfDone, issuesNoLongerKeptOpen, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
+import { commentsPosted, settlePostedComment } from "./comment-posts.ts";
 import { issuesPosted, settlePosted } from "./issue-posts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
 import { type Noted, OldItems } from "./old-items.ts";
+import type { Senders } from "./posts.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
 import { followRead, keyOf, UNTITLED } from "./remote-values.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
@@ -37,7 +39,7 @@ export type OwedItem = { kind: "issue" | "pull_request"; number: number; reasons
 /** An issue or pull request one fold made a row for. */
 export type Taken = { kind: "issue" | "pull_request"; remoteId: string; number: number; createdAt: string; noted: Noted };
 
-/** What one fold did. A comment whose issue or pull request the record does not hold is skipped, as is a blank one, a note or a decision an older tmb published, and a closed issue never held when only the open ones are copied. */
+/** What one fold did. A comment whose issue or pull request the record does not hold is skipped, as is a blank one, a note or a decision tmb posted, and a closed issue never held when only the open ones are copied. */
 export type FoldCount = { created: number; updated: number; skipped: number };
 
 const shortId = (id: string): string => id.slice(-8).toLowerCase();
@@ -173,13 +175,6 @@ function statusColumns(held: MirroredRow | null, { state, status, statusCategory
 /** A link the syncer wrote, which the remote may take back; one written by anyone else stays. */
 const bySyncer = (actor: Actor): boolean => actor.kind === "tmb" && actor.source === "syncer";
 
-/** The issue number in an issue's address on the remote. */
-const NUMBER_IN_URL = /\/(?:issues|pull)\/(\d+)$/;
-export function numberInUrl(url: string | null): number | null {
-  const found = url === null ? null : NUMBER_IN_URL.exec(url);
-  return found === null ? null : Number(found[1]);
-}
-
 /** The row a held comment already sits under. */
 function heldParent(held: MirroredRow): { issue_id: string } | { pull_request_id: string } {
   return held.pull_request_id !== null && held.pull_request_id !== undefined ? { pull_request_id: String(held.pull_request_id) } : { issue_id: String(held.issue_id) };
@@ -272,6 +267,8 @@ export class Folder {
   remote: string | null = null;
   /** The posts of local issues that made items of this fold, by the item's remote id. */
   private posts: ReadonlyMap<string, PendingPost> = new Map();
+  /** The posts of notes and decisions that made comments of this fold, by the comment's remote id. */
+  private commentPosts: ReadonlyMap<string, PendingPost> = new Map();
   private repoId: string | null = null;
   /** What the record holds to link a pull request by, read once a fold, when one first needs it. */
   private evidence: LinkEvidence | null = null;
@@ -449,7 +446,7 @@ export class Folder {
    * Folds one answer in the order the rows refer to each other: milestones, issues, pull requests,
    * comments; and the releases and tags, which refer to none. `details` is what the batched ask found: the account a close or a merge names, an
    * issue's links, pin and branches, and what only it says of a pull request, its reviews and their threads.
-   * An item it does not hold keeps those as they are. `answered` is the post the one issue of `changes` is the remote's answer to.
+   * An item it does not hold keeps those as they are. `answered` is the post the one issue or comment of `changes` is the remote's answer to.
    */
   fold(changes: Changes, details: ReadonlyMap<string, RemoteDetails> = new Map(), answered?: PendingPost): FoldCount {
     this.details = details;
@@ -463,6 +460,8 @@ export class Folder {
       // Once every issue of the answer is held, so a link to an issue new in it finds its target.
       for (const issue of changes.issues) this.links(issue.remoteId, details.get(issue.remoteId));
       for (const pullRequest of changes.pullRequests) this.pullRequest(pullRequest);
+      // Once the issues are held, as a comment is known by the issue it is on.
+      this.commentPosts = answered === undefined ? commentsPosted(this.store, changes.comments, ({ remote, on }) => this.store.mirror.issueIdOn(remote, on.number), this.senders) : new Map(changes.comments.map((comment) => [comment.remoteId, answered]));
       for (const comment of changes.comments) this.comment(comment);
       for (const pullRequest of changes.pullRequests) this.reviewsAndThreads(pullRequest.remoteId, details.get(pullRequest.remoteId));
       this.labels([...changes.issues, ...changes.pullRequests]);
@@ -861,7 +860,11 @@ export class Folder {
 
   /** The posts of local issues that made any of these, found by what was sent, whatever the state and filter. */
   private postsIn(issues: readonly RemoteIssue[]): ReadonlyMap<string, PendingPost> {
-    return issuesPosted(this.store, issues, this.remote, (login) => this.isAccount(login), this.logins !== null);
+    return issuesPosted(this.store, issues, this.remote, this.senders);
+  }
+
+  private get senders(): Senders {
+    return { isAccount: (login) => this.isAccount(login), isAccountSet: this.logins !== null };
   }
 
   /** An issue's text and attribution columns. One tmb posted, whose text is as it was sent, keeps whose words it is where no line of the account's says it. */
@@ -869,7 +872,7 @@ export class Folder {
     const read = this.attributed(issue);
     const held = before === null ? null : attributionOf(before);
     if (held === null || read.decided_by !== null) return read;
-    const sent = this.store.pendingPosts.lastSent(before!.id)?.sent?.body;
+    const sent = this.store.pendingPosts.lastSent({ issueId: before!.id })?.sent?.body;
     return typeof sent === "string" && keyOf("body", sent) === keyOf("body", issue.body) ? { ...read, ...attributionColumns(held) } : read;
   }
 
@@ -938,12 +941,18 @@ export class Folder {
   private comment(comment: RemoteComment): void {
     // A held comment is found by its own id, so its issue's move does not lose it.
     const held = this.store.mirror.findMirrored("comment", comment.remoteId);
+    const posted = held === null ? this.commentPosts.get(comment.remoteId) : undefined;
+    if (posted !== undefined) {
+      settlePostedComment(this.store, posted, comment);
+      this.count.updated += 1;
+      return this.seeItem(comment, true);
+    }
     // A comment sits under its issue or its pull request, never both. One whose parent the record
     // does not hold yet is skipped, and the poll keeps its place in the comment lists, so it comes again.
     const parent = held !== null ? heldParent(held) : this.parentOf(comment);
     if (parent === null) this.noteOwed(comment);
     if (this.neverTaken(comment, parent !== null)) return;
-    // A note or a decision an older tmb published is held by the comment's id, but the record's text
+    // A note or a decision tmb posted, or an older tmb published, is held by the comment's id, but the record's text
     // stands: an edit on the remote is not folded in (trustmybot/tmb#409).
     if (held !== null && held.kind !== "comment") {
       this.count.skipped += 1;

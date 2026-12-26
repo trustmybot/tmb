@@ -2,7 +2,7 @@
 // network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { PendingPost, Store } from "../../../src/engine/index.ts";
-import type { Answer } from "../../../src/syncer/index.ts";
+import { type Answer, keepRemoteLists } from "../../../src/syncer/index.ts";
 import { runTool } from "../../lib/record.ts";
 import { IssuesStandIn, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
 import { dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
@@ -62,7 +62,7 @@ describe("a queued issue", () => {
     expect(String(github.opened[1]!.body)).toStartWith("First line\nsecond");
     expect(rowOf(id)).toMatchObject({ remote: REMOTE, remote_id: "I2", remote_url: `https://${REMOTE}/issues/2`, title: "Mine", decided_by: before.decided_by, agent_family: before.agent_family });
     expect(linksOf(id)).toEqual(links);
-    expect(store.pendingPosts.lastSent(id)).toMatchObject({ state: "sent", sendingUntil: null });
+    expect(store.pendingPosts.lastSent({ issueId: id })).toMatchObject({ state: "sent", sendingUntil: null });
     expect((await tool("issue_get", { id })).comments).toMatchObject([{ body: expect.stringContaining("A thought") }]);
     expect(waiting(id)).toEqual({});
 
@@ -105,6 +105,34 @@ describe("a queued issue", () => {
     await syncLater();
     expect(github.opened).toMatchObject([{ milestone: 7 }]);
     expect(waiting(id)).toEqual({});
+  });
+
+  test("carries its type and its milestone's number, and each comes back as it was, its tasks still on it", async () => {
+    keepRemoteLists(store, REMOTE, { labels: [], types: [{ name: "Bug", description: null }], fields: [], openMilestone: true });
+    github.milestones.push({ node_id: "M1", number: 7, title: "Level 1", description: "", state: "open", due_on: null, html_url: `https://${REMOTE}/milestone/7`, creator: { login: "me" }, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z" });
+    await syncLater();
+    const id = await create({ type: "bug", milestone: "Level 1" });
+    const task = store.appendTask(PLANNER, { issueId: id, title: "Its task" });
+    const milestone = rowOf(id).milestone_id;
+    await syncLater();
+    expect(github.opened).toMatchObject([{ type: "Bug", milestone: 7 }]);
+    expect(rowOf(id)).toMatchObject({ remote_id: "I1", type: "Bug", milestone_id: milestone });
+    expect(waiting(id)).toEqual({});
+    expect(store.getTask(task)!.issueId).toBe(id);
+  });
+
+  test("whose type GitHub leaves out of its answer keeps the type as a waiting change", async () => {
+    push("issues");
+    keepRemoteLists(store, REMOTE, { labels: [], types: [{ name: "Bug", description: null }], fields: [], openMilestone: false });
+    const id = await create({ type: "Bug" });
+    github.inTheWay.landed = (issue) => {
+      delete github.issues[0]!.type;
+      const { type: _, ...rest } = issue;
+      return { sent: true, status: 201, headers: {}, body: JSON.stringify(rest) };
+    };
+    await syncLater();
+    expect(github.opened).toMatchObject([{ type: "Bug" }]);
+    expect(waiting(id)).toEqual({ type: { value: "Bug", base: null } });
   });
 
   test("the settings no longer allow is not sent, and says why until they do", async () => {
@@ -290,7 +318,7 @@ describe("a send with no recorded answer", () => {
     expect(tied).toBe("I1");
     expect(issueCount()).toBe(1);
     expect(github.opened).toHaveLength(1);
-    expect(store.pendingPosts.lastSent(id)!.state).toBe("sent");
+    expect(store.pendingPosts.lastSent({ issueId: id })!.state).toBe("sent");
   });
 
   test("a landed issue is found though it was closed on GitHub and the filter leaves it out", async () => {

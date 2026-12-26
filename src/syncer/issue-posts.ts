@@ -1,9 +1,9 @@
 // A queued local issue, opened on the remote once, and what the local row and the queue take of it. The fold ties the row to the remote's
 // issue (Folder.issue), whether the answer to the send names it or a later read finds it.
 import { dirname } from "node:path";
-import { bareIdRefusal, changeField, type FieldValue, findBareIds, isSameBody, keptBackfills, keptRemoteLists, listsSource, type MirroredRow, type PendingPost, postsNotSent, priorityIn, readSettings, type RemoteIssueField, sentBody, type StateWithStatus, type Store, SYNCER } from "../engine/index.ts";
+import { bareIdRefusal, changeField, type FieldValue, findBareIds, isSameBody, keptRemoteLists, listsSource, type MirroredRow, type PendingPost, priorityIn, readSettings, type RemoteIssueField, sentBody, type StateWithStatus, type Store, SYNCER } from "../engine/index.ts";
 import { type Repo, remoteName, toIssue } from "./github.ts";
-import { claimPost, CLOSED_FIRST, endUnheard, endUnsent, type Heard, hear, recognised, releaseUnanswered, type SentPost } from "./posts.ts";
+import { claimPost, CLOSED_FIRST, type Heard, hear, heldBack, isBySender, isSameRemote, recognised, releaseUnanswered, type Senders, type SentPost, type SentRound, sendWaiting } from "./posts.ts";
 import { keyOf } from "./remote-values.ts";
 import type { Send } from "./transport.ts";
 import type { RemoteIssue } from "./types.ts";
@@ -13,7 +13,6 @@ type SentIssue = SentPost & { title: string; body: string; labels: string[]; ass
 
 const namesIn = (stored: unknown): string[] => (typeof stored === "string" ? (JSON.parse(stored) as string[]) : []);
 const textOrNull = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
-const isSameRemote = (one: string | null, other: string): boolean => one?.toLowerCase() === other.toLowerCase();
 
 /** The issue as GitHub can take it in one request. A milestone or a type GitHub is not known to have is left out, and follows as a pending change. */
 function draftOf(store: Store, row: MirroredRow, remote: string): { content: Omit<SentIssue, keyof SentPost>; milestone: number | null } {
@@ -33,12 +32,6 @@ function draftOf(store: Store, row: MirroredRow, remote: string): { content: Omi
   };
 }
 
-/** Why the settings in force let no sync open an issue of this repo on `remote`, in plain words; null when they do. */
-function heldBack(store: Store, repo: string | null, remote: string): string | null {
-  const blocked = postsNotSent(dirname(store.folder), readSettings(store), repo, remote, "issues");
-  return blocked === null ? null : `${blocked.why} tmb does not post it; ${blocked.ways} to post it`;
-}
-
 /** The queued issues, with the remote each one's repo takes its issues from. */
 function queuedIssues(store: Store): { post: PendingPost; issueId: string; repo: string | null; remote: string | null }[] {
   const posts = store.pendingPosts.live().filter((post) => post.issueId !== null);
@@ -56,7 +49,7 @@ function queuedIssues(store: Store): { post: PendingPost; issueId: string; repo:
 export function explainHeldIssues(store: Store): void {
   for (const { post, repo, remote } of queuedIssues(store)) {
     if (post.state !== "waiting") continue;
-    const why = remote === null ? "its repo takes its issues from no GitHub repository, so there is nowhere to post it" : heldBack(store, repo, remote);
+    const why = remote === null ? "its repo takes its issues from no GitHub repository, so there is nowhere to post it" : heldBack(store, repo, remote, "issues");
     if (why !== null) store.pendingPosts.update(SYNCER, post.id, { why });
   }
 }
@@ -65,15 +58,13 @@ export function explainHeldIssues(store: Store): void {
 export const awaitsIssue = (store: Store, remote: string): boolean => store.pendingPosts.live().some(({ state, issueId, sent }) => state === "sending" && issueId !== null && isSameRemote(String(sent?.remote), remote));
 
 /** The queued issue each of these remote issues, none of which the record holds, was opened for. `remote` is the one they were read from, whose name they no longer carry once it was renamed. */
-export function issuesPosted(store: Store, issues: readonly RemoteIssue[], remote: string | null, isAccount: (login: string | null) => boolean, isAccountSet: boolean): ReadonlyMap<string, PendingPost> {
+export function issuesPosted(store: Store, issues: readonly RemoteIssue[], remote: string | null, senders: Senders): ReadonlyMap<string, PendingPost> {
   const posts = store.pendingPosts.live().filter(({ state, issueId }) => state === "sending" && issueId !== null);
   if (posts.length === 0) return new Map();
   const unheld = issues.filter(({ remoteId }) => store.mirror.findMirrored("issue", remoteId) === null);
-  // The sign-in posts, which may be a login the setting does not name; with no account set, the text alone tells.
-  const isOwn = ({ author, remote: on }: RemoteIssue) => !isAccountSet || isAccount(author) || (author !== null && isSameRemote(keptBackfills(store, remote ?? on).account, author));
   return recognised(posts, unheld, (sent, issue) => {
     const { title, body, remote: on } = sent as SentIssue;
-    return (isSameRemote(on, issue.remote) || (remote !== null && isSameRemote(on, remote))) && isOwn(issue) && keyOf("title", title) === keyOf("title", issue.title) && keyOf("body", body) === keyOf("body", issue.body);
+    return (isSameRemote(on, issue.remote) || (remote !== null && isSameRemote(on, remote))) && isBySender(store, remote ?? issue.remote, issue.author, senders) && keyOf("title", title) === keyOf("title", issue.title) && keyOf("body", body) === keyOf("body", issue.body);
   });
 }
 
@@ -152,7 +143,7 @@ function claimIssue(store: Store, { post, issueId, repo }: { post: PendingPost; 
     const row = store.mirror.rowOf("issue", issueId)!;
     if (row.remote_id !== null) return hold({ state: "sent", why: "the issue is on GitHub already" }), null;
     if (row.state === "closed") return store.pendingPosts.dropIssue(SYNCER, issueId, CLOSED_FIRST), null;
-    const why = heldBack(store, repo, remote);
+    const why = heldBack(store, repo, remote, "issues");
     if (why !== null) return hold({ why }), null;
     const { content, milestone } = draftOf(store, row, remote);
     const bareIds = findBareIds(`${content.title}\n${content.body}`);
@@ -170,47 +161,24 @@ function isAsSent(store: Store, issueId: string, { remote, since: _, ...content 
 
 /**
  * Opens the issues queued for `repo`'s remote, one at a time in the queue's order, after a whole read of its issues that began at `readBegan` was
- * folded. `take` folds an issue GitHub answered into its row, and `since` gives the remote's time. Answers how many were opened, and until when
- * the remote asked to wait. Asks the remote nothing when none is queued, and never throws.
+ * folded. `take` folds an issue GitHub answered into its row, and `since` gives the remote's time. Asks the remote nothing when none is queued,
+ * and never throws.
  */
-export async function postIssues(options: { store: Store; repo: Repo; send: Send; readBegan: number; clock: () => Date; since: (now: Date) => string; take: (post: PendingPost, issue: RemoteIssue) => void }): Promise<{ posted: number; waitUntil: string | null }> {
+export async function postIssues(options: { store: Store; repo: Repo; send: Send; readBegan: number; clock: () => Date; since: (now: Date) => string; take: (post: PendingPost, issue: RemoteIssue) => void }): Promise<SentRound> {
   const { store, repo, send, clock, since, take } = options;
   const remote = remoteName(repo);
-  let posted = 0;
   const live = store.pendingPosts.live().filter(({ issueId }) => issueId !== null);
   releaseUnanswered(store, live.filter(({ sent }) => isSameRemote(String(sent?.remote), remote)), options.readBegan, clock());
-  for (const queued of live.length === 0 ? [] : queuedIssues(store)) {
-    if (queued.post.state !== "waiting" || !isSameRemote(queued.remote, remote)) continue;
-    const { id } = queued.post;
-    let claimed: Claimed | null = null;
-    try {
-      const now = clock();
-      claimed = claimIssue(store, queued, remote, since(now), now);
-      if (claimed === null) continue;
-      const heard = await sendIssue(send, repo, claimed, clock);
-      if (heard.kind === "posted") {
-        take(store.pendingPosts.get(id)!, heard.item);
-        posted += 1;
-      } else if (heard.kind === "refused") endUnsent(store, id, claimed.until, isAsSent(store, queued.issueId, claimed.sent) ? { state: "refused", why: heard.why } : { state: "waiting", why: null });
-      else {
-        if (heard.kind === "unheard") endUnheard(store, id, claimed.until, heard.why, clock());
-        else endUnsent(store, id, claimed.until, { state: "waiting", why: heard.why });
-        if (heard.stop) return { posted, waitUntil: heard.waitUntil };
-      }
-    } catch (error) {
-      noteFailure(store, id, claimed, error);
-    }
-  }
-  return { posted, waitUntil: null };
-}
-
-/** One that was claimed stays `sending` until its time runs out, as it may be on GitHub. */
-function noteFailure(store: Store, id: string, claimed: Claimed | null, error: unknown): void {
-  try {
-    if (claimed === null) store.pendingPosts.update(SYNCER, id, { why: `tmb failed to send it: ${error instanceof Error ? error.message : String(error)}` });
-  } catch {
-    // The record cannot be written now, so the row stays as it is for the next sync.
-  }
+  const queued = new Map((live.length === 0 ? [] : queuedIssues(store)).filter((each) => each.post.state === "waiting" && isSameRemote(each.remote, remote)).map((each) => [each.post.id, each]));
+  return sendWaiting({
+    store,
+    posts: [...queued.values()].map(({ post }) => post),
+    clock,
+    claim: ({ id }, now) => claimIssue(store, queued.get(id)!, remote, since(now), now),
+    send: (claimed: Claimed) => sendIssue(send, repo, claimed, clock),
+    take,
+    isAsSent: ({ issueId }, { sent }) => isAsSent(store, issueId!, sent),
+  });
 }
 
 async function sendIssue(send: Send, repo: Repo, { sent, milestone }: Claimed, clock: () => Date): Promise<Heard<RemoteIssue>> {
@@ -220,19 +188,5 @@ async function sendIssue(send: Send, repo: Repo, { sent, milestone }: Claimed, c
   return hear(answer, clock(), (raw) => {
     const issue = toIssue(raw, remoteName(repo));
     return issue.remoteId === "" || issue.url === "" || issue.title === "" ? null : issue;
-  });
-}
-
-/** Folds the issue GitHub answered to the send of `post`: `tie` gives it the post's row, `fold` takes it as any other issue. */
-export function takeAnswered(store: Store, post: PendingPost, issue: RemoteIssue, { tie, fold }: { tie: (post: PendingPost) => void; fold: () => void }): void {
-  store.transaction(() => {
-    const now = store.pendingPosts.get(post.id)!;
-    const isLive = store.pendingPosts.update(SYNCER, post.id, { state: "sending", sent: post.sent! });
-    const held = store.mirror.findMirrored("issue", issue.remoteId);
-    if (held === null) return isLive ? tie(post) : fold();
-    if (held.id === post.issueId || !isLive) return;
-    // Another read gave it to another queued issue with the same text, so nothing is on GitHub for this one yet.
-    if (store.pendingPosts.lastSent(held.id)?.state === "sent") return endUnsent(store, post.id, now.sendingUntil, { state: "waiting", why: null });
-    store.pendingPosts.update(SYNCER, post.id, { state: "sent", sendingUntil: null, why: `it is on GitHub as ${issue.url}, which the record already holds as issue ${held.id}` });
   });
 }

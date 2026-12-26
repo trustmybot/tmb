@@ -32,7 +32,8 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
 
   usage(): string {
     return `  tmb sync                  Poll every repo's remote now and fold its changes into the record,
-                            then send what sync.issues.push names, and count the issues posted.
+                            then send what sync.issues.push names, and count the issues and comments
+                            posted.
                             Skips the two-minute floor between polls, never another poll's
                             claim or the remote's own wait. Prints one line per repo, and one
                             more for a repo whose sync setting has no effect on what is
@@ -207,7 +208,7 @@ export function syncLine(outcome: SyncOutcome): string {
   const where = outcome.remote === null ? outcome.repo : `${outcome.repo} (${outcome.remote})`;
   if (outcome.ok) {
     const { created, updated, skipped } = outcome.count;
-    return `${where}: ${outcome.changed ? "changed" : "unchanged"}, ${created} created, ${updated} updated, ${skipped} skipped${outcome.posted === undefined ? "" : `, ${counted(outcome.posted, "issue")} posted`}`;
+    return `${where}: ${outcome.changed ? "changed" : "unchanged"}, ${created} created, ${updated} updated, ${skipped} skipped${outcome.posted === undefined ? "" : `, ${counted(outcome.posted, "issue")} posted`}${outcome.postedComments === undefined ? "" : `, ${counted(outcome.postedComments, "comment")} posted`}`;
   }
   if (outcome.cannot === "held") return `${where}: held until ${outcome.until} (${outcome.why})`;
   if (outcome.cannot === "not_github") return `${where}: not_github: ${outcome.why}, so there is nothing to sync`;

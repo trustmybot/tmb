@@ -21,6 +21,7 @@ import {
   syncerRuns,
   syncOf,
   openProjectStore,
+  type PendingPost,
   readSettings,
   repoDirOf,
   repoOfRow,
@@ -40,19 +41,21 @@ import { beforeBackfillFold, countBackfills } from "./backfill.ts";
 import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./failed-checks.ts";
 import { askFailures } from "./failures.ts";
 import { keepingSignIn } from "./signed-in.ts";
-import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
+import { type DetailsWanted, Folder, type FoldCount, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
-import { awaitsIssue, explainHeldIssues, postIssues, takeAnswered } from "./issue-posts.ts";
+import { explainHeldComments, postComments } from "./comment-posts.ts";
+import { awaitsIssue, explainHeldIssues, postIssues } from "./issue-posts.ts";
 import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, noteWaiting, oweIssueDetails, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
 import { OldItems } from "./old-items.ts";
-import { remoteClock } from "./posts.ts";
+import { remoteClock, takeAnswered } from "./posts.ts";
+import { numberInUrl } from "./remote-values.ts";
 import { readDetailsInScope } from "./project-scope.ts";
 import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
 import { followTeams, teamJoined } from "./teams.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh, type Send, sendThroughGh } from "./transport.ts";
-import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, RELEASE_LISTS, type RemoteIssue, type RemotePullRequest } from "./types.ts";
+import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, RELEASE_LISTS, type RemoteComment, type RemoteIssue, type RemotePullRequest } from "./types.ts";
 
 /** How many held items one poll asks for one by one, to learn whether each is gone. */
 export const GONE_CHECKS_MAX = 50;
@@ -115,11 +118,11 @@ export type SyncOptions = {
 
 /**
  * What one poll did for one repo. `off` is the Human's setting; `held` is another poll's claim or the floor, until the time it names.
- * `posted` is how many queued local issues it opened there, left out for none.
+ * `posted` is how many queued local issues it opened there, and `postedComments` how many queued notes and decisions it posted, each left out for none.
  * `noEffect` is one line that says the repo's `sync` has no effect on what is read, when another repo decides otherwise for its remote.
  */
 export type SyncOutcome = (
-  | { repo: string; remote: string; ok: true; changed: boolean; count: FoldCount; incomplete: ListName[]; fullPass: boolean; posted?: number }
+  | { repo: string; remote: string; ok: true; changed: boolean; count: FoldCount; incomplete: ListName[]; fullPass: boolean; posted?: number; postedComments?: number }
   | { repo: string; remote: string | null; ok: false; cannot: "held"; why: string; until: string }
   | { repo: string; remote: string | null; ok: false; cannot: Cannot | "off" | "no_record"; why: string }
 ) & { noEffect?: string };
@@ -284,6 +287,7 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
     });
     keepReposOff(store, repos);
     explainHeldIssues(store);
+    explainHeldComments(store);
     const off = (repo: string): SyncOutcome => ({ repo, remote: null, ok: false, cannot: "off", why: "sync is off" });
     if (repos.length === 0 ? !syncerRuns(settings) : !repos.some(({ runs }) => runs)) return [off(".")];
     // Before any read of the remote, so a changed `account` setting holds even when the remote cannot be read.
@@ -456,6 +460,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const writer = options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined);
   const send = options.sendFor?.(dir) ?? (options.askFor === undefined ? sendThroughGh(dir) : undefined);
   let posted = 0;
+  let postedComments = 0;
   const backfills = { store, settings, path, remote };
   const detailsRow = byList.get(DETAILS_ROW);
   // Only a filter, state closed, or taking none but those named, leaves an open issue out for good.
@@ -543,10 +548,17 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
           },
           fold: () => void folder.fold({ issues: [issue], comments: [], milestones: [], pullRequests: [] }),
         });
-      const sent = await postIssues({ store, repo, send, readBegan: Date.parse(began()), clock, since: heard.at, take });
+      const posting = { store, repo, send, readBegan: Date.parse(began()), clock, since: heard.at };
+      const sent = await postIssues({ ...posting, take });
       posted = sent.posted;
       if (posted > 0) followFrom(heard.first());
       keepWait(sent.waitUntil);
+      if (!sent.isStopped) {
+        const foldComment = (comment: RemoteComment, tied?: PendingPost) => void folder.fold({ issues: [], comments: [comment], milestones: [], pullRequests: [] }, undefined, tied);
+        const answered = await postComments({ ...posting, take: (post, comment) => takeAnswered(store, post, comment, { tie: (tied) => foldComment(comment, tied), fold: () => foldComment(comment) }) });
+        postedComments = answered.posted;
+        keepWait(answered.waitUntil);
+      }
     }
     // The issues are read and folded, so a change that waited is judged by what the remote holds now. Still under the claim, so no other
     // poll sends beside this one; with none waiting it asks the remote nothing.
@@ -592,7 +604,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // A lookup refused with no wait leaves the poll ok: the remote was read and the full pass is
   // recorded, so the session start must not say it was unread; the refusal stays in lastError.
   if (lookupHeld && lookupRefused !== null) return { repo: path, remote, ok: false, cannot: lookupRefused.cannot, why: lookupRefused.why };
-  return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass, ...(posted === 0 ? {} : { posted }) };
+  return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass, ...(posted === 0 ? {} : { posted }), ...(postedComments === 0 ? {} : { postedComments }) };
 }
 
 /** What asking about one pull request did: folded, or why it was not. */
