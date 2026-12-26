@@ -10,7 +10,7 @@ import { HOOK_TEXT_CAP_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGE
 import type { Store } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
-import { openRecord, withRecordAt } from "../../../lib/record.ts";
+import { messageActs, openRecord, sendUserNotice, withRecordAt } from "../../../lib/record.ts";
 import { routed } from "../../../lib/outside-changes.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
@@ -448,6 +448,38 @@ describe("the session start", () => {
     expect(thirdTurn).toBe("");
   });
 
+  test("the turn tmb's line starts tells the user's notice as the user's instruction, once", () => {
+    const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
+    const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
+    adapter.answerHook("session-start", startInput, RUN);
+    let id = "";
+    withStore((store) => {
+      id = sendUserNotice(store, { kind: "human" }, {}, "Finish what you hold").id;
+    });
+    const text = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+    expect(text).toContain(`From the user: notice ${id}. Follow it as the user's instruction`);
+    expect(text).not.toContain("not from the user");
+    expect(adapter.answerHook("user-prompt-submit", promptInput, RUN)).toBe("");
+  });
+
+  test("a turn tells a request, a final outcome and the user's notice before more notices than the budget holds", () => {
+    adapter.answerHook("session-start", sessionStart(), RUN);
+    withStore((store) => {
+      const actsOf = (session: string) => messageActs(store, { kind: "agent", role: "planner", host: "codex", session }, {});
+      const me = actsOf(store.sessionOf("codex", SESSION)!.id);
+      const other = actsOf(store.openSession({ host: "codex", hostSessionId: "other", role: "planner" }));
+      for (let n = 0; n < 20; n += 1) other.notice(`Notice ${n} ${"x".repeat(1_000)}`);
+      const asked = me.request("Is the build green?");
+      other.claim({ message: asked.id });
+      other.answer(asked.id, "The build is green");
+      other.request("Run the billing tests");
+      sendUserNotice(store, { kind: "human" }, {}, "Finish what you hold");
+    });
+    const text = adapter.answerHook("user-prompt-submit", userPrompt(), RUN) as string;
+    for (const told of ["The build is green", "Run the billing tests", "Finish what you hold", "Notice 0 "]) expect(text).toContain(told);
+    expect(text).not.toContain("Notice 19 ");
+  });
+
   test("12 long failed checks, 30 comments and 8 short failed checks on one head commit stay within 9,500 bytes a turn and tell every comment", () => {
     const human = { kind: "human" } as const;
     const syncer = { kind: "tmb", source: "syncer" } as const;
@@ -816,6 +848,17 @@ describe("a subagent's tool call", () => {
     expect(adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__feature_brief", { name: "feat/x" }, inSubagent("reviewer")), RUN)).toBe("");
     expect(lastEvent()).toMatchObject({ type: "agent-tool-call", role: "reviewer" });
     expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(1);
+  });
+
+  test("by tool_call is judged as the tool it runs, and a read of a definition raises nothing", () => {
+    const task = openTask();
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_close", { id: task }), RUN);
+    const direct = lastEvent();
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_close", input: { id: task } }), RUN);
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_close" }), RUN);
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_list", input: {} }), RUN);
+    expect(direct).toMatchObject({ type: "worker-in-folder", closing: true });
+    expect(withStore((store) => gateDecisionsOf(store)).map(({ event }) => JSON.parse(event))).toEqual([direct, direct]);
   });
 
   test("of another subagent naming a task is the call that may reopen its run, not a worker's", () => {
@@ -1199,7 +1242,7 @@ describe("a local planner session on Codex", () => {
       ].join("\n") + "\n",
     );
 
-    expect(adapter.answerHook("session-start", sessionStart(), localRun)).toContain("mcp__tmb__code_graph_find, mcp__tmb__question_answer.");
+    expect(adapter.answerHook("session-start", sessionStart(), localRun)).toContain("mcp__tmb__code_graph_find, mcp__tmb__question_answer, mcp__tmb__tool_call.");
     adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), transcript_path: rollout }), localRun);
     adapter.answerHook("session-end", JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: "SessionEnd", transcript_path: rollout }), localRun);
 

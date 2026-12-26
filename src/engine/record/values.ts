@@ -205,6 +205,11 @@ export type MessageState = (typeof MESSAGE_STATES)[number];
 /** Why news was delivered to a session. */
 export const DELIVERY_RULES = ["only_open", "named", "doing", "worked", "label", "all", "handed_over", "waits_for_other", "counted"] as const;
 export type DeliveryRule = (typeof DELIVERY_RULES)[number];
+/** A local issue or comment still to be posted: waiting for the next sync, on its way, or refused by the remote until it is edited. */
+export const LIVE_PENDING_POST_STATES = ["waiting", "sending", "refused"] as const;
+/** The states of a post: the live ones, then how it was settled. */
+export const PENDING_POST_STATES = [...LIVE_PENDING_POST_STATES, "sent", "dropped"] as const;
+export type PendingPostState = (typeof PENDING_POST_STATES)[number];
 /** Whose figure an amount of money is (trustmybot/tmb#949). Worked out when it is read and never stored. */
 export const AMOUNT_SOURCES = ["computed", "estimate", "vendor_reported"] as const;
 export type AmountSource = (typeof AMOUNT_SOURCES)[number];

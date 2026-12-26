@@ -1,6 +1,6 @@
 // What the audit trail held, each in its own table (trustmybot/tmb#408): setting changes,
 // freezes, feedback reports, imports and gate decisions.
-import { type Actor, sessionOfActor } from "./actor.ts";
+import { type Actor, isShippedRole, sessionOfActor } from "./actor.ts";
 import { type EntryDetail, type EventLog, actorOf } from "./event-log.ts";
 import { repoIdOfNamed, selectWithRepoPath } from "./repos.ts";
 import { ValueError } from "./values.ts";
@@ -259,10 +259,28 @@ export class RoleChangeRepository {
     return this.log.create(actor, "role_change", { role: change.role, permission: change.permission, change: change.change });
   }
 
-  /** Every grant and revoke, oldest first. */
+  /** Every grant and revoke, oldest first, those of a project's own role that has or had a shipped role's name included. */
   listRoleChanges(): RoleChange[] {
     const rows = this.log.db.query("SELECT * FROM role_changes ORDER BY id").all() as RoleChangeRow[];
     return rows.map((row) => ({ id: row.id, role: row.role, permission: row.permission, change: row.change, createdBy: actorOf(row.created_by), createdAt: row.created_at }));
+  }
+
+  /**
+   * listRoleChanges without the changes made for a project's own role that has or had a shipped role's name: those
+   * recorded from that role's creation to its deletion, the ones its deletion made included, whichever build made it.
+   */
+  listChangesWithoutNamesakes(): RoleChange[] {
+    // Only event ids are sure to follow the order of writing, and a deleted role's last event is its deletion.
+    const rows = this.log.db
+      .query(
+        `SELECT role_changes.id, role_changes.role FROM role_changes JOIN events AS made ON made.record_id = role_changes.id AND made.type = 'created'
+         WHERE EXISTS (SELECT 1 FROM roles WHERE roles.name = role_changes.role
+           AND made.id > (SELECT min(id) FROM events WHERE record_id = roles.id)
+           AND (roles.state = 'active' OR made.id < (SELECT max(id) FROM events WHERE record_id = roles.id)))`,
+      )
+      .all() as Pick<RoleChangeRow, "id" | "role">[];
+    const ofOwnRoles = new Set(rows.filter(({ role }) => isShippedRole(role)).map(({ id }) => id));
+    return this.listRoleChanges().filter(({ id }) => !ofOwnRoles.has(id));
   }
 }
 
@@ -278,8 +296,17 @@ export class ProjectRoleRepository {
     this.log.update(actor, "role", id, { state: "deleted" });
   }
 
-  /** The roles in use, oldest first. */
+  /** The roles in use, oldest first, without the namesakes: tmb's own role has the name now. */
   listRoles(): ProjectRole[] {
+    return this.activeRoles().filter((role) => !isShippedRole(role.name));
+  }
+
+  /** The roles in use that the project created before tmb shipped one of the same name. They are out of force until deleted. */
+  namesakes(): ProjectRole[] {
+    return this.activeRoles().filter((role) => isShippedRole(role.name));
+  }
+
+  private activeRoles(): ProjectRole[] {
     const rows = this.log.db.query("SELECT * FROM roles WHERE state = 'active' ORDER BY id").all() as ProjectRoleRow[];
     return rows.map((row) => ({
       id: row.id,

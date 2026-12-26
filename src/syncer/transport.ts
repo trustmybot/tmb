@@ -30,6 +30,10 @@ export type Answer =
 /** Asks the remote one thing. Tests pass their own, which answers from recordings. */
 export type Ask = (request: Request) => Promise<Answer>;
 
+/** Whether a call that got no answer for want of a network never reached the remote: the name was not found or no connection was made. A connection lost later may have carried it, whatever the cause named. */
+export const neverLeft = (answer: Extract<Answer, { sent: false }>): boolean =>
+  answer.why === "no_network" && /dial tcp|error connecting|no such host|connection refused|TLS handshake|proxyconnect/i.test(answer.said);
+
 /** Lets `gh api` print a log's colour codes. A gh older than the flag refuses the call. */
 const LOG_FLAG = "--allow-escape-sequences";
 

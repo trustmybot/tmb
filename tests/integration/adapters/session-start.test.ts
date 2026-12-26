@@ -133,7 +133,7 @@ describe("tmb init and remove", () => {
     const hookCommand = (name: string) => `"${process.execPath}" "${CLI}" hook ${name}`;
     expect(afterInit.hooks.PreToolUse).toEqual([
       otherHook,
-      { matcher: "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }] },
+      { matcher: "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review|mcp__tmb__tool_call", hooks: [{ type: "command", command: hookCommand("pre-tool-use") }] },
     ]);
     expect(afterInit.hooks.SessionStart).toEqual([hookCommand("session-start-role"), hookCommand("session-start")].map((command) => ({ hooks: [{ type: "command", command }] })));
     expect(afterInit.hooks.PostToolUseFailure).toEqual([{ matcher: "Agent|Task", hooks: [{ type: "command", command: hookCommand("post-tool-use-failure") }] }]);

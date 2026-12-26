@@ -87,7 +87,7 @@ const DEFINITIONS = {
     title: "Record an issue",
     permission: "issue.create",
     description:
-      "Record an issue in tmb's record; nothing is sent to GitHub (the syncer brings in an issue made there). Use it when the user asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
+      "Record an issue in tmb's record. It stays there unless sync.issues.push names issues: then the next sync posts it on GitHub under the account gh is signed in as, public at once in a public repo, and the answer's posting says so. An @name in it notifies that person; issue_get gives its number after the sync. Use it when the user asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -125,7 +125,7 @@ const DEFINITIONS = {
     title: "Change an issue",
     permission: "issue.update",
     description:
-      "Change an issue's state, fields, labels or links; only the fields passed change. A remote's issue takes only link and unlink here: change the rest on that remote, and the next sync brings it in. Use it when an issue's state, labels or links no longer match the work.",
+      "Change an issue's state, fields, labels or links; only the fields passed change. A remote's issue takes only link and unlink here: change the rest on that remote, and the next sync brings it in. While sync.issues.push names issues, the next sync posts your edit of a local issue still queued for GitHub, under the account gh is signed in as, public at once in a public repo, an @name notifying that person; the answer's posting says so, and issue_get the number after it. Use it when an issue's state, labels or links no longer match the work.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -134,7 +134,7 @@ const DEFINITIONS = {
     title: "Add a note to an issue",
     permission: "issue.note",
     description:
-      "Add a note or decision to an issue in tmb's record; it is not sent to GitHub (the syncer brings in a comment made there). Use it when you and the user settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
+      "Add a note or decision to an issue in tmb's record. It stays there unless sync.issues.push names notes or decisions and the issue is on GitHub or goes there: then the next sync posts it under the account gh is signed in as, public at once in a public repo, an @name notifying that person; the answer's posting says so. After it, issue_get gives a new issue's number. Use it when you and the user settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -355,7 +355,7 @@ const DEFINITIONS = {
     title: "List the open setting questions",
     permission: "record.read",
     description:
-      "Read the user's onboarding questions for your host's question UI: the account, issue sync, whose mentions count, the remote's issue lists, role models and how each host is billed, plus tmb's values for unasked empty settings. " +
+      "Read the user's onboarding questions for your host's question UI, or their answers where a form asked: the account, issue sync, whose mentions count, the remote's issue lists, role models and how each host is billed, plus tmb's values for unasked empty settings. " +
       "Use it when settings are unset or an answer changes; then settings_answer.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
@@ -612,7 +612,7 @@ const DEFINITIONS = {
     title: "Send a tmb bug report",
     permission: "feedback.send",
     description:
-      "Do what the user answered to a feedback_draft report: send it as a public issue on tmb's repo from their GitHub account, or by the filled bug form, add it to a match, or send nothing. Use it when the user read the draft whole and answered its question; refused without that answer.",
+      "Do what the user answered to a feedback_draft report: send it as a public issue on tmb's repo from the account gh is signed in as, or by the filled bug form, add it to a match, or send nothing. Use it when the user read the draft whole and answered its question; refused without that answer.",
     inputSchema: feedback.feedbackSendSchema,
     run: feedback.feedbackSend,
     repeatsOutside: "sent the report",

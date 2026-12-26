@@ -5,9 +5,9 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
-import { type ActivityProbe, keepHostName, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit } from "../session/index.ts";
+import { type ActivityProbe, endWakeFile, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, takeMessages, textSize, type TextUnit } from "../session/index.ts";
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
-import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse } from "../record/index.ts";
+import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
 import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, type TmbEvent } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
@@ -108,9 +108,9 @@ function roleOfRun(store: Store, run: Run): { prompt: string; skills?: readonly 
   return SUBAGENT_ROLES.find((each) => each.name === run.role);
 }
 
-/** The start line of a claimed run: its task's or its feature branch's for a shipped role, its own name's for a created one. */
+/** The start line of a claimed run: its task's or its feature branch's for the worker and the reviewer, its own name's for any other role. */
 function startLineOfRun(store: Store, run: Run): string {
-  if (!SUBAGENT_ROLES.some((each) => each.name === run.role)) return agentStartLine(run.role);
+  if (run.role !== WORKER && run.role !== REVIEWER) return agentStartLine(run.role);
   return run.taskId !== null ? taskStartLine(run.taskId) : reviewLine(store.getFeature(run.featureId!)!.name);
 }
 
@@ -223,6 +223,23 @@ export function ownSessionStart(session: MainSession, prompt: MainPrompt): strin
 /** The role's own text at a session start, for a host that takes it apart from the state, whose text tells the rest: null when the session starts as its host's role says. */
 export function ownSessionRole(session: MainSession): string | null {
   return onRecord(session.projectDir, null, (store) => (ownText(store, session) === null ? null : ""));
+}
+
+/** The file whose change wakes the session that just started, with its folder made; null for any session but a planner's own. Never throws. */
+export function sessionWakeFile(session: MainSession): string | null {
+  return onRecord(session.projectDir, null, (store) => {
+    const held = session.host === undefined || session.hostSessionId === undefined ? null : store.sessionOf(session.host, session.hostSessionId);
+    if (held === null || !store.sessions.isPlannerSession(held.id) || ownText(store, session) !== null) return null;
+    return openWakeFile(store, session.projectDir, held);
+  });
+}
+
+/** The untold messages between sessions of a woken planner's session, marked told with the read; never what changed outside its chat, as news wakes nobody. Empty with none, and for an ended session, whose resume tells them. Never throws. */
+export function sessionWake({ projectDir, host, hostSessionId }: MainSession, budget?: number, unit?: TextUnit): string {
+  return onRecord(projectDir, "", (store) => {
+    const held = host === undefined || hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
+    return held === null || held.endedAt !== null || !store.sessions.isPlannerSession(held.id) ? "" : takeMessages(store, held.id, budget, unit);
+  });
 }
 
 /** A session that claimed a run has its tokens on the run, never on its row too. Never throws: a later turn or session end can reconcile the next reading. */
@@ -354,6 +371,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: Se
     // The session stays without an end when this fails, which a later start or resume of it clears.
     if (hostSessionId !== undefined) store.endSession(host, hostSessionId, null, cleared);
   });
+  if (hostSessionId !== undefined) endWakeFile(projectDir, hostSessionId);
   onRecord(projectDir, undefined, (store) => {
     if (runOf(store, session) !== null || !isReviewerHost(store, host)) return;
     const held = hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);

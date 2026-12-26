@@ -42,7 +42,7 @@ Each step, who takes it and what it leaves in the record.
 | Issue sync | [The user's choice](#issue-sync-is-the-users-choice): all activity, participating or ignore. All activity while unset. | the planner's card | `preset` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | Whose mentions count | [Asked only under participating](#whose-mentions-count-is-a-second-question): anyone's or members'. Anyone's while unset. | the planner's card | `mentions_from` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [One question at most](#the-issue-lists-are-one-question): the labels, issue types and issue fields on the remote, or tmb's own. | the planner's card | each repo's `labels`, `types` and `fields` |
-| The models | A model and an effort for the worker and for the reviewer ([Local models at setup](#local-models-at-setup)). The host's adapter names the hosted choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)); on a host that takes a local server, `settings_questions` also offers usable models found on this machine. "Same as this session" runs a role on the session's model and effort. Init has stored [each host's default](../architecture/CONFIG.md#the-default-models), which the card recommends first, and an unattended run keeps it. | init, then the planner's card | each role's model and effort (with its local server when picked) |
+| The models | A model and an effort for the worker, the reviewer and the curator ([Local models at setup](#local-models-at-setup)). The host's adapter names the hosted choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)); on a host that takes a local server, `settings_questions` also offers usable models found on this machine. "Same as this session" runs a role on the session's model and effort. Init has stored [each host's default](../architecture/CONFIG.md#the-default-models), which the card recommends first, and an unattended run keeps it. | init, then the planner's card | each role's model and effort (with its local server when picked) |
 | The billing | [How each host is billed](#how-each-host-is-billed-is-asked-once): subscription, API key or not sure. Unknown while unset. | the planner's card | [`host_billing`](../architecture/CONFIG.md#host_billing) |
 
 Any of these values the user can also set by editing `.tmb/config.toml`, or by asking the planner.
@@ -194,7 +194,7 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 
 ## Local models at setup
 
-**On a host whose adapter can run a role on a local server, an attended `settings_questions` searches this machine for running model servers and offers their usable chat models for the worker and the reviewer.** tmb neither starts nor installs a server or a model.
+**On a host whose adapter can run a role on a local server, an attended `settings_questions` searches this machine for running model servers and offers their usable chat models for the worker and the reviewer.** tmb neither starts nor installs a server or a model. The curator's question offers the hosted choices alone; a local model for it is typed as the answer or set in [`role_models`](../architecture/CONFIG.md#role_models).
 
 - **What is searched.** In parallel under one ~1-second time limit, tmb asks Ollama (`http://127.0.0.1:11434`), LM Studio (`http://127.0.0.1:1234`), llama.cpp (`http://127.0.0.1:8080`) and any loopback server (`localhost`, `127.0.0.1`, `[::1]`) already named in [`role_models`](../architecture/CONFIG.md#role_models) for `GET /v1/models` and, per listed model, `POST /api/show`. No other address is ever asked, no credential or custom header is sent, redirects are not followed, and proxy environment variables do not carry the call off the machine. Closed, slow or non-conforming servers are skipped with no message.
 - **One server, one offer.** `localhost` and `127.0.0.1` at one port are one server: it is asked once and offered by the address `role_models` names, when it names one. `[::1]` is asked apart, as another program can hold it at the same port, and counts as the same server when both list the same models.
@@ -264,7 +264,7 @@ flowchart TD
 
 ## How a card is written
 
-**The planner asks through the host's question tool, and only when the user must choose. A person who has never used tmb must be able to answer from the card alone.**
+**The planner asks through the host's question UI, and only when the user must choose. A person who has never used tmb must be able to answer from the card alone.**
 
 - **Example 1.** The account, issue sync, whose mentions count, the issue lists and each role's model get a card, with the recommended option first. How each host is billed gets a card with no recommended option, as only the user knows. The base branch, the checks and the areas get none.
 - **Edge case 1.** A card that asks for consent, how a host is billed, or which of several known logins is the user's recommends nothing.
@@ -280,7 +280,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 
 `settings_answer` takes each answer under its question's text or its stable id, such as `issue_sync` or `role_model:worker`, so an answer still matches when a card's text changes.
 
-**Where the host has no question UI, the same questions come as one text the engine words, with each option numbered.** So does a call of `settings_questions` with `as_text`, for a session whose question tool is missing or refused. The planner shows the text as it is, and the user answers with a number, a label or typed text.
+**Claude Code and Antigravity have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)); Antigravity's is not yet seen in a real session. On Codex tmb's tool server shows them in a form, and `settings_questions` answers with what the user picked. On a host with neither, the same questions come as one text the engine words, with each option numbered.** So does a form that is declined, cancelled or cannot be shown, and a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused or cancelled. The planner shows the text as it is, and the user answers with a number, a label or typed text.
 
 - **Example.** The text reads "1. All activity", and the user answers 1. `settings_answer` stores what the card's first option stores.
 - **Edge case.** The session restarted between the text and the answer. A number is then refused, as tmb no longer knows which option it stood for, and so is a number given to a card. The planner takes the option's label or asks again with `as_text` ([the rule](../architecture/COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none)).

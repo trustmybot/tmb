@@ -39,6 +39,7 @@ const PLANNER_TOOLS = [
   "code_graph_scope",
   "code_graph_find",
   "question_answer",
+  "tool_call",
 ];
 const LOCAL_SESSION_VARS = ["TMB_LOCAL_SERVER", "TMB_LOCAL_MODEL", "TMB_LOCAL_EFFORT"];
 const WORKER_TOOLS = ["task_brief", "task_history", "task_close", "code_graph_find", "code_graph_symbol", "question_ask"];

@@ -9,7 +9,7 @@ The rules for moving tmb doctrine out of prompts and into code: the layers, what
 | # | Layer | What it is for | What it guarantees |
 |---|---|---|---|
 | 1 | **Engine** (behind the tool server and the command line) | Role-bound tool access, input validation, server-side defaults for omitted args, and atomic composite tools that run a multi-step workflow as one call. | Wire-level rejection (`is_error: true`) regardless of prompt content; a composite's steps land together or not at all. |
-| 2 | **Gates** | git's own hooks first (pre-push refuses an unreviewed push to the base branch), then the few host hooks an adapter writes: PreToolUse blocks an agent start until its prerequisite holds, and ties a worker's brief or close to its worktree; SubagentStop records the run's end; PostToolUseFailure ends the run of an agent start that failed; SessionStart and UserPromptSubmit inject context; SessionEnd ends the session's row. No hook guards each edit. | A block or side effect runs outside the LLM's context, whatever the prompt says. A fail-closed gate also denies when it errors or runs out of time; a fail-open gate lets the call through then. Injected context is advisory: it reaches the model but compliance stays at layer 6. |
+| 2 | **Gates** | git's own hooks first (pre-push refuses an unreviewed push to the base branch), then the few host hooks an adapter writes: PreToolUse blocks an agent start until its prerequisite holds, and ties a worker's brief or close to its worktree; SubagentStop records the run's end; PostToolUseFailure ends the run of an agent start that failed; SessionStart and UserPromptSubmit inject context; SessionEnd ends the session's row; FileChanged wakes an idle session for a request, its final outcome or the user's message to every session. No hook guards each edit. | A block or side effect runs outside the LLM's context, whatever the prompt says. A fail-closed gate also denies when it errors or runs out of time; a fail-open gate lets the call through then. Injected context is advisory: it reaches the model but compliance stays at layer 6. |
 | 3 | **Role file** | The tool list in each role file, written by the host's adapter from what the role may do. | The host withholds the listed tools at spawn. Claude Code does. |
 | 4 | **Schema constraints** | `CHECK`, `UNIQUE`, `NOT NULL`, FK on the record's database. | Rejects malformed writes at the storage layer, including raw-SQL bypasses of MCP handlers. |
 | 5 | **Skill `paths:`** | Skill auto-loads when matching files are in the active context. | Soft — reduces prompt noise; the model can still ignore loaded content. tmb's own skills set no `paths:`; each loads on its description. |
@@ -91,7 +91,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
 | A project skill's files change only with the user's approval (`tmb skill install` and `remove`); a created agent's only through the planner's recorded call | 1 |
-| A tool call's `role` is one of the three roles, and defaults to the role the host was set up in | 1 |
+| A tool call's `role` is one of the four agent roles or one the project created, and defaults to the role the host was set up in | 1 |
 | Feature branch, task start and abandon, settings and areas are the planner's tools by default: the user shares the feature branch and settings ones, and only a grant gives the others to another role | 1 |
 | The planner opens a pull request only once a pass or the user's waiver covers the tip | 6 |
 | Sync: the remote's issues, comments, milestones and pull requests read in before the planner's issue reads; a change to a mirrored issue written to the remote before it is recorded | 1 |
@@ -112,7 +112,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Writes only under its task's worktree | 3 (Claude Code); the close reports what changed in the main folder |
 | Lint and other project checks | 1 (close), not on each edit |
 | Planner-only tools refused | 1 |
-| Tool calls name the caller's role | 1 (a name outside the three roles is refused); passing its own role is 6 only |
+| Tool calls name the caller's role | 1 (`human` or a malformed role name is refused); passing its own role is 6 only |
 | Never records its own verdict | 1 |
 | Close runs the project's and the task's checks on the committed work; refuses on any failure | 1 (close) |
 | Close refuses a commit that writes a doc line with an automated check finding of the rules scan | 1 (close) |
@@ -133,6 +133,16 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Cannot edit code (read-only review) | 3 (Claude Code) |
 | Diff-level judgment: whether a behaviour change the probes show is a bug | 6 only |
 | Special-casing judged against the spec's rule, including existing test lines changed alongside code, which the reviewer lists with git | 6 only |
+
+### Curator
+
+| Interaction | Layer |
+|---|---|
+| Writes and removes areas and concepts; every other write is refused | 1 |
+| Starts no role | 1 (`tmb role start` in its session is refused) |
+| Cannot edit code | 3 |
+| Keeps to the entries its instructions name | 6 only |
+| Writes an entry only once it is checked, in batches of at most 10 | 6 only |
 
 ### Consultants
 

@@ -55,6 +55,7 @@ A vocabulary is owned in one of three places:
 | `pending_change` | `pending_changes` |
 | `message` | `messages` |
 | `question` | `questions` |
+| `pending_post` | `pending_posts` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -63,7 +64,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end, its cost, its name and, once, the session it continues. A `message` changes its state, who holds it and whom it is for. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end, its cost, its name and, once, the session it continues. A `message` changes its state, who holds it and whom it is for. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when a note or a decision is posted ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 | `accounts_named` | The remote accounts that made earlier events of the record, by event id, learned later by a backfill. It changes no row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#events)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
@@ -78,6 +79,7 @@ Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 | `actor_role` | `planner` | The host's main agent, addressed as bro |
 | `actor_role` | `worker` | The subagent that carries out one task |
 | `actor_role` | `reviewer` | The agent that judges a branch or a task it did not write |
+| `actor_role` | `curator` | The agent that renews the code graph's areas and concepts it is given |
 | `actor_role` | a created role's name | An agent of a role the project created, in lowercase letters, digits and `-` |
 
 The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer`, `upgrade`, or `lifecycle`, for what tmb writes on its own: a move it makes after another one, such as closing an issue whose work is all on the base branch, and an amount it computes again when prices arrive. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
@@ -184,7 +186,7 @@ The engine checks it.
 |---|---|
 | `sending` | On its way in the user's call that asks for it. Once its `sending_until` ran out that run was killed, and the change waits |
 | `waiting` | The remote was not reached or could not answer, or a setting holds the change back. The next sync tries again; one whose send got no answer it sends no second time |
-| `conflict` | The user and the remote [changed the same](../architecture/TRAJECTORY.md#both-sides-changes-are-merged), or the remote refused the change on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the user settles it |
+| `conflict` | The user and the remote [changed the same](../architecture/TRAJECTORY.md#both-sides-changes-are-merged), or the remote refused the change on a later try, or a new issue still owes it to the remote and [issues left the setting](../architecture/TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind). Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the user settles it |
 | `applied` | The remote took it, or already held the value; or it is the state the issue showed already, named [while tmb may still close the issue](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept) |
 | `applied_in_part` | The remote took only a part of it, in the call that asked for it: the state without its status, or some names of a list |
 | `refused` | The remote took none of it, or did not say, in the call that asked for it, and trying again would not change that |
@@ -192,6 +194,18 @@ The engine checks it.
 | `discarded` | The user kept the remote's value, took the change back or asked for another value later |
 
 Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay. [How a change comes to each](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept).
+
+### `pending_posts.state` — a local issue or comment to be posted
+
+| Value | Meaning |
+|---|---|
+| `waiting` | The next sync posts it, or a setting, a refusal of access by the remote, to it or to a post tried before it, an earlier note or decision on its issue that may still be on its way, or an issue in a repository no sync reads holds it back; `why` says which |
+| `sending` | A sync is posting it, or no answer came, so it may be on the remote already. After its `sending_until`, the next whole read of the issues, or of its issue's comments, finds it there or sets it waiting again. Where no read can tell, it stays, and `why` says so |
+| `refused` | The remote refused its text or a field, its text holds a bare record id, or a comment's issue is gone from the remote. An edit of the issue makes its row wait again; a note or a decision has no edit |
+| `sent` | It is on the remote |
+| `dropped` | It is not posted: its issue was closed first, or `sync.issues.push` no longer names its kind or the direction is `pull`, at the next sync or at once with a write to the issue. Only the user's edit queues the issue again, in a new row |
+
+Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay.
 
 ### `pull_requests.state` — a pull request on the remote
 
@@ -579,7 +593,7 @@ The engine checks it.
 | `after-agent-stop` | A subagent stopped |
 | `worker-in-folder` | A worker names its task from the folder it works in |
 | `agent-tool-call` | A subagent calls a tmb tool that needs its run open, and that call reopens the run its earlier stop ended (trustmybot/tmb#736); a call that reopens nothing is not recorded |
-| `main-agent-prompt` | A main session's first prompt, which makes the session a task's worker, a feature branch's reviewer or a created role's agent when it opens with a start line (trustmybot/tmb#802); only that line, and a created role's `task_id=` line, are recorded |
+| `main-agent-prompt` | A main session's first prompt, which makes the session a task's worker, a feature branch's reviewer, the curator or a created role's agent when it opens with a start line (trustmybot/tmb#802); only that line, and a created role's `task_id=` line, are recorded |
 
 The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting. `hostAgentId` is the host's own id for the subagent, when the host gives one.
 

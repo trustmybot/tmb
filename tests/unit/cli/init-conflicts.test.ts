@@ -126,7 +126,7 @@ describe("a host set up earlier whose agent files init rewrites for its default 
     const adapters = [withDefaults("a"), withDefaults("b")];
     await init({ adapters });
     writeFileSync(LOG(), readFileSync(LOG(), "utf8").replace(" [host: a]", ""));
-    writeSettings(project, { role_models: { b: { worker: { model: "session" }, reviewer: { model: "session" } } } });
+    writeSettings(project, { role_models: { b: { worker: { model: "session" }, reviewer: { model: "session" }, curator: { model: "session" } } } });
     edited = { a: [WORKER] };
     rolesWritten = [];
     setUpWith.length = 0;
@@ -150,6 +150,23 @@ describe("a host set up earlier whose agent files init rewrites for its default 
 
     expect((await init({ adapters })).conflicts).toEqual([WORKER]);
     expect(logged()).toEqual([".claude/agents/worker.md a"]);
+  });
+});
+
+describe("an entry with no host, as an earlier build's session start wrote it", () => {
+  const managing = (id: string, edited: HostFileConflict[]): HostAdapter => ({
+    ...fakeHost(id, true),
+    conflicts: () => edited,
+    managesFile: (_dir, file) => file.startsWith(`${id}/`),
+  });
+
+  test("is dropped once its file, of a host of the run, is in no conflict, and stays for a host outside the run", async () => {
+    const adapters = [managing("a", [{ file: "a/edited.md", shipped: true }]), managing("b", [])];
+    await init({ adapters });
+    writeFileSync(LOG(), ["a/deleted.md", "a/edited.md", "b/deleted.md"].map((file) => `${file}: this version still ships it; to settle it, delete the file.\n`).join(""));
+
+    expect((await init({ adapters, flags: { host: "a" } })).conflicts.map(({ file }) => file)).toEqual(["b/deleted.md", "a/edited.md"]);
+    expect((await init({ adapters, flags: { host: "b" } })).conflicts.map(({ file }) => file)).toEqual(["a/edited.md"]);
   });
 });
 

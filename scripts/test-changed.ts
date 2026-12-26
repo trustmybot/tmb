@@ -10,10 +10,12 @@
 // nothing of their module, which start or read it by path, all run. A changed helper under
 // tests/lib also runs the unit tests of any module that use it, and a changed file that is not
 // code (.ts or .tsx) runs those of any module that name its path in a string, themselves or
-// through other files under tests/. A path joined from several strings is not seen, and a file at
-// the repo's top, whose path is a bare name, selects no test by it. Without --deep it never runs
-// tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's number of workers on a busy
-// machine.
+// through other files under tests/. The path can be joined from several strings, and one middle
+// segment can be a variable. When a file under src/ imports the changed file, the exported values built
+// from it count as its names too. A test that sees its words only in the output of a function is not
+// selected, and the path of a file at the repo's top, a bare name, selects none.
+// Without --deep it never runs tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's
+// number of workers on a busy machine.
 //
 // With both commits, for tmb's comparison of a branch's tip with its base (pr_tests), it picks the
 // tests that the change from the merge base to <tip> reaches from <tip>'s own files, whatever is checked
@@ -21,9 +23,8 @@
 // checkout of either commit reports the same tests. --report writes their JUnit XML report,
 // where a test file that did not load stands as a failing test, named the same way whatever bun's version.
 //
-// --deep, which takes both commits, adds the unit tests of any module whose imports reach a changed
-// file that is not code, such as a prompt imported as text, and all of tests/integration and
-// tests/workflow, which start a built tmb, so no import narrows them. All are in the one run and report.
+// --deep, which takes both commits, adds all of tests/integration and tests/workflow, which start a
+// built tmb, so no import narrows them. All are in the one run and report.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -198,26 +199,99 @@ function testsOfHelpers(changes: Change[], root: string): string[] {
   return users;
 }
 
+/** Between two string arguments, as the transpiler prints them: it keeps backticks and can break a line. */
+const NEXT_STRING = "[\"'`]\\s*,\\s*[\"'`]";
+
+/** A pattern for code that names one of `files`: its path in one string, or joined from several, with at most one middle segment a variable. */
+function namePattern(files: string[]): RegExp {
+  const paths = (separator: string, variable: string) =>
+    files
+      .flatMap((file) => {
+        const segments = file.split("/").map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        const middle = segments.slice(1, -1).map((_, i) => `${segments.slice(0, i + 1).join(separator)}${variable}${segments.slice(i + 2).join(separator)}`);
+        return [segments.join(separator), ...middle];
+      })
+      .join("|");
+  // The path starts a string or a word in one, after any ../, or follows ${...}/. Another folder before or after it means another file.
+  const start = "(?:(?<=[\"'`]/|\\}/)|(?<![\\w./-]))(?:\\.\\.?/)*";
+  const end = "(?![\\w/-]|\\.\\w)";
+  const template = "\\$\\{[^}]*\\}";
+  const whole = `${start}(?:${paths("/", `/${template}/`)})${end}`;
+  const either = `(?:/|${NEXT_STRING})`;
+  const argument = "[\"'`]\\s*,\\s*[A-Za-z_$][\\w$.?[\\]]*\\s*,\\s*[\"'`]";
+  // In a join, a string argument before the path, other than one that ends in .. or ${...}, or one after it is another folder.
+  const joined = `(?<!(?<![\"'\`/]\\.\\.?|\\})${NEXT_STRING})${start}(?:${paths(either, `(?:${either}${template}${either}|${argument})`)})${end}(?!${NEXT_STRING})`;
+  return new RegExp(`${whole}|${joined}`);
+}
+
+interface Constant {
+  name: string;
+  exported: boolean;
+  /** Every word of its initializer. */
+  words: string[];
+}
+
+/** An initializer that is a function, whose parameters can hold one level of parentheses. */
+const FUNCTION = /^(?:async\s*)?(?:function\b|[\w$]+\s*=>|\((?:[^()]|\([^()]*\))*\)\s*=>)/;
+
+/** The top-level constants of `code` that are not functions. The transpiler starts each top-level statement, and nothing nested, at a line's start. */
+function constantsOf(code: string): Constant[] {
+  return code.split(/^(?=(?:export|import|const|let|var|function|async|class)\b)/m).flatMap((statement) => {
+    const [head, exported, name] = /^(export )?const ([\w$]+) = /.exec(statement) ?? [];
+    const value = statement.slice(head?.length);
+    return name && !FUNCTION.test(value) ? [{ name, exported: exported !== undefined, words: value.match(/[\w$]+/g) ?? [] }] : [];
+  });
+}
+
 /**
- * The unit test files that name a changed file that is not code by its path, themselves or through files under tests/, and
- * a line that says how many. A file at the repo's top counts for none: tests write files of such a bare name, as README.md,
- * in projects of their own.
+ * The exported names that carry the text of one of `files`: all that a file under src/ which imports it exports, and each
+ * exported constant under src/ built from one of those, through any number of constants. A function that uses one is not
+ * followed, as that would reach most of the engine.
+ */
+function valuesBuiltFrom(files: string[], root: string): Set<string> {
+  const targets = new Set(files.map((file) => path.join(root, file)));
+  const sources = existsSync(path.join(root, "src")) ? [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync(root)].map((file) => path.join(root, file)) : [];
+  const values = new Set<string>();
+  for (const source of sources.filter((file) => importsNamed(file).some((used) => targets.has(used)))) {
+    // A default export has no name of its own.
+    for (const name of transpilers.tsx.scan(codeOf(source)).exports) if (name !== "default") values.add(name);
+  }
+  if (values.size === 0) return values;
+  // One that is not exported counts in its own file only.
+  const modules = sources.map((file) => ({ constants: constantsOf(codeOf(file)), own: new Set<string>() }));
+  for (let before = -1, size = 0; size !== before; ) {
+    before = size;
+    for (const { constants, own } of modules) {
+      for (const { name, exported, words } of constants) {
+        if (words.some((word) => values.has(word) || own.has(word))) (exported ? values : own).add(name);
+      }
+    }
+    size = modules.reduce((total, { own }) => total + own.size, values.size);
+  }
+  return values;
+}
+
+/**
+ * The unit test files that name a changed file that is not code by its path, or an exported value built from it, themselves
+ * or through files under tests/, and a line that says how many. The path of a file at the repo's top counts for none: tests
+ * write files of such a bare name, as README.md, in projects of their own.
  */
 function testsThatName(changes: Change[], root: string): string[] {
-  const files = changes.map(({ file }) => file).filter((file) => file.includes("/") && !CODE.test(file));
-  if (files.length === 0) return [];
-  const paths = files.map((file) => file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-  // The path starts a string or a word in one, after any ../, or follows ${...}/. Another folder before or after it means another file.
-  const named = new RegExp(`(?:(?<=["'\`]/|\\}/)|(?<![\\w./-]))(?:\\.\\.?/)*(?:${paths})(?![\\w/-]|\\.\\w)`);
+  const files = changes.map(({ file }) => file).filter((file) => !CODE.test(file));
+  const inFolders = files.filter((file) => file.includes("/"));
+  const values = valuesBuiltFrom(files, root);
+  if (inFolders.length === 0 && values.size === 0) return [];
+  const named = inFolders.length > 0 ? namePattern(inFolders) : undefined;
+  const names = (code: string) => named?.test(code) || (code.match(/[\w$]+/g) ?? []).some((word) => values.has(word));
   const read = new Map<string, { uses: string[]; names: boolean }>();
-  const reading = (file: string) => read.get(file) ?? read.set(file, { uses: usesOf(file, root), names: named.test(codeOf(file)) }).get(file)!;
+  const reading = (file: string) => read.get(file) ?? read.set(file, { uses: usesOf(file, root), names: names(codeOf(file)) }).get(file)!;
   const tests = path.join(root, "tests") + path.sep;
   const users = testFiles(UNIT, root).filter((test) => {
     const start = path.join(root, test);
     if (reading(start).names) return true;
     return reachedFrom(start, root, (file) => reading(file).uses).some((file) => file.startsWith(tests) && reading(file).names);
   });
-  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code.`);
+  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code, or a value built from it.`);
   return users;
 }
 
@@ -317,9 +391,7 @@ function testsReached(changes: Change[], tree: string, deep: boolean): string[] 
   const imports = (file: string) => read.get(file) ?? read.set(file, importsNamed(file)).get(file)!;
   const near = narrowed.flatMap((folder) => testFiles(folder, tree)).filter((test) => !byPath.includes(test) && reachesChange(path.join(tree, test), changed, imports));
   const all = whole.flatMap((target) => (TEST_FILE.test(target) ? [target] : testFiles(target, tree)));
-  const text = new Set([...changed].filter((file) => !CODE.test(file)));
-  const importText = deep && text.size > 0 ? testFiles(UNIT, tree).filter((test) => reachesChange(path.join(tree, test), text, imports)) : [];
-  return [...new Set([...always, ...near, ...all, ...importText])];
+  return [...new Set([...always, ...near, ...all])];
 }
 
 /** The tests that the change from `base` to `tip` reaches, picked from the files of `tip` whatever is checked out. */

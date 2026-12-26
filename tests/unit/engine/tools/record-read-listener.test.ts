@@ -1,5 +1,6 @@
 // The tool server tells its record-read listener of the planner's reads of the issues, and how it
 // waits for it: the listener here is a stand-in, so no sync.
+import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE } from "../../../../src/engine/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
@@ -63,6 +64,25 @@ describe("the record-read listener", () => {
       finish();
       slow.close();
       quick.close();
+    }
+  });
+
+  test("is told once a call queued a post, which waits for none of its poll", async () => {
+    spawnSync("git", ["init", "-q", dir]);
+    spawnSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"]);
+    record.set("sync", { issues: { direction: "bidirectional", push: ["issues"] } });
+    const told: string[] = [];
+    const session = sessionWith((projectDir) => {
+      told.push(projectDir);
+      return new Promise<void>(() => {});
+    });
+    try {
+      const started = Date.now();
+      expect((await session.call("issue_create", { title: "Mine" })).isError).toBeFalsy();
+      expect(Date.now() - started).toBeLessThan(RECORD_READ_WAIT_MS);
+      expect(told).toEqual([dir]);
+    } finally {
+      session.close();
     }
   });
 

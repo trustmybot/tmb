@@ -117,6 +117,7 @@ describe("refreshing a project's host files after an update", () => {
     expect(refresh(dir)).toContain(`tmb refreshed this project's host files from tmb ${A} to ${B}: nothing else in them needed to change.`);
     expect(refreshes(dir)[0]!.changed).toEqual([]);
     expect(readFileSync(log, "utf8")).toStartWith(".claude/agents/reviewer.md: this version still ships it; ");
+    expect(readFileSync(log, "utf8")).toEndWith(" [host: a]\n");
 
     // Settled: the next refresh deletes the log.
     next = { lines: ["Wrote the host's file."], conflicts: [], fails: null };

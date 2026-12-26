@@ -22,7 +22,7 @@ function addOption(match: ReportMatch & { url: string }): QuestionOption {
 function feedbackQuestion(env: FeedbackEnv, draft: Draft): Question {
   const matches = draft.matches.flatMap((match) => (match.url === null ? [] : [addOption({ ...match, url: match.url })]));
   const adding = env.github.signedIn()
-    ? "Added to a report that is there, it becomes a public comment on it, from your GitHub account."
+    ? "Added to a report that is there, it becomes a public comment on it, from the account gh is signed in as."
     : "To add it to a report that is there, tmb opens that report in your browser, and you add the details; they become public.";
   return {
     id: "send",

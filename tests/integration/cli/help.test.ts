@@ -55,7 +55,7 @@ describe("tmb help", () => {
   });
 
   test("every command answers --help with its own detail", () => {
-    for (const command of ["init", "config", "remove", "purge", "role", "issue", "feature", "task", "search", "history", "tools", "dashboard", "update", "code-graph", "help", "mcp", "hook", "pre-push", "place-code-graph", "look-for-update"]) {
+    for (const command of ["init", "config", "remove", "purge", "role", "issue", "feature", "task", "search", "history", "index", "tools", "dashboard", "update", "code-graph", "help", "mcp", "hook", "pre-push", "place-code-graph", "look-for-update"]) {
       const result = run([command, "--help"]);
       expect(result.status).toBe(0);
       expect(result.stdout).toStartWith(`Usage:\n  tmb ${command}`);

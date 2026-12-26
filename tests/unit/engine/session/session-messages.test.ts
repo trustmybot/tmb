@@ -283,14 +283,14 @@ describe("the user's notice", () => {
     expect(acts(b).thread(id)).toMatchObject({ note: `Ended by the user: notice ${id}. It holds no more.`, messages: [{ from: "the user", steps: [{ by: "the user", state: "lifted" }] }] });
   });
 
-  test("that replaces another ends it in the same write: who read the old one is told its end first, and who did not only the new one", () => {
+  test("that replaces another ends it in the same write: who read the old one is told the new one, which wakes it, then the end, and who did not only the new one", () => {
     const old = send("Hold merges").id;
     told(a);
     const { id, state } = sendUserNotice(store, HUMAN, signs, "Merge again", old);
     expect(state).toBe("active");
     expect(store.messages.get(old)!.state).toBe("lifted");
     expect(store.messages.activeNotices().map((notice) => notice.id)).toEqual([id]);
-    expect(told(a)).toEqual([expect.stringContaining(`The user ended notice ${old}`), expect.stringContaining(`Notice ${id} from the user: "Merge again"`)]);
+    expect(told(a)).toEqual([expect.stringContaining(`Notice ${id} from the user: "Merge again"`), expect.stringContaining(`The user ended notice ${old}`)]);
     expect(told(b)).toEqual([expect.stringContaining(`Notice ${id} from the user: "Merge again"`)]);
   });
 
@@ -385,6 +385,30 @@ describe("what is told", () => {
     expect(plan.text.split("\n").filter((line) => line.startsWith("## "))).toHaveLength(1);
     // Read is not told: what was not sent is told at the next ask.
     expect(told(b)).toHaveLength(1);
+  });
+
+  test("the messages that wake the session come first, then the others, each group oldest first", () => {
+    const own = acts(b).request("Who can help?");
+    acts(a).notice("n1");
+    // An answer before the claim is no outcome, also once the same session completed the request.
+    acts(a).answer(own.id, "maybe me");
+    const { id } = acts(a).request("r1", "beta");
+    acts(c).request("r2");
+    acts(a).claim({ message: own.id });
+    acts(a).answer(own.id, "done");
+    acts(a).answer(own.id, "one more thing");
+    const ended = sendUserNotice(store, HUMAN, signs, "u1");
+    expect(told(c).some((line) => line.includes('"u1"'))).toBe(true);
+    endUserNotice(store, HUMAN, ended.id);
+    sendUserNotice(store, HUMAN, signs, "u2");
+    const order = (session: string, texts: string[]) => told(session).map((line) => texts.find((text) => line.includes(`"${text}"`)));
+    expect(order(b, ["n1", "maybe me", "r1", "r2", "done", "one more thing", "u2"])).toEqual(["r1", "r2", "done", "u2", "n1", "maybe me", "one more thing"]);
+    acts(b).end(id, "No time");
+    acts(c).notice("n2");
+    // For the one that sent it, a declined request is an outcome; the end of the user's notice wakes nobody.
+    expect(told(c)).toEqual([expect.stringContaining('"u2"'), expect.stringContaining("The user ended notice")]);
+    const lines = told(a);
+    expect(lines.findIndex((line) => line.includes("beta declined request"))).toBeLessThan(lines.findIndex((line) => line.includes('"n2"')));
   });
 
   test("a budget keeps whole items and leaves the rest for the next turn; a first one too long is cut and names what shows it", () => {

@@ -303,13 +303,42 @@ describe("test:changed", () => {
         names();
         change();
       }, "HEAD");
-    const NAMING = ["climbs", "in-command", "joined", "lint", "template", "through"];
+    const NAMING = ["climbs", "in-command", "joined", "lint", "parts", "template", "through"];
 
     test("runs the tests of any module that name its path in a string, themselves or through a file under tests/, and none that do in a comment", () => {
       const run = since(() => write("docs/guide.md", "changed\n"));
       expect(run.code).toBe(0);
       expect(run.ran).toEqual(NAMING);
-      expect(run.output).toContain("5 test files under tests/unit name a changed file that is not code");
+      expect(run.output).toContain("6 test files under tests/unit name a changed file that is not code");
+    });
+
+    test("runs the tests that join its path from several strings, one middle segment a variable included", () => {
+      const run = since(() => {
+        const joins = {
+          strings: `"prompts", "people", "greeter", "HELLO.md"`,
+          partly: `"prompts/people", "greeter/HELLO.md"`,
+          "after-dots": `"../..", "prompts", "people/greeter", "HELLO.md"`,
+          lines: `process.cwd(),\n  'prompts', // The folder.\n  \`people\`,\n  'greeter',\n  'HELLO.md',\n`,
+          variable: `process.cwd(), "prompts", "people", host, "HELLO.md"`,
+          property: `"prompts/people", entry.name, "HELLO.md"`,
+          "in-template": "`prompts/people/${host}/HELLO.md`, \"utf8\"",
+          "template-part": "\"prompts\", `people/${host}`, \"HELLO.md\"",
+          "not-two-variables": `"prompts", host, host, "HELLO.md"`,
+          "not-first": `host, "people", "greeter", "HELLO.md"`,
+          "not-last": `"prompts", "people", "greeter", host`,
+          "not-in-folder": `"old", "prompts", "people", "greeter", "HELLO.md"`,
+          "not-below": `"prompts", "people", "greeter", "HELLO.md", "more"`,
+          "not-another": `"prompts", "people", "worker", "HELLO.md"`,
+        };
+        for (const [name, args] of Object.entries(joins)) {
+          stub(`tests/unit/a/${name}.test.ts`, name, `const host = String(process.pid);\nconst entry = { name: host };`, `String([entry, ${args}]);`);
+        }
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "joins");
+        write("prompts/people/greeter/HELLO.md", "changed\n");
+      });
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(["after-dots", "in-template", "lines", "lint", "partly", "property", "strings", "template-part", "variable"]);
     });
 
     test("runs them when it was deleted", () => {
@@ -332,6 +361,59 @@ describe("test:changed", () => {
         write("docs/guide.md", "changed\n");
       });
       expect(both.ran).toEqual(NAMING);
+    });
+
+    describe("that a file under src/ imports", () => {
+      // hello.md, then GREETING and GREETER in module a, a constant of its own and WELCOME in module b, two constants away.
+      function built(): void {
+        write("src/a/greet.ts", `import hello from "../../prompts/greet/hello.md" with { type: "text" };\nexport const GREETING = hello.trim();\nexport function greet() { return hello; }\n`);
+        write(
+          "src/b/welcome.ts",
+          `import { GREETING } from "../a/greet.ts";
+const PARTS: string[] = [
+  GREETING,
+];
+export const WELCOME = PARTS.join(" ");
+export const LATE = () => WELCOME;
+export const LATER = async (to = String(1), { by } = { by: 1 }) => [WELCOME, to, by];
+export function speak() {
+  const SPOKEN = WELCOME;
+  return SPOKEN;
+}
+export const PLAIN = "plain"; // Not WELCOME.
+`,
+        );
+        write("tests/unit/dashboard/welcomes.ts", `export { WELCOME as welcome } from "../../../src/b/welcome.ts";\n`);
+        const uses = (test: string, name: string, module = "b/welcome") => stub(`tests/unit/b/${test}.test.ts`, test, `import { ${name} } from "../../../src/${module}.ts";`, `${name};`);
+        uses("first", "GREETING", "a/greet");
+        uses("export-of-importer", "greet", "a/greet");
+        uses("two-away", "WELCOME");
+        uses("only-imports", "PLAIN");
+        uses("arrow", "LATE");
+        uses("arrow-with-defaults", "LATER");
+        uses("function", "speak");
+        stub("tests/unit/dashboard/by-helper.test.ts", "by-helper", `import { welcome } from "./welcomes.ts";`, "welcome;");
+        stub("tests/unit/a/own-names.test.ts", "own-names", "", `const PARTS = 1, SPOKEN = 2; PARTS + SPOKEN; /* WELCOME */`);
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "built from a prompt");
+      }
+      const after = (change: () => void) =>
+        changed(() => {
+          built();
+          change();
+        }, "HEAD");
+
+      test("runs the tests that name a value built from it, two constants away too, and not one that only imports the same module or names a function", () => {
+        const run = after(() => write("prompts/greet/hello.md", "changed\n"));
+        expect(run.code).toBe(0);
+        expect(run.ran).toEqual(["by-helper", "export-of-importer", "first", "lint", "two-away"]);
+        expect(run.output).toContain("4 test files under tests/unit name a changed file that is not code, or a value built from it");
+      });
+
+      test("selects none of them when another text file changes", () => {
+        const run = after(() => write("prompts/greet/other.md", "changed\n"));
+        expect(run.ran).toEqual(["lint"]);
+      });
     });
 
     test("does not widen a change to a code file, which keeps to its module", () => {
@@ -527,30 +609,28 @@ process.exit(status ?? 1);
     describe("--deep", () => {
       const INTEGRATION = "tests/integration/i.test.ts > integration";
       const WORKFLOW = "tests/workflow/w.test.ts > workflow";
-      const B_READS = "tests/unit/b/reads.test.ts > reads";
-      // Module a imports a prompt as text, and a test of module b reaches it through module b.
+      // Module a imports a prompt as text. One test of module b names a function that uses it, another its value, and a third joins its path.
       function readsPrompt(): void {
         write("src/a/prompt.ts", `import text from "../../prompts/greet/hello.md" with { type: "text" };\nexport const prompt = text;\n`);
-        write("src/b/reads.ts", `export { prompt } from "../a/prompt.ts";\n`);
+        write("src/b/reads.ts", `import { prompt } from "../a/prompt.ts";\nexport { prompt };\nexport function speak() { return prompt; }\n`);
         stub("tests/unit/b/reads.test.ts", "reads", `import { prompt } from "../../../src/b/reads.ts";`, "prompt;");
+        stub("tests/unit/b/speaks.test.ts", "speaks", `import { speak } from "../../../src/b/reads.ts";`, "speak();");
+        stub("tests/unit/b/joins.test.ts", "joins", "", `String(["prompts", "greet", "hello.md"]);`);
       }
+      const B_JOINS = "tests/unit/b/joins.test.ts > joins";
+      const B_READS = "tests/unit/b/reads.test.ts > reads";
       const editPrompt = () => write("prompts/greet/hello.md", "changed\n");
 
-      test("adds the tests of any module whose imports reach a changed text file, and all the integration and workflow tests", () => {
+      test("adds all the integration and workflow tests, and no unit test that sees a changed text file only through a function", () => {
         const { tip, base } = compared(editPrompt, readsPrompt, { flags: ["--deep"] });
-        expect(tip).toMatchObject({ code: 0, tests: [LINT, INTEGRATION, WORKFLOW, B_READS].sort() });
+        expect(tip).toMatchObject({ code: 0, tests: [LINT, INTEGRATION, WORKFLOW, B_JOINS, B_READS].sort() });
         expect(base).toMatchObject({ code: 0, tests: tip.tests });
       });
 
       test("left out, none of them runs", () => {
         const { tip, base } = compared(editPrompt, readsPrompt);
-        expect(tip).toMatchObject({ code: 0, tests: [LINT] });
+        expect(tip).toMatchObject({ code: 0, tests: [LINT, B_JOINS, B_READS].sort() });
         expect(base.tests).toEqual(tip.tests);
-      });
-
-      test("adds the tests that still import a text file the change deleted", () => {
-        const { tip } = compared(() => rmSync(path.join(repo, "prompts/greet/hello.md")), readsPrompt, { flags: ["--deep"] });
-        expect(tip.failed).toEqual([notLoaded("tests/unit/b/reads.test.ts")]);
       });
 
       test("does not widen a change to a code file past its module", () => {

@@ -2,14 +2,14 @@
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, splitReaderOf } from "../../adapters/index.ts";
-import { counted, openProjectStore, projectRootOf, type RemoteIssueWriter, withoutKeys } from "../../engine/index.ts";
+import { counted, openProjectStore, projectRootOf, type RemoteIssueWriter, runningName, withoutKeys } from "../../engine/index.ts";
 import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, remoteIssueWriter, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
 import { listed, ParsedCommand, parseWithJson, type Runtime, UsageError } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 import { pendingJson, runPending } from "./sync-pending.ts";
 
 /** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams; for `prices`, how the file is read; for `pending`, how an answer reaches the remote. */
-export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log">; prices?: CopyPricesOptions; remoteIssues?: RemoteIssueWriter };
+export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "sendFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log">; prices?: CopyPricesOptions; remoteIssues?: RemoteIssueWriter };
 
 /** Plain `tmb sync` polls; `tmb sync listen` runs the session listener; `tmb sync prices` copies the price file; `tmb sync backfill` lists or runs the backfills; `tmb sync pending` lists the Human's changes GitHub did not take, and asks about each. */
 type SyncAction = "poll" | "listen" | "prices" | PendingCall | BackfillCall;
@@ -31,7 +31,9 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   }
 
   usage(): string {
-    return `  tmb sync                  Poll every repo's remote now and fold its changes into the record.
+    return `  tmb sync                  Poll every repo's remote now and fold its changes into the record,
+                            then send what sync.issues.push names, and count the issues and comments
+                            posted, then the posts GitHub refused and those still waiting.
                             Skips the two-minute floor between polls, never another poll's
                             claim or the remote's own wait. Prints one line per repo, and one
                             more for a repo whose sync setting has no effect on what is
@@ -42,7 +44,9 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
                             it asks about each: keep yours, keep GitHub's or decide later, or
                             take back one that waits for GitHub. With --json, or with no
                             terminal, it only lists. Exits 1 when an answer could not be
-                            carried out
+                            carried out. It first lists the issues, notes and decisions
+                            queued for GitHub that wait or were refused, each with why, and
+                            asks nothing about them
   tmb sync prices           Copy what is new in tmb's public price file into the record now, for
                             the models your runs and sessions used, and split older usage stored
                             as totals only from the host's transcripts, so it can be priced. tmb
@@ -201,12 +205,20 @@ function polled(outcome: SyncOutcome): boolean {
   return outcome.ok || outcome.cannot === "held" || outcome.cannot === "off" || outcome.cannot === "not_github";
 }
 
-/** One repo's line: what changed, until when it is held, or why it was not read. */
-export function syncLine(outcome: SyncOutcome): string {
+/** What is queued of a repo and not on GitHub, as the end of its line; nothing when nothing is. */
+function queuedText({ refusedPosts = 0, waitingPosts = 0 }: SyncOutcome): string {
+  const counts = [...(refusedPosts === 0 ? [] : [`${counted(refusedPosts, "post")} refused`]), ...(waitingPosts === 0 ? [] : [`${counted(waitingPosts, "post")} waiting`])];
+  return counts.length === 0 ? "" : `, ${counts.join(", ")} (\`${runningName()} sync pending\` says why)`;
+}
+
+/** One repo's line: what changed, until when it is held, or why it was not read, then what of it is not posted. */
+export const syncLine = (outcome: SyncOutcome): string => `${polledText(outcome)}${queuedText(outcome)}`;
+
+function polledText(outcome: SyncOutcome): string {
   const where = outcome.remote === null ? outcome.repo : `${outcome.repo} (${outcome.remote})`;
   if (outcome.ok) {
     const { created, updated, skipped } = outcome.count;
-    return `${where}: ${outcome.changed ? "changed" : "unchanged"}, ${created} created, ${updated} updated, ${skipped} skipped`;
+    return `${where}: ${outcome.changed ? "changed" : "unchanged"}, ${created} created, ${updated} updated, ${skipped} skipped${outcome.posted === undefined ? "" : `, ${counted(outcome.posted, "issue")} posted`}${outcome.postedComments === undefined ? "" : `, ${counted(outcome.postedComments, "comment")} posted`}`;
   }
   if (outcome.cannot === "held") return `${where}: held until ${outcome.until} (${outcome.why})`;
   if (outcome.cannot === "not_github") return `${where}: not_github: ${outcome.why}, so there is nothing to sync`;

@@ -134,6 +134,17 @@ export const MODEL_COUNTERPARTS: ReadonlyMap<string, { readonly family: string; 
 ]);
 
 /**
+ * agy's question tool, and what one call of it takes: one question or more, each with at least two options, every
+ * option one text. The names are those in the program of agy 1.6.4, which also numbers the options, adds a write-in
+ * option and asks for the recommended option first, with this mark before it. No real call was seen.
+ */
+export const ASK_TOOL = {
+  name: "ask_question",
+  minOptions: 2,
+  marks: { recommended: "(Recommended)", stored: "(stored now)" },
+} as const;
+
+/**
  * `agy --print`, one prompt run to its end (`agy --help`, 1.6.2). The help does not say whether the prompt is
  * the flag's value or a word after the flags, so the flag and the prompt come last, which reads as either.
  */
@@ -170,7 +181,7 @@ export const EDIT_TOOLS: readonly string[] = CAPABILITY_TOOLS["edit-files"];
 /** agy's tool that defines a new agent at run time, which tmb's gate denies: tmb's subagents are the project's roles. */
 export const DEFINE_AGENT_TOOL = "define_subagent";
 export const DEFINE_AGENT_DENY_REASON =
-  "tmb's subagents are the project's roles in .agents/agents (worker, reviewer); start one with invoke_subagent and its brief's start line instead of defining a new agent.";
+  "tmb's subagents are the project's roles in .agents/agents (worker, reviewer, curator); start one with invoke_subagent and its brief's start line instead of defining a new agent.";
 
 /** tmb's key among the named hook sets of .agents/hooks.json. */
 export const HOOK_SET_KEY = "tmb";

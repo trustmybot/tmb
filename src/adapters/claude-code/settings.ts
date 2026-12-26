@@ -14,11 +14,13 @@ import {
   TASK_CLOSE_TOOL_NAME,
   TASK_NAMING_TOOL_NAMES,
   tmbHookNameReader,
+  TOOL_CALL_TOOL,
   wiredOnce,
   withoutHooks,
   hooksOf,
   writeJsonObject,
 } from "../common/index.ts";
+import { WAKE_FILE } from "../../engine/index.ts";
 import { ENABLED_SERVERS_KEY, FILES, SERVER_KEY } from "./host.ts";
 
 /** A tmb tool as Claude Code names it. */
@@ -38,9 +40,9 @@ export const RUN_TOOLS = RUN_TOOL_NAMES.map(toolName);
 
 /**
  * The tools whose calls raise a tmb event: subagent starts, a worker naming its task, and a subagent's
- * call that needs its run open. tmb reads no shell command.
+ * call that needs its run open, or tool_call, which may run one of these. tmb reads no shell command.
  */
-export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOLS] as const;
+export const GUARDED_TOOLS = ["Agent", "Task", ...TASK_NAMING_TOOLS, ...RUN_TOOLS, TOOL_CALL_TOOL] as const;
 
 /**
  * Each Claude Code hook tmb wires: the hook event, its matcher, and the `tmb hook` name it runs.
@@ -56,6 +58,8 @@ export const TMB_HOOKS = [
   // Before the main agent's turn: what changed outside its chat, such as the Human's issue changes on the dashboard.
   { hookEvent: "UserPromptSubmit", name: "user-prompt-submit" },
   { hookEvent: "SessionEnd", name: "session-end" },
+  // A message for the session wrote its wake file, which the session start named to watch: exit code 2 starts a turn in an idle session.
+  { hookEvent: "FileChanged", name: "wake", matcher: WAKE_FILE, asyncRewake: true },
   // The end of the main agent's turn, which ends the run its session claimed. Last, where a refresh of a project wired without it adds it.
   { hookEvent: "Stop", name: "stop" },
 ] as const;
@@ -88,13 +92,14 @@ function isTmbHookOf(name: HookName): (hook: unknown) => boolean {
 }
 
 const matcherOf = (hook: TmbHook): string | undefined => ("matcher" in hook ? hook.matcher : undefined);
+const rewakes = (hook: TmbHook): boolean => "asyncRewake" in hook;
 
 /** Adds the hook unless it is there already; a tmb hook of the same kind pointing elsewhere is stale and replaced. */
 function addHook(settings: JsonObject, hook: TmbHook, command: string): boolean {
   const hooks = isObject(settings.hooks) ? settings.hooks : {};
   const groups = Array.isArray(hooks[hook.hookEvent]) ? (hooks[hook.hookEvent] as unknown[]) : [];
-  if (wiredOnce(groups, isTmbHookOf(hook.name), command, matcherOf(hook))) return false;
-  settings.hooks = { ...hooks, [hook.hookEvent]: [...withoutHooks(groups, isTmbHookOf(hook.name)), commandGroup(command, matcherOf(hook))] };
+  if (wiredOnce(groups, isTmbHookOf(hook.name), command, matcherOf(hook), rewakes(hook))) return false;
+  settings.hooks = { ...hooks, [hook.hookEvent]: [...withoutHooks(groups, isTmbHookOf(hook.name)), commandGroup(command, matcherOf(hook), rewakes(hook))] };
   return true;
 }
 
@@ -259,7 +264,7 @@ export class SettingsFile {
         ...new Set(
           TMB_HOOKS.filter((hook) => {
             const groups = Array.isArray(hooks[hook.hookEvent]) ? (hooks[hook.hookEvent] as unknown[]) : [];
-            return !wiredOnce(groups, isTmbHookOf(hook.name), hookCommand(tmbCommand, hook.name), matcherOf(hook));
+            return !wiredOnce(groups, isTmbHookOf(hook.name), hookCommand(tmbCommand, hook.name), matcherOf(hook), rewakes(hook));
           }).map((hook) => hook.hookEvent),
         ),
       ];

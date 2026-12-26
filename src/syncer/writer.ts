@@ -4,10 +4,9 @@
 // change, in plain words. No note or decision is sent from here.
 import { isDeepStrictEqual } from "node:util";
 import { type BeforeSend, type FieldValue, MERGED_FIELDS, PRIORITY_FIELD, priorityIn, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, type StateWithStatus, wantedState, type WrittenValue } from "../engine/index.ts";
-import { numberInUrl } from "./fold.ts";
 import { ALL_BUT_TIMELINE, githubStatusName, type Repo, remoteName, toIssue } from "./github.ts";
 import { readDetails } from "./reader.ts";
-import { COLUMN_OF, isStatusUnsaid, keyOf, textOf, theirsIn, tokenOf, valueIn } from "./remote-values.ts";
+import { COLUMN_OF, isStatusUnsaid, keyOf, numberInUrl, textOf, theirsIn, tokenOf, valueIn } from "./remote-values.ts";
 import { type Answer, type Ask, askThroughGh, nextPage, type Send, sendThroughGh, waitAsked } from "./transport.ts";
 import type { RemoteIssue, TimelineItem } from "./types.ts";
 

@@ -146,6 +146,17 @@ describe("a session opened with server/discover", () => {
     expect(await end()).toBe(0);
   });
 
+  test("a call that moves it and only asks for the user's input passes as it is, and the call after it tells of the move", async () => {
+    const { ask, end, install } = session();
+    await ask(0, "server/discover");
+    install();
+    const asked = await ask(2, "tools/call", { name: "input", arguments: {} });
+    expect(asked.result as unknown).toEqual({ resultType: "input_required", requestState: INSTALLED });
+    const answered = await ask(3, "tools/call", { name: "input", arguments: {}, requestState: INSTALLED });
+    expect(text(answered)).toContain(`tmb moved this session from ${OWN} to ${INSTALLED}.`);
+    expect(await end()).toBe(0);
+  });
+
   test("an open subscriptions/listen neither holds the move nor ends with it, and hears once that the tools changed", async () => {
     const { seen, ask, listen, call, end, install } = session();
     await ask(0, "server/discover");

@@ -17,7 +17,9 @@ import { CodexRoleFiles, commandPair, interactiveCommand, roleCommand } from "./
 import { CodexRunReader } from "./run-stream.ts";
 import { sessionReadingOf, watchThread } from "./rollout.ts";
 import { sandboxChange } from "./sandbox.ts";
+import { questionForms } from "./question-form.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
+import { wakeSession } from "./wake.ts";
 
 // A role's model on this host is one Codex knows, unless a local server serves it: a pair naming another without a server is refused where it is read or written.
 registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, takesServer: true, takesApiKey: true });
@@ -88,6 +90,7 @@ export class CodexAdapter implements HostAdapter {
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
 
+  readonly askInForms = questionForms;
   readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS);
   readonly roleCommand = roleCommand;
   readonly apiKey: ApiKeyRule = {
@@ -96,6 +99,8 @@ export class CodexAdapter implements HostAdapter {
     spending: { provider: API_RUN.recordedProvider, vendor: API_RUN.vendor, watch: watchThread },
   };
   readonly interactiveCommand = interactiveCommand;
+  /** The instruction shares the session start's byte budget with the role and the state. */
+  readonly namesInToolCall = true;
   readonly readSession = (hostSessionId: string, since?: string): SessionReading => sessionReadingOf(rolloutOf(hostSessionId), since);
   readonly resume: NonNullable<HostAdapter["resume"]> = {
     command: (role, hostSessionId, prompt, folder, projectDir) => roleCommand(role, prompt, folder, projectDir, hostSessionId),
@@ -103,6 +108,10 @@ export class CodexAdapter implements HostAdapter {
     readSession: this.readSession,
   };
   readonly runReader = (continues?: boolean) => new CodexRunReader(continues);
+
+  wakeSession(hostSessionId: string): void {
+    wakeSession(hostSessionId);
+  }
 
   /** Runs `codex --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {
@@ -234,6 +243,10 @@ export class CodexAdapter implements HostAdapter {
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
+  }
+
+  managesFile(projectDir: string, file: string): boolean {
+    return this.parts.roleFiles.manages(projectDir, file) || this.parts.skillFiles.manages(projectDir, file);
   }
 
   /** tmb's agent and skill files, and the project's own config and hooks files while an earlier build's wiring is in them. */
