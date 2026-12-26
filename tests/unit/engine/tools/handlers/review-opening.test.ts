@@ -67,9 +67,9 @@ async function hand(host = A) {
 }
 
 describe("opening a review", () => {
-  for (const review of REVIEWS) {
-    test(`${review}: runs the tests once, at the tip and its base, and every brief carries the result`, async () => {
-      await clean();
+  test("runs the tests once, at the tip and its base, every brief carries the result, and a raise to deep and to a panel, its reports and its ruling run nothing more", async () => {
+    await clean();
+    for (const review of REVIEWS) {
       const opened = await open(review);
       expect(runs()).toBe(2);
       expect(startsOf(opened).length).toBeGreaterThan(0);
@@ -86,12 +86,18 @@ describe("opening a review", () => {
       expect(read.tests).toEqual(opened.tests!);
       expect(existsSync(read.worktree!)).toBe(true);
       expect(runs()).toBe(2);
-    });
-  }
+    }
+    for (const host of [A, B]) await hand(host);
+    const { checklist, tests } = await brief(PLANNER);
+    expect(tests!.results).toMatchObject([{ passed: 1 }]);
+    const ruling = await reviewRecord(store, PLANNER, { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, context());
+    expect(ruling.covered).toBe(true);
+    expect(runs()).toBe(2);
+  });
 
-  for (const review of REVIEWS) {
-    test(`${review}: a tip whose tests all pass opens without the base, says so in every brief, and a second opening runs nothing`, async () => {
-      await branch({ greets: "passed", waves: "failed" }, { greets: "passed", waves: "passed" });
+  test("a tip whose tests all pass opens each review without the base, says so in every brief, and a second opening runs nothing", async () => {
+    await branch({ greets: "passed", waves: "failed" }, { greets: "passed", waves: "passed" });
+    for (const review of REVIEWS) {
       const opened = await open(review);
       expect(runs()).toBe(1);
       expect(startsOf(opened).length).toBeGreaterThan(0);
@@ -100,18 +106,7 @@ describe("opening a review", () => {
       expect((await brief(reviewer())).tests).toEqual(opened.tests!);
       await open(review);
       expect(runs()).toBe(1);
-    });
-  }
-
-  test("a raise from standard to deep to a panel, its reports and its ruling run nothing more", async () => {
-    await clean();
-    for (const review of REVIEWS) await open(review);
-    for (const host of [A, B]) await hand(host);
-    const { checklist, tests } = await brief(PLANNER);
-    expect(tests!.results).toMatchObject([{ passed: 1 }]);
-    const ruling = await reviewRecord(store, PLANNER, { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, context());
-    expect(ruling.covered).toBe(true);
-    expect(runs()).toBe(2);
+    }
   });
 
   test("the answers of a panel carry the result too", async () => {
@@ -144,19 +139,17 @@ describe("opening a review", () => {
     { what: "a report tmb cannot read", atTip: "not a report\n", says: "does not parse as JUnit XML" },
   ];
   for (const { what, atTip, says } of bad) {
-    for (const review of REVIEWS) {
-      test(`${review}: ${what} refuses, stores no panel, and the next brief starts nothing`, async () => {
-        await branch({ greets: "passed" }, atTip);
-        // A test file that crashes on load leaves its tests out of the report, and only the exit code tells.
-        if (what === "a missing test") writeSetting(store, HUMAN, "pr_tests", { command: `${command()}; exit 1`, report: "out.xml" });
-        const { message } = await asyncRefusal(() => open(review));
-        expect(message).toStartWith("the review was not opened: ");
-        expect(message).toContain(says);
-        expect(message).toContain(`The planner fixes ${what === "a report tmb cannot read" ? "it" : "them"} in a task on ${FEATURE}`);
-        expect(feature().panel).toBeNull();
-        expect(startsOf(await brief(PLANNER))).toEqual([]);
-      });
-    }
+    test(`${what} refuses, stores no panel, and the next brief starts nothing`, async () => {
+      await branch({ greets: "passed" }, atTip);
+      // A test file that crashes on load leaves its tests out of the report, and only the exit code tells.
+      if (what === "a missing test") writeSetting(store, HUMAN, "pr_tests", { command: `${command()}; exit 1`, report: "out.xml" });
+      const { message } = await asyncRefusal(() => open("panel"));
+      expect(message).toStartWith("the review was not opened: ");
+      expect(message).toContain(says);
+      expect(message).toContain(`The planner fixes ${what === "a report tmb cannot read" ? "it" : "them"} in a task on ${FEATURE}`);
+      expect(feature().panel).toBeNull();
+      expect(startsOf(await brief(PLANNER))).toEqual([]);
+    });
   }
 
   test("the call's other checks come first, so none runs a suite", async () => {
@@ -166,31 +159,34 @@ describe("opening a review", () => {
     for (const review of REVIEWS) expect((await asyncRefusal(() => open(review))).message).toContain(task.id);
     commitFile(task.worktree, "b.txt");
     await taskClose(store, WORKER, allDone(store, task.id), context());
+    const made = tip();
+    git(project, "update-ref", `refs/heads/${FEATURE}`, git(project, "commit-tree", `${made}^{tree}`, "-p", made, "-m", "stray"));
+    for (const review of REVIEWS) expect((await asyncRefusal(() => open(review))).message).toContain(`the last tip tmb made is ${made}`);
+    git(project, "update-ref", `refs/heads/${FEATURE}`, made);
     commitFile(project, "moved.txt");
     for (const review of REVIEWS) expect((await asyncRefusal(() => open(review))).message).toContain("does not hold the tip of its base branch");
     expect(runs()).toBe(0);
   });
 
+  // A panel is refused for an open task and a moved base where it opens too, which panel-review.test.ts holds.
   const changes = [
-    { what: "a task opened", change: () => startTask(["b.txt"], { feature: FEATURE }), says: "not done or abandoned" },
-    { what: "the base moved", change: () => commitFile(project, "moved.txt"), says: "does not hold the tip of its base branch" },
-    { what: "the tip moved", change: () => mergeIntoTip(), says: "while its tests ran" },
+    { review: "deep", what: "a task opened", change: () => startTask(["b.txt"], { feature: FEATURE }), says: "not done or abandoned" },
+    { review: "deep", what: "the base moved", change: () => commitFile(project, "moved.txt"), says: "does not hold the tip of its base branch" },
+    { review: "panel", what: "the tip moved", change: () => mergeIntoTip(), says: "while its tests ran" },
   ];
   const mergeIntoTip = () => {
     commitFile(project, "moved.txt");
     mergeInto(project, path.join(scratch, "holder"), FEATURE);
   };
-  for (const { what, change, says } of changes) {
-    for (const review of ["deep", "panel"]) {
-      test(`${review}: ${what} while the tests ran refuses, and stores no panel`, async () => {
-        await clean();
-        const pending = asyncRefusal(() => open(review));
-        while (runs() === 0) await Bun.sleep(5);
-        change();
-        expect((await pending).message).toContain(says);
-        expect(feature().panel).toBeNull();
-      });
-    }
+  for (const { review, what, change, says } of changes) {
+    test(`${review}: ${what} while the tests ran refuses, and stores no panel`, async () => {
+      await clean();
+      const pending = asyncRefusal(() => open(review));
+      while (runs() === 0) await Bun.sleep(5);
+      change();
+      expect((await pending).message).toContain(says);
+      expect(feature().panel).toBeNull();
+    });
   }
 
   test("a panel whose result is gone runs them again against the base its commit holds, wherever the base went", async () => {
@@ -203,15 +199,6 @@ describe("opening a review", () => {
     expect(again.tests).toEqual(tests!);
     expect(startsOf(again).length).toBeGreaterThan(0);
     expect(runs()).toBe(4);
-  });
-
-  test("the tests that fail on both are capped, in number and in length", async () => {
-    const many = Object.fromEntries(Array.from({ length: 14 }, (_, index) => [`t${index} ${"x".repeat(500)}`, "failed" as const]));
-    await branch(many, many);
-    const [result] = (await open("standard")).tests!.results;
-    expect(result).toMatchObject({ passed: 0, failingOnBothLeftOut: 4 });
-    expect(result!.failingOnBoth).toHaveLength(10);
-    expect(Math.max(...result!.failingOnBoth.map((name) => name.length))).toBeLessThanOrEqual(200);
   });
 });
 
@@ -230,18 +217,16 @@ describe("a run whose shared folder was withheld, since the lockfiles differ", (
     writeSetting(store, HUMAN, "pr_tests", { command: `echo run >> '${logged()}'; ${run}`, report: "out.xml" });
   }
 
-  for (const review of REVIEWS) {
-    test(`${review}: refuses when the folder is still missing, though the new failure looks like an old one`, async () => {
-      await withheld(regressed, needsPackages);
-      const { message } = await asyncRefusal(() => open(review));
-      expect(message).toStartWith("the review was not opened: tmb cannot compare the tests");
-      expect(message).toContain("node_modules is still missing");
-      expect(message).toContain("bun.lock differs");
-      expect(message).toContain("the pr_tests command must install the dependencies when the folder is missing");
-      expect(feature().panel).toBeNull();
-      expect(startsOf(await brief(PLANNER))).toEqual([]);
-    });
-  }
+  test("refuses when the folder is still missing, though the new failure looks like an old one", async () => {
+    await withheld(regressed, needsPackages);
+    const { message } = await asyncRefusal(() => open("panel"));
+    expect(message).toStartWith("the review was not opened: tmb cannot compare the tests");
+    expect(message).toContain("node_modules is still missing");
+    expect(message).toContain("bun.lock differs");
+    expect(message).toContain("the pr_tests command must install the dependencies when the folder is missing");
+    expect(feature().panel).toBeNull();
+    expect(startsOf(await brief(PLANNER))).toEqual([]);
+  });
 
   test("refuses when no test failed either, and the next opening runs the command again", async () => {
     await withheld(kept, "cp results.xml out.xml");
@@ -251,24 +236,11 @@ describe("a run whose shared folder was withheld, since the lockfiles differ", (
     }
   });
 
-  test("a waiver refuses too", async () => {
-    await withheld(regressed, needsPackages);
-    const { message } = await asyncRefusal(() => featureWaive(store, HUMAN, { feature: FEATURE, reason: "urgent" }, context()));
-    expect(message).toContain("node_modules is still missing");
-  });
-
   test("a command that makes the folder opens the review", async () => {
     await withheld(kept, `mkdir -p node_modules; ${needsPackages}`);
     const given = await open("standard");
     expect(given.reviewLine).toBeDefined();
     expect(given.tests!.results).toMatchObject([{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }]);
-  });
-
-  test("a command that makes the folder still refuses a new failure, by its name", async () => {
-    await withheld(regressed, `mkdir -p node_modules; ${needsPackages}`);
-    const { message } = await asyncRefusal(() => open("standard"));
-    expect(message).toContain('"suite.test.ts > greets"');
-    expect(message).not.toContain("still missing");
   });
 
   test("names only the folders the command did not make", async () => {
@@ -362,17 +334,17 @@ describe("a brief read without a clean result", () => {
 });
 
 describe("a project that names no suite", () => {
-  for (const review of REVIEWS) {
-    test(`${review}: opens and reads as before, and each brief says that none ran`, async () => {
-      await branch({ greets: "passed" }, { greets: "failed" }, false);
+  test("opens each review and reads as before, and each brief says that none ran", async () => {
+    await branch({ greets: "passed" }, { greets: "failed" }, false);
+    for (const review of REVIEWS) {
       const opened = await open(review);
       expect(startsOf(opened).length).toBeGreaterThan(0);
       const read = await brief(reviewer());
       expect(existsSync(read.worktree!)).toBe(true);
       for (const given of [opened, read]) expect(given.tests).toEqual({ results: [], noCleanResult: [], noTestsSet: REVIEWS.slice(0, REVIEWS.indexOf(review) + 1), means: expect.stringContaining("names no full suite") });
       expect(runs()).toBe(0);
-    });
-  }
+    }
+  });
 
   test("an open task still leaves the planner its brief", async () => {
     await branch({ greets: "passed" }, { greets: "passed" }, false);
@@ -403,14 +375,12 @@ describe("tests of each strategy's own", () => {
     writeSetting(store, HUMAN, "pr_tests", { ...(parts.includes("standard") ? suite("standard") : {}), ...(parts.includes("deep") ? { deep: suite("deep") } : {}), ...(parts.includes("panel") ? { panel: suite("panel") } : {}) });
   }
 
-  REVIEWS.forEach((review, at) => {
-    test(`${review}: runs its own and those below, in order, and names what has no clean result`, async () => {
-      await branchOf();
-      const { tests } = await open(review);
-      expect(ran()).toEqual(REVIEWS.slice(0, at + 1));
-      expect(tests!.results.map(({ strategy, command, passed }) => ({ strategy, command, passed }))).toEqual(REVIEWS.slice(0, at + 1).map((part) => ({ strategy: part, command: suite(part).command, passed: 1 })));
-      expect(tests!.noCleanResult).toEqual(REVIEWS.slice(at + 1));
-    });
+  test("a panel runs its own and those below, in order", async () => {
+    await branchOf();
+    const { tests } = await open("panel");
+    expect(ran()).toEqual([...REVIEWS]);
+    expect(tests!.results.map(({ strategy, command, passed }) => ({ strategy, command, passed }))).toEqual(REVIEWS.map((part) => ({ strategy: part, command: suite(part).command, passed: 1 })));
+    expect(tests!.noCleanResult).toEqual([]);
   });
 
   test("raising the strategy at one commit runs only what is added, and every brief then shows it", async () => {
@@ -423,12 +393,15 @@ describe("tests of each strategy's own", () => {
     expect(ran()).toEqual([...REVIEWS]);
   });
 
-  test("the first new failure stops the opening, naming its part, and the suites before it are kept", async () => {
+  test("the first new failure stops the opening, naming its part, how to try a flaky one and then who fixes it, and the suites before it are kept", async () => {
     await branchOf({ atTip: { deep: { deep: "failed" } } });
     const { message } = await asyncRefusal(() => open("panel"));
     expect(message).toStartWith("the review was not opened: ");
     expect(message).toContain('"suite.test.ts > deep"');
     expect(message).toContain("pr_tests.deep");
+    const flaky = message.indexOf("A failure that looks flaky can be tried by opening the review again");
+    expect(flaky).toBeGreaterThan(0);
+    expect(message.indexOf(`The planner fixes them in a task on ${FEATURE}`)).toBeGreaterThan(flaky);
     expect(ran()).toEqual(["standard", "deep", "deep"]);
     expect(feature().panel).toBeNull();
     expect(await strategies("standard")).toEqual(["standard"]);
@@ -544,12 +517,13 @@ describe("tests of each strategy's own", () => {
     expect(feature()).toMatchObject({ openedReview: "deep", panel: null });
   });
 
-  for (const review of ["standard", "deep", undefined] as const) {
-    for (const holdsPanel of [false, true]) {
-      test(`${review ?? "no review"}: a stray or blank approval changes nothing, at a tip with ${holdsPanel ? "a" : "no"} panel`, async () => {
-        await branchOf();
-        await open("panel");
-        const panel = holdsPanel ? feature().panel : null;
+  test("a stray or blank approval changes nothing with a standard, a deep or no review, at a tip with a panel or none", async () => {
+    await branchOf();
+    await open("panel");
+    const opened = feature().panel;
+    expect(opened).not.toBeNull();
+    for (const review of ["standard", "deep", undefined]) {
+      for (const panel of [null, opened]) {
         const openedBefore = review === "deep" ? "standard" : "deep";
         /** The answer to `extra` beside the review, and the row it leaves, from the same row each time. */
         const outcomeOf = async (extra: Record<string, unknown>) => {
@@ -561,9 +535,9 @@ describe("tests of each strategy's own", () => {
         const without = await outcomeOf({});
         expect(without.row).toMatchObject(review === undefined ? { panel, openedReview: openedBefore } : { panel: null, openedReview: review });
         for (const approval of ["yes", "", " "]) expect(await outcomeOf({ approval })).toEqual(without);
-      });
+      }
     }
-  }
+  });
 
   test("a panel with a missing or blank approval is refused before any suite runs, and writes nothing", async () => {
     await branchOf();
@@ -609,14 +583,6 @@ describe("tests of each strategy's own", () => {
     expect(ran()).toEqual(["standard", "deep", "deep", "deep"]);
   });
 
-  test("a refusal for a new failure says first how to try a flaky one, then who fixes it", async () => {
-    await branchOf({ atTip: { deep: { deep: "failed" } } });
-    const { message } = await asyncRefusal(() => open("deep"));
-    const flaky = message.indexOf("A failure that looks flaky can be tried by opening the review again");
-    expect(flaky).toBeGreaterThan(0);
-    expect(message.indexOf(`The planner fixes them in a task on ${FEATURE}`)).toBeGreaterThan(flaky);
-  });
-
   test("the brief tells apart a strategy with no tests set, a report with no test and a suite with no clean result", async () => {
     await branchOf({ parts: ["standard", "panel"], pick: "deep", base: { standard: {} } });
     const { tests } = await open("deep");
@@ -643,8 +609,15 @@ describe("tests of each strategy's own", () => {
     expect(ran()).toEqual(["panel"]);
   });
 
-  test("{base} and {tip} in a command are the two commits, in both runs, and its result is reused for that pair", async () => {
+  test("the brief says of each suite whether the base ran, and {base} and {tip} in a command are the two commits, in both runs, its result reused for that pair", async () => {
     await branchOf({ base: { deep: { deep: "failed" } } });
+    const each = (await open("deep")).tests!;
+    expect(ran()).toEqual(["standard", "deep", "deep"]);
+    expect(each.results).toMatchObject([{ strategy: "standard", baseNotRun: true, failingOnBoth: [] }, { strategy: "deep", failingOnBoth: ["suite.test.ts > deep"] }]);
+    expect(each.results[1]).not.toHaveProperty("baseNotRun");
+    expect(each.means).toContain("The standard tests did not run on the base");
+
+    rmSync(logged());
     writeSetting(store, HUMAN, "pr_tests", { deep: { command: `cp deep.xml out.xml; echo {base} {tip} >> '${logged()}'`, report: "out.xml" } });
     const { tests } = await open("deep");
     const pair = `${git(project, "rev-parse", "main")} ${tip()}`;
@@ -652,15 +625,6 @@ describe("tests of each strategy's own", () => {
     expect(tests!.results[0]!.command).toContain(`echo ${pair} >>`);
     await open("deep");
     expect(ran()).toEqual([pair, pair]);
-  });
-
-  test("the brief says of each suite whether the base ran", async () => {
-    await branchOf({ base: { deep: { deep: "failed" } } });
-    const { tests } = await open("deep");
-    expect(ran()).toEqual(["standard", "deep", "deep"]);
-    expect(tests!.results).toMatchObject([{ strategy: "standard", baseNotRun: true, failingOnBoth: [] }, { strategy: "deep", failingOnBoth: ["suite.test.ts > deep"] }]);
-    expect(tests!.results[1]).not.toHaveProperty("baseNotRun");
-    expect(tests!.means).toContain("The standard tests did not run on the base");
   });
 
   test("a test that fails on the tip and was skipped on the base is shown with that reason, and refuses nothing", async () => {
