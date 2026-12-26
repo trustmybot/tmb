@@ -90,18 +90,22 @@ export const LOCAL_ROLE_TOOLS: Readonly<Record<string, readonly string[]>> = {
 /** The tools beside LOCAL_ROLE_TOOLS on a host whose roles can ask the planner midway. */
 const LOCAL_QUESTION_TOOLS: Readonly<Record<string, readonly string[]>> = { planner: ["question_answer"], worker: ["question_ask"], reviewer: ["question_ask"] };
 
+/** The tool a local planner reaches the rest of tmb's tools with, by exact name (trustmybot/tmb#1123); no other session lists it. */
+export const TOOL_CALL = "tool_call";
+
 /** The tools a shipped role needs on a local model, `asks` on a host whose roles can ask the planner midway; undefined for a created role, which keeps every tool its permissions allow. */
 export function localRoleTools(roleName: string, asks: boolean): readonly string[] | undefined {
   if (!Object.hasOwn(LOCAL_ROLE_TOOLS, roleName)) return undefined;
-  return asks ? [...LOCAL_ROLE_TOOLS[roleName]!, ...LOCAL_QUESTION_TOOLS[roleName]!] : LOCAL_ROLE_TOOLS[roleName];
+  return [...LOCAL_ROLE_TOOLS[roleName]!, ...(asks ? LOCAL_QUESTION_TOOLS[roleName]! : []), ...(roleName === "planner" ? [TOOL_CALL] : [])];
 }
 
 /**
  * Instruction given when a role runs on a local model (trustmybot/tmb#1089, trustmybot/tmb#1117):
  * without it, small local models stop early, guess wrong MCP tool names, pass a wrong `role` such as
- * `"assistant"` to tmb's tools, or try to start subagents directly instead of running `startOn`. `asks` as in localRoleTools.
+ * `"assistant"` to tmb's tools, or try to start subagents directly instead of running `startOn`. `asks` as in localRoleTools;
+ * `byToolCall` names the tools the planner reaches with TOOL_CALL alone, when the instruction is where its host names them.
  */
-export function localRoleInstruction(roleName: string, toolName: (tool: string) => string, plannerStartSentence?: string, asks = false): string {
+export function localRoleInstruction(roleName: string, toolName: (tool: string) => string, plannerStartSentence?: string, asks = false, byToolCall: readonly string[] = []): string {
   const tools = localRoleTools(roleName, asks);
   const sentences: string[] = [];
   if (roleName !== "planner") {
@@ -110,6 +114,9 @@ export function localRoleInstruction(roleName: string, toolName: (tool: string) 
   }
   if (tools !== undefined) {
     sentences.push(`tmb's tools are named ${tools.map(toolName).join(", ")}.`);
+  }
+  if (byToolCall.length > 0) {
+    sentences.push(`Reach these other tools of tmb's with ${toolName(TOOL_CALL)}: ${byToolCall.join(", ")}. Before a tool's first use, give its name alone to read its definition; then run it with name and input.`);
   }
   sentences.push(`On each call to a tool of tmb's, pass role "${roleName}".`);
   if (roleName === "planner") {

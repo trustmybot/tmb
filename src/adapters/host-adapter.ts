@@ -265,6 +265,8 @@ export interface HostAdapter {
    * in `projectDir`. Absent when the host does not support starting an interactive local planner yet.
    */
   interactiveCommand?(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand;
+  /** True when the instruction this host gives a local planner has no room for the names tool_call reaches, so the tool's description holds them. */
+  readonly namesInToolCall?: boolean;
   /**
    * "Continue a role": how this host goes on with a session of `roleCommand` that ended to wait for an answer. Absent when
    * the host does not support it yet; a role there cannot ask the planner midway. `readSession` reads the host's own files of

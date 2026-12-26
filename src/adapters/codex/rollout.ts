@@ -3,7 +3,7 @@
 // is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import type { ModelUsage, SessionReading } from "../../engine/index.ts";
-import { isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
+import { calledTool, isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 import type { SessionLook } from "../host-adapter.ts";
 import { rolloutOf } from "./activity.ts";
 import { API_RUN } from "./host.ts";
@@ -84,6 +84,16 @@ function totalOf({ type, payload }: RolloutLine): { info: JsonObject; total: Jso
 const CALL_ITEMS: readonly unknown[] = ["function_call", "custom_tool_call"];
 const OUTPUT_ITEMS: readonly unknown[] = ["function_call_output", "custom_tool_call_output"];
 
+/** What the model gave a function call, which Codex writes as JSON text; empty when it is no object. */
+function argumentsOf(payload: JsonObject): JsonObject {
+  try {
+    const given: unknown = JSON.parse(text(payload.arguments) ?? "{}");
+    return isObject(given) ? given : {};
+  } catch {
+    return {};
+  }
+}
+
 /** The tool calls in `lines`, each once by its call_id, a namespaced tool named as Codex's hooks name it: the namespace, then the name. */
 function toolsOf(lines: readonly RolloutLine[]): ToolCounts {
   const calls = new Map<string, ToolCall>();
@@ -92,7 +102,7 @@ function toolsOf(lines: readonly RolloutLine[]): ToolCounts {
     if (type !== "response_item" || id === null) continue;
     const name = text(payload.name);
     const called = calls.get(id);
-    if (CALL_ITEMS.includes(payload.type) && name !== null) calls.set(id, { ...called, name: `${text(payload.namespace) ?? ""}${name}` });
+    if (CALL_ITEMS.includes(payload.type) && name !== null) calls.set(id, { ...called, name: calledTool(`${text(payload.namespace) ?? ""}${name}`, argumentsOf(payload)).tool });
     else if (OUTPUT_ITEMS.includes(payload.type) && called !== undefined) calls.set(id, { ...called, result: payload.output });
   }
   return toolCountsOf([...calls.values()]);

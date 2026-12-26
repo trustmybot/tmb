@@ -184,6 +184,17 @@ describe("hook pre-tool-use", () => {
       expect(JSON.parse(gateDecisions()[0]!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree, hostAgentId: "a1" });
     });
 
+    test("judges a close by tool_call as a direct one, and lets a read of its definition go on", () => {
+      const a = openTask("a");
+      const b = openTask("b");
+      process.env.CLAUDE_PROJECT_DIR = project;
+      const direct = call("mcp__tmb__task_close", a.id, b.worktree);
+      expect(direct).toContain("deny");
+      expect(preToolUse("mcp__tmb__tool_call", { name: "task_close", input: { id: a.id } }, { ...WORKER, cwd: b.worktree })).toBe(direct);
+      expect(preToolUse("mcp__tmb__tool_call", { name: "task_close" }, { ...WORKER, cwd: b.worktree })).toBe("");
+      expect(gateDecisions()).toHaveLength(2);
+    });
+
     test("lets task_brief and task_close go on when the record cannot be read", () => {
       breakRecord();
       for (const tool of ["mcp__tmb__task_brief", "mcp__tmb__task_close"]) expect(call(tool, "01M9029PQ2D783WBSYVX06987Q", project)).toBe("");

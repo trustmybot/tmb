@@ -305,7 +305,7 @@ test("message evidence supplies per-model time bounds and excludes synthetic usa
 });
 
 /** A transcript in Claude Code's JSON lines: an assistant message per tool call, and the user message carrying its result. */
-const call = (message: string, id: string, name: string) => JSON.stringify({ type: "assistant", message: { id: message, model: "claude-opus-5-5", content: [{ type: "tool_use", id, name, input: {} }], usage: { input_tokens: 10, output_tokens: 5 } } });
+const call = (message: string, id: string, name: string, input = {}) => JSON.stringify({ type: "assistant", message: { id: message, model: "claude-opus-5-5", content: [{ type: "tool_use", id, name, input }], usage: { input_tokens: 10, output_tokens: 5 } } });
 const answer = (id: string, content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } });
 const TRANSCRIPT = [
   call("m1", "t1", "Read"),
@@ -324,6 +324,11 @@ const TRANSCRIPT = [
 describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
   test("counts each tool call once per tool name, with its results' characters", () => {
     expect(toolsOfTranscript(TRANSCRIPT)).toEqual({ toolCalls: 3, tools: { Read: { calls: 2, resultChars: 10 }, Bash: { calls: 1, resultChars: 0 } } });
+  });
+
+  test("counts a run by tool_call under the tool it ran", () => {
+    const text = [call("m1", "t1", "mcp__tmb__tool_call", { name: "task_list", input: {} }), call("m2", "t2", "mcp__tmb__tool_call", { name: "task_list" })].join("\n");
+    expect(toolsOfTranscript(text)?.tools).toEqual({ mcp__tmb__task_list: { calls: 1, resultChars: 0 }, mcp__tmb__tool_call: { calls: 1, resultChars: 0 } });
   });
 
   test("gives no count for a transcript with no message, or a file that cannot be read", () => {
