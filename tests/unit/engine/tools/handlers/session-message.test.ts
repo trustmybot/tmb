@@ -102,15 +102,24 @@ describe("waking an idle session", () => {
     expect(woken()).toEqual(["four"]);
   });
 
-  test("a request to all wakes the last active one of those with a wake file, and none while another is at work", () => {
+  test("a request to all wakes the last active one of those with a wake file, also when one was active a minute ago", () => {
     act("one", { action: "request", text: "Who can help?" });
     expect(woken()).toEqual(["four"]);
     rmSync(files.four!.slice(0, -"/tmb-wake".length), { recursive: true });
     act("one", { action: "request", text: "Who can help?" });
     expect(woken()).toEqual(["three"]);
-    store.createIssue(actors.two!, { title: "Busy", labels: [] });
+    const activeAMinuteAgo = (name: string) => {
+      setSystemTime(new Date(Date.now() - 60_000));
+      store.createIssue(actors[name]!, { title: "Busy", labels: [] });
+      setSystemTime();
+    };
+    // The session just active has no wake file, so the last active of the others is woken.
+    activeAMinuteAgo("four");
     act("one", { action: "request", text: "Who can help?" });
-    expect(woken()).toEqual([]);
+    expect(woken()).toEqual(["three"]);
+    activeAMinuteAgo("two");
+    act("one", { action: "request", text: "Who can help?" });
+    expect(woken()).toEqual(["two"]);
   });
 
   test("the final outcome of a request wakes its sender once; a claim, a later answer and a withdrawal wake nobody", () => {

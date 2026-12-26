@@ -175,16 +175,16 @@ A session gets its messages at two moments:
 | Act | Whom it wakes |
 |---|---|
 | A request to a named session, a hand-over | That session, if it is open |
-| A request to everyone | None while another open session is at work; else the one active last, of those whose host can be woken |
+| A request to everyone | One: of the other open sessions that can be woken, the one active last, whether it is idle or at work |
 | A request's final outcome: its holder completes it with an answer or gives it up, or the named session declines it | The session that sent it, once, if it is open |
 | A notice or its end, a claim, any other answer, a withdrawal, news | Nobody |
 
 - **Example 1.** A planner asks the idle session "Schema" for a review. "Schema" starts a turn, reads the request and claims it.
-- **Example 2.** A request goes to everyone while one session is at work. Nobody is woken: each session reads it at its next turn.
+- **Example 2.** A request goes to everyone. "Schema" was active a minute ago, the others hours ago. "Schema" alone is woken, and each other session reads the request at its next turn.
 - **Example 3.** "Schema" answers the request, which completes it. The planner that asked has gone idle, and starts a turn with the answer. Its "thanks" in the thread wakes nobody.
 - **Edge case 1.** The host cannot wake a session. The message waits for its next turn, and the sender can see that it is still unread.
 - **Edge case 2.** A message does not fit in the host's text budget. It stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
-- **Edge case 3.** A session counts as at work for 30 minutes after it last did something in the record. A request to everyone may so wait for a next turn although no session is really busy.
+- **Edge case 3.** The session that a request to everyone wakes is in the middle of a turn. It finishes that turn first, then hears the request.
 - **Edge case 4.** The file cannot be written, the session started before tmb had this hook, or `codex` is missing or fails. The act still succeeds, and the message waits for the next turn.
 - **Edge case 5.** The service of [section 8](#8-sessions-speak-a2a-and-the-record-keeps-the-messages) is not running, or not built yet. Nothing is lost: hooks read the messages from the record, and waking needs no service.
 - **Edge case 6.** The user sends a prompt to a Codex session just after tmb queued its line. The prompt's turn gets the messages, and the line then costs one empty turn, which is accepted. Two requests in a row may queue two lines, with the same cost.

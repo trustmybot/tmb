@@ -44,19 +44,17 @@ export type SessionWakers = (host: string) => SessionWaker | undefined;
 
 /**
  * Wakes the open session that message `id` is for now, by its host's way: its wake file, or the host's own command. That is the
- * session a request is with, or a request's sender once it is completed, declined or given up. A request to all wakes none
- * while an open session other than the caller is at work, else the one active last of those that can be woken. Call it once
- * the act is committed. Never throws: a message that wakes nobody waits for the next turn.
+ * session a request is with, or a request's sender once it is completed, declined or given up. A request to all wakes
+ * one, at work or idle: of the open sessions other than the caller that can be woken, the one active last. Call it once the
+ * act is committed. Never throws: a message that wakes nobody waits for the next turn.
  */
 export function wakeFor(store: Store, projectDir: string, id: string, caller: string | null, signs: SessionSigns, wakers?: SessionWakers): void {
   try {
     const target = sessionToWake(store, id, caller);
     if (target === null) return;
-    const { open, isAtWork, lastEventAt } = plannerSessionsNow(store, caller, signs);
-    const others = open.filter((session) => session.id !== caller);
-    if (target === "all" && others.some(isAtWork)) return;
-    const [picked] = others
-      .filter((session) => target === "all" || session.id === target)
+    const { open, lastEventAt } = plannerSessionsNow(store, caller, signs);
+    const [picked] = open
+      .filter((session) => session.id !== caller && (target === "all" || session.id === target))
       .sort((a, b) => lastEventAt(b).localeCompare(lastEventAt(a)))
       .flatMap((session) => {
         const wake = wayToWake(projectDir, session, wakers);

@@ -95,7 +95,7 @@ stateDiagram-v2
 - **Example 2.** A request to everyone. Two sessions claim it at once, one wins, and the other is told who has it.
 - **Example 3.** The session that claimed a request was closed halfway. Another session sees that its holder is gone, takes the claim over and reads the thread before it goes on.
 - **Example 4.** The named session is idle on Claude Code or Codex. The request [wakes it](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered): it starts a turn with the request in it.
-- **Example 5.** A request to everyone while all are idle wakes the one active last. While another open session is at work, it wakes none.
+- **Example 5.** A request to everyone wakes one session: of the others that can be woken, the one active last. One in the middle of a turn finishes it first.
 - **Example 6.** The request is completed, declined or given up while its sender is idle. That wakes the sender once, with the answer or the reason. A claim, a later answer and a withdrawal wake nobody.
 - **Edge case 1.** The named session is idle on a host tmb cannot wake. The request waits for its next turn, and the sender sees that it is unread and may ask someone else.
 - **Edge case 2.** The named session is closed. The sender is told at once, and the request waits as a change does in flow 7.1.
