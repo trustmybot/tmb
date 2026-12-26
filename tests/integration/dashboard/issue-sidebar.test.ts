@@ -305,6 +305,34 @@ describe("what the user changes there", () => {
     expect((await detail(id)).issue["labels"]).toContain("area/tests");
   });
 
+  for (const when of ["before the refused pick", "after it"] as const) {
+    test(`a label somebody else added ${when} stays when the refused list is put right`, async () => {
+      const id = withStore((store) => store.createIssue(HUMAN, { title: `Marked ${when}`, body: "", labels: ["old one"] }));
+      // The edit route refuses a list that keeps the old label, so theirs goes to the record itself.
+      const other = Bun.serve({
+        port: 0,
+        fetch: () => {
+          withStore((store) => store.updateIssue(PLANNER, id, { labels: ["old one", "decision/needs-human"] }));
+          return new Response("ok", { headers: { "access-control-allow-origin": "*" } });
+        },
+      });
+      const theirs: NewIssueAction = { recordEditedElsewhere: String(other.url) };
+      const refused: NewIssueAction[] = [{ menu: "Labels", pick: "area/tests" }, { wait: "Not saved: old one, area/tests." }];
+      const readAgain: NewIssueAction[] = [{ menu: "Assignees", pick: "MOmona" }, { wait: "Assignees saved" }];
+      const orders: Record<typeof when, NewIssueAction[]> = {
+        "before the refused pick": [theirs, ...refused],
+        "after it": [...refused, theirs, ...readAgain],
+      };
+      try {
+        const view = (await page(id, [{ wait: "Choose labels" }, ...orders[when], { menu: "Labels", pick: "old one" }, { wait: "Labels saved" }])).at(-1)!;
+        expect(view.alerts).toEqual([]);
+        expect((await detail(id)).issue["labels"]).toEqual(["decision/needs-human", "area/tests", "status/triage"]);
+      } finally {
+        await other.stop(true);
+      }
+    });
+  }
+
   test("a mirrored issue's labels are refused with what to do instead", async () => {
     const refused = await edit(ids.mirroredIssueId, { priority: "high" });
     expect(refused.status).toBe(409);

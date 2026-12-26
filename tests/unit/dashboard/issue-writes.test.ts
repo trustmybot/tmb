@@ -7,6 +7,8 @@ setDefaultTimeout(30_000);
 
 type Sent = { field: string; values: string[]; choice: Choice; answer: (error?: Error) => Promise<void> };
 
+const changedMeanwhile = new Error("changed meanwhile");
+
 /** A line whose choices are answered by the test, with what was sent so far. */
 function line() {
   const writes = new IssueWrites();
@@ -17,6 +19,7 @@ function line() {
       values,
       over: { updated_at: "t1", [field]: saved },
       isList,
+      staysInMenu: (error) => error !== changedMeanwhile,
       send: (choice) =>
         new Promise<void>((resolve, reject) => {
           sent.push({ field, values: choice.values, choice, answer: (error) => (error ? reject(error) : resolve(), settle()) });
@@ -155,6 +158,55 @@ describe("the choices of an issue's fields", () => {
         await choose(field, ["mona", "zax", "ann"]);
         await sent[1]!.answer();
         expect(valuesToSend(sent[2]!.choice, [])).toEqual(["ann"]);
+      });
+    });
+
+    describe(`a pick of ${field} after a refused one`, () => {
+      const refused = new Error("refused");
+      /** What the last of `picks` sends over `held`; each pick is made over what the page read by then, once the one before it was not saved. */
+      const lastSends = async (picks: { read: string[]; values: string[] }[], held: string[], error = refused) => {
+        const { sent, choose } = line();
+        for (const [at, { read, values }] of picks.entries()) {
+          await sent[at - 1]?.answer(error);
+          await choose(field, values, read);
+        }
+        expect(sent).toHaveLength(picks.length);
+        return valuesToSend(sent.at(-1)!.choice, held);
+      };
+
+      test("leaves what somebody else added, before the refused one or after it, read by the page or not", async () => {
+        for (const read of [["gone"], ["gone", "theirs"]]) {
+          expect(await lastSends([{ read: ["gone"], values: ["gone", "mona"] }, { read, values: ["mona"] }], ["gone", "theirs"])).toEqual(["theirs", "mona"]);
+        }
+      });
+
+      test("still sends what the refused one added and removed", async () => {
+        expect(await lastSends([{ read: ["gone"], values: ["mona"] }, { read: ["gone"], values: ["mona", "zax"] }], ["gone"])).toEqual(["mona", "zax"]);
+        expect(await lastSends([{ read: ["gone"], values: ["mona"] }, { read: ["gone"], values: ["mona", "zax"] }, { read: ["gone"], values: ["zax"] }], ["gone"])).toEqual(["zax"]);
+      });
+
+      test("still sends what a refused one put back or took off again", async () => {
+        const putBack = [{ read: ["zax"], values: ["mona"] }, { read: ["zax"], values: ["mona", "zax"] }, { read: ["zax"], values: ["mona", "zax", "ann"] }];
+        expect(await lastSends(putBack, [])).toEqual(["mona", "zax", "ann"]);
+        const takenOff = [{ read: [], values: ["mona", "zax"] }, { read: [], values: ["zax"] }, { read: [], values: ["zax", "ann"] }];
+        expect(await lastSends(takenOff, ["mona"])).toEqual(["zax", "ann"]);
+      });
+
+      test("takes back in the menu what the refused one added", async () => {
+        expect(await lastSends([{ read: ["old"], values: ["old", "mona", "zax"] }, { read: ["old"], values: ["old", "zax"] }], ["old"])).toEqual(["old", "zax"]);
+      });
+
+      test("starts again from the issue as read when the menu no longer shows the refused values", async () => {
+        expect(await lastSends([{ read: ["old"], values: ["old", "mona"] }, { read: ["old", "theirs"], values: ["theirs"] }], ["old", "theirs"], changedMeanwhile)).toEqual(["theirs"]);
+        expect(await lastSends([{ read: [], values: ["mona"] }, { read: ["mona"], values: ["mona", "zax"] }], [], changedMeanwhile)).toEqual(["zax"]);
+        const { writes, sent, choose } = line();
+        await choose(field, ["old", "mona"], ["old"]);
+        await sent[0]!.answer(refused);
+        expect(writes.chosen(field, { [field]: ["old"] })).toEqual(["old", "mona"]);
+        writes.forgetOutcomes();
+        expect(writes.chosen(field, { [field]: ["old"] })).toEqual(["old"]);
+        await choose(field, ["old", "zax"], ["old"]);
+        expect(valuesToSend(sent[1]!.choice, ["old"])).toEqual(["old", "zax"]);
       });
     });
   }

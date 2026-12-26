@@ -1408,6 +1408,9 @@ export const conflictsIn = (error: unknown) => listIn<FieldConflict>(error, 'con
 /** The changes a refused edit left waiting for GitHub or for the person; none when it was not kept. */
 export const keptIn = (error: unknown) => listIn<PendingChange>(error, 'pending');
 
+/** Whether a write was refused for what it holds: not because the issue changed elsewhere, and not kept as a waiting change. */
+export const isRefusal = (error: unknown) => !isStale(error) && keptIn(error).length === 0;
+
 const tokenRefused = (error: unknown) => error instanceof ApiError && error.status === 403 && error.body['error'] === 'forbidden';
 
 /** Sends a change. The server makes a new token at each start, so a refused token is read again and the change sent once more. */
@@ -1576,6 +1579,8 @@ export const changedElsewhere = (fields: readonly IssueFieldName[], shown: Row, 
 
 export interface IssueChoices {
   of: (field: ChoiceFieldName) => FieldChoice;
+  /** What the field's menu shows as chosen. */
+  chosen: (field: ChoiceFieldName) => string[];
   /** Takes the values chosen for a field; `isList` for one that holds several. */
   choose: (field: ChoiceFieldName, values: string[], isList: boolean) => void;
 }
@@ -1601,7 +1606,8 @@ export function useIssueChoices(issue: Row, onRefused?: (error: Error) => void):
   };
   return {
     of: (field) => writes.choice(field),
-    choose: (field, values, isList) => writes.choose(field, { values, over: issue, isList, send: (choice) => send(field, choice) }),
+    chosen: (field) => writes.chosen(field, issue),
+    choose: (field, values, isList) => writes.choose(field, { values, over: issue, isList, staysInMenu: isRefusal, send: (choice) => send(field, choice) }),
   };
 }
 
