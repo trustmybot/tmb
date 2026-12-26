@@ -86,6 +86,8 @@ export class AntigravityAdapter implements HostAdapter {
     namesAgentOnToolCall: false,
     events: ANTIGRAVITY_EVENTS,
   };
+  /** agy has no prompt hook, and tmb wires none that runs before each model call. */
+  readonly newsAtStartOnly = true;
 
   /** A project skill sits where agy reads tmb's own, .agents/skills/<name>/SKILL.md; tmb's mark is its files' marker. */
   readonly projectSkills: ProjectSkillHost;
@@ -227,6 +229,9 @@ export class AntigravityAdapter implements HostAdapter {
 
   /** SessionStart starts it; PreToolUse renews it; nothing stops it, so its 30-minute lease runs out. */
   readonly sessionListener: SessionListenerHooks = SESSION_LISTENER;
+
+  /** One Stop ends a subagent's run and the main agent's turn, which ends its session's row. */
+  readonly endHooks: readonly HookName[] = ["stop"];
 }
 
 export const adapter = new AntigravityAdapter();

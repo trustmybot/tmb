@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { upgradeHostReport } from "../../../../src/engine/record/upgrade-host-report.ts";
-import { PLANNER, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeLaunchFolderToV62, downgradeMentionsToV58, downgradeRunHostReportToV60, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeLaunchFolderToV62, downgradeMentionsToV58, downgradeRunHostReportToV60, openTestStore, peek, snapshot, UNNAMED_SESSION, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -31,8 +31,8 @@ test("a v59 record keeps its sessions and events and ends with a fresh record's 
   } finally {
     db.close();
   }
-  // Version 63 adds the launch folder and version 65 the billing and the provider, null on an older session.
-  const old = peek((v59) => ({ sessions: (sessions(v59) as object[]).map((row) => ({ ...row, launch_folder: null, billing: null, provider: null })), events: events(v59) }));
+  // Version 63 adds the launch folder, version 65 the billing and the provider, and version 69 the name and what it continues, null on an older session.
+  const old = peek((v59) => ({ sessions: (sessions(v59) as object[]).map((row) => ({ ...row, launch_folder: null, billing: null, provider: null, ...UNNAMED_SESSION })), events: events(v59) }));
 
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;
@@ -67,7 +67,7 @@ test("a v62 record keeps its sessions and events, with no launch folder, and a n
   store = result.store;
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
-    expect({ sessions: sessions(now), events: events(now) }).toEqual({ sessions: old.sessions.map((row) => ({ ...row, launch_folder: null, billing: null, provider: null })), events: old.events });
+    expect({ sessions: sessions(now), events: events(now) }).toEqual({ sessions: old.sessions.map((row) => ({ ...row, launch_folder: null, billing: null, provider: null, ...UNNAMED_SESSION })), events: old.events });
   });
   expect(store.getSession(id)!.launchFolder).toBeNull();
   store.openSession({ host: "host-a", hostSessionId: "s-2", role: "planner", launchFolder: "." });

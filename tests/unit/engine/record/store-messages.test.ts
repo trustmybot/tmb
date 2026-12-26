@@ -1,0 +1,305 @@
+// The names of sessions, the messages between them and what each is to be told of, as the record keeps them, and the schema step that
+// adds them to a version-68 record (trustmybot/tmb#1146).
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { type DeliveryRule, type Message, type MessageState, openStore, SCHEMA_VERSION, type SessionNameSource, SHAPE_WRITER_KEY, type Store, ValueError } from "../../../../src/engine/record/index.ts";
+import type { EventLog } from "../../../../src/engine/record/event-log.ts";
+import { SessionRepository } from "../../../../src/engine/record/sessions.ts";
+import { dbPath, downgradeMessagesToV68, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, UNNAMED_SESSION, useStoreFixture } from "./store-fixtures.ts";
+
+setDefaultTimeout(30_000);
+
+let store: Store | undefined;
+useStoreFixture(() => {
+  store?.close();
+  store = undefined;
+});
+
+const session = (s: Store, name: string): string => s.openSession({ host: "host-a", hostSessionId: name, role: "planner" });
+/** An open record with three planner sessions and the event of an outside change. */
+function setUp(): { s: Store; a: string; b: string; c: string; change: string } {
+  const s = (store = openTestStore());
+  const [a, b, c] = ["a", "b", "c"].map((name) => session(s, name)) as [string, string, string];
+  s.createIssue(HUMAN, { title: "Outside", body: "" });
+  return { s, a, b, c, change: s.newestEventId()! };
+}
+const deliveries = () => peek((db) => db.query("SELECT * FROM deliveries ORDER BY session_id, event_id").all());
+
+test("a v68 record upgraded keeps every row and both told-through keys, and has a fresh record's schema", () => {
+  const current = openTestStore();
+  session(current, "a");
+  const issue = current.createIssue(HUMAN, { title: "One", body: "text" });
+  current.updateIssue(HUMAN, issue, { title: "Two" });
+  const told = current.newestEventId()!;
+  current.close();
+  const schema = (db: Database) => db.query("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").all();
+  // The upgrade signs the record's shape again; every other row is compared.
+  const rows = (db: Database) => ({
+    ...Object.fromEntries(["issues", "events", "search"].map((table) => [table, db.query(`SELECT * FROM ${table} ORDER BY 1, 2`).all()])),
+    sessions: db.query("SELECT * FROM sessions ORDER BY id").all() as object[],
+    meta: db.query("SELECT * FROM meta WHERE key != ? ORDER BY key").all(SHAPE_WRITER_KEY),
+  });
+  const fresh = peek(schema);
+  const db = new Database(dbPath);
+  try {
+    downgradeMessagesToV68(db);
+    db.query("INSERT INTO meta (key, value) VALUES ('planner_told_through', json_quote(?1)), ('pending_told_through', json_quote(?1))").run(told);
+    db.run("PRAGMA user_version = 68");
+  } finally {
+    db.close();
+  }
+  expect(peek(schema)).not.toEqual(fresh);
+  const old = peek(rows);
+  const result = openStore(dbPath, { create: false });
+  if (!result.ok) throw result.error;
+  store = result.store;
+  expect(peek(schema)).toEqual(fresh);
+  expect(peek((now) => now.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
+  expect(peek(rows)).toEqual({ ...old, sessions: old.sessions.map((row) => ({ ...row, ...UNNAMED_SESSION })) });
+  expect([store.plannerToldThrough(), store.pendingToldThrough()]).toEqual([told, told]);
+  expect(deliveries()).toEqual([]);
+  expectRebuildEqual(store);
+});
+
+test("when sessions were last active is read from an index, and no events table is scanned", () => {
+  const { s, a, b } = setUp();
+  let asked = "";
+  peek((db) => {
+    const log = { db: { query: (sql: string) => db.query((asked = sql)) } } as unknown as EventLog;
+    expect(new SessionRepository(log, s.prices).lastEventsAt([a, b])).toEqual(s.sessions.lastEventsAt([a, b]));
+    const plan = (db.query(`EXPLAIN QUERY PLAN ${asked}`).all(JSON.stringify([a, b])) as { detail: string }[]).map(({ detail }) => detail);
+    expect(plan).toContainEqual(expect.stringMatching(/^SEARCH events USING COVERING INDEX idx_events_actor_session /));
+    expect(plan.filter((detail) => detail.startsWith("SCAN events"))).toEqual([]);
+  });
+});
+
+test("a rebuild gives the same sessions and messages, and leaves every delivery as it was", () => {
+  const { s, a, b, c, change } = setUp();
+  s.sessions.setName(PLANNER, a, "billing", "user");
+  s.sessions.setHostName(PLANNER, a, "Session 1");
+  s.sessions.setContinues(PLANNER, b, a);
+  const notice = s.messages.create(PLANNER, { kind: "notice", fromSession: a, body: "Hold merges" });
+  const noticeEvent = s.newestEventId()!;
+  const { request } = s.messages.claimChange(PLANNER, { aboutEvent: change }, b);
+  s.messages.create(PLANNER, { kind: "answer", threadId: request.id, fromSession: b, toSession: a, body: "Done" });
+  s.messages.update(PLANNER, request.id, { state: "completed" });
+  s.deliveries.add(change, [{ sessionId: a, rule: "all" }, { sessionId: b, rule: "worked" }]);
+  s.deliveries.add(noticeEvent, [{ sessionId: b, messageId: notice.id }, { sessionId: c, messageId: notice.id }]);
+  s.deliveries.markTold(b, [change]);
+  const before = deliveries();
+  expect(before).toHaveLength(4);
+  expectRebuildEqual(s);
+  expect(deliveries()).toEqual(before);
+  expect(s.messages.thread(request.id).map(({ kind, state, heldBy }) => [kind, state, heldBy])).toEqual([["request", "completed", b], ["answer", null, null]]);
+});
+
+describe("a session's name", () => {
+  const read = (s: Store, id: string) => {
+    const { name, nameSource, hostName } = s.getSession(id)!;
+    return [name, nameSource, hostName];
+  };
+
+  test("stays when its host calls the session something else, which another session may be called too", () => {
+    const { s, a, b } = setUp();
+    expect(read(s, a)).toEqual([null, null, null]);
+    s.sessions.setName(PLANNER, a, "billing", "host");
+    for (const id of [a, b]) for (const hostName of ["Billing", "Session 4"]) s.sessions.setHostName(PLANNER, id, hostName);
+    expect([read(s, a), read(s, b)]).toEqual([["billing", "host", "Session 4"], [null, null, "Session 4"]]);
+    const events = s.history(a).length;
+    s.sessions.setName(PLANNER, a, "billing", "host");
+    s.sessions.setHostName(PLANNER, a, "Session 4");
+    expect(s.history(a)).toHaveLength(events);
+    expect(() => s.sessions.setName(PLANNER, a, " ", "tmb")).toThrow("non-blank");
+    expect(() => s.sessions.setName(PLANNER, a, "x", "agent" as SessionNameSource)).toThrow(ValueError);
+  });
+
+  test("is refused when another session has it in another case, a closed one too, and the refusal names that session", () => {
+    const { s, a, b } = setUp();
+    s.sessions.setName(PLANNER, a, "billing", "tmb");
+    s.endSession("host-a", "a");
+    expect(() => s.sessions.setName(HUMAN, b, "Billing", "user")).toThrow(`session ${a} has the name "billing" already`);
+    expect(read(s, b)).toEqual([null, null, null]);
+    s.sessions.setName(HUMAN, a, "Billing", "user");
+    expect(read(s, a)).toEqual(["Billing", "user", null]);
+    const db = new Database(dbPath);
+    try {
+      expect(() => db.query("UPDATE sessions SET name = 'BILLING' WHERE id = ?").run(b)).toThrow("UNIQUE");
+    } finally {
+      db.close();
+    }
+  });
+
+  test("moves to another session with where it came from, and a rebuild gives the same", () => {
+    const { s, a, b, c } = setUp();
+    s.sessions.setName(HUMAN, a, "billing", "user");
+    s.sessions.setHostName(PLANNER, a, "Session 1");
+    s.sessions.setName(PLANNER, b, "bro-2", "tmb");
+    s.sessions.moveName(PLANNER, a, b);
+    expect([read(s, a), read(s, b)]).toEqual([[null, null, "Session 1"], ["billing", "user", null]]);
+    expectRebuildEqual(s);
+    expect(() => s.sessions.moveName(PLANNER, a, c)).toThrow(`session ${a} has no name to move`);
+    expect(() => s.sessions.moveName(PLANNER, b, "none")).toThrow("no session none");
+    expect(read(s, b)).toEqual(["billing", "user", null]);
+  });
+
+  test("a session continues one other, set once, and no two continue the same one", () => {
+    const { s, a, b, c } = setUp();
+    s.sessions.setContinues(PLANNER, b, a);
+    s.sessions.setContinues(PLANNER, b, a);
+    expect(s.history(b)).toHaveLength(2);
+    expect(() => s.sessions.setContinues(PLANNER, b, c)).toThrow(`continues session ${a} already`);
+    expect(() => s.sessions.setContinues(PLANNER, c, a)).toThrow("UNIQUE");
+    expect([s.getSession(b)!.continuesId, s.getSession(c)!.continuesId]).toEqual([a, null]);
+  });
+});
+
+describe("a claim", () => {
+  test("of a request goes to the first of two, also from another connection, and the second is told who holds it", () => {
+    const { s, a, b, c } = setUp();
+    const { id } = s.messages.create(PLANNER, { kind: "request", fromSession: a, body: "Who can fix this?" });
+    const second = openTestStore();
+    try {
+      expect(s.messages.claim(PLANNER, id, b)).toMatchObject({ claimed: true, request: { state: "working", heldBy: b } });
+      expect(second.messages.claim(PLANNER, id, c)).toMatchObject({ claimed: false, request: { state: "working", heldBy: b } });
+    } finally {
+      second.close();
+    }
+    expect(s.messages.claim(PLANNER, id, b).claimed).toBe(true);
+    s.messages.update(PLANNER, id, { state: "completed" });
+    expect(s.messages.claim(PLANNER, id, b).claimed).toBe(false);
+    expect(s.history(id)).toHaveLength(3);
+    const notice = s.messages.create(PLANNER, { kind: "notice", fromSession: a, body: "Hold" });
+    expect(() => s.messages.claim(PLANNER, notice.id, b)).toThrow(`no request ${notice.id}`);
+  });
+
+  test("of an outside change goes to the first of two, and takes up a request about it that none has claimed", () => {
+    const { s, a, b, c, change } = setUp();
+    const asked = s.messages.create(PLANNER, { kind: "request", fromSession: a, aboutEvent: change });
+    expect(s.messages.claimChange(PLANNER, { aboutEvent: change }, b)).toMatchObject({ claimed: true, request: { id: asked.id, heldBy: b } });
+    expect(s.messages.claimChange(PLANNER, { aboutEvent: change }, c)).toMatchObject({ claimed: false, request: { id: asked.id, heldBy: b } });
+  });
+
+  test.each(["canceled", "rejected", "failed"] as const)("of an outside change can be made again once its request was %s", (state) => {
+    const { s, b, c, change } = setUp();
+    const first = s.messages.claimChange(PLANNER, { aboutEvent: change }, b).request;
+    expect(() => s.messages.create(PLANNER, { kind: "request", fromSession: c, aboutEvent: change })).toThrow("UNIQUE");
+    s.messages.update(PLANNER, first.id, { state });
+    const again = s.messages.claimChange(PLANNER, { aboutEvent: change }, c);
+    expect(again).toMatchObject({ claimed: true, request: { heldBy: c, state: "working" } });
+    expect(again.request.id).not.toBe(first.id);
+    expectRebuildEqual(s);
+  });
+
+  test("of an outside change whose request was completed is refused", () => {
+    const { s, b, c, change } = setUp();
+    const { request } = s.messages.claimChange(PLANNER, { aboutEvent: change }, b);
+    s.messages.update(PLANNER, request.id, { state: "completed" });
+    expect(s.messages.claimChange(PLANNER, { aboutEvent: change }, c)).toMatchObject({ claimed: false, request: { id: request.id, heldBy: b } });
+  });
+});
+
+test("the active notices and the unclaimed requests to all are listed, and a handover changes who holds a request", () => {
+  const { s, a, b, c } = setUp();
+  const ids = (messages: Message[]) => messages.map(({ id }) => id);
+  const [lifted, active] = ["Hold", "Go slow"].map((body) => s.messages.create(PLANNER, { kind: "notice", fromSession: a, body })) as [Message, Message];
+  s.messages.update(PLANNER, lifted.id, { state: "lifted" });
+  const [taken, open] = ["One", "Two"].map((body) => s.messages.create(PLANNER, { kind: "request", fromSession: a, body })) as [Message, Message];
+  s.messages.create(PLANNER, { kind: "request", fromSession: a, toSession: b, body: "Yours" });
+  s.messages.claim(PLANNER, taken.id, b);
+  expect(ids(s.messages.activeNotices())).toEqual([active.id]);
+  expect(ids(s.messages.unclaimedToAll())).toEqual([open.id]);
+  s.messages.update(PLANNER, taken.id, { heldBy: c, toSession: c });
+  s.messages.update(PLANNER, taken.id, { heldBy: c });
+  expect(s.messages.get(taken.id)).toMatchObject({ state: "working", heldBy: c, toSession: c });
+  expect(s.history(taken.id)).toHaveLength(3);
+});
+
+describe("a delivery", () => {
+  test("is one a session and event: a row that exists stays as it is", () => {
+    const { s, a, b, change } = setUp();
+    s.deliveries.add(change, [{ sessionId: a, rule: "doing" }]);
+    s.deliveries.markTold(a, [change]);
+    const [told] = deliveries();
+    s.deliveries.add(change, [{ sessionId: a, rule: "all" }, { sessionId: b, rule: "all" }, { sessionId: b, rule: "label" }]);
+    expect(deliveries()).toEqual([told, expect.objectContaining({ session_id: b, rule: "all", told_at: null })]);
+  });
+
+  test("is untold in the order of the events until it is marked, and only an untold one can be taken back", () => {
+    const { s, a, b, change } = setUp();
+    const notice = s.messages.create(PLANNER, { kind: "notice", fromSession: a, body: "Hold" });
+    const created = s.newestEventId()!;
+    s.deliveries.add(created, [a, b].map((sessionId) => ({ sessionId, messageId: notice.id })));
+    s.deliveries.add(change, [{ sessionId: b, rule: "all" }]);
+    expect(s.deliveries.untold(b).map(({ eventId }) => eventId)).toEqual([change, created]);
+    expect(s.deliveries.toldOf(notice.id)).toEqual([]);
+    s.deliveries.markTold(b, [created]);
+    expect(s.deliveries.untold(b).map(({ eventId }) => eventId)).toEqual([change]);
+    expect(s.deliveries.toldOf(notice.id)).toEqual([expect.objectContaining({ sessionId: b, eventId: created, rule: null, toldAt: expect.any(String) })]);
+    expect([s.deliveries.removeUntold(b, created), s.deliveries.removeUntold(b, change), s.deliveries.removeUntold(b, change)]).toEqual([false, true, false]);
+    expect(deliveries()).toHaveLength(2);
+  });
+
+  test("names a session, an event and a message the record holds, and a rule on the list", () => {
+    const { s, a, change } = setUp();
+    expect(() => s.deliveries.add(change, [{ sessionId: "none", rule: "all" }])).toThrow("FOREIGN KEY");
+    expect(() => s.deliveries.add("none", [{ sessionId: a, rule: "all" }])).toThrow("FOREIGN KEY");
+    expect(() => s.deliveries.add(change, [{ sessionId: a, messageId: "none" }])).toThrow("FOREIGN KEY");
+    expect(() => s.deliveries.add(change, [{ sessionId: a, rule: "guess" as DeliveryRule }])).toThrow(ValueError);
+    expect(deliveries()).toEqual([]);
+  });
+});
+
+describe("the schema refuses", () => {
+  /** Writes one row straight to the table, past the repositories, and undoes it. */
+  function insert(table: string, row: Record<string, string | null>): void {
+    const db = new Database(dbPath);
+    try {
+      db.run("BEGIN");
+      const columns = Object.keys(row);
+      db.query(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(row));
+      db.run("ROLLBACK");
+    } finally {
+      db.close();
+    }
+  }
+  const STATES: Record<string, (MessageState | null)[]> = {
+    notice: ["active", "lifted"],
+    request: ["submitted", "working", "completed", "canceled", "failed", "rejected"],
+    answer: [null],
+  };
+  const message = (row: Record<string, string | null>) => ({ id: "m", thread_id: "m", from_session: "a", to_session: "b", body: "text", held_by: null, created_by: "{}", created_at: "t", updated_at: "t", ...row });
+
+  test("a state that does not fit the kind", () => {
+    setUp();
+    for (const [kind, own] of Object.entries(STATES)) {
+      for (const state of Object.values(STATES).flat()) {
+        const write = () => insert("messages", message({ kind, state, held_by: kind === "request" ? "a" : null }));
+        if (own.includes(state)) expect(write).not.toThrow();
+        else expect(write).toThrow("CHECK");
+      }
+    }
+    expect(() => insert("messages", message({ kind: "chat", state: null }))).toThrow("CHECK");
+  });
+
+  test.each([
+    ["both a body and an event", { kind: "request", state: "submitted", about_event: "e" }],
+    ["neither a body nor an event", { kind: "request", state: "submitted", body: null }],
+    ["a notice about an event", { kind: "notice", state: "active", body: null, about_event: "e" }],
+    ["an answer about an event", { kind: "answer", state: null, body: null, about_event: "e" }],
+    ["an answer to no session", { kind: "answer", state: null, to_session: null }],
+    ["a notice that is held", { kind: "notice", state: "active", held_by: "a" }],
+    ["an answer that is held", { kind: "answer", state: null, held_by: "a" }],
+    ["work nobody holds", { kind: "request", state: "working" }],
+  ] as [string, Record<string, string | null>][])("%s", (_, row) => {
+    setUp();
+    expect(() => insert("messages", message(row))).toThrow("CHECK");
+  });
+
+  test("a delivery with both a rule and a message, or neither", () => {
+    setUp();
+    const row = { session_id: "a", event_id: "e", created_at: "t" };
+    expect(() => insert("deliveries", { ...row, rule: "all", message_id: "m" })).toThrow("CHECK");
+    expect(() => insert("deliveries", row)).toThrow("CHECK");
+    expect(() => insert("deliveries", { ...row, rule: "all" })).not.toThrow();
+  });
+});

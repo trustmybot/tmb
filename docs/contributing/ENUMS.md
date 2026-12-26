@@ -10,7 +10,7 @@ The engine, the role prompts and the planner decide what to do from these values
 
 A vocabulary is owned in one of three places:
 
-- **By the engine, for the record.** The record's schema has no `CHECK` on a list of values ([`TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema)). Its lists are in `src/engine/record/values.ts`, with the actor's lists in `src/engine/record/actor.ts`, and the engine checks them when it writes an event, never when it replays one (`src/engine/record/projections.ts`).
+- **By the engine, for the record.** The record's schema has no `CHECK` on a list of values, but for the states each kind of [message](#messagesstate--how-a-notice-or-a-request-stands) may have ([`TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema)). Its lists are in `src/engine/record/values.ts`, with the actor's lists in `src/engine/record/actor.ts`, and the engine checks them when it writes an event, never when it replays one (`src/engine/record/projections.ts`).
 - **By a `CHECK` in the schema, for the code graph** (the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package's `src/database/db.ts`).
 - **By the code that writes it**, for the rest. `tasks.state`, `features.state`, `reviews.verdict`, and `runs.outcome` are such columns. Each table below names its source.
 
@@ -53,6 +53,7 @@ A vocabulary is owned in one of three places:
 | `passed_check` | `passed_checks` |
 | `account` | `accounts` |
 | `pending_change` | `pending_changes` |
+| `message` | `messages` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -61,7 +62,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end, its cost, its name and, once, the session it continues. A `message` changes its state, who holds it and whom it is for. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `pull_request_review` follows the remote's review, a `release` the remote's release or tag, and an `account` what the remote last said of the login and the `account` setting; a `pending_change` changes until it is settled; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 | `accounts_named` | The remote accounts that made earlier events of the record, by event id, learned later by a backfill. It changes no row ([TRAJECTORY.md](../architecture/TRAJECTORY.md#events)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
@@ -461,6 +462,57 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL is unknown: the user gave no answer, or answered `unknown` in the setting [`host_billing`](../architecture/CONFIG.md#host_billing); so is a row from before version 65 (trustmybot/tmb#838).
 
+### `sessions.name_source` — where a session's name came from
+
+| Value | Meaning |
+|---|---|
+| `host` | The name the host showed for the session; a later rename there leaves it |
+| `tmb` | A name tmb gave, as the host gave none |
+| `user` | The user gave it |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a session with no name.
+
+### `messages.kind` — what a message between sessions is
+
+| Value | Meaning |
+|---|---|
+| `notice` | Tells every session something, until its sender lifts it |
+| `request` | Asks for work, which one session claims |
+| `answer` | Replies to one session in a thread |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it.
+
+### `messages.state` — how a notice or a request stands
+
+| Value | Kind | Meaning |
+|---|---|---|
+| `active` | `notice` | In force: a session opened later is told of it too |
+| `lifted` | `notice` | No longer in force |
+| `submitted` | `request` | No session has claimed it yet |
+| `working` | `request` | Claimed by the session in `held_by` |
+| `completed` | `request` | The work is done |
+| `canceled` | `request` | Ended before the work was done |
+| `failed` | `request` | The session that claimed it could not do it |
+| `rejected` | `request` | The session it was for declined |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks the value, and a `CHECK` that it fits the kind. An answer has none, so it is NULL. The states of a request are [A2A's](../architecture/COMMUNICATION.md#8-sessions-speak-a2a-and-the-record-keeps-the-messages). After `canceled`, `failed` or `rejected` the outside change a request was about can be claimed again.
+
+### `deliveries.rule` — why news was delivered to a session
+
+| Value | Meaning |
+|---|---|
+| `only_open` | It was the only planner session open |
+| `named` | The text named it as `bro:Name` |
+| `doing` | It does that work now |
+| `worked` | It worked on that issue before |
+| `label` | The issue carries a label the user gave to it |
+| `all` | No other rule picked one session, so each one that fits is told |
+| `handed_over` | Another session handed it over |
+| `waits_for_other` | The sessions picked for the change are closed or were not told of it, and this open one is told so |
+| `counted` | One of many old items, told as one line that counts them |
+
+Owned by the code (`src/engine/record/values.ts`), which checks it when a row is written. NULL on the delivery of a message. The rules are in [COMMUNICATION.md](../architecture/COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears).
+
 ### An amount's source — whose figure an amount of money is
 
 | Value | Meaning |
@@ -670,7 +722,7 @@ Symbol and edge kinds are the one contract every language of the code graph meet
 
 1. Open a PR that adds the value to the schema or code that consumes it, and to this page.
 2. Add a test that covers the new value's path.
-3. A value in a `CHECK`, which only the code graph has, needs a new schema step: SQLite cannot change a `CHECK` in place.
+3. A value in a `CHECK`, which only the code graph and `messages.state` have, needs a new schema step: SQLite cannot change a `CHECK` in place.
 
 ---
 

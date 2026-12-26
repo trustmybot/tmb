@@ -1,0 +1,88 @@
+// The messages between planner sessions (docs/architecture/COMMUNICATION.md): one `session_message` tool sends, claims, answers, hands over,
+// ends and lists them. session/message-acts.ts holds who may do each; this file checks the input and names each refusal.
+import type { Actor, Store } from "../../record/index.ts";
+import { type ActAnswer, type ListAnswer, messageActs, type Named, signsOf, type ThreadAnswer } from "../../session/index.ts";
+import type { OperationContext } from "./common.ts";
+import { HandlerError } from "../errors.ts";
+import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
+import { resolveIssueRef } from "./operations.ts";
+
+const SESSION_MESSAGE_ACTIONS = ["list", "notice", "request", "claim", "answer", "hand_over", "end"] as const;
+type SessionMessageAction = (typeof SESSION_MESSAGE_ACTIONS)[number];
+
+export const sessionMessageSchema: InputSchema = {
+  type: "object",
+  properties: {
+    action: { type: "string", description: "What to do.", enum: SESSION_MESSAGE_ACTIONS },
+    text: { type: "string", description: "What to say; for end, why.", pattern: NOT_BLANK },
+    to: { type: "string", description: "A session's address or shown name; a request with none goes to all.", pattern: NOT_BLANK },
+    message: { type: "string", description: "The message's id.", pattern: RECORD_ID },
+    change: { type: "string", description: "For claim and hand_over: an outside change's id, from its line.", pattern: RECORD_ID },
+    issue_id: { type: "string", description: "The issue a request is about.", pattern: ISSUE_REF },
+    thread: { type: "string", description: "For list: show this message's thread.", pattern: RECORD_ID },
+  },
+  required: ["action"],
+  additionalProperties: false,
+};
+
+type Field = "text" | "to" | "message" | "change" | "issue_id" | "thread";
+type SessionMessageInput = { action: SessionMessageAction } & Partial<Record<Field, string>>;
+
+/** The fields each action needs, and those it may take. Claim and hand_over also need one of message and change. */
+const FIELDS: Readonly<Record<SessionMessageAction, { needs: readonly Field[]; takes: readonly Field[] }>> = {
+  list: { needs: [], takes: ["thread"] },
+  notice: { needs: ["text"], takes: [] },
+  request: { needs: ["text"], takes: ["to", "issue_id"] },
+  claim: { needs: [], takes: ["message", "change"] },
+  answer: { needs: ["message", "text"], takes: [] },
+  hand_over: { needs: ["to"], takes: ["message", "change"] },
+  end: { needs: ["message"], takes: ["text"] },
+};
+
+/** What the tool answers: the message an act leaves, or what a list finds. */
+export type SessionMessageResult = ActAnswer | ListAnswer | ThreadAnswer;
+
+export function sessionMessage(store: Store, actor: Actor, input: unknown, context: OperationContext): SessionMessageResult {
+  const request = validateInput<SessionMessageInput>("session_message", sessionMessageSchema, input);
+  requireFields(request);
+  const acts = messageActs(store, actor, signsOf(context.projectDir, context), context.sessionNames);
+  const { action, text = "", to = "", message = "", issue_id, thread } = request;
+  switch (action) {
+    case "list":
+      return thread === undefined ? acts.list() : acts.thread(thread);
+    case "notice":
+      return acts.notice(text);
+    case "request":
+      return acts.request(text, request.to, issue_id === undefined ? undefined : issueNamed(store, issue_id));
+    case "claim":
+      return acts.claim(namedIn(request));
+    case "answer":
+      return acts.answer(message, text);
+    case "hand_over":
+      return acts.handOver(namedIn(request), to);
+    case "end":
+      return acts.end(message, request.text);
+  }
+}
+
+function requireFields(request: SessionMessageInput): void {
+  const { action } = request;
+  const { needs, takes } = FIELDS[action];
+  const taken = [...needs, ...takes];
+  const extra = Object.keys(request).filter((key) => key !== "action" && !taken.includes(key as Field));
+  if (extra.length > 0) throw new HandlerError("invalid_input", `session_message ${action} does not take ${extra.join(", ")}; it takes ${taken.join(", ")}`);
+  const missing = needs.filter((field) => request[field] === undefined);
+  if (missing.length > 0) throw new HandlerError("invalid_input", `session_message ${action} needs ${missing.join(" and ")}`);
+}
+
+/** The request or the change a claim or a handover names. */
+function namedIn({ action, message, change }: SessionMessageInput): Named {
+  if ((message === undefined) === (change === undefined)) throw new HandlerError("invalid_input", `session_message ${action} needs message, a request's id, or change, an outside change's id, and not both`);
+  return message === undefined ? { change: change!.toUpperCase() } : { message };
+}
+
+function issueNamed(store: Store, named: string): string {
+  const id = resolveIssueRef(store, named);
+  if (store.getIssue(id) === null) throw new HandlerError("not_found", `no issue ${id} in the record; issue_list lists the issues`);
+  return id;
+}

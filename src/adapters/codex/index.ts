@@ -350,6 +350,9 @@ export class CodexAdapter implements HostAdapter {
 
   /** SessionStart starts it; UserPromptSubmit and PreToolUse renew it; SessionEnd stops it; a 30-minute lease. */
   readonly sessionListener: SessionListenerHooks = SESSION_LISTENER;
+
+  /** They end a subagent's run, the run a session claimed, and the session. */
+  readonly endHooks: readonly HookName[] = ["subagent-stop", "stop", "session-end"];
 }
 
 export const adapter = new CodexAdapter();

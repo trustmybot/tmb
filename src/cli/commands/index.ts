@@ -1,4 +1,5 @@
 // The entry point to the commands, one per file. Other cli folders import this folder only through this file.
+export { connectionsOf } from "./connections.ts";
 export { CodeGraphCommand } from "./code-graph.ts";
 export { ConfigCommand } from "./config.ts";
 export { DashboardCommand } from "./dashboard.ts";
@@ -20,6 +21,7 @@ export { PurgeCommand, RemoveCommand } from "./remove.ts";
 export { removedCommands } from "./removed.ts";
 export { RoleCommand } from "./role.ts";
 export { SearchCommand } from "./search.ts";
+export { SessionCommand } from "./session.ts";
 export { isRefusedSkillInstall, SkillCommand, skillPlan } from "./skill.ts";
 export { SyncCommand } from "./sync.ts";
 export { TaskCommand } from "./task.ts";

@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { HostAdapter } from "../../adapters/index.ts";
 import { beginHostStart, checkLocalModel, HandlerError, type HostProcess, type HostRunReading, hostStartPlan, type HostStartPlan, inLocalRoleStart, isAnotherModel, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables } from "../../engine/index.ts";
+import { type SpawnListener, startPriceCopy } from "../../syncer/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -24,6 +25,14 @@ export type RoleStartPorts = {
   readonly fetch?: LocalServerFetch;
 };
 
+/** What a start needs to copy the prices of a model its run used for the first time; the runtime gives the first two, and `spawn` is the OS's unless a test stands in. */
+export type RoleStartPrices = {
+  readonly copiesPrices: boolean;
+  /** The command of the running build. */
+  ownCommand(): readonly string[];
+  readonly spawn?: SpawnListener;
+};
+
 /** The signals whoever started this command stops it with, which reach the host too. */
 const FORWARDED = ["SIGINT", "SIGTERM"] as const;
 /** How long the host's output may still arrive after its process ended: a process it left running may hold the pipe open. */
@@ -35,6 +44,8 @@ export class RoleStarter {
     private readonly output: Output,
     private readonly adapters: readonly HostAdapter[],
     private readonly ports: RoleStartPorts,
+    /** Left out, a start copies no prices. */
+    private readonly prices?: RoleStartPrices,
   ) {}
 
   /** Runs the role to its end; resolves to the host's exit code. */
@@ -91,6 +102,8 @@ export class RoleStarter {
         ended,
       );
       if (run === null) this.error(`no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${this.unclaimedCause(adapter, [plan.folder, projectDir], request.role, ended.exitCode)}`);
+      // The host's own hooks may have run before its report named the provider, or not at all.
+      else if (this.prices?.copiesPrices) startPriceCopy(projectDir, { command: this.prices.ownCommand(), spawn: this.prices.spawn });
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
     }

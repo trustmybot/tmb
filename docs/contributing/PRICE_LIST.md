@@ -1,6 +1,6 @@
 # The price list
 
-What tokens cost at each vendor, and since when: the file's format, and the daily job that writes it. For whoever reads the file or gets a red run of the job. Each installed tmb reads it once a day and copies the rows it needs into the project's record ([Prices are copied once a day](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day)).
+What tokens cost at each vendor, and since when: the file's format, and the daily job that writes it. For whoever reads the file or gets a red run of the job. Each installed tmb reads it once a day, and early when a model is first used, and copies the rows it needs into the project's record ([Prices are copied once a day](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day)).
 
 ```mermaid
 flowchart LR
