@@ -57,6 +57,22 @@ describe("a thread", () => {
     expect(record.list("session=user").rows.map((row) => row.id)).toEqual([own]);
   });
 
+  test("of the user's holds the newest active one the user sent after it, and no session's or older one", () => {
+    const newer = (id: string) => record.detail(id)!.newer_active;
+    const older = record.user.notice("Still active").id;
+    const { id } = record.user.notice("Stop starting tasks");
+    const own = record.as("alpha").notice("Hold merges into dev").id;
+    expect(newer(id)).toBeNull();
+    const first = record.user.notice("Finish what you hold", id).id;
+    const second = record.user.notice("Read the plan").id;
+    expect(newer(id)).toEqual({ id: second, text: "Read the plan" });
+    record.user.end(second);
+    expect(newer(id)).toEqual({ id: first, text: "Finish what you hold" });
+    record.user.end(first);
+    expect([newer(id), newer(own)]).toEqual([null, null]);
+    expect(record.thread(older).state).toBe("active");
+  });
+
   test("says when each session that has not read an active notice will, by the engine's rule for its host, and promises nothing once it is over", () => {
     registerNewsAtStartOnly(QUIET_HOST);
     record.open("delta", "delta", QUIET_HOST);

@@ -61,7 +61,12 @@ export type ThreadMessage = {
 };
 
 /** GET /api/messages/:id. */
-export type MessageThreadDetail = { thread: MessageThread; messages: ThreadMessage[] };
+export type MessageThreadDetail = {
+  thread: MessageThread;
+  messages: ThreadMessage[];
+  /** Of a message of the user's, the newest active one the user sent after it. */
+  newer_active: { id: string; text: string } | null;
+};
 
 /**
  * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `from_user` every message of the user's
@@ -184,12 +189,19 @@ class ThreadReader {
     return { ...thread, readers: { read: read.length, of: read.length + unread.length } };
   }
 
+  private newerActive(message: Message): MessageThreadDetail["newer_active"] {
+    if (message.fromSession !== null) return null;
+    const newer = this.store.messages.activeNotices().findLast(({ id, fromSession }) => fromSession === null && id > message.id);
+    return newer === undefined ? null : { id: newer.id, text: newer.body! };
+  }
+
   detail(messages: readonly Message[]): MessageThreadDetail {
     const acts = messages.map((message) => ({ message, sent: this.store.history(message.id)[0]!.id, steps: this.steps(message) }));
     // A change's request is claimed by the event that sends it, so its message and that event share a place, the message first.
     const recorded = [...new Set(acts.flatMap(({ sent, steps }) => [sent, ...steps.map(({ event }) => event)]))].sort();
     return {
       thread: this.thread(messages).thread,
+      newer_active: this.newerActive(messages[0]!),
       messages: acts.map(({ message, sent, steps }) => {
         const readers = readersOf(this.store, message.id);
         const [read, unread] = [readers.read, readers.unread].map((ids) => ids.filter((id) => id !== message.fromSession));

@@ -63,7 +63,7 @@ export class MessagesRecord {
 
   /** The user's own notice to every session, and its end. */
   readonly user = {
-    notice: (text: string) => sendUserNotice(this.store, { kind: "human" }, this.signs, text),
+    notice: (text: string, replaces?: string) => sendUserNotice(this.store, { kind: "human" }, this.signs, text, replaces),
     end: (id: string) => endUserNotice(this.store, { kind: "human" }, id),
   };
 

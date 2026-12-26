@@ -445,7 +445,12 @@ export type ThreadMessage = {
 };
 
 /** GET /api/messages/:id. */
-export type MessageThreadDetail = { thread: MessageThread; messages: ThreadMessage[] };
+export type MessageThreadDetail = {
+  thread: MessageThread;
+  messages: ThreadMessage[];
+  /** Of a message of the user's, the newest active one the user sent after it. */
+  newer_active: { id: string; text: string } | null;
+};
 
 /**
  * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `from_user` every message of the user's

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { type MessageSession, type MessageThread, type MessageThreadDetail, type MessageThreads, useApi, useApiPages } from '../../api/index.ts';
 import { BackButton, fieldParams, FilterBar, FilteredEmpty, type FilterField, hostWords, type ListField, type ListQuery, Loading, queryHref, type TableSort, useListParams, useListQuery, valueName } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
-import { addressWords, KIND_NAME, sessionName, stateName, threadPath } from './looks.tsx';
+import { addressName, KIND_NAME, sessionName, stateName, threadPath } from './looks.tsx';
 import { MessageDialog, type Source } from './MessageDialog.tsx';
 import { Thread } from './Thread.tsx';
 import { ThreadList, UserMessageList } from './ThreadList.tsx';
@@ -20,7 +20,7 @@ const SESSION = 'session';
 const STATES = ['submitted', 'working', 'completed', 'canceled', 'rejected', 'failed', 'active', 'lifted'] as const satisfies readonly MessageThread['state'][];
 
 export const MESSAGE_FILTERS: readonly FilterField[] = [
-  { key: SESSION, label: 'Bro', icon: PersonIcon, values: (row) => sessionsIn(row as Offered).map(sessionValue), name: (value) => (value.startsWith(HOST_PREFIX) ? hostWords(value.slice(HOST_PREFIX.length)) : addressWords(value)) },
+  { key: SESSION, label: 'Bro', icon: PersonIcon, values: (row) => sessionsIn(row as Offered).map(sessionValue), name: (value) => (value.startsWith(HOST_PREFIX) ? hostWords(value.slice(HOST_PREFIX.length)) : addressName(value)) },
   { key: 'kind', label: 'Kind', icon: StackIcon, values: ({ kind }) => [String(kind)], name: (value) => KIND_NAME[value as MessageThread['kind']] ?? value, order: Object.keys(KIND_NAME) },
   { key: 'state', label: 'State', icon: VerifiedIcon, values: ({ state }) => [String(state)], name: (value) => ((STATES as readonly string[]).includes(value) ? stateName(value as MessageThread['state']) : value), order: STATES },
 ];
