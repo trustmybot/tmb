@@ -1,4 +1,4 @@
-// The role tile: tmb shows its logo mark, the Human Tabler's user-hexagon and the built-in roles their
+// The role tile: tmb shows its logo mark, the user Tabler's user-hexagon and the built-in roles their
 // Lucide icon, every other name its two letters, and
 // the role's name stays in words wherever a tile is shown.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -58,7 +58,7 @@ describe("a built-in role's tile", () => {
   });
 });
 
-describe("the tiles of tmb and the Human", () => {
+describe("the tiles of tmb and the user", () => {
   test("tmb shows the header's logo mark, one for day and one for night, and no letters", async () => {
     const { AppHeader } = await import(path.join(WEB, "ui", "AppHeader.tsx"));
     const sources = (html: string) => [...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]);
@@ -73,7 +73,7 @@ describe("the tiles of tmb and the Human", () => {
     }
   });
 
-  test("the Human shows the user-hexagon in the text colour, sized to the tile, and no letters", () => {
+  test("the user shows the user-hexagon in the text colour, sized to the tile, and no letters", () => {
     for (const [size, px] of [["small", 12], ["medium", 20]] as const) {
       const html = tile("human", size);
       expect(html).toContain('d="M12 13a3 3 0 1 0 0 -6a3 3 0 0 0 0 6"');
@@ -84,7 +84,7 @@ describe("the tiles of tmb and the Human", () => {
   });
 
   test("each keeps its name in words beside the tile", () => {
-    for (const author of ["tmb", "human"]) expect(textOf(renderToStaticMarkup(authorCell({ author })))).toBe(author);
+    for (const [author, name] of [["tmb", "tmb"], ["human", "User"]]) expect(textOf(renderToStaticMarkup(authorCell({ author })))).toBe(name!);
   });
 });
 

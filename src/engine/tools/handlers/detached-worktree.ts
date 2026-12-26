@@ -4,11 +4,14 @@
 import { existsSync, lstatSync, realpathSync, rmSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { gitFailure, runGit } from "../../platform/index.ts";
-import { SharedFolders, staleFoldersLine } from "../../workspace/index.ts";
+import { SharedFolders, type StaleFolders, staleFoldersLine } from "../../workspace/index.ts";
 import { projectPrefix } from "./task-brief.ts";
 
-/** Where a detached worktree was added, and the project's folder inside it. */
-export type DetachedWorktree = { worktree: string; projectFolder: string; notLinkedStale?: string };
+/**
+ * Where a detached worktree was added, and the project's folder inside it. `withheld` holds the shared folders
+ * not linked when it was added, since a lockfile differed; `notLinkedStale` is the line that says so.
+ */
+export type DetachedWorktree = { worktree: string; projectFolder: string; notLinkedStale?: string; withheld?: StaleFolders };
 
 /**
  * Adds a worktree at `worktree`, detached at `commit` of the repo at `repoDir`, and links `shared`
@@ -20,15 +23,14 @@ export function addDetachedWorktree(repoDir: string, worktree: string, commit: s
     const problem = removeDetachedWorktree(repoDir, worktree, shared);
     return { problem: `${gitFailure(added)}${problem === null ? "" : `; ${problem}`}` };
   }
-  let stale: string | null = null;
+  let withheld: StaleFolders | null = null;
   try {
-    const { stale: unlinked } = new SharedFolders().link(repoDir, worktree, shared);
-    stale = unlinked === null ? null : staleFoldersLine(unlinked);
+    withheld = new SharedFolders().link(repoDir, worktree, shared).stale;
   } catch (error) {
     removeDetachedWorktree(repoDir, worktree, shared);
     throw error;
   }
-  return { ...detachedWorktreeAt(repoDir, worktree), ...(stale === null ? {} : { notLinkedStale: stale }) };
+  return { ...detachedWorktreeAt(repoDir, worktree), ...(withheld === null ? {} : { notLinkedStale: staleFoldersLine(withheld), withheld }) };
 }
 
 /** The worktree at `worktree` of the repo at `repoDir`, with the project's folder inside it. */

@@ -459,6 +459,12 @@ describe("the Runs & Gates page", () => {
     expect(filtered({ kind: ["check"], host: ["codex"] })).toEqual([]);
   });
 
+  test("the Role filter names the user User, and the stored value still filters", () => {
+    const withUsers = runsAndChecks(RUNS, [...CHECKS, { ...CHECKS[0]!, id: "2", created_by: { kind: "human" } }]);
+    expect(facets.facetOptions(withUsers, fields, {}, fields.find((f) => f.key === "role")!).map((o) => [o.value, o.name])).toContainEqual(["human", "User"]);
+    expect(ids(facets.applyFilters(withUsers, fields, { role: ["human"] }))).toEqual(["check:2"]);
+  });
+
   test("a vendor, family, model or effort keeps every run its read answered and leaves out the checks, which have no model", () => {
     const all = runsAndChecks(RUNS, CHECKS, REMOTE_CHECKS);
     for (const key of ["vendor", "family", "model", "effort"]) {

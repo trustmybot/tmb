@@ -70,7 +70,7 @@ describe("a read of a repo with no graph", () => {
     expect(repos()).toEqual(["api", "shop"]);
   });
 
-  test("whose build failed says why and starts no other, until the base branch moves or the Human asks", async () => {
+  test("whose build failed says why and starts no other, until the base branch moves or the user asks", async () => {
     const { runner, calls, nextStart } = heldRunner();
     const { get, post } = graphDashboard(record, runner);
     let started = nextStart();

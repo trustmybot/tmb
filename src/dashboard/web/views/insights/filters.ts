@@ -48,10 +48,10 @@ export const IGNORED_FILTERS = {
   rerunTasks: { note: 'The role filter does not apply here: only worker runs are counted.', all: false },
   hostFirstChecks: { note: 'The role filter does not apply here: a task counts by its worker run.', all: false },
   leadTime: { note: 'The role, vendor, family, model and effort filters do not apply here: a pull request has no one role, model or effort.', all: true },
-  waiting: { note: 'The role, vendor, family, model and effort filters do not apply here: what waits on the Human names no agent run.', all: true },
+  waiting: { note: 'The role, vendor, family, model and effort filters do not apply here: what waits on the user names no agent run.', all: true },
   backlog: { note: 'The role, vendor, family, model and effort filters do not apply here: an issue opened or closed names no agent run.', all: true },
   gateRefusals: { note: 'The role, vendor, family, model and effort filters do not apply here: a gate decision can name no agent run.', all: true },
-  summary: { note: 'The role, vendor, family, model and effort filters reach only the two token measures here: a task, a pull request and what waits on the Human have no one role, model or effort.', all: false },
+  summary: { note: 'The role, vendor, family, model and effort filters reach only the two token measures here: a task, a pull request and what waits on the user have no one role, model or effort.', all: false },
   checkPassRate: { note: 'The check pass rate ignores the role, vendor, family, model and effort filters: a check run names no agent run.', all: false },
 } as const;
 

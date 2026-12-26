@@ -2,7 +2,7 @@
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
 import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, ReviewedThing, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, ToolUses, UsageAmount, WaitingGroup, WaitingItem, WaitingWork } from '../../api/index.ts';
-import { hrefFor, pageHref, runModelText, statusLook } from '../../shared/index.ts';
+import { authorName, hrefFor, pageHref, runModelText, statusLook } from '../../shared/index.ts';
 import { type BarListItem, type ChartLink, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
 import { bucketAxis, bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS, PULL_REQUESTS } from './format.ts';
 import { closedTasksLink, type DrillScope, runsLink } from './drill.ts';
@@ -644,7 +644,7 @@ export function gateRefusals(read: InsightQuality): GateRefusalsModel {
     empty: refused === 0,
     emptyText: decisions > 0 ? 'The gate refused nothing' : undefined,
     label: refused === 0 ? 'The gate refused nothing' : `${plural(refused, 'refusal')}, newest first`,
-    table: { columns: ['When', 'Gate', 'Reason', 'Task', 'Refused'], rows: refusals.rows.map((r) => [r.at, gateWord(r.gate), r.reason, r.task?.title ?? NO_TASK, r.by ?? 'not recorded']) },
+    table: { columns: ['When', 'Gate', 'Reason', 'Task', 'Refused'], rows: refusals.rows.map((r) => [r.at, gateWord(r.gate), r.reason, r.task?.title ?? NO_TASK, r.by === null ? 'not recorded' : authorName(r.by)]) },
     basis: `${refused > 0 ? `${measuredWords(refused, REFUSALS, read.minSample)}, of ` : ''}${plural(decisions, 'gate decision')}`,
     note: joined(notMeasured > 0 ? `${plural(notMeasured, 'gate decision')} not answered` : undefined, withoutRepo > 0 ? `${plural(withoutRepo, 'refusal')} that ${withoutRepo === 1 ? 'names' : 'name'} no repo left out` : undefined),
   };
@@ -688,7 +688,7 @@ export const pullRequestName = (name: string, url: string) => (name === url ? ur
 const workName = ({ issues: [first, ...others] }: WaitingWork) =>
   first === undefined ? { name: 'No task or issue recorded' } : { name: `${first.title}${others.length > 0 ? ` and ${plural(others.length, 'more issue')}` : ''}`, href: hrefFor('issue', first.id) };
 
-/** What waits on the Human now by kind, oldest first, each kind with how many wait. */
+/** What waits on the user now by kind, oldest first, each kind with how many wait. */
 export function waitingOnHuman(read: InsightFlow): WaitingModel {
   const { pullRequests, tasks, work, issues, notMeasured } = read.waiting;
   const itemOf = (item: WaitingItem): WaitingModel['groups'][number]['items'][number] => ({ key: `${item.kind}:${item.id}`, name: item.name, ...(item.kind === 'work' ? {} : { href: hrefFor(item.kind, item.id) }), since: item.since, waited: `${item.atLeast ? 'at least ' : ''}${durationWords(item.waitedMs)}` });
@@ -715,8 +715,8 @@ export function waitingOnHuman(read: InsightFlow): WaitingModel {
   return {
     groups,
     empty: total === 0,
-    emptyText: 'Nothing waits on the Human now',
-    label: total === 0 ? 'Nothing waits on the Human now' : `Waiting now: ${groups.map((g) => `${g.title.toLowerCase()}, ${exactCount(g.count)}`).join('; ')}.`,
+    emptyText: 'Nothing waits on the user now',
+    label: total === 0 ? 'Nothing waits on the user now' : `Waiting now: ${groups.map((g) => `${g.title.toLowerCase()}, ${exactCount(g.count)}`).join('; ')}.`,
     table: { columns: ['Waiting for', 'Name', 'Since', 'Waited', 'Review'], rows: groups.flatMap((g) => g.items.map((item) => [g.title, item.name, item.since, item.waited, item.review ?? ''])) },
     basis: measuredWords(total, WAITING_ITEMS, read.minSample),
     note: notMeasured > 0 ? `${plural(notMeasured, 'more item')} not measured: no commit or mark time to tell by` : undefined,

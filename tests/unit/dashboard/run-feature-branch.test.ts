@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
+import { NO_RUN_FILTERS } from "../../../src/dashboard/record/run-filters.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -67,4 +68,22 @@ describe("a run's feature branch", () => {
     expect(agentRun(taskOnNone)).toMatchObject(none);
     expect(checkRun(taskOnNone)).toMatchObject(none);
   });
+});
+
+test("a check the user ran is found by the name the page shows and by the stored one", () => {
+  const record = openRecord();
+  const db = new Database(record.path, { readonly: true });
+  try {
+    const issueId = record.store.createIssue(PLANNER, { title: "An issue" });
+    const taskId = record.store.appendTask(PLANNER, { issueId, title: "A task", state: "in_progress", kind: "code" });
+    const id = record.store.appendCheckRun({ kind: "human" }, { taskId, commitSha: COMMIT, startedAt: STARTED });
+    record.store.appendCheckRun(WORKER, { taskId, commitSha: COMMIT, startedAt: STARTED });
+    for (const search of ["user", "human"]) {
+      const { rows } = new RecordQueries(db).runList({ filters: { ...NO_RUN_FILTERS, search }, sort: { key: "started_at", desc: true }, offset: 0 });
+      expect(rows.map(({ row }) => row.id)).toEqual([id]);
+    }
+  } finally {
+    db.close();
+    record.close();
+  }
 });
