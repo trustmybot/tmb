@@ -88,8 +88,14 @@ export function threadParties({ kind, sender, to, about_change }: MessageThread)
 /** The sessions that wrote in the thread or claimed it, but for those threadParties names. */
 export const othersIn = ({ sessions, sender, to }: MessageThread): MessageSession[] => sessions.filter((session) => !isSame(session, sender) && (to === null || !isSame(session, to)));
 
-const HEARS_WORDS: Record<NonNullable<UnreadSession['hears_at']>, string> = { turn: 'at its next turn', start: 'when it starts or lists its messages' };
-export const hearsWords = (moment: NonNullable<UnreadSession['hears_at']>): string => HEARS_WORDS[moment];
+/** How one session that has not read a message will hear of it, and how each of several will. */
+const HEARS_WORDS: Record<NonNullable<UnreadSession['hears_at']>, { one: string; each: string }> = {
+  woken: { one: 'tmb wakes it if it is idle', each: 'tmb wakes each if it is idle' },
+  turn: { one: 'reads it at its next turn', each: 'each reads it at its next turn' },
+  start: { one: 'reads it when it starts or lists its messages', each: 'each reads it when it starts or lists its messages' },
+};
+/** What follows the words that `count` sessions have not read a message; nothing for one that no longer waits. */
+export const hearsWords = (way: UnreadSession['hears_at'], count = 1): string => (way === null ? '' : `: ${HEARS_WORDS[way][count === 1 ? 'one' : 'each']}`);
 
 /** How many have read a message of the user's: "Read by 3 of 5" while it is active, and its readers alone once it has ended. */
 export function readersWords({ state, readers: { read, of } }: UserThread): string {

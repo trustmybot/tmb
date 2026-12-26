@@ -1,7 +1,7 @@
 // The reads behind the Messages page: the threads of the messages between planner sessions, the user's own to all of them, and one thread as a conversation. Who read a
 // message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
-import { type ChangeFacts, changeFacts, hearsAtTurns, isHolderGone, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type SessionSigns, type Store } from "../../engine/index.ts";
+import { type ChangeFacts, changeFacts, type Hearing, hearsAtTurns, isHolderGone, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type Session, type SessionSigns, type Store, wokenBy } from "../../engine/index.ts";
 import { changeSentence } from "./change-sentences.ts";
 import { type MessageSession, MessageSessions } from "./message-sessions.ts";
 
@@ -39,8 +39,11 @@ export type MessageEventKind = "claimed" | "taken_over" | "handed_over" | "withd
 /** `place` orders the thread's messages and events together, by when each was recorded. */
 export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: MessageSession | null; why: string | null };
 
-/** `hears_at` is when its host next tells it of the message: null unless that is an active notice or a request nobody has claimed. */
-export type UnreadSession = MessageSession & { hears_at: "turn" | "start" | null };
+/** `hears_at` is how it will hear of the message: tmb wakes it, or its host tells it at its next turn, or only at its start or when it lists its messages. Null unless that is an active notice or a request nobody has claimed. */
+export type UnreadSession = MessageSession & { hears_at: "woken" | "turn" | "start" | null };
+
+/** How an open session hears of a message that wakes it. */
+export type HearingReader = (session: Session) => Hearing;
 
 export type ReadSession = MessageSession & { read_at: string };
 
@@ -106,17 +109,22 @@ const firstLineOf = (text: string): string => text.split("\n").map((line) => lin
 class ThreadReader {
   private readonly sessions: MessageSessions;
   private readonly changes: ReadonlyMap<string, ChangeFacts>;
-  private readonly open: ReadonlySet<string>;
+  private openNow: ReadonlyMap<string, Session> | null = null;
 
   constructor(
     private readonly db: Database,
     private readonly store: Store,
-    signs: SessionSigns,
+    private readonly signs: SessionSigns,
     threads: readonly (readonly Message[])[],
   ) {
     this.sessions = new MessageSessions(store);
     this.changes = changeFacts(store, threads.flat().flatMap(({ aboutEvent }) => aboutEvent ?? []));
-    this.open = new Set(threads.flat().some(({ state }) => state === "working") ? plannerSessionsNow(store, null, signs).open.map(({ id }) => id) : []);
+  }
+
+  /** The open sessions by id, looked up only once a message asks for them. */
+  private open(): ReadonlyMap<string, Session> {
+    this.openNow ??= new Map(plannerSessionsNow(this.store, null, this.signs).open.map((session) => [session.id, session]));
+    return this.openNow;
   }
 
   private session(id: string): MessageSession {
@@ -128,10 +136,18 @@ class ThreadReader {
     return id === null ? THE_USER : this.session(id);
   }
 
-  private unread(id: string, { state }: Message): UnreadSession {
+  private isWoken(id: string, message: Message, hearing: HearingReader): boolean {
+    const target = wokenBy(this.store, message);
+    if (target !== "every" && target !== id) return false;
+    const session = this.open().get(id);
+    return session !== undefined && hearing(session) === "woken";
+  }
+
+  private unread(id: string, message: Message, hearing: HearingReader): UnreadSession {
     const session = this.session(id);
-    const isWaiting = state === "active" || state === "submitted";
-    return { ...session, hears_at: !isWaiting ? null : hearsAtTurns(session.host) ? "turn" : "start" };
+    const isWaiting = message.state === "active" || message.state === "submitted";
+    if (!isWaiting) return { ...session, hears_at: null };
+    return { ...session, hears_at: this.isWoken(id, message, hearing) ? "woken" : hearsAtTurns(session.host) ? "turn" : "start" };
   }
 
   private issue(id: string): { id: string; title: string } | null {
@@ -177,7 +193,7 @@ class ThreadReader {
       kind: first.kind as MessageThread["kind"],
       state: first.state!,
       holder: first.heldBy === null ? null : this.session(first.heldBy),
-      holder_gone: isHolderGone(first, (id) => this.open.has(id)),
+      holder_gone: isHolderGone(first, (id) => this.open().has(id)),
       sender: this.party(first.fromSession),
       to: first.toSession === null ? null : this.session(first.toSession),
       about_change: change !== null,
@@ -199,7 +215,7 @@ class ThreadReader {
     return newer === undefined ? null : { id: newer.id, text: newer.body! };
   }
 
-  detail(messages: readonly Message[]): MessageThreadDetail {
+  detail(messages: readonly Message[], hearing: HearingReader): MessageThreadDetail {
     const acts = messages.map((message) => ({ message, sent: this.store.history(message.id)[0]!.id, steps: this.steps(message) }));
     // A change's request is claimed by the event that sends it, so its message and that event share a place, the message first.
     const recorded = [...new Set(acts.flatMap(({ sent, steps }) => [sent, ...steps.map(({ event }) => event)]))].sort();
@@ -216,7 +232,7 @@ class ThreadReader {
           at: message.createdAt,
           ...(message.aboutEvent === null ? { text: message.body!, changed: null } : this.change(message.aboutEvent)),
           read_by: read!.map((id) => ({ ...this.session(id), read_at: readers.readAt.get(id)! })),
-          unread_by: unread!.map((id) => this.unread(id, message)),
+          unread_by: unread!.map((id) => this.unread(id, message, hearing)),
           events: steps.map((step) => {
             const kind = eventKind(step);
             const to = kind === "handed_over" ? (step.heldBy ?? step.to) : undefined;
@@ -289,7 +305,7 @@ export function messageThreads(db: Database, store: Store, signs: SessionSigns, 
 }
 
 /** The thread with its messages, oldest first; null when no thread has this id. */
-export function messageThread(db: Database, store: Store, signs: SessionSigns, id: string): MessageThreadDetail | null {
+export function messageThread(db: Database, store: Store, signs: SessionSigns, hearing: HearingReader, id: string): MessageThreadDetail | null {
   const messages = store.messages.thread(id);
-  return messages.length === 0 ? null : new ThreadReader(db, store, signs, [messages]).detail(messages);
+  return messages.length === 0 ? null : new ThreadReader(db, store, signs, [messages]).detail(messages, hearing);
 }
