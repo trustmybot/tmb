@@ -29,7 +29,9 @@ import {
 } from "../../engine/index.ts";
 import { topicWords } from "../../topic-search.ts";
 import { HttpError } from "../http/index.ts";
-import type { AreasResult, ConceptsResult, DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, Found, FunctionResult, GraphPlace, NodeRef, PassingConcept, SearchResult, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
+import { AreaLinks, type FileEdge, weighed } from "./area-links.ts";
+import type { AreaMapResult, AreaResult, AreasResult, ConceptResult, ConceptsResult, DiagramResult, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, Found, FunctionResult, GraphPlace, NodeRef, PassingConcept, SearchResult, TreeArea, TreeChild, TreeResult } from "./code-graph-types.ts";
+import { conceptLinks } from "./concept-links.ts";
 
 // Functions, not constants: a tmb whose code-graph did not load still loads this file, so it reads none of code-graph's values before a call.
 const kindList = (): string[] => [...FUNCTION_KINDS];
@@ -84,6 +86,24 @@ function conceptsBy(concepts: Concept[], placeOf: (anchor: Anchor) => string): M
   return passing;
 }
 
+/** The names closest to a mistyped one, or every name when none is close. */
+function closestNames(typed: string, entries: readonly { name: string }[]): string[] {
+  const names = entries.map(({ name }) => name);
+  const similar = similarNames(typed, names);
+  return similar.length > 0 ? similar : names;
+}
+
+/** The entry of that name; an unknown one is a 404 with the closest names, under `list`. */
+function namedEntry<T extends { name: string }>(entries: readonly T[], name: string, kind: "area" | "concept", list: "areas" | "concepts"): T {
+  const entry = entries.find((e) => e.name === name);
+  if (entry === undefined) throw new HttpError(404, "not_found", `no ${kind} ${JSON.stringify(name)} in the code graph`, { [list]: closestNames(name, entries) });
+  return entry;
+}
+
+/** Whether a concept has a step, still there, in the area `name`, by the areas `areasAt` gives a file. */
+const hasStepIn = (concept: Concept, name: string, areasAt: (path: string) => Iterable<string>): boolean =>
+  concept.anchors.some((anchor) => anchor.present && [...areasAt(anchor.path)].includes(name));
+
 const filePlace = ({ path }: Anchor): string => path;
 const functionPlace = ({ path, qualifiedName }: Anchor): string => `${path}#${qualifiedName}`;
 
@@ -126,6 +146,19 @@ export class CodeGraphView {
   /** Why a file of a known language holds no symbols, or null when it was parsed. */
   private notParsedReason(file: FileRow): string | null {
     return file.lang === null || file.parsed === 1 ? null : (file.parse_error ?? "not parsed");
+  }
+
+  /** The proven edges between two files, one row per source file, target file and kind. */
+  private fileEdges(): FileEdge[] {
+    const { db, layer } = this;
+    return db
+      .query(
+        `SELECT s.path AS src, d.path AS dst, e.kind, count(*) AS n FROM edges e
+           JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
+          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${edgeKinds().map(() => "?").join(", ")}) AND s.path <> d.path
+          GROUP BY s.path, d.path, e.kind ORDER BY s.path, d.path, e.kind`,
+      )
+      .all(layer, ...edgeKinds()) as FileEdge[];
   }
 
   /** One folder: its subfolders and files, how many functions each holds, and the proven edges between them; at the top folder, the files per language too. */
@@ -177,26 +210,11 @@ export class CodeGraphView {
       .filter((a) => shown.has(a.name))
       .map((a): TreeArea => ({ name: a.name, purpose: a.purpose, parent: a.parent, status: a.status }));
 
-    const edges = db
-      .query(
-        `SELECT s.path AS src, d.path AS dst, e.kind, count(*) AS n FROM edges e
-           JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${edgeKinds().map(() => "?").join(", ")}) AND s.path <> d.path
-          GROUP BY s.path, d.path, e.kind`,
-      )
-      .all(layer, ...edgeKinds()) as { src: string; dst: string; kind: string; n: number }[];
-    const drawn = new Map<string, TreeEdge>();
-    for (const e of edges) {
-      const from = childOf(path, e.src);
-      const to = childOf(path, e.dst);
-      if (from === null || to === null || from === to) continue;
-      const key = `${from}\0${to}`;
-      const edge = drawn.get(key) ?? { from, to, calls: 0, imports: 0 };
-      if (e.kind === "imports") edge.imports += e.n;
-      else edge.calls += e.n;
-      drawn.set(key, edge);
-    }
-    return { path, functions: total, children, edges: [...drawn.values()], areas, languages: path === "." ? languageCounts(db, layer) : [] };
+    const edges = weighed(this.fileEdges(), ({ src, dst }) => {
+      const [from, to] = [childOf(path, src), childOf(path, dst)];
+      return from === null || to === null || from === to ? [] : [[from, to]];
+    });
+    return { path, functions: total, children, edges, areas, languages: path === "." ? languageCounts(db, layer) : [] };
   }
 
   /**
@@ -209,16 +227,8 @@ export class CodeGraphView {
     const areas = areasOf(db, paths);
     const concepts = conceptsBy(listConcepts(db), filePlace);
     const index = new Map(paths.map((p, i) => [p, i]));
-    const rows = db
-      .query(
-        `SELECT s.path AS src, d.path AS dst, e.kind, count(*) AS n FROM edges e
-           JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${edgeKinds().map(() => "?").join(", ")}) AND s.path <> d.path
-          GROUP BY s.path, d.path, e.kind ORDER BY s.path, d.path, e.kind`,
-      )
-      .all(layer, ...edgeKinds()) as { src: string; dst: string; kind: FileEdgeKind; n: number }[];
     const edges: FileGraphEdge[] = [];
-    for (const r of rows) {
+    for (const r of this.fileEdges()) {
       const src = index.get(r.src);
       const dst = index.get(r.dst);
       if (src !== undefined && dst !== undefined) edges.push({ src, dst, kind: r.kind, weight: r.n });
@@ -355,9 +365,7 @@ export class CodeGraphView {
       return this.found(words, area);
     } catch (error) {
       if (area === undefined || !(error instanceof HandlerError) || error.code !== "not_found") throw error;
-      const names = listAreas(this.db).map(({ name }) => name);
-      const similar = similarNames(area, names);
-      throw new HttpError(404, error.code, error.message, { areas: similar.length > 0 ? similar : names });
+      throw new HttpError(404, error.code, error.message, { areas: closestNames(area, listAreas(this.db)) });
     }
   }
 
@@ -429,9 +437,71 @@ export class CodeGraphView {
           status: a.status,
           statusReason: a.statusReason,
           files: a.files,
-          concepts: concepts.filter((c) => c.anchors.some((anchor) => anchor.present && areasByPath.get(anchor.path)?.includes(a.name))).map(({ name, kind }) => ({ name, kind })),
+          concepts: concepts.filter((c) => hasStepIn(c, a.name, (path) => areasByPath.get(path) ?? [])).map(({ name, kind }) => ({ name, kind })),
         })),
     };
+  }
+
+  /** The areas with their concepts and the areas of every file, which the area map and one area read alike. */
+  private areaLinks() {
+    const { db, layer } = this;
+    const files = db.query("SELECT path, lane FROM files WHERE layer = ? ORDER BY path").all(layer) as { path: string; lane: string }[];
+    const productFiles = files.filter(({ lane }) => lane !== "test").map(({ path }) => path);
+    const areas = listAreas(db);
+    return { areas, concepts: listConcepts(db), testFiles: files.length - productFiles.length, links: new AreaLinks(areas, productFiles, areasOf(db, files.map(({ path }) => path))) };
+  }
+
+  /** The top areas and the links between them, over product files only. */
+  areaMap(): AreaMapResult {
+    const { areas, concepts, testFiles, links } = this.areaLinks();
+    return {
+      areas: areas
+        .filter(({ name }) => links.isTop(name))
+        .map(({ name, purpose, status }) => ({
+          name,
+          purpose,
+          files: links.filesIn(name).length,
+          status,
+          concepts: concepts.filter((c) => hasStepIn(c, name, (path) => links.areasAt(path))).length,
+        })),
+      links: links.betweenTops(this.fileEdges()),
+      testFiles,
+      unplaced: links.unplaced(),
+      toUpdate: { areas: areas.filter(({ status }) => status !== "ok").length, concepts: concepts.filter(({ status }) => status !== "verified").length },
+    };
+  }
+
+  /** One area: what uses it, what it uses, and the concepts, areas and product files it holds. */
+  area(name: string): AreaResult {
+    const { areas, concepts, links } = this.areaLinks();
+    const { purpose, parent, status, statusReason } = namedEntry(areas, name, "area", "areas");
+    const paths = links.filesIn(name);
+    const placeOf = new Map(paths.map((path, i) => [path, i]));
+    const placesOf = (held: Iterable<string>) => [...new Set(held)].flatMap((path) => placeOf.get(path) ?? []).sort((a, b) => a - b);
+    const smaller = areas.filter((a) => a.parent === name);
+    const { usedBy, uses } = links.around(name, this.fileEdges());
+    const withPlaces = (link: (typeof uses)[number]) => ({ ...link, files: placesOf(link.files) });
+    return {
+      name,
+      purpose,
+      parent,
+      status,
+      statusReason,
+      concepts: concepts.filter((c) => hasStepIn(c, name, (path) => links.areasAt(path))).map((c) => ({ name: c.name, kind: c.kind, body: c.body, status: c.status, files: placesOf(c.anchors.flatMap(({ path, present }) => (present ? [path] : []))) })),
+      areas: smaller.map((a) => ({ name: a.name, purpose: a.purpose })),
+      files: paths.map((path) => {
+        const holding = links.areasAt(path);
+        return { path, areas: smaller.flatMap((a) => (holding.has(a.name) ? [a.name] : [])) };
+      }),
+      usedBy: usedBy.map(withPlaces),
+      uses: uses.map(withPlaces),
+    };
+  }
+
+  /** One concept as `concepts` gives it, with its steps' symbols, the calls among them and the product functions around it. */
+  concept(name: string): ConceptResult {
+    const entry = namedEntry(this.concepts().concepts, name, "concept", "concepts");
+    return { ...entry, ...conceptLinks(this.db, this.layer, entry.steps) };
   }
 
   /** The project's flows and rules, each with its steps in the order stored and the main areas they touch, and whether the graph holds its design page. */

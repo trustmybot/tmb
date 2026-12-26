@@ -47,7 +47,7 @@ const SCANNED = ["views", "shared", "ui"].flatMap((dir) => sources(path.join(WEB
 describe("the views, shared pieces and ui take every colour and radius from the skin", () => {
   test("the scan reads the code graph's views, the issue and task pages, and the shared pieces", () => {
     const names = SCANNED.map((f) => path.relative(WEB, f));
-    for (const name of ["views/code/DepGraph.tsx", "views/code/FolderTreemap.tsx", "views/issues/Timeline.tsx", "views/tasks/TaskPage.tsx", "shared/Avatar.tsx", "ui/DigitalRain.tsx"]) {
+    for (const name of ["views/code/DepGraph.tsx", "views/code/FolderTreemap.tsx", "views/issues/Comments.tsx", "views/tasks/TaskPage.tsx", "shared/Avatar.tsx", "ui/DigitalRain.tsx"]) {
       expect(names).toContain(name);
     }
   });
@@ -130,7 +130,7 @@ describe("the code graph's colours come from one named palette with a day and a 
     expect(languageSwatch(99)).toBe(LANGUAGE_SWATCHES.at(-1));
   });
 
-  test("the dependency graph names each language beside its swatch and each edge kind beside its line style", async () => {
+  test("the file graph names each language beside its swatch and each edge kind beside its line style", async () => {
     global.window = { location: { hash: "#/code" }, addEventListener() {}, removeEventListener() {} };
     const { DepGraph } = await import(path.join(CODE, "DepGraph.tsx"));
     const { graphQuery } = await import(path.join(CODE, "navigation.tsx"));

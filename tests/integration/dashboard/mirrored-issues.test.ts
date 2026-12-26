@@ -1,6 +1,6 @@
 // The user closes a mirrored issue or picks its milestone on the dashboard: the remote takes it first, or the change is
 // refused with the reason and the record is unchanged. The remote here is a stand-in: no network.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -92,7 +92,7 @@ async function save(route: "edit" | "close" | "reopen", change: Record<string, u
   const api = (path: string, init?: RequestInit) => fetch(new URL(`api/${path}`, dashboard!.url), init);
   const token = ((await (await api("token")).json()) as any).token as string;
   const issue = ((await (await api(`issues/${issueId}`)).json()) as any).issue;
-  const res = await api(`issues/${issueId}/${route}`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ ...change, updated_at: issue.updated_at }) });
+  const res = await api(`issues/${issueId}/${route}`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: issue.updated_at, ...change }) });
   return { status: res.status, body: await res.json() };
 }
 
@@ -191,6 +191,44 @@ test("a close of an issue whose update time was never read is a conflict, and th
   expect(remote.sent).toEqual([]);
   expect((await save("close", { replace_remote: { state: first.body.conflicts[0].token } })).status).toBe(200);
   expect(held()).toMatchObject({ issue: { state: "closed" }, remoteUpdatedAt: null });
+});
+
+describe("an edit over an issue that moved on since the page read it", () => {
+  const OLD = { updated_at: "2020-01-01T00:00:00Z" };
+  const local = () => onRecord((store) => (issueId = store.createIssue({ kind: "human" }, { title: "Local", body: "One\nTwo\nThree", assignees: ["zax"] })));
+  const base = { body: "One\nTwo\nThree" };
+  const body = "Mine\nTwo\nThree";
+
+  beforeEach(() => {
+    local();
+    dashboard = startDashboard({ projectDir: project, port: 0 });
+  });
+
+  test("is taken where every field it sets is named in base, and merged", async () => {
+    onRecord((store) => store.updateIssue(SYNCER, issueId, { body: "One\nTwo\nTheirs", assignees: ["zax", "ann"] }));
+    expect((await save("edit", { ...OLD, body, base })).status).toBe(200);
+    expect(held().issue.body).toBe("Mine\nTwo\nTheirs");
+    expect((await save("edit", { ...OLD, body: "My own\nTwo\nThree", assignees: ["zax", "mona"], base: { body, assignees: ["zax"] } })).status).toBe(200);
+    expect(held().issue).toMatchObject({ body: "My own\nTwo\nTheirs", assignees: ["zax", "ann", "mona"] });
+  });
+
+  test.each([
+    ["no base", { body }],
+    ["a title beside it", { body, base, title: "Mine" }],
+    ["a milestone beside it", { body, base, milestone: "" }],
+    ["a status beside it", { body, base, status: "in_progress" }],
+    ["a link beside it", { body, base, unlink: [{ kind: "parent", target: "x" }] }],
+    ["a list with no base of its own beside it", { body, base, assignees: [] }],
+    ["a base that is no object", { body, base: "body" }],
+    ["an empty base", { body, base: {} }],
+  ])("is refused as stale with %s, and nothing is written", async (_, change) => {
+    expect(await save("edit", { ...OLD, ...change })).toMatchObject({ status: 409, body: { error: "stale" } });
+    expect(held().issue).toMatchObject({ title: "Local", body: base.body, assignees: ["zax"] });
+  });
+
+  test("still has to name the updated_at the page read", async () => {
+    expect(await save("edit", { updated_at: undefined, body, base })).toMatchObject({ status: 400, body: { error: "invalid_input" } });
+  });
 });
 
 const pageOf = async () => (await fetch(new URL(`api/issues/${issueId}`, dashboard!.url)).then((res) => res.json())) as any;

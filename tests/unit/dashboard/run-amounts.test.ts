@@ -402,10 +402,10 @@ describe("a task's page", () => {
     run({ lines: [line(3.7095988, { prices: [1, 2] })], missing: [EARLY] }, id);
     run(null, id);
     const page = pageOf(id);
-    expect(textOf(page.slice(0, page.indexOf("Tasks are written by the planner")))).toContain("USD 3.71 est. partial, 1 of 2 runs");
+    expect(textOf(page.slice(0, page.indexOf("Tasks are written by the planner")))).toContain("USD 3.71 est. (partial, 1 of 2 runs, 1 not priced)");
     expect(page).toContain('title="USD 3.7095988\nAn estimate: these tokens at the vendor&#x27;s list prices. How this run was billed is not known.\n10 Dec 2026: no price published before 22 Dec 2026 for opus"');
     const [first, second] = [...page.matchAll(/<li[^>]*data-timeline="work".*?<\/details>/gs)].map(([entry]) => entry);
-    expect(textOf(/<summary.*?<\/summary>/s.exec(first!)![0])).toEndWith("tokens not measured · USD 3.71 est. partial");
+    expect(textOf(/<summary.*?<\/summary>/s.exec(first!)![0])).toEndWith("tokens not measured · USD 3.71 est. (partial)");
     expect([...first!.matchAll(/<tr data-price.*?<\/tr>/gs)].map(([row]) => textOf(row))).toEqual(["opus input USD 4.00 22 Dec 2026", "opus cache write, kept 1h USD 0.075 22 Dec 2026"]);
     expect(first).toContain("10 Dec 2026: no price published before 22 Dec 2026 for opus</li>");
     expect(second).not.toContain("USD");
