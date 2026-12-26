@@ -159,7 +159,8 @@ async function roleStart(model: string, env: Record<string, string | undefined> 
   const out: string[] = [];
   const err: string[] = [];
   const spawned: (readonly string[])[] = [];
-  registerRoleCommand("host-a", () => ({ argv: [process.execPath, "-e", ""] }));
+  // Reads its prompt to the end, as a host does: one that ends before spawn returns gives this runtime no exit event.
+  registerRoleCommand("host-a", () => ({ argv: [process.execPath, "-e", "process.stdin.resume()"] }));
   const hostSessionId = `role-${model}`;
   const reading = { report: { hostSessionId, error: null }, answer: "Counted.", model, provider: "anthropic", usage: [splitUsage(model)], tools: null, nestedTools: null };
   // The host's session claims its run before the process ends, as its own hooks do.
