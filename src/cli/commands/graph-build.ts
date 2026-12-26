@@ -43,9 +43,20 @@ export async function buildGraphs(context: ProjectContext, options: GraphBuildOp
   }
   const { store } = opened;
   try {
-    const { claimed, waited } = await waitForClaim(path.join(projectDir, PROJECT_DIR_NAME));
+    const planned = () => {
+      const repos = reposToBuild(projectDir, store, options.repo);
+      return typeof repos === "string" ? repos : new Build(projectDir, store, repos, options, output);
+    };
+    const { claimed, waited } = await waitForClaim(path.join(projectDir, PROJECT_DIR_NAME), () => {
+      const build = planned();
+      return typeof build === "string" ? [] : build.due(!options.rebuild);
+    });
     try {
-      return await new Build(projectDir, store, claimed, { ...options, unlessCurrent: options.behind === true || (waited && !options.rebuild) }, output).run();
+      // Read again, as a wait can take minutes and the settings may have changed meanwhile.
+      const build = planned();
+      if (typeof build !== "string") return await build.run(claimed, options.behind === true || (waited && !options.rebuild));
+      output.err(build);
+      return 1;
     } finally {
       claimed.release();
     }
@@ -54,35 +65,42 @@ export async function buildGraphs(context: ProjectContext, options: GraphBuildOp
   }
 }
 
-/** One run of the build, by the process that holds the claim. */
+/** The repo of a single-repo project, a workspace's working repos or the one of them `named`; or why `named` is none. */
+function reposToBuild(projectDir: string, store: Store, named: string | undefined): Repo | Repo[] | string {
+  const repos = workspaceRepos(store);
+  if (repos === null) return named === undefined ? repoOfRow(store, projectDir, { repo: null }) : "this project is one repo, so --repo names none";
+  const working = workingRepos(repos);
+  if (named !== undefined && !working.includes(named)) return `no repo ${JSON.stringify(named)} in this workspace; its repos are ${working.join(", ")}`;
+  return (named === undefined ? working : [named]).map((name) => repoOfRow(store, projectDir, { repo: name }));
+}
+
+/** One run of the build of a single-repo project's repo, or of a workspace's `repos`. */
 class Build {
   constructor(
     private readonly projectDir: string,
     private readonly store: Store,
-    private readonly claimed: Claim,
-    private readonly options: GraphBuildOptions & { readonly unlessCurrent: boolean },
+    private readonly repos: Repo | Repo[],
+    private readonly options: GraphBuildOptions,
     private readonly output: ProjectContext["output"],
   ) {}
 
-  async run(): Promise<number> {
-    const { projectDir, store, output } = this;
-    const { repo: named } = this.options;
+  /** The repos this run builds as they stand now; with `unlessCurrent`, none whose graph is current. */
+  due(unlessCurrent: boolean): Repo[] {
+    return [this.repos].flat().filter((repo) => this.whyLeft(repo, unlessCurrent) === null);
+  }
+
+  /** Builds under the claim `claimed`; with `unlessCurrent`, leaves a repo whose graph is current when its turn comes. */
+  async run(claimed: Claim, unlessCurrent: boolean): Promise<number> {
+    const { output, repos } = this;
     const answer = (outcome: unknown) => output.out(JSON.stringify(outcome, null, 2));
-    const repos = workspaceRepos(store);
-    if (repos !== null) {
-      const working = workingRepos(repos);
-      if (named !== undefined && !working.includes(named)) {
-        output.err(`no repo ${JSON.stringify(named)} in this workspace; its repos are ${working.join(", ")}`);
-        return 1;
-      }
+    if (Array.isArray(repos)) {
       // Each repo is indexed on its own; one that cannot be indexed yet says why, and the run goes on.
       const all: unknown[] = [];
       let failed = false;
-      const turns = (named === undefined ? working : [named]).map((name) => repoOfRow(store, projectDir, { repo: name }));
-      this.claimed.queued(turns.filter((repo) => this.whyLeft(repo) === null));
-      for (const repo of turns) {
+      claimed.queued(this.due(unlessCurrent));
+      for (const repo of repos) {
         try {
-          all.push(await this.build(repo));
+          all.push(await this.build(repo, claimed, unlessCurrent));
         } catch (error) {
           // A graph file that cannot be read fails its own repo, never the run.
           failed = true;
@@ -92,12 +110,8 @@ class Build {
       answer(all);
       return failed ? 1 : 0;
     }
-    if (named !== undefined) {
-      output.err("this project is one repo, so --repo names none");
-      return 1;
-    }
     try {
-      answer(await this.build(repoOfRow(store, projectDir, { repo: null })));
+      answer(await this.build(repos, claimed, unlessCurrent));
       return 0;
     } catch (error) {
       if (!(error instanceof HandlerError)) throw error;
@@ -108,12 +122,12 @@ class Build {
   }
 
   /** One repo's outcome; throws why its build failed. */
-  private async build(repo: Repo): Promise<unknown> {
-    const left = this.whyLeft(repo);
+  private async build(repo: Repo, claimed: Claim, unlessCurrent: boolean): Promise<unknown> {
+    const left = this.whyLeft(repo, unlessCurrent);
     if (left !== null) return left;
     const { rebuild } = this.options;
     try {
-      return await buildClaimed(this.projectDir, this.store, repo, this.claimed, { rebuild, installTools: true });
+      return await buildClaimed(this.projectDir, this.store, repo, claimed, { rebuild, installTools: true });
     } catch (error) {
       if (error instanceof LeftToNewerReader) return { repo: repo.name, skipped: cleanMessageOf(error) };
       throw error;
@@ -121,9 +135,9 @@ class Build {
   }
 
   /** The outcome of a repo this run builds nothing for as it stands now, else null. */
-  private whyLeft(repo: Repo): unknown {
+  private whyLeft(repo: Repo, unlessCurrent: boolean): unknown {
     if (hasNoCommit(repo.dir)) return { repo: repo.name, skipped: NO_COMMIT };
-    if (!this.options.unlessCurrent) return null;
+    if (!unlessCurrent) return null;
     const standing = baseGraphStanding(this.projectDir, this.store, repo);
     if (standing.kind === "left" || standing.kind === "unbuildable") return { repo: repo.name, skipped: standing.said };
     if (standing.kind !== "current") return null;

@@ -1,7 +1,7 @@
 // A repo with no code graph (2_ONBOARD.md, "Until the first graph is there"): a lookup builds none and
 // says at once whether one is being built, and the planner's session start tells of it.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BASE_LAYER, graphDbPath, layerRow, listAreas, openGraphDb } from "../../../../src/engine/graph/index.ts";
@@ -93,15 +93,16 @@ describe("while its first build runs or waits in the queue", () => {
   });
 });
 
-test("work goes on without a graph, unless its first build failed and nothing builds it", async () => {
+test("work goes on without a graph, a failed first build or not, and stops for a damaged graph file", async () => {
   const repo = resolveRepo(store, project, undefined);
   expect(await graphFault(project, store, repo)).toBeNull();
   recordFirstBuild(project, null, "the disk is full");
-  expect((await graphFault(project, store, repo))?.message).toContain("the disk is full");
-  const held = claim(folder, Date.now)!;
-  held.building(repo);
   expect(await graphFault(project, store, repo)).toBeNull();
+  expect((await asyncRefusal(find)).message).toContain("the disk is full");
   expect(existsSync(graphDbPath(project))).toBe(false);
+  mkdirSync(path.dirname(graphDbPath(project)), { recursive: true });
+  writeFileSync(graphDbPath(project), "not a database at all ".repeat(200));
+  expect((await graphFault(project, store, repo))?.message).toContain("is damaged");
 });
 
 test("a graph of an older schema is there: the lookup upgrades it and keeps what is written in it", async () => {
@@ -138,12 +139,57 @@ describe("the claim handed to the process just started", () => {
     writeFileSync(claimFile(), other);
     handClaim(folder, GONE, PROJECT);
     expect(readFileSync(claimFile(), "utf8")).toBe(other);
-    const waiting = waitForClaim(folder);
+    const waiting = waitForClaim(folder, () => []);
     await Bun.sleep(300);
     rmSync(claimFile());
     const { claimed, waited } = await waiting;
     expect(waited).toBe(true);
     claimed.release();
+  });
+});
+
+describe("a process that waits for another's claim", () => {
+  /** The claim of a running process that builds nothing named, and a child that runs until it is killed. */
+  let other: ReturnType<typeof Bun.spawn>;
+  const claimFile = () => path.join(folder, "graph-tools.claim");
+  const waitingFiles = () => readdirSync(folder).filter((name) => name.startsWith("graph-tools.waiting"));
+  beforeEach(() => {
+    other = Bun.spawn(["sleep", "60"]);
+    writeFileSync(claimFile(), JSON.stringify({ pid: process.ppid, at: new Date().toISOString() }));
+  });
+  afterEach(() => other.kill());
+
+  test("handed to it, its repos count as being built until it dies", async () => {
+    handClaim(folder, other.pid, [{ name: "a" }]);
+    expect(["a", "b"].map((repo) => isBuilding(project, repo))).toEqual([true, false]);
+    other.kill();
+    await other.exited;
+    expect(isBuilding(project, "a")).toBe(false);
+  });
+
+  test("by its own word, its repos count while it waits and once it has the claim, and nothing is left after", async () => {
+    handClaim(folder, other.pid, [{ name: "gone" }]);
+    other.kill();
+    await other.exited;
+    const waiting = waitForClaim(folder, () => [{ name: "a" }]);
+    expect(isBuilding(project, "a")).toBe(true);
+    rmSync(claimFile());
+    const { claimed } = await waiting;
+    expect(isBuilding(project, "a")).toBe(true);
+    expect(waitingFiles()).toEqual([]);
+    claimed.building({ name: "a" });
+    claimed.building(null);
+    expect(isBuilding(project, "a")).toBe(false);
+    // init, slower than this process, enters it as waiting although it holds the claim.
+    handClaim(folder, process.pid, [{ name: "a" }]);
+    expect(isBuilding(project, "a")).toBe(false);
+    claimed.release();
+    expect(waitingFiles()).toEqual([]);
+  });
+
+  test("an entry written before the process of its id started counts for nothing", () => {
+    writeFileSync(path.join(folder, `graph-tools.waiting.${process.pid}`), JSON.stringify({ pid: process.pid, at: new Date(performance.timeOrigin - 60_000).toISOString(), queued: ["a"] }));
+    expect(isBuilding(project, "a")).toBe(false);
   });
 });
 

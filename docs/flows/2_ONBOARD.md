@@ -75,7 +75,7 @@ One line names the repos the process builds, and `tmb doctor` shows each graph's
 - **Example 1.** A new workspace of two repos: init names both, says a first graph can take minutes, and ends in seconds.
 - **Example 2.** A workspace of three repos is set up, and one has new commits. Init run again names the two current graphs, says the third is updated in the background, and ends in seconds.
 - **Edge case.** The background process cannot be started. Init builds those graphs while it waits.
-- **Edge case.** A tool server is already building this project's graphs. The process waits for it, then builds only what is still missing or behind.
+- **Edge case.** Another process, such as an earlier init's, the dashboard's or a tool server, is already building this project's graphs. The new process waits for it, then builds only what is still missing or behind. Its repos count as being built from init's end on, unless it dies.
 - **Edge case.** A graph that is there misses a language's tool. Init does not wait for the install: the background build of a graph that is behind installs it, and for a current graph the tool server does, in the background. With `TMB_NO_UPDATE=1` the tool server installs nothing, so for a current graph the user runs `tmb tools install`.
 
 ### Until the first graph is there
@@ -84,13 +84,13 @@ One line names the repos the process builds, and `tmb doctor` shows each graph's
 
 | The first build | What a lookup and the session start say |
 |---|---|
-| Running, or queued in the running process | The graph is being built for the first time; look it up again later |
+| Running, or queued in the running process or in one that waits for it | The graph is being built for the first time; look it up again later |
 | Not under way | The repo has no code graph and nothing is building it. The planner asks the user whether to build it now; `tmb init`, run again, starts the build in the background |
 
 - **Example.** A session opens in a repo that was never indexed. The planner says so in its first answer and asks. On the user's yes it runs `tmb init` and works on.
 - **Edge case.** The first build failed. The second case, the session start and `tmb doctor` give the reason until a build succeeds. It never stops a build the user asks for.
 - **Edge case.** A graph that is only behind is still brought forward by the lookup itself.
-- **Edge case.** `task_start` and a review brief go on without a graph. After a failed first build they [are refused](../architecture/ENGINE.md#a-code-graph-that-cannot-be-built).
+- **Edge case.** `task_start` and a review brief go on without a graph, also after a failed first build. A graph file that is there but cannot be used [refuses them](../architecture/ENGINE.md#a-code-graph-that-cannot-be-built).
 
 ## A repo with no commit
 

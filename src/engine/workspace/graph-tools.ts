@@ -45,7 +45,7 @@ type Named = string | undefined;
 /**
  * Installs the tools the project's graphs miss and rebuilds those base layers, and rebuilds one built while a
  * tool was missing or could not run that is found now. A repo with no graph yet is waited for until its
- * first build ends, or the session does. One process per project does the work at a time; a build that does
+ * first build ends, and a claim another process holds until it is free, or the session ends. One process per project does the work at a time; a build that does
  * not get a repo its tools is kept with its reason and not tried again for the same cause for 24 hours.
  * Never throws.
  */
@@ -100,7 +100,7 @@ function isIndexed(projectDir: string, repo: Named): boolean {
 
 /**
  * One pass over the repos `only` names, every working repo when null, under the project's claim. Returns
- * those still to be waited for: each with no graph yet, and all of `only` while another process holds the claim.
+ * those still to be waited for: each with no graph yet, and all of them while another process holds the claim.
  */
 async function bringRepos(projectDir: string, places: CopyPlaces, options: GraphToolsOptions, log: (line: string) => void, only: Named[] | null): Promise<Named[]> {
   const opened = openProjectStore(projectDir, { create: false });
@@ -108,12 +108,13 @@ async function bringRepos(projectDir: string, places: CopyPlaces, options: Graph
   const { store } = opened;
   try {
     const folder = path.join(projectDir, PROJECT_DIR_NAME);
+    const names = workspaceRepos(store);
+    const turns = only ?? (names === null ? [undefined] : workingRepos(names));
     const claimed = claim(folder, options.now ?? Date.now);
-    if (claimed === null) return only ?? [];
+    if (claimed === null) return turns;
     const waiting: Named[] = [];
     try {
-      const names = workspaceRepos(store);
-      for (const name of only ?? (names === null ? [undefined] : workingRepos(names))) {
+      for (const name of turns) {
         if (options.ended?.aborted === true) break;
         try {
           const repo = resolveRepo(store, projectDir, name);

@@ -7,6 +7,7 @@ import * as graph from "../../../../../src/engine/graph/index.ts";
 import { indexProject, writeSetting } from "../../../../../src/engine/index.ts";
 import { issueCreate, issueGet, issueUpdate, OPERATIONS, runTool, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { graphFault } from "../../../../../src/engine/workspace/index.ts";
+import { recordFirstBuild } from "../../../../../src/engine/workspace/graph-tools-state.ts";
 import { resolveRepo } from "../../../../../src/engine/workspace/repos.ts";
 import { chooseCodeGraph } from "../../../../lib/code-graph-release.ts";
 import { git } from "../../../../lib/git.ts";
@@ -111,6 +112,14 @@ test("a graph file of a newer schema, with the code-graph in use chosen by name:
 });
 
 describe("what refuses nothing", () => {
+  test("a missing graph whose first build failed: task_start and the review brief go on", async () => {
+    recordFirstBuild(project, null, "the disk is full");
+    expect((await asyncRefusal(lookup)).message).toContain("the disk is full");
+    const started = (await taskStartTool()()) as { id: string };
+    expect(store.getTask(started.id)!.state).toBe("in_progress");
+    expect((await brief(REVIEWER)).blockedBy).toBeUndefined();
+  });
+
   test("a graph resolved by name, and a layer a newer reader wrote", async () => {
     await indexProject(project, store, { rebuild: false });
     writeSetting(store, HUMAN, "graph_resolution", "name-based");

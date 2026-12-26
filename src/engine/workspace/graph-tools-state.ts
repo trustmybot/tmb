@@ -1,23 +1,28 @@
 // What the background builds of the code graph keep in the project's data folder: the claim of the one
-// process that builds now, and the builds that did not get a repo its tools or its first graph. The
+// process that builds now, an entry for each process that waits for it, and the builds that did not get a repo its tools or its first graph. The
 // install of language tools (graph-tools.ts) and every build a command makes (claimed-build.ts) write
-// both; what speaks of a missing tool (tool-gaps.ts) or a missing graph (missing-graph.ts) reads them.
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+// them; what speaks of a missing tool (tool-gaps.ts) or a missing graph (missing-graph.ts) reads them.
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { PROJECT_DIR_NAME } from "../platform/index.ts";
+import { isProcessGone, isProcessRunning, PROJECT_DIR_NAME } from "../platform/index.ts";
 
 /** The claim of the one process that builds a project's graphs, in its data folder. */
 const CLAIM_FILE = "graph-tools.claim";
+/** What a process that waits for the claim will build: one file per process, named by its id, so no two write the same. */
+const WAITING_FILE = /^graph-tools\.waiting\.\d+$/;
+const waitingFile = (folder: string, pid: number): string => path.join(folder, `graph-tools.waiting.${pid}`);
 /** The builds that did not get a repo its tools or its first graph, in the project's data folder. */
 const RECORD_FILE = "graph-tools.json";
 /** How long a failed cause is not tried again. */
 export const RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
-/** A claim older than this is taken over although its process id runs: the system gave the id to another process. */
+/** A claim older than this is taken over although its process id runs: the system may not say when that process started. */
 const CLAIM_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** A claim that cannot be read is another process's write in progress for at most this long. */
 const CLAIM_WRITE_MS = 60 * 1000;
 /** How often a build looks again at a claim another process holds. */
 const CLAIM_POLL_MS = 200;
+/** How often a build asks again whether an unchanged claim of a running id is that process's own, which starts a command. */
+const CLAIM_RECHECK_MS = 5000;
 /** The cause of a kept failure that left a repo with no graph at all; every other cause is a language tool's. */
 const FIRST_BUILD = "first build";
 
@@ -36,21 +41,24 @@ export type Claim = {
   release(): void;
 };
 
-/** What a claim's file says. `handed`: another process wrote it for `pid`, which takes it over as its own. */
+/** What a claim's file, or a waiting process's, says. `handed`: another process wrote it for `pid`, which takes it over as its own. */
 type Held = { pid: number; at: string; repo?: string; queued?: string[]; handed?: true };
 
 /**
  * Claims the project for this process: a file with its id and the time. Returns null while another
  * running process holds it or is taking it over; a claim whose process is gone is taken over, and one
- * handed to this process is taken with the queue it names.
+ * handed to this process is taken with the queue it names, as is the queue this process waited with.
  */
 export function claim(folder: string, now: () => number): Claim | null {
   const file = path.join(folder, CLAIM_FILE);
-  const handed = handedToThis(readText(file));
-  let held: Held = { pid: process.pid, at: new Date(now()).toISOString(), ...(handed === null ? {} : { queued: handed.queued }) };
+  const handed = handedToThis(file);
+  const queued = (handed ?? waitingFiles(folder).map(entryOfThis).find((entry) => entry !== null))?.queued;
+  let held: Held = { pid: process.pid, at: new Date(now()).toISOString(), ...(queued === undefined ? {} : { queued }) };
   let mine = JSON.stringify(held);
   if (handed !== null) replace(file, mine);
   else if (!take(folder, mine, now)) return null;
+  // Only now that the claim names their repos, so a reader finds them in one or the other.
+  clearWaiting(folder);
   const say = (next: Held) => {
     if (readText(file) !== mine) return;
     held = next;
@@ -65,35 +73,76 @@ export function claim(folder: string, now: () => number): Claim | null {
     },
     queued: (repos) => say({ ...held, queued: repos.map(({ name }) => keyOf(name)) }),
     release() {
+      // init may have written this process's waiting entry after it took the claim.
+      clearWaiting(folder);
       if (readText(file) === mine) rmSync(file, { force: true });
     },
   };
 }
 
-/** The project's claim for this process once no other holds it, and whether another did meanwhile. */
-export async function waitForClaim(folder: string, now: () => number = Date.now): Promise<{ claimed: Claim; waited: boolean }> {
-  for (let waited = false; ; waited = true) {
-    const claimed = claim(folder, now);
-    if (claimed !== null) return { claimed, waited };
-    await new Promise((resolve) => setTimeout(resolve, CLAIM_POLL_MS));
+/** The waiting entry in `file` when this process wrote it or it was handed to it; else null. */
+function entryOfThis(file: string): Held | null {
+  const text = readText(file);
+  const entry = heldIn(text);
+  return entry?.pid === process.pid && holds(file, text!, Date.now()) ? entry : handedToThis(file);
+}
+
+/** Removes the waiting entries of this process, and those of processes that are gone. */
+function clearWaiting(folder: string): void {
+  for (const file of waitingFiles(folder)) {
+    const text = readText(file);
+    if (text !== null && (entryOfThis(file) !== null || !holds(file, text, Date.now()))) rmSync(file, { force: true });
+  }
+}
+
+function waitingFiles(folder: string): string[] {
+  try {
+    return readdirSync(folder).filter((name) => WAITING_FILE.test(name)).map((name) => path.join(folder, name));
+  } catch {
+    return [];
   }
 }
 
 /**
- * Claims the project for the process `pid`, just started to build `repos`, so they count as being built
- * before it is up. Does nothing while another running process holds the claim, which `pid` then waits for.
+ * The project's claim for this process once no other holds it, and whether another did meanwhile. While
+ * it waits, the repos `toBuild` names, asked only then, count as being built.
  */
-export function handClaim(folder: string, pid: number, repos: readonly { name: string | null }[], now: () => number = Date.now): void {
-  const held: Held = { pid, at: new Date(now()).toISOString(), queued: repos.map(({ name }) => keyOf(name)), handed: true };
-  take(folder, JSON.stringify(held), now);
+export async function waitForClaim(folder: string, toBuild: () => readonly { name: string | null }[]): Promise<{ claimed: Claim; waited: boolean }> {
+  const file = path.join(folder, CLAIM_FILE);
+  for (let waited = false; ; waited = true) {
+    const claimed = claim(folder, Date.now);
+    if (claimed !== null) return { claimed, waited };
+    if (!waited) replace(waitingFile(folder, process.pid), JSON.stringify(heldFor(process.pid, toBuild(), Date.now)));
+    const seen = readText(file);
+    const recheckAt = Date.now() + CLAIM_RECHECK_MS;
+    do await new Promise((resolve) => setTimeout(resolve, CLAIM_POLL_MS));
+    while (Date.now() < recheckAt && seen !== null && readText(file) === seen && isProcessRunning(heldIn(seen)?.pid ?? 0));
+  }
 }
 
-/** The claim `text` when it was handed to this process, or to the one that started it, as a launcher may stand between; else null. */
-function handedToThis(text: string | null): Held | null {
+const heldFor = (pid: number, repos: readonly { name: string | null }[], now: () => number): Held => ({ pid, at: new Date(now()).toISOString(), queued: repos.map(({ name }) => keyOf(name)) });
+
+/**
+ * Claims the project for the process `pid`, just started to build `repos`, so they count as being built
+ * before it is up. While another running process holds the claim, `pid` is entered as waiting for it.
+ */
+export function handClaim(folder: string, pid: number, repos: readonly { name: string | null }[], now: () => number = Date.now): void {
+  const mine = JSON.stringify({ ...heldFor(pid, repos, now), handed: true } satisfies Held);
+  if (!take(folder, mine, now)) replace(waitingFile(folder, pid), mine);
+}
+
+/** What `file` says when it was handed to this process, or to the one that started it, as a launcher may stand between; else null. */
+function handedToThis(file: string): Held | null {
+  const text = readText(file);
+  const held = heldIn(text);
+  return held?.handed === true && (held.pid === process.pid || held.pid === process.ppid) && holds(file, text!, Date.now()) ? held : null;
+}
+
+/** What the text of a claim or a waiting entry says; null when there is none, or it is half written. */
+function heldIn(text: string | null): Held | null {
   if (text === null) return null;
   try {
-    const held = JSON.parse(text) as Held;
-    return held.handed === true && (held.pid === process.pid || held.pid === process.ppid) ? held : null;
+    return JSON.parse(text) as Held;
   } catch {
     return null;
   }
@@ -149,40 +198,34 @@ function takeOver(file: string, held: string, mine: string): boolean {
   }
 }
 
-/** Whether a running process builds the repo's graph now, or does so after the one it builds. */
+/** Whether a running process builds the repo's graph now, does so after the one it builds, or waits for the claim to do so. */
 export function isBuilding(projectDir: string, repo: string | null): boolean {
-  const file = path.join(projectDir, PROJECT_DIR_NAME, CLAIM_FILE);
-  const held = readText(file);
-  if (held === null) return false;
-  try {
-    const { repo: now, queued = [] } = JSON.parse(held) as Held;
-    return (now === keyOf(repo) || queued.includes(keyOf(repo))) && holds(file, held, Date.now());
-  } catch {
-    return false;
-  }
+  const folder = path.join(projectDir, PROJECT_DIR_NAME);
+  const read = (file: string) => {
+    const text = readText(file);
+    return { file, text, held: heldIn(text) };
+  };
+  // The waiting first: a process that takes the claim removes its entry after, so one of the two names its repos.
+  const waiting = waitingFiles(folder).map(read);
+  const claimed = read(path.join(folder, CLAIM_FILE));
+  // The holder's claim says what it still builds, whatever a waiting entry of its own left behind says.
+  return [claimed, ...waiting.filter(({ held }) => held?.pid !== claimed.held?.pid)].some(
+    ({ file, text, held }) => held !== null && (held.repo === keyOf(repo) || held.queued?.includes(keyOf(repo)) === true) && holds(file, text!, Date.now()),
+  );
 }
 
-/** Whether the claim `held`, read from `file`, is a running process's. */
+/** Whether the claim or waiting entry `held`, read from `file`, is a running process's: one that started before it was written, as an id can be used again. */
 function holds(file: string, held: string, now: number): boolean {
   try {
     const { pid, at } = JSON.parse(held) as { pid: number; at: string };
     if (!Number.isInteger(pid) || now - Date.parse(at) >= CLAIM_MAX_AGE_MS) return false;
-    return isRunning(pid);
+    return !isProcessGone({ pid, startedAt: Date.parse(at) });
   } catch {
     try {
       return now - statSync(file).mtimeMs < CLAIM_WRITE_MS;
     } catch {
       return false;
     }
-  }
-}
-
-function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 

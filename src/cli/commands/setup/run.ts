@@ -87,7 +87,7 @@ export abstract class SetupRun {
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) throw new SetupError(`cannot index the code graph: ${opened.error.message}`);
     const of = repo.name ? ` of ${repo.name}` : "";
-    const { claimed, waited } = await waitForClaim(path.join(projectDir, PROJECT_DIR_NAME));
+    const { claimed, waited } = await waitForClaim(path.join(projectDir, PROJECT_DIR_NAME), () => [repo]);
     try {
       const standing = waited ? baseGraphStanding(projectDir, opened.store, repo) : null;
       if (standing?.kind === "current") return this.sayCurrent(repo, standing);

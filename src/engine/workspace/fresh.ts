@@ -9,10 +9,9 @@ import { detectBaseBranch } from "./base-branch.ts";
 import { baseCommit, HandlerError, resolveCommit, runningName } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
 import { readSettings, resolutionStrategyOf } from "./settings.ts";
-import { graphUnusable, GraphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
+import { graphUnusable, type GraphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
 import { copyOldGraph } from "./old-graph.ts";
-import { firstBuildFailureOf, isBuilding } from "./graph-tools-state.ts";
-import { noGraph, openBuiltGraph, startsFirstBuild } from "./missing-graph.ts";
+import { noGraph, openBuiltGraph } from "./missing-graph.ts";
 import { gapWarning, noteOfCounted } from "./tool-gaps.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
 import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, isLeftToNewerReader, layerNotRead, type LayerRow, layerRow, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
@@ -347,7 +346,7 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
  * Whether a repo's graph can be brought to its base branch's commit, which it does when behind: null
  * when it can, else the refusal to give. A repo with no base branch or commit to build from is null too,
  * as its own rules refuse it. A current graph costs one read. A repo with no graph is never built here:
- * it is null, as work goes on from the files, unless its last build failed and none runs now.
+ * it is null, as work goes on from the files, whether or not a build of it failed.
  */
 export async function graphFault(projectDir: string, store: Store, repo: Repo): Promise<GraphUnusable | null> {
   let commit: string;
@@ -357,14 +356,13 @@ export async function graphFault(projectDir: string, store: Store, repo: Repo): 
     if (error instanceof HandlerError) return null;
     throw error;
   }
+  // Before the open, which refuses a folder no graph can be written in.
+  if (!existsSync(graphDbPath(projectDir, repo.name))) return null;
   const strategy = resolutionStrategyOf(readSettings(store), repo.name);
   let db: Database | null = null;
   try {
     db = openBuiltGraph(projectDir, repo.name);
-    if (db === null) {
-      const failed = isBuilding(projectDir, repo.name) ? null : firstBuildFailureOf(projectDir, repo.name);
-      return failed === null ? null : new GraphUnusable(repo.name, failed.reason, `fix what the failure names, after which ${startsFirstBuild(projectDir)}`);
-    }
+    if (db === null) return null;
     await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
     copyOldGraph(projectDir, repo, db);
     return null;

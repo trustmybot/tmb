@@ -4,11 +4,12 @@
 // command; tool installs are off.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { startAlone } from "../../../src/cli/updates/index.ts";
+import { handleEvent } from "../../../src/engine/index.ts";
 import { type BackgroundBuilds, watchBackgroundBuilds } from "../../lib/background-build.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { fakeClaudeFolder } from "../../lib/fake-host.ts";
@@ -156,6 +157,40 @@ describe("tmb init and the code graphs", () => {
       expect(lookUp(repo).isError).toBe(false);
     }
     expect(existsSync(claimFile())).toBe(false);
+  });
+
+  test("behind another process's claim, a repo added since counts as being built from init's end until its waiting process is killed", async () => {
+    makeRepo("api");
+    await initAndBuild();
+    makeRepo("web");
+    // This process stands for a build of api that goes on.
+    writeFileSync(claimFile(), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), repo: "api" }));
+    const said = () => [
+      lookUp("web").text,
+      handleEvent({ type: "session-start", projectDir: workspace, unattended: false }).context,
+      spawnSync(process.execPath, [CLI_ENTRY, "doctor"], { cwd: workspace, env, encoding: "utf8" }).stdout,
+    ];
+    // Held before it does anything, then waiting for the claim itself.
+    builds.hold();
+    init();
+    await builds.untilStarted(2);
+    for (const text of said()) expect(text).toContain("being built for the first time");
+    builds.release();
+    await Bun.sleep(1500);
+    for (const text of said()) expect(text).toContain("being built for the first time");
+
+    await builds.kill();
+    const [lookup, start, doctor] = said();
+    for (const text of [lookup, start]) expect(text).toContain("nothing is building it");
+    expect(doctor).not.toContain("being built for the first time");
+
+    // Init again builds it once the claim is free, and what the killed process left is gone.
+    init();
+    await builds.untilStarted(3);
+    rmSync(claimFile());
+    await builds.untilEnded(3);
+    expect(layerOf("web").commit_sha).toBe(headOf("web"));
+    expect(readdirSync(path.join(workspace, ".tmb")).filter((name) => /^graph-tools\.(claim|waiting)/.test(name))).toEqual([]);
   });
 
   test("with one graph missing and one behind, one line tells them apart", async () => {
