@@ -186,7 +186,7 @@ The engine checks it.
 |---|---|
 | `sending` | On its way in the user's call that asks for it. Once its `sending_until` ran out that run was killed, and the change waits |
 | `waiting` | The remote was not reached or could not answer, or a setting holds the change back. The next sync tries again; one whose send got no answer it sends no second time |
-| `conflict` | The user and the remote [changed the same](../architecture/TRAJECTORY.md#both-sides-changes-are-merged), or the remote refused the change on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the user settles it |
+| `conflict` | The user and the remote [changed the same](../architecture/TRAJECTORY.md#both-sides-changes-are-merged), or the remote refused the change on a later try, or a new issue still owes it to the remote and [issues left the setting](../architecture/TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind). Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the user settles it |
 | `applied` | The remote took it, or already held the value; or it is the state the issue showed already, named [while tmb may still close the issue](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept) |
 | `applied_in_part` | The remote took only a part of it, in the call that asked for it: the state without its status, or some names of a list |
 | `refused` | The remote took none of it, or did not say, in the call that asked for it, and trying again would not change that |
@@ -199,7 +199,7 @@ Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three a
 
 | Value | Meaning |
 |---|---|
-| `waiting` | The next sync posts it, or a setting, a refusal of access by the remote, to it or to a post tried before it, or an issue in a repository no sync reads holds it back; `why` says which |
+| `waiting` | The next sync posts it, or a setting, a refusal of access by the remote, to it or to a post tried before it, an earlier note or decision on its issue that may still be on its way, or an issue in a repository no sync reads holds it back; `why` says which |
 | `sending` | A sync is posting it, or no answer came, so it may be on the remote already. After its `sending_until`, the next whole read of the issues, or of its issue's comments, finds it there or sets it waiting again. Where no read can tell, it stays, and `why` says so |
 | `refused` | The remote refused its text or a field, its text holds a bare record id, or a comment's issue is gone from the remote. An edit of the issue makes its row wait again; a note or a decision has no edit |
 | `sent` | It is on the remote |

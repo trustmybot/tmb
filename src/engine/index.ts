@@ -131,7 +131,7 @@ export { validateHostRole, SettingError, validateSetting } from "./workspace/ind
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf, type TmbFiles } from "./workspace/index.ts";
 export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDeciders, syncNoEffect, loginsByRepo, loginsOf, remoteNamed, reposByValue, setsItsOwn, syncTakesMore, syncerRuns, syncOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
-export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./session/index.ts";
+export { type Answer, AnswerError, type Answers, checkAnswer, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./session/index.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./session/index.ts";
 export { askAsText, joinedLabels, numbersAsValues, questionnaireText, type TextLayout, withoutNumbers } from "./session/index.ts";
 export { applyPlan, type CommandPlan, commandPlan, type CommandPlans, type PlanAnswer, type PlanEffect, type PlannedRun, type PlanOutcome } from "./session/index.ts";

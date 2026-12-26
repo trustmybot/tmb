@@ -154,7 +154,7 @@ Each repo's policy is set by the planner, or in `.tmb/config.toml` under `repos`
 When a planner's session starts and the base branch or the checks is empty, the session start lists them with what tmb found, and the planner fills them before other work, following its onboarding skill ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
 
 - **It applies the base branch and the checks it recommends** and shows them. It tells you it changes a value when you ask, and that `.tmb/config.toml` holds them all. In an unattended run it names each value it applied.
-- **It asks you the account, issue sync, under participating whose mentions count, the issue lists, each role's model and how each host is billed** on cards, with the host's question tool (AskUserQuestion in Claude Code).
+- **It asks you the account, issue sync, under participating whose mentions count, the issue lists, each role's model and how each host is billed** with the host's question UI: cards by AskUserQuestion in Claude Code and by `ask_question` in Antigravity, whose layout is not yet seen in a real session, and a form in Codex, which tmb's tool server asks for with no change to your Codex settings. A session whose tool is missing, refused or cancelled, or whose form is declined, cancelled or cannot be shown, gets them as numbered text.
 
 | Tool | Does |
 |---|---|
@@ -211,7 +211,7 @@ When no one can answer during a run, such as in CI, a scheduled job or an agent 
 
 `tmb --help` lists the commands in four groups, one line each. `tmb help <command>` and `tmb <command> --help` give that command's detail, and the same works one level down, as in `tmb feature waive --help`. The commands only a host, git or tmb itself calls are left out; `tmb help --all` lists them last.
 
-A command that asks you questions, today `tmb doctor --fix`, takes `--plan`. It changes nothing and prints, as JSON, what the command would do and the questions it needs answered. In a session the planner reads the same plan with `command_plan`, asks you with cards or numbered text, and applies your answers with `command_apply`. The format is in [COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md#the-plan-document).
+A command that asks you questions, today `tmb doctor --fix`, takes `--plan`. It changes nothing and prints, as JSON, what the command would do and the questions it needs answered. In a session the planner reads the same plan with `command_plan`, asks you with cards, a form or numbered text, and applies your answers with `command_apply`. The format is in [COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md#the-plan-document).
 
 A command tmb does not know is answered with the closest one, a usage line and where to read more, never with the full help:
 
