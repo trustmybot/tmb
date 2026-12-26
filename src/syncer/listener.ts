@@ -4,7 +4,7 @@
 // about that pull request at once. It lives only on a lease an open session's hook renews, and for
 // 24 hours at most, unless a comment may wake an idle session (`wake_from`): then it stays for as
 // long as a planner session is open. Its state is the `listener` row of the origin remote's sync_state.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -77,6 +77,8 @@ export type ListenerControlOptions = {
   build?: string;
   /** How a replaced listener is asked to stop; SIGTERM unless a test stands in. */
   kill?: (pid: number) => void;
+  /** A process's command line, which tells whether it is a listener; `ps` unless a test stands in. */
+  commandOf?: (pid: number) => string | null;
 };
 
 /** What a start or a renew did: started a listener, renewed a live one, or why it did neither. */
@@ -307,10 +309,26 @@ export function renewListener(projectDir: string, options: ListenerControlOption
   return startListener(projectDir, options);
 }
 
-/** Asks the listener that holds the row to stop, when it is alive on this machine; returns whether it was signalled. */
-function signalHolder(row: SyncRow, options: { kill?: (pid: number) => void; alive?: (pid: number) => boolean }): boolean {
+/** The command line of a process on this machine; null when the OS does not say, as on Windows. */
+function commandLineOf(pid: number): string | null {
+  if (process.platform === "win32") return null;
+  const said = spawnSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 });
+  return said.status === 0 ? said.stdout : null;
+}
+
+/** A command line that runs tmb's listener: tmb's program, or its entry file when run from source, with `sync listen`. */
+const LISTENER_COMMAND = /(?:^|\/)(?:tmb[^/\s]*|src\/cli\/index\.ts) sync listen\s*$/;
+
+type HolderSeams = Pick<ListenerControlOptions, "kill" | "alive" | "commandOf">;
+
+/**
+ * Asks the listener that holds the row to stop, when it is alive on this machine; returns whether it was signalled. A pid whose
+ * process is not known to be a listener gets no signal: the system may have given it to another program, and a listener that lost its row ends by itself.
+ */
+function signalHolder(row: SyncRow, options: HolderSeams): boolean {
   const holder = parseListenerId(row.claimedBy);
   if (holder === null || holder.host !== os.hostname() || !(options.alive ?? processAlive)(holder.pid)) return false;
+  if (!LISTENER_COMMAND.test((options.commandOf ?? commandLineOf)(holder.pid) ?? "")) return false;
   try {
     (options.kill ?? ((pid) => process.kill(pid, "SIGTERM")))(holder.pid);
     return true;
@@ -321,11 +339,11 @@ function signalHolder(row: SyncRow, options: { kill?: (pid: number) => void; ali
 }
 
 /**
- * Ends the project's listener: SIGTERM to its pid when it is alive on this machine, and its claim
+ * Ends the project's listener: SIGTERM to its pid when that is a listener on this machine, and its claim
  * cleared, so it exits at its next check if the signal did not reach it. The caller decides
  * whether other sessions are still open. Returns whether a live listener was signalled. Never throws.
  */
-export function stopListener(projectDir: string, options: { now?: () => Date; kill?: (pid: number) => void; alive?: (pid: number) => boolean } = {}): boolean {
+export function stopListener(projectDir: string, options: HolderSeams = {}): boolean {
   try {
     return (
       withProjectStore(projectDir, (store) => {
@@ -434,7 +452,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const askFor = options.askFor ?? ((dir: string) => askThroughGh(dir));
   const log = options.log ?? (() => undefined);
   const readComments =
-    options.readComments ?? ((dir: string) => syncProject(dir, { lists: LISTENED_COMMENT_LISTS, askFor, now: clock, by: id }));
+    options.readComments ?? ((dir: string) => syncProject(dir, { lists: LISTENED_COMMENT_LISTS, askFor, now: clock, by: id, askedToWake }));
   const checkMs = options.checkMs ?? LISTENER_CHECK_MS;
   const startedAt = clock().getTime();
   let subscribedAt = startedAt;
@@ -444,6 +462,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const children = new Map<string, Followed>();
   const failed = new Set<string>();
   const woken: WokenFor = new Map();
+  const askedToWake = new Set<string>();
   /** Why the last child ended, while none runs since and only the comment reads go on. */
   let streamless: string | null = null;
   const asking = new Set<Promise<void>>();

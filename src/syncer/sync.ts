@@ -13,6 +13,7 @@ import {
   issueRemoteOf,
   issueRepoOf,
   loginsByRepo,
+  commentMayWake,
   loginsOf,
   syncDeciders,
   syncNoEffect,
@@ -39,6 +40,7 @@ import {
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
+import { isMention } from "./mentions.ts";
 import { beforeBackfillFold, countBackfills } from "./backfill.ts";
 import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./failed-checks.ts";
 import { askFailures } from "./failures.ts";
@@ -106,6 +108,11 @@ export type SyncOptions = {
   pageLimit?: number;
   /** Who holds the claim while the poll runs. */
   by?: string;
+  /**
+   * The comments, by remote id, whose item was asked for so that they can wake a session; the caller keeps it. With it, a read of some
+   * lists asks once for the item the record lacks of each comment that may wake one, and for no other. Without it, for none.
+   */
+  askedToWake?: Set<string>;
   /** How git runs for the fetch after a poll that records a merge; the git on this machine unless a test stands in. */
   fetchGit?: FetchGit;
   /** How long that fetch may run before it is stopped and kept as failed; FETCH_TIMEOUT_MS unless a test shortens it. */
@@ -468,7 +475,6 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   if (fullPass && commentsWhole && !waiting()) await followTeams(store, remote, repo, ask, clock(), settings);
   const folder = new Folder(store, path, openOnly, settings, began);
   folder.remote = remote;
-  folder.commentsAlone = subset && lists.every((list) => COMMENT_LISTS.includes(list));
   // A whole read cut short is still that read at the next poll.
   const goesOn = !subset && isCutShort(rows, lists);
   const readBefore = lastPoll(rows);
@@ -505,8 +511,9 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       folder.fold(answer, first.found);
       keepFailedChecksToAsk({ store, remote, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold]), poll: true, now: clock() });
       oweComments(store, remote, folder, kept);
-      if (!subset || folder.commentsAlone) oweItems(store, remote, folder);
+      // A read of the comment lists alone keeps no item to ask for: it keeps its place, so the next whole poll reads the comment again.
       if (!subset) {
+        oweItems(store, remote, folder);
         const came = answer.pullRequests.some((pullRequest) => store.mirror.findMirrored("pull_request", pullRequest.remoteId) === null);
         oweReviewSearch(store, remote, pulls && sync.pull_requests.filter.includes("commented") ? loginsOf(settings.account) : null, { came, whole: fullPass, changed: wider.account, now: started, noted: folder.old.noteFor("pull_request") });
       }
@@ -520,7 +527,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // them. The claim is held through that ask: no other poll overlaps it, and a poll given up during
   // it gives the claim back with no floor left, so the next read polls at once.
   const lookupHeld = lookupRefused !== null && lookupRefused.waitUntil !== null;
-  keepLists(store, remote, byList, lists, subset && folder.count.skipped > folder.skippedOwed, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
+  keepLists(store, remote, byList, lists, subset && folder.count.skipped > 0, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
   if (!subset && !lookupHeld) {
     // A poll cut short keeps the time of the last that was not, so what it left is no older than that; a first import has none before it.
@@ -533,21 +540,20 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const giveBack = (error?: string): void => {
     for (const row of store.mirror.syncRows(remote)) if ((lists as readonly string[]).includes(row.list)) store.mirror.putSyncRow({ ...row, claimedBy: row.claimedBy === by ? null : row.claimedBy, ...(error === undefined ? {} : { lastError: error }) });
   };
-  /** Asks for the items the record lacks that comments or reviews named, and for the comments owed. */
-  const takeLate = async (late: Parameters<typeof takeOwedItems>[0]): Promise<void> => {
-    await takeOwedItems(late);
-    await askOwedComments(late, { issue: sync.issues.enabled, pull_request: pulls });
-    await folder.closeSettledIssues(writer);
-  };
   if (subset) {
     try {
-      if (folder.commentsAlone && !waiting()) await takeLate({ store, remote, repo, ask, folder, clock });
-    } catch (error) {
-      const failed = `failed: ${error instanceof Error ? error.message : String(error)}`;
-      giveBack(failed);
-      return { repo: path, remote, ok: false, cannot: "failed", why: failed };
+      // The comment itself comes with the next read, as its list keeps its place.
+      const mayWake = commentMayWake(settings, clock());
+      const asked = options.askedToWake;
+      for (const { comment, owed } of asked === undefined ? [] : folder.skipped) {
+        if (asked!.has(comment.remoteId) || !mayWake(comment, isMention(comment, loginsOf(settings.account)))) continue;
+        if (waiting()) break;
+        asked!.add(comment.remoteId);
+        await takeOwedItems({ store, remote, repo, ask, folder, clock }, owed);
+      }
+    } finally {
+      giveBack();
     }
-    giveBack();
     return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
   }
   // Once per poll, never per merge, and only after the fold is kept, so its failure loses nothing.
@@ -619,7 +625,9 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       }
       // Before the owed comments, so the comments of an item taken here are asked for by this poll.
       await searchReviewed(late, sync.pull_requests.state, options.pageLimit);
-      await takeLate(late);
+      await takeOwedItems(late);
+      await askOwedComments(late, { issue: sync.issues.enabled, pull_request: pulls });
+      await folder.closeSettledIssues(writer);
     }
     // Still under the claim, so no other poll reads the lists beside this one.
     if (!lookupHeld && !waiting()) await followLists(store, remote, repo, ask, clock(), sync.labels.enabled, wider.labels);
@@ -861,8 +869,8 @@ type Refusal = { cannot: Cannot; why: string; waitUntil: string | null };
  * place, so the next read asks again; so do the comment lists while issues or pull requests were
  * cut short, as a comment whose issue or pull request is not in the record yet comes again with
  * the next read, not never. A list in `resetLists` was read from the start, so its old place is
- * the start. `commentSkipped`: a read of the comment lists alone skipped a comment whose item it did
- * not note to ask for, so they keep their old place and the next whole read finds it. A lookup `refused` after the fold keeps the lists' places and its error. With a wait,
+ * the start. `commentSkipped`: a read of the comment lists alone skipped a comment, as one whose
+ * issue is not held yet, so they keep their old place and the next whole read finds it. A lookup `refused` after the fold keeps the lists' places and its error. With a wait,
  * that wait holds the next read back and the poll counts neither as synced nor as a full pass; with
  * none, the poll counts as both, so the next one reads from the kept places, not the start. A list
  * of the full pass read from the start by itself, for the first time or in `resetLists`, takes the

@@ -28,7 +28,7 @@ export const SESSION_START_SYNC_WAIT_MS = 5_000;
 export type SessionStartSync = (projectDir: string, waitMs: number) => Promise<BriefSync>;
 
 /** The process seams of the listener controls and the price copy: how a process is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
-export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; now?: () => Date };
+export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; commandOf?: (pid: number) => string | null; now?: () => Date };
 
 type HookOptions = { readonly event: string; readonly host: string | undefined; readonly shared: boolean };
 

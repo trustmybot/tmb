@@ -4,7 +4,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, Folder, syncProject } from "../../../src/syncer/index.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
 import { changes, dir, everyList, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "./sync-fixtures.ts";
-import { jsonAnswer } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -47,43 +46,6 @@ describe("syncProject with lists", () => {
     expect(outcome).toMatchObject({ ok: true, count: { created: 0, skipped: 1 } });
     withStore((store) => expect(store.mirror.findMirrored("comment", "IC12")).toBeNull());
     expect(rowOf("comments")).toMatchObject({ since: null, tag: null });
-  });
-
-  describe("with the issues read to their end before", () => {
-    const issue = (number: number, state: string) => jsonAnswer({ html_url: `https://github.com/trustmybot/tmb/issues/${number}`, node_id: `I${number}`, number, title: "New", body: "", state, user: { login: "octo" }, labels: [], assignees: [], created_at: "2026-12-06T08:30:00Z", updated_at: "2026-12-06T09:00:00Z" });
-    const on77 = rawComment(12, "issues/77", "a reply to an issue opened since");
-    const lists = [["repos/trustmybot/tmb/issues/comments", list([on77])], ["repos/trustmybot/tmb/pulls/comments", list([])]] as [string, Answer][];
-    const unchanged: Answer = { sent: true, status: 304, headers: {}, body: "" };
-    const read = async (answers: [string, Answer][], minutes = 0) => {
-      const asked = recordedAsk([...answers, ...lists]);
-      const [outcome] = await syncProject(dir, { askFor: () => asked.ask, lists: COMMENT_LISTS, now: () => new Date(NOW().getTime() + minutes * 60_000), by: "reader" });
-      return { outcome, items: asked.asked.map(({ path }) => path.split("?")[0]!).filter((path) => path.includes("/issues/77")) };
-    };
-    const issuesRead = () => withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "issues"), since: "2026-12-06T08:00:00Z", syncedAt: "2026-12-06T08:00:00.000Z" }));
-
-    test("a comment on an issue the record lacks brings the issue and the comment in", async () => {
-      issuesRead();
-      const { outcome, items } = await read([["issues/77/comments", jsonAnswer([on77])], ["issues/77", issue(77, "open")]]);
-      expect(outcome).toMatchObject({ ok: true });
-      expect(items).toEqual(["repos/trustmybot/tmb/issues/77", "repos/trustmybot/tmb/issues/77/comments"]);
-      withStore((store) => expect(store.mirror.findMirrored("comment", "IC12")).toMatchObject({ body: "a reply to an issue opened since" }));
-      expect(rowOf("comments")).toMatchObject({ since: "2026-12-06T09:00:00Z", claimedBy: null });
-    });
-
-    test("one the setting leaves out is asked for once, not at every read", async () => {
-      issuesRead();
-      expect((await read([["issues/77", issue(77, "closed")]])).items).toEqual(["repos/trustmybot/tmb/issues/77"]);
-      expect((await read([["repos/trustmybot/tmb/issues/comments", unchanged]], 3)).items).toEqual([]);
-      withStore((store) => expect(store.mirror.findMirrored("issue", "I77")).toBeNull());
-    });
-
-    test("a failed ask is made again at the next read", async () => {
-      issuesRead();
-      await read([["issues/77", { sent: true, status: 500, headers: {}, body: "{}" }]]);
-      withStore((store) => expect(store.mirror.findMirrored("issue", "I77")).toBeNull());
-      await read([["issues/77/comments", jsonAnswer([on77])], ["issues/77", issue(77, "open")]], 3);
-      withStore((store) => expect(store.mirror.findMirrored("comment", "IC12")).not.toBeNull());
-    });
   });
 
   test("it gives back the claims of its own lists alone", async () => {

@@ -71,6 +71,7 @@ function standIns(fields: { alive?: boolean; spawnThrows?: boolean } = {}) {
   const seams: ListenerSeams = {
     now: () => T0,
     alive: () => fields.alive ?? true,
+    commandOf: () => "/opt/bun /opt/tmb/src/cli/index.ts sync listen",
     kill: (target) => {
       killed.push(target);
     },

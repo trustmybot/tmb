@@ -4,7 +4,8 @@
 // no real gh, no detached process and no network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Actor, type Store, type SyncRow } from "../../../src/engine/index.ts";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
@@ -138,6 +139,8 @@ async function until(condition: () => boolean, what: string): Promise<void> {
 }
 
 const OWN_ID = listenerId(4242);
+/** The command line of a stand-in process that is a listener of tmb. */
+const listening = (): string => "/opt/bun /opt/tmb/src/cli/index.ts sync listen";
 
 /** Starts runListener on stand-ins, holding its row as `OWN_ID` until the lease the test sets. */
 function listen(options: Partial<RunListenerOptions> & { answers?: [string, Recording][] } = {}) {
@@ -266,7 +269,7 @@ describe("a listener of another build (trustmybot/tmb#1198)", () => {
   function hooks() {
     const fake = fakeSpawn();
     const killed: number[] = [];
-    const options = (build: string | undefined) => ({ leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: [`/tmb/${build}`], alive: () => true, kill: (pid: number) => void killed.push(pid), ...(build === undefined ? {} : { build }) });
+    const options = (build: string | undefined) => ({ leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: [`/tmb/${build}`], alive: () => true, commandOf: listening, kill: (pid: number) => void killed.push(pid), ...(build === undefined ? {} : { build }) });
     return { spawned: () => fake.spawned.map(({ command }) => command[0]), killed, start: (build?: string) => startListener(dir, options(build)), renew: (build?: string) => renewListener(dir, options(build)) };
   }
 
@@ -316,9 +319,56 @@ describe("a listener of another build (trustmybot/tmb#1198)", () => {
   test("the one replaced leaves the new one's claim alone", async () => {
     startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fakeSpawn().spawn, command: ["/old"], alive: () => true, build: OLD });
     const listener = listen();
-    renewListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fakeSpawn(5000).spawn, command: ["/new"], alive: () => true, build: NEW, kill: () => listener.stop.abort() });
+    renewListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fakeSpawn(5000).spawn, command: ["/new"], alive: () => true, build: NEW, commandOf: listening, kill: () => listener.stop.abort() });
     expect(await listener.run).toMatchObject({ end: "stopped" });
     expect(listenerRow()).toMatchObject({ claimedBy: listenerId(5000), claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString() });
+  });
+});
+
+describe("a pid the system gave to another program", () => {
+  const live = () => startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fakeSpawn().spawn, command: ["/old"], alive: () => true });
+  const others = [null, "/usr/bin/vim notes.txt", "/bin/sleep 60", "/usr/bin/grep sync listen", "/bin/tmb sync listen --help", "/bin/tmb hook stop"];
+
+  test("a newer build's hook and a stop take the row and send it no signal, nor where the command line cannot be read", () => {
+    const killed: number[] = [];
+    for (const command of others) {
+      const seams = { now: () => T0, alive: () => true, commandOf: () => command, kill: (pid: number) => void killed.push(pid) };
+      live();
+      expect(renewListener(dir, { ...seams, leaseMs: LEASE_MS, spawn: fakeSpawn(5000).spawn, command: ["/new"], build: "0.1.0-dev.100" })).toEqual({ started: true, pid: 5000 });
+      expect(listenerRow()).toMatchObject({ claimedBy: listenerId(5000) });
+      expect(stopListener(dir, seams)).toBe(false);
+      expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null });
+    }
+    expect(killed).toEqual([]);
+  });
+
+  test("a listener is known by the command of an installed, a kept and a source build", () => {
+    for (const command of ["/usr/local/bin/tmb sync listen", "/home/ann/My Files/tmb-dev sync listen", "/opt/bun /src/checkout/src/cli/index.ts sync listen\n"]) {
+      const killed: number[] = [];
+      live();
+      expect(stopListener(dir, { alive: () => true, commandOf: () => command, kill: (pid) => void killed.push(pid) })).toBe(true);
+      expect(killed).toEqual([4242]);
+    }
+  });
+
+  // A sandbox may refuse `ps`; then no command line can be read.
+  test.skipIf(spawnSync("ps", ["-p", String(process.pid)]).status !== 0)("over real processes: a listener's is stopped, another program's lives on", async () => {
+    const entry = join(dir, "src", "cli", "index.ts");
+    mkdirSync(join(dir, "src", "cli"), { recursive: true });
+    writeFileSync(entry, "setInterval(() => undefined, 1_000);");
+    for (const [command, stopped] of [[[process.execPath, entry, "sync", "listen"], true], [["/bin/sleep", "60"], false]] as const) {
+      const child = spawn(command[0], command.slice(1), { stdio: "ignore" });
+      try {
+        await new Promise((resolve) => child.once("spawn", resolve));
+        startListener(dir, { leaseMs: LEASE_MS, spawn: () => child.pid!, command: ["/old"] });
+        const exited = new Promise((resolve) => child.once("exit", (_code, signal) => resolve(signal)));
+        expect(stopListener(dir)).toBe(stopped);
+        if (stopped) expect(await exited).toBe("SIGTERM");
+        else expect(child.signalCode).toBeNull();
+      } finally {
+        child.kill("SIGKILL");
+      }
+    }
   });
 });
 
@@ -326,7 +376,7 @@ describe("stopListener", () => {
   test("sends SIGTERM's stand-in to a live listener and clears its claim", () => {
     putListenerRow({ claimedBy: listenerId(4242), claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString(), syncedAt: T0.toISOString() });
     const killed: number[] = [];
-    expect(stopListener(dir, { kill: (pid) => killed.push(pid), alive: () => true })).toBe(true);
+    expect(stopListener(dir, { kill: (pid) => killed.push(pid), alive: () => true, commandOf: listening })).toBe(true);
     expect(killed).toEqual([4242]);
     expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null, syncedAt: T0.toISOString() });
   });
@@ -496,7 +546,7 @@ describe("runListener", () => {
     holdRow();
     const listener = listen();
     // The SIGTERM reaches `tmb sync listen`, which aborts its run.
-    stopListener(dir, { kill: () => listener.stop.abort(), alive: () => true });
+    stopListener(dir, { kill: () => listener.stop.abort(), alive: () => true, commandOf: listening });
     expect(await listener.run).toMatchObject({ end: "stopped" });
     expect(listener.gh.running()).toEqual([]);
     expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null });
@@ -1085,19 +1135,67 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
       expect(await listener.run).toMatchObject({ end: "stopped" });
     });
 
-    test("a mention on an issue the record lacked wakes the session within two reads", async () => {
+    const itemAsks = (listener: Awaited<ReturnType<typeof real>>) => listener.asks.asked.map(({ path }) => path).filter((path) => /\/issues\/\d/.test(path));
+
+    test("with a filter, a stranger's mentions and a plain comment cost no item request, and a listed login's mention wakes within two reads", async () => {
       const comment = listed(71, 77, MINUTE);
-      const listener = await real([["issues/77/comments", jsonAnswer([comment])], ["issues/77", jsonAnswer(issue(77, 0))]]);
+      const listener = await real([["issues/77", jsonAnswer(issue(77, 0))]]);
+      set("sync", { issues: { filter: ["mentioned"] } });
+      const by = (login: string, body: string, n: number) => ({ ...listed(n, n, MINUTE), user: { login }, author_association: "NONE", body });
+      listener.feed.push(by("mia", "plain", 99), ...Array.from({ length: 100 }, (_, n) => by("mallory", "@zax look", 100 + n)));
+      for (let m = 1; m <= 6; m++) await listener.minute(m);
+      await until(() => listener.asks.asked.length >= 4, "the reads");
+      expect(itemAsks(listener)).toEqual([]);
       listener.feed.push(comment);
+      for (let m = 7; m <= 10; m++) await listener.minute(m);
+      await until(() => woken.length > 0, "the wake");
+      expect(woken).toEqual(["c"]);
+      for (let m = 11; m <= 16; m++) await listener.minute(m);
+      expect(itemAsks(listener)).toHaveLength(1);
+      expect(woken).toEqual(["c"]);
+      listener.stop.abort();
+      await listener.run;
+    });
+
+    test("with no filter, and by a bro: name, a listed login's comment brings its issue in too", async () => {
+      const listener = await real([["issues/77", jsonAnswer(issue(77, 0))]]);
+      listener.feed.push({ ...listed(71, 77, MINUTE), body: "bro:name-c please look" });
       for (let m = 1; m <= 4; m++) await listener.minute(m);
       await until(() => woken.length > 0, "the wake");
       expect(woken).toEqual(["c"]);
-      expect(withStore((store) => store.mirror.findMirrored("comment", "IC71"))).not.toBeNull();
-      // Once held, it is asked for no more.
-      const asked = () => listener.asks.asked.filter(({ path }) => path.includes("issues/77")).length;
-      const before = asked();
-      for (let m = 5; m <= 8; m++) await listener.minute(m);
-      expect(asked()).toBe(before);
+      listener.stop.abort();
+      await listener.run;
+    });
+
+    for (const [what, answer] of [["on an issue the settings leave out", () => jsonAnswer(issue(77, 0, "closed"))], ["whose issue cannot be read", { sent: true, status: 500, headers: {}, body: "{}" }]] as [string, Recording][]) {
+      test(`a listed login's comment ${what} costs one item request in all`, async () => {
+        const listener = await real([["issues/77", answer]]);
+        listener.feed.push(listed(71, 77, MINUTE));
+        for (let m = 1; m <= 12; m++) await listener.minute(m);
+        await until(() => listener.asks.asked.length >= 8, "the reads");
+        expect(itemAsks(listener)).toHaveLength(1);
+        expect(woken).toEqual([]);
+        listener.stop.abort();
+        await listener.run;
+      });
+    }
+
+    test("no request is made for a comment that may not wake by its author, its age, its text or its signature", async () => {
+      const listener = await real();
+      set("wake_from", ["octo", "zax"]);
+      const plain = listed(71, 77, MINUTE);
+      const old = "2026-12-05T09:59:00Z";
+      listener.feed.push(
+        { ...plain, user: { login: "zax" }, body: "bro:name-c look" },
+        { ...plain, created_at: old, updated_at: old },
+        { ...plain, updated_at: "2026-12-06T10:02:00Z" },
+        { ...plain, body: "please look" },
+        { ...plain, body: "@zax done\n\nPosted by Claude via [Trust My Bot](https://trustmy.bot)" },
+      );
+      withStore((store) => store.mirror.putSyncRow({ ...syncRowOf(store, REMOTE, "issues")!, since: "2026-12-01T09:00:00Z" }));
+      for (let m = 1; m <= 6; m++) await listener.minute(m);
+      await until(() => listener.asks.asked.length >= 4, "the reads");
+      expect(itemAsks(listener)).toEqual([]);
       listener.stop.abort();
       await listener.run;
     });

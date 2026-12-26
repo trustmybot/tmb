@@ -359,13 +359,13 @@ describe("mentioned in a filter", () => {
     expect(held().filter((id) => id.startsWith("I_"))).toHaveLength(numbers.length);
   });
 
-  test("a read of the comment lists alone asks for the item too, as a poll does; the next poll asks no more", async () => {
+  test("a read of the comment lists alone asks for no item; the next whole poll does", async () => {
     sync({ issues: { filter: ["mentioned"] } });
     await poll(world({ issues: [issue(1, { body: "@zax" })] }));
     const there = world({ issues: [issue(1, { body: "@zax" }), issue(2)], comments: [comment(11, "issues/2", { body: "@zax", day: 20 })] });
-    expect((await poll(there, { lists: ["comments"] })).single).toEqual(["repos/trustmybot/tmb/issues/2"]);
-    expect(marks()).toEqual({ I_1: 1, I_2: 0, C_11: 1 });
-    expect((await poll(there)).single).toEqual([]);
+    expect((await poll(there, { lists: ["comments"] })).single).toEqual([]);
+    expect(held()).toEqual(["I_1"]);
+    expect((await poll(there)).single).toEqual(["repos/trustmybot/tmb/issues/2"]);
     expect(marks()).toEqual({ I_1: 1, I_2: 0, C_11: 1 });
   });
 });
