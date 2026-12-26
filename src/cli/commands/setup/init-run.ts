@@ -127,12 +127,14 @@ export class InitRun extends SetupRun {
     // Said again last, so it is not lost above init's other lines.
     if (init.warning) out(init.warning);
     // The very last line, as init then fails on it.
-    if (init.conflicts.length > 0) out(this.conflictsLine(init.conflicts.length));
+    if (init.conflicts.length > 0) out(this.conflictsLine(init.conflicts));
     return { conflicts: init.conflicts };
   }
 
   /** init's last line while files of tmb's the Human edited are in the way: where the log is, and who settles it. */
-  private conflictsLine(count: number): string {
+  private conflictsLine(conflicts: readonly HostFileConflict[]): string {
+    // Two hosts may share a file, and each has its own entry for it.
+    const count = new Set(conflicts.map(({ file }) => file)).size;
     const files = count === 1 ? "1 file of tmb's you edited is" : `${count} files of tmb's you edited are`;
     return `${files} kept as yours, so ${runningName()} init ends with exit status 1: ${CONFLICT_LOG_SHOWN} names each and how to settle it. The planner reads it at its session start and asks the user.`;
   }
