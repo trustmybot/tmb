@@ -36,7 +36,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
           asked={asked}
           onClose={closeDialog}
           onAnswered={endAnswered}
-          returnFocus={(dismissed) => (dismissed && page.current?.querySelector<HTMLElement>('[data-waiting-change] button')) || (page.current?.querySelector<HTMLElement>('[data-edit-issue], [data-edit-body]') ?? null)}
+          returnFocus={(dismissed) => (dismissed && !asked.unwritten && page.current?.querySelector<HTMLElement>('[data-waiting-change] button')) || (page.current?.querySelector<HTMLElement>('[data-edit-issue], [data-edit-body]') ?? null)}
         />
       )}
       {editing ? (

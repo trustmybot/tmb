@@ -401,7 +401,7 @@ describe("a body edited in a form that stays open while the issue changes", () =
     acts = undefined;
   });
   /** A step at which the test does `work` while the page waits. */
-  const meanwhile = (work: () => unknown): ConflictStep => {
+  const meanwhile = (work: () => unknown): { asksTest: string } => {
     const server = Bun.serve({
       port: 0,
       fetch: async (request) => {
@@ -515,6 +515,81 @@ describe("a body edited in a form that stays open while the issue changes", () =
     });
   });
 
+  describe("that opened before the user's own newer edit from another tab, which waits", () => {
+    const OTHER = "One\nTwo\nOther tab";
+    const RETITLE: ConflictStep = { type: "form label input", text: "Retitled" };
+    const clash = (...typed: ConflictStep[]): ConflictStep[] => [open, { otherTabEdits: { body: OTHER } }, { shows: "[data-waiting-change=body]" }, ...typed, ...typeAndSave, { shows: DIALOG }];
+    const waits = () => Object.fromEntries(changesLeft().map(({ field, value }) => [field, value]));
+    beforeEach(mirrored);
+
+    test("asks with both texts before anything is sent, and suggests no agent, which cannot read the form", async () => {
+      const { last, posts } = await onPage(clash(), OUT_OF_REACH);
+      expect(posts).toEqual([]);
+      expect(last.dialog).toMatchObject({ only: ["+only in yours: Mine", "+only in yours: Three", "−only in the saved text: One", "−only in the saved text: Other tab"], agentQuestion: "" });
+      expect(last.dialog!.help).not.toContain("agent");
+      expect(last.focus).toBe("Keep the saved text: Body");
+      expect(waits()).toEqual({ body: OTHER });
+    });
+
+    test("Keep mine sends that text over the waiting one, with the title of the same save", async () => {
+      const { posts } = await onPage([...clash(RETITLE), keep("mine", "body"), { gone: DIALOG }, FORM_GONE], OUT_OF_REACH);
+      expect(posts.map(fieldsOf)).toEqual([{ title: "Retitled", body: MINE, base: { body: OTHER } }]);
+      expect(waits()).toEqual({ title: "Retitled", body: MINE });
+    });
+
+    test("keeping the saved text leaves it waiting, and sends the title of the same save", async () => {
+      const { posts } = await onPage([...clash(RETITLE), keep("theirs", "body"), { gone: DIALOG }, FORM_GONE], OUT_OF_REACH);
+      expect(posts.map(fieldsOf)).toEqual([{ title: "Retitled" }]);
+      expect(waits()).toEqual({ title: "Retitled", body: OTHER });
+    });
+
+    test("closed without an answer, the other edit waits, the form keeps what was typed and has the focus, and a new save asks again", async () => {
+      const { views, posts } = await onPage([...clash(), { key: "Escape" }, { gone: DIALOG }, { press: "form button[type=submit]" }, { shows: DIALOG }], OUT_OF_REACH);
+      const closed = views.at(-3)!;
+      expect(closed.form).toEqual(["Mirrored", MINE, ""]);
+      expect(closed.focus).not.toContain("Take back");
+      expect(closed.alerts.join()).toContain("Nothing was saved");
+      expect(posts).toEqual([]);
+      expect(waits()).toEqual({ body: OTHER });
+    });
+
+    test("a third edit made while the dialog asks is asked about too", async () => {
+      const { views, posts } = await onPage([...clash(), { otherTabEdits: { body: "Third" } }, keep("mine", "body"), { shows: DIALOG, text: "The saved text changed again" }, keep("mine", "body"), { gone: DIALOG }, FORM_GONE], OUT_OF_REACH);
+      expect(views.at(-4)!.dialog!.fields["body"]!.theirs).toContain("Third");
+      expect(posts.map(fieldsOf)).toEqual([{ body: MINE, base: { body: "Third" } }]);
+    });
+
+    test("the same text in both is sent without a question", async () => {
+      const { posts } = await onPage([open, { otherTabEdits: { body: MINE } }, { shows: "[data-waiting-change=body]" }, ...typeAndSave, FORM_GONE], OUT_OF_REACH);
+      expect(posts).toHaveLength(1);
+      expect(waits()).toEqual({ body: MINE });
+    });
+
+    test("one that comes to wait between the page's read and its send is asked about when the send is refused as stale", async () => {
+      const otherTab = () => {
+        syncIn({ labels: ["area/tests"] });
+        onRecord((store) => store.pendingChanges.keep(HUMAN, { issueId, field: "body", value: OTHER, base: TEXT, baseUpdatedAt: null, askedAt: "2026-12-25T00:00:00Z", why: null, theirs: null, state: "waiting" }));
+      };
+      const { posts, last } = await onPage([open, RETITLE, { ...meanwhile(otherTab), beforeNextSend: true }, ...typeAndSave, { shows: DIALOG }], OUT_OF_REACH);
+      expect(posts).toHaveLength(1);
+      expect(last.dialog!.fields["body"]!.theirs).toContain("Other tab");
+      expect(waits()).toEqual({ body: OTHER });
+    });
+
+    test("Keep mine that then meets another text on GitHub asks about that one, and its answer sends the whole save", async () => {
+      let isOffline = true;
+      const writer: RemoteIssueWriter = (...asked) => (isOffline ? OUT_OF_REACH(...asked) : remote.writer(...asked));
+      const annChanges = () => {
+        isOffline = false;
+        remote.change({ body: "Ann's\nTwo\nThree" });
+      };
+      const { posts } = await onPage([...clash(RETITLE), meanwhile(annChanges), keep("mine", "body"), { shows: DIALOG, text: "GitHub's value" }, keep("mine", "body"), { gone: DIALOG }, FORM_GONE], writer);
+      expect(fieldsOf(posts[1]!)).toEqual({ title: "Retitled", body: MINE, replace_remote: { body: expect.any(String) } });
+      expect(remote.issue()).toMatchObject({ title: "Retitled", body: MINE });
+      expect(changesLeft()).toEqual([]);
+    });
+  });
+
   describe("on a local issue where both changed the same line", () => {
     const THEIRS = "Theirs\nTwo\nThree";
     const clash = (title?: string): ConflictStep[] => [open, { otherTabEdits: { body: THEIRS } }, { shows: "form [role=status]" }, ...(title === undefined ? [] : [{ type: "form label input", text: title }]), ...typeAndSave, { shows: DIALOG }];
@@ -522,8 +597,10 @@ describe("a body edited in a form that stays open while the issue changes", () =
 
     test("asks without naming GitHub, and names both texts", async () => {
       const { last } = await onPage(clash());
-      const { help, only, fields } = last.dialog!;
+      const { help, only, fields, agentQuestion } = last.dialog!;
       expect(help).not.toContain("GitHub");
+      expect(help).not.toContain("agent");
+      expect(agentQuestion).toBe("");
       expect(help).toContain("the form keeps what you typed");
       expect(only).toEqual(["+only in yours: Mine", "−only in the saved text: Theirs"]);
       expect(fields["body"]!.theirs).toStartWith("The text saved here meanwhile");

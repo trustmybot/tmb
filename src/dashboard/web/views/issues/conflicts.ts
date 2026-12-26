@@ -1,6 +1,6 @@
 // What the conflict dialog asks and what each answer sends. A change goes out only for a field the person chose to keep, with the
 // token the server gave for the value on GitHub they were shown, or for one that waited beside it and whose value in the record is still the one it was made over.
-// A local issue's conflict has no token and nothing of the save was kept, so its answer sends that whole save again, over the text shown.
+// A conflict with a value saved here has no token and nothing of the save was kept, so its answer sends that whole save again, over the text shown.
 import { conflictsIn, type FieldConflict, type IssueWrite, keptIn, type PendingChange, type PendingValue, type Row } from '../../api/index.ts';
 import { fieldName } from './changeWords.ts';
 import { remoteName, remoteUrl } from './remote.tsx';
@@ -25,12 +25,12 @@ export interface Question extends FieldConflict {
 export interface Asked {
   questions: Question[];
   beside: string[];
-  /** The refused save itself where nothing of it was written or kept, as on a local issue: each answer sends the rest of it too. */
+  /** The refused save itself where nothing of it was written or kept, as in a conflict with a value saved here: each answer sends the rest of it too. */
   unwritten?: IssueWrite;
 }
 
-/** Whether a question is about a local issue, whose other value was saved here and not on GitHub. */
-export const isLocal = ({ token }: Pick<Question, 'token'>): boolean => token === undefined;
+/** Whether the other value of a question was saved here and not on GitHub: on a local issue, or in the person's own waiting edit. */
+export const isSavedHere = ({ token }: Pick<Question, 'token'>): boolean => token === undefined;
 
 function questionsIn(error: unknown): Question[] {
   const kept = keptIn(error);
@@ -47,7 +47,7 @@ const besideIn = (error: unknown, questions: readonly Question[]) => keptIn(erro
 export function askedBy(error: unknown, write?: IssueWrite): Asked | null {
   const questions = questionsIn(error);
   if (questions.length === 0) return null;
-  return { questions, beside: besideIn(error, questions), ...(write !== undefined && questions.some(isLocal) ? { unwritten: write } : {}) };
+  return { questions, beside: besideIn(error, questions), ...(write !== undefined && questions.some(isSavedHere) ? { unwritten: write } : {}) };
 }
 
 /** What a waiting conflict asks; null when there is no value of GitHub's to choose, as when GitHub refused the change for good. */
@@ -64,11 +64,11 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? '') === JSON.s
 /**
  * The questions about the changes that wait now. One whose change a newer edit replaced asks about that edit instead, or nothing when it
  * leaves nothing to choose, and one whose change no longer waits was settled elsewhere. A read as old as the questions, `isNewer` false, or
- * one that still holds an older change, ends none. Nor does any read end one about a local issue, where no change waits.
+ * one that still holds an older change, ends none. Nor does any read end one about a value saved here, as the save it asks about does not wait.
  */
 export function askedNow(questions: readonly Question[], pending: readonly PendingChange[], isNewer: boolean): Question[] {
   return questions.flatMap((question) => {
-    if (isLocal(question)) return [question];
+    if (isSavedHere(question)) return [question];
     const now = pending.find(({ field }) => field === question.field);
     if (now === undefined) return isNewer ? [] : [question];
     if (question.changeId === undefined || now.id <= question.changeId) return [question];
@@ -139,7 +139,10 @@ export function askAgain(chosen: readonly Question[], beside: readonly string[],
   const now = questionsIn(error).map((question) => ({ ...question, asksAgain: true }));
   // The refused answer was kept too, so a choice that stays is about that change from here on.
   const kept = keptIn(error);
-  const before = chosen.map((question) => now.find(({ field }) => field === question.field) ?? { ...question, changeId: kept.find(({ field }) => field === question.field)?.id ?? question.changeId });
-  const questions = [...before, ...now.filter(({ field }) => !chosen.some((question) => question.field === field))];
+  const names = (changes: readonly { field: string }[], { field }: Question) => changes.some((change) => change.field === field);
+  // A value saved here is replaced once the answer is kept, which then only waits beside the rest.
+  const stillAsked = chosen.filter((question) => names(now, question) || !isSavedHere(question) || !names(kept, question));
+  const before = stillAsked.map((question) => now.find(({ field }) => field === question.field) ?? { ...question, changeId: kept.find(({ field }) => field === question.field)?.id ?? question.changeId });
+  const questions = [...before, ...now.filter(({ field }) => !stillAsked.some((question) => question.field === field))];
   return { questions, beside: [...new Set([...beside, ...besideIn(error, questions)])].filter((field) => !questions.some((question) => question.field === field)) };
 }

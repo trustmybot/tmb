@@ -136,7 +136,7 @@ export interface PendingChange {
   inDoubt?: true;
 }
 
-/** One field of a refused edit that would replace a value on GitHub the person was not shown; `token` replaces `theirs` when sent back as `replace_remote`. A local issue's has none: its `theirs` goes back as the `base` of `mine`. */
+/** One field of a refused edit that would replace a value on GitHub the person was not shown; `token` replaces `theirs` when sent back as `replace_remote`. One with a value saved here, on a local issue or in the user's own waiting edit, has none: its `theirs` goes back as the `base` of `mine`. */
 export interface FieldConflict {
   field: string;
   mine: PendingValue;
@@ -1529,6 +1529,17 @@ export function changedSinceShown(fields: readonly IssueFieldName[], { over = {}
   return fields.filter((field) => (changed.includes(field) && !isAsOpened(field, issue)) || pending.some((kept) => kept.field === field && !isAsOpened(field, { [field]: kept.value })));
 }
 
+/** Refuses an edit that would take the place of the person's own waiting one, where that is neither the value theirs was made from nor the one they save. */
+function refuseUnseenWaiting(change: Row, { pending }: IssueRead): void {
+  const conflicts = Object.entries((change['base'] ?? {}) as Row).flatMap(([field, base]): FieldConflict[] => {
+    const waiting = pending.find((kept) => kept.field === field);
+    const mine = change[field] as PendingValue;
+    if (waiting === undefined || [base, mine].some((known) => sameValues(valuesOf({ [field]: known }, field as IssueFieldName), valuesOf({ [field]: waiting.value }, field as IssueFieldName)))) return [];
+    return [{ field, mine, theirs: waiting.value, changedAt: waiting.askedAt }];
+  });
+  if (conflicts.length > 0) throw new ApiError(409, { error: 'conflict', message: `Another edit of yours waits (${fieldWords(conflicts.map(({ field }) => field))}), so nothing was sent.`, conflicts });
+}
+
 const MOST_SENDS = 3;
 
 /**
@@ -1572,6 +1583,7 @@ async function sendIssueChange(client: QueryClient, id: string, action: IssueAct
     if (change['base'] !== undefined) {
       return await sendOverOwnRead(client, id, (read) => {
         refuseUnseenValues(read);
+        refuseUnseenWaiting(change, read);
         return change;
       });
     }

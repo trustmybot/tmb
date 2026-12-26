@@ -1,13 +1,13 @@
 // Asks which value to keep where an edit met another value on GitHub. Only its buttons send anything: "Keep mine" the edit with the
-// token of the value shown, "Keep GitHub's" the wish to take the edit back. On a
-// local issue the other value is a text saved here meanwhile, and nothing of the refused save was kept. Every value is drawn as text.
+// token of the value shown, "Keep GitHub's" the wish to take the edit back. The
+// other value may also be a text saved here meanwhile, and nothing of the refused save was kept then. Every value is drawn as text.
 import { AlertIcon, CheckIcon } from '@primer/octicons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { conflictsIn, isEditChanged, isStale, type IssueDetail, keptIn, type PendingValue, useIssueWrite } from '../../api/index.ts';
 import { Dialog } from '../../shared/index.ts';
 import { Button, CopyButton, Flash, Label, RelativeTime } from '../../ui/index.ts';
 import { fieldName, itemsOf, valueWords } from './changeWords.ts';
-import { agentQuestion, answer, type Asked, askAgain, askedNow, isLocal, type Question } from './conflicts.ts';
+import { agentQuestion, answer, type Asked, askAgain, askedNow, isSavedHere, type Question } from './conflicts.ts';
 import { diffLines, type DiffLine } from './lineDiff.ts';
 
 type Side = 'mine' | 'theirs';
@@ -43,7 +43,7 @@ const ON_GITHUB: Words = {
 };
 
 const SAVED_HERE: Words = {
-  intro: 'Another text was saved here meanwhile, with changes to the same lines as yours. Closing this dialog saves nothing: the form keeps what you typed.',
+  intro: 'Another text was saved here meanwhile, and only one of the two can be kept. Closing this dialog saves nothing: the form keeps what you typed.',
   owner: { mine: 'Your text', theirs: 'The text saved here meanwhile' },
   keep: { mine: 'Keep mine', theirs: 'Keep the saved text' },
   keepAll: { mine: 'Keep all mine', theirs: 'Keep all saved texts' },
@@ -55,7 +55,7 @@ const SAVED_HERE: Words = {
   stale: 'The issue changed elsewhere, so nothing was saved. Choose again, or close this dialog: the form keeps what you typed and names what changed.',
 };
 
-const wordsFor = (question: Question): Words => (isLocal(question) ? SAVED_HERE : ON_GITHUB);
+const wordsFor = (question: Question): Words => (isSavedHere(question) ? SAVED_HERE : ON_GITHUB);
 
 const FIRST_CHOICE = '[data-keep="theirs"][data-open-question]';
 const PANE = 'min-w-0 flex-1 text-sm wrap-anywhere';
@@ -258,7 +258,7 @@ export function ConflictDialog({ id, detail, asked: first, onClose, onAnswered, 
     write.mutate(sent, {
       onSuccess: goOn,
       onError: (error) => {
-        if (conflictsIn(error).length > 0) setAsked({ ...asked, ...askAgain(chosen, asked.beside, error) });
+        if (conflictsIn(error).length > 0) setAsked({ ...askAgain(chosen, asked.beside, error), unwritten: keptIn(error).length > 0 ? undefined : asked.unwritten });
         else if (keptIn(error).length > 0) goOn();
       },
     });
@@ -292,7 +292,7 @@ export function ConflictDialog({ id, detail, asked: first, onClose, onAnswered, 
     >
       <div ref={content}>
         <p className="mb-4 text-sm text-fg-muted">{said.intro}</p>
-        <AskTheAgent question={agentQuestion(detail.issue, questions)} isOneField={questions.length === 1} />
+        {!questions.some(isSavedHere) && <AskTheAgent question={agentQuestion(detail.issue, questions)} isOneField={questions.length === 1} />}
         <p role="status" className="sr-only">
           {busy ? 'Sending your choice' : news}
         </p>
