@@ -13,6 +13,7 @@ import {
   Folder,
   type GhListen,
   type GhListenHandlers,
+  type ListenerControlOptions,
   listenArgs,
   LISTENER_MAX_MS,
   LISTENER_ROW,
@@ -27,6 +28,7 @@ import {
 import { changes, dir, graphqlStandIn, item, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, set, settings } from "./sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 import { routeOutsideChanges, syncRowOf, takeOutsideChanges } from "../../lib/record.ts";
+import { jsonAnswer } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -212,6 +214,110 @@ describe("startListener and renewListener", () => {
     const started = startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: () => null, command: ["/bin/tmb"], alive: () => true });
     expect(started).toMatchObject({ started: false, why: "failed" });
     expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null, lastError: expect.stringContaining("could not start /bin/tmb sync listen") });
+  });
+});
+
+describe("a listener that failed, while a comment may wake a session", () => {
+  const failed = (fields: Partial<SyncRow> = {}) => putListenerRow({ claimedBy: null, claimUntil: null, syncedAt: new Date(T0.getTime() - 3_600_000).toISOString(), lastError: `${PR(3)}: not in the preview`, ...fields });
+  const renew = (fake: Pick<ListenerControlOptions, "spawn">, ms = 0) => renewListener(dir, { leaseMs: LEASE_MS, now: () => new Date(T0.getTime() + ms), spawn: fake.spawn, command: ["/bin/tmb"], alive: () => false });
+
+  test("a renew restarts one that ended after a failed stream, and one whose process died", () => {
+    set("wake_from", ["octo"]);
+    const fake = fakeSpawn();
+    failed();
+    expect(renew(fake)).toEqual({ started: true, pid: 4242 });
+    failed({ claimedBy: listenerId(4000), claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString() });
+    expect(renew(fake)).toEqual({ started: true, pid: 4243 });
+  });
+
+  test("with wake_from empty, or no comments read, only a session start tries again", () => {
+    const fake = fakeSpawn();
+    failed();
+    expect(renew(fake)).toMatchObject({ started: false, why: "last_failed" });
+    set("wake_from", []);
+    expect(renew(fake)).toMatchObject({ started: false, why: "last_failed" });
+    expect(fake.spawned).toEqual([]);
+  });
+
+  test("one that fails at once, or cannot start, is not tried again on every tool call", () => {
+    set("wake_from", ["octo"]);
+    const fake = fakeSpawn();
+    failed();
+    renew(fake);
+    // It ended at once, such as with no session open by its signs.
+    withStore((store) => store.mirror.putSyncRow({ ...syncRowOf(store, REMOTE, LISTENER_ROW)!, claimedBy: null, claimUntil: null, lastError: "gh is not installed" }));
+    expect(renew(fake, 60_000)).toMatchObject({ started: false, why: "last_failed" });
+    expect(renew(fake, 120_000)).toMatchObject({ started: true });
+
+    failed();
+    let tries = 0;
+    const broken = { spawn: () => (tries++, null) };
+    expect(renew(broken)).toMatchObject({ started: false, why: "failed" });
+    expect(renew(broken, 60_000)).toMatchObject({ started: false, why: "last_failed" });
+    expect(tries).toBe(1);
+  });
+});
+
+describe("a listener of another build (trustmybot/tmb#1198)", () => {
+  const OLD = "0.1.0-dev.99.gh7";
+  const NEW = "0.1.0-dev.100.gh8";
+  /** What the hooks of one machine do, on stand-ins for the processes. */
+  function hooks() {
+    const fake = fakeSpawn();
+    const killed: number[] = [];
+    const options = (build: string | undefined) => ({ leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: [`/tmb/${build}`], alive: () => true, kill: (pid: number) => void killed.push(pid), ...(build === undefined ? {} : { build }) });
+    return { spawned: () => fake.spawned.map(({ command }) => command[0]), killed, start: (build?: string) => startListener(dir, options(build)), renew: (build?: string) => renewListener(dir, options(build)) };
+  }
+
+  for (const action of ["start", "renew"] as const) {
+    test(`a ${action} hook of a newer build replaces it once, and one of the same build only renews`, () => {
+      const run = hooks();
+      expect(run.start(OLD)).toEqual({ started: true, pid: 4242 });
+      expect(run[action](OLD)).toMatchObject({ why: "renewed" });
+      expect(run.killed).toEqual([]);
+      expect(run[action](NEW)).toEqual({ started: true, pid: 4243 });
+      expect(run.killed).toEqual([4242]);
+      expect(run[action](NEW)).toMatchObject({ why: "renewed" });
+      expect(run.spawned()).toEqual([`/tmb/${OLD}`, `/tmb/${NEW}`]);
+      expect(listenerRow()).toMatchObject({ claimedBy: listenerId(4243) });
+    });
+  }
+
+  test("hooks of two builds in turn never replace each other: the older one only renews", () => {
+    const run = hooks();
+    run.start(OLD);
+    for (let turn = 0; turn < 3; turn++) {
+      run.renew(NEW);
+      run.renew(OLD);
+      run.start(OLD);
+    }
+    expect(run.spawned()).toEqual([`/tmb/${OLD}`, `/tmb/${NEW}`]);
+    expect(run.killed).toEqual([4242]);
+  });
+
+  test("a row that names no build is an older build's, also when that build took over a row that named one", () => {
+    const run = hooks();
+    run.start();
+    expect(run.renew(OLD)).toEqual({ started: true, pid: 4243 });
+    // A build from before the row named one starts its own and keeps the row's other columns.
+    withStore((store) => store.mirror.putSyncRow({ ...syncRowOf(store, REMOTE, LISTENER_ROW)!, claimedBy: listenerId(5000) }));
+    expect(run.renew(OLD)).toEqual({ started: true, pid: 4244 });
+    expect(run.killed).toEqual([4242, 5000]);
+  });
+
+  test("a version that is none replaces no build", () => {
+    const run = hooks();
+    run.start(NEW);
+    expect(run.renew("nightly")).toMatchObject({ why: "renewed" });
+    expect(run.killed).toEqual([]);
+  });
+
+  test("the one replaced leaves the new one's claim alone", async () => {
+    startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fakeSpawn().spawn, command: ["/old"], alive: () => true, build: OLD });
+    const listener = listen();
+    renewListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fakeSpawn(5000).spawn, command: ["/new"], alive: () => true, build: NEW, kill: () => listener.stop.abort() });
+    expect(await listener.run).toMatchObject({ end: "stopped" });
+    expect(listenerRow()).toMatchObject({ claimedBy: listenerId(5000), claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString() });
   });
 });
 
@@ -908,6 +1014,74 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     expect(await read({ body: "@zax the secret word" })).toEqual(["c"]);
     expect(logs.join("\n")).not.toContain("secret");
     await end();
+  });
+
+  describe("with the real read of the comments", () => {
+    const stamp = (ms: number): string => new Date(T0.getTime() + ms).toISOString().replace(".000", "");
+    const listed = (n: number, issue: number, ms: number) => ({ html_url: `https://github.com/trustmybot/tmb/issues/${issue}#issuecomment-${n}`, node_id: `IC${n}`, id: n, user: { login: "octo" }, author_association: "MEMBER", body: "@zax please look", created_at: stamp(ms), updated_at: stamp(ms) });
+    const issue = (number: number, ms: number, state = "open") => ({ html_url: `https://github.com/trustmybot/tmb/issues/${number}`, node_id: `I${number}`, number, title: "New", body: "", state, user: { login: "octo" }, author_association: "MEMBER", labels: [], assignees: [], created_at: stamp(ms), updated_at: stamp(ms) });
+
+    /** A listener whose reads are the syncer's own, over the answers of a remote that lists `feed`; `minute(m)` runs that minute's check to its end. */
+    async function real(more: [string, Recording][] = []) {
+      const { end } = start();
+      await end();
+      startListener(dir, { leaseMs: 30 * MINUTE, now: () => T0, spawn: fakeSpawn().spawn, command: ["/bin/tmb"], alive: () => true });
+      // The issues and pull requests were read to their end before.
+      withStore((store) => {
+        for (const list of ["issues", "pull_requests"]) store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, list), since: "2026-12-06T09:00:00Z", syncedAt: T0.toISOString() });
+      });
+      const feed: unknown[] = [];
+      const listener = listen({
+        answers: [...more, ["repos/trustmybot/tmb/issues/comments", () => jsonAnswer(feed)], ["repos/trustmybot/tmb/pulls/comments", jsonAnswer([])]],
+        signs: { connections },
+        wakers: (host) => (host === HOST ? (id) => void woken.push(id) : undefined),
+      });
+      let ended = false;
+      void listener.run.then(() => (ended = true));
+      const minute = async (m: number): Promise<void> => {
+        listener.clock.set(new Date(T0.getTime() + m * MINUTE));
+        listener.timer.tick();
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      };
+      return { ...listener, feed, minute, ended: () => ended };
+    }
+
+    test("it still runs after more than an hour of idle time, and a listed comment then wakes the session", async () => {
+      const listener = await real();
+      for (let m = 1; m <= 70; m++) {
+        await listener.minute(m);
+        // Two lists every two minutes: a slow machine's reads keep up with the driven clock.
+        await until(() => listener.asks.asked.length >= m - 4 || listener.ended(), "the reads");
+      }
+      expect(listener.ended()).toBe(false);
+      expect(listenerRow()).toMatchObject({ claimedBy: OWN_ID });
+      expect(listener.asks.asked.length).toBeGreaterThan(50);
+      expect(woken).toEqual([]);
+      listener.feed.push(listed(31, 1, 71 * MINUTE));
+      await listener.minute(71);
+      await listener.minute(72);
+      await until(() => woken.length > 0, "the wake");
+      expect(woken).toEqual(["c"]);
+      listener.stop.abort();
+      expect(await listener.run).toMatchObject({ end: "stopped" });
+    });
+
+    test("a mention on an issue the record lacked wakes the session within two reads", async () => {
+      const comment = listed(71, 77, MINUTE);
+      const listener = await real([["issues/77/comments", jsonAnswer([comment])], ["issues/77", jsonAnswer(issue(77, 0))]]);
+      listener.feed.push(comment);
+      for (let m = 1; m <= 4; m++) await listener.minute(m);
+      await until(() => woken.length > 0, "the wake");
+      expect(woken).toEqual(["c"]);
+      expect(withStore((store) => store.mirror.findMirrored("comment", "IC71"))).not.toBeNull();
+      // Once held, it is asked for no more.
+      const asked = () => listener.asks.asked.filter(({ path }) => path.includes("issues/77")).length;
+      const before = asked();
+      for (let m = 5; m <= 8; m++) await listener.minute(m);
+      expect(asked()).toBe(before);
+      listener.stop.abort();
+      await listener.run;
+    });
   });
 
   test("a review comment wakes too, though its times differ", async () => {

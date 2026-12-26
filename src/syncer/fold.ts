@@ -30,7 +30,7 @@ export type OwedReason = Extract<SyncFilter, "mentioned" | "commented" | "team-m
 
 /**
  * An issue or pull request the record does not hold that a comment or a review ties to the project's account, by its number on
- * its remote. `member` says a comment that mentions the account is one `mentions_from = "members"` counts, should the setting
+ * its remote. With no reason, a read of the comment lists alone found a comment on it, and the state and filter decide by the item. `member` says a comment that mentions the account is one `mentions_from = "members"` counts, should the setting
  * change before the item is asked for; `teamMember` says so of one that mentions a team of the account.
  */
 export type OwedItem = { kind: "issue" | "pull_request"; number: number; reasons: OwedReason[]; member?: true; teamMember?: true } & Noted;
@@ -312,6 +312,10 @@ export class Folder {
 
   /** The items the record does not hold that a comment this folder read ties to the account, one entry a comment, while their kind's filter takes that reason. */
   readonly itemsOwed: OwedItem[] = [];
+  /** Set for a read of the comment lists alone: no list of issues or pull requests comes with it, so the item of a skipped comment is noted in `itemsOwed` whatever ties the comment to the account. */
+  commentsAlone = false;
+  /** How many skipped comments such a read noted the item of: that item is asked for with its comments, so none of them holds a list's place. */
+  skippedOwed = 0;
   /** The items a comment mentions the account on, by remote id: the `mentioned` filter takes them as it takes one whose own text does. */
   private readonly mentionedInComment = new Set<string>();
   /** The items a comment mentions a team of the account on, by remote id: the `team-mentioned` filter takes them. */
@@ -957,6 +961,7 @@ export class Folder {
     // A comment sits under its issue or its pull request, never both. One whose parent the record
     // does not hold yet is skipped, and the poll keeps its place in the comment lists, so it comes again.
     const parent = held !== null ? heldParent(held) : this.parentOf(comment);
+    const owed = this.itemsOwed.length;
     if (parent === null) this.noteOwed(comment);
     if (this.neverTaken(comment, parent !== null)) return;
     // A note or a decision tmb posted, or an older tmb published, is held by the comment's id, but the record's text
@@ -969,6 +974,7 @@ export class Folder {
     // One that is only its attribution line says nothing either.
     if (parent === null || post.body.trim() === "") {
       this.count.skipped += 1;
+      if (this.commentsAlone && this.itemsOwed.length > owed) this.skippedOwed += 1;
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.
@@ -980,13 +986,20 @@ export class Folder {
    * Notes the item a comment not held sits on, when the account wrote the comment and the kind's filter takes
    * `commented`, or the comment mentions the account and it takes `mentioned`, or a team it is in and it takes `team-mentioned`: the poll then asks the
    * remote for that one item. With any other filter, or none, nothing is noted, nor for a mention
-   * `mentions_from` does not count.
+   * `mentions_from` does not count. A read of the comment lists alone notes every such item where there is no filter,
+   * as the next poll would take it; and none before the item's list was first read to its end, as that import brings it.
    */
   private noteOwed(comment: RemoteComment): void {
     const { kind, number } = comment.on;
     const chosen = this.sync?.[kind === "issue" ? "issues" : "pull_requests"];
     if (chosen?.enabled !== true) return;
     const noted = this.old.noteFor(kind, number);
+    if (this.commentsAlone) {
+      const row = this.store.mirror.syncRows(comment.remote).find((each) => each.list === (kind === "issue" ? "issues" : "pull_requests"));
+      if (row === undefined || row.syncedAt === null || row.resume !== null) return;
+      const named = kind === "issue" && this.sync?.issues.named_only === true;
+      if (chosen.filter.length === 0 && !named && !this.neverTaken(comment, false)) this.itemsOwed.push({ kind, number, reasons: [], ...noted });
+    }
     if (chosen.filter.includes("commented") && this.isAccount(comment.author)) this.itemsOwed.push({ kind, number, reasons: ["commented"], ...noted });
     const member = this.byMember(comment);
     if (this.membersOnly && !member) return;

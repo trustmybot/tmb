@@ -73,6 +73,10 @@ export type ListenerControlOptions = {
   command?: readonly string[];
   /** Whether a process on this machine is alive; the OS's answer unless a test stands in. */
   alive?: (pid: number) => boolean;
+  /** The version of the build running the hook; a listener of an older one is replaced. Without it none is. */
+  build?: string;
+  /** How a replaced listener is asked to stop; SIGTERM unless a test stands in. */
+  kill?: (pid: number) => void;
 };
 
 /** What a start or a renew did: started a listener, renewed a live one, or why it did neither. */
@@ -201,11 +205,35 @@ function leaseLengthOf(row: SyncRow): number | null {
   return length > 0 ? length : null;
 }
 
+/** The build and the listener a row's `tag` names, together: a build from before it names none and keeps the column when it starts its own, which the listener named then tells. */
+const buildTag = (build: string, holder: string): string => `${build} ${holder}`;
+
+/** The version of the build that runs the row's listener; null when the row names none for it, as an older build's. */
+function buildOf(row: SyncRow): string | null {
+  const [build, holder] = row.tag?.split(" ") ?? [];
+  return build !== undefined && holder === row.claimedBy ? build : null;
+}
+
+/**
+ * Whether a hook of `build` replaces the running listener: only when its version is the newer one, by semantic-version
+ * order, so the hooks of two builds, such as a session's from before an update and one's from after, never replace each
+ * other's in turn. A row that names no build is older than any; a version that is none replaces nothing.
+ */
+function replaces(build: string | undefined, row: SyncRow): boolean {
+  if (build === undefined) return false;
+  const running = buildOf(row);
+  try {
+    return running === null || Bun.semver.order(build, running) > 0;
+  } catch {
+    return false;
+  }
+}
+
 const listenerRowOf = (store: Store, remote: string): SyncRow | undefined => store.mirror.syncRows(remote).find((row) => row.list === LISTENER_ROW);
 
 /**
  * Starts the project's listener when none is running: when the row shows a live listener, only
- * its lease moves. Otherwise `tmb sync listen` is spawned detached, with the command of the build
+ * its lease moves, unless an older build runs it: that one is stopped and replaced. Otherwise `tmb sync listen` is spawned detached, with the command of the build
  * running the hook and this process's environment, and the row names its pid, its lease and when it started. Nothing starts while sync
  * is off or origin is not on GitHub. Never throws.
  */
@@ -217,10 +245,12 @@ export function startListener(projectDir: string, options: ListenerControlOption
       const now = (options.now ?? (() => new Date()))();
       const lease = iso(new Date(now.getTime() + options.leaseMs));
       const row = listenerRowOf(store, where.remote);
-      if (listenerRuns(row, now, options.alive)) {
+      const running = listenerRuns(row, now, options.alive);
+      if (running && !replaces(options.build, row!)) {
         store.mirror.putSyncRow({ ...row!, claimUntil: lease, resume: String(options.leaseMs) });
         return { started: false, why: "renewed", detail: `${row!.claimedBy} holds the lease until ${lease}` };
       }
+      if (running) signalHolder(row!, options);
       const command = [...(options.command ?? ownCommand()), "sync", "listen"];
       const logFile = path.join(projectDir, PROJECT_DIR_NAME, LISTENER_LOG);
       let pid: number | null;
@@ -234,10 +264,11 @@ export function startListener(projectDir: string, options: ListenerControlOption
       const base = row ?? emptySyncRow(where.remote, LISTENER_ROW);
       if (pid === null) {
         const failed = `could not start ${command.join(" ")}: ${why}`.slice(0, 1000);
-        store.mirror.putSyncRow({ ...base, claimedBy: null, claimUntil: null, lastError: failed });
+        store.mirror.putSyncRow({ ...base, claimedBy: null, claimUntil: null, syncedAt: iso(now), lastError: failed });
         return { started: false, why: "failed", detail: failed };
       }
-      store.mirror.putSyncRow({ ...base, claimedBy: listenerId(pid), claimUntil: lease, resume: String(options.leaseMs), syncedAt: iso(now), waitUntil: null, lastError: null });
+      const holder = listenerId(pid);
+      store.mirror.putSyncRow({ ...base, tag: options.build === undefined ? null : buildTag(options.build, holder), claimedBy: holder, claimUntil: lease, resume: String(options.leaseMs), syncedAt: iso(now), waitUntil: null, lastError: null });
       return { started: true, pid };
     });
     return answer ?? { started: false, why: "no_record", detail: "the project has no record" };
@@ -253,7 +284,8 @@ export function startListener(projectDir: string, options: ListenerControlOption
  * A listener whose last run or start failed (its row has last_error and no live claim) is not
  * restarted by a renew: only a start hook tries again. This is the planner's call on
  * trustmybot/tmb#70, so a missing gh or an account outside the preview does not spawn a process
- * on every tool call.
+ * on every tool call. While a comment may wake a session, a renew restarts it, as it then stays up
+ * for the comments alone; one that failed again waits FLOOR_MS from its last start, for the same reason.
  */
 export function renewListener(projectDir: string, options: ListenerControlOptions): ListenerStart {
   try {
@@ -264,13 +296,28 @@ export function renewListener(projectDir: string, options: ListenerControlOption
       if (row?.lastError === null || row?.lastError === undefined) return null;
       const now = (options.now ?? (() => new Date()))();
       if (listenerRuns(row, now, options.alive)) return null;
-      return { started: false, why: "last_failed", detail: `the last listener failed (${row.lastError}); only a session start tries again` };
+      const mayWake = commentsMayWake(readSettings(store));
+      if (mayWake && (row.syncedAt === null || now.getTime() - Date.parse(row.syncedAt) >= FLOOR_MS)) return null;
+      return { started: false, why: "last_failed", detail: `the last listener failed (${row.lastError}); ${mayWake ? "it was started less than two minutes ago" : "only a session start tries again"}` };
     });
     if (heldBack !== null) return heldBack;
   } catch (error) {
     return { started: false, why: "failed", detail: error instanceof Error ? error.message : String(error) };
   }
   return startListener(projectDir, options);
+}
+
+/** Asks the listener that holds the row to stop, when it is alive on this machine; returns whether it was signalled. */
+function signalHolder(row: SyncRow, options: { kill?: (pid: number) => void; alive?: (pid: number) => boolean }): boolean {
+  const holder = parseListenerId(row.claimedBy);
+  if (holder === null || holder.host !== os.hostname() || !(options.alive ?? processAlive)(holder.pid)) return false;
+  try {
+    (options.kill ?? ((pid) => process.kill(pid, "SIGTERM")))(holder.pid);
+    return true;
+  } catch {
+    // A process that ended meanwhile needs no signal.
+    return false;
+  }
 }
 
 /**
@@ -287,16 +334,7 @@ export function stopListener(projectDir: string, options: { now?: () => Date; ki
         if (origin === null) return false;
         const row = listenerRowOf(store, remoteName(origin));
         if (row === undefined) return false;
-        const holder = parseListenerId(row.claimedBy);
-        let signalled = false;
-        if (holder !== null && holder.host === os.hostname() && (options.alive ?? processAlive)(holder.pid)) {
-          try {
-            (options.kill ?? ((pid) => process.kill(pid, "SIGTERM")))(holder.pid);
-            signalled = true;
-          } catch {
-            // A process that ended meanwhile needs no signal.
-          }
-        }
+        const signalled = signalHolder(row, options);
         store.mirror.putSyncRow({ ...row, claimedBy: null, claimUntil: null });
         return signalled;
       }) ?? false

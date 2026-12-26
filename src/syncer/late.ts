@@ -294,7 +294,7 @@ export async function takeOwedItems({ store, remote, repo, ask, folder, clock }:
     const read = await readItem({ repo, ask, kind, number, now: clock() });
     if (!read.ok) {
       failed = true;
-      const why = reasons.map((reason) => WHY[reason]).join(" and ");
+      const why = reasons.length === 0 ? "a new comment is on" : reasons.map((reason) => WHY[reason]).join(" and ");
       changeOwed(store, remote, (entries) => [...drop(entries), entry], { lastError: `${read.cannot}: the ${kind === "issue" ? "issue" : "pull request"} ${number} ${why}: ${read.why}`.slice(0, 1000), waitUntil: read.waitUntil });
       if (read.waitUntil !== null) return;
       continue;
