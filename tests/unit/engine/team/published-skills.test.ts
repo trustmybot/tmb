@@ -1,28 +1,28 @@
 setDefaultTimeout(30_000);
 
 // trustmybot/tmb#112, docs/flows/4_EXTENDING.md "A published skill from git": the Human vets a skill
-// published in a git repository, installs it pinned to a commit, and removes it. Every source here is
+// published in a git repository, installs it from a draft pinned to a commit, and removes it. Every source here is
 // a local git repository in a temporary folder, reached by a file:// url: no test uses the network.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, runningName, type Store, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import {
+  draftPublishedSkill,
   extensionDrift,
-  installProjectSkill,
-  installPublishedSkill,
   listProjectSkills,
   markMissingProjectSkills,
   type ProjectSkillHost,
   projectSkillsOf,
-  removeSkill,
+  type PublishedSkillSource,
   type TeamFilesHost,
   vetPublishedSkill,
 } from "../../../../src/engine/team/index.ts";
 import { openCopiedProjectStore, usingStore } from "../../../lib/record.ts";
 import { git } from "../../../lib/git.ts";
+import { addTestCase, filesHashOf } from "../../../lib/skill-folder.ts";
+import { installSkill, removeSkill } from "../../../lib/skill-yes.ts";
 
 const HUMAN = { kind: "human" } as const;
 
@@ -33,6 +33,7 @@ let project: string;
 /** The commit tagged v1, and the newer HEAD after it. */
 let tagged: string;
 let head: string;
+const savedTmp = process.env.TMPDIR;
 
 /** A host whose project skills sit in `host-skills/<name>/SKILL.md`, and whose mark is the line `# fake mark`. */
 const host: ProjectSkillHost = {
@@ -57,6 +58,7 @@ const PDF_SKILL = "---\nname: pdf-forms\ndescription: Fills PDF forms.\nallowed-
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-published-test-")));
+  process.env.TMPDIR = root;
   repo = path.join(root, "source");
   url = `file://${repo}`;
   mkdirSync(repo);
@@ -67,6 +69,8 @@ beforeEach(() => {
   write(repo, "skills/bad-name/SKILL.md", "---\nname: Bad_Name\ndescription: Bad.\n---\n");
   write(repo, "skills/marked/SKILL.md", "---\n# fake mark\nname: marked\ndescription: Ours.\n---\n");
   write(repo, "SKILL.md", "---\nname: root-skill\ndescription: At the root.\n---\n");
+  addTestCase(repo);
+  addTestCase(path.join(repo, "skills", "pdf-forms"));
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "first");
   git(repo, "tag", "v1");
@@ -86,6 +90,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  if (savedTmp === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = savedTmp;
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -97,66 +103,67 @@ const skillRows = () => withStore((store) => store.listExtensions({ kind: "skill
 const excludeFile = () => path.join(project, ".git", "info", "exclude");
 const excludeLines = () => (existsSync(excludeFile()) ? readFileSync(excludeFile(), "utf8").split("\n") : []);
 const skillFolder = (name: string) => path.join(project, "host-skills", name);
-/** The temporary folders a fetch leaves behind; there must be none. */
+/** The temporary folders a fetch leaves behind, in this test's own temporary folder; there must be none. */
 const leftovers = () => readdirSync(tmpdir()).filter((entry) => entry.startsWith("tmb-published-skill-"));
+
+/** Makes a draft of the skill at `from` and installs it as `name`; a refused install discards the draft. */
+function draftAndInstall(store: Store, dir: string, name: string, roles: string[], from: PublishedSkillSource) {
+  draftPublishedSkill([host], dir, from);
+  try {
+    return installSkill(store, [host], dir, name, roles, HUMAN).skill;
+  } finally {
+    rmSync(path.join(dir, ".tmb", "skills"), { recursive: true, force: true });
+  }
+}
 
 /** Installs `name` from the source at `commit`, from `folder`; null for the repository's root. */
 const install = (name: string, roles: string[], commit: string, folder: string | null = "skills/pdf-forms") =>
-  withStore((store) => installPublishedSkill(store, host, project, name, roles, { url, commit, ...(folder === null ? {} : { path: folder }) }, HUMAN));
-
-/** The hash the record keeps: over the files sorted by path, each path, a NUL, its bytes, a NUL. */
-function expectedHash(dir: string, paths: string[]): string {
-  const hash = createHash("sha256");
-  for (const file of [...paths].sort()) {
-    hash.update(`${file}\0`);
-    hash.update(readFileSync(path.join(dir, file)));
-    hash.update("\0");
-  }
-  return hash.digest("hex");
-}
+  withStore((store) => draftAndInstall(store, project, name, roles, { url, commit, ...(folder === null ? {} : { path: folder }) }));
 
 describe("vetPublishedSkill", () => {
-  test("reports tier unlisted, the resolved commit, each file with its size, allowed-tools and the pinned install command", () => {
+  test("reports tier unlisted, the resolved commit, each file with its size, allowed-tools and the pinned draft command", () => {
     const before = leftovers().length;
-    const vet = vetPublishedSkill(host, url, "skills/pdf-forms");
+    const vet = vetPublishedSkill([host], url, "skills/pdf-forms");
     expect(vet.tier).toBe("unlisted");
     expect(vet.name).toBe("pdf-forms");
     expect(vet.commit).toBe(head);
     expect(vet.path).toBe("skills/pdf-forms");
     expect(vet.files).toEqual([
       { path: "SKILL.md", size: Buffer.byteLength(`${PDF_SKILL}\nNewer.\n`) },
+      { path: "evals/first/case.yaml", size: 12 },
+      { path: "evals/first/prompt.md", size: 7 },
       { path: "scripts/fill.py", size: Buffer.byteLength("print('fill')\n") },
     ]);
     expect(vet.allowedTools).toBe("Read Bash");
-    expect(vet.install).toBe(`${runningName()} skill install pdf-forms --role <role> --from ${url} --path skills/pdf-forms --commit ${head}`);
+    expect(vet.draft).toBe(`${runningName()} skill draft --from ${url} --path skills/pdf-forms --commit ${head}`);
     expect(leftovers().length).toBe(before);
     expect(skillRows()).toEqual([]);
   });
 
   test("resolves a tag, a commit and a path written with slashes around it", () => {
-    expect(vetPublishedSkill(host, url, "skills/pdf-forms", "v1").commit).toBe(tagged);
-    expect(vetPublishedSkill(host, url, "./skills/pdf-forms/", tagged).commit).toBe(tagged);
+    expect(vetPublishedSkill([host], url, "skills/pdf-forms", "v1").commit).toBe(tagged);
+    expect(vetPublishedSkill([host], url, "./skills/pdf-forms/", tagged).commit).toBe(tagged);
   });
 
   test("the repository's root is the folder when no path is given; no allowed-tools is none", () => {
-    const vet = vetPublishedSkill(host, url);
+    const vet = vetPublishedSkill([host], url);
     expect(vet.name).toBe("root-skill");
     expect(vet.path).toBe("");
     expect(vet.allowedTools).toBeNull();
     expect(vet.files.map((file) => file.path)).toContain("skills/pdf-forms/SKILL.md");
     expect(vet.files.some((file) => file.path.startsWith(".git"))).toBe(false);
-    expect(vet.install).not.toContain("--path");
+    expect(vet.draft).not.toContain("--path");
   });
 
   test("refuses a folder with no SKILL.md, a bad name, tmb's mark, a missing folder, a bad ref and a failed fetch, recording nothing", () => {
     const before = leftovers().length;
-    expect(() => vetPublishedSkill(host, url, "skills/no-skill")).toThrow("holds no SKILL.md");
-    expect(() => vetPublishedSkill(host, url, "skills/bad-name")).toThrow("lowercase letters, digits and single hyphens");
-    expect(() => vetPublishedSkill(host, url, "skills/marked")).toThrow("carries tmb's mark");
-    expect(() => vetPublishedSkill(host, url, "skills/absent")).toThrow("has no folder skills/absent");
-    expect(() => vetPublishedSkill(host, url, "../outside")).toThrow("a folder inside the repository");
-    expect(() => vetPublishedSkill(host, url, "skills/pdf-forms", "no-such-ref")).toThrow("fetching no-such-ref");
-    expect(() => vetPublishedSkill(host, `file://${root}/missing`, "skills/pdf-forms")).toThrow("fetching HEAD");
+    expect(() => vetPublishedSkill([host], url, "skills/no-skill")).toThrow("holds no SKILL.md");
+    expect(() => vetPublishedSkill([host], url, "skills/bad-name")).toThrow("lowercase letters, digits and single hyphens");
+    expect(() => vetPublishedSkill([host], url, "skills/marked")).toThrow("carries tmb's mark");
+    expect(() => vetPublishedSkill([host], url, "skills/absent")).toThrow("has no folder skills/absent");
+    expect(() => vetPublishedSkill([host], url, "../outside")).toThrow("a folder inside the repository");
+    expect(() => vetPublishedSkill([host], url, "skills/pdf-forms", "no-such-ref")).toThrow("fetching no-such-ref");
+    expect(() => vetPublishedSkill([host], `file://${root}/missing`, "skills/pdf-forms")).toThrow("fetching HEAD");
     expect(leftovers().length).toBe(before);
     expect(skillRows()).toEqual([]);
   });
@@ -176,54 +183,65 @@ describe("a published skill at an address with credentials", () => {
   });
 
   test("is vetted and installed, and neither the answers nor the record hold them", () => {
-    const vet = vetPublishedSkill(host, ADDRESS, from.path);
+    const vet = vetPublishedSkill([host], ADDRESS, from.path);
     expect(vet.url).toBe("https://example.com/o/r.git");
-    expect(vet.install).toContain("--from https://example.com/o/r.git ");
-    const installed = withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["worker"], { ...from, commit: tagged }, HUMAN));
+    expect(vet.draft).toContain("--from https://example.com/o/r.git ");
+    const installed = withStore((store) => draftAndInstall(store, project, "pdf-forms", ["worker"], { ...from, commit: tagged }));
     expect(installed.source).toBe(`https://example.com/o/r.git#skills/pdf-forms@${tagged}`);
     const events = withStore((store) => JSON.stringify(store["log"].db.query("SELECT * FROM events").all()));
     expect(JSON.stringify([vet, installed, skillRows()]) + events).not.toContain(SECRET);
   });
 
-  /** Records the skill as an older tmb did: under the address as it was typed. */
-  const recordOld = (state: "installed" | "broken") =>
-    withStore((store) => store.recordExtensionInstall({ kind: "skill", name: "pdf-forms", source: `${ADDRESS}#${from.path}@${tagged}`, attachments: [{ roles: ["worker"], commit: tagged, sha256: "0" }], broken: state === "broken" }, HUMAN));
+  const CLEAN = "https://example.com/o/r.git";
+  const PLACED = "---\nname: pdf-forms\ndescription: Placed by an older tmb.\n---\n";
 
-  test.each([["with credentials", ADDRESS], ["with none", "https://example.com/o/r.git"], ["with others", "https://example.com/o/r.git?token=made-up-other"]])("recorded by an older tmb with them is installed again with no removal, from the address %s", (_, address) => {
+  /** Records the skill as an older tmb did, under the address as it was typed, with its one copy on disk. */
+  const recordOld = (state: "installed" | "broken") => {
+    write(project, "host-skills/pdf-forms/SKILL.md", PLACED);
+    const sha256 = filesHashOf(skillFolder("pdf-forms"));
+    return withStore((store) => store.recordExtensionInstall({ kind: "skill", name: "pdf-forms", source: `${ADDRESS}#${from.path}@${tagged}`, attachments: [{ roles: ["worker"], commit: tagged, sha256 }], broken: state === "broken" }, HUMAN));
+  };
+  /** The draft a fetch from `address` at `commit` leaves, written here so that nothing is fetched. */
+  const draftOf = (address: string, commit: string) => {
+    write(project, ".tmb/skills/pdf-forms/SKILL.md", PDF_SKILL);
+    write(project, ".tmb/skills/pdf-forms.origin.json", JSON.stringify({ url: address, path: from.path, commit }));
+  };
+  const installByName = () => withStore((store) => installSkill(store, [host], project, "pdf-forms", ["designer"], HUMAN).skill);
+
+  test("recorded by an older tmb with them takes new roles by its name alone, with no address", () => {
     recordOld("installed");
-    const again = withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["designer"], { ...from, url: address, commit: tagged }, HUMAN));
-    expect(again).toMatchObject({ state: "installed", roles: ["designer"], source: `https://example.com/o/r.git#${from.path}@${tagged}` });
+    expect(installByName()).toMatchObject({ state: "installed", roles: ["designer"], source: `${CLEAN}#${from.path}@${tagged}` });
+    expect(readFileSync(path.join(skillFolder("pdf-forms"), "SKILL.md"), "utf8")).toBe(PLACED);
+    expect(skillRows()).toMatchObject([{ attachments: [{ commit: tagged }] }]);
+  });
+
+  test.each(["installed", "broken"] as const)("recorded %s by an older tmb with them is installed from a draft in its own row", (state) => {
+    recordOld(state);
+    draftOf(CLEAN, tagged);
+    expect(installByName()).toMatchObject({ state: "installed", roles: ["designer"] });
+    expect(readFileSync(path.join(skillFolder("pdf-forms"), "SKILL.md"), "utf8")).toBe(PDF_SKILL);
     expect(skillRows()).toHaveLength(1);
   });
 
-  test("recorded broken by an older tmb with them is installed again in its own row", () => {
-    recordOld("broken");
-    const again = withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["designer"], { ...from, url: ADDRESS, commit: tagged }, HUMAN));
-    expect(again.state).toBe("installed");
-    expect(existsSync(path.join(skillFolder("pdf-forms"), "SKILL.md"))).toBe(true);
-    expect(skillRows()).toHaveLength(1);
-  });
-
-  test("recorded with them still holds the name against another source or commit, and the refusal leaves them out", () => {
+  test("recorded with them still holds the name against another source, and the refusal leaves them out", () => {
     recordOld("installed");
-    for (const other of [{ ...from, url: "https://other.example/o/r.git", commit: tagged }, { ...from, url: ADDRESS, commit: head }]) {
-      let message = "";
-      try {
-        withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["worker"], other, HUMAN));
-      } catch (error) {
-        message = (error as Error).message;
-      }
-      expect(message).toContain("is held already by the published skill from https://example.com/o/r.git#");
-      expect(message).not.toContain(SECRET);
+    draftOf("https://other.example/o/r.git", tagged);
+    let message = "";
+    try {
+      installByName();
+    } catch (error) {
+      message = (error as Error).message;
     }
+    expect(message).toContain(`is held already by the published skill from ${CLEAN}#`);
+    expect(message).not.toContain(SECRET);
   });
 
   test("is refused without them when the fetch fails", () => {
-    expect(() => vetPublishedSkill(host, ADDRESS, from.path, "no-such-ref")).toThrow("fetching no-such-ref from https://example.com/o/r.git failed");
+    expect(() => vetPublishedSkill([host], ADDRESS, from.path, "no-such-ref")).toThrow("fetching no-such-ref from https://example.com/o/r.git failed");
   });
 });
 
-describe("installPublishedSkill", () => {
+describe("a published skill installed from its draft", () => {
   test("copies the folder, keeps it out of git once, and records one row with its source, roles, commit and hash", () => {
     const skill = install("pdf-forms", ["worker", "designer"], tagged);
     expect(skill).toMatchObject({ name: "pdf-forms", state: "installed", roles: ["worker", "designer"], source: `${url}#skills/pdf-forms@${tagged}` });
@@ -234,8 +252,8 @@ describe("installPublishedSkill", () => {
 
     const rows = skillRows();
     expect(rows).toHaveLength(1);
-    const sha256 = expectedHash(skillFolder("pdf-forms"), ["SKILL.md", "scripts/fill.py"]);
-    expect(rows[0]).toMatchObject({ kind: "skill", name: "pdf-forms", source: `${url}#skills/pdf-forms@${tagged}`, state: "installed", attachments: [{ roles: ["worker", "designer"], commit: tagged, sha256 }] });
+    const sha256 = filesHashOf(skillFolder("pdf-forms"));
+    expect(rows[0]).toMatchObject({ kind: "skill", name: "pdf-forms", source: `${url}#skills/pdf-forms@${tagged}`, state: "installed", attachments: [{ roles: ["worker", "designer"], commit: tagged, sha256, copies: ["host-skills/pdf-forms"] }] });
   });
 
   test("a skill at the repository's root is recorded with an empty path", () => {
@@ -243,11 +261,11 @@ describe("installPublishedSkill", () => {
     expect(skillRows()[0]!.source).toBe(`${url}#@${head}`);
   });
 
-  test("the same source and commit again only replaces the roles, fetching nothing", () => {
+  test("its roles are replaced by its name alone, fetching nothing", () => {
     install("pdf-forms", ["worker"], tagged);
     const [first] = skillRows();
     rmSync(repo, { recursive: true, force: true });
-    const again = install("pdf-forms", ["reviewer", "designer", "reviewer"], tagged);
+    const again = withStore((store) => installSkill(store, [host], project, "pdf-forms", ["reviewer", "designer", "reviewer"], HUMAN).skill);
     expect(again.roles).toEqual(["reviewer", "designer"]);
     const rows = skillRows();
     expect(rows).toHaveLength(1);
@@ -255,28 +273,51 @@ describe("installPublishedSkill", () => {
     expect(excludeLines().filter((line) => line === "/host-skills/pdf-forms/")).toHaveLength(1);
   });
 
+  test("records the hash of the files as fitted, under the published source", () => {
+    withStore((store) => {
+      draftPublishedSkill([host], project, { url, path: "skills/pdf-forms", commit: tagged });
+      write(project, ".tmb/skills/pdf-forms/SKILL.md", `${PDF_SKILL}\nFitted.\n`);
+      installSkill(store, [host], project, "pdf-forms", ["worker"], HUMAN);
+    });
+    expect(readFileSync(path.join(skillFolder("pdf-forms"), "SKILL.md"), "utf8")).toContain("Fitted.");
+    const sha256 = filesHashOf(skillFolder("pdf-forms"));
+    expect(skillRows()).toMatchObject([{ source: `${url}#skills/pdf-forms@${tagged}`, attachments: [{ sha256 }] }]);
+    expect(existsSync(path.join(project, ".tmb", "skills", "pdf-forms.origin.json"))).toBe(false);
+  });
+
   test("is refused when a project skill holds the name, and a project skill when a published one does", () => {
     write(project, "host-skills/pdf-forms/SKILL.md", "---\nname: pdf-forms\ndescription: Mine.\n---\n");
-    withStore((store) => installProjectSkill(store, host, project, "pdf-forms", ["worker"], HUMAN));
+    addTestCase(skillFolder("pdf-forms"));
+    withStore((store) => installSkill(store, [host], project, "pdf-forms", ["worker"], HUMAN));
     expect(() => install("pdf-forms", ["worker"], tagged)).toThrow("pdf-forms is held already by a project skill");
     expect(skillRows()).toHaveLength(1);
     expect(readFileSync(path.join(skillFolder("pdf-forms"), "SKILL.md"), "utf8")).toContain("Mine.");
 
     install("root-skill", ["worker"], head, null);
-    expect(() => withStore((store) => installProjectSkill(store, host, project, "root-skill", ["worker"], HUMAN))).toThrow(`held already by the published skill from ${url}#@${head}`);
+    write(project, ".tmb/skills/root-skill/SKILL.md", "---\nname: root-skill\ndescription: Mine.\n---\n");
+    expect(() => withStore((store) => installSkill(store, [host], project, "root-skill", ["worker"], HUMAN))).toThrow(`held already by the published skill from ${url}#@${head}`);
   });
 
-  test("is refused when another source or another commit holds the name", () => {
+  test("a draft of another folder is refused when the name is held; one of another commit takes the skill's place", () => {
     install("pdf-forms", ["worker"], tagged);
-    expect(() => install("pdf-forms", ["worker"], head)).toThrow(`held already by the published skill from ${url}#skills/pdf-forms@${tagged}`);
+    write(repo, "copy/pdf-forms/SKILL.md", PDF_SKILL);
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "third");
+    expect(() => install("pdf-forms", ["worker"], git(repo, "rev-parse", "HEAD"), "copy/pdf-forms")).toThrow(`held already by the published skill from ${url}#skills/pdf-forms@${tagged}`);
     expect(skillRows()).toHaveLength(1);
+
+    expect(install("pdf-forms", ["designer"], head)).toMatchObject({ state: "installed", roles: ["designer"], source: `${url}#skills/pdf-forms@${head}` });
+    expect(readFileSync(path.join(skillFolder("pdf-forms"), "SKILL.md"), "utf8")).toContain("Newer.");
+    expect(skillRows().map(({ state }) => state)).toEqual(["removed", "installed"]);
+    expect(withStore(listProjectSkills)).toHaveLength(1);
+    expect(excludeLines().filter((line) => line === "/host-skills/pdf-forms/")).toHaveLength(1);
   });
 
   test("a bad commit, a failed fetch, a name that differs and a short sha record nothing and leave no folder", () => {
     const before = leftovers().length;
     expect(() => install("pdf-forms", ["worker"], "0".repeat(40))).toThrow("not our ref");
-    expect(() => withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["worker"], { url: `file://${root}/missing`, path: "skills/pdf-forms", commit: tagged }, HUMAN))).toThrow("fetching");
-    expect(() => install("other-name", ["worker"], tagged)).toThrow("named pdf-forms, not other-name");
+    expect(() => withStore((store) => draftAndInstall(store, project, "pdf-forms", ["worker"], { url: `file://${root}/missing`, path: "skills/pdf-forms", commit: tagged }))).toThrow("fetching");
+    expect(() => install("other-name", ["worker"], tagged)).toThrow("no draft of other-name");
     expect(() => install("pdf-forms", ["worker"], tagged.slice(0, 7))).toThrow("the full commit sha");
     expect(() => install("pdf-forms", ["worker"], tagged, "skills/marked")).toThrow();
     expect(skillRows()).toEqual([]);
@@ -298,8 +339,8 @@ describe("removeSkill", () => {
     write(project, ".git/info/exclude", "# mine\n/keep/\n");
     install("pdf-forms", ["worker"], tagged);
     expect(excludeLines()).toContain("/host-skills/pdf-forms/");
-    const removal = withStore((store) => removeSkill(store, host, project, "pdf-forms", HUMAN));
-    expect(removal).toEqual({ removed: true, folder: skillFolder("pdf-forms") });
+    const removal = withStore((store) => removeSkill(store, [host], project, "pdf-forms", HUMAN));
+    expect(removal).toEqual({ removed: true, folders: ["host-skills/pdf-forms"], kept: [] });
     expect(existsSync(skillFolder("pdf-forms"))).toBe(false);
     expect(readFileSync(excludeFile(), "utf8")).toBe("# mine\n/keep/\n");
     expect(skillRows()[0]!.state).toBe("removed");
@@ -308,14 +349,15 @@ describe("removeSkill", () => {
 
   test("still removes a project skill, and refuses a name no skill in force holds", () => {
     write(project, "host-skills/tidy/SKILL.md", "---\nname: tidy\ndescription: Mine.\n---\n");
-    withStore((store) => installProjectSkill(store, host, project, "tidy", ["worker"], HUMAN));
-    expect(withStore((store) => removeSkill(store, host, project, "tidy", HUMAN)).removed).toBe(true);
-    expect(() => withStore((store) => removeSkill(store, host, project, "tidy", HUMAN))).toThrow("no project skill tidy is installed");
+    addTestCase(skillFolder("tidy"));
+    withStore((store) => installSkill(store, [host], project, "tidy", ["worker"], HUMAN));
+    expect(withStore((store) => removeSkill(store, [host], project, "tidy", HUMAN)).removed).toBe(true);
+    expect(() => withStore((store) => removeSkill(store, [host], project, "tidy", HUMAN))).toThrow("no project skill tidy is installed");
   });
 
   test("a removed published skill can be installed again at another commit", () => {
     install("pdf-forms", ["worker"], tagged);
-    withStore((store) => removeSkill(store, host, project, "pdf-forms", HUMAN));
+    withStore((store) => removeSkill(store, [host], project, "pdf-forms", HUMAN));
     expect(install("pdf-forms", ["worker"], head).source).toBe(`${url}#skills/pdf-forms@${head}`);
   });
 });
@@ -337,7 +379,7 @@ describe("a published skill is one of the role's skills, and the drift check hol
     expect(drift().missingSkills).toEqual([]);
     unlinkSync(path.join(skillFolder("pdf-forms"), "SKILL.md"));
     expect(drift().missingSkills).toEqual([{ name: "pdf-forms", file: path.join(skillFolder("pdf-forms"), "SKILL.md") }]);
-    expect(withStore((store) => markMissingProjectSkills(store, project, host, HUMAN))).toEqual(["pdf-forms"]);
+    expect(withStore((store) => markMissingProjectSkills(store, project, [host], HUMAN))).toEqual({ marked: ["pdf-forms"], incomplete: [], withoutFile: [{ name: "pdf-forms", folder: "host-skills/pdf-forms" }] });
     expect(skillRows()[0]!.state).toBe("broken");
   });
 });
@@ -361,7 +403,7 @@ describe("a --path that is or goes through a link (Edge case 7)", () => {
   }
 
   const installFrom = (from: { url: string; commit: string }, folder: string) =>
-    withStore((store) => installPublishedSkill(store, host, project, "pdf-forms", ["worker"], { url: from.url, commit: from.commit, path: folder }, HUMAN));
+    withStore((store) => draftAndInstall(store, project, "pdf-forms", ["worker"], { url: from.url, commit: from.commit, path: folder }));
 
   const nothingCopied = () => {
     expect(skillRows()).toEqual([]);
@@ -371,21 +413,21 @@ describe("a --path that is or goes through a link (Edge case 7)", () => {
 
   test("a --path that is a link to an absolute folder outside the repository is refused by vet and install", () => {
     const from = linkedSource();
-    expect(() => vetPublishedSkill(host, from.url, "skills/pdf-forms")).toThrow("skills/pdf-forms is a link");
+    expect(() => vetPublishedSkill([host], from.url, "skills/pdf-forms")).toThrow("skills/pdf-forms is a link");
     expect(() => installFrom(from, "skills/pdf-forms")).toThrow("skills/pdf-forms is a link");
     nothingCopied();
   });
 
   test("a --path through a linked parent folder is refused by vet and install", () => {
     const from = linkedSource();
-    expect(() => vetPublishedSkill(host, from.url, "parent/pdf-forms")).toThrow("parent is a link");
+    expect(() => vetPublishedSkill([host], from.url, "parent/pdf-forms")).toThrow("parent is a link");
     expect(() => installFrom(from, "parent/pdf-forms")).toThrow("parent is a link");
     nothingCopied();
   });
 
   test("a link inside the folder is refused by vet and install", () => {
     const from = linkedSource();
-    expect(() => vetPublishedSkill(host, from.url, "inner")).toThrow("secret.txt is a link");
+    expect(() => vetPublishedSkill([host], from.url, "inner")).toThrow("secret.txt is a link");
     expect(() => installFrom(from, "inner")).toThrow("secret.txt is a link");
     nothingCopied();
   });
@@ -412,12 +454,12 @@ describe("a project in a subfolder of its git repository (Keep out of git)", () 
     const exclude = path.join(top, ".git", "info", "exclude");
     const lines = () => (existsSync(exclude) ? readFileSync(exclude, "utf8").split("\n") : []);
 
-    inPkg((store) => installPublishedSkill(store, host, pkg, "pdf-forms", ["worker"], { url, path: "skills/pdf-forms", commit: tagged }, HUMAN));
+    inPkg((store) => draftAndInstall(store, pkg, "pdf-forms", ["worker"], { url, path: "skills/pdf-forms", commit: tagged }));
     expect(existsSync(path.join(pkg, "host-skills", "pdf-forms", "SKILL.md"))).toBe(true);
     expect(lines()).toContain("/pkg/host-skills/pdf-forms/");
     expect(git(top, "status", "--porcelain", "--untracked-files=all")).not.toContain("host-skills");
 
-    inPkg((store) => removeSkill(store, host, pkg, "pdf-forms", HUMAN));
+    inPkg((store) => removeSkill(store, [host], pkg, "pdf-forms", HUMAN));
     expect(lines()).not.toContain("/pkg/host-skills/pdf-forms/");
     expect(existsSync(path.join(pkg, "host-skills", "pdf-forms"))).toBe(false);
   });
@@ -445,12 +487,12 @@ describe("a project whose folder path holds gitignore pattern characters (Keep o
     const lines = () => (existsSync(exclude) ? readFileSync(exclude, "utf8").split("\n") : []);
     const escaped = "/pk\\[g]\\*\\?/host-skills/pdf-forms/";
 
-    inPkg((store) => installPublishedSkill(store, host, pkg, "pdf-forms", ["worker"], { url, path: "skills/pdf-forms", commit: tagged }, HUMAN));
+    inPkg((store) => draftAndInstall(store, pkg, "pdf-forms", ["worker"], { url, path: "skills/pdf-forms", commit: tagged }));
     expect(lines()).toContain(escaped);
     expect(git(top, "check-ignore", "-v", "pk[g]*?/host-skills/pdf-forms/SKILL.md")).toContain(escaped);
     expect(git(top, "status", "--porcelain", "--untracked-files=all")).not.toContain("host-skills");
 
-    inPkg((store) => removeSkill(store, host, pkg, "pdf-forms", HUMAN));
+    inPkg((store) => removeSkill(store, [host], pkg, "pdf-forms", HUMAN));
     expect(lines()).not.toContain(escaped);
     expect(lines().filter((line) => line.includes("host-skills"))).toEqual([]);
   });
@@ -459,7 +501,7 @@ describe("a project whose folder path holds gitignore pattern characters (Keep o
 describe("a folder no installed row holds (Edge case 8)", () => {
   test("a reinstall after a remove is refused when a hand-written folder of that name is there, and keeps it", () => {
     install("pdf-forms", ["worker"], tagged);
-    withStore((store) => removeSkill(store, host, project, "pdf-forms", HUMAN));
+    withStore((store) => removeSkill(store, [host], project, "pdf-forms", HUMAN));
     write(project, "host-skills/pdf-forms/SKILL.md", "---\nname: pdf-forms\ndescription: Hand-written.\n---\n");
     write(project, "host-skills/pdf-forms/notes.md", "mine\n");
     expect(() => install("pdf-forms", ["worker"], tagged)).toThrow("is there already and no installed skill holds it");
@@ -472,7 +514,7 @@ describe("a folder no installed row holds (Edge case 8)", () => {
     install("pdf-forms", ["worker"], tagged);
     withStore((store) => store.markExtensionBroken(store.findExtension("skill", "pdf-forms", `${url}#skills/pdf-forms@${tagged}`)!.id, "test", HUMAN));
     write(project, "host-skills/pdf-forms/notes.md", "mine\n");
-    expect(() => install("pdf-forms", ["worker"], tagged)).toThrow("is there already and no installed skill holds it");
+    expect(() => install("pdf-forms", ["worker"], tagged)).toThrow("is there already with other files");
     expect(readFileSync(path.join(skillFolder("pdf-forms"), "notes.md"), "utf8")).toBe("mine\n");
     expect(skillRows().map((row) => row.state)).toEqual(["broken"]);
   });

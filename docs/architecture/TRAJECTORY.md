@@ -1399,7 +1399,7 @@ One row per milestone. The syncer makes and changes the mirrored ones. A local o
 | `name` | TEXT | NOT NULL | UNIQUE with `kind` and `source`, a NULL source included |
 | `source` | TEXT | nullable | Where it was published, with its version. `project` for a project skill, NULL for a created agent |
 | `state` | TEXT | NOT NULL | `installed`, `broken` or `removed` |
-| `attachments` | TEXT | NOT NULL | A JSON list: each role it is attached to and what was wired, so an uninstall reverses exactly that. On an agent's row, it also marks a consultant; only tmb writes it, so the engine trusts the mark ([Consultants](../flows/4_EXTENDING.md#consultants)). Default `'[]'` |
+| `attachments` | TEXT | NOT NULL | A JSON list: each role it is attached to and what was wired, so an uninstall reverses exactly that. On a skill's row, the first entry holds `roles`, `sha256` (the approved files' hash), `copies` (the skill folders tmb holds copies in, relative to the project with `/`), and for a published skill `commit`; rows written by an older build may omit `copies` (and `sha256` on a project skill). On an agent's row, it also marks a consultant; only tmb writes it, so the engine trusts the mark ([Consultants](../flows/4_EXTENDING.md#consultants)). Default `'[]'` |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 #### `comments`

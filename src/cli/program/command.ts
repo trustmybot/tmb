@@ -1,6 +1,6 @@
 // What every command of the command line is: a name, its help, its argument parsing and its run.
 // The command table lists them; the entry and the help both read that table.
-import type { Actor } from "../../engine/index.ts";
+import type { Actor, SkillInstallReading, SkillRemovalReading } from "../../engine/index.ts";
 import { asksHelp } from "./help.ts";
 
 /** The short help's groups, most used first. */
@@ -20,6 +20,9 @@ export const REMOVED: Listing = { kind: "removed" };
 /** Where a command writes; `colour` says whether what goes to `err` may be coloured. */
 export type Output = { readonly out: (text: string) => void; readonly err: (text: string) => void; readonly colour?: boolean };
 
+/** What the user's yes covers: the reading that the lines before the question were made from. */
+export type Approved = SkillInstallReading | SkillRemovalReading;
+
 export interface Command {
   readonly name: string;
   /** The short help's line. */
@@ -31,8 +34,8 @@ export interface Command {
   usage(): string;
   /** Whether `args` ask for its detail rather than a run. */
   asksHelp(args: readonly string[]): boolean;
-  /** Runs it; resolves to the exit code. */
-  run(args: readonly string[]): Promise<number>;
+  /** Runs it; resolves to the exit code. `approved` is what the user said yes to, for a command that shows it first. */
+  run(args: readonly string[], approved?: Approved | null): Promise<number>;
 }
 
 /** A command that parses its arguments into its options, then runs with them. */
@@ -48,12 +51,12 @@ export abstract class ParsedCommand<Options> implements Command {
     return asksHelp([...args]);
   }
 
-  async run(args: readonly string[]): Promise<number> {
-    return this.execute(this.parse(args));
+  async run(args: readonly string[], approved: Approved | null = null): Promise<number> {
+    return this.execute(this.parse(args), approved);
   }
 
   protected abstract parse(args: readonly string[]): Options;
-  protected abstract execute(options: Options): Promise<number> | number;
+  protected abstract execute(options: Options, approved: Approved | null): Promise<number> | number;
 
   /** The error for a missing or unknown action. */
   protected actionError(action: string | undefined): UsageError {

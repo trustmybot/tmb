@@ -61,9 +61,9 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
 
 export { type Decision, decide, decideClaimed, MAIN_AGENT, UNNAMED_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType } from "./hooks/index.ts";
 export { CAPABILITIES, type Capability, createdSubagentRole, projectSubagentRoles, SUBAGENT_ROLES, type SubagentRole, subagentRolesOf, withRoleModels } from "./team/index.ts";
-export { installProjectSkill, listProjectSkills, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, removeProjectSkill, shownSource } from "./team/index.ts";
-export { installPublishedSkill, publishedSkillSource, type PublishedSkillFile, type PublishedSkillSource, type PublishedSkillVet, removeSkill, shellWord, vetPublishedSkill } from "./team/index.ts";
-export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, markMissingProjectSkills, noDrift, type TeamFilesHost } from "./team/index.ts";
+export { hashOnDisk, type KeptSkillCopy, listProjectSkills, moveAwayStep, PROJECT_SKILL_SOURCE, type ProjectSkill, type ProjectSkillHost, type ProjectSkillRemoval, readSkillRemoval, removeSkill, restoreSkills, shellWord, shownSource, type SkillFileEntry, skillInForce, type SkillRemovalReading, type SkillRestoreResult, skillTargets } from "./team/index.ts";
+export { draftCommandOf, draftInstalledSkill, draftPublishedSkill, installSkill, originPath, publishedSkillSource, publishedSourceOf, type PublishedSkillSource, type PublishedSkillVet, readSkillInstall, SKILL_DRAFTS_DIR, type SkillDraft, type SkillInstall, type SkillInstallReading, type SkillOrigin, vetPublishedSkill } from "./team/index.ts";
+export { type BrokenExtension, type DriftFile, type ExtensionDiskHost, type ExtensionDrift, extensionDrift, type HostAgentFile, foldersWithoutSkillFile, isMissingDetail, markMissingProjectSkills, skillFolderStanding, type MissingProjectSkills, noDrift, type TeamFilesHost, undecidedSkills } from "./team/index.ts";
 export { checkLocalModel, type ExcludedLocalModel, findLocalModels, type FindLocalModelsOptions, type FoundLocalModel, type FoundLocalServer, isLoopbackServerUrl, LOCAL_DISCOVERY_TIMEOUT_MS, LOCAL_ROLE_TOOLS, LOCAL_SERVER_CANDIDATES, LOCAL_SERVER_TIMEOUT_MS, LOCAL_SESSION_VARIABLES, type LocalModelsFinder, localRoleInstruction, type LocalServerCandidate, localServerCandidates, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, withoutLocalSessionVariables } from "./team/index.ts";
 export { type CommandPair, type HostCommand, interactiveCommandOf, isSessionModel, mergedRoleModels, type ModelAdvice, type ModelChoice, registerCommandPair, registerInteractiveCommand, registerRoleCommand, registerSkillFile, type RoleCommand, roleCommandOf, type RoleRun, sameRoleModel, SESSION_MODEL, SESSION_ROLE_MODEL } from "./team/index.ts";
 export { type Skill, SKILLS, skillOf } from "./team/index.ts";
@@ -72,7 +72,7 @@ export { parseRuleFile, parseRuleFolder, parseSkillFolder } from "./team/index.t
 export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } from "./team/index.ts";
 export { createMilestone, editMilestone, type MilestoneChange, setMilestoneState } from "./tools/handlers/index.ts";
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./tools/handlers/index.ts";
-export { OPERATIONS, runTool, servedCodeGraphToolNames, toolsOutOfReach, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
+export { OPERATIONS, runTool, servedCodeGraphToolNames, toolsOutOfReach, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalScores, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
 export { judgePush, parsePushRefs, type PushRef, type SpawnCandidate, startableSpawns } from "./hooks/index.ts";
 export { hasProject, installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, pushGateNothingWritten, removePushGate, removePushGates, projectElsewhereInWorktree, projectElsewhereLine } from "./gates/index.ts";
 export {
