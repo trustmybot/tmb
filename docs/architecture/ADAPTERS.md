@@ -355,6 +355,7 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
   - The names it reaches are derived at each start: the tools the server lists for the project that the planner's role may use, without those already loaded. A tool the project's code graph cannot serve is not among them.
   - Claude Code gets the names in the planner's local instruction. On Codex that instruction shares the [session start's byte budget](#cold-start) with the role and the state, which leaves no room for them, so they are in `tool_call`'s description, with the rule to read a definition first.
   - An unknown name is refused with the nearest names, a former name works, and it cannot call itself.
+  - A rule you wrote in the host for one tmb tool, such as `mcp__tmb__settings_set` in Claude Code's `permissions.deny` or `settings_set` in Codex's `disabled_tools`, does not stop that tool through `tool_call`, as the host sees only `tool_call`. To stop it, take the permission from the role in tmb ([PERMISSIONS.md](PERMISSIONS.md)), or deny `mcp__tmb__tool_call` in the host as well (`tool_call` in Codex's `disabled_tools`).
   - Both hosts' hooks, and the count of a run's tool calls, read a run by `tool_call` as the tool it runs; a read of a definition stays `tool_call`.
   - Its annotations are those of the least safe tool it can run, as a host reads them before it knows the name.
   - It adds about 1.9 kB to the first request; `tests/lint/tool-budget.test.ts` holds it under 4 kB.
