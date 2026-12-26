@@ -1,26 +1,16 @@
 // An entry of a timeline that folds: its marker on the rail, a header that names it and unfolds it, and beneath,
-// what it holds. A page that cites another kind of work, an issue or a pull request, draws each as one.
-import { ChevronRightIcon, LinkIcon } from '@primer/octicons-react';
+// what it holds.
+import { ChevronRightIcon } from '@primer/octicons-react';
 import { type ComponentProps, type ReactNode, useId, useState } from 'react';
-import { ENTITY_LINK } from './columns.tsx';
-import { RailEntry, TITLE_LINE } from './EntryRow.tsx';
+import { ENTRY_INSET, RailEntry, TITLE_LINE } from './EntryRow.tsx';
 
-export const ENTRY_INSET = 'px-4 py-2';
 const ENTRY_FACT = 'text-xs font-normal text-fg-muted';
 
-/** The word for an entry's kind; `cited` marks by a link icon an entry that is a reference to work kept on a page of its own. */
-export const EntryKind = ({ cited = false, children }: { cited?: boolean; children: string }) => (
-  <span data-entry-kind data-cited={cited || undefined} className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-fg-muted">
-    {cited ? <LinkIcon size={12} aria-hidden="true" /> : null}
+/** The word for an entry's kind. */
+export const EntryKind = ({ children }: { children: string }) => (
+  <span data-entry-kind className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-fg-muted">
     {children}
   </span>
-);
-
-/** An entry's title as a link that a press on does not fold or unfold the entry. */
-export const EntryTitleLink = ({ href, children }: { href: string; children: string }) => (
-  <a href={href} title={children} className={`${ENTITY_LINK} min-w-0 truncate font-semibold`} onClick={(e) => e.stopPropagation()}>
-    {children}
-  </a>
 );
 
 type Fold = { isOpen: boolean; onToggle: () => void };

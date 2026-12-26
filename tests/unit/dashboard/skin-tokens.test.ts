@@ -47,7 +47,7 @@ const SCANNED = ["views", "shared", "ui"].flatMap((dir) => sources(path.join(WEB
 describe("the views, shared pieces and ui take every colour and radius from the skin", () => {
   test("the scan reads the code graph's views, the issue and task pages, and the shared pieces", () => {
     const names = SCANNED.map((f) => path.relative(WEB, f));
-    for (const name of ["views/code/DepGraph.tsx", "views/code/FolderTreemap.tsx", "views/issues/Timeline.tsx", "views/tasks/TaskPage.tsx", "shared/Avatar.tsx", "ui/DigitalRain.tsx"]) {
+    for (const name of ["views/code/DepGraph.tsx", "views/code/FolderTreemap.tsx", "views/issues/Comments.tsx", "views/tasks/TaskPage.tsx", "shared/Avatar.tsx", "ui/DigitalRain.tsx"]) {
       expect(names).toContain(name);
     }
   });

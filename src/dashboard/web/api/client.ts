@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
 import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, isListField, type IssueFieldName, issueWrites, sameValues, valuesOf, valuesToSend } from './issueWrites.ts';
+import { readQueue } from './readQueue.ts';
 
 export type Row = Record<string, unknown>;
 
@@ -110,6 +111,7 @@ export interface LinkedIssue {
 export interface IssuePullRequest {
   id: string;
   url: string;
+  title: string | null;
   state: string;
   draft: boolean;
   checks: string | null;
@@ -164,9 +166,9 @@ export interface IssueDetail {
   pull_requests: IssuePullRequest[];
   comments: Row[];
   decision_in_force: string | null;
-  tasks: Row[];
   /** Its tasks grouped by the pull request each is bound to, oldest pull request first; a last group, `pull_request` null, holds those bound to none. */
   task_groups: TaskGroup[];
+  tasks_usage: TasksUsage;
   milestones: string[];
   /** The user's changes GitHub did not take yet; the issue shows GitHub's value until it does. */
   pending: PendingChange[];
@@ -182,6 +184,7 @@ export interface PullRequestDetail {
   issues: Array<{ number: number; url: string; issue: TitledState | null }>;
   /** The tasks bound to it: each task is bound to at most one pull request. */
   tasks: PullRequestTask[];
+  tasks_usage: TasksUsage;
   /** One entry for each issue it closes that the record holds and each issue of its tasks. */
   issue_tasks: IssueTaskShare[];
 }
@@ -215,6 +218,9 @@ export interface TaskGroup {
   closes_issue: boolean;
   tasks: PullRequestTask[];
 }
+
+/** What the runs behind several tasks used together, each run counted once however many of the tasks it served. */
+export type TasksUsage = Pick<PullRequestTask, 'tokens' | 'amount'>;
 
 /** A task as a pull request's page draws it: its state, its agent facts and the issue it serves. A fact the record lacks is null. */
 export interface PullRequestTask extends TitledState {
@@ -1226,6 +1232,15 @@ export function useApi<T>(path: string, opts: { keepPrevious?: boolean; enabled?
     enabled: opts.enabled ?? true,
     ...(opts.keepPrevious ? { placeholderData: keepPreviousData } : {}),
   });
+}
+
+/** How many of the reads that one press can start by the dozen run at once. */
+const QUEUED_READS = 3;
+const queuedRead = readQueue(QUEUED_READS);
+
+/** A read that waits its turn among the others of its kind, and is never sent when what asked for it is gone by then. */
+export function useQueuedApi<T>(path: string) {
+  return useQuery({ queryKey: [path], queryFn: ({ signal }) => queuedRead(signal, () => getJson<T>(path)), retry: retryRead });
 }
 
 /** A list the server cuts into pages, each read from the row after those shown until every matching row is; the last answer stays while another list's first page loads. */

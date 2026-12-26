@@ -118,7 +118,7 @@ describe("what the sidebar shows", () => {
     expect(Object.keys(view!.sections)).toEqual(["Assignees", "Labels", "Type", "Priority", "Milestone", "Relationships", "Development", "Participants", "Sync", "Recorded By", "Id"]);
     expect(view!.sections["Sync"]).toBe("SyncLocal");
     expect(view!.sections).toMatchObject({ Relationships: "RelationshipsAddNone" });
-    expect(view!.sections["Development"]).toBe("DevelopmentTasksNonePull RequestsNone");
+    expect(view!.sections["Development"]).toBe("DevelopmentPull RequestsNone");
     for (const field of ["Assignees", "Labels", "Type", "Priority", "Milestone"]) expect(view!.sections[field]).toContain(`${field}: `);
     expect(view!.selects).toBe(0);
   });
@@ -152,7 +152,7 @@ describe("what the sidebar shows", () => {
 
   test("the pull requests of its feature branches and tasks, with state and checks in words", async () => {
     const [view] = await page(ids.issueId, [{ wait: "Participants" }]);
-    expect(view!.sections["Development"]).toContain("Pull Requestso/r#11openchecks failedo/r#12draftchecks pending");
+    expect(view!.sections["Development"]).toContain("Pull Requestso/r#11openchecks failedOnly cites this issueo/r#12draftchecks pendingOnly cites this issue");
     const [first] = (await detail(ids.issueId)).pull_requests;
     expect(view!.links["o/r#11"]).toBe(`#/pulls/${first!.id}`);
   });

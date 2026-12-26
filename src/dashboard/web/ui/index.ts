@@ -14,6 +14,7 @@ export { addDays, addMonths, browserTzOffset, clockHour, dayWords, daysIn, type 
 export { DescriptionList } from './DescriptionList.tsx';
 export { Disclosure } from './Disclosure.tsx';
 export { ExpandingSearch, searchButtonName } from './ExpandingSearch.tsx';
+export { firstLine } from './firstLine.ts';
 export { Flash } from './Flash.tsx';
 export { DOCK_EDGE_STRIP_PX, DOCK_LEAVE_DELAY_MS, DOCK_SLIDE_MS, HidingDock } from './HidingDock.tsx';
 export { Label, LABEL_COLORS, type LabelVariant } from './Label.tsx';

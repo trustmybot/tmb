@@ -187,13 +187,13 @@ describe("every page shows its data", () => {
   });
 
   test("one issue: body, notes, the newest decision, and tasks", async () => {
-    await show(`#/issues/${ids.issueId}`, "Add a dark mode switch", "dark mode", SEED.note, SEED.oldDecision, "Earlier decision", "Newest decision", SEED.taskTitle, "0 / 1");
+    await show(`#/issues/${ids.issueId}`, "Add a dark mode switch", "dark mode", SEED.note, SEED.oldDecision, "Earlier decision", "Newest decision", SEED.taskTitle, "0 of 1 done");
     expect(root.textContent).not.toContain(SEED.featureName);
   });
 
   test("one mirrored issue: the remote's author, address and opened time, and its comment's", async () => {
     await show(`#/issues/${ids.mirroredIssueId}`, SEED.mirroredTitle, `opened on Mar 1, 2025 by ${SEED.mirroredAuthor}`, "mirrored from", "o/r#7", "tmb's syncer");
-    await show(`#/issues/${ids.mirroredIssueId}`, SEED.comment, SEED.commentAuthor, "commented on the remote on Mar 1, 2025", "mirrored comment");
+    await show(`#/issues/${ids.mirroredIssueId}`, SEED.comment, SEED.commentAuthor, "Mirrored comment", "Mar 1, 2025");
     expect(root.textContent).not.toContain("undefined");
   });
 
@@ -202,8 +202,8 @@ describe("every page shows its data", () => {
     expect(root.textContent).not.toContain(SEED.featureName);
   });
 
-  test("one task: spec, and a timeline of its worker run and its check commands with their output, without the review that did not cover it", async () => {
-    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Timeline", "Work 1", "stopped", "Not in a pull request yet");
+  test("one task: spec, and the runs and gates of its worker run and its check commands with their output, without the review that did not cover it", async () => {
+    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Runs & Gates", "Work 1", "stopped", "Not in a pull request yet");
     for (const gone of [SEED.featureName, SEED.branch, "review covering"]) expect(root.textContent).not.toContain(gone);
   });
 

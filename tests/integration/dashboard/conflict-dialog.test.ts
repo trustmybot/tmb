@@ -380,7 +380,7 @@ describe("a value changed elsewhere while another field is being saved", () => {
 
   test("Close Issue is not sent over a status changed there, and a comment, which replaces nothing, is", async () => {
     const { last, posts } = await onPage(
-      [...pickAssignee, { press: "[data-close-issue]" }, { type: "form textarea.min-h-24", text: "Seen" }, { press: "form.tmb-card button[type=submit]" }, { shows: "[role=alert]", text: "status" }, { shows: "main", text: "1 entry" }],
+      [...pickAssignee, { press: "[data-close-issue]" }, { type: "form textarea.min-h-24", text: "Seen" }, { press: "form.tmb-card button[type=submit]" }, { shows: "[role=alert]", text: "status" }, { shows: "main", text: "2 entries" }],
       annChanges({}, { status: "in_progress", status_category: "started" }),
     );
     expect(sentFields(posts)).toEqual([["edit", ["assignees"]], ["comment", ["body", "kind"]]]);

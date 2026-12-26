@@ -3,7 +3,7 @@ export { type ActivityRun, type Actor, type AmountSource, type AmountTotal, type
 export type { LiveRun, LiveSession, LiveTask, LiveWork } from './client.ts';
 export { type ActiveBuild, ApiError, buildActive, endedBuilds, retryRead, type GraphBuild, useGraphBuild, useGraphBuilds } from './client.ts';
 export { type ListPins, type PinList, type PinRef, usePinWrite } from './client.ts';
-export { type IssueForm, type IssueFormField, type IssueLinkKind, type IssueOptions, type IssuePullRequest, type BoundPullRequest, type IssueTaskShare, type TaskGroup, type PullRequestTask, type PullRequestDetail, type TitledState, type LinkedIssue, useIssueCreate, useIssueLinkWrite } from './client.ts';
+export { type IssueForm, type IssueFormField, type IssueLinkKind, type IssueOptions, type IssuePullRequest, type BoundPullRequest, type IssueTaskShare, type TaskGroup, type TasksUsage, type PullRequestTask, type PullRequestDetail, type TitledState, type LinkedIssue, useIssueCreate, useQueuedApi, useIssueLinkWrite } from './client.ts';
 export { changedSinceShown, type IssueChoices, type IssueWrite, useIssueChoices } from './client.ts';
 export { type ChoiceFieldName, valuesOf } from './issueWrites.ts';
 export { conflictsIn, type FieldConflict, keptIn, type PendingChange, type PendingValue } from './client.ts';

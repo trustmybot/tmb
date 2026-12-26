@@ -68,9 +68,10 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     trajectoryStep('issues'),
   ],
   issue: [
+    { target: 'section-Comments', title: 'What was said', text: 'Press a line under [Comments] to open it. [Expand all] opens every one.' },
     { target: 'record-as', title: 'Note or decision', text: 'Pick [Decision] for something the work must follow, or [Note] for anything else. The planner reads both the next time it looks at this issue.' },
     { target: 'earlier-decision', title: 'Earlier decisions', text: 'An [Earlier decision] still counts unless a later one says it replaces it.' },
-    { target: 'section-Development', title: 'Work on this issue', text: '[Development] lists the tasks and the pull requests that agents made for this issue.' },
+    { target: 'section-Tasks', title: 'What was done', text: `A line under [Tasks] says what a task took and which pull request it is in; open it to see its [${TRAJECTORY_PAGE_NAME.runs}]. The total beside the heading counts a review of several tasks once.` },
     { target: 'changed-on-remote', title: 'Changed on GitHub', text: 'A name in this column with this link is changed on GitHub, where the issue comes from. Press the link to change it there.' },
   ],
   pulls: [
@@ -78,7 +79,11 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'filter-failed_check', title: 'Failed checks', text: '[Has a failed check] finds every pull request a check failed on, even when the check passed later.' },
     trajectoryStep('pulls'),
   ],
-  pull: [{ target: 'section-Failed Checks', title: 'What failed on GitHub', text: '[Failed Checks] lists every check that failed on this pull request, with the commit it ran on and the tasks it may come from.' }],
+  pull: [
+    { target: 'section-Tasks', title: 'The work in it', text: `A line under [Tasks] says what a task took and which issue it is for; open it to see its [${TRAJECTORY_PAGE_NAME.runs}]. [Expand all] opens every one.` },
+    { target: 'section-Failed Checks', title: 'What failed on GitHub', text: '[Failed Checks] lists every check that failed on this pull request, with the commit it ran on and the tasks it may come from.' },
+    { target: 'section-Issues', title: 'The issues it is for', text: '[Closes] lists the issues this pull request closes, and says where the rest of their tasks ship.' },
+  ],
   tasks: [
     { target: 'task-tokens', title: 'What a task used', text: `[Tokens] and [Amount] add up ${TASK_USE}` },
     { target: 'filter-remote_check', title: 'Failed checks on GitHub', text: '[Remote check] finds the tasks tied to a check that failed on GitHub.' },
@@ -87,8 +92,8 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
   ],
   task: [
     { target: 'task-tokens', title: 'What this task used', text: `The tokens and the amount add up ${TASK_USE}` },
-    { target: 'section-Spec', title: 'What was asked', text: '[Spec] is what the agent was asked to do. To change it, ask the planner: a task cannot be edited here.' },
-    { target: 'section-Timeline', title: 'What happened', text: 'Press a line under [Timeline] to open it. A [Check run] shows each command and its output, and a review shows its findings.' },
+    { target: 'section-Spec', title: 'What was asked', text: '[Spec] is what the agent was asked to do; press its line to read it. To change it, ask the planner: a task cannot be edited here.' },
+    { target: 'section-Timeline', title: 'What happened', text: `Press a line under [${TRAJECTORY_PAGE_NAME.runs}] to open it, or [Expand all] to open every one. A [Check run] shows each command and its output, and a review shows its findings.` },
   ],
   runs: [
     { target: 'filter-kind', title: 'Three kinds of run', text: '[Kind] tells apart an [Agent run], a [Check] on this computer and a [Remote check] on GitHub.' },
