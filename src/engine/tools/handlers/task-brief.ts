@@ -9,6 +9,7 @@ import { docOf, IN_PROGRESS, type ReviewPick, type SpawnNamer, type TaskDoc } fr
 
 export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
+import { briefQuestion, type QuestionView } from "./questions.ts";
 import { type PushOutcome } from "./fold.ts";
 import { runGit } from "../../platform/index.ts";
 import type { HostStart, StartOn } from "./start-on.ts";
@@ -65,6 +66,8 @@ export type TaskBrief = {
   replacedBy: string[];
   /** The design doc the task implements; absent when it names none. */
   doc?: TaskDoc;
+  /** The question that waits on the task, or an answered one the newest run never saw; absent when there is none. */
+  question?: QuestionView;
   /** The commits on the task's branch past its base commit; absent when there are none or git cannot read them. */
   commitsSinceBase?: CommitsSinceBase;
 };
@@ -187,7 +190,7 @@ export function withSpawnNames(brief: TaskBrief, spawnName: SpawnNamer | undefin
   return spawnName === undefined || brief.state !== IN_PROGRESS ? brief : { ...brief, spawnName: spawnName("task", brief.id) };
 }
 
-export function briefOf(store: Store, task: Task, projectDir: string | null): TaskBrief {
+export function briefOf(store: Store, task: Task, projectDir: string | null, tmbCommand?: readonly string[]): TaskBrief {
   const spec = specOf(task);
   return {
     id: task.id,
@@ -210,6 +213,7 @@ export function briefOf(store: Store, task: Task, projectDir: string | null): Ta
     replaces: task.replaces,
     replacedBy: store.listTasks().filter((other) => other.replaces === task.id).map((other) => other.id),
     ...docOf(store, task),
+    ...briefQuestion(store, { taskId: task.id }, tmbCommand),
     ...commitsSinceBaseOf(task),
   };
 }

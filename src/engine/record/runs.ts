@@ -2,7 +2,7 @@
 import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
 import { type Actor, PLANNER_ROLE, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
-import { version } from "../platform/index.ts";
+import { type ProcessMark, version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
 import { installedAgentOf } from "./extensions.ts";
@@ -20,6 +20,16 @@ const BOUND_AT_START = "bound_at_start";
 const REOPENED_FOR = "reopened_for";
 /** The event data key that names the start by tmb of the host whose main session a run is bound to (trustmybot/tmb#802). */
 const START_ID = "start_id";
+/** The event data key beside START_ID that keeps how tmb started that host, for a start that continues the conversation (trustmybot/tmb#1167). */
+const START_OPTIONS = "start_options";
+/** The event data key that names the processes of the start that runs a run: `tmb role start` and its host. */
+const START_PROCESSES = "start_processes";
+
+/**
+ * How `tmb role start` ran a role, beyond what the run's own columns say: the model, effort and local server its host's command was
+ * built with, that the user's API key pays with the most it may spend, and the review picked for a reviewer. Never the key.
+ */
+export type StartOptions = { readonly model?: string; readonly effort?: string; readonly server?: string; readonly billing?: "api"; readonly maxUsd?: number; readonly review?: string };
 
 /**
  * The runs a row of `sessions` claimed: runs of its role, bound at their start to the session's own host id
@@ -249,7 +259,7 @@ function usageData(usage: RunUsage): Record<string, unknown> {
 }
 
 /** What a run's start asked for: its effort, its model and the configured agent that runs it. */
-export type RunAsked = Pick<NewRun, "effort" | "requestedModel" | "runner">;
+export type RunAsked = Pick<NewRun, "effort" | "requestedModel" | "runner" | "billing">;
 
 /** Refuses a run's model, requested model or runner that is given and not a non-blank text (trustmybot/tmb#411). */
 function assertName(what: "model" | "requested model" | "runner", value: unknown): void {
@@ -343,14 +353,18 @@ function failureOf(report: HostReport, { exitCode, signal }: HostProcess): strin
   return report.error === null ? ended : `${ended}: ${report.error}`;
 }
 
-/** The most of an agent's final answer a run's stop detail holds. */
+/** The most of an agent's words a run's stop detail holds. */
 const STOP_DETAIL_MAX = 1_000;
 
-/** What a run whose agent ended with its work open says of it: the agent's last words, cut to STOP_DETAIL_MAX. */
+/** An agent's words as a run's stop detail holds them, cut to STOP_DETAIL_MAX. */
+export function stopDetailOf(words: string): string {
+  return words.length <= STOP_DETAIL_MAX ? words : `${words.slice(0, STOP_DETAIL_MAX - 1)}…`;
+}
+
+/** What a run whose agent ended with its work open says of it: the agent's last words. */
 function unfinishedDetail(answer: string | null): string {
   const words = answer?.trim() ?? "";
-  if (words === "") return "the host ended with no final answer, and the work is still open";
-  return words.length <= STOP_DETAIL_MAX ? words : `${words.slice(0, STOP_DETAIL_MAX - 1)}…`;
+  return words === "" ? "the host ended with no final answer, and the work is still open" : stopDetailOf(words);
 }
 
 export class RunRepository {
@@ -541,11 +555,44 @@ export class RunRepository {
   /**
    * Names on an open run the host's subagent that runs it, when its start comes after the spawn that
    * opened the run, so its stop ends that run among several open ones. `startId` names tmb's own start of the
-   * host, when tmb started it.
+   * host, when tmb started it, and `options` how.
    */
-  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string): void {
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string, options?: StartOptions): void {
     // An update must set a column; the run is open, so its end stays none.
-    this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true, ...(startId === undefined ? {} : { [START_ID]: startId }) });
+    this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true, ...(startId === undefined ? {} : { [START_ID]: startId }), ...(options === undefined ? {} : { [START_OPTIONS]: options }) });
+  }
+
+  /** How tmb started the host whose session claimed the run; null for a run tmb started no host for, or that an older tmb started. */
+  startOptions(id: string): StartOptions | null {
+    const row = this.log.db
+      .query(`SELECT json_extract(data, '$.${START_OPTIONS}') AS options FROM events WHERE record_kind = 'run' AND record_id = ? AND type = 'updated' AND json_extract(data, '$.${START_OPTIONS}') IS NOT NULL LIMIT 1`)
+      .get(id) as { options: string } | null;
+    return row === null ? null : (JSON.parse(row.options) as StartOptions);
+  }
+
+  /** Names the processes that run a run tmb started, so a later command can tell that they are gone; writes nothing on a run that ended. */
+  setStartProcesses(actor: Actor, id: string, processes: readonly ProcessMark[]): void {
+    this.log.transaction(() => {
+      // An update must set a column; the run is open, so its end stays none.
+      if (this.getRun(id)?.endedAt === null) this.log.update(actor, "run", id, { ended_at: null, [START_PROCESSES]: processes });
+    });
+  }
+
+  /** The processes that run a run tmb started; null when the record names none. */
+  startProcesses(id: string): ProcessMark[] | null {
+    const row = this.log.db
+      .query(`SELECT json_extract(data, '$.${START_PROCESSES}') AS processes FROM events WHERE record_kind = 'run' AND record_id = ? AND type = 'updated' AND json_extract(data, '$.${START_PROCESSES}') IS NOT NULL ORDER BY id DESC LIMIT 1`)
+      .get(id) as { processes: string } | null;
+    return row === null ? null : (JSON.parse(row.processes) as ProcessMark[]);
+  }
+
+  /**
+   * When the run began, for one that continues the conversation of another in the same session: that session's transcript holds
+   * the earlier run's turns before it. Null for every other run, whose transcript is its own.
+   */
+  continuedAt({ resumedFrom, sessionId, startedAt }: Run): string | null {
+    const before = resumedFrom === null || sessionId === null ? null : this.getRun(resumedFrom);
+    return before?.sessionId === sessionId ? startedAt : null;
   }
 
   /** The run the start `startId` of a host by tmb was claimed for; null while no session has claimed it. */
@@ -560,7 +607,9 @@ export class RunRepository {
    * Stores what the host reported of the run it ran, once its process ended (trustmybot/tmb#802): the whole
    * report, and in each of the run's own columns only what the host's hooks and transcript left NULL. Calls
    * made inside another tool's call are added to the counted ones, as no transcript counts them. A stopped run
-   * with no cause yet gets one: `failed` when the host failed, else `stuck` when its work is still open (`workOpen`).
+   * with no cause yet gets one: the reading's own, else `failed` when the host failed, else `stuck` when its work is
+   * still open (`workOpen`). A run on no task and no feature branch counts as finished when its agent stops, so the
+   * reading's own cause makes it a stopped one.
    * When `localModel` is given (a run served by a local server), every usage entry and the run's model are
    * stored under `localModel`, its provider is `local` whatever the host called it, and `vendorReportedCost`
    * is stripped from the stored report.
@@ -579,14 +628,16 @@ export class RunRepository {
       const tools = run.tools === null ? reading.tools : reading.nestedTools === null ? null : addedTools({ toolCalls: run.toolCalls ?? 0, tools: run.tools }, reading.nestedTools);
       const failure = failureOf(reading.report, process);
       const report: HostReport & HostProcess = { ...process, ...reading.report, ...(isLocal ? { vendorReportedCost: null } : {}) };
-      const stop = failure !== null ? { stop_cause: "failed", stop_detail: failure } : workOpen ? { stop_cause: "stuck", stop_detail: unfinishedDetail(reading.answer) } : {};
+      const cutShort = reading.stop !== undefined && run.taskId === null && run.featureId === null;
+      const stop = reading.stop !== undefined ? { stop_cause: reading.stop.cause, stop_detail: reading.stop.detail } : failure !== null ? { stop_cause: "failed", stop_detail: failure } : workOpen ? { stop_cause: "stuck", stop_detail: unfinishedDetail(reading.answer) } : {};
       this.log.update(actor, "run", id, {
         host_report: report,
         ...(isLocal || run.model === null ? modelData(model) : {}),
         ...(isLocal ? this.prices.providerData(LOCAL_PROVIDER, cost ?? run.cost) : run.provider === null && reading.provider !== null ? this.prices.providerData(reading.provider, run.cost) : {}),
         ...(reported !== null ? { ...this.costData(reported, provider), usage_source: "host_report" } : relabeled !== null ? this.costData(relabeled, LOCAL_PROVIDER) : {}),
         ...(tools === null ? {} : { tool_calls: tools.toolCalls, tools: tools.tools }),
-        ...(run.outcome === STOPPED_OUTCOME && run.stopCause === null ? stop : {}),
+        ...(cutShort ? { outcome: STOPPED_OUTCOME } : {}),
+        ...((cutShort || run.outcome === STOPPED_OUTCOME) && run.stopCause === null ? stop : {}),
       });
       this.endAfterUsage(actor, id, reported);
     });
@@ -630,6 +681,7 @@ export class RunRepository {
       ...effortData(asked.effort, "asked"),
       ...(asked.requestedModel == null ? {} : { requested_model: asked.requestedModel }),
       ...(asked.runner == null ? {} : { runner: asked.runner }),
+      ...(asked.billing == null ? {} : { billing: asked.billing }),
     });
   }
 

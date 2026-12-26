@@ -225,6 +225,29 @@ describe("providerOfTranscriptFile on a transcript longer than one read of 1 MiB
   });
 });
 
+describe("a session that went on with an answer", () => {
+  const line = (id: string, timestamp: string | undefined, input: number) =>
+    JSON.stringify({ type: "assistant", timestamp, effort: "low", message: { id, model: "claude-opus-5-5", content: [{ type: "tool_use", id: `t-${id}`, name: "Read" }], usage: { input_tokens: input, output_tokens: 1 } } });
+
+  test("is read from the given time on, with the lines that name no time going with the one before them", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tmb-since-"));
+    try {
+      const file = path.join(dir, "session.jsonl");
+      const [t1, t2, t3] = ["2026-12-25T10:00:00.000Z", "2026-12-25T11:00:00.000Z", "2026-12-25T12:00:00.000Z"] as const;
+      writeFileSync(file, [line("m1", t1, 100), line("m2", undefined, 1000), "not json", line("m3", t2, 7), line("m4", undefined, 20), ""].join("\n"));
+      const read = (since?: string) => {
+        const { usage, tools } = subagentTranscriptFile(file, since);
+        return [usage?.[0]?.inputTokens ?? null, tools?.toolCalls];
+      };
+      expect(read()).toEqual([1127, 4]);
+      expect(read(t2)).toEqual([27, 2]);
+      expect(read(t3)).toEqual([null, undefined]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("subagentTranscriptFile", () => {
   const user = (content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content } });
   const toolCall = JSON.stringify({ type: "assistant", effort: "medium", message: { id: "m1", model: "claude-opus-5-5", content: [{ type: "tool_use", id: "t1", name: "Read" }], usage: { input_tokens: 5, output_tokens: 6 } } });
