@@ -497,6 +497,7 @@ flowchart LR
 - **Example, an older token.** Both reword the first line and the user is asked. `ann` adds a last line, and a sync reads it. The user answers from a dialog opened before, with the token it showed. They are asked again, and theirs holds their first line and her last one.
 - **A token no conflict showed** names no base, so an edit of a list or a body with one is refused, nothing is sent, and the change that waits stays as it was.
 - **Limit.** A name somebody sets, or a whole body, that is just what the user's own older edit asked for, whose send got no answer, cannot be told from that edit and may be replaced.
+- **Limit.** Where both sides inserted or deleted beside the same lines, or GitHub already holds the edit from a send that got no answer, the merged text a question shows can hold a line twice, or lack a removal. The question shows it before anything is sent.
 - **Limit.** Of two overlapping calls, the older may record the value it read before the newer one's write, until the next sync. An edit made over that value does not take off what the newer one added.
 
 **The comparison, the answers and what they leave open:**

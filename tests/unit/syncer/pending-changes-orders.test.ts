@@ -946,8 +946,8 @@ type MergeWorld = {
   wanted: Wanted | null;
   /** Each value the Human's writes sent for a part, landed or not. */
   tried: Record<string, string[]>;
-  /** Each send whose answer never came: what it asked for, and what GitHub held right before it. */
-  unheard: { asked: Parts; replaced: Parts }[];
+  /** Each send whose answer never came: what it asked for, what GitHub held right before it, and when the Human asked for the change it sent. */
+  unheard: { asked: Parts; replaced: Parts; wantedAt: string | undefined }[];
   /** What someone else set each part to last. */
   theirs: Parts;
   /** The parts someone else changed on GitHub, and those the Human ever asked to change. */
@@ -1107,13 +1107,13 @@ class MergePlay {
           this.judgeLines(fields[this.unit.field], "what is sent");
           const sent = this.unit.read(fields[this.unit.field]);
           this.judgeSend(sent);
-          const replaced = this.world.github.parts;
+          const [replaced, wantedAt] = [this.world.github.parts, this.world.wanted?.at];
           await besides("before it lands");
           if (network !== "lost on its way") this.change("me", sent);
           await besides("after it landed");
           if (network === "well") return ok(this.raw());
           this.world.isInDoubt = true;
-          this.world.unheard = [...this.world.unheard, { asked: sent, replaced }];
+          this.world.unheard = [...this.world.unheard, { asked: sent, replaced, wantedAt }];
           return offline;
         },
       });
@@ -1178,6 +1178,15 @@ class MergePlay {
     this.world.isInDoubt = true;
   }
 
+  /** Whether a question's text only has a line twice, and the change asked about is itself a send with no answer: GitHub may hold that line already, and the merge then adds it again. */
+  private isOwnLineTwice(value: unknown): boolean {
+    const { unheard, wanted } = this.world;
+    if (this.unit.field !== "body" || !unheard.some(({ wantedAt }) => wantedAt === wanted?.at)) return false;
+    const parts = (text: string) => text.split("\n").filter((line) => line !== "" && line !== REPEATED);
+    const [lines, once] = [parts(value as string), parts(this.unit.write(this.unit.read(value)) as string)];
+    return lines.length > once.length && [...new Set(lines)].join("\n") === once.join("\n");
+  }
+
   /** Whether the Human is asked about a body as a whole, by their text exactly as typed: only where GitHub holds neither what a send with no answer asked for nor what it replaced. */
   private isAskedWhole(kept: Parts): boolean {
     const { github, unheard, wanted } = this.world;
@@ -1188,7 +1197,7 @@ class MergePlay {
   /** What a conflict keeps as the Human's is their whole text (`isAskedWhole`), or holds each part someone set on GitHub that the Human did not change, but for one in a block the Human changed too. One that reads as an older edit of theirs cannot be told from it. */
   private judgeMine({ askedAt, value }: PendingChange): void {
     const { github, setBy, tried, wanted } = this.world;
-    this.judgeLines(value, "the Human's version of a conflict");
+    if (!this.isOwnLineTwice(value)) this.judgeLines(value, "the Human's version of a conflict");
     if (wanted === null || askedAt !== wanted.at) return;
     const kept = this.unit.read(value);
     if (this.isAskedWhole(kept)) return;
@@ -1217,6 +1226,7 @@ class MergePlay {
     const own = this.differing(wanted.over, wanted.typed);
     for (const key of own) if (value[key] !== wanted.typed[key] && !this.world.made.includes(key)) this.wrong.push(`${key} is ${value[key] ?? "off"} in the kept change, and the Human asked for ${wanted.typed[key] ?? "off"}`);
     if (row.state !== "applied") return;
+    this.judgeLines(row.value, "a change that was made");
     for (const key of own) if (github.parts[key] !== wanted.typed[key] && !this.world.made.includes(key)) this.wrong.push(`the change is applied, and GitHub never held ${key} as ${wanted.typed[key] ?? "off"}`);
     if (!wanted.isInstead) return;
     for (const key of this.differing(wanted.typed, github.parts)) if (setBy[key] === "me" && !this.isGivenBack(key, github.parts[key])) this.wrong.push(`GitHub holds ${key} as ${github.parts[key] ?? "off"} by the Human's older change, and the newest is applied`);
