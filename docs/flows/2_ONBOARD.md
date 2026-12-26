@@ -264,7 +264,7 @@ flowchart TD
 
 ## How a card is written
 
-**The planner asks through the host's question tool, and only when the user must choose. A person who has never used tmb must be able to answer from the card alone.**
+**The planner asks through the host's question UI, and only when the user must choose. A person who has never used tmb must be able to answer from the card alone.**
 
 - **Example 1.** The account, issue sync, whose mentions count, the issue lists and each role's model get a card, with the recommended option first. How each host is billed gets a card with no recommended option, as only the user knows. The base branch, the checks and the areas get none.
 - **Edge case 1.** A card that asks for consent, how a host is billed, or which of several known logins is the user's recommends nothing.
@@ -280,7 +280,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 
 `settings_answer` takes each answer under its question's text or its stable id, such as `issue_sync` or `role_model:worker`, so an answer still matches when a card's text changes.
 
-**Where the host has no question UI, the same questions come as one text the engine words, with each option numbered.** So does a call of `settings_questions` with `as_text`, for a session whose question tool is missing or refused. The planner shows the text as it is, and the user answers with a number, a label or typed text.
+**Claude Code and Antigravity have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)); Antigravity's is not yet seen in a real session. On Codex tmb's tool server shows them in a form, and `settings_questions` answers with what the user picked, which is not yet seen in a real session either. On a host with neither, the same questions come as one text the engine words, with each option numbered.** So does a form that is declined, cancelled or cannot be shown, and a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused or cancelled. The planner shows the text as it is, and the user answers with a number, a label or typed text.
 
 - **Example.** The text reads "1. All activity", and the user answers 1. `settings_answer` stores what the card's first option stores.
 - **Edge case.** The session restarted between the text and the answer. A number is then refused, as tmb no longer knows which option it stood for, and so is a number given to a card. The planner takes the option's label or asks again with `as_text` ([the rule](../architecture/COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none)).
