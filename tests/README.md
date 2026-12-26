@@ -51,6 +51,7 @@ One more folder runs beside the layers:
 | [values.ts](lib/values.ts) | Fixed values, such as the author of every test commit |
 | [git.ts](lib/git.ts) | git run in a folder as that author |
 | [project.ts](lib/project.ts) | Files written and committed, a new repo with or without its first commit and with git's background maintenance off, and a record broken on purpose |
+| [made-once.ts](lib/made-once.ts) | A state many tests start from, made once per test process by the code under test and copied for each test; the feature-branch tests' `preparedProject` ([feature-branch-fixtures.ts](unit/engine/tools/handlers/feature-branch-fixtures.ts)) does so for a project with work on it |
 | [record.ts](lib/record.ts) | An open record in a fresh folder with given settings, a store used and closed, and rows read from or mirrored into it |
 | [refusal.ts](lib/refusal.ts) | The `HandlerError` a refused call throws |
 | [tmb-command.ts](lib/tmb-command.ts) | A tmb command run from source that must pass, the user's step included |
