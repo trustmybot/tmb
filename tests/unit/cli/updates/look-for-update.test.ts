@@ -524,7 +524,7 @@ describe.skipIf(process.platform === "win32")("a prompt", () => {
     anIntervalLater();
     try {
       await prompt();
-      for (const stop = Date.now() + 10_000; !existsSync(log) && Date.now() < stop; ) await Bun.sleep(20);
+      for (const stop = Date.now() + 10_000; (!existsSync(log) || readFileSync(log, "utf8") === "") && Date.now() < stop; ) await Bun.sleep(20);
       expect(readFileSync(log, "utf8")).toBe("look-for-update\n");
       updater().claimLook()!();
       await prompt();
