@@ -647,6 +647,39 @@ describe("a choice made while another change of the issue is being saved", () =>
   });
 });
 
+describe("a body saved with a title while the issue moves on", () => {
+  const TEXT = "One\nTwo\nThree";
+  const make = (title: string) => withStore((store) => store.createIssue(HUMAN, { title, body: TEXT }));
+  const save: NewIssueAction[] = [{ click: "Edit" }, { type: "Title", text: "Retitled" }, { type: "Body", text: "Mine\nTwo\nThree" }, { holdWrites: true }, { click: "Save" }];
+  const late = (sends: number, id: string, fields: Record<string, string | string[]>): NewIssueAction[] => [{ waitForWrites: sends }, { issueEditedElsewhere: id, fields }, { release: "oldest" }];
+  const sent = (view: NewIssueView) => view.writes.map(({ body: { updated_at: _, ...fields } }) => fields);
+  const SAVE = { title: "Retitled", body: "Mine\nTwo\nThree", base: { body: TEXT } };
+
+  test("is sent again over a new read, and what the others wrote stands", async () => {
+    const id = make("Moves on once");
+    const view = (await page(id, [...save, ...late(1, id, { body: "One\nTwo\nTheirs" }), { waitForWrites: 2 }, { release: "oldest" }, { wait: "Retitledbacklog" }])).at(-1)!;
+    expect(sent(view)).toEqual([SAVE, SAVE]);
+    expect(new Set(view.writes.map(({ body }) => body["updated_at"])).size).toBe(2);
+    expect((await detail(id)).issue).toMatchObject({ title: "Retitled", body: "Mine\nTwo\nTheirs" });
+  });
+
+  test("is refused after three sends that each came too late, and the form keeps what was typed", async () => {
+    const id = make("Moves on and on");
+    const view = (await page(id, [...save, ...late(1, id, { assignees: ["ann"] }), ...late(2, id, { assignees: ["ben"] }), ...late(3, id, { assignees: ["cat"] }), { wait: "changed since this page read it" }])).at(-1)!;
+    expect(sent(view)).toHaveLength(3);
+    expect(view.values).toMatchObject({ Title: "Retitled", Body: SAVE.body });
+    expect((await detail(id)).issue).toMatchObject({ title: "Moves on and on", body: TEXT });
+  });
+
+  test("is not sent again once the title changed elsewhere, which stays", async () => {
+    const id = make("Theirs to rename");
+    const view = (await page(id, [...save, ...late(1, id, { title: "Theirs" }), { wait: "Changed elsewhere since you were shown it (title)" }])).at(-1)!;
+    expect(sent(view)).toHaveLength(1);
+    expect(view.values).toMatchObject({ Title: "Retitled", Body: SAVE.body });
+    expect((await detail(id)).issue).toMatchObject({ title: "Theirs", body: TEXT });
+  });
+});
+
 test("a feature branch tmb found merged itself shows its newest pull request as merged", async () => {
   withStore((store) => store.updateFeature(PLANNER, ids.featureId, { state: "merged" }));
   expect((await detail(ids.issueId)).pull_requests.map((p) => [p.url.split("/").at(-1), p.state])).toEqual([["11", "merged"], ["12", "open"]]);

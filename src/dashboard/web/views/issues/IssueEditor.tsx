@@ -1,14 +1,25 @@
 import { useState } from 'react';
-import { changedElsewhere, keptIn, useIssueWrite, type IssueDetail, type Row } from '../../api/index.ts';
+import { changedSinceShown, type IssueWrite, keptIn, useIssueWrite, type IssueDetail, type Row } from '../../api/index.ts';
 import { FIELD } from '../../shared/index.ts';
 import { Button, Flash } from '../../ui/index.ts';
+import { fieldName } from './changeWords.ts';
 import { WriteError } from './WriteError.tsx';
 
-export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; detail: IssueDetail; onRefused: (error: Error) => void; onDone: () => void }) {
-  const [base] = useState(() => detail.issue);
-  const title0 = String(base['title'] ?? '');
-  const body0 = String(base['body'] ?? '');
-  const milestone0 = String(base['milestone'] ?? '');
+const EDITED = ['title', 'body', 'milestone'] as const;
+
+/** What the form opens on: the issue as read, and the same with the user's own edits that wait in place of what they are to replace. */
+function openedOn({ issue, pending }: IssueDetail) {
+  const waiting = pending.filter(({ field, value }) => value !== undefined && EDITED.some((edited) => edited === field));
+  return { over: issue, opened: { ...issue, ...Object.fromEntries(waiting.map(({ field, value }) => [field, value])) } as Row, waiting: waiting.map(({ field }) => field) };
+}
+
+const namesOf = (fields: readonly string[]) => fields.map((field) => fieldName(field).toLowerCase()).join(', ');
+
+export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; detail: IssueDetail; onRefused: (error: Error, write: IssueWrite) => void; onDone: () => void }) {
+  const [{ over, opened, waiting }] = useState(() => openedOn(detail));
+  const title0 = String(opened['title'] ?? '');
+  const body0 = String(opened['body'] ?? '');
+  const milestone0 = String(opened['milestone'] ?? '');
   const [title, setTitle] = useState(title0);
   const [body, setBody] = useState(body0);
   const [milestone, setMilestone] = useState(milestone0);
@@ -17,14 +28,15 @@ export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; det
   const save = () => {
     const change: Row = {};
     if (title !== title0) change['title'] = title;
-    if (body !== body0) change['body'] = body;
+    if (body !== body0) Object.assign(change, { body, base: { body: body0 } });
     if (milestone !== milestone0) change['milestone'] = milestone;
     if (Object.keys(change).length === 0) return onDone();
     // A kept edit waits on the issue, so the form has nothing left to hold; any other refusal leaves it as typed.
-    write.mutate({ over: base, change }, { onSuccess: onDone, onError: (error) => keptIn(error).length > 0 && onDone() });
+    write.mutate({ over, opened, change }, { onSuccess: onDone, onError: (error) => keptIn(error).length > 0 && onDone() });
   };
 
-  const changed = changedElsewhere(['title', 'body', 'milestone'], base, detail.issue);
+  const changed = changedSinceShown(['title', 'milestone'], { over, opened }, detail);
+  const isBodyChanged = changedSinceShown(['body'], { over, opened }, { issue: detail.issue, pending: [] }).length > 0;
   return (
     <form
       className="space-y-3 border-b border-(--borderColor-default) pb-4"
@@ -33,6 +45,12 @@ export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; det
         save();
       }}
     >
+      {waiting.length > 0 && <p data-opened-on-waiting="" className="text-sm text-fg-muted">This form opened on your own edits that GitHub has not taken yet ({namesOf(waiting)}).</p>}
+      {isBodyChanged && (
+        <div role="status">
+          <Flash>The body changed elsewhere since you started editing. When you save, your edit is merged with that change, and nothing you typed is lost.</Flash>
+        </div>
+      )}
       {changed.length > 0 && (
         <div role="status">
           <Flash variant="warning">This issue changed since you started editing ({changed.join(', ')}). Cancel and reopen the editor to see it; a change you make to it here is not saved.</Flash>
@@ -44,7 +62,7 @@ export function IssueEditor({ id, detail, onRefused, onDone }: { id: string; det
       </label>
       <label className="block space-y-1 text-sm font-semibold">
         <span>Body</span>
-        <textarea className={`${FIELD} h-40 font-mono`} value={body} onChange={(e) => setBody(e.target.value)} />
+        <textarea data-edit-body="" className={`${FIELD} h-40 font-mono`} value={body} onChange={(e) => setBody(e.target.value)} />
       </label>
       <label className="block space-y-1 text-sm font-semibold md:w-1/3">
         <span>Milestone</span>

@@ -4,11 +4,12 @@
 // Usage: bun conflict-render.ts <base url> <hash> '<steps as JSON>'
 // A step presses the first element of a selector, or the first with a text, types into one, presses a key where the focus is, waits for a selector to show or to be gone,
 // or for the element of a name to have the focus,
+// or has the test act on the record by a request to its url,
 // or edits the issue as another tab would; `unseen`, the page's poll for a changed record never answers again, so only what it asks for shows it that edit.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { focused: string } | { otherTabEdits: Record<string, unknown>; unseen?: true };
+export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { focused: string } | { asksTest: string } | { otherTabEdits: Record<string, unknown>; unseen?: true };
 export type ConflictView = {
   /** The dialog's fields, with each side's text; null while no dialog is open. */
   dialog: { name: string; fields: Record<string, { text: string; mine: string; theirs: string }>; keepAll: string[]; only: string[]; images: number; agentQuestion: string; help: string } | null;
@@ -82,7 +83,10 @@ async function main(): Promise<void> {
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, step.text);
       field.dispatchEvent(new Event("input", { bubbles: true }));
     } else if ("key" in step) (dom.document.activeElement ?? body).dispatchEvent(new dom.KeyboardEvent("keydown", { key: step.key, bubbles: true, cancelable: true }));
-    else if ("otherTabEdits" in step) {
+    else if ("asksTest" in step) {
+      const done = await pageFetch(step.asksTest);
+      if (!done.ok) throw new Error(`the test answered ${done.status}: ${await done.text()}`);
+    } else if ("otherTabEdits" in step) {
       if (step.unseen) isPollSilent = true;
       const at = `/api/issues/${hash.split("/").at(-1)}`;
       const [{ token }, { issue }] = (await Promise.all(["/api/token", at].map(async (url) => (await pageFetch(url)).json()))) as [{ token: string }, { issue: { updated_at: string } }];

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import type { IssueDetail } from '../../api/index.ts';
+import type { IssueDetail, IssueWrite } from '../../api/index.ts';
 import { authorName, Badge } from '../../shared/index.ts';
 import { Button, Label, RelativeTime } from '../../ui/index.ts';
 import { Composer } from './Composer.tsx';
@@ -17,8 +17,13 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
   const [asked, setAsked] = useState<Asked | null>(null);
   const page = useRef<HTMLDivElement>(null);
   // A conflict met while another is being answered stays on the issue as one to choose.
-  const onRefused = useCallback((error: Error) => setAsked((open) => open ?? askedBy(error)), []);
+  const onRefused = useCallback((error: Error, write?: IssueWrite) => setAsked((open) => open ?? askedBy(error, write)), []);
   const closeDialog = useCallback(() => setAsked(null), []);
+  const endAnswered = () => {
+    closeDialog();
+    // Until then the form was the only place that held the refused save.
+    if (asked?.unwritten) setEditing(false);
+  };
   const { issue, comments, decision_in_force: inForce } = detail;
   const open = issue['state'] === 'open';
   const count = comments.length;
@@ -30,7 +35,8 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
           detail={detail}
           asked={asked}
           onClose={closeDialog}
-          returnFocus={(dismissed) => (dismissed && page.current?.querySelector<HTMLElement>('[data-waiting-change] button')) || (page.current?.querySelector<HTMLElement>('[data-edit-issue]') ?? null)}
+          onAnswered={endAnswered}
+          returnFocus={(dismissed) => (dismissed && page.current?.querySelector<HTMLElement>('[data-waiting-change] button')) || (page.current?.querySelector<HTMLElement>('[data-edit-issue], [data-edit-body]') ?? null)}
         />
       )}
       {editing ? (
