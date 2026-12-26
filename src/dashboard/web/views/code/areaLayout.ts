@@ -1,6 +1,6 @@
 // Where the parts of the area level stand: the area's card between the block of those that use it and the
 // block of those it uses, and to the right a column for the area and for each box open in it.
-import { CHEAD, CPAD, GRAPH_MARGIN } from './graphStyle.ts';
+import { CGAP, CHEAD, CPAD, GRAPH_MARGIN, groupHeight } from './graphStyle.ts';
 
 /** The width of the card and the two blocks, of a column, and the room at a block's sides its links run in. */
 export const BLOCK_W = 464;
@@ -18,8 +18,7 @@ export const SEARCH_BELOW = 12;
 export const SEARCH_REM = 2.25;
 /** The height the search takes with its room, on a page whose rem, which grows with the window, is so many px. */
 export const searchHeight = (rem: number) => SEARCH_ABOVE + SEARCH_REM * rem + SEARCH_BELOW;
-/** The height of the link at a column's head, and the room kept for the line under its boxes. */
-export const CONNECTIONS_H = 26;
+/** The room kept for the line under a column's boxes. */
 export const FOOT_H = 44;
 const LINK_H = 32;
 const SPAN = 64;
@@ -29,6 +28,8 @@ const PER_ROW = 2;
 const LEVEL_ROWS = 9;
 
 const listHeight = (rows: number) => CHEAD + Math.max(1, rows) * (BOX_H + BOX_GAP) - BOX_GAP + CPAD;
+/** The height of a concept's column with so many steps in each of its dotted boxes, under the column's heading. */
+export const stepsHeight = (boxes: readonly number[]) => CHEAD + boxes.reduce((height, steps) => height + groupHeight(steps) + CGAP, -CGAP);
 const headingsHeight = (count: number) => count * (GROUP_HEAD_H + BOX_GAP);
 const rowMiddle = (top: number, row: number) => top + CHEAD + row * (BOX_H + BOX_GAP) + BOX_H / 2;
 
@@ -43,8 +44,22 @@ export type AreaLayout = {
   height: number;
 };
 
-/** A column of so many rows with the box open at `openAt`, -1 when none is, `head` the height above them, and `headings` between them, `headingsToOpen` of those over the open one. `atMost` rows, the most it may come to show, set where it stands, so that it stays there as a search shortens it. */
-export type ColumnSize = { rows: number; atMost: number; openAt: number; head: number; headings: number; headingsToOpen: number };
+/** An area's column: of so many rows with the box open at `openAt`, -1 when none is, `head` the height above them, and `headings` between them, `headingsToOpen` of those over the open one. `atMost` rows, the most it may come to show, set where it stands, so that it stays there as a search shortens it. */
+export type AreaColumnSize = { rows: number; atMost: number; openAt: number; head: number; headings: number; headingsToOpen: number };
+/** A concept's column: how many steps each of its dotted boxes holds. Nothing opens from it to its right. */
+export type StepColumnSize = { boxes: readonly number[] };
+export type ColumnSize = AreaColumnSize | StepColumnSize;
+
+/** What a column's place depends on: the height it stands level by, its own, and how far down the box open in it is. */
+function heightsOf(size: ColumnSize): { level: number; own: number; open: number } {
+  const most = listHeight(LEVEL_ROWS);
+  if ('boxes' in size) {
+    const own = stepsHeight(size.boxes);
+    return { level: Math.min(own, most), own, open: 0 };
+  }
+  const { rows, atMost, openAt, head, headings, headingsToOpen } = size;
+  return { level: Math.min(listHeight(atMost), most), own: head + headingsHeight(headings) + listHeight(rows), open: head + headingsHeight(headingsToOpen) + rowMiddle(0, openAt) };
+}
 
 /** The layout for so many areas on each side and for these columns. */
 export function areaLayout(usedBy: number, uses: number, columns: readonly ColumnSize[]): AreaLayout {
@@ -53,12 +68,13 @@ export function areaLayout(usedBy: number, uses: number, columns: readonly Colum
   const usesY = cardY + CARD_H + LINK_H;
   let from = { x: GRAPH_MARGIN + BLOCK_W, y: cardY + CARD_H / 2 };
   let height = usesY + listHeight(Math.ceil(uses / PER_ROW)) + GRAPH_MARGIN;
-  const places = columns.map(({ rows, atMost, openAt, head, headings, headingsToOpen }) => {
+  const places = columns.map((size) => {
+    const { level, own, open } = heightsOf(size);
     const x = from.x + SPAN;
-    const y = Math.max(GRAPH_MARGIN, from.y - listHeight(Math.min(atMost, LEVEL_ROWS)) / 2);
+    const y = Math.max(GRAPH_MARGIN, from.y - level / 2);
     const place = { x, y, from, toY: Math.max(from.y, y + CHEAD / 2) };
-    from = { x: x + COLUMN_W - CPAD, y: head + headingsHeight(headingsToOpen) + rowMiddle(y, openAt) };
-    height = Math.max(height, y + head + headingsHeight(headings) + listHeight(rows) + FOOT_H + GRAPH_MARGIN);
+    from = { x: x + COLUMN_W - CPAD, y: y + open };
+    height = Math.max(height, y + own + FOOT_H + GRAPH_MARGIN);
     return place;
   });
   return { x: GRAPH_MARGIN, usedByY, cardY, usesY, columns: places, width: (places.at(-1)?.x ?? 0) + COLUMN_W + GRAPH_MARGIN, height };

@@ -9,6 +9,10 @@ export type HandSymbol = {
   name: string;
   /** `function` unless said otherwise. */
   kind?: string;
+  /** The declaration's text, empty unless given. */
+  signature?: string;
+  /** Its own language, when that is not its file's. */
+  lang?: string;
   /** The qualified name of the symbol around it, in the same file. */
   parent?: string;
 };
@@ -57,7 +61,7 @@ export function insertGraph(db: Database, graph: HandGraph, firstId = 1): (at: s
     db.query("INSERT INTO dirs (layer, path, parent, depth, file_count) VALUES (?, ?, ?, ?, ?)").run(LAYER, dir, dir === "." ? null : parentDir(dir), dir === "." ? 0 : dir.split("/").length, count);
   }
 
-  const symbol = db.query("INSERT INTO symbols (id, layer, path, kind, qualified_name, name, start_line, end_line, parent_id, unnamed, named_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const symbol = db.query("INSERT INTO symbols (id, layer, path, kind, qualified_name, name, start_line, end_line, parent_id, unnamed, named_id, signature, lang) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   const words = db.query("INSERT INTO symbols_fts (symbol_id, layer, terms, doc, signature) VALUES (?, ?, ?, '', '')");
   for (const [path, file] of Object.entries(graph.files)) {
     db.query("INSERT INTO files (layer, path, dir, lang, blob, size, lane, parse_error, language) VALUES (?, ?, ?, ?, 'blob', 1, ?, ?, ?)").run(
@@ -72,7 +76,7 @@ export function insertGraph(db: Database, graph: HandGraph, firstId = 1): (at: s
     if (file.lang === undefined || file.parseError !== undefined) continue;
     const top = next++;
     ids.set(path, top);
-    symbol.run(top, LAYER, path, "file", path, path, 1, 99, null, 0, null);
+    symbol.run(top, LAYER, path, "file", path, path, 1, 99, null, 0, null, path, "");
     let line = 1;
     for (const s of file.symbols ?? []) {
       const id = next++;
@@ -85,7 +89,7 @@ export function insertGraph(db: Database, graph: HandGraph, firstId = 1): (at: s
       }
       ids.set(`${path}:${s.name}`, id);
       line++;
-      symbol.run(id, LAYER, path, s.kind ?? "function", s.name, anonymous ? s.name : s.name.slice(s.name.lastIndexOf(".") + 1), line, line, parent, anonymous ? 1 : 0, anonymous ? around : null);
+      symbol.run(id, LAYER, path, s.kind ?? "function", s.name, anonymous ? s.name : s.name.slice(s.name.lastIndexOf(".") + 1), line, line, parent, anonymous ? 1 : 0, anonymous ? around : null, s.signature ?? "", s.lang ?? "");
       if (!anonymous) words.run(id, LAYER, s.name.split(/(?<=[a-z])(?=[A-Z])|\W+/).join(" ").toLowerCase());
     }
   }

@@ -105,6 +105,9 @@ export const GRAPH_MARGIN = 12;
 export const FOCUS_TOP = TOP;
 export const FOCUS_ANCHOR = TOP + CHEAD;
 
+/** The height of a group of so many nodes, its label included. */
+export const groupHeight = (nodes: number) => CHEAD + nodes * (NH + GAP) - GAP + CPAD;
+
 /** One column laid out: its groups with their nodes, the "+N more" box, and its height. */
 export type Column<T> = {
   groups: { path: string; y: number; h: number; nodes: { ref: T; y: number }[] }[];
@@ -119,7 +122,7 @@ export function layoutColumn<T extends { path: string }>(refs: readonly T[], mor
   let y = TOP;
   const groups: Column<T>['groups'] = [];
   for (const [path, inGroup] of byPath) {
-    const h = CHEAD + inGroup.length * (NH + GAP) - GAP + CPAD;
+    const h = groupHeight(inGroup.length);
     groups.push({ path, y, h, nodes: inGroup.map((ref, i) => ({ ref, y: y + CHEAD + i * (NH + GAP) })) });
     y += h + CGAP;
   }
