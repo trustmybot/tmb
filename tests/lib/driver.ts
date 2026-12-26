@@ -9,6 +9,7 @@ import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFi
 import { tmpdir } from "node:os";
 import { asHuman } from "./as-human.ts";
 import path from "node:path";
+import { buildGraphsAt } from "./first-graph.ts";
 
 export const IS_WINDOWS = process.platform === "win32";
 
@@ -199,6 +200,8 @@ export class Tmb {
   shown(args: string[], what = `tmb ${args.join(" ")} failed in ${this.project}`): void {
     if (args[0] === "init" && usesRealClaudeConfig) undoSteps.push(() => void run("claude", ["mcp", "remove", "-s", "local", "tmb"], { cwd: this.project }));
     if (runShown(this.bin, args, { cwd: this.project }) !== 0) fail(what);
+    // A session's lookups are refused until the build init started is done.
+    if (args[0] === "init") buildGraphsAt(this.project, process.env, [this.bin]);
   }
 
   /** Runs a step only the Human may take, on a terminal where the Human types yes; fails the test with `what` when it exits non-zero. */

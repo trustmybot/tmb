@@ -16,6 +16,7 @@ import { OPEN_WORK_HEADING, projectDbPath } from "../../../src/engine/index.ts";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -71,6 +72,8 @@ function newProject(): string {
   git("init", "-q", "-b", "main");
   git("commit", "-q", "--allow-empty", "-m", "first");
   expect(run(project, process.execPath, [CLI, "init", "--host", "claude-code"]).status).toBe(0);
+  // No build of init's outlives the test.
+  buildGraphsAt(project, env);
   return project;
 }
 
