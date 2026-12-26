@@ -9,6 +9,13 @@ import { kindLeft, type PostKind, postRemote } from "./fields-sent.ts";
 /** A post as an answer gives it, on the issue or the comment it is of. */
 export type Posting = { state: PendingPostState; why: string | null };
 
+/** Why what a new issue still owes GitHub waits. Stored, and by it such a change is told from one asked for on an issue that was there (`isOwedByPost`), so its words stay. */
+export const OPENED_WITHOUT = "the issue was opened on GitHub without it";
+/** Whether a pending change was written before its issue was known to be on GitHub, so that it goes up only as the issue itself may. */
+export const isOwedByPost = (store: Store, changeId: string): boolean => store.history(changeId)[0]?.data.why === OPENED_WITHOUT;
+/** Why such a change waits for the user's answer once issues left the setting; `left` is why they did. */
+export const askedSinceLeft = (left: string): string => `the issue is on GitHub without this, and issues have left the setting since it was written, so this is sent only as you answer: ${left}`;
+
 /** Said of a post the call itself queued. */
 export const AT_NEXT_SYNC = "it goes to GitHub at the next sync, under the account gh is signed in as";
 
@@ -56,7 +63,7 @@ const mayQueue = (store: Store, repoId: string, mirroredOn: string | null, kind:
   bySettings(store, false, (settings) => postRemote(dirname(store.folder), settings, store.repoNameById(repoId), mirroredOn, kind) !== null);
 
 /** Why issues left the setting in force for this repo; null while it names them, and where the settings cannot be read. */
-const issuesLeft = (store: Store, repoId: string): string | null => bySettings(store, null, (settings) => kindLeft(settings, store.repoNameById(repoId), "issues"));
+export const issuesLeft = (store: Store, repoId: string): string | null => bySettings(store, null, (settings) => kindLeft(settings, store.repoNameById(repoId), "issues"));
 
 /**
  * Keeps what is written to a queued issue while the setting does not name issues from being posted once it does again: what waits of the issue

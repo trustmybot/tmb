@@ -121,7 +121,7 @@ test("posts are sent in order of their last try, those never tried first", () =>
   store = openTestStore();
   const { pendingPosts } = store;
   const [first, second, third, fourth] = ["1", "2", "3", "4"].map((title) => pendingPosts.ask(HUMAN, { issueId: store!.createIssue(HUMAN, { title }) }).id) as [string, string, string, string];
-  const order = () => pendingPosts.byLastTry(pendingPosts.live()).map(({ id }) => id);
+  const order = () => pendingPosts.byLastTry(pendingPosts.live(), ({ issueId }) => issueId!).map(({ id }) => id);
   const fail = (id: string) => {
     pendingPosts.update(SYNCER, id, { state: "sending", sent: { title: id } });
     pendingPosts.update(SYNCER, id, { state: "waiting", why: "no", sent: null });
@@ -132,6 +132,26 @@ test("posts are sent in order of their last try, those never tried first", () =>
   expect(order()).toEqual([third, fourth, second, first]);
   fail(second);
   expect(order()).toEqual([third, fourth, first, second]);
+});
+
+test("posts on one issue keep their order whichever was tried, and the issue tried last goes last", () => {
+  store = openTestStore();
+  const { pendingPosts } = store;
+  const [one, two] = [store.createIssue(HUMAN, { title: "One" }), store.createIssue(HUMAN, { title: "Two" })];
+  const ask = (issueId: string) => pendingPosts.ask(HUMAN, { commentId: note(store!, issueId) }).id;
+  const [first, other, second, third] = [ask(one), ask(two), ask(one), ask(one)];
+  const issueOf = ({ commentId }: { commentId: string | null }) => String(store!.mirror.rowOf("comment", commentId!)!.issue_id);
+  const order = () => pendingPosts.byLastTry(pendingPosts.live(), issueOf).map(({ id }) => id);
+  const fail = (id: string) => {
+    pendingPosts.update(SYNCER, id, { state: "sending", sent: { body: id } });
+    pendingPosts.update(SYNCER, id, { state: "waiting", why: "no", sent: null });
+  };
+  expect(order()).toEqual([first, other, second, third]);
+  fail(second);
+  expect(order()).toEqual([other, first, second, third]);
+  fail(other);
+  expect(order()).toEqual([first, second, third, other]);
+  expect(pendingPosts.byLastTry([], issueOf)).toEqual([]);
 });
 
 test("a row stands for exactly one of an issue and a comment, and a state off the list is refused", () => {

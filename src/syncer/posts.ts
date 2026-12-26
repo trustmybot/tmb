@@ -39,8 +39,8 @@ export function signInOnce(repo: Repo, ask: Ask, clock: () => Date): () => Promi
   return () => (asked ??= askSignIn(repo, ask, clock()).then((said) => ("login" in said ? said : { why: `GitHub did not say which login gh is signed in as, by which tmb knows its own post (${said.refusal.why}); the next sync tries again`, waitUntil: said.refusal.waitUntil })));
 }
 
-/** Which other posts a cause holds back too: every one, those of its kind, an issue or a comment, those on the same issue, or none. */
-export type Holds = "all" | "kind" | "issue" | "none";
+/** Which other posts a cause holds back too: every one, those of its kind, an issue or a comment, or the later ones on the same issue. */
+export type Holds = "all" | "kind" | "issue";
 
 /** What an answer to a post says. After `unheard` it may be on the remote all the same. `cause` is what the other posts it holds back say. */
 export type Heard<Item> = { kind: "posted"; item: Item } | { kind: "unheard" | "waits"; why: string; cause: string; holds: Holds; waitUntil: string | null } | { kind: "refused"; why: string };
@@ -70,28 +70,28 @@ export function hear<Item>(answer: Answer, now: Date, read: (raw: Record<string,
   if (!answer.sent) {
     if (answer.why === "no_client") return waits("all", "gh, GitHub's command line, is not installed; install it and run `gh auth login`");
     if (answer.why === "no_sign_in") return waits("all", "gh is not signed in to GitHub; run `gh auth login`");
-    if (answer.why === "failed") return unheard("none", "gh failed");
+    if (answer.why === "failed") return unheard("issue", "gh failed");
     return neverLeft(answer) ? waits("all", "GitHub could not be reached; the next sync tries again") : unheard("all", "the connection to GitHub was lost");
   }
   const { status, body } = answer;
   const waitUntil = waitAsked(answer, now);
   if (waitUntil !== null) return waits("all", `GitHub's rate limit is reached; it is sent after ${waitUntil}`, waitUntil);
   if (status === 401) return waits("all", "GitHub refused gh's sign-in; run `gh auth login` again");
-  if (status >= 300 && status < 400) return waits("none", "the repository moved on GitHub; point tmb at its new name");
+  if (status >= 300 && status < 400) return waits("issue", "the repository moved on GitHub; point tmb at its new name");
   const said = saidIn(body);
   const words = `(${status})${said === "" ? "" : `: ${said}`}`;
   const refusal = `GitHub refused it ${words}`;
   if (isAccessRefusal(answer)) return waits("all", accessRefused(words));
   if (status === 422 && /submitted too quickly/i.test(said)) return waits("all", `${refusal}; a later sync tries again`);
   if (status >= 400 && status < 500 && status !== 408) return { kind: "refused", why: refusal };
-  if (status < 200 || status >= 300) return unheard("none", `GitHub answered ${status}`);
+  if (status < 200 || status >= 300) return unheard("issue", `GitHub answered ${status}`);
   try {
     const item = read(JSON.parse(body) as Record<string, any>);
     if (item !== null) return { kind: "posted", item };
   } catch {
     // It cannot be read, so nothing is known of what it made.
   }
-  return unheard("none", "GitHub's answer could not be read");
+  return unheard("issue", "GitHub's answer could not be read");
 }
 
 /** `ask`, and the time by the remote's own clock: `at` its last answer, or by `now` while none named one, and at its `first` answer, null while none did. */
@@ -192,8 +192,9 @@ export function sayHeldBack(store: Store, posts: readonly PendingPost[], cause: 
 }
 
 /**
- * Sends these waiting posts one at a time, those never tried first and then the one tried longest ago, so one that is always refused holds back
- * no other for good. `mayGo` says whether the settings let a post go to this remote, so that only such a one is said to be held back by another. `signedIn` says who sends them, asked only once one may be sent. `claim` marks one
+ * Sends these waiting posts one at a time, those on one issue in the order given, and after one of them that was not sent, or may not have
+ * landed, no later one: only a refusal of its own text lets them pass. Issues of which nothing was tried go first, then the
+ * one tried longest ago (`byLastTry`), so one that is always refused holds back no other issue for good. `mayGo` says whether the settings let a post go to this remote, so that only such a one is said to be held back by another. `signedIn` says who sends them, asked only once one may be sent. `claim` marks one
  * as being sent by that login and answers what to send, null when it may not be sent now. `issueOf` names the issue a post is on, and `take` records the item the remote answered. `isAsSent` says whether the record still says what was sent, so that a refusal
  * of that is one of the post as it is. Never throws.
  */
@@ -213,7 +214,7 @@ export async function sendWaiting<Claimed extends { until: string }, Item>(optio
   let posted = 0;
   let sender: string | null | undefined;
   const heldIssues = new Map<string, string>();
-  const posts = store.pendingPosts.byLastTry(options.posts);
+  const posts = store.pendingPosts.byLastTry(options.posts, options.issueOf);
   for (const [at, post] of posts.entries()) {
     const { id } = post;
     const holdRest = (cause: string) => sayHeldBack(store, posts.slice(at + 1).filter((each) => options.mayGo(each)), cause);
@@ -249,10 +250,11 @@ export async function sendWaiting<Claimed extends { until: string }, Item>(optio
           holdRest(heard.cause);
           return { posted, waitUntil: heard.waitUntil, stoppedBy: heard.holds === "all" ? heard.cause : null };
         }
-        if (heard.holds === "issue") heldIssues.set(options.issueOf(post), heard.cause);
+        heldIssues.set(options.issueOf(post), heard.cause);
       }
     } catch (error) {
       noteFailure(store, id, claimed !== null, error);
+      heldIssues.set(options.issueOf(post), "tmb failed to send it");
     }
   }
   return { posted, waitUntil: null, stoppedBy: null };

@@ -229,11 +229,13 @@ const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
 const SETTINGS = {
   "names issues": { names: true, posts: true, sync: { issues: { direction: "bidirectional", push: ["issues", "fields", "notes"] } } },
   "issues left out": { names: false, posts: false, sync: { issues: { direction: "bidirectional", push: ["fields", "notes"] } } },
+  "pushes nothing": { names: false, posts: false, sync: { issues: { direction: "bidirectional", push: [] } } },
   "pulls": { names: false, posts: false, sync: { issues: { direction: "pull" } } },
   "sync off": { names: true, posts: false, sync: { enabled: false, issues: { direction: "bidirectional", push: ["issues", "fields", "notes"] } } },
 } as const;
 const PRIVACY_EVENTS = 16;
-type Text = { mark: string; isPublic: boolean };
+/** `isPublic` says whether it may go up without another word of the user's. A note goes by its own kind once its issue is on GitHub. */
+type Text = { mark: string; isPublic: boolean; isNote?: true };
 type Kept = { id: string; texts: Text[]; isAsked: boolean };
 
 /** Orders of queueing, dropping, closing, reopening, writing and setting changes, with a model of its own of what may be public by then. */
@@ -281,7 +283,7 @@ class PrivacyPlay {
     const text = this.text();
     if (what === "note") {
       await runTool("issue_note", openedStore(), actor, { issue_id: id, kind: "note", body: text.mark }, { projectDir: dir });
-      texts.push(text);
+      texts.push({ ...text, isNote: true });
       if (!SETTINGS[this.setting].names && this.stateOf(issue) !== "sending") issue.isAsked = false;
       return;
     }
@@ -306,16 +308,21 @@ class PrivacyPlay {
     const isLeft = !SETTINGS[this.setting].names;
     for (const issue of this.issues) if (isLeft && this.stateOf(issue) !== "sending") issue.isAsked = false;
     const before = this.github.opened.length;
+    const sentBefore = this.sent();
     await this.github.sync();
     this.github.inTheWay = {};
+    // A send not settled yet is judged by the setting in force once it is.
+    for (const issue of this.issues) if (isLeft && this.stateOf(issue) !== "sending") for (const text of issue.texts) if (text.isNote === undefined && !sentBefore.includes(text.mark)) text.isPublic = false;
     for (const issue of this.issues) if (isLeft && this.stateOf(issue) === undefined) issue.isAsked = false;
     for (const { title } of this.github.opened.slice(before)) {
       const issue = this.issues.find(({ texts }) => texts.some(({ mark }) => mark === title))!;
       if (!issue.isAsked) this.wrong.push(`issue ${this.issues.indexOf(issue)} was sent, though nothing asks for it`);
     }
-    const sent = JSON.stringify([this.github.opened, this.github.edits, this.github.commented]);
+    const sent = this.sent();
     for (const { texts } of this.issues) for (const { mark, isPublic } of texts) if (!isPublic && sent.includes(mark)) this.wrong.push(`${mark} was sent`);
   }
+
+  private sent = (): string => JSON.stringify([this.github.opened, this.github.edits, this.github.commented]);
 
   async run(): Promise<void> {
     this.change("names issues");
@@ -326,7 +333,7 @@ class PrivacyPlay {
       const next = this.pick(10);
       if (next < 1 && this.issues.length < 3) await this.create();
       else if (next < 6) await this.write();
-      else if (next < 8) this.change(this.oneOf(["names issues", "names issues", "issues left out", "issues left out", "pulls", "sync off"] as const));
+      else if (next < 8) this.change(this.oneOf(["names issues", "names issues", "issues left out", "pushes nothing", "pulls", "sync off"] as const));
       else await this.sync();
       if (this.wrong.length > 0) return;
     }

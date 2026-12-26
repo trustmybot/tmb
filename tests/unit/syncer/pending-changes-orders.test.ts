@@ -1359,6 +1359,7 @@ const ASKED_WHOLE = ["the Human sets 7 off (answer lost)", "someone sets 3 two o
 test.each<{ name: string; order: string[]; mine: Parts }>([
   { name: "a line apart", order: [...ASKED_WHOLE, "someone sets 9 end of theirs on GitHub"], mine: { 1: "one", 3: "two", 5: "three", 7: "four of mine", [APART]: "end of theirs" } },
   { name: "a line beside one that differs, and one apart", order: [...ASKED_WHOLE.slice(0, 2), "the Human sets 7 off (well)", "someone sets 4 added & 8 added on GitHub"], mine: { 1: "one", 3: "two", 5: "three", 8: "added", [APART]: "end" } },
+  { name: "a line apart, after the Human asks again for what the lost send asked (trustmybot/tmb#1209)", order: [...ASKED_WHOLE.slice(0, 2), "the Human sets 7 off (well)", "someone sets 9 end of theirs on GitHub"], mine: { 1: "one", 3: "two", 5: "three", [APART]: "end of theirs" } },
   { name: "a line apart, after an edit made out of reach", order: [...ASKED_WHOLE, "the Human sets 7 off (out of reach)", "someone sets 9 end of theirs on GitHub"], mine: { 1: "one", 3: "two", 5: "three", [APART]: "end of theirs" } },
 ])("a body asked about as a whole takes in what GitHub changes after the question, and nothing is sent: $name", async ({ order, mine }) => {
   try {

@@ -78,6 +78,12 @@ export function settlePostedComment(store: Store, post: PendingPost, comment: Re
   store.pendingPosts.update(SYNCER, post.id, { state: "sent", why: null, sendingUntil: null });
 }
 
+const AFTER_ONE_SENDING = "an earlier note or decision on its issue is still being sent, or its answer never came, and they go up in the order they were written";
+
+/** Whether an earlier note or decision on these issues, one issue on GitHub, may still be on its way there. */
+const isAfterOneSending = (store: Store, id: string, issueIds: readonly string[]): boolean =>
+  issueIds.some((issueId) => store.pendingPosts.liveOn(issueId).some((post) => post.commentId !== null && post.state === "sending" && post.id < id));
+
 type Claimed = { until: string; sent: SentComment; number: number };
 
 /** Marks one waiting note or decision as being sent, if it may be sent now; null when it may not, and its row says why. */
@@ -96,6 +102,7 @@ function claimComment(store: Store, { id, commentId }: PendingPost, remote: stri
     const body = sentBody(store, { ...row, repo_id: issue.repo_id! }, String(row.body));
     const bareIds = findBareIds(body);
     if (bareIds.length > 0) return hold({ state: "refused", why: bareIdRefusal("its text", bareIds) }), null;
+    if (isAfterOneSending(store, id, [String(row.issue_id), issue.id])) return hold({ why: AFTER_ONE_SENDING }), null;
     if (sender === undefined) return SENDER_UNKNOWN;
     const sent: SentComment = { remote, since, sender, issue: issue.id, body };
     const until = claimPost(store, id, sent, now);
@@ -154,7 +161,7 @@ async function settleLost({ store, repo, ask, readBegan, clock, take }: Posting)
 }
 
 /**
- * Posts the notes and decisions queued on issues of `repo`'s remote, or still local, one at a time, those never tried first, after a whole read of
+ * Posts the notes and decisions queued on issues of `repo`'s remote, or still local, one at a time, those on one issue in the order they were written, after a whole read of
  * its issues and comments that began at `readBegan` was folded. `signedIn` says who sends them, `take` records a comment GitHub answered on its row, and `since` gives the
  * remote's time. Asks the remote nothing when none is queued, and never throws.
  */

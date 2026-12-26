@@ -1,7 +1,7 @@
 // A queued local issue, opened on the remote once, and what the local row and the queue take of it. The fold ties the row to the remote's
 // issue (Folder.issue), whether the answer to the send names it or a later read finds it.
 import { dirname } from "node:path";
-import { bareIdRefusal, changeField, type FieldValue, findBareIds, isSameBody, keptRemoteLists, listsSource, type MirroredRow, type PendingPost, priorityIn, readSettings, type RemoteIssueField, sentBody, type StateWithStatus, type Store, SYNCER, writtenOut } from "../engine/index.ts";
+import { askedSinceLeft, bareIdRefusal, changeField, type FieldValue, findBareIds, isSameBody, issuesLeft, keptRemoteLists, listsSource, type MirroredRow, OPENED_WITHOUT, type PendingPost, priorityIn, readSettings, type RemoteIssueField, sentBody, type StateWithStatus, type Store, SYNCER, writtenOut } from "../engine/index.ts";
 import { type Repo, remoteName, repoNamed, toIssue } from "./github.ts";
 import { claimPost, CLOSED_FIRST, type Heard, hear, heldBack, isAccessRefusal, isBySender, isLost, isSameRemote, recognised, releaseLost, remotesRead, SENDER_UNKNOWN, type SentPost, type SentRound, sendWaiting, type SignedIn } from "./posts.ts";
 import { isSameRepository } from "./reader.ts";
@@ -114,12 +114,18 @@ function milestoneNamed(store: Store, row: MirroredRow): string | null {
 /**
  * Settles the post of a local issue the fold just tied to `issue`: `before` is the row as it was. What the record said of it and GitHub does not
  * hold, as GitHub left it out or it was edited meanwhile, waits from here on as a pending change, in the name of whoever wrote it;
- * for the user's answer where the issue was written to while the setting did not name issues.
+ * for the user's answer where the issue was written to while the setting did not name issues, or where it does not name them now.
  */
 export function settlePosted(store: Store, post: PendingPost, before: MirroredRow, issue: RemoteIssue): void {
   const row = store.mirror.rowOf("issue", before.id)!;
   const sent = post.sent as SentIssue;
-  const left = writtenOut(store.pendingPosts.get(post.id)!);
+  const [out, left] = [writtenOut(store.pendingPosts.get(post.id)!), issuesLeft(store, String(before.repo_id))];
+  const wait =
+    out !== null
+      ? ({ state: "conflict", why: `the issue is on GitHub, and it was changed here while issues had left the setting, so this is sent only as you answer: ${out}` } as const)
+      : left !== null
+        ? ({ state: "conflict", why: askedSinceLeft(left) } as const)
+        : ({ state: "waiting", why: OPENED_WITHOUT } as const);
   store.pendingPosts.update(SYNCER, post.id, { state: "sent", why: null, sendingUntil: null });
   const priority = textOrNull(before.priority);
   const owed: Partial<Record<RemoteIssueField, Owed | null>> = {
@@ -137,7 +143,7 @@ export function settlePosted(store: Store, post: PendingPost, before: MirroredRo
     if (change === null) continue;
     const columns = field === "milestone" ? ["milestone_id"] : field === "state" ? ["state", "status"] : [field];
     const by = written.findLast(({ data }) => columns.some((column) => column in data));
-    store.pendingChanges.keep(by?.actor ?? post.askedBy, { issueId: before.id, field: changeField(field), ...change, baseUpdatedAt: issue.remoteUpdatedAt, askedAt: by?.at ?? post.askedAt, ...(left === null ? { state: "waiting", why: "the issue was opened on GitHub without it" } : { state: "conflict", why: `the issue is on GitHub, and it was changed here while issues had left the setting, so this is sent only as you answer: ${left}` }), theirs: null });
+    store.pendingChanges.keep(by?.actor ?? post.askedBy, { issueId: before.id, field: changeField(field), ...change, baseUpdatedAt: issue.remoteUpdatedAt, askedAt: by?.at ?? post.askedAt, ...wait, theirs: null });
   }
 }
 

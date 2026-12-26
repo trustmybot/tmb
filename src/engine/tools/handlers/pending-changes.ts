@@ -31,6 +31,7 @@ import { type BeforeSend, type HeldValues, type HumanEditTarget, type Rebase, ty
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, isCloseOutstanding } from "./issue-close.ts";
 import { BOTH_CHANGED, followBody, followOwnWrite, hasMoved, isTakenInPart, loginsOnRow, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, type TakenAnswer, type TypedEdit } from "./mirrored-issue.ts";
+import { askedSinceLeft, isOwedByPost, issuesLeft } from "./pending-posts.ts";
 import { isMergedField, type Merged, type MergedField } from "./value-merge.ts";
 
 type Value = PendingChange["value"];
@@ -685,9 +686,19 @@ class IssueSend {
     });
   }
 
-  /** Those the settings and the issue's tasks allow now; each other one says why it waits. */
+  /** Why issues left the setting since this change was written, where the issue was opened without it; null for any other. */
+  private leftSince(row: MirroredRow, { id }: PendingChange): string | null {
+    return isOwedByPost(this.store, id) ? issuesLeft(this.store, String(row.repo_id)) : null;
+  }
+
+  /** Those the settings and the issue's tasks allow now; each other one says why it waits, and one the new issue still owes GitHub waits for the user once issues left the setting. */
   private allowed(row: MirroredRow, changes: readonly PendingChange[]): PendingChange[] {
     return changes.filter((change) => {
+      const left = this.leftSince(row, change);
+      if (left !== null) {
+        this.note([change], { state: "conflict", why: askedSinceLeft(left) });
+        return false;
+      }
       const why = heldBack(this.store, row, change);
       if (why !== null) this.store.pendingChanges.update(SYNCER, change.id, { why });
       return why === null;
@@ -759,7 +770,7 @@ class IssueSend {
         this.note(changes, { why: `${MOVED}${check.remote} on GitHub, so the change is sent once tmb syncs its issues from there` });
         return false;
       }
-      if (changes.some((change) => heldBack(this.store, row, change) !== null)) return false;
+      if (changes.some((change) => heldBack(this.store, row, change) !== null || this.leftSince(row, change) !== null)) return false;
       return this.write.check(changes, check);
     });
   }

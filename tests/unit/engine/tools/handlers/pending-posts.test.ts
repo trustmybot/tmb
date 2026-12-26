@@ -8,7 +8,7 @@ import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { type PostKind, postsNotSent } from "../../../../../src/engine/tools/handlers/fields-sent.ts";
 import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
-import { AT_NEXT_SYNC, ISSUE_STAYS, UNQUEUED_ISSUE_STAYS } from "../../../../../src/engine/tools/handlers/pending-posts.ts";
+import { AT_NEXT_SYNC, dropPostsNotNamed, ISSUE_STAYS, UNQUEUED_ISSUE_STAYS } from "../../../../../src/engine/tools/handlers/pending-posts.ts";
 import { configFilePath, readSettings, type SyncSettings } from "../../../../../src/engine/workspace/index.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
 
@@ -322,6 +322,35 @@ describe("two repos on one remote", () => {
     expect(why()).toBeNull();
     repos(HOLDS, POSTS);
     expect(why()).toEqual({ why: `while the repo api's sync.issues.push does not hold "notes", as api decides for the remote,`, ways: 'set sync.issues.push = ["fields", "notes"] for the repo api' });
+  });
+});
+
+describe("while posts are only held back", () => {
+  const POSTS: SyncSettings = { issues: { direction: "bidirectional", push: ALL } };
+  const repo = (sync: SyncSettings) => ({ base_branch: "main", sync });
+  const names = { api: repo(POSTS), web: repo(POSTS) };
+  test.each([
+    ["sync is switched off", { api: repo(POSTS), web: repo({ enabled: false, ...POSTS }) }],
+    ["the repo is exempt", { api: repo(POSTS), web: { exempt: true } }],
+    ["only another repo on the remote does not name the kind", { api: repo({ issues: { direction: "bidirectional", push: ["fields"] } }), web: repo(POSTS) }],
+  ])("as %s, a queued issue keeps its place with what is written to it, and a new issue or note is not queued", async (_, held) => {
+    for (const name of ["api", "web"]) clone(`${record.dir}/${name}`, "https://github.com/o/r.git");
+    push(...ALL);
+    writeSetting(store, HUMAN, "repos", names);
+    const { id } = await create({ repo: "web" });
+    await write(id);
+    const before = store.pendingPosts.liveOn(id);
+    writeSetting(store, HUMAN, "repos", held);
+    await update(id, { title: "Written meanwhile" });
+    if ("exempt" in held.web) await expect(create({ repo: "web" })).rejects.toThrow("exempt");
+    else expect((await create({ repo: "web" })).posting).toBeUndefined();
+    expect((await write(id)).posting).toBeUndefined();
+    dropPostsNotNamed(store);
+    expect(postsNotSent(record.dir, readSettings(store), "web", "github.com/o/r", "issues")).not.toBeNull();
+    writeSetting(store, HUMAN, "repos", names);
+    expect(store.pendingPosts.live()).toEqual(before);
+    expect(before.map(({ state }) => state)).toEqual(["waiting", "waiting"]);
+    expect(postsNotSent(record.dir, readSettings(store), "web", "github.com/o/r", "issues")).toBeNull();
   });
 });
 

@@ -201,6 +201,77 @@ describe("a queued issue", () => {
     expect(JSON.stringify([github.issues, github.edits, github.opened])).not.toContain("Private");
   });
 
+  const LEAVING = [
+    ["issues is out of push", { direction: "bidirectional", push: ["fields", "notes"] }],
+    ["push is empty", { direction: "bidirectional", push: [] }],
+    ["direction is pull", { direction: "pull" }],
+  ] as const;
+  const ASKS = { state: "conflict", why: expect.stringContaining("issues have left the setting since") };
+
+  describe.each(LEAVING)("edited while its kind was named, once %s", (_, issues) => {
+    test("asks the user before it sends the edit made after its lost answer", async () => {
+      const id = await create();
+      github.inTheWay = { landed: () => timedOut };
+      await syncLater();
+      await edit(id, { body: "Not public yet" });
+      set("sync", { issues });
+      github.inTheWay = {};
+      later(LONG_AFTER_MS);
+      await github.sync();
+      expect(rowOf(id).remote_id).toBe("I1");
+      expect(store.pendingChanges.live(id)).toMatchObject([{ field: "body", value: "Not public yet", ...ASKS }]);
+      push("issues", "fields");
+      for (let round = 0; round < 2; round++) await syncLater();
+      expect(JSON.stringify([github.issues, github.edits, github.opened])).not.toContain("Not public");
+      await runTool("issue_update", store, HUMAN, { id, body: "Not public yet" }, { projectDir: dir, remoteIssues: github.writer });
+      await syncLater();
+      expect(store.pendingChanges.live(id)).toEqual([]);
+      expect(github.issues[0]!.body).toContain("Not public yet");
+    });
+
+    test("asks the user before it sends the edit made during its send", async () => {
+      const id = await create();
+      github.inTheWay.landed = async () => {
+        await edit(id, { title: "Not public yet" });
+        set("sync", { issues });
+        return undefined;
+      };
+      for (let round = 0; round < 3; round++) await syncLater();
+      expect(store.pendingChanges.live(id)).toMatchObject([{ field: "title", value: "Not public yet", ...ASKS }]);
+      expect(github.issues.map(({ title }) => title)).toEqual(["Mine"]);
+      expect(github.edits).toEqual([]);
+    });
+
+    test("asks the user before it sends the edit that waited since the issue was found", async () => {
+      const id = await create();
+      github.inTheWay = { landed: () => timedOut };
+      await syncLater();
+      await edit(id, { title: "Not public yet" });
+      github.inTheWay = {};
+      later(LONG_AFTER_MS);
+      await github.sync({ issueWriterFor: () => async () => ({ ok: false, why: "GitHub is out of reach", temporary: true, everyIssue: true }) });
+      expect(waiting(id)).toMatchObject({ title: { value: "Not public yet" } });
+      set("sync", { issues });
+      for (let round = 0; round < 2; round++) await syncLater();
+      expect(store.pendingChanges.live(id)).toMatchObject([{ field: "title", value: "Not public yet", ...ASKS }]);
+      expect(github.edits).toEqual([]);
+    });
+  });
+
+  test("of which GitHub left out a label asks the user about it once its kind left the setting", async () => {
+    const id = await create({ labels: ["area/tests"] });
+    github.known.labels = [];
+    github.inTheWay = { landed: () => timedOut };
+    await syncLater();
+    push("fields");
+    github.inTheWay = {};
+    github.known.labels = null;
+    later(LONG_AFTER_MS);
+    for (let round = 0; round < 2; round++) await syncLater();
+    expect(store.pendingChanges.live(id)).toMatchObject([{ field: "labels", value: expect.arrayContaining(["area/tests"]), ...ASKS }]);
+    expect(github.edits).toEqual([]);
+  });
+
   test("whose lost send the user's own edit follows once its kind is named again goes up as it stands", async () => {
     const id = await create();
     github.inTheWay = { opening: () => timedOut };
@@ -230,10 +301,11 @@ describe("a queued issue", () => {
     set("sync", { enabled: false, issues: { direction: "bidirectional", push: ["issues"] } });
     await syncLater();
     expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("sync.enabled") });
+    await tool("issue_update", { id, title: "Written meanwhile" });
     expect(github.opened).toEqual([]);
     push("issues");
     await syncLater();
-    expect(github.issues).toHaveLength(1);
+    expect(github.issues.map(({ title }) => title)).toEqual(["Written meanwhile"]);
   });
 
   test.each([["landed", "sent"], ["opening", "dropped"]] as const)("whose send had no answer, lost once %s, is settled first when its kind leaves the setting: %s", async (step, state) => {

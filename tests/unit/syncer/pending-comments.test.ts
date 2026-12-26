@@ -220,9 +220,9 @@ describe("a send with no recorded answer", () => {
   test("two notes with the same text are tied to two comments, the oldest first", async () => {
     const ids = [await write("Same"), await write("Same")];
     github.inTheWay.commentLanded = () => refusal(502, "Bad gateway");
-    await syncLater();
-    await syncLater();
+    for (let round = 0; round < 3; round++) await syncLater();
     expect(ids.map((id) => rowOf(id).remote_id)).toEqual(["C1", "C2"]);
+    expect(github.commented).toHaveLength(2);
     expect(github.commented).toHaveLength(2);
   });
 
@@ -331,6 +331,65 @@ describe("a note on an issue whose address changed", () => {
   });
 });
 
+describe("the notes and decisions of one issue", () => {
+  const firstLines = () => github.comments.map(({ body }) => String(body).split("\r")[0]);
+  const failures: [string, boolean, Answer][] = [
+    ["a lost connection", false, timedOut],
+    ["a lost connection, though it landed", true, timedOut],
+    ["GitHub's error", false, refusal(502, "Bad gateway")],
+    ["GitHub's error, though it landed", true, refusal(502, "Bad gateway")],
+    ["no network", false, unreachable],
+    ["refused access", false, refusal(403, "User is blocked")],
+    ["the rate limit", false, refusal(429, "slow down", { "retry-after": "1" })],
+    ["a move", false, refusal(307, "Moved")],
+  ];
+
+  test.each(failures)("go up in the order written after the first met %s", async (_, lands, answer) => {
+    for (const [body, kind] of [["One", "note"], ["Two", "decision"], ["Three", "note"]] as const) await write(body, kind);
+    github.inTheWay = { [lands ? "commentLanded" : "commenting"]: () => answer };
+    await syncLater();
+    expect(github.commented).toHaveLength(1);
+    github.inTheWay = {};
+    await write("Four");
+    for (let round = 0; round < 3; round++) await syncLater();
+    expect(firstLines()).toEqual(["One", "Two", "Three", "Four"]);
+  });
+
+  test("written after one whose lost send is not settled yet wait for it, and those of another issue do not", async () => {
+    const other = github.open({ title: "Another", body: "" });
+    await syncLater();
+    const first = await write("One");
+    github.inTheWay = { commenting: () => refusal(502, "Bad gateway") };
+    await syncLater();
+    const { id } = postOf(first);
+    store.pendingPosts.update(SYNCER, id, { sendingUntil: new Date(time + 100_000).toISOString() });
+    const second = await write("Two");
+    await write("Elsewhere", "note", store.mirror.findMirrored("issue", other.node_id)!.id);
+    github.inTheWay = {};
+    await syncLater();
+    expect(firstLines()).toEqual(["Elsewhere"]);
+    expect(postOf(second)).toMatchObject({ state: "waiting", why: expect.stringContaining("in the order they were written") });
+    later(200_000);
+    await github.sync();
+    expect(firstLines()).toEqual(["Elsewhere", "One", "Two"]);
+  });
+
+  test("refused for good at each try hold back no other issue, though newer ones are written there", async () => {
+    const other = github.open({ title: "Another", body: "" });
+    await syncLater();
+    const elsewhere = store.mirror.findMirrored("issue", other.node_id)!.id;
+    await write("Blocked");
+    github.inTheWay.commenting = ({ body }) => (String(body).startsWith("Blocked") ? refusal(403, "User is blocked") : undefined);
+    await syncLater();
+    for (const body of ["One", "Two"]) {
+      await write(`${body} behind it`);
+      await write(body, "note", elsewhere);
+      await syncLater();
+    }
+    expect(firstLines()).toEqual(["One", "Two"]);
+  });
+});
+
 describe("a refusal", () => {
   test.each([["locked", refusal(403, "Unable to create comment because issue is locked.")], ["deleted", refusal(410, "This issue was deleted")]])("as its issue is %s holds back only that issue's own", async (_, answer) => {
     const other = github.open({ title: "Another", body: "" });
@@ -343,7 +402,7 @@ describe("a refusal", () => {
     expect(ids.slice(0, 2).map((id) => postOf(id))).toMatchObject(Array(2).fill({ state: "waiting", why: expect.stringContaining("GitHub refused access") }));
     delete github.inTheWay.commenting;
     await syncLater();
-    expect(github.comments.map(({ body }) => body.split("\r")[0])).toEqual(["Three", "Two", "One"]);
+    expect(github.comments.map(({ body }) => body.split("\r")[0])).toEqual(["Three", "One", "Two"]);
   });
 
   test.each([[403, "Resource not accessible by personal access token"], [404, "Not Found"]])("of access with %d stops the queue, and each is posted once access is back", async (status, said) => {

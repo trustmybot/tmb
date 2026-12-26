@@ -124,11 +124,19 @@ export class PendingPostRepository {
     return row === null ? null : toPendingPost(row);
   }
 
-  /** These posts in the order they are to be sent: those never tried first, in their own order, then the one tried longest ago. */
-  byLastTry(posts: readonly PendingPost[]): PendingPost[] {
+  /**
+   * These posts in the order they are to be sent. Those on one issue, which `issueOf` names, keep the order they are given in. Between issues,
+   * those of which no post was tried go first, then the one tried longest ago.
+   */
+  byLastTry(posts: readonly PendingPost[], issueOf: (post: PendingPost) => string): PendingPost[] {
     const lastTry = this.log.db.query("SELECT max(id) AS id FROM events WHERE record_id = ? AND json_extract(data, '$.state') = 'sending'");
-    const tried = new Map(posts.map(({ id }) => [id, (lastTry.get(id) as { id: string | null }).id ?? ""]));
-    return posts.toSorted((a, b) => (tried.get(a.id)! < tried.get(b.id)! ? -1 : tried.get(a.id)! > tried.get(b.id)! ? 1 : 0));
+    const tried = new Map<string, string>();
+    for (const post of posts) {
+      const [issue, at] = [issueOf(post), (lastTry.get(post.id) as { id: string | null }).id ?? ""];
+      if (at >= (tried.get(issue) ?? "")) tried.set(issue, at);
+    }
+    const triedAt = (post: PendingPost): string => tried.get(issueOf(post))!;
+    return posts.toSorted((a, b) => (triedAt(a) < triedAt(b) ? -1 : triedAt(a) > triedAt(b) ? 1 : 0));
   }
 
   /** The live rows of an issue and of its comments, its own first. */
