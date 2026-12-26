@@ -4,7 +4,7 @@ import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Too
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
 import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames } from "../session/index.ts";
-import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../team/index.ts";
+import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
@@ -256,6 +256,12 @@ export class ToolSession {
     return (session === null ? null : store.claimedRun(session)?.role) ?? hostRole(store, this.host);
   }
 
+  /** Whether `role` can call `tool` here: on a local model a shipped role's host is given a short list of tmb's tools. */
+  private hasTool(role: string, tool: string): boolean {
+    const local = this.localSession !== undefined || this.localRoleStart !== undefined;
+    return !local || (localRoleTools(role, resumeOf(this.host) !== null)?.includes(tool) ?? true);
+  }
+
   /** The host session id the reader finds in a call's `meta`; null with no reader, or no id or a blank one. */
   private metaSessionId(meta: unknown): string | null {
     if (this.hostSessionOf === undefined || meta === undefined) return null;
@@ -349,7 +355,7 @@ export class ToolSession {
       // The cap holds the whole call's text, the sync note included; isError answers are never cut.
       const syncNote = !settled && LIST_READ_TOOLS.includes(name);
       const cap = syncNote ? TOOL_ANSWER_CAP - SYNC_RUNNING_NOTE.length : TOOL_ANSWER_CAP;
-      const answer = textResult(capAnswer(JSON.stringify(notes.length === 0 ? result : { ...(result as object), notes }), inputFieldsOf(name), cap, input));
+      const answer = textResult(capAnswer(JSON.stringify(notes.length === 0 ? result : { ...(result as object), notes }), inputFieldsOf(name), cap, input, (tool) => this.hasTool(agent.role, tool)));
       if (syncNote) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });
       return answer;
     } catch (error) {

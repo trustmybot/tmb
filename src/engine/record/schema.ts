@@ -8,6 +8,7 @@ import { upgradeAbandonPermissions } from "./upgrade-abandon-permissions.ts";
 import { upgradeAttribution } from "./upgrade-attribution.ts";
 import { upgradeAudit } from "./upgrade-audit.ts";
 import { upgradeBilling } from "./upgrade-billing.ts";
+import { upgradeBudgetStopCauses } from "./upgrade-budget-stop-causes.ts";
 import { upgradeDocs } from "./upgrade-docs.ts";
 import { upgradeExtensions } from "./upgrade-extensions.ts";
 import { upgradeFailedChecks } from "./upgrade-failed-checks.ts";
@@ -35,6 +36,7 @@ import { upgradePanel } from "./upgrade-panel.ts";
 import { upgradePassedChecks } from "./upgrade-passed-checks.ts";
 import { upgradePendingChanges } from "./upgrade-pending-changes.ts";
 import { upgradePendingPosts } from "./upgrade-pending-posts.ts";
+import { upgradeQuestions } from "./upgrade-questions.ts";
 import { upgradePrDiscussions } from "./upgrade-pr-discussions.ts";
 import { upgradePrices } from "./upgrade-prices.ts";
 import { upgradePullRequestCommits } from "./upgrade-pull-request-commits.ts";
@@ -87,6 +89,7 @@ export const PROJECTION_TABLES = [
   "accounts",
   "check_runs",
   "reviews",
+  "questions",
   "runs",
   "extensions",
   "gate_decisions",
@@ -217,14 +220,17 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // Version 69: a session keeps its name, unique whatever its case, where that came from, its host's own name for it and the session it
 // took over from, NULL on every older row; a `messages` table holds the messages between sessions and a `deliveries` table what each
 // session is to be told of, both empty on an upgraded record (trustmybot/tmb#1146); upgrade-messages.ts.
-// Version 70: a `pending_posts` table holds each local issue, note and decision that is to be posted on the remote, empty on an
+// Version 70: a run's stop cause may also be `max_budget` or `input_required`; upgrade-budget-stop-causes.ts.
+// Version 71: a `questions` table holds each question a role asked the planner in the middle of its run, with its answer, empty on
+// an upgraded record (trustmybot/tmb#1167); upgrade-questions.ts.
+// Version 72: a `pending_posts` table holds each local issue, note and decision that is to be posted on the remote, empty on an
 // upgraded record; upgrade-pending-posts.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);
 
 /** The step to each version, in order: the step at index i takes a database from version i to version i + 1. */
-export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs, upgradePrDiscussions, upgradeExtensions, upgradeIssueRepo, upgradeStateNames, upgradeTableNames, upgradeVocabularyNames, upgradeStopCauses, upgradeAbandonPermissions, upgradeFeatureArea, upgradeIssueMilestone, upgradeIssueLinkStage, upgradeRepoRequired, upgradeRepoRoot, upgradeRequestedModel, upgradeAuthorAssociation, upgradeIssueStatus, upgradePrices, upgradeRequiredReads, upgradeRunEffortSource, upgradeFailedChecks, upgradeRunModels, upgradeIssueStatusCategory, upgradeMilestoneDueOn, upgradeAttribution, upgradeGithubFields, upgradeLinkSource, upgradePullRequestCommits, upgradeLabels, upgradeReleases, upgradePassedChecks, upgradeAccountsAfterMissedSteps, upgradeMentions, upgradeSessionRole, upgradeHostReportAfterMissedSteps, upgradeReviewSearch, upgradeLaunchFolder, upgradeMentionedTeams, upgradeBilling, upgradePanel, upgradePendingChanges, upgradeOpenedReview, upgradeMessages, upgradePendingPosts];
+export const SCHEMA_STEPS: readonly SchemaStep[] = [SCHEMA_SQL, VERSION_2_SQL, VERSION_3_SQL, VERSION_4_SQL, VERSION_5_SQL, VERSION_6_SQL, VERSION_7_SQL, VERSION_8_SQL, VERSION_9_SQL, VERSION_10_SQL, VERSION_11_SQL, VERSION_12_SQL, (db) => upgradeAudit(db, VERSION_13_SQL), VERSION_14_SQL, VERSION_15_SQL, VERSION_16_SQL, VERSION_17_SQL, upgradeRepoId, upgradeSettingImportRepo, upgradeRemotes, upgradePullRequests, upgradeGuardDecisions, upgradeSessions, upgradeReviewLinks, upgradeRunMeasures, upgradeIssueLinks, upgradeDocs, upgradePrDiscussions, upgradeExtensions, upgradeIssueRepo, upgradeStateNames, upgradeTableNames, upgradeVocabularyNames, upgradeStopCauses, upgradeAbandonPermissions, upgradeFeatureArea, upgradeIssueMilestone, upgradeIssueLinkStage, upgradeRepoRequired, upgradeRepoRoot, upgradeRequestedModel, upgradeAuthorAssociation, upgradeIssueStatus, upgradePrices, upgradeRequiredReads, upgradeRunEffortSource, upgradeFailedChecks, upgradeRunModels, upgradeIssueStatusCategory, upgradeMilestoneDueOn, upgradeAttribution, upgradeGithubFields, upgradeLinkSource, upgradePullRequestCommits, upgradeLabels, upgradeReleases, upgradePassedChecks, upgradeAccountsAfterMissedSteps, upgradeMentions, upgradeSessionRole, upgradeHostReportAfterMissedSteps, upgradeReviewSearch, upgradeLaunchFolder, upgradeMentionedTeams, upgradeBilling, upgradePanel, upgradePendingChanges, upgradeOpenedReview, upgradeMessages, upgradeBudgetStopCauses, upgradeQuestions, upgradePendingPosts];
 
 /** Runs one schema step on `db`. */
 export function runStep(db: Database, step: SchemaStep): void {

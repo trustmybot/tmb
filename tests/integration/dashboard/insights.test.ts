@@ -339,9 +339,9 @@ describe("tools", () => {
 describe("outcomes", () => {
   test("runs per day by outcome and stop cause; a run with neither outcome and a stop with no cause not measured", async () => {
     const outcomes = await read<InsightOutcomes>("outcomes?days=7");
-    expect(outcomes.causes).toEqual([["failed", 2], ["max_turns", 3], ["canceled", 0], ["escalated", 1], ["stuck", 5], ["not_started", 4]].map(([cause, slot]) => ({ cause, slot })) as InsightOutcomes["causes"]);
+    expect(outcomes.causes).toEqual([["failed", 2], ["max_turns", 5], ["canceled", 0], ["escalated", 1], ["stuck", 7], ["not_started", 6], ["max_budget", 4], ["input_required", 3]].map(([cause, slot]) => ({ cause, slot })) as InsightOutcomes["causes"]);
     expect(outcomes.buckets).toHaveLength(7);
-    const none = { failed: 0, max_turns: 0, canceled: 0, escalated: 0, stuck: 0, not_started: 0 };
+    const none = { failed: 0, max_turns: 0, canceled: 0, escalated: 0, stuck: 0, not_started: 0, max_budget: 0, input_required: 0 };
     const on = (daysAgo: number) => outcomes.buckets.find((d) => d.from === dayBack(daysAgo));
     expect(on(1)).toEqual({ ...oneDay(1), finished: 1, stopped: 1, stopCauses: { ...none, max_turns: 1 } });
     expect(on(2)).toEqual({ ...oneDay(2), finished: 0, stopped: 1, stopCauses: none });

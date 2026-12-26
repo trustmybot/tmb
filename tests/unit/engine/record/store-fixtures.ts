@@ -117,15 +117,22 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
-/** Turns a current database back into what version 69 stored: nothing is to be posted, in rows or in events. The caller sets the user_version. */
-export function downgradePendingPostsToV69(db: Database): void {
+/** Turns a current database back into what version 71 stored: nothing is to be posted, in rows or in events. The caller sets the user_version. */
+export function downgradePendingPostsToV71(db: Database): void {
   db.run("DROP TABLE pending_posts");
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'pending_post'"));
 }
 
+/** Turns a current database back into what version 70 stored: no question of a run, in rows or in events. The caller sets the user_version. */
+export function downgradeQuestionsToV70(db: Database): void {
+  downgradePendingPostsToV71(db);
+  db.run("DROP TABLE questions");
+  rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'question'"));
+}
+
 /** Turns a current database, whose sessions have no name and sent no message, back into what version 68 stored: neither the columns nor the tables are there. The caller sets the user_version. */
 export function downgradeMessagesToV68(db: Database): void {
-  downgradePendingPostsToV69(db);
+  downgradeQuestionsToV70(db);
   for (const table of ["deliveries", "messages"]) db.run(`DROP TABLE ${table}`);
   for (const index of ["idx_sessions_name", "idx_sessions_continues", "idx_events_actor_session"]) db.run(`DROP INDEX ${index}`);
   for (const column of Object.keys(UNNAMED_SESSION)) db.run(`ALTER TABLE sessions DROP COLUMN ${column}`);
@@ -193,8 +200,8 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** What the upgrades to versions 54, 56, 57, 58, 67, 69 and 70 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits, no message and no post. */
-export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [], pending_posts: [] };
+/** What the upgrades to versions 54, 56, 57, 58, 67, 69, 71 and 72 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits, no message, no question and no post. */
+export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [], questions: [], pending_posts: [] };
 
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };

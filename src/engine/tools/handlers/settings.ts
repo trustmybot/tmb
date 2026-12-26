@@ -5,6 +5,7 @@ import { detectBaseBranch } from "../../workspace/index.ts";
 import { detectChecks } from "../../gates/index.ts";
 import { inGitWorkTree, repoDirOf, scanRepos } from "../../workspace/index.ts";
 import {
+  API_BILLING,
   ACCOUNT_PATTERN,
   ISSUE_REMOTE_PATTERN,
   type LabelList,
@@ -134,7 +135,7 @@ export const settingsSetSchema: InputSchema = {
     },
     role_models: {
       type: "object",
-      description: "Only the user's answer: per host id, the full model ID, optional effort and optional local server base address per subagent role. A host named here has its roles replaced; the other hosts keep theirs.",
+      description: "Only the user's answer: per host id, the full model ID, optional effort and optional local server base address per subagent role; billing api, with max_usd per run, pays from the user's own API key. A host named here has its roles replaced; the other hosts keep theirs.",
       additionalProperties: {
         type: "object",
         additionalProperties: {
@@ -143,6 +144,8 @@ export const settingsSetSchema: InputSchema = {
             model: { type: "string", pattern: NOT_BLANK },
             effort: { type: "string", pattern: NOT_BLANK },
             server: { type: "string", pattern: NOT_BLANK },
+            billing: { type: "string", enum: [API_BILLING] },
+            max_usd: { type: "number", exclusiveMinimum: 0 },
           },
           required: ["model"],
           additionalProperties: false,

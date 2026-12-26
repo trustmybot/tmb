@@ -104,6 +104,8 @@ describe("events", () => {
     const waiting = s.pendingChanges.keep(HUMAN, { issueId: mirrored, field: "title", value: "Mine", base: "From the remote", baseUpdatedAt: remote.remote_updated_at, askedAt: "2026-11-18T00:00:04.000Z", state: "waiting", why: "no network", theirs: null });
     s.pendingPosts.ask(PLANNER, { issueId: issueId });
     s.pendingChanges.update(synced, waiting.id, { state: "superseded", why: null, theirs: { value: "Theirs", changedAt: "2026-11-18T00:00:05Z", changedBy: "ann", token: null } });
+    const question = s.questions.ask(WORKER, { runId: s.appendRun(WORKER, { taskId, role: "worker" }), question: "A or B?", options: ["A", "B"] });
+    s.questions.answer(PLANNER, question.id, "A", "planner");
     s.messages.create(PLANNER, { kind: "notice", fromSession: session, body: "Hold merges" });
     s.linkIssues(issueId, "blocked_by", other, PLANNER);
     s.linkIssues(issueId, "parent", mirrored, PLANNER);

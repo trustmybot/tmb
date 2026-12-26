@@ -9,6 +9,7 @@ import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConfl
 import {
   DEFAULT_HOST_ROLE,
   defaultRoleModel,
+  baseGraphStanding,
   detectBaseBranch,
   detectBaseBranchWithEvidence,
   detectChecks,
@@ -37,6 +38,7 @@ import {
   type Repo,
   type RepoPolicies,
   repoPolicyLine,
+  resolveRepo,
   rootCommit,
   runGit,
   runningName,
@@ -215,18 +217,21 @@ export class InitRun extends SetupRun {
     const mainHost = setsHost ? first.id : (hostsSetUp(stored)[0] ?? null);
     const mainRole = (mainHost === null ? undefined : hostRoles[mainHost]) ?? DEFAULT_HOST_ROLE;
     // A repo with no commit has no graph to build yet: init names it, and the Human makes its first commit (trustmybot/tmb#464).
+    const behind: Repo[] = [];
     if (repos !== null) {
       for (const name of workingRepos(repos)) {
         const repo = this.repoOfPolicy(name, repos[name]!);
         if (hasNoCommit(repo.dir)) out(noCommitYetLine(name));
-        else await this.indexNamingInstalls(repo);
+        else if (await this.leavesGraphBehind(repo)) behind.push(repo);
       }
     } else if (hasNoCommit(projectDir)) {
       out(noCommitYetLine(null));
     } else if ((stored.base_branch ?? detectBaseBranch(projectDir)) !== null) {
       // With no base branch set, the graph is built from the one tmb detects.
-      await this.indexNamingInstalls();
+      const repo = this.withStore("cannot index the code graph", (store) => resolveRepo(store, projectDir, undefined));
+      if (await this.leavesGraphBehind(repo)) behind.push(repo);
     }
+    await this.bringForward(behind);
     return { hosts, mainRole, recorded, warning, conflicts: conflicts.map(({ file, shipped }) => ({ file, shipped })) };
   }
 
@@ -276,13 +281,45 @@ export class InitRun extends SetupRun {
   }
 
   /**
+   * Leaves a current graph alone and says so, builds one that is not there while init waits, and returns
+   * true for one that is there but behind, which lookups can use until `bringForward` updates it.
+   */
+  private async leavesGraphBehind(repo: Repo): Promise<boolean> {
+    const standing = this.withStore("cannot index the code graph", (store) => baseGraphStanding(this.projectDir, store, repo));
+    const of = repo.name === null ? "" : ` of ${repo.name}`;
+    if (standing.kind === "behind") return true;
+    if (standing.kind === "left") this.out(standing.said);
+    else if (standing.kind === "current") this.out(`The code graph${of} is current with ${standing.baseBranch} at ${standing.commit.slice(0, 12)}.`);
+    else await this.indexWaiting(repo);
+    return false;
+  }
+
+  /** Has one background process bring the graphs of `repos` forward; when none can start, builds them while init waits. */
+  private async bringForward(repos: readonly Repo[]): Promise<void> {
+    if (repos.length === 0) return;
+    if (this.options.startGraphBuild?.() !== true) {
+      for (const repo of repos) await this.indexWaiting(repo);
+      return;
+    }
+    const names = repos.flatMap(({ name }) => (name === null ? [] : [name]));
+    const graphs = names.length === 0 ? "the code graph" : `the code graph${names.length === 1 ? "" : "s"} of ${listed(names)}`;
+    this.out(`Updating ${graphs} in the background; lookups work meanwhile, and ${this.code(`${this.programName()} doctor`)} shows the state.`);
+  }
+
+  /** Builds a repo's graph while init waits, saying so first: a build prints nothing until it ends. */
+  private async indexWaiting(repo: Repo): Promise<void> {
+    this.out(`Indexing the code graph of ${repo.name ?? "this project"}; this can take minutes.`);
+    await this.indexNamingInstalls(repo);
+  }
+
+  /**
    * Indexes a repo's code graph, noting each tool the build installed: one the find order had no
    * copy of before the build and has one of after it.
    */
-  private async indexNamingInstalls(repo?: Repo): Promise<void> {
+  private async indexNamingInstalls(repo: Repo): Promise<void> {
     const places = this.options.tools?.places ?? machinePlaces();
     if (installsOff(places.stateDir)) return this.indexCodeGraph(repo);
-    const missing = () => missingTools(LANGUAGES.map((language) => language.name), places, repo?.dir ?? this.projectDir).offers.map((offer) => offer.tool);
+    const missing = () => missingTools(LANGUAGES.map((language) => language.name), places, repo.dir).offers.map((offer) => offer.tool);
     const before = missing();
     await this.indexCodeGraph(repo);
     const after = new Set(missing());

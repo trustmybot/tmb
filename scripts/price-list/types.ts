@@ -1,9 +1,10 @@
 // The shapes shared by the price list's parsers, the merge and the file (trustmybot/tmb#840).
-export const VENDORS = ["anthropic", "openai", "google", "openrouter"] as const;
-export type Vendor = (typeof VENDORS)[number];
+import type { Vendor } from "./vendors.ts";
+
+export type { Vendor };
 export const KINDS = ["input", "output", "cache_read", "cache_write"] as const;
 export const TTLS = ["5m", "30m", "1h", "12h"] as const;
-export const TIERS = ["standard", "fast", "ultrafast", "batch", "flex", "priority", "contributor"] as const;
+export const TIERS = ["standard", "fast", "ultrafast", "batch", "flex", "priority", "spot", "contributor", "off_peak", "peak"] as const;
 export const BASES = ["published", "first_seen"] as const;
 
 /** The conditions of a price: with the vendor and the currency, what makes two rows the same price. */
@@ -21,8 +22,8 @@ export type Key = {
 export type Step = { from: string | null; amount: number };
 export type Listed = { key: Key; steps: Step[] };
 export type Skipped = { model: string; reason: string };
-/** `present`: the ids of every model that has a section on the page, read or not; a price of one of them that the read gives no amount for is not a price that ended. */
-export type ParsedVendor = { listed: Listed[]; skipped: Skipped[]; present?: string[] };
+/** `present`: the ids of every model that has a section on the page, read or not; a price of one of them that the read gives no amount for is not a price that ended. `isSilentOn`, for an archived copy: whether it says nothing of a price, so that not listing it is no evidence. `baseOf`, for one too: the price a price is worked out from, or null; a copy that shows another amount for that one ends both. */
+export type ParsedVendor = { listed: Listed[]; skipped: Skipped[]; present?: string[]; isSilentOn?: (key: Key) => boolean; baseOf?: (key: Key) => Key | null };
 
 export type Row = Key & {
   vendor: Vendor;

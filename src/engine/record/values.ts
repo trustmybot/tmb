@@ -147,10 +147,11 @@ export const MARK_KINDS = ["pass", "fail", "waiver"] as const;
 export const MARK_STATES = ["success", "failure"] as const;
 /**
  * Why a run stopped, when tmb knows (trustmybot/tmb#256): it failed, hit its turn limit (`max_turns`, the
- * Agent SDK's word), was canceled from outside (its task abandoned), was escalated, got stuck, or never started (its host's start failed). Only a stopped
+ * Agent SDK's word), was canceled from outside (its task abandoned), was escalated, got stuck, never started (its host's start failed), reached the most
+ * it may spend (`max_budget`), or asked the planner a question and waits for its answer (`input_required`). Only a stopped
  * run has one; a finished run never does.
  */
-export const STOP_CAUSES = ["failed", "max_turns", "canceled", "escalated", "stuck", "not_started"] as const;
+export const STOP_CAUSES = ["failed", "max_turns", "canceled", "escalated", "stuck", "not_started", "max_budget", "input_required"] as const;
 export type StopCause = (typeof STOP_CAUSES)[number];
 /**
  * Why a task is rework (trustmybot/tmb#864), as task_start's caller names it: a failed check, a comment on
@@ -218,6 +219,9 @@ export type UsageSource = (typeof USAGE_SOURCES)[number];
 /** Where a run's effort came from: its start's request, its host's transcript, or tmb's own later fill of a run that had none. */
 export const EFFORT_SOURCES = ["asked", "transcript", "backfilled"] as const;
 export type EffortSource = (typeof EFFORT_SOURCES)[number];
+/** Who gave the answer to a role's question. */
+export const ANSWERED_BY = ["planner", "user"] as const;
+export type AnsweredBy = (typeof ANSWERED_BY)[number];
 /** What a project did to one of a role's permissions. */
 export const ROLE_CHANGE_KINDS = ["grant", "revoke"] as const;
 /** Whether a role the project created is in use or was deleted. */

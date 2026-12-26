@@ -3,9 +3,9 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, LOCAL_ROLE_TOOLS, localRoleInstruction, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, localRoleInstruction, localRoleTools, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
-import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
+import { API_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
 import { ToolServer } from "./tool-server.ts";
 
@@ -142,13 +142,22 @@ function toolServerEntry(toolServer: ToolServer, projectDir: string): JsonObject
   }
 }
 
-function workspaceContextFlags(projectDir: string, settings: SettingsFile, toolServer: ToolServer): string[] {
-  const flags: string[] = [ROLE_RUN.addFolder, projectDir];
+/** The folder, hooks and tool server of a workspace for a role that runs outside it, with `inline` in the same `--settings`, as Claude Code takes one. */
+function workspaceContextFlags(projectDir: string, settings: SettingsFile, toolServer: ToolServer, inline: JsonObject): string[] {
   const hooks = settings.tmbHooks(projectDir);
-  if (hooks !== null) flags.push(ROLE_RUN.settings, JSON.stringify({ hooks }));
+  const flags: string[] = [ROLE_RUN.addFolder, projectDir, ...settingsFlags({ ...(hooks === null ? {} : { hooks }), ...inline })];
   const entry = toolServerEntry(toolServer, projectDir);
   if (entry !== null) flags.push(ROLE_RUN.mcpConfig, JSON.stringify({ mcpServers: { [SERVER_KEY]: entry } }));
   return flags;
+}
+
+function settingsFlags(inline: JsonObject): string[] {
+  return Object.keys(inline).length === 0 ? [] : [ROLE_RUN.settings, JSON.stringify(inline)];
+}
+
+/** Inline settings that turn off the settings files' own ways to sign in: the key helpers, and `names` of their `env`. */
+function signInsBlanked(names: readonly string[], env: Readonly<Record<string, string>>): JsonObject {
+  return { apiKeyHelper: "", customHeadersHelper: "", env: { ...Object.fromEntries(names.map((name) => [name, ""])), ...env } };
 }
 
 /**
@@ -169,7 +178,7 @@ function localDisallowedTmbTools(role: RoleRun): string[] {
   const allTools = [...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()];
   const permissions = new Set(role.permissions ?? defaultPermissions(role.name));
   const outOfReach = new Set(toolsOutOfReach(permissions));
-  const needed = LOCAL_ROLE_TOOLS[role.name];
+  const needed = localRoleTools(role.name, true);
   const keep = needed === undefined ? null : new Set(needed);
   return allTools
     .filter((tool) => outOfReach.has(tool) || (keep !== null && !keep.has(tool)))
@@ -202,12 +211,7 @@ function localSetup(
   const inlineSettings: Record<string, unknown> = {
     ...(hooks === null ? {} : { hooks }),
     ...(role.model === undefined ? {} : { modelOverrides: { [LOCAL_RUN.model]: role.model } }),
-    apiKeyHelper: "",
-    customHeadersHelper: "",
-    env: {
-      ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, ""])),
-      ...localEnv,
-    },
+    ...signInsBlanked(LOCAL_RUN.unsetEnv, localEnv),
   };
   const entry = projectDir === undefined ? null : toolServerEntry(toolServer, projectDir);
   const disallowed = localDisallowedTmbTools(role);
@@ -215,9 +219,12 @@ function localSetup(
     role.name,
     (tool) => tmbToolNames(tool, { kind: "project" })[0]!,
     role.name === "planner" ? LOCAL_RUN.plannerStartNote : undefined,
+    true,
   );
   return { env, inlineSettings, entry, disallowed, instruction };
 }
+
+const resumeFlags = (hostSessionId: string | undefined): string[] => (hostSessionId === undefined ? [] : [ROLE_RUN.resume, hostSessionId]);
 
 function localRoleCommand(
   role: RoleRun & { readonly server: string },
@@ -226,10 +233,11 @@ function localRoleCommand(
   projectDir: string | undefined,
   settings: SettingsFile,
   toolServer: ToolServer,
+  resumes?: string,
 ): HostCommand {
   const { env, inlineSettings, entry, disallowed, instruction } = localSetup(role, workspaceOutside, projectDir, settings, toolServer);
   const builtInTools = localBuiltInTools(role.capabilities);
-  const localPrompt = `${prompt}\n\n${instruction}`;
+  const localPrompt = resumes === undefined ? `${prompt}\n\n${instruction}` : prompt;
 
   // List flags (--add-dir, --mcp-config, --tools, --disallowedTools, --allowedTools) take every
   // word after them, so each is separated by a non-list flag and --allowedTools stays last.
@@ -237,6 +245,7 @@ function localRoleCommand(
     HOST_COMMAND,
     ROLE_RUN.print,
     localPrompt,
+    ...resumeFlags(resumes),
     ROLE_RUN.agent,
     role.name,
     ROLE_RUN.model,
@@ -319,14 +328,16 @@ export function interactiveCommand(
  * in another folder (such as a repo's worktree) gets the project folder's agents and skills via `--add-dir`,
  * tmb's own hooks via `--settings`, and tmb's tool server via `--mcp-config`. When `role.server` is set,
  * the command points Claude Code at that local server with a short tool list, scrubbed credentials, and
- * the role's local instruction after a blank line on the prompt.
+ * the role's local instruction after a blank line on the prompt. When `role.billing` is set, the run is paid by
+ * the API key its starter puts in the process's environment, up to `role.maxUsd`, and takes no other sign-in.
+ * With `parts.resumes`, `prompt` is the next turn of that session, which holds the local instruction already.
  */
 export function roleCommand(
   role: RoleRun,
   prompt: string,
   folder?: string,
   projectDir?: string,
-  parts: { settings?: SettingsFile; toolServer?: ToolServer } = {},
+  parts: { settings?: SettingsFile; toolServer?: ToolServer; resumes?: string } = {},
 ): HostCommand {
   const workspaceOutside = projectDir !== undefined && folder !== undefined && !sameFolder(folder, projectDir) && !inGitWorkTree(projectDir);
   if (role.server !== undefined) {
@@ -337,25 +348,32 @@ export function roleCommand(
       projectDir,
       parts.settings ?? new SettingsFile(),
       parts.toolServer ?? new ToolServer(),
+      parts.resumes,
     );
   }
   const { model, effort } = commandPair(role);
-  const workspaceFlags = workspaceOutside
-    ? workspaceContextFlags(projectDir, parts.settings ?? new SettingsFile(), parts.toolServer ?? new ToolServer())
-    : [];
+  const onApi = role.billing !== undefined;
+  const inline = onApi ? signInsBlanked([...LOCAL_RUN.unsetEnv, ...API_RUN.blankedEnv], API_RUN.env) : {};
+  const contextFlags = workspaceOutside
+    ? workspaceContextFlags(projectDir, parts.settings ?? new SettingsFile(), parts.toolServer ?? new ToolServer(), inline)
+    : settingsFlags(inline);
   const argv = [
     HOST_COMMAND,
     ROLE_RUN.print,
     prompt,
+    ...resumeFlags(parts.resumes),
     ROLE_RUN.agent,
     role.name,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort === undefined ? [] : [ROLE_RUN.effort, effort]),
-    ...workspaceFlags,
+    ...(role.maxUsd === undefined ? [] : [ROLE_RUN.maxBudget, String(role.maxUsd)]),
+    ...contextFlags,
     ...ROLE_RUN.output,
     ...ROLE_RUN.permissions,
+    ...(onApi ? [API_RUN.editRule] : []),
   ];
-  return { argv };
+  if (!onApi) return { argv };
+  return { argv, env: { ...Object.fromEntries(LOCAL_RUN.unsetEnv.map((name) => [name, undefined])), ...API_RUN.env }, unsetEnvPrefixes: LOCAL_RUN.unsetEnvPrefixes };
 }
 
 /** tmb's agent files in the project's .claude/agents. */

@@ -234,7 +234,7 @@ describe("validation", () => {
     expect(() => validateSetting("role_models", { "host-a": "m" })).toThrow(/models of host-a must map each role/);
     expect(() => validateSetting("role_models", { "host-a": { Worker: { model: "m" } } })).toThrow(/a role is named in lowercase/);
     expect(() => validateSetting("role_models", { "host-a": { worker: "m" } })).toThrow(/must be an object with model and effort/);
-    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort and server, not speed/);
+    expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", speed: "fast" } } })).toThrow(/takes model, effort, server, billing and max_usd, not speed/);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: " " } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { effort: "mid" } } })).toThrow(SettingError);
     expect(() => validateSetting("role_models", { "host-a": { worker: { model: "m", effort: "" } } })).toThrow(SettingError);
@@ -260,6 +260,32 @@ describe("validation", () => {
       expect(store.listSettingChanges()).toHaveLength(0);
     } finally {
       registerHostModels("host-listed", {});
+    }
+  });
+
+  test("takes the API's billing and a limit on a host that takes a key, writes both to the file, and refuses them elsewhere with the reason", () => {
+    registerHostModels("host-paid", { takesApiKey: true, takesServer: true });
+    try {
+      const models = { "host-paid": { worker: { model: "m", effort: "low", billing: "api" as const, max_usd: 2.5 }, reviewer: { model: "m", billing: "api" as const } } };
+      expect(writeSetting(store, HUMAN, "role_models", models)).toBe(true);
+      expect(readFileSync(configFilePath(store.folder), "utf8")).toContain('worker = { model = "m", effort = "low", billing = "api", max_usd = 2.5 }');
+      expect(readSettings(store).role_models).toEqual(models);
+      const refusalOf = (pair: Record<string, unknown>, host = "host-paid"): SettingError => {
+        try {
+          validateSetting("role_models", { [host]: { worker: { model: "m", ...pair } } });
+        } catch (error) {
+          return error as SettingError;
+        }
+        throw new Error(`${JSON.stringify(pair)} was taken`);
+      };
+      expect(refusalOf({ billing: "api", server: "http://127.0.0.1:11434" }).message).toContain("a local server takes no key");
+      expect(refusalOf({ billing: "api", model: "session" }).message).toContain("a session keeps its own billing");
+      expect(refusalOf({ billing: "api" }, "host-a").message).toContain("cannot be set on host-a: tmb starts no role there on an API key yet");
+      expect(refusalOf({ billing: "subscription" }).message).toContain('must be "api", or left out');
+      expect(refusalOf({ max_usd: 2 }).message).toContain('needs billing = "api" beside it');
+      for (const max_usd of [0, -1, "5", Number.NaN]) expect(refusalOf({ billing: "api", max_usd })).toMatchObject({ message: expect.stringContaining("must be a positive number"), keyPath: ["role_models", "host-paid", "worker", "max_usd"] });
+    } finally {
+      registerHostModels("host-paid", {});
     }
   });
 

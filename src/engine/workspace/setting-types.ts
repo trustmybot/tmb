@@ -165,9 +165,12 @@ void REPO_POLICY_FIELDS_COMPLETE;
  * serves it, that a role runs on. A model is a full model ID, such as `claude-sonnet-5-5`; the
  * host's adapter offers them, and a host that lists the models it knows has a pair with no server
  * checked against that list (host-models.ts). A name the Human types for a host that lists none,
- * or beside a server, is kept as typed.
+ * or beside a server, is kept as typed. `billing` says that the user's own API key pays for the role's
+ * runs, each up to `max_usd` US dollars; left out, a run is paid as its host is.
  */
-export type RoleModel = { model: string; effort?: string; server?: string };
+export type RoleModel = { model: string; effort?: string; server?: string; billing?: typeof API_BILLING; max_usd?: number };
+/** The one billing a role takes of its own: the user's API key. */
+export const API_BILLING = "api";
 /**
  * One host's subagent roles' own models by the role's name, the session word for the session's
  * model and effort; a role left out runs on its header's pair, or on the host's counterpart of it,

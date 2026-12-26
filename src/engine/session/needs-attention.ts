@@ -6,6 +6,7 @@
 // resolution. A run that never ended is no cause here: whether it stalled is a judgment that rests on no
 // commit or event, so the session start tells it apart (stalled-runs.ts).
 import { APPROVED, type Feature, OPEN, OPEN_FEATURE_STATES, type Store, type Task, outcomeState, panelOpenAt, reopenedBy, tasksMergedAt } from "../record/index.ts";
+import { runningName } from "../platform/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";
 import { titleOf } from "./post-author.ts";
 
@@ -93,26 +94,50 @@ export function pendingExceptions(store: Store, tips: FeatureTips = memoisedTipO
 }
 
 /**
- * The planner's "Needs attention" section, at most `max` lines: one per exception, but one in all for outcomes_missing,
+ * The planner's "Needs attention" section, at most `max` lines and a count of what they leave out: one per question that waits and per exception, but one in all for outcomes_missing,
  * so old issues that list no outcomes cost one line; empty when there is none.
  */
 export function needsAttention(store: Store, max: number, tips: FeatureTips = memoisedTipOf(store)): string {
+  const questions = waitingQuestions(store);
+  const waiting = questions.slice(0, max);
   const pending = pendingExceptions(store, tips);
-  if (pending.length === 0) return "";
+  if (pending.length + questions.length === 0) return "";
   const logins = loginsByRepo(store);
   // The entries keep every title, as the dashboard shows them to the Human; here a stranger's is left out.
   const named = (entry: PendingException): string => `${entry.workId} ${titleOf(store, { id: entry.workId, title: entry.workName }, logins)}`;
   const single = pending.filter((each) => each.cause !== "outcomes_missing");
   // outcomes_missing is the last cause, so its line closes the list.
   const shared = pending.filter((each) => each.cause === "outcomes_missing");
-  const lines = single.slice(0, max).map((entry) => `- ${named(entry)}: ${described(entry.cause)} at ${entry.revision.slice(0, 12)}; ${entry.resolvedBy}`);
+  const room = max - waiting.length;
+  const unlisted = questions.length - waiting.length;
+  if (unlisted > 0) waiting.push(`- …and ${unlisted} more question${unlisted === 1 ? "" : "s"}; run_list shows each with its run.`);
+  const lines = single.slice(0, room).map((entry) => `- ${named(entry)}: ${described(entry.cause)} at ${entry.revision.slice(0, 12)}; ${entry.resolvedBy}`);
   let listed = lines.length;
-  if (shared.length > 0 && lines.length < max) {
+  if (shared.length > 0 && lines.length < room) {
     lines.push(sharedLine(shared, named));
     listed += shared.length;
   }
   if (pending.length > listed) lines.push(`- …and ${pending.length - listed} more; each stays until its cause is resolved.`);
-  return `\n\nNeeds attention (each stays until its cause is resolved):\n\n${lines.join("\n")}`;
+  return `\n\nNeeds attention (each stays until its cause is resolved):\n\n${[...waiting, ...lines].join("\n")}`;
+}
+
+/** The most of a question's text its line holds; the brief and run_list hold it whole. */
+const QUESTION_SHOWN = 200;
+
+/**
+ * One line for each question a role ended its run to wait on, newest first: it holds up that role's work, so it comes
+ * before every exception. An answered one of a run on no task and no feature branch is left out, as nothing shows that its work is still wanted.
+ */
+function waitingQuestions(store: Store): string[] {
+  return store.questions.waiting().flatMap(({ id, runId, question, answer }) => {
+    const { role, taskId, featureId } = store.getRun(runId)!;
+    if (answer !== null && taskId === null && featureId === null) return [];
+    const on = taskId !== null ? ` on task ${taskId}` : featureId !== null ? ` on feature branch ${store.getFeature(featureId)!.name}` : "";
+    const line = question.replace(/\s+/gu, " ").trim();
+    const shown = line.length <= QUESTION_SHOWN ? line : `${line.slice(0, QUESTION_SHOWN - 1)}…`;
+    const next = answer === null ? `question_answer with id ${id}` : `it is answered; continue the ${role} with \`${[runningName(), "role", "start", role, "--resume", id].join(" ")}\``;
+    return [`- the ${role}${on} ended to wait for an answer to its question ${JSON.stringify(shown)}; ${next}`];
+  });
 }
 
 const described = (cause: ExceptionCause): string => `${cause} (${DESCRIBED[cause]})`;

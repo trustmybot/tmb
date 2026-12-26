@@ -148,12 +148,13 @@ describe("LOCAL_ROLE_TOOLS", () => {
         "task_abandon",
         "check_dry_run",
         "run_list",
+        "task_history",
         "settings_get",
         "code_graph_scope",
         "code_graph_find",
       ],
-      worker: ["task_brief", "task_close", "code_graph_find", "code_graph_symbol"],
-      reviewer: ["feature_brief", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
+      worker: ["task_brief", "task_history", "task_close", "code_graph_find", "code_graph_symbol"],
+      reviewer: ["feature_brief", "task_history", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
     });
     const allTools = new Set([...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()]);
     for (const tools of Object.values(LOCAL_ROLE_TOOLS)) {
@@ -182,13 +183,13 @@ describe("localRoleInstruction", () => {
 
   test("builds the worker instruction with host-named tools, role, task_close end and optional-input rule", () => {
     expect(localRoleInstruction("worker", hostTool)).toBe(
-      `Do the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
+      `Do the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_history, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
     );
   });
 
   test("builds the reviewer instruction with host-named tools, role, feature_review end and optional-input rule", () => {
     expect(localRoleInstruction("reviewer", hostTool)).toBe(
-      `Do the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
+      `Do the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__task_history, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
     );
   });
 
@@ -205,7 +206,7 @@ describe("localRoleInstruction", () => {
 
   test("uses the caller's tool-naming function for every tool in LOCAL_ROLE_TOOLS", () => {
     expect(localRoleInstruction("worker", (tool) => `host:${tool}`)).toContain(
-      "tmb's tools are named host:task_brief, host:task_close, host:code_graph_find, host:code_graph_symbol.",
+      "tmb's tools are named host:task_brief, host:task_history, host:task_close, host:code_graph_find, host:code_graph_symbol.",
     );
   });
 });

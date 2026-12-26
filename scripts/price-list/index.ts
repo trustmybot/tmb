@@ -1,4 +1,4 @@
-// Reads four vendors' token prices and the ECB's exchange rates into one JSON file, by adding rows only (trustmybot/tmb#840).
+// Reads the vendors' token prices and the ECB's exchange rates into one JSON file, by adding rows only (trustmybot/tmb#840).
 //   bun scripts/price-list/index.ts <file> [--accept <vendor|ecb>]...   update the file (a missing file starts empty)
 //   bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>  only give prices an earlier start, from archived pages
 //   bun scripts/price-list/index.ts --check <file>                      check that the file is whole and in the written form
@@ -14,7 +14,7 @@ import { emptyFile, parseFile, problems, readFile, serialize, writeAtomic } from
 import { HISTORY_VENDORS, historyRows } from "./history.ts";
 import { rowsToAdd } from "./merge.ts";
 import { ecbImplausible, vendorImplausible, type Jump } from "./plausibility.ts";
-import { SOURCE_NAMES, SOURCE_URL, fetchText, readEcb, readVendor, type Fetch, type SourceName } from "./sources.ts";
+import { SOURCE_NAMES, fetchText, readEcb, readVendor, sourceUrl, type Fetch, type SourceName } from "./sources.ts";
 import type { PriceFile } from "./types.ts";
 
 export type Io = { fetchText: Fetch; fetchArchived: Fetch; now: () => Date; out: (line: string) => void; err: (line: string) => void };
@@ -94,7 +94,7 @@ function apply(file: PriceFile, outcome: Outcome, accepted: boolean, now: string
       const why = ecbImplausible(last, feed);
       if (why) return `refused: ${why}; check the feed, then run with --accept ecb`;
     }
-    next = { ...file, exchange_rates: { source: SOURCE_URL.ecb, checked_at: now, days: isNew ? [...days, dayOf(feed, now)] : days } };
+    next = { ...file, exchange_rates: { source: sourceUrl("ecb"), checked_at: now, days: isNew ? [...days, dayOf(feed, now)] : days } };
     io.out(`ecb: ${isNew ? `day ${feed.date} added` : `day ${feed.date} already in the file`}`);
   } else {
     const parsed = value as Awaited<ReturnType<typeof readVendor>>;
@@ -107,8 +107,8 @@ function apply(file: PriceFile, outcome: Outcome, accepted: boolean, now: string
     const heldModels = new Set(held.map((j) => j.key.model));
     const prices = file.prices.filter((r) => !heldModels.has(r.model));
     const listed = parsed.listed.filter((l) => !heldModels.has(l.key.model));
-    const added = rowsToAdd(prices, { ...parsed, listed }, { vendor: name, currency: "USD", source: SOURCE_URL[name], now });
-    next = { ...file, vendors: { ...file.vendors, [name]: { source: SOURCE_URL[name], checked_at: now } }, prices: [...file.prices, ...added] };
+    const added = rowsToAdd(prices, { ...parsed, listed }, { vendor: name, currency: "USD", source: sourceUrl(name), now });
+    next = { ...file, vendors: { ...file.vendors, [name]: { source: sourceUrl(name), checked_at: now } }, prices: [...file.prices, ...added] };
     io.out(`${name}: ${added.length} rows added, ${parsed.listed.length} prices listed, ${parsed.skipped.length} models skipped`);
     for (const s of parsed.skipped) io.out(`${name}: skipped ${s.model}: ${s.reason}`);
   }

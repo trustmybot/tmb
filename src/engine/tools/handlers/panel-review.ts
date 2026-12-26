@@ -387,8 +387,10 @@ export function panelStartsOf(store: Store, actor: Actor & { kind: "agent" }, co
     return existsSync(folder) ? folder : folderOf(host);
   };
   const spawnName = context.spawnName === undefined ? {} : { spawnName: context.spawnName("feature", feature.id) };
+  // A subagent has its session's sign-in, so a reviewer the user's own API key pays for starts by command here too.
+  const paidByKey = readSettings(store).role_models?.[actor.host]?.[REVIEWER]?.billing !== undefined;
   const on = (part: PanelPart, host: string, folder: (host: string) => string): PanelStart =>
-    host === actor.host
+    host === actor.host && !paidByKey
       ? { part, host, startLine: line, ...spawnName }
       : { part, startOn: startOnOf(host, REVIEWER, line, folder(host), ["--review", PANEL_REVIEW, "--host", host], context.tmbCommand) };
   // A host taken out of the project since the panel opened starts nothing.
