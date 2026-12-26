@@ -151,6 +151,8 @@ describe("a graph behind its base branch", () => {
   });
 
   test("whose build fails refuses with the reason and the fix", async () => {
+    await indexProject(project, store, { rebuild: false });
+    git(project, "commit", "-q", "--allow-empty", "-m", "base moves");
     const spy = spyOn(graph, "buildLayer").mockImplementation(async () => {
       throw new Error("ENOSPC: no space left on device, write");
     });
