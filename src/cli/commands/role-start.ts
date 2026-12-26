@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { ApiKeyRule, ApiKeys, HostAdapter } from "../../adapters/index.ts";
-import { API_BILLING, beginHostStart, checkLocalModel, HandlerError, type HostProcess, type HostRunReading, hostStartPlan, type HostStartPlan, inLocalRoleStart, isAnotherModel, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables } from "../../engine/index.ts";
+import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -52,15 +52,15 @@ export class RoleStarter {
     private readonly ports: RoleStartPorts,
   ) {}
 
-  /** Runs the role to its end; resolves to the host's exit code. */
-  async start(cwd: string, request: RoleStartRequest): Promise<number> {
+  /** Runs the role to its end; resolves to the host's exit code, or to 0 when the role asked a question, which is then printed in place of the host's answer. */
+  async start(cwd: string, request: RoleStartRequest | RoleContinueRequest): Promise<number> {
     if (inLocalRoleStart(this.ports.env)) {
       this.error("a role on a local model starts no other role; start it from the planner's session");
       return NOT_STARTED;
     }
     const projectDir = projectRootOf(cwd);
     const localSession = localSessionOf(this.ports.env);
-    const plan = this.planOf(projectDir, request, false, localSession);
+    const plan = this.planOf(projectDir, request, localSession);
     if (plan === null) return NOT_STARTED;
     if (plan.local !== undefined) {
       const refusal = await checkLocalModel(plan.local.server, plan.local.model, { fetch: this.ports.fetch });
@@ -81,16 +81,18 @@ export class RoleStarter {
       }
       return ended.exitCode;
     }
-    if (request.role === REVIEWER && this.planOf(projectDir, request, true, localSession) === null) return NOT_STARTED;
+    if (request.role === REVIEWER && !("resume" in request) && !this.beginReview(projectDir, request, localSession)) return NOT_STARTED;
     const reader = adapter.runReader();
     const pair = plan.local ?? plan.asked;
     const start: RoleStart = {
-      line: request.prompt,
+      line: plan.line,
       id: randomUUID(),
       ...(pair?.model === undefined ? {} : { requestedModel: pair.model }),
       ...(pair?.effort === undefined ? {} : { effort: pair.effort }),
       ...(plan.local === undefined ? {} : { local: true }),
       ...(plan.api === undefined ? {} : { billing: API_BILLING }),
+      options: plan.options,
+      ...(plan.resumes === undefined ? {} : { resumes: plan.resumes }),
     };
     if (plan.warning !== undefined) this.error(plan.warning);
     let refusal: string | undefined;
@@ -114,18 +116,24 @@ export class RoleStarter {
     const reading = this.stoppedReading(reader.end(), plan, refusal);
     if (refusal !== undefined) this.error(refusal);
     else if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
+    let asks: string | null = null;
     try {
       const run = recordHostRun(
-        { projectDir, host: plan.host, startId: start.id, readSession: adapter.readSession, ...(plan.local === undefined ? {} : { localModel: plan.local.model }) },
+        { projectDir, host: plan.host, startId: start.id, readSession: adapter.readSession, resumes: plan.resumes !== undefined, ...(plan.local === undefined ? {} : { localModel: plan.local.model }) },
         reading,
         ended,
       );
       if (run === null) this.error(`no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${this.unclaimedCause(adapter, [plan.folder, projectDir], request.role, ended.exitCode)}`);
+      else asks = waitingQuestionText(projectDir, run);
     } catch (error) {
       this.error(`the run was not recorded: ${messageOf(error)}`);
     }
     if (refusal !== undefined) return NOT_STARTED;
     if (plan.asked?.model !== undefined) this.tellOtherModel(adapter, plan.asked.model, reading);
+    if (asks !== null) {
+      this.output.out(asks);
+      return 0;
+    }
     if (reading.answer !== null) this.output.out(reading.answer.trimEnd());
     return ended.exitCode;
   }
@@ -169,14 +177,24 @@ export class RoleStarter {
     this.output.err(`tmb role start: ${text}`);
   }
 
-  private planOf(projectDir: string, request: RoleStartRequest, commit: boolean, localSession?: LocalSession): HostStartPlan | null {
+  private planOf(projectDir: string, request: RoleStartRequest | RoleContinueRequest, localSession?: LocalSession): HostStart | null {
+    return this.onRecord(projectDir, (store) => ("resume" in request ? continueStartPlan(store, projectDir, request) : hostStartToRun(store, projectDir, request, localSession)));
+  }
+
+  /** Ends the runs a reviewer's start replaces in a panel review; false, with a line that says why, when it may not start now. */
+  private beginReview(projectDir: string, request: RoleStartRequest, localSession?: LocalSession): boolean {
+    return this.onRecord(projectDir, (store) => beginHostStart(store, projectDir, request, localSession)) !== null;
+  }
+
+  /** What `use` reads of the project's record; null, with a line that says why, when the record does not open or the start is refused. */
+  private onRecord<T>(projectDir: string, use: (store: Store) => T): T | null {
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) {
       this.output.err(cannotOpenLine(projectDir, opened.error));
       return null;
     }
     try {
-      return commit ? beginHostStart(opened.store, projectDir, request, localSession) : hostStartPlan(opened.store, projectDir, request, localSession);
+      return use(opened.store);
     } catch (error) {
       if (!(error instanceof HandlerError)) throw error;
       this.error(error.message);

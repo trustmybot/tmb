@@ -133,6 +133,27 @@ export function interactiveCommandOf(id: string): RoleCommand | null {
   return interactiveCommands.get(id) ?? null;
 }
 
+/**
+ * How a host goes on with a session of its own that ended: `command` runs `prompt` as its next turn, as `role` with the same
+ * model, sign-in and tools as `RoleCommand` gives it, and `holds` says whether the host still has the session `hostSessionId`.
+ */
+export type HostResume = {
+  command(role: RoleRun, hostSessionId: string, prompt: string, folder: string, projectDir: string): HostCommand;
+  holds(hostSessionId: string): boolean;
+};
+
+const resumes = new Map<string, HostResume>();
+
+/** Records how host `id` goes on with a session; a later call for the same id replaces it. */
+export function registerResume(id: string, resume: HostResume): void {
+  resumes.set(id, resume);
+}
+
+/** How host `id` goes on with a session, or null while no adapter registered it. */
+export function resumeOf(id: string): HostResume | null {
+  return resumes.get(id) ?? null;
+}
+
 /** Whether two pairs name the same model, effort, server and billing. */
 export function sameRoleModel(a: RoleModel, b: RoleModel): boolean {
   return a.model === b.model && a.effort === b.effort && a.server === b.server && a.billing === b.billing && a.max_usd === b.max_usd;

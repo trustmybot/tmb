@@ -61,7 +61,7 @@ import { RemoteGuardRepository } from "./remote-guards.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import type { UsualDuration } from "./run-durations.ts";
 import type { HostProcess, HostRunReading } from "./host-report.ts";
-import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
+import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage, type StartOptions } from "./runs.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import type { ModelUsage } from "./usage.ts";
 import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
@@ -382,7 +382,7 @@ export class Store {
   boundAgentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.boundAgentRun(role, host, hostAgentId); }
   unboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null { return this.runs.unboundOpenRun(role, host, sessionId); }
   boundAgentId(id: string): string | null { return this.runs.boundAgentId(id); }
-  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string): void { this.runs.bindRunAgent(actor, id, hostAgentId, startId); }
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string, options?: StartOptions): void { this.runs.bindRunAgent(actor, id, hostAgentId, startId, options); }
   runOfStart(startId: string): Run | null { return this.runs.runOfStart(startId); }
   setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen?: boolean): void { this.runs.setHostReport(actor, id, reading, process, workOpen); }
   hasLaterRun(run: Run): boolean { return this.runs.hasLaterRun(run); }

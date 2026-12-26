@@ -6,7 +6,7 @@ export { MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./model-names.ts
 export { NewerRecordError } from "./newer-record.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
-export { type FeatureDependency, featureDependencies, type FeaturePrerequisites, featurePrerequisites, OPEN_FEATURE_STATES, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
+export { type FeatureDependency, featureDependencies, type FeaturePrerequisites, featurePrerequisites, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
 export { type BranchReviewTasks, type CandidateTask, type FailedCheckPage, type FailedCheckWork, failedChecksOfTask, pageFailedCheckWork, tasksOfBranchReviews } from "./failed-check-work.ts";
 export { type BaseHeldBy, type IntegrationEntry, type IntegrationGroup, baseReason, integrationOrder, panelOpenAt, rulingOf, type TipOf } from "./integration-order.ts";
 export {
@@ -133,6 +133,8 @@ export type { PullRequestLinkSource } from "./values.ts";
 export type { NewPassedCheck } from "./passed-checks.ts";
 export { changeField, changeLabel, type FieldValue, isLive, isReplaced, isSending, isUnderWay, mayBecome, mayHaveLanded, type NewPendingChange, type PendingChange, type PendingChangeUpdate, REPLACED, SENDING_MS, type StateWithStatus } from "./pending-changes.ts";
 export type { RemoteGuard } from "./remote-guards.ts";
+export { OPEN_FEATURE_STATES } from "./values.ts";
+export { type StartOptions, stopDetailOf } from "./runs.ts";
 export type { Question, QuestionOver } from "./questions.ts";
 export { ANSWERED_BY, type AnsweredBy } from "./values.ts";
 export { LIVE_PENDING_CHANGE_STATES, PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts";

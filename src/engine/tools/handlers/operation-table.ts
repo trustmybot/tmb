@@ -20,6 +20,7 @@ import * as graphDatabases from "./graph-databases.ts";
 import { loadedCodeGraph, type ToolGroup } from "../../graph/index.ts";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
+import * as questions from "./questions.ts";
 import * as review from "./reviews.ts";
 import * as reviewInputs from "./review-inputs.ts";
 import * as roles from "./roles.ts";
@@ -248,6 +249,24 @@ const DEFINITIONS = {
     inputSchema: taskInputs.taskCloseSchema,
     run: task.taskCloseOrFail,
     annotations: { readOnlyHint: false, openWorldHint: true },
+  },
+  question_ask: {
+    title: "Ask the planner a question",
+    permission: "question.ask",
+    description:
+      "Ask the planner a question midway: it is saved, you end your turn, and the answer comes as your next prompt. Use it when the spec, the record and the code do not settle a point, and a wrong guess would waste the task. Refused where tmb cannot continue you, as a subagent: put it in your report then.",
+    inputSchema: questions.questionAskSchema,
+    run: questions.questionAsk,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  question_answer: {
+    title: "Answer a role's question",
+    permission: "question.answer",
+    description:
+      "Answer the question a role you started asked, and get the command that continues it. Use it when its start prints the question or a brief shows one waiting. Answer from the spec and the record when they settle it; ask the user when the decision is theirs, and never pass your own answer as the user's.",
+    inputSchema: questions.questionAnswerSchema,
+    run: questions.questionAnswer,
+    annotations: { readOnlyHint: false, openWorldHint: false },
   },
   task_abandon: {
     title: "Abandon a task",
@@ -656,7 +675,7 @@ export function inputFieldsOf(name: string): string[] {
 }
 
 /** Tool-name prefixes, as the prompt lint reads them, plus the former ones no current tool shares (docs/reference/README.md's former names), so a retired tool name such as discussion_append is reported. */
-const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_"];
+const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_", "question_"];
 
 /** tmb's tools as the rules scan's unknown-tool check reads them: every tool's name and input field. */
 export function toolCatalog(): ToolCatalog {

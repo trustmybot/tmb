@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -231,6 +231,11 @@ export interface HostAdapter {
    * in `projectDir`. Absent when the host does not support starting an interactive local planner yet.
    */
   interactiveCommand?(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand;
+  /**
+   * "Continue a role": how this host goes on with a session of `roleCommand` that ended to wait for an answer. Absent when
+   * the host does not support it yet; a role there cannot ask the planner midway.
+   */
+  readonly resume?: HostResume;
   /** Reads the output of one run of `roleCommand`. */
   runReader(): HostRunReader;
   /**

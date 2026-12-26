@@ -755,7 +755,7 @@ describe("a role on a local model server through RoleStarter", () => {
       }),
     ]);
     expect(JSON.parse(readFileSync(seenFile, "utf8"))).toEqual({
-      start: { line: `task_id=${task}`, id: expect.any(String), requestedModel: "qwen3:8b", effort: "low", local: true },
+      start: { line: `task_id=${task}`, id: expect.any(String), requestedModel: "qwen3:8b", effort: "low", local: true, options: { server: serverUrl(), model: "qwen3:8b", effort: "low" } },
       added: serverUrl(),
       overridden: "from-command",
       removed: false,
@@ -901,7 +901,7 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
     expect(seen.compactPct).toBe("55");
     expect(seen.maxOutputTokens).toBe("12000");
     expect(seen.args[seen.args.indexOf("-p") + 1]).toBe(
-      `task_id=${task}\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
+      `task_id=${task}\n\nDo the whole task now, without asking anything except with mcp__tmb__question_ask. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
     );
     expect(seen.args[seen.args.indexOf("--model") + 1]).toBe("claude-opus-4-6");
     expect(seen.args).not.toContain("--effort");

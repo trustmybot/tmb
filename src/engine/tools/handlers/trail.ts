@@ -8,6 +8,7 @@ import { HandlerError } from "../errors.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { runsHiddenFrom } from "./panel-review.ts";
+import { questionView, type QuestionView } from "./questions.ts";
 import { requireTask } from "./task-brief.ts";
 import { marksOf, storedSpec } from "./task-checklist.ts";
 import { TextWithholder } from "./withhold.ts";
@@ -63,6 +64,8 @@ export type RunView = {
   /** Why a stopped run stopped, when tmb knows, and in what words. */
   stopCause: Run["stopCause"];
   stopDetail: string | null;
+  /** The question it asked, with its answer or what it waits for; absent when it asked none. */
+  question?: QuestionView;
   /** Where its tokens came from; null on a run that ended without a stop, or before tmb measured it. */
   usageSource: Run["usageSource"];
   toolCalls: number | null;
@@ -98,9 +101,10 @@ function stallViews(store: Store, runs: readonly Run[], context: OperationContex
   );
 }
 
-function runView(run: Run): RunView {
+function runView(store: Store, run: Run, tmbCommand?: readonly string[]): RunView {
   // A run `tmb migrate` brought over from the old plugin holds a flat cost, not the array the type claims.
   const cost = runCostOf(run.cost);
+  const question = store.questions.ofRun(run.id);
   return {
     id: run.id,
     role: run.role,
@@ -120,6 +124,7 @@ function runView(run: Run): RunView {
     resumedFrom: run.resumedFrom,
     stopCause: run.stopCause,
     stopDetail: run.stopDetail,
+    ...(question === null ? {} : { question: questionView(store, question, tmbCommand) }),
     usageSource: run.usageSource,
     toolCalls: run.toolCalls,
     tools: run.tools,
@@ -144,7 +149,8 @@ export function runList(store: Store, actor: Actor, input: unknown, context?: Op
   const stalls = state === "stale" ? stallViews(store, page.runs, context) : null;
   const runs = page.runs.map((run) => {
     const stall = stalls?.get(run.id);
-    return stall === undefined ? runView(run) : { ...runView(run), stall };
+    const view = runView(store, run, context?.tmbCommand);
+    return stall === undefined ? view : { ...view, stall };
   });
   const next = offset + runs.length;
   if (next >= page.total) return { runs, total: page.total };

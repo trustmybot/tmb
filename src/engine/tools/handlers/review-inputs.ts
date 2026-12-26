@@ -4,6 +4,7 @@ import { type Actor, type FeatureDependency, PANEL_REPORT, type Review } from ".
 import type { Finding as DocFinding } from "../../rules/index.ts";
 import { ASKED_REVIEWS, type AskedReview, type LocalMerge, PR_OPEN, type ReviewPick, type ReviewStrategy, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
+import type { QuestionView } from "./questions.ts";
 import type { StartOn } from "./start-on.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, NOT_BLANK } from "../input.ts";
@@ -159,6 +160,8 @@ export type FeatureBrief = {
   spawnName?: string;
   /** The command that starts the reviewer on another host, in place of a subagent; absent when the reviewer is the caller's own subagent. */
   startOn?: StartOn;
+  /** The question that waits on the branch's review, or an answered one the newest run never saw; absent when there is none. */
+  question?: QuestionView;
   /**
    * The panel review open at the tip; absent when none is. A reviewer reads its own part of it; anyone else the
    * whole panel with the starts to make, in place of startOn and spawnName.

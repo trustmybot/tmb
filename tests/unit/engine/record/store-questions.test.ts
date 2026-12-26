@@ -80,7 +80,7 @@ describe("a question waits for nothing any more", () => {
     const { session, run, question } = asked({ taskId });
     store.endRun(WORKER, run, { outcome: "stopped", stopCause: "input_required" });
     store.questions.answer(PLANNER, question.id, "A", "planner");
-    expect(store.questions.waitingOn({ taskId })?.id).toBe(question.id);
+    expect(store.questions.shownOn({ taskId })?.id).toBe(question.id);
     const next = store.appendRun({ ...WORKER, session }, { taskId, role: "worker", resumedFrom: run });
     expect(store.questions.over(question)).toEqual({ reason: "continued", runId: next });
     expect(store.questions.waiting()).toEqual([]);

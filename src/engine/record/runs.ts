@@ -20,6 +20,14 @@ const BOUND_AT_START = "bound_at_start";
 const REOPENED_FOR = "reopened_for";
 /** The event data key that names the start by tmb of the host whose main session a run is bound to (trustmybot/tmb#802). */
 const START_ID = "start_id";
+/** The event data key beside START_ID that keeps how tmb started that host, for a start that continues the conversation (trustmybot/tmb#1167). */
+const START_OPTIONS = "start_options";
+
+/**
+ * How `tmb role start` ran a role, beyond what the run's own columns say: the model, effort and local server its host's command was
+ * built with, that the user's API key pays with the most it may spend, and the review picked for a reviewer. Never the key.
+ */
+export type StartOptions = { readonly model?: string; readonly effort?: string; readonly server?: string; readonly billing?: "api"; readonly maxUsd?: number; readonly review?: string };
 
 /**
  * The runs a row of `sessions` claimed: runs of its role, bound at their start to the session's own host id
@@ -340,14 +348,18 @@ function failureOf(report: HostReport, { exitCode, signal }: HostProcess): strin
   return report.error === null ? ended : `${ended}: ${report.error}`;
 }
 
-/** The most of an agent's final answer a run's stop detail holds. */
+/** The most of an agent's words a run's stop detail holds. */
 const STOP_DETAIL_MAX = 1_000;
 
-/** What a run whose agent ended with its work open says of it: the agent's last words, cut to STOP_DETAIL_MAX. */
+/** An agent's words as a run's stop detail holds them, cut to STOP_DETAIL_MAX. */
+export function stopDetailOf(words: string): string {
+  return words.length <= STOP_DETAIL_MAX ? words : `${words.slice(0, STOP_DETAIL_MAX - 1)}…`;
+}
+
+/** What a run whose agent ended with its work open says of it: the agent's last words. */
 function unfinishedDetail(answer: string | null): string {
   const words = answer?.trim() ?? "";
-  if (words === "") return "the host ended with no final answer, and the work is still open";
-  return words.length <= STOP_DETAIL_MAX ? words : `${words.slice(0, STOP_DETAIL_MAX - 1)}…`;
+  return words === "" ? "the host ended with no final answer, and the work is still open" : stopDetailOf(words);
 }
 
 export class RunRepository {
@@ -538,11 +550,28 @@ export class RunRepository {
   /**
    * Names on an open run the host's subagent that runs it, when its start comes after the spawn that
    * opened the run, so its stop ends that run among several open ones. `startId` names tmb's own start of the
-   * host, when tmb started it.
+   * host, when tmb started it, and `options` how.
    */
-  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string): void {
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string, options?: StartOptions): void {
     // An update must set a column; the run is open, so its end stays none.
-    this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true, ...(startId === undefined ? {} : { [START_ID]: startId }) });
+    this.log.update(actor, "run", id, { ended_at: null, [HOST_AGENT_ID]: hostAgentId, [BOUND_AT_START]: true, ...(startId === undefined ? {} : { [START_ID]: startId }), ...(options === undefined ? {} : { [START_OPTIONS]: options }) });
+  }
+
+  /** How tmb started the host whose session claimed the run; null for a run tmb started no host for, or that an older tmb started. */
+  startOptions(id: string): StartOptions | null {
+    const row = this.log.db
+      .query(`SELECT json_extract(data, '$.${START_OPTIONS}') AS options FROM events WHERE record_kind = 'run' AND record_id = ? AND type = 'updated' AND json_extract(data, '$.${START_OPTIONS}') IS NOT NULL LIMIT 1`)
+      .get(id) as { options: string } | null;
+    return row === null ? null : (JSON.parse(row.options) as StartOptions);
+  }
+
+  /**
+   * When the run began, for one that continues the conversation of another in the same session: that session's transcript holds
+   * the earlier run's turns before it. Null for every other run, whose transcript is its own.
+   */
+  continuedAt({ resumedFrom, sessionId, startedAt }: Run): string | null {
+    const before = resumedFrom === null || sessionId === null ? null : this.getRun(resumedFrom);
+    return before?.sessionId === sessionId ? startedAt : null;
   }
 
   /** The run the start `startId` of a host by tmb was claimed for; null while no session has claimed it. */

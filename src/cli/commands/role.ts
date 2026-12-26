@@ -1,7 +1,7 @@
 // `tmb role`: list each role's permissions in this project, grant or revoke one, and start a role on its own host.
 import { parseArgs } from "node:util";
 import { HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
-import { API_BILLING, DEFAULT_MAX_USD, type RoleChangeResult, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
+import { API_BILLING, DEFAULT_MAX_USD, type RoleChangeResult, type RoleContinueRequest, type RoleStartRequest, type RoleView, PANEL_REVIEW, PLANNER_ROLE, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { type RoleStartPorts, RoleStarter } from "./role-start.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
@@ -29,8 +29,17 @@ const STDIN_ARGUMENT = "-";
 /** An amount as `--max-usd` takes it: digits, with a decimal part or none. */
 const DOLLARS = /^\d+(?:\.\d+)?$/u;
 
+/** The options `--resume` takes beside it: everything else of the start is read from the run that asked. */
+const BESIDE_RESUME: readonly string[] = ["resume", "max-usd"];
+
+/** The amount of `--max-usd`; refused when it is no positive amount. */
+function dollarsOf(maxUsd: string): number {
+  if (!(DOLLARS.test(maxUsd) && Number(maxUsd) > 0)) throw new UsageError(`--max-usd takes a positive number of US dollars, such as 2.50, got ${JSON.stringify(maxUsd)}`);
+  return Number(maxUsd);
+}
+
 /** A start's request, its prompt the start line alone, and the instructions typed after the start line. */
-function startRequest(args: readonly string[]): { request: RoleStartRequest; instructions: string[] } {
+function startRequest(args: readonly string[]): { request: RoleStartRequest; instructions: string[] } | { resumed: RoleContinueRequest } {
   const { values, positionals } = parseArgs({
     args: [...args],
     options: {
@@ -41,12 +50,18 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
       effort: { type: "string" },
       billing: { type: "string" },
       "max-usd": { type: "string" },
+      resume: { type: "string" },
     },
     allowPositionals: true,
     strict: true,
   });
   const [role, ...rest] = positionals;
   if (role === undefined) throw new UsageError("role start needs a role and its start line");
+  if (values.resume !== undefined) {
+    const more = [...rest, ...Object.keys(values).filter((option) => !BESIDE_RESUME.includes(option)).map((option) => `--${option}`)];
+    if (more.length > 0) throw new UsageError(`role start <role> --resume <question> reads the rest from the run that asked and takes --max-usd alone beside it, got ${more.join(" ")}`);
+    return { resumed: { role, resume: values.resume, ...(values["max-usd"] === undefined ? {} : { maxUsd: dollarsOf(values["max-usd"]) }) } };
+  }
   const isPlanner = role === PLANNER_ROLE;
   const prompt = isPlanner ? rest.join(" ") : rest[0];
   const instructions = isPlanner ? [] : rest.slice(1);
@@ -59,7 +74,6 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
   }
   const { billing, "max-usd": maxUsd } = values;
   if (billing !== undefined && billing !== API_BILLING) throw new UsageError(`--billing takes ${API_BILLING} alone, got ${JSON.stringify(billing)}; left out, the start is paid as its role's pair or its host says`);
-  if (maxUsd !== undefined && !(DOLLARS.test(maxUsd) && Number(maxUsd) > 0)) throw new UsageError(`--max-usd takes a positive number of US dollars, such as 2.50, got ${JSON.stringify(maxUsd)}`);
   return {
     request: {
       role,
@@ -70,7 +84,7 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
       ...(values.model === undefined ? {} : { model: values.model }),
       ...(values.effort === undefined ? {} : { effort: values.effort }),
       ...(billing === undefined ? {} : { billing }),
-      ...(maxUsd === undefined ? {} : { maxUsd: Number(maxUsd) }),
+      ...(maxUsd === undefined ? {} : { maxUsd: dollarsOf(maxUsd) }),
     },
     instructions,
   };
@@ -122,6 +136,12 @@ export class RoleCommand extends RecordCommand {
                             arguments; tmb puts it on the lines after the start line. A lone -
                             among them stands for what standard input holds, which is read
                             only then
+  tmb role start <role> --resume <question> [--max-usd <amount>]
+                            Continue a role that asked a question with question_ask and ended to
+                            wait, once question_answer saved the answer: its next turn in the same
+                            conversation, on the host, model, folder and billing of the run that
+                            asked. Its limit counts anew. Refused for a question with no answer,
+                            and where the conversation cannot go on, naming what to do instead
   tmb role start reviewer feature=<name> --review panel --host <id> [--model <model>] [--effort <effort>]
                             Run a panel review's reviewer on one of the hosts the panel names, whatever
                             role_hosts says, for the report or the answer that host owes now;
@@ -144,9 +164,12 @@ ${JSON_NOTE}`;
   override async run(args: readonly string[]): Promise<number> {
     const [action, ...rest] = args;
     if (action !== "start") return super.run(args);
-    const { request, instructions } = startRequest(rest);
+    const asked = startRequest(rest);
+    const starter = new RoleStarter(this.context.output, this.adapters, this.ports);
+    if ("resumed" in asked) return starter.start(this.context.cwd(), asked.resumed);
+    const { request, instructions } = asked;
     const prompt = [request.prompt, ...(await this.instructionLines(instructions))].filter((part) => part.trim() !== "").join("\n");
-    return new RoleStarter(this.context.output, this.adapters, this.ports).start(this.context.cwd(), { ...request, prompt });
+    return starter.start(this.context.cwd(), { ...request, prompt });
   }
 
   /**

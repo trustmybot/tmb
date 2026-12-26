@@ -117,6 +117,7 @@ export const ROLE_RUN = {
   model: "--model",
   effort: "--effort",
   maxBudget: "--max-budget-usd",
+  resume: "--resume",
   addFolder: "--add-dir",
   settings: "--settings",
   mcpConfig: "--mcp-config",

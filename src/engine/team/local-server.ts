@@ -86,17 +86,26 @@ export const LOCAL_ROLE_TOOLS: Readonly<Record<string, readonly string[]>> = {
   reviewer: ["feature_brief", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
 };
 
+/** The tools beside LOCAL_ROLE_TOOLS on a host whose roles can ask the planner midway. */
+const LOCAL_QUESTION_TOOLS: Readonly<Record<string, readonly string[]>> = { planner: ["question_answer"], worker: ["question_ask"], reviewer: ["question_ask"] };
+
+/** The tools a shipped role needs on a local model, `asks` on a host whose roles can ask the planner midway; undefined for a created role, which keeps every tool its permissions allow. */
+export function localRoleTools(roleName: string, asks: boolean): readonly string[] | undefined {
+  if (!Object.hasOwn(LOCAL_ROLE_TOOLS, roleName)) return undefined;
+  return asks ? [...LOCAL_ROLE_TOOLS[roleName]!, ...LOCAL_QUESTION_TOOLS[roleName]!] : LOCAL_ROLE_TOOLS[roleName];
+}
+
 /**
  * Instruction given when a role runs on a local model (trustmybot/tmb#1089, trustmybot/tmb#1117):
  * without it, small local models stop early, guess wrong MCP tool names, pass a wrong `role` such as
- * `"assistant"` to tmb's tools, or try to start subagents directly instead of running `startOn`.
+ * `"assistant"` to tmb's tools, or try to start subagents directly instead of running `startOn`. `asks` as in localRoleTools.
  */
-export function localRoleInstruction(roleName: string, toolName: (tool: string) => string, plannerStartSentence?: string): string {
-  const tools = Object.hasOwn(LOCAL_ROLE_TOOLS, roleName) ? LOCAL_ROLE_TOOLS[roleName] : undefined;
+export function localRoleInstruction(roleName: string, toolName: (tool: string) => string, plannerStartSentence?: string, asks = false): string {
+  const tools = localRoleTools(roleName, asks);
   const sentences: string[] = [];
   if (roleName !== "planner") {
     const work = roleName === "worker" ? "task" : roleName === "reviewer" ? "review" : "work";
-    sentences.push(`Do the whole ${work} now, without asking anything.`);
+    sentences.push(`Do the whole ${work} now, without asking anything${asks ? ` except with ${toolName("question_ask")}` : ""}.`);
   }
   if (tools !== undefined) {
     sentences.push(`tmb's tools are named ${tools.map(toolName).join(", ")}.`);

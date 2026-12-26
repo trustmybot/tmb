@@ -92,8 +92,8 @@ function denyOutput(answer: Decision): string {
 export type SessionTranscriptReader = (transcriptFile: string | undefined) => SessionTranscript;
 /** Reads the provider a main session's transcript names, or null when it cannot. */
 export type ProviderReader = (transcriptFile: string | undefined) => string | null;
-/** Reads a subagent's transcript once for its stop: its tokens, effort, provider, tool calls and first prompt, each null when it cannot. */
-export type StopTranscriptReader = (transcriptFile: string | undefined) => SubagentTranscript;
+/** Reads a subagent's transcript, or a main session's, once for its stop: its tokens, effort, provider, tool calls and first prompt, each null when it cannot; only what was written at `since` or later when it is given. */
+export type StopTranscriptReader = (transcriptFile: string | undefined, since?: string) => SubagentTranscript;
 
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
 export class HookTranslator {
@@ -251,16 +251,16 @@ export class HookTranslator {
     return addedText(handleEvent({ type: "planner-turn", ...turn, updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
   }
 
-  /** The main session's own transcript: its tokens, effort, provider and tool calls. */
-  private mainReading(input: JsonObject): SessionReading {
-    const { usage: cost, effort, provider, tools } = this.readStopTranscript(stringField(input, "transcript_path"));
+  /** The main session's own transcript, from `since` on when it is given: its tokens, effort, provider and tool calls. */
+  private mainReading(input: JsonObject, since?: string): SessionReading {
+    const { usage: cost, effort, provider, tools } = this.readStopTranscript(stringField(input, "transcript_path"), since);
     return { cost, effort, provider, ...(tools ?? {}) };
   }
 
   /** The end of the main agent's turn, which ends the run its session claimed. Claude Code takes no answer. */
   private stop(input: JsonObject): string {
     if (hostAgentIdOf(input) !== undefined) return "";
-    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: () => this.mainReading(input) });
+    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: (since) => this.mainReading(input, since) });
     return "";
   }
 
@@ -272,7 +272,7 @@ export class HookTranslator {
    */
   private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, ...this.mainReading(input) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, read: (since) => this.mainReading(input, since) });
     return "";
   }
 

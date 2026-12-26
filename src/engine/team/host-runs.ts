@@ -55,8 +55,8 @@ export function endHostReviewerRun(store: Store, host: string, outcome: string, 
   return run.id;
 }
 
-/** What a start says of its run: the effort and the model asked for, and the configured agent that runs it, each when the host says (trustmybot/tmb#256, trustmybot/tmb#411), and its billing when the start has its own. */
-export type RunStart = { effort?: string; requestedModel?: string; runner?: string; billing?: Billing };
+/** What a start says of its run: the effort and the model asked for, and the configured agent that runs it, each when the host says (trustmybot/tmb#256, trustmybot/tmb#411), its billing when the start has its own, and the run whose conversation it continues. */
+export type RunStart = { effort?: string; requestedModel?: string; runner?: string; billing?: Billing; resumedFrom?: string };
 
 /**
  * Opens a run of `role` on a task; returns its id. The task's earlier open runs of that role end

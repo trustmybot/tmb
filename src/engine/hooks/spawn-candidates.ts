@@ -33,12 +33,12 @@ export function startableSpawns(projectDir: string, limit: number): SpawnCandida
   try {
     const found: SpawnCandidate[] = [];
     for (const task of store.listTasks(IN_PROGRESS)) {
-      if (worktreeReady(task) && store.openRuns("worker", task.id).length === 0) found.push({ kind: "task", id: task.id, title: task.title });
+      if (worktreeReady(task) && store.openRuns("worker", task.id).length === 0 && store.questions.shownOn({ taskId: task.id }) === null) found.push({ kind: "task", id: task.id, title: task.title });
     }
     for (const feature of [...store.listFeatures("open"), ...store.listFeatures("pr_open"), ...store.listFeatures("approved")]) {
       if (found.length >= limit) break;
       if (!waitsForReview(store, projectDir, feature)) continue;
-      if (store.openRuns("reviewer").some((run) => run.featureId === feature.id)) continue;
+      if (store.openRuns("reviewer").some((run) => run.featureId === feature.id) || store.questions.shownOn({ featureId: feature.id }) !== null) continue;
       found.push({ kind: "feature", id: feature.id, title: feature.name });
     }
     return found.slice(0, limit);

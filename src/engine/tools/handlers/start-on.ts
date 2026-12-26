@@ -113,6 +113,11 @@ export function startOnCommandPrefix(tmbCommand: readonly string[] = [runningNam
   return [...tmbCommand, ...ROLE_START_WORDS].map(shellWord).join(" ");
 }
 
+/** The words of the command that continues `role` with the answer to `questionId`. */
+export function continueArgv(role: string, questionId: string, tmbCommand: readonly string[] = [runningName()]): string[] {
+  return [...tmbCommand, ...ROLE_START_WORDS, role, "--resume", questionId];
+}
+
 /** The command that starts `role` on `host` in `folder`: `flags` follow its start line. */
 export function startOnOf(host: string, role: string, startLine: string, folder: string, flags: readonly string[], tmbCommand: readonly string[] = [runningName()]): StartOn {
   const argv = [...tmbCommand, ...ROLE_START_WORDS, role, startLine, ...flags];

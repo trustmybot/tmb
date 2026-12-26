@@ -3,7 +3,7 @@
 // it did not write, nor one of its own the Human edited since.
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, LOCAL_ROLE_TOOLS, localRoleInstruction, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
+import { CAPABILITIES, type Capability, type CommandPair, defaultPermissions, type HostAgentFile, type HostCommand, inGitWorkTree, localRoleInstruction, localRoleTools, OPERATIONS, type RoleRun, servedCodeGraphToolNames, SESSION_MODEL, startOnCommandPrefix, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { type JsonObject, MarkedFiles, TmbMark } from "../common/index.ts";
 import { API_RUN, CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, HOST_COMMAND, LOCAL_RUN, MARKERS, MODELS, pluginToolName, ROLE_RUN, SERVER_KEY, SKILL_EVAL } from "./host.ts";
 import { SettingsFile } from "./settings.ts";
@@ -178,7 +178,7 @@ function localDisallowedTmbTools(role: RoleRun): string[] {
   const allTools = [...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()];
   const permissions = new Set(role.permissions ?? defaultPermissions(role.name));
   const outOfReach = new Set(toolsOutOfReach(permissions));
-  const needed = LOCAL_ROLE_TOOLS[role.name];
+  const needed = localRoleTools(role.name, true);
   const keep = needed === undefined ? null : new Set(needed);
   return allTools
     .filter((tool) => outOfReach.has(tool) || (keep !== null && !keep.has(tool)))
@@ -219,9 +219,12 @@ function localSetup(
     role.name,
     (tool) => tmbToolNames(tool, { kind: "project" })[0]!,
     role.name === "planner" ? LOCAL_RUN.plannerStartNote : undefined,
+    true,
   );
   return { env, inlineSettings, entry, disallowed, instruction };
 }
+
+const resumeFlags = (hostSessionId: string | undefined): string[] => (hostSessionId === undefined ? [] : [ROLE_RUN.resume, hostSessionId]);
 
 function localRoleCommand(
   role: RoleRun & { readonly server: string },
@@ -230,10 +233,11 @@ function localRoleCommand(
   projectDir: string | undefined,
   settings: SettingsFile,
   toolServer: ToolServer,
+  resumes?: string,
 ): HostCommand {
   const { env, inlineSettings, entry, disallowed, instruction } = localSetup(role, workspaceOutside, projectDir, settings, toolServer);
   const builtInTools = localBuiltInTools(role.capabilities);
-  const localPrompt = `${prompt}\n\n${instruction}`;
+  const localPrompt = resumes === undefined ? `${prompt}\n\n${instruction}` : prompt;
 
   // List flags (--add-dir, --mcp-config, --tools, --disallowedTools, --allowedTools) take every
   // word after them, so each is separated by a non-list flag and --allowedTools stays last.
@@ -241,6 +245,7 @@ function localRoleCommand(
     HOST_COMMAND,
     ROLE_RUN.print,
     localPrompt,
+    ...resumeFlags(resumes),
     ROLE_RUN.agent,
     role.name,
     ROLE_RUN.model,
@@ -325,13 +330,14 @@ export function interactiveCommand(
  * the command points Claude Code at that local server with a short tool list, scrubbed credentials, and
  * the role's local instruction after a blank line on the prompt. When `role.billing` is set, the run is paid by
  * the API key its starter puts in the process's environment, up to `role.maxUsd`, and takes no other sign-in.
+ * With `parts.resumes`, `prompt` is the next turn of that session, which holds the local instruction already.
  */
 export function roleCommand(
   role: RoleRun,
   prompt: string,
   folder?: string,
   projectDir?: string,
-  parts: { settings?: SettingsFile; toolServer?: ToolServer } = {},
+  parts: { settings?: SettingsFile; toolServer?: ToolServer; resumes?: string } = {},
 ): HostCommand {
   const workspaceOutside = projectDir !== undefined && folder !== undefined && !sameFolder(folder, projectDir) && !inGitWorkTree(projectDir);
   if (role.server !== undefined) {
@@ -342,6 +348,7 @@ export function roleCommand(
       projectDir,
       parts.settings ?? new SettingsFile(),
       parts.toolServer ?? new ToolServer(),
+      parts.resumes,
     );
   }
   const { model, effort } = commandPair(role);
@@ -354,6 +361,7 @@ export function roleCommand(
     HOST_COMMAND,
     ROLE_RUN.print,
     prompt,
+    ...resumeFlags(parts.resumes),
     ROLE_RUN.agent,
     role.name,
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),

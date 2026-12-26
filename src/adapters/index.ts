@@ -3,7 +3,7 @@
 import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
-import { registerHostName, registerInteractiveCommand, registerRoleCommand } from "../engine/index.ts";
+import { registerHostName, registerInteractiveCommand, registerResume, registerRoleCommand } from "../engine/index.ts";
 import type { ActivityProbe, EndedUsage, SplitReader } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
@@ -25,6 +25,7 @@ for (const host of HOST_ADAPTERS) {
   if (host.interactiveCommand !== undefined) {
     registerInteractiveCommand(host.id, (role, prompt, folder, projectDir) => host.interactiveCommand!(role, prompt, folder, projectDir));
   }
+  if (host.resume !== undefined) registerResume(host.id, host.resume);
   registerHostName(host.id, host.name);
 }
 

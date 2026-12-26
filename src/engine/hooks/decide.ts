@@ -10,7 +10,7 @@ import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
 import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
-import { type Actor, type Billing, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
+import { type Actor, type Billing, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
 
@@ -80,6 +80,10 @@ export type TmbEvent = {
   startId?: string;
   /** For such a start that the user's own API key pays for: its billing, which wins over the host's on the run and the session. */
   billing?: Billing;
+  /** For such a start: how its host's command was built, kept on the run for a start that continues it (trustmybot/tmb#1167). */
+  startOptions?: StartOptions;
+  /** For such a start that goes on with an answer: the question, whose run the session claimed before. */
+  resumes?: string;
   /** For a worker naming its task: true when the call closes the task, which only that task's worker may do. */
   closing?: boolean;
   /**
@@ -98,6 +102,9 @@ export type TmbEvent = {
  */
 export type Decision = { decision: "allow"; reason?: string; claimed?: true } | { decision: "deny"; reason: string; worktreeOwner?: string };
 
+/** The action of a later prompt of a session that claimed a run. */
+const PROMPT = "prompt";
+const INPUT_REQUIRED = "input_required" satisfies StopCause;
 const NO_RULE_DENIES = "no rule denies it";
 
 /** Opens the project's record; the gate's one way to it, so a test can pass its own. */
@@ -189,6 +196,12 @@ function askedByCommand(store: Store, event: TmbEvent): RunStart {
   }
 }
 
+/** The run whose session a start may continue with the answer to `questionId`; null when the question has no answer or waits for nothing any more. */
+export function answeredRunOf(store: Store, questionId: string): string | null {
+  const question = store.questions.get(questionId);
+  return question === null || question.answer === null || store.questions.over(question) !== null ? null : question.runId;
+}
+
 /** What the start of an agent says of the run it opens; for a main session's claim, what its host does not say comes from tmb's own command. */
 function runStart(store: Store, event: TmbEvent): RunStart {
   const command: RunStart = event.type === "main-agent-prompt" ? askedByCommand(store, event) : {};
@@ -200,6 +213,7 @@ function runStart(store: Store, event: TmbEvent): RunStart {
     ...(requestedModel === undefined ? {} : { requestedModel }),
     ...(runner === undefined ? {} : { runner }),
     ...(event.billing === undefined ? {} : { billing: event.billing }),
+    ...(event.resumes === undefined ? {} : { resumedFrom: store.questions.get(event.resumes)!.runId }),
   };
 }
 
@@ -229,6 +243,8 @@ function reopenableRun(store: Store, event: TmbEvent): Run | null {
   if (!keepsRuns(store, role)) return null;
   const run = store.agentStoppedRun(role, event.host, event.hostAgentId);
   if (run === null || run.stopCause === "not_started" || store.hasLaterRun(run)) return null;
+  // A prompt goes on with an answer in a run of its own; a tool's call comes from the process that asked, whose work goes on.
+  if (run.stopCause === INPUT_REQUIRED && event.action === PROMPT) return null;
   if (run.taskId !== null) {
     const state = store.getTask(run.taskId)?.state;
     const live = run.role === REVIEWER ? REVIEWABLE_TASK_STATES : [IN_PROGRESS];
@@ -296,7 +312,7 @@ function asClaimedRun(store: Store, event: TmbEvent): TmbEvent {
   if (event.role !== MAIN_AGENT || event.hostSessionId === undefined) return event;
   const run = claimedRunOf(store, event.host, event.hostSessionId);
   if (run === null) return event;
-  return { ...event, role: run.role, hostAgentId: event.hostSessionId, ...(event.type === "main-agent-prompt" ? { type: "agent-tool-call", action: "prompt" } : {}) };
+  return { ...event, role: run.role, hostAgentId: event.hostSessionId, ...(event.type === "main-agent-prompt" ? { type: "agent-tool-call", action: PROMPT } : {}) };
 }
 
 /**
@@ -434,12 +450,14 @@ class EventRules {
     const none = (why: string): Decision => ({ decision: "allow", reason: `no run opened: ${why}` });
     if (event.action === "") return none("the session's first prompt opens with no start line");
     // A host may raise one prompt twice at once.
-    if (session === null || store.claimedRun(session) !== null) return none(session === null ? "tmb has no row for the session" : "the session claimed one already");
+    if (session === null) return none("tmb has no row for the session");
+    const held = store.claimedRun(session);
+    if (held !== null && (event.resumes === undefined || held.id !== answeredRunOf(store, event.resumes))) return none("the session claimed one already");
     const refused = event.role === WORKER ? this.outsideItsWorktree() : event.role === REVIEWER ? this.waitsForNoReview() : null;
     if (refused !== null) return none(refused);
     const started = this.claimedStart(session);
     if (started.decision === "deny" || this.run === null) return none(started.reason ?? NO_RULE_DENIES);
-    store.bindRunAgent(this.actor, this.run, event.hostSessionId!, event.startId);
+    store.bindRunAgent(this.actor, this.run, event.hostSessionId!, event.startId, event.startOptions);
     store.setSessionRole(this.actor, session, event.role);
     return { ...started, reason: `${started.reason}, claimed by ${event.startId === undefined ? "the session's first prompt" : "the start line tmb started its host with"}`, claimed: true };
   }
@@ -448,7 +466,7 @@ class EventRules {
   private claimedStart(session: string): Decision {
     const { role } = this.event;
     if (role === WORKER) return this.workerStart();
-    if (role === REVIEWER) return this.hostRunForReview(session) ?? this.reviewerStart();
+    if (role === REVIEWER) return (this.event.resumes === undefined ? this.hostRunForReview(session) : null) ?? this.reviewerStart();
     const started = this.createdStart(role);
     const idle = started.decision === "allow" ? this.store.unboundOpenRun(REVIEWER, this.event.host, session) : null;
     // A host set up as the reviewer opened a reviewer's run at the session's start, which nothing would end now.
@@ -658,12 +676,15 @@ class EventRules {
   /** Ends the run a stop is found to be of, with the stop's cost and its subagent. */
   private endStoppedRun(role: RoleName, run: Run): Decision {
     const { event } = this;
-    const outcome = this.outcomeOf(run);
+    const question = this.store.questions.ofRun(run.id);
+    const waits = question !== null && !this.finishedSince(run, question);
+    const outcome = waits ? STOPPED : this.outcomeOf(run);
     // The stop's transcript names the model the run ran on; with no transcript evidence the model stays as it was,
     // empty unless an earlier stop reported one (trustmybot/tmb#834). Its effort goes the same way.
     // The stop names its subagent on the run, so a resume of it reopens the run (trustmybot/tmb#736).
     this.store.endRun(this.actor, run.id, {
       outcome,
+      ...(waits ? { stopCause: INPUT_REQUIRED, stopDetail: stopDetailOf(question.question) } : {}),
       ...this.stopCostOn(run),
       model: transcriptModel(event),
       ...(event.effort === undefined ? {} : { effort: event.effort }),
@@ -751,6 +772,12 @@ class EventRules {
     return this.store.getTask(run.taskId)?.state === IN_PROGRESS ? STOPPED : FINISHED;
   }
 
+  /** Whether a run did its work after it asked `question`, so it waits for no answer: its task left the open state, or it recorded a verdict or a report since. */
+  private finishedSince(run: Run, question: Question): boolean {
+    if (run.role === REVIEWER) return this.store.listRunReviews(run.id).some((review) => review.createdAt > question.askedAt);
+    return run.taskId !== null && this.store.getTask(run.taskId)?.state !== IN_PROGRESS;
+  }
+
   /**
    * A worker named its task from a folder: tmb adopts the folder as the task's worktree when its host
    * made it for the worker. Only a close is ever denied: one from inside another open task's worktree,
@@ -798,9 +825,10 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
   // A main agent's event is recorded in the role its session has, whatever that role is.
   const main = event.role === MAIN_AGENT;
   let startedAs: RoleName | undefined;
-  event = asClaimedRun(store, event);
+  // A session that goes on with an answer claims a second run, which none of its earlier prompts may.
+  if (event.resumes === undefined) event = asClaimedRun(store, event);
   if (event.type === "main-agent-prompt") {
-    if (!isFirstPrompt(store, event)) return { decision: "allow" };
+    if (event.resumes === undefined && !isFirstPrompt(store, event)) return { decision: "allow" };
     const start = startLineOf(store, event.action);
     event = { ...event, action: start?.line ?? "", ...(start === null ? {} : { role: start.role }) };
     // Only tmb's own start says what the session is before its claim is judged; a pasted line's session stays its host's until it claims.

@@ -250,7 +250,7 @@ describe("roles a project creates", () => {
 
   test("the planner creates a role with its prompt and actions; its agent's calls are judged by them; the record names the planner", () => {
     const created = OPERATIONS.team_role_create.run(store, planner, designer, context());
-    expect(created.role).toMatchObject({ role: "designer", purpose: designer.purpose, permissions: ["task.close", "record.read", "code_graph.read"], granted: ["task.close"] });
+    expect(created.role).toMatchObject({ role: "designer", purpose: designer.purpose, permissions: ["task.close", "question.ask", "record.read", "code_graph.read"], granted: ["task.close"] });
     expect(store.listRoles()).toMatchObject([{ name: "designer", prompt: "You are the designer.", createdBy: planner }]);
     expect(store.listRoleChanges()).toMatchObject([{ role: "designer", permission: "task.close", change: "grant", createdBy: planner }]);
     expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).map((view) => view.role)).toEqual(["human", "planner", "worker", "reviewer", "designer"]);
@@ -285,7 +285,7 @@ describe("roles a project creates", () => {
     expect(mayTake(agent("designer"), "task.close", store.listRoleChanges())).toBe(false);
     expect(refused("team_role_delete", { name: "designer" })).toContain("there is no role designer");
     const again = OPERATIONS.team_role_create.run(store, planner, { ...designer, permissions: [] }, context());
-    expect(again.role).toMatchObject({ permissions: ["record.read", "code_graph.read"], granted: [] });
+    expect(again.role).toMatchObject({ permissions: ["question.ask", "record.read", "code_graph.read"], granted: [] });
   });
 
   test("a grant or revoke stored under a permission's old name applies under its new name", () => {

@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { effectivePermissions } from "../../gates/index.ts";
 import { commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, subagentRolesOf } from "../../team/index.ts";
-import { IN_PROGRESS, PLANNER_ROLE, REVIEWER, type Store, WORKER } from "../../record/index.ts";
+import { IN_PROGRESS, PLANNER_ROLE, REVIEWER, type StartOptions, type Store, WORKER } from "../../record/index.ts";
 import { API_BILLING, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, knownModelsOf, readSettings, type RoleModel, SettingError, validateServerUrl } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
@@ -25,6 +25,8 @@ export const DEFAULT_MAX_USD = 5;
 export type ApiStart = { readonly maxUsd: number };
 /** The host that runs the role, its own run of one prompt (or interactive session when `interactive` is true), the folder it runs in, `local` when a local server serves its model, `api` when the user's own API key pays for it, and `asked` when the start named a hosted model or effort, or has a pair of its own that no agent file holds. */
 export type HostStartPlan = HostCommand & { host: string; folder: string; local?: LocalStart; asked?: AskedPair; api?: ApiStart; interactive?: true };
+/** A plan with what its run keeps: `line`, what the session claims its run with, `options`, what a start that continues it needs, and `resumes`, the question this one goes on from. */
+export type HostStart = HostStartPlan & { line: string; options: StartOptions; resumes?: string };
 
 const refused = (why: string): HandlerError => new HandlerError("refused", why);
 
@@ -164,7 +166,7 @@ function withApiPair(run: RoleRun, stored: RoleModel | undefined): RoleRun {
 }
 
 /** How the planner starts interactively on a local model server. Throws a refusal naming what is missing or unsupported. */
-function plannerStartPlan(store: Store, projectDir: string, request: RoleStartRequest): HostStartPlan {
+function plannerStartPlan(store: Store, projectDir: string, request: RoleStartRequest): HostStart {
   if (request.review !== undefined) throw refused(`only the reviewer takes a review, not the ${PLANNER_ROLE}`);
   if (request.billing !== undefined || request.maxUsd !== undefined) throw refused(`the ${PLANNER_ROLE} starts on a local model server alone, so it takes no --billing and no --max-usd`);
   if (request.host === undefined) throw refused(`the ${PLANNER_ROLE} needs --host <id>, --server <url> and --model <name>`);
@@ -189,13 +191,15 @@ function plannerStartPlan(store: Store, projectDir: string, request: RoleStartRe
     host,
     ...interactive(target, request.prompt, projectDir, projectDir),
     folder: projectDir,
+    line: request.prompt,
+    options: {},
     local,
     interactive: true,
   };
 }
 
-/** How the role starts on the host the request names or role_hosts names. Throws a refusal naming what is missing. */
-export function hostStartPlan(store: Store, projectDir: string, request: RoleStartRequest, localSession?: LocalSession): HostStartPlan {
+/** How the role starts on the host the request names or role_hosts names, with what its run keeps. Throws a refusal naming what is missing. */
+export function hostStartToRun(store: Store, projectDir: string, request: RoleStartRequest, localSession?: LocalSession): HostStart {
   const { role, prompt, review } = request;
   if (role === PLANNER_ROLE) return plannerStartPlan(store, projectDir, request);
   if (review !== undefined && role !== REVIEWER) throw refused(`only the reviewer takes a review, not the ${role}`);
@@ -219,14 +223,27 @@ export function hostStartPlan(store: Store, projectDir: string, request: RoleSta
   const paid: RoleRun = api === undefined ? target : { ...target, billing: API_BILLING, maxUsd: api.maxUsd };
   // The host's agent files name no pair of an API start, so what its command asks for is told whole.
   const told = api === undefined ? asked : commandPairOf(host, paid);
+  const options: StartOptions = {
+    ...(local ?? commandPairOf(host, paid)),
+    ...(api === undefined ? {} : { billing: API_BILLING, maxUsd: api.maxUsd }),
+    ...(review === undefined ? {} : { review }),
+  };
   return {
     host,
     ...roleCommandOf(host)!(paid, review === undefined ? prompt : `${prompt}\n\nReview: ${review}.`, folder, projectDir),
     folder,
+    line: prompt,
+    options,
     ...(local === undefined ? {} : { local }),
     ...(told === undefined ? {} : { asked: told }),
     ...(api === undefined ? {} : { api }),
   };
+}
+
+/** hostStartToRun without what the run keeps. */
+export function hostStartPlan(store: Store, projectDir: string, request: RoleStartRequest, localSession?: LocalSession): HostStartPlan {
+  const { line: _line, options: _options, ...plan } = hostStartToRun(store, projectDir, request, localSession);
+  return plan;
 }
 
 /** hostStartPlan for a start that is about to run: a reviewer's first ends the runs of its host it replaces in a panel review. */

@@ -1,9 +1,8 @@
 // The questions roles asked the planner in the middle of a run, and their answers (trustmybot/tmb#1167). A question goes with
 // the run that asked it; that run's continuation is a run of its own in the same session, linked by `resumed_from`.
-import type { Actor } from "./actor.ts";
-import { OPEN_FEATURE_STATES } from "./feature-dependencies.ts";
+import { type Actor, REVIEWER } from "./actor.ts";
 import { type EventLog, nowIso } from "./event-log.ts";
-import { type AnsweredBy, IN_PROGRESS, PANEL_REPORT } from "./values.ts";
+import { type AnsweredBy, IN_PROGRESS, OPEN_FEATURE_STATES, PANEL_REPORT } from "./values.ts";
 
 export type Question = {
   id: string;
@@ -54,7 +53,7 @@ const toQuestion = (row: QuestionRow): Question => ({
   answeredAt: row.answered_at,
 });
 
-type AskingRun = { id: string; role: string; task_id: string | null; feature_id: string | null; session_id: string | null };
+type AskingRun = { id: string; role: string; host: string | null; task_id: string | null; feature_id: string | null };
 
 export class QuestionRepository {
   constructor(private readonly log: EventLog) {}
@@ -89,11 +88,16 @@ export class QuestionRepository {
     return rows.map(toQuestion).filter((question) => this.over(question) === null);
   }
 
-  /** The question that waits on a task, or on a feature branch's review; null when none does. */
-  waitingOn(target: { taskId: string } | { featureId: string }): Question | null {
+  /**
+   * The question a task's or a feature branch's brief shows: the one that waits, or the newest when it was answered and a
+   * newer run took the work over, as that run never saw the answer. Null when there is none; `host` leaves out the other hosts'.
+   */
+  shownOn(target: { taskId: string } | { featureId: string }, host?: string): Question | null {
     const [column, id] = "taskId" in target ? ["task_id", target.taskId] : ["feature_id", target.featureId];
-    const rows = this.log.db.query(`SELECT questions.* FROM questions JOIN runs ON runs.id = questions.run_id WHERE runs.${column} = ? ORDER BY questions.id DESC`).all(id) as QuestionRow[];
-    return rows.map(toQuestion).find((question) => this.over(question) === null) ?? null;
+    const rows = this.log.db.query(`SELECT questions.* FROM questions JOIN runs ON runs.id = questions.run_id WHERE runs.${column} = ?1 AND (?2 IS NULL OR runs.host = ?2) ORDER BY questions.id DESC`).all(id, host ?? null) as QuestionRow[];
+    const found = rows.map(toQuestion);
+    const newest = found[0];
+    return found.find((question) => this.over(question) === null) ?? (newest?.answer != null && this.over(newest)?.reason === "replaced" ? newest : null);
   }
 
   /** The run that continued the conversation of the run `runId` with an answer; null while none did. */
@@ -107,11 +111,12 @@ export class QuestionRepository {
   /**
    * Why the question waits for nothing any more, or null while it waits: its run was continued, its work ended or was
    * reviewed after it was asked, or a newer start of its role took that work over. A run on no task and no feature branch
-   * is never replaced, as nothing says that a later run of its role does the same work.
+   * is never replaced, as nothing says that a later run of its role does the same work; nor is a reviewer's by another
+   * host's, as the hosts of a panel review work side by side.
    */
   over({ runId, askedAt }: Pick<Question, "runId" | "askedAt">): QuestionOver | null {
     const { db } = this.log;
-    const run = db.query("SELECT id, role, task_id, feature_id, session_id FROM runs WHERE id = ?").get(runId) as AskingRun;
+    const run = db.query("SELECT id, role, host, task_id, feature_id FROM runs WHERE id = ?").get(runId) as AskingRun;
     const next = this.continuationOf(runId);
     if (next !== null) return { reason: "continued", runId: next };
     if (run.task_id !== null) {
@@ -127,7 +132,7 @@ export class QuestionRepository {
       if (judged !== null) return { reason: "reviewed", feature: name };
     }
     if (run.task_id === null && run.feature_id === null) return null;
-    const later = db.query("SELECT id FROM runs WHERE role = ? AND id > ? AND task_id IS ? AND feature_id IS ? ORDER BY id DESC LIMIT 1").get(run.role, run.id, run.task_id, run.feature_id) as { id: string } | null;
+    const later = db.query("SELECT id FROM runs WHERE role = ?1 AND id > ?2 AND task_id IS ?3 AND feature_id IS ?4 AND (?1 <> ?5 OR host IS ?6) ORDER BY id DESC LIMIT 1").get(run.role, run.id, run.task_id, run.feature_id, REVIEWER, run.host) as { id: string } | null;
     return later === null ? null : { reason: "replaced", runId: later.id };
   }
 }

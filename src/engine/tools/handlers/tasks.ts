@@ -294,7 +294,7 @@ export class TaskService {
 
   brief(input: unknown): TaskBrief {
     const { id } = validateInput<{ id: string }>("task_brief", taskBriefSchema, input);
-    return withWorkerStart(briefOf(this.store, requireTask(this.store, id), this.projectDir()), this.context?.spawnName, hostStartOf(this.store, this.actor, "worker", this.context?.tmbCommand, this.context?.localSession));
+    return withWorkerStart(briefOf(this.store, requireTask(this.store, id), this.projectDir(), this.context?.tmbCommand), this.context?.spawnName, hostStartOf(this.store, this.actor, "worker", this.context?.tmbCommand, this.context?.localSession));
   }
 
   list(input: unknown): TaskSummary[] {

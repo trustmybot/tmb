@@ -1,0 +1,214 @@
+// A role that asks the planner a question midway and goes on once it is answered, with the real command, the real hooks,
+// the real tool server and a stand-in for `claude` that keeps one transcript per session, as Claude Code does.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import "../../../src/adapters/index.ts";
+import { OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.ts";
+import { writeSetting } from "../../../src/engine/index.ts";
+import { allDone } from "../../lib/checklist.ts";
+import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
+import { hostReportOf } from "../../lib/record-rows.ts";
+import { withParentClimb } from "../../lib/test-flag.ts";
+import { commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
+
+setDefaultTimeout(60_000);
+useTaskProject();
+
+/** Made up, and shaped like no vendor's key. */
+const MADE_UP = "made-up-value-for-this-test-only";
+const SESSION = "asking-session";
+const API = ["--host", "claude-code", "--model", "claude-haiku-5-5", "--effort", "low", "--billing", "api", "--max-usd", "2"];
+const QUESTION = { question: "Which format does the export take?", options: ["CSV", "JSON"], recommended: "JSON" };
+
+/** One turn of the stand-in: the tools it calls in order, the tokens it reports, and how it exits. */
+type Turn = { calls?: { name: string; args: Record<string, unknown> }[]; tokens: number; cost: number; exitCode?: number };
+type Seen = { args: string[]; cwd: string; env: Record<string, string>; answers: { ok: boolean; text: string }[] };
+
+const home = () => path.join(project, "claude-home");
+const transcript = () => path.join(home(), "projects", "one", `${SESSION}.jsonl`);
+const seen = () => JSON.parse(readFileSync(path.join(project, "seen.json"), "utf8")) as Seen;
+
+function script(name: string, body: string): string {
+  const bin = path.join(project, "bin");
+  mkdirSync(bin, { recursive: true });
+  const file = path.join(bin, name);
+  writeFileSync(file, body);
+  chmodSync(file, 0o755);
+  return file;
+}
+
+function standIn({ calls = [], tokens, cost, exitCode = 0 }: Turn): string {
+  const tmb = script("tmb-from-source", `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`);
+  const file = script(
+    "claude.ts",
+    `import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { askToolServer } from ${JSON.stringify(path.join(REPO_ROOT, "tests/lib/tool-server.ts"))};
+const args = process.argv.slice(2);
+const cwd = process.cwd();
+const file = ${JSON.stringify(transcript())};
+const resumed = args.includes("--resume");
+if (resumed && !existsSync(file)) process.exit(1);
+const hook = (name: string, event: string, more = {}) =>
+  spawnSync(process.execPath, [${JSON.stringify(CLI_ENTRY)}, "hook", name, "--host", "claude-code"], { cwd, encoding: "utf8", input: JSON.stringify({ session_id: "${SESSION}", cwd, hook_event_name: event, transcript_path: file, ...more }) });
+hook("session-start", "SessionStart", { source: resumed ? "resume" : "startup" });
+hook("user-prompt-submit", "UserPromptSubmit", { prompt: args[args.indexOf("-p") + 1] });
+const usage = { input_tokens: ${tokens}, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 };
+mkdirSync(path.dirname(file), { recursive: true });
+const now = () => new Date().toISOString();
+appendFileSync(file, [
+  { type: "user", timestamp: now(), sessionId: "${SESSION}", message: { role: "user", content: args[args.indexOf("-p") + 1] } },
+  { type: "assistant", timestamp: now(), sessionId: "${SESSION}", requestId: "r" + ${tokens}, message: { id: "m" + ${tokens}, role: "assistant", model: "claude-haiku-5-5", usage, content: [{ type: "tool_use", id: "t" + ${tokens}, name: "Bash", input: {} }] } },
+].map((line) => JSON.stringify(line) + "\\n").join(""));
+const answers = await askToolServer(${JSON.stringify(tmb)}, cwd, { ...process.env, CLAUDE_CODE_SESSION_ID: "${SESSION}", CLAUDE_PROJECT_DIR: ${JSON.stringify(project)} }, ${JSON.stringify(calls)});
+writeFileSync(${JSON.stringify(path.join(project, "seen.json"))}, JSON.stringify({ args, cwd, env: process.env, answers }));
+const say = (line: object) => console.log(JSON.stringify({ session_id: "${SESSION}", ...line }));
+say({ type: "system", subtype: "init", model: "claude-haiku-5-5", apiKeySource: process.env.ANTHROPIC_API_KEY === undefined ? "none" : "ANTHROPIC_API_KEY" });
+hook("stop", "Stop");
+say({ type: "result", subtype: "success", is_error: false, result: "last words", total_cost_usd: ${cost}, num_turns: 1, usage, modelUsage: { "claude-haiku-5-5": { inputTokens: ${tokens}, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: ${cost} } } });
+hook("session-end", "SessionEnd");
+// The tool server helper leaves a timer that would hold the process open.
+process.exit(${exitCode});
+`,
+  );
+  script("claude", `#!/bin/sh\nexec '${process.execPath}' '${file}' "$@"\n`);
+  return path.join(project, "bin");
+}
+
+function start(args: string[], turn: Turn, over: Record<string, string | undefined> = {}) {
+  rmSync(path.join(project, "seen.json"), { force: true });
+  const env = withParentClimb({ ...process.env, HOME: project, CLAUDE_CONFIG_DIR: home(), TMB_ANTHROPIC_API_KEY: MADE_UP, PATH: `${standIn(turn)}${path.delimiter}${process.env.PATH ?? ""}`, ...over }) as NodeJS.ProcessEnv;
+  const { status, stdout, stderr } = spawnSync(process.execPath, [CLI_ENTRY, "role", "start", ...args], { cwd: project, encoding: "utf8", env, input: "" });
+  return { status, stdout, stderr };
+}
+
+const started = () => existsSync(path.join(project, "seen.json"));
+const ask = (role: string) => ({ name: "question_ask", args: { role, ...QUESTION } });
+const answered = (id: string, answer = "JSON, as the other exports do") => OPERATIONS.question_answer.run(store, PLANNER, { id, answer, answered_by: "user" }, context());
+const runs = (task: string) => store.listTaskRuns(task);
+
+function openTask(): { id: string; worktree: string } {
+  writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
+  const { id, worktree } = taskStart(store, PLANNER, spec(), context());
+  return { id, worktree };
+}
+
+describe.skipIf(process.platform === "win32")("a role that asks a question midway", () => {
+  test("ends as input_required, is answered, and goes on in the same conversation on the same model, billing and folder, as a run of its own that closes the task", async () => {
+    const { id: task, worktree } = openTask();
+    const asked = start(["worker", `task_id=${task}`, ...API], { calls: [ask("worker")], tokens: 100, cost: 0.5, exitCode: 1 });
+    const first = seen();
+    expect(first.answers).toMatchObject([{ ok: true, text: expect.stringContaining("End your turn now") }]);
+    const [run] = runs(task);
+    const question = store.questions.ofRun(run!.id)!;
+    expect(run).toMatchObject({ outcome: "stopped", stopCause: "input_required", stopDetail: QUESTION.question, endedAt: expect.any(String), cost: [{ inputTokens: 100 }], toolCalls: 1 });
+    expect(question).toMatchObject({ ...QUESTION, answer: null });
+    expect(asked.status).toBe(0);
+    expect(asked.stdout).toStartWith(`The worker asks a question and waits for the answer:\n\n${QUESTION.question}\n\nOptions:\n- CSV\n- JSON (recommended)\n\nNext: answer it with the question_answer tool, with id ${question.id}`);
+    expect(asked.stdout).not.toContain("last words");
+
+    const { command, folder, argv } = await answered(question.id);
+    expect({ command, folder }).toEqual({ command: `${argv[0]} role start worker --resume ${question.id}`, folder: worktree });
+    commitWork(worktree);
+    const ended = start(["worker", "--resume", question.id], { calls: [{ name: "task_close", args: { role: "worker", ...allDone(store, task) } }], tokens: 7, cost: 0.25 });
+    expect(ended).toEqual({ status: 0, stdout: "last words\n", stderr: "" });
+    const next = seen();
+    expect(next.answers).toMatchObject([{ ok: true }]);
+    expect(store.getTask(task)?.state).toBe("done");
+
+    const prompt = next.args[next.args.indexOf("-p") + 1]!;
+    expect(prompt).toContain(QUESTION.question);
+    expect(prompt).toContain("The user's answer: JSON, as the other exports do");
+    // The same command but for its prompt and the session it goes on with.
+    const rest = ({ args }: Seen) => args.filter((_, at) => at !== args.indexOf("-p") + 1);
+    expect(rest(next)).toEqual(["-p", "--resume", SESSION, ...rest(first).slice(1)]);
+    expect(rest(next)).toContain("Edit(**)");
+    expect(next.cwd).toBe(first.cwd);
+    expect(next.env).toMatchObject({ CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1", ANTHROPIC_API_KEY: MADE_UP });
+
+    const [before, after] = runs(task);
+    expect(before).toEqual(run!);
+    expect(after).toMatchObject({ resumedFrom: run!.id, sessionId: run!.sessionId, outcome: "finished", stopCause: null, billing: "api", requestedModel: "claude-haiku-5-5", effort: "low", cost: [{ inputTokens: 7, outputTokens: 1 }] });
+    expect(hostReportOf(store, before!.id)).toMatchObject({ totalCostUsd: 0.5 });
+    expect(hostReportOf(store, after!.id)).toMatchObject({ totalCostUsd: 0.25 });
+    expect(store.getSession(run!.sessionId!)?.endedAt).toEqual(expect.any(String));
+  });
+
+  test("may ask again after an answer, with a limit of its own for that start, and ends as finished when it closes its task after it asked", async () => {
+    const { id: task, worktree } = openTask();
+    start(["worker", `task_id=${task}`, ...API], { calls: [ask("worker")], tokens: 100, cost: 0.5 });
+    await answered(store.questions.ofRun(runs(task)[0]!.id)!.id);
+    const again = start(["worker", "--resume", store.questions.ofRun(runs(task)[0]!.id)!.id, "--max-usd", "9"], { calls: [ask("worker")], tokens: 30, cost: 0.1 });
+    expect(again.stdout).toContain(QUESTION.question);
+    expect(seen().args.join(" ")).toContain("--max-budget-usd 9 ");
+    const second = runs(task)[1]!;
+    expect(second).toMatchObject({ stopCause: "input_required", usageSource: "transcript", toolCalls: 1, cost: [{ inputTokens: 30 }] });
+    await answered(store.questions.ofRun(second.id)!.id);
+
+    commitWork(worktree);
+    const closing = { name: "task_close", args: { role: "worker", ...allDone(store, task) } };
+    const ended = start(["worker", "--resume", store.questions.ofRun(second.id)!.id], { calls: [ask("worker"), closing], tokens: 4, cost: 0.1 });
+    expect(seen().args.join(" ")).toContain("--max-budget-usd 9 ");
+    expect(ended).toMatchObject({ status: 0, stdout: "last words\n" });
+    expect(runs(task)[2]).toMatchObject({ resumedFrom: second.id, outcome: "finished", stopCause: null, cost: [{ inputTokens: 4 }] });
+  });
+
+  test("on the subscription, a role the project created asks and goes on with no task, its start line rebuilt", async () => {
+    openTask();
+    store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+    const asked = start(["designer", "agent=designer", "Draw it.", "--host", "claude-code"], { calls: [ask("designer")], tokens: 50, cost: 0 }, { TMB_ANTHROPIC_API_KEY: undefined });
+    expect(asked).toMatchObject({ status: 0, stderr: "" });
+    const session = store.sessionOf("claude-code", SESSION)!.id;
+    const first = store.claimedRun(session)!;
+    expect(first).toMatchObject({ role: "designer", stopCause: "input_required" });
+    const { id } = store.questions.ofRun(first.id)!;
+    await answered(id);
+    expect(start(["designer", "--resume", id], { tokens: 5, cost: 0 }, { TMB_ANTHROPIC_API_KEY: undefined })).toEqual({ status: 0, stdout: "last words\n", stderr: "" });
+    expect(store.claimedRun(session)).toMatchObject({ role: "designer", resumedFrom: first.id, outcome: "finished", cost: [{ inputTokens: 5 }] });
+  });
+
+  test("goes on nowhere, and starts no host, without an answer, for another role, once continued or closed, or when the host lost the conversation", async () => {
+    const { id: task } = openTask();
+    start(["worker", `task_id=${task}`, ...API], { calls: [ask("worker")], tokens: 100, cost: 0.5 });
+    const { id } = store.questions.ofRun(runs(task)[0]!.id)!;
+    const refusedWith = (why: string, args = ["worker", "--resume", id], status = 1) => {
+      const before = store["log"].db.query("SELECT count(*) AS n FROM events").get();
+      const ended = start(args, { tokens: 1, cost: 0 });
+      expect(ended).toMatchObject({ status, stdout: "" });
+      expect(ended.stderr).toContain(why);
+      expect(started()).toBe(false);
+      expect(store["log"].db.query("SELECT count(*) AS n FROM events").get()).toEqual(before);
+    };
+    refusedWith("has no answer yet; answer it first with the question_answer tool");
+    refusedWith("no question 01MA0000000000000000000000 is in this project's record", ["worker", "--resume", "01MA0000000000000000000000"]);
+    refusedWith("reads the rest from the run that asked", ["worker", `task_id=${task}`, "--resume", id, "--model", "m"], 2);
+    await answered(id);
+    refusedWith(`continue it with \`role start worker --resume ${id}\``, ["reviewer", "--resume", id]);
+    const kept = readFileSync(transcript(), "utf8");
+    rmSync(transcript());
+    refusedWith(`role start worker task_id=${task} --host claude-code --model claude-haiku-5-5 --effort low --billing api --max-usd 2\` and put the answer in it`);
+    writeFileSync(transcript(), kept);
+    start(["worker", "--resume", id], { tokens: 3, cost: 0.1 });
+    refusedWith(`run ${runs(task)[1]!.id} went on with its answer already`);
+  });
+
+  test("a reviewer's question waits on its feature branch, whose brief shows it, and is dropped once the branch is judged", async () => {
+    const { id: task, worktree } = openTask();
+    commitWork(worktree);
+    await OPERATIONS.task_close.run(store, PLANNER, { ...allDone(store, task), reason: "a test's own close" }, context());
+    await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE, review: "standard" }, context());
+    const asked = start(["reviewer", `feature=${FEATURE}`, "--host", "claude-code"], { calls: [ask("reviewer")], tokens: 100, cost: 0 });
+    expect(asked).toMatchObject({ status: 0, stderr: "" });
+    expect(asked.stdout).toStartWith("The reviewer asks a question");
+    const feature = store.findFeature(FEATURE)!;
+    const brief = (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as { question?: { id: string; next: string } };
+    expect(brief.question).toMatchObject({ ...QUESTION, next: expect.stringContaining("question_answer") });
+    const { id, runId } = store.questions.shownOn({ featureId: feature.id })!;
+    await answered(id);
+    expect(start(["reviewer", "--resume", id], { tokens: 9, cost: 0 }).status).toBe(0);
+    expect(store.claimedRun(store.getRun(runId)!.sessionId!)).toMatchObject({ role: "reviewer", featureId: feature.id, resumedFrom: runId, cost: [{ inputTokens: 9 }] });
+  });
+});
