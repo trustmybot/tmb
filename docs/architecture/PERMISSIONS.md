@@ -31,17 +31,19 @@ flowchart LR
 | `command.apply` | Read the plan of a command that asks, such as `tmb doctor --fix`, with `command_plan`, and apply the user's answers with `command_apply` ([COMMAND_PLAN.md](COMMAND_PLAN.md)) | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
 | `session.message` | Send, claim, answer, hand over, end and list the messages between planner sessions with `session_message`. Only a planner's own session may: a worker's or a reviewer's has no address ([COMMUNICATION.md](COMMUNICATION.md)) | | ✓ | | |
-| `task.start`, `task.abandon`, `code_graph.write` | Start, reopen or abandon a task, the code graph's knowledge | | ✓ | | |
+| `task.start`, `task.abandon`, `code_graph.write` | Start, reopen or abandon a task, start a role with `tmb role start`, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | ✓ only its ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review) | | ✓ |
+| `question.ask` | Ask the planner a question in the middle of a run; a role the project created holds it too, a consultant included, until the project revokes it ([ADAPTERS.md](ADAPTERS.md#a-role-that-asks-a-question)) | | | ✓ | ✓ |
+| `question.answer` | Answer a role's question, which gives the command that continues it | | ✓ | | |
 | `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |
 | `checks.dry-run` | Run the checks on a branch tip in a throwaway worktree, before a task starts, the doc review's `rules_scan` and `rules_merge`, or the paper review's `paper_scan` and `paper_evaluate`, which write only scratch files; nothing is recorded. A worker's close still runs its doc review, inside `task_close` | | ✓ | | |
 | `record.read`, `code_graph.read` | Read the record, a brief and the code graph: issues, tasks, agent runs, a task's whole trail. `feature_brief` also lets the planner, and no other role, open a review, which runs its tests, and end a panel | ✓ | ✓ | ✓ | ✓ |
 
-- **Example 1.** A worker calls `task_start`. The worker does not hold `task.start`, so the call is refused, naming the permission.
+- **Example 1.** A worker calls `task_start`. The worker does not hold `task.start`, so the call is refused, naming the permission. `tmb role start` in the worker's session is refused the same way ([who may start a role](ADAPTERS.md#a-worker-or-reviewer-on-another-host)).
 - **Example 2.** The reviewer reads a task's brief, or its whole trail of close attempts and verdicts. Either is reading the record, which every role may do.
 - **Example 3.** The planner dry-runs the checks on a feature branch's tip before it starts a task there. Only the planner holds that permission; a worker runs its checks by closing its task.
-- **Edge case.** An agent names a role that is neither shipped nor created. It holds only what every role may: reading the record and the code graph.
+- **Edge case.** An agent names a role that is neither shipped nor created. It holds only what a role the project created starts with: reading the record and the code graph, and `question.ask`, which is refused outside a run tmb can continue.
 
 ## 2. The user shares the planner's decisions, and stays out of its agents' work
 

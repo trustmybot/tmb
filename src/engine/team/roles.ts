@@ -8,7 +8,7 @@ import type { ProjectRole, Store } from "../record/index.ts";
 import { projectSkillsOf } from "./project-skills.ts";
 import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
-import { isSessionModel, SESSION_MODEL } from "./role-models.ts";
+import { isSessionModel, SESSION_MODEL, startsByCommand } from "./role-models.ts";
 import { FORMER_SKILLS } from "./skills.ts";
 
 export { CAPABILITIES, type Capability };
@@ -95,7 +95,7 @@ export function createdSubagentRole(role: ProjectRole): SubagentRole {
   return {
     name: role.name,
     description: role.purpose,
-    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd())}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n`, role.name),
+    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd())}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n\nMidway, ask with \`question_ask\` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n`, role.name),
     capabilities: CAPABILITIES,
   };
 }
@@ -104,8 +104,8 @@ export function createdSubagentRole(role: ProjectRole): SubagentRole {
  * Each role with the model and effort `host`'s map in `models` sets for it, which win over the pair in the role's
  * header: the session's pair runs it on the session's model and effort; a model with no effort takes
  * no effort, the host's default for that model, so the header's effort never meets a model that may
- * not take it. A pair with a local server is left out, since a subagent runs on its session's own
- * server; the role's agent file is written as if the pair were not set. A role `models` leaves out
+ * not take it. A pair with a local server or the API's billing is left out, since a subagent runs on its
+ * session's own server and sign-in; the role's agent file is written as if the pair were not set. A role `models` leaves out
  * keeps its header's pair.
  */
 export function withRoleModels(roles: readonly SubagentRole[], models: HostRoleModels | null, host: string): SubagentRole[] {
@@ -113,7 +113,7 @@ export function withRoleModels(roles: readonly SubagentRole[], models: HostRoleM
     // Spread reads each getter once, so the prompt names the program running now.
     const own = { ...role, prompt: role.prompt };
     const pair = models?.[host]?.[role.name];
-    if (pair === undefined || pair.server !== undefined) return own;
+    if (pair === undefined || startsByCommand(pair)) return own;
     const { effort: _header, ...withoutEffort } = own;
     if (isSessionModel(pair)) return { ...withoutEffort, model: SESSION_MODEL };
     return { ...withoutEffort, model: pair.model, ...(pair.effort === undefined ? {} : { effort: pair.effort }) };

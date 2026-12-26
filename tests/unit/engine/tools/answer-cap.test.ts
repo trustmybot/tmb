@@ -365,6 +365,25 @@ describe("capAnswer", () => {
     expect(answer[ANSWER_CUT_FIELD]).not.toContain("reviews");
   });
 
+  test("a brief whose tasks are left out says how to read one, with tools that take a task's id", () => {
+    const brief = { checklist: ["a", "b"], reviewRange: "a..b", groups: Array.from({ length: 900 }, (_, index) => item(index)), review: { tasks: [] } };
+    const capped = capAnswer(JSON.stringify(brief), ["feature", "from"]);
+    expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    const answer = JSON.parse(capped) as typeof brief & { [ANSWER_CUT_FIELD]: string };
+    expect(answer.checklist).toEqual(brief.checklist);
+    expect(answer[ANSWER_CUT_FIELD]).toEndWith("task_list gives the id of each task left out, and task_brief and task_history read one by its id.");
+    expect(answer[ANSWER_CUT_FIELD]).not.toContain("Narrow the query");
+  });
+
+  test("a brief whose tasks are left out names only the tools the agent has", () => {
+    const brief = JSON.stringify({ checklist: ["a"], reviewRange: "a..b", groups: Array.from({ length: 900 }, (_, index) => item(index)), review: { tasks: [] } });
+    const advice = (...tools: string[]) => (JSON.parse(capAnswer(brief, ["feature", "from"], TOOL_ANSWER_CAP, {}, (tool) => tools.includes(tool))) as { [ANSWER_CUT_FIELD]: string })[ANSWER_CUT_FIELD];
+    expect(advice("task_history")).toEndWith('of 900 items of "groups". task_history reads a task left out by its id.');
+    expect(advice("task_brief", "task_history")).toEndWith('of 900 items of "groups". task_brief and task_history read a task left out by its id.');
+    expect(advice("task_list", "task_history")).toEndWith("task_list gives the id of each task left out, and task_history reads one by its id.");
+    expect(advice("feature_brief")).toEndWith('of 900 items of "groups".');
+  });
+
   test("another tool's top-level groups list is not taken for feature_brief's: its one long group is shortened", () => {
     const symbols = Array.from({ length: 700 }, (_, index) => item(index));
     const answer = JSON.parse(capAnswer(JSON.stringify({ groups: [{ name: "run", symbols }] }), ["name"])) as { groups: { name: string; symbols: unknown[] }[] };
