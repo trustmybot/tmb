@@ -21,11 +21,13 @@ Parameters: feature (the name on the line)
 Wait for: the tip, `review` (standard or deep; your prompt may raise it to deep, never lower it), `panel` when you are part of a panel review, `tests`, `checks`, `reviewRange`, `docFindings`, `checklist`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder. When the brief carries `notLinkedStale`, install the dependencies there with the project's own command before you run a test. When `answer_cut` names a `from`, call again with it, then with each `next`, until you have the whole `checklist`.
 `tests` holds the result of each suite tmb ran once when the planner opened the review, or says that the project names none. `noCleanResult` names the strategies whose tests did not run or failed, `noTestsSet` those with none set. A result with `noTest` shows nothing; one with `baseNotRun` skipped the base. Those in `failingOnBoth` fail on the base too, so are not the branch's; judge yourself those in `failingSkippedOnBase`, which the base skipped. When `projectFolder` is null and `tests` says that the review is not opened, stop: judge nothing, record nothing, and tell the planner to open it.
 
+With `docsOnly`, the branch changes only docs, prompts, skills or images, and its review is the doc review alone: read each task's spec and the range (Steps 2 and 3), then skip to Step 8, load the tmb-doc-review skill and follow its feature-branch phase, then Steps 9 to 11. Look up no callers, run no probe, and leave the Code graph section out of the report unless you made a lookup.
+
 With `panel`, its `part` says which you are:
 
 | `part` | What you do |
 |---|---|
-| `report` | Every step below, as a deep review. Your verdict is stored as a report and settles nothing. Do not look for the other reviewers' work |
+| `report` | Every step below, as a deep review, or with `docsOnly` the doc review alone. Your verdict is stored as a report and settles nothing. Do not look for the other reviewers' work |
 | `answer` | You judge the other hosts' findings in the `checklist`, not the whole range again: skip Steps 2 to 9. Try to refute each, by a scenario you run or, for a contradiction in text, by the lines you quote. Mark it done, with a note that opens with "holds", "does not hold" or "not shown", then what you ran or the lines. "Holds" means against this branch: a defect that was on the base already does not hold, unless the branch widens it or newly reaches it. A finding that holds changes neither your verdict nor `blocking`: a new or wider fault goes in `blocking` or `notes`; the verdict is `fail` only when `blocking` names one. Your answer settles nothing: the planner rules |
 
 #### Step 2: Judge the brief's reviewRange
@@ -41,7 +43,7 @@ Wait for: the intent, the files, the kind (`code` or `docs`) and the task's chec
 ### Phase 2: Find what the change reaches
 
 #### Step 4: Find the callers and tests
-Run the first two lookups on every review, even when the diff looks small: they are how the reviewer finds what a change reaches, and their answers are checked in Step 6.
+Run the first two lookups on every review but a `docsOnly` one, even when the diff looks small: they are how the reviewer finds what a change reaches, and their answers are checked in Step 6.
 
 Call MCP tool: `code_graph_diff`
 Parameters: feature (the branch's name); tmb fills in both commits. On a later round, base and candidate instead (`from` and `to` of the brief's `reviewRange`), and repo in a workspace.

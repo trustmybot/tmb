@@ -397,7 +397,7 @@ Unlike the agents' tools, the command cannot read the code as a task or a featur
 - **The repo.** A workspace needs a repo's name; a project of one repo takes none.
 - **The agent's host.** The one `role_hosts.curator` names, else the host of the session the command runs in, else that of the project's newest planner session, else the one host whose role in `host_roles` is planner. A session whose host is no longer set up in the project is passed over. With several planner hosts it is refused, naming them and `role_hosts.curator`; so it is when `role_hosts.curator` names a host that is not set up.
 - **A frozen project.** The graph is built, and the agent's start is refused with who froze the project and why.
-- **Who may run it.** You, and the planner. A worker's, a reviewer's or a curator's session is refused before anything is built.
+- **Who may run it.** You, also with the Update button of the dashboard's Code Graph page, which runs this command for the repo shown, and the planner. A worker's, a reviewer's or a curator's session is refused before anything is built.
 - **One curator at a time.** While a curator runs in the project, a second `tmb index` starts none, says that one is running and exits 1. A run whose process is gone does not count. When the record names no process of a run, it counts until it [may have stalled](#check-this-machine-and-project).
 - **Ctrl+C** or SIGTERM ends the build or the agent too. What the agent wrote until then stays, and so does the built graph. The agent's run is recorded as stopped, with the cause `canceled`.
 - **Exit code.** 0 when the agent ended well, also when it left entries, or when nothing was out of date; 130 after SIGINT and 143 after SIGTERM; 2 for a usage mistake; 1 for everything else.
@@ -471,10 +471,13 @@ A docs task's close is refused, naming each file, when its change touches a file
 
 | Kind | Types |
 |---|---|
-| Prose | `.md` `.markdown` `.txt` `.rst` `.adoc` |
+| Prose | `.md` `.markdown` `.rst` `.adoc` |
+| Plain text | `.txt` |
 | Data | `.json` `.yaml` `.yml` `.toml` `.csv` `.tsv` |
 | Images | `.png` `.jpg` `.jpeg` `.gif` `.webp` `.svg` |
 | Files with no extension | `LICENSE` `NOTICE` `AUTHORS` `CHANGELOG` `README` `COPYING` |
+
+A feature branch that changes only prose, images and files with no extension gets [the doc review alone](../flows/3_WORKFLOW.md#feature-branch-review); a data file or a plain text file does not count there, as `package.json` and `requirements.txt` change what a project builds.
 
 The extension is the file's last one and the name is matched without regard to case, so `guide.MD` and `License` are allowed. A data file can still change behaviour, such as a CI file or a setting; the reviewer catches that.
 

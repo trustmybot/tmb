@@ -124,7 +124,7 @@ flowchart LR
     B --> C["Parse only the files that changed"]
     C --> D["File summaries, symbols and their edges"]
     D --> E["The lookup is answered from the fresh graph"]
-    U["tmb index, run by the user or the planner"] --> B
+    U["tmb index, run by the user, also with the dashboard's Update button, or by the planner"] --> B
     D --> W["tmb index: one curator renews the areas and concepts out of date"]
 ```
 
@@ -149,7 +149,7 @@ flowchart LR
     S -. "findings noted; scope changes to the user; back to the interrupted step" .-> R1 & R2 & R3
 ```
 
-**Standard or deep review.** The planner picks one while planning and may change it at the later checks. It lives in the planner's instructions (tmb-planning), so it adds no gate the engine enforces and no flow of its own.
+**Standard or deep review.** The planner picks one while planning and may change it at the later checks. It lives in the planner's instructions (tmb-planning), so it adds no gate the engine enforces and no flow of its own. A branch that changes only docs gets [the doc review alone](3_WORKFLOW.md#feature-branch-review), whatever was picked.
 
 ```mermaid
 flowchart LR

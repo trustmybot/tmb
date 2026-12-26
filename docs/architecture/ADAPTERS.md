@@ -207,7 +207,7 @@ Why this way:
 
 **The planner runs one tmb command in its own shell; tmb starts the other host for that role, and records that host's main session, and what the host reports of it, as the run (trustmybot/tmb#802).** Another mix is a host set up as the project's reviewer ([CONFIG.md](CONFIG.md#host_roles)).
 
-The rule of [the section above](#the-planner-starts-every-subagent) stays: the planner decides every start, apart from the curator's when the user runs [`tmb index`](../reference/README.md#renewing-areas-and-concepts), and tmb handles no login. The other host runs under its own user's login, like any command the planner runs.
+The rule of [the section above](#the-planner-starts-every-subagent) stays: the planner decides every start, apart from the curator's when the user runs [`tmb index`](../reference/README.md#renewing-areas-and-concepts), on the command line or with the dashboard's Update button, and tmb handles no login. The other host runs under its own user's login, like any command the planner runs.
 
 | Step | Who |
 |---|---|

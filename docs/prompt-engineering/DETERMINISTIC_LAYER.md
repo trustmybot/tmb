@@ -79,7 +79,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Session start: the planner's role, the open work and the empty settings injected | 2 (injection) |
 | A docs task changes only docs file types; any other file refuses its close | 1 (close) |
 | Every code change goes to a worker | 6 only |
-| The planner's docs task commits pass the same checks and merge gate as code; the reviewer sees them in the same review | 1 (close) + 2 (push) |
+| The planner's docs task commits pass the same checks and merge gate as code; how they are reviewed is in [3_TASKS.md](../flows/3_TASKS.md#docs-task) | 1 (close) + 2 (push) |
 | The main folder never switches onto a branch an open task owns | 6 only; the close reports what changed in the main folder |
 | A skill installs only after the user approves that candidate: `tmb skill install` runs only on a terminal after a typed yes | 1 (command line); the registry is Planned (trustmybot/tmb#112) |
 | The planner's open work restored from the record at each session start | 2 (injection) |
