@@ -4,7 +4,7 @@ export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords,
 export { Avatar } from './Avatar.tsx';
 export { BackButton } from './BackButton.tsx';
 export { EntryRow, hostAndModel, MARKER, MarkerTile, RailEntry, TITLE_LINE } from './EntryRow.tsx';
-export { EntryKind, FoldCard, FoldEntry } from './FoldEntry.tsx';
+export { EntryKind } from './EntryKind.tsx';
 export { entryHref, FoldsProvider, useFold, useFolds } from './folds.tsx';
 export { Facts, joinedFacts } from './Facts.tsx';
 export { deliveryWords, shareLine, taskCount } from './taskWords.ts';

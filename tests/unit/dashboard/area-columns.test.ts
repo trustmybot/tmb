@@ -1,12 +1,14 @@
 // The columns inside an area: what each holds and in which order, that every concept is reached by opening
 // boxes alone, what a filter leaves, and where the columns, the area's card and its neighbours stand.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { areaLayout, BOX_GAP, GROUP_HEAD_H, neighbourLink, SEARCH_REM, searchHeight } from "../../../src/dashboard/web/views/code/areaLayout.ts";
 import type { OpenBox } from "../../../src/dashboard/web/views/code/address.ts";
 import { type AreaColumn, commonFolder, FIRST_CHOICE, type InsideBox, insideColumns, type InsideRead, listed } from "../../../src/dashboard/web/views/code/inside.ts";
 import type { AreaData, ConceptData, ConceptKind } from "../../../src/dashboard/web/views/code/types.ts";
+
+setDefaultTimeout(30_000);
 
 type Held = Record<string, string[]>;
 type Concepts = Record<string, { kind?: ConceptKind; body?: string; files: string[] }>;

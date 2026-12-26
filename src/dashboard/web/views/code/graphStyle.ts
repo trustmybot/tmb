@@ -30,7 +30,6 @@ export const SURFACE = 'bg-(--tmb-graph-node)';
 export const SURFACE2 = 'bg-(--tmb-surface-muted)';
 export const BORDER = 'border-(--tmb-line)';
 export const BORDER2 = 'border-(--tmb-line-strong)';
-export const HOVER = 'hover:bg-(--control-transparent-bgColor-hover) hover:text-fg';
 export const HOVER_BORDER = 'hover:border-(--tmb-teal)/60';
 export const ACCENT_BORDER = 'border-(--tmb-teal)';
 export const EDGE = 'stroke-(--tmb-graph-edge)';
@@ -95,6 +94,8 @@ export const CPAD = 8;
 export const CHEAD = 22;
 export const CGAP = 12;
 export const TOP = 44;
+/** The room between a graph's edge and what stands in it, on the area map and inside an area. */
+export const GRAPH_MARGIN = 12;
 
 /**
  * The focus card's top, level with the first group of either column, and the height on the card

@@ -1,11 +1,12 @@
 // Where the area map's cards stand: in columns from left to right, so that the heaviest links point right.
+import { GRAPH_MARGIN } from './graphStyle.ts';
+
 type Weighed = { from: string; to: string; calls: number; imports: number };
 
 export const CARD_W = 220;
 export const CARD_H = 104;
 const COLUMN_GAP = 74;
 const ROW_GAP = 22;
-const PAD = 12;
 const COLUMNS_MAX = 4;
 
 export const linkWeight = ({ calls, imports }: Pick<Weighed, 'calls' | 'imports'>) => calls + imports;
@@ -90,10 +91,10 @@ export function layoutMap(names: readonly string[], allLinks: readonly Weighed[]
       return users.length === 0 ? null : users.reduce((sum, y) => sum + y, 0) / users.length;
     };
     const placed = column.map((name) => ({ name, middle: middleOfUsers(name) ?? Infinity })).sort((a, b) => (a.middle === b.middle ? 0 : a.middle - b.middle));
-    const top = PAD + (heightOf(rows) - heightOf(column.length)) / 2;
-    placed.forEach(({ name }, row) => at.set(name, { x: PAD + i * (CARD_W + COLUMN_GAP), y: top + row * (CARD_H + ROW_GAP) }));
+    const top = GRAPH_MARGIN + (heightOf(rows) - heightOf(column.length)) / 2;
+    placed.forEach(({ name }, row) => at.set(name, { x: GRAPH_MARGIN + i * (CARD_W + COLUMN_GAP), y: top + row * (CARD_H + ROW_GAP) }));
   });
-  return { at, width: 2 * PAD + count * (CARD_W + COLUMN_GAP) - COLUMN_GAP, height: 2 * PAD + heightOf(rows) };
+  return { at, width: 2 * GRAPH_MARGIN + count * (CARD_W + COLUMN_GAP) - COLUMN_GAP, height: 2 * GRAPH_MARGIN + heightOf(rows) };
 }
 
 type Point = { x: number; y: number };

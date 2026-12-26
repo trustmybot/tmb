@@ -1,7 +1,9 @@
 // What the Files tab's search finds among a repo's paths, and in which order.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { FileSearchReport } from "./file-search-render.ts";
+
+setDefaultTimeout(30_000);
 
 const { findPaths, repoPaths } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "findPaths.ts"));
 

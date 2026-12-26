@@ -1,6 +1,6 @@
 // Where the parts of the area level stand: the area's card between the block of those that use it and the
 // block of those it uses, and to the right a column for the area and for each box open in it.
-import { CHEAD, CPAD } from './graphStyle.ts';
+import { CHEAD, CPAD, GRAPH_MARGIN } from './graphStyle.ts';
 
 /** The width of the card and the two blocks, of a column, and the room at a block's sides its links run in. */
 export const BLOCK_W = 464;
@@ -21,7 +21,6 @@ export const searchHeight = (rem: number) => SEARCH_ABOVE + SEARCH_REM * rem + S
 /** The height of the link at a column's head, and the room kept for the line under its boxes. */
 export const CONNECTIONS_H = 26;
 export const FOOT_H = 44;
-const PAD = 12;
 const LINK_H = 32;
 const SPAN = 64;
 const RAIL_X = 8;
@@ -49,20 +48,20 @@ export type ColumnSize = { rows: number; atMost: number; openAt: number; head: n
 
 /** The layout for so many areas on each side and for these columns. */
 export function areaLayout(usedBy: number, uses: number, columns: readonly ColumnSize[]): AreaLayout {
-  const usedByY = PAD;
+  const usedByY = GRAPH_MARGIN;
   const cardY = usedByY + listHeight(Math.ceil(usedBy / PER_ROW)) + LINK_H;
   const usesY = cardY + CARD_H + LINK_H;
-  let from = { x: PAD + BLOCK_W, y: cardY + CARD_H / 2 };
-  let height = usesY + listHeight(Math.ceil(uses / PER_ROW)) + PAD;
+  let from = { x: GRAPH_MARGIN + BLOCK_W, y: cardY + CARD_H / 2 };
+  let height = usesY + listHeight(Math.ceil(uses / PER_ROW)) + GRAPH_MARGIN;
   const places = columns.map(({ rows, atMost, openAt, head, headings, headingsToOpen }) => {
     const x = from.x + SPAN;
-    const y = Math.max(PAD, from.y - listHeight(Math.min(atMost, LEVEL_ROWS)) / 2);
+    const y = Math.max(GRAPH_MARGIN, from.y - listHeight(Math.min(atMost, LEVEL_ROWS)) / 2);
     const place = { x, y, from, toY: Math.max(from.y, y + CHEAD / 2) };
     from = { x: x + COLUMN_W - CPAD, y: head + headingsHeight(headingsToOpen) + rowMiddle(y, openAt) };
-    height = Math.max(height, y + head + headingsHeight(headings) + listHeight(rows) + FOOT_H + PAD);
+    height = Math.max(height, y + head + headingsHeight(headings) + listHeight(rows) + FOOT_H + GRAPH_MARGIN);
     return place;
   });
-  return { x: PAD, usedByY, cardY, usesY, columns: places, width: (places.at(-1)?.x ?? 0) + COLUMN_W + PAD, height };
+  return { x: GRAPH_MARGIN, usedByY, cardY, usesY, columns: places, width: (places.at(-1)?.x ?? 0) + COLUMN_W + GRAPH_MARGIN, height };
 }
 
 /** The line between the card and the `i`th area of a side: along the block's nearer side, its arrow at the one used. */
