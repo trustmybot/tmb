@@ -204,17 +204,24 @@ export function answeredRunOf(store: Store, questionId: string): string | null {
   return question === null || question.answer === null || store.questions.over(question) !== null ? null : question.runId;
 }
 
-/** What the start of an agent says of the run it opens; for a main session's claim, what its host does not say comes from tmb's own command. */
-function runStart(store: Store, event: TmbEvent): RunStart {
+/** How `session` is billed when tmb started its host with a billing of its own, which pays for the subagents in it too; undefined for any other session. */
+function ownBillingOf(store: Store, session: string | null): Billing | undefined {
+  const claimed = session === null ? null : store.claimedRun(session);
+  return claimed === null ? undefined : store.runs.startOptions(claimed.id)?.billing;
+}
+
+/** What the start of an agent says of the run it opens in `session`; for a main session's claim, what its host does not say comes from tmb's own command. */
+function runStart(store: Store, event: TmbEvent, session: string | null): RunStart {
   const command: RunStart = event.type === "main-agent-prompt" ? askedByCommand(store, event) : {};
   const effort = event.effort !== undefined ? (event.effort ?? undefined) : (command.effort ?? askedEffort(store, event));
   const requestedModel = event.requestedModel ?? command.requestedModel;
   const runner = event.runner ?? command.runner;
+  const billing = event.billing ?? ownBillingOf(store, session);
   return {
     ...(effort === undefined ? {} : { effort }),
     ...(requestedModel === undefined ? {} : { requestedModel }),
     ...(runner === undefined ? {} : { runner }),
-    ...(event.billing === undefined ? {} : { billing: event.billing }),
+    ...(billing === undefined ? {} : { billing }),
     ...(event.resumes === undefined ? {} : { resumedFrom: store.questions.get(event.resumes)!.runId }),
   };
 }
@@ -404,7 +411,7 @@ class EventRules {
     const frozen = this.frozen(`a ${role}'s start`);
     if (frozen !== null) return frozen;
     const openTask = this.createdRunTask(this.event.action);
-    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), billing: billingOf(this.store, this.event.host), ...runStart(this.store, this.event) });
+    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), billing: billingOf(this.store, this.event.host), ...runStart(this.store, this.event, this.session) });
     this.run = runId;
     return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
   }
@@ -435,7 +442,7 @@ class EventRules {
     if (!task) return deny(`No task ${taskId} is in the record.`);
     if (task.state !== IN_PROGRESS) return deny(`Task ${taskId} is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`Task ${taskId}'s worktree ${task.worktree ?? "(none)"} is missing.`);
-    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.store, this.event));
+    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.store, this.event, this.session));
     this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
   }
@@ -488,7 +495,7 @@ class EventRules {
     const frozen = this.frozen("a reviewer's start");
     if (frozen !== null) return frozen;
     for (const earlier of openRunsOf(store, event.host)) if (earlier.featureId === featureId) store.endRun(this.actor, earlier.id, { outcome: STOPPED, cost: null });
-    store.setRunFeature(this.actor, open.id, featureId, runStart(store, event));
+    store.setRunFeature(this.actor, open.id, featureId, runStart(store, event, this.session));
     this.run = open.id;
     return { decision: "allow", reason: `reviewer run ${open.id} is on feature branch ${featureId}` };
   }
@@ -560,7 +567,7 @@ class EventRules {
     const sameTarget = (run: Run) =>
       target.featureId !== undefined ? run.featureId === target.featureId : target.taskId !== undefined && run.featureId === null && run.taskId === target.taskId;
     const earlier = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === host && sameTarget(run);
-    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.store, this.event) }, earlier);
+    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.store, this.event, this.session) }, earlier);
     this.run = runId;
     const names = target.featureId !== undefined ? ` on feature branch ${target.featureId}` : target.taskId !== undefined ? ` on task ${target.taskId}` : "";
     return { decision: "allow", reason: `reviewer run ${runId} started${names}` };

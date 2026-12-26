@@ -560,6 +560,25 @@ describe("a main session its host says was started as a role, which claimed no r
     expect(gateDecisionsOf(store)).toEqual([]);
   });
 
+  test("opens a subagent's run as paid by the key when the session was started so, and by the host's setting otherwise", () => {
+    writeSetting(store, HUMAN, "host_roles", { [HOST]: "planner" });
+    writeSetting(store, HUMAN, "host_billing", { [HOST]: "subscription" });
+    roleCreate(store, PLANNER, { name: "designer", purpose: "Draws.", prompt: "You draw.", permissions: [] });
+    const task = startTask();
+    const billedIn = (options: { billing?: "api" }) => {
+      const hostSessionId = `session-${options.billing ?? "plain"}`;
+      const session = store.openSession({ host: HOST, hostSessionId, role: "worker", billing: "api" });
+      const actor: Actor = { kind: "agent", role: "worker", host: HOST, session };
+      store.bindRunAgent(actor, store.appendRun(actor, { role: "worker", taskId: task.id, billing: "api" }), hostSessionId, `start-${hostSessionId}`, options);
+      return ["reviewer", "designer", "worker"].map((role) => {
+        decide({ type: "before-agent-start", projectDir: project, host: HOST, hostSessionId, role, action: `task_id=${task.id}` });
+        return store.openRuns(role).at(-1)!.billing;
+      });
+    };
+    expect(billedIn({ billing: "api" })).toEqual(["api", "api", "api"]);
+    expect(billedIn({})).toEqual(["subscription", "subscription", "subscription"]);
+  });
+
   test("leaves a subagent's event judged in the role its host names", () => {
     const [task, other] = [startTask(), startTask()];
     expect(decide({ type: "worker-in-folder", projectDir: project, host: HOST, hostSessionId: SESSION, role: "worker", hostAgentId: "agent-1", action: task.worktree, task: other.id, closing: true })).toMatchObject({ decision: "deny", worktreeOwner: task.id });
