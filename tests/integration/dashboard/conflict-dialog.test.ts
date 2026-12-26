@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Dashboard, startDashboard } from "../../../src/dashboard/index.ts";
-import { type Actor, openProjectStore, type RemoteIssueWriter, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { type Actor, openProjectStore, type RemoteIssueWriter, sendPendingChanges, type Store, writeSetting } from "../../../src/engine/index.ts";
 import type { ConflictRun, ConflictStep } from "./conflict-render.ts";
 import { github } from "./github-issue.ts";
 
@@ -336,10 +336,10 @@ describe("a value changed elsewhere while another field is being saved", () => {
 
   beforeEach(() => onRecord((store) => writeSetting(store, HUMAN, "account", "mona")));
 
-  for (const [field, typed, theirs] of [["title", { title: "Mine" }, "Ann's title"], ["body", { body: "Mine" }, "Ann's body"]] as const) {
-    test(`a ${field} typed in the editor is not sent over it: the page says so and keeps what was typed`, async () => {
-      const [open, type, save] = edit(typed);
-      const { last, posts } = await onPage([open!, type!, ...pickAssignee, save!, { shows: "form [role=alert]", text: field }], annChanges({ [field]: theirs }));
+  for (const [field, typed, theirs] of [["title", { title: "Mine" }, "Ann's title"], ["title", { title: "Mine", body: "My body" }, "Ann's title"]] as const) {
+    test(`a ${Object.keys(typed).join(" with a ")} typed in the editor is not sent over it: the page says so and keeps what was typed`, async () => {
+      const steps = edit(typed);
+      const { last, posts } = await onPage([...steps.slice(0, -1), ...pickAssignee, steps.at(-1)!, { shows: "form [role=alert]", text: field }], annChanges({ [field]: theirs }));
       expect(sentFields(posts)).toEqual([["edit", ["assignees"]]]);
       expect(last.form).toContain("Mine");
       expect(last.alerts.join()).toContain(`Changed elsewhere since you were shown it (${field}), so nothing was sent.`);
@@ -380,12 +380,286 @@ describe("a value changed elsewhere while another field is being saved", () => {
 
   test("Close Issue is not sent over a status changed there, and a comment, which replaces nothing, is", async () => {
     const { last, posts } = await onPage(
-      [...pickAssignee, { press: "[data-close-issue]" }, { type: "form textarea.min-h-24", text: "Seen" }, { press: "form.tmb-card button[type=submit]" }, { shows: "[role=alert]", text: "status" }, { shows: "main", text: "1 entry" }],
+      [...pickAssignee, { press: "[data-close-issue]" }, { type: "form textarea.min-h-24", text: "Seen" }, { press: "form.tmb-card button[type=submit]" }, { shows: "[role=alert]", text: "status" }, { shows: "main", text: "2 entries" }],
       annChanges({}, { status: "in_progress", status_category: "started" }),
     );
     expect(sentFields(posts)).toEqual([["edit", ["assignees"]], ["comment", ["body", "kind"]]]);
     expect(last.alerts.join()).toContain("Changed elsewhere since you were shown it (status)");
     expect(onRecord((store) => store.getIssue(issueId)!.state)).toBe("open");
+  });
+});
+
+describe("a body edited in a form that stays open while the issue changes", () => {
+  const TEXT = "One\nTwo\nThree";
+  const MINE = "Mine\nTwo\nThree";
+  const [open, ...typeAndSave] = edit({ body: MINE }) as [ConflictStep, ...ConflictStep[]];
+  const FORM_GONE = { gone: "form textarea.h-40" };
+  let acts: { url: string; stop: () => Promise<void> } | undefined;
+
+  afterEach(async () => {
+    await acts?.stop();
+    acts = undefined;
+  });
+  /** A step at which the test does `work` while the page waits. */
+  const meanwhile = (work: () => unknown): { asksTest: string } => {
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (request) => {
+        // The page's browser first asks by OPTIONS whether it may ask.
+        if (request.method === "GET") await work();
+        return new Response("ok", { headers: { "access-control-allow-origin": "*" } });
+      },
+    });
+    acts = { url: String(server.url), stop: () => server.stop(true) };
+    return { asksTest: acts.url };
+  };
+  const recorded = () => onRecord((store) => store.getIssue(issueId)!);
+  const syncIn = (fields: Record<string, unknown>) => onRecord((store) => store.mirror.updateMirrored(SYNCER, "issue", issueId, fields));
+  const mirrored = () => {
+    remote.change({ body: TEXT });
+    syncIn({ body: TEXT });
+  };
+  const local = () => onRecord((store) => (issueId = store.createIssue(HUMAN, { title: "Local", body: TEXT })));
+  const fieldsOf = (post: ConflictRun["posts"][number]) => {
+    const { updated_at: _, ...fields } = post.body;
+    return fields;
+  };
+
+  test("is merged with another line changed on a mirrored issue meanwhile", async () => {
+    mirrored();
+    const theirs = "One\nTwo\nAnn's";
+    const annChanges = () => (remote.change({ body: theirs }), syncIn({ body: theirs }));
+    const { last, posts } = await onPage([open, meanwhile(annChanges), { shows: "form [role=status]", text: "nothing you typed is lost" }, ...typeAndSave, FORM_GONE]);
+    expect(posts.map(fieldsOf)).toEqual([{ body: MINE, base: { body: TEXT } }]);
+    expect(remote.issue()["body"]).toBe("Mine\nTwo\nAnn's");
+    expect(recorded().body).toBe("Mine\nTwo\nAnn's");
+    expect(last).toMatchObject({ dialog: null, waiting: {}, alerts: [] });
+  });
+
+  test("is merged with another line changed on a local issue meanwhile", async () => {
+    local();
+    const { posts } = await onPage([open, { otherTabEdits: { body: "One\nTwo\nTheirs" } }, ...typeAndSave, FORM_GONE]);
+    expect(posts.map(fieldsOf)).toEqual([{ body: MINE, base: { body: TEXT } }]);
+    expect(recorded().body).toBe("Mine\nTwo\nTheirs");
+  });
+
+  for (const [field, theirs, selector] of [["title", "Theirs", "form label input"], ["milestone", "v1", "form input[list]"]] as const) {
+    test(`is not sent with a ${field} that changed elsewhere, and the form keeps both`, async () => {
+      local();
+      if (field === "milestone") onRecord((store) => store.milestones.createMilestone(HUMAN, { title: "v1", repoId: store.registerRepo(HUMAN, null) }));
+      const typed = field === "title" ? "Mine" : "v2";
+      const { last, posts } = await onPage([open, { otherTabEdits: { [field]: theirs } }, { shows: "form [role=status]", text: `(${field})` }, { type: selector, text: typed }, ...typeAndSave, { shows: "form [role=alert]", text: `(${field})` }]);
+      expect(posts).toEqual([]);
+      expect(last.form).toEqual(expect.arrayContaining([typed, MINE]));
+      expect(recorded()).toMatchObject({ [field]: theirs, body: TEXT });
+    });
+  }
+
+  describe("that opened on the user's own waiting edit", () => {
+    const FIRST = "First\nTwo\nThree";
+    const BOTH = "First\nTwo\nSecond";
+    const saveBoth = edit({ body: BOTH }).slice(1);
+    const waitFirst = [...edit({ title: "First title", body: FIRST }), { shows: "[data-waiting-change=body]" }, open];
+    let isOffline = true;
+    const writer: RemoteIssueWriter = (...asked) => (isOffline ? OUT_OF_REACH(...asked) : remote.writer(...asked));
+    const sync = async () => {
+      isOffline = false;
+      const opened = openProjectStore(project, { create: false });
+      if (!opened.ok) throw opened.error;
+      try {
+        await sendPendingChanges(opened.store, "github.com/o/r", remote.writer);
+      } finally {
+        opened.store.close();
+      }
+    };
+
+    beforeEach(() => {
+      isOffline = true;
+      mirrored();
+    });
+
+    test("shows that value, says so, and a second save keeps the first", async () => {
+      const { views, posts } = await onPage([...waitFirst, { shows: "[data-opened-on-waiting]", text: "(title, body)" }, ...saveBoth, FORM_GONE], writer);
+      expect(views[5]!.form).toEqual(["First title", FIRST, ""]);
+      expect(fieldsOf(posts[1]!)).toEqual({ body: BOTH, base: { body: FIRST } });
+      expect(changesLeft().map(({ field, value }) => [field, value])).toEqual(expect.arrayContaining([["title", "First title"], ["body", BOTH]]));
+      await sync();
+      expect(remote.issue()).toMatchObject({ title: "First title", body: BOTH });
+    });
+
+    test("keeps the first when a sync lands it while the form is open, and a new title goes over the landed one", async () => {
+      const { posts, last } = await onPage([...waitFirst, meanwhile(sync), { gone: "[data-waiting]" }, { type: "form label input", text: "Second title" }, ...saveBoth, FORM_GONE], writer);
+      expect(fieldsOf(posts[1]!)).toEqual({ title: "Second title", body: BOTH, base: { body: FIRST } });
+      expect(remote.issue()).toMatchObject({ title: "Second title", body: BOTH });
+      expect(recorded()).toMatchObject({ title: "Second title", body: BOTH });
+      expect(last).toMatchObject({ waiting: {}, alerts: [] });
+    });
+
+    test("keeps the first and Ann's line when a sync merges them while the form is open", async () => {
+      const annAndSync = async () => (remote.change({ body: "One\nTwo\nThree\nFour\nAnn's" }), sync());
+      const { posts } = await onPage([...waitFirst, meanwhile(annAndSync), { gone: "[data-waiting]" }, ...edit({ body: "First\nTwo of mine\nThree" }).slice(1), FORM_GONE], writer);
+      expect(fieldsOf(posts[1]!)).toEqual({ body: "First\nTwo of mine\nThree", base: { body: FIRST } });
+      expect(remote.issue()["body"]).toBe("First\nTwo of mine\nThree\nFour\nAnn's");
+    });
+
+    test("does not replace a title of theirs that a sync read under the waiting one", async () => {
+      const { posts, last } = await onPage([...waitFirst, meanwhile(() => syncIn({ title: "Ann's" })), { shows: "form [role=status]", text: "(title)" }, { type: "form label input", text: "Second title" }, ...saveBoth, { shows: "form [role=alert]", text: "(title)" }], writer);
+      expect(posts).toHaveLength(1);
+      expect(last.form).toEqual(["Second title", BOTH, ""]);
+    });
+
+    test("does not replace a newer title of the user's own from another tab", async () => {
+      const { posts } = await onPage([...waitFirst, { otherTabEdits: { title: "Newer" } }, { shows: "form [role=status]", text: "(title)" }, { type: "form label input", text: "Second title" }, ...saveBoth, { shows: "form [role=alert]", text: "(title)" }], writer);
+      expect(posts).toHaveLength(1);
+      expect(changesLeft().find(({ field }) => field === "title")!.value).toBe("Newer");
+    });
+  });
+
+  describe("that opened before the user's own newer edit from another tab, which waits", () => {
+    const OTHER = "One\nTwo\nOther tab";
+    const RETITLE: ConflictStep = { type: "form label input", text: "Retitled" };
+    const clash = (...typed: ConflictStep[]): ConflictStep[] => [open, { otherTabEdits: { body: OTHER } }, { shows: "[data-waiting-change=body]" }, ...typed, ...typeAndSave, { shows: DIALOG }];
+    const waits = () => Object.fromEntries(changesLeft().map(({ field, value }) => [field, value]));
+    beforeEach(mirrored);
+
+    test("asks with both texts before anything is sent, and suggests no agent, which cannot read the form", async () => {
+      const { last, posts } = await onPage(clash(), OUT_OF_REACH);
+      expect(posts).toEqual([]);
+      expect(last.dialog).toMatchObject({ only: ["+only in yours: Mine", "+only in yours: Three", "−only in the saved text: One", "−only in the saved text: Other tab"], agentQuestion: "" });
+      expect(last.dialog!.help).not.toContain("agent");
+      expect(last.focus).toBe("Keep the saved text: Body");
+      expect(waits()).toEqual({ body: OTHER });
+    });
+
+    test("Keep mine sends that text over the waiting one, with the title of the same save", async () => {
+      const { posts } = await onPage([...clash(RETITLE), keep("mine", "body"), { gone: DIALOG }, FORM_GONE], OUT_OF_REACH);
+      expect(posts.map(fieldsOf)).toEqual([{ title: "Retitled", body: MINE, base: { body: OTHER } }]);
+      expect(waits()).toEqual({ title: "Retitled", body: MINE });
+    });
+
+    test("keeping the saved text leaves it waiting, and sends the title of the same save", async () => {
+      const { posts } = await onPage([...clash(RETITLE), keep("theirs", "body"), { gone: DIALOG }, FORM_GONE], OUT_OF_REACH);
+      expect(posts.map(fieldsOf)).toEqual([{ title: "Retitled" }]);
+      expect(waits()).toEqual({ title: "Retitled", body: OTHER });
+    });
+
+    test("closed without an answer, the other edit waits, the form keeps what was typed and has the focus, and a new save asks again", async () => {
+      const { views, posts } = await onPage([...clash(), { key: "Escape" }, { gone: DIALOG }, { press: "form button[type=submit]" }, { shows: DIALOG }], OUT_OF_REACH);
+      const closed = views.at(-3)!;
+      expect(closed.form).toEqual(["Mirrored", MINE, ""]);
+      expect(closed.focus).not.toContain("Take back");
+      expect(closed.alerts.join()).toContain("Nothing was saved");
+      expect(posts).toEqual([]);
+      expect(waits()).toEqual({ body: OTHER });
+    });
+
+    test("a third edit made while the dialog asks is asked about too", async () => {
+      const { views, posts } = await onPage([...clash(), { otherTabEdits: { body: "Third" } }, keep("mine", "body"), { shows: DIALOG, text: "The saved text changed again" }, keep("mine", "body"), { gone: DIALOG }, FORM_GONE], OUT_OF_REACH);
+      expect(views.at(-4)!.dialog!.fields["body"]!.theirs).toContain("Third");
+      expect(posts.map(fieldsOf)).toEqual([{ body: MINE, base: { body: "Third" } }]);
+    });
+
+    test("the same text in both is sent without a question", async () => {
+      const { posts } = await onPage([open, { otherTabEdits: { body: MINE } }, { shows: "[data-waiting-change=body]" }, ...typeAndSave, FORM_GONE], OUT_OF_REACH);
+      expect(posts).toHaveLength(1);
+      expect(waits()).toEqual({ body: MINE });
+    });
+
+    test("one that comes to wait between the page's read and its send is asked about when the send is refused as stale", async () => {
+      const otherTab = () => {
+        syncIn({ labels: ["area/tests"] });
+        onRecord((store) => store.pendingChanges.keep(HUMAN, { issueId, field: "body", value: OTHER, base: TEXT, baseUpdatedAt: null, askedAt: "2026-12-25T00:00:00Z", why: null, theirs: null, state: "waiting" }));
+      };
+      const { posts, last } = await onPage([open, RETITLE, { ...meanwhile(otherTab), beforeNextSend: true }, ...typeAndSave, { shows: DIALOG }], OUT_OF_REACH);
+      expect(posts).toHaveLength(1);
+      expect(last.dialog!.fields["body"]!.theirs).toContain("Other tab");
+      expect(waits()).toEqual({ body: OTHER });
+    });
+
+    test("Keep mine that then meets another text on GitHub asks about that one, and its answer sends the whole save", async () => {
+      let isOffline = true;
+      const writer: RemoteIssueWriter = (...asked) => (isOffline ? OUT_OF_REACH(...asked) : remote.writer(...asked));
+      const annChanges = () => {
+        isOffline = false;
+        remote.change({ body: "Ann's\nTwo\nThree" });
+      };
+      const { posts } = await onPage([...clash(RETITLE), meanwhile(annChanges), keep("mine", "body"), { shows: DIALOG, text: "GitHub's value" }, keep("mine", "body"), { gone: DIALOG }, FORM_GONE], writer);
+      expect(fieldsOf(posts[1]!)).toEqual({ title: "Retitled", body: MINE, replace_remote: { body: expect.any(String) } });
+      expect(remote.issue()).toMatchObject({ title: "Retitled", body: MINE });
+      expect(changesLeft()).toEqual([]);
+    });
+  });
+
+  describe("on a local issue where both changed the same line", () => {
+    const THEIRS = "Theirs\nTwo\nThree";
+    const clash = (title?: string): ConflictStep[] => [open, { otherTabEdits: { body: THEIRS } }, { shows: "form [role=status]" }, ...(title === undefined ? [] : [{ type: "form label input", text: title }]), ...typeAndSave, { shows: DIALOG }];
+    beforeEach(local);
+
+    test("asks without naming GitHub, and names both texts", async () => {
+      const { last } = await onPage(clash());
+      const { help, only, fields, agentQuestion } = last.dialog!;
+      expect(help).not.toContain("GitHub");
+      expect(help).not.toContain("agent");
+      expect(agentQuestion).toBe("");
+      expect(help).toContain("the form keeps what you typed");
+      expect(only).toEqual(["+only in yours: Mine", "−only in the saved text: Theirs"]);
+      expect(fields["body"]!.theirs).toStartWith("The text saved here meanwhile");
+      expect(last.focus).toBe("Keep the saved text: Body");
+      expect(recorded().body).toBe(THEIRS);
+    });
+
+    test("Keep mine stores that text and the title of the same save", async () => {
+      const { posts, last } = await onPage([...clash("Retitled"), keep("mine", "body"), { gone: DIALOG }, FORM_GONE]);
+      expect(fieldsOf(posts[1]!)).toEqual({ title: "Retitled", body: MINE, base: { body: THEIRS } });
+      expect(recorded()).toMatchObject({ title: "Retitled", body: MINE });
+      expect(last).toMatchObject({ title: "Retitled", focus: "Edit" });
+    });
+
+    test("keeping the saved text sends the title of the same save and no body", async () => {
+      const { posts } = await onPage([...clash("Retitled"), keep("theirs", "body"), { gone: DIALOG }, FORM_GONE]);
+      expect(fieldsOf(posts[1]!)).toEqual({ title: "Retitled" });
+      expect(recorded()).toMatchObject({ title: "Retitled", body: THEIRS });
+    });
+
+    test("a milestone of the same save is stored with either answer", async () => {
+      onRecord((store) => store.milestones.createMilestone(HUMAN, { title: "v1", repoId: store.registerRepo(HUMAN, null) }));
+      for (const side of ["mine", "theirs"] as const) {
+        local();
+        const [first, ...rest] = clash();
+        await onPage([first!, { type: "form input[list]", text: "v1" }, ...rest, keep(side, "body"), { gone: DIALOG }, FORM_GONE]);
+        expect(recorded()).toMatchObject({ milestone: "v1", body: side === "mine" ? MINE : THEIRS });
+      }
+    });
+
+    test("keeping the saved text sends nothing where only the body was changed", async () => {
+      const { posts } = await onPage([...clash(), keep("theirs", "body"), { gone: DIALOG }, FORM_GONE]);
+      expect(posts).toHaveLength(1);
+      expect(recorded().body).toBe(THEIRS);
+    });
+
+    test("closed without an answer, the form keeps what was typed, and a new save asks again", async () => {
+      const { views, posts } = await onPage([...clash("Retitled"), { key: "Escape" }, { gone: DIALOG }, { press: "form button[type=submit]" }, { shows: DIALOG }]);
+      const closed = views.at(-3)!;
+      expect(closed.form).toEqual(["Retitled", MINE, ""]);
+      expect(closed.alerts.join()).toContain("Nothing was saved");
+      expect(fieldsOf(posts[1]!)).toEqual(fieldsOf(posts[0]!));
+      expect(recorded()).toMatchObject({ title: "Local", body: THEIRS });
+    });
+
+    test("a text saved after the question was shown is asked about anew, and the title still goes with the answer", async () => {
+      const { views, posts } = await onPage([...clash("Retitled"), { otherTabEdits: { body: "Newest\nTwo\nThree" } }, keep("mine", "body"), { shows: DIALOG, text: "The saved text changed again" }, keep("mine", "body"), { gone: DIALOG }, FORM_GONE]);
+      expect(views.at(-4)!.dialog!.fields["body"]!.theirs).toContain("Newest");
+      expect(fieldsOf(posts[2]!)).toEqual({ title: "Retitled", body: MINE, base: { body: "Newest\nTwo\nThree" } });
+      expect(recorded()).toMatchObject({ title: "Retitled", body: MINE });
+    });
+
+    for (const side of ["mine", "theirs"] as const) {
+      test(`a title changed elsewhere while the dialog asks is not replaced by the answer that keeps ${side}`, async () => {
+        const { last } = await onPage([...clash("Retitled"), { otherTabEdits: { title: "Their title" } }, keep(side, "body"), { shows: `${DIALOG} [role=alert]`, text: "nothing was saved" }, { key: "Escape" }, { gone: DIALOG }]);
+        expect(last.form).toEqual(["Retitled", MINE, ""]);
+        expect(recorded()).toMatchObject({ title: "Their title", body: THEIRS });
+      });
+    }
   });
 });
 

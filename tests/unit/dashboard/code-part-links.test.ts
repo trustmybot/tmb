@@ -1,4 +1,4 @@
-// The Code page's part links, Code graph, Areas, Concepts and Databases: each opens its part afresh, carrying only
+// The Code page's part links, Code Graph, Files and Databases: each opens its part afresh, carrying only
 // the repo, never the query string of the page it is on.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
@@ -12,7 +12,7 @@ setDefaultTimeout(30_000);
 // the dashboard's own tsconfig, out of the root typecheck.
 const CODE_VIEW = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "CodeView.tsx");
 
-const PART_LINKS = ["#/code", "#/code/areas", "#/code/concepts", "#/code/databases"];
+const PART_LINKS = ["#/code", "#/code/files", "#/code/databases"];
 
 const global = globalThis as { window?: unknown };
 

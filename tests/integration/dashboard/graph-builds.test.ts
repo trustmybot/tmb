@@ -100,11 +100,11 @@ test("a build of one repo runs in the project folder while the dashboard answers
 });
 
 test("a page opened on a repo with no graph starts its build, and shows the graph once it ends, without a reload", async () => {
-  const steps: RenderStep[] = [{ hash: "#/code?repo=docs", texts: ["2 functions", "From the graph of main"] }];
+  const steps: RenderStep[] = [{ hash: "#/code?repo=docs", texts: ["No areas yet", "From the graph of main"] }];
   const page = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(import.meta.dir, "render-page.ts"), base, JSON.stringify(steps)], { cwd: REPO_ROOT, encoding: "utf8" });
   if (page.status !== 0) throw new Error(`the page did not render: ${page.stderr}`);
   const [shown] = JSON.parse(page.stdout) as RenderedStep[];
-  expect(shown!.reads.filter((read) => read.includes("graph/tree?path=.&repo=docs")).length).toBeGreaterThan(1);
+  expect(shown!.reads.filter((read) => read.includes("graph/area-map?repo=docs")).length).toBeGreaterThan(1);
   expect(await buildOf("docs")).toMatchObject({ state: "succeeded" });
 });
 

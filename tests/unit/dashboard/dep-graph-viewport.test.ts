@@ -1,4 +1,4 @@
-// The dependency graph's viewport: for a file with hundreds of dependents the graph fits above the
+// The file graph's viewport: for a file with hundreds of dependents the graph fits above the
 // floating bottom navigation, its path and controls stay put while the "Used by" and "Uses" columns
 // scroll on their own, no edge points at a row scrolled out of view, a fan of edges into one node
 // stays a soft band by day and by night, each kind of edge has the line its legend entry shows, and a
@@ -27,7 +27,7 @@ beforeAll(async () => {
 
 const token = (name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(SKIN)?.[1]?.trim();
 
-describe("the dependency graph's viewport", () => {
+describe("the file graph's viewport", () => {
   test("is no taller than the window less the bottom navigation's clearance", () => {
     expect(report.sectionClasses).toContain("max-h-(--tmb-graph-viewport)");
     expect(report.viewportToken).toMatch(/^calc\(100dvh - var\(--tmb-dock-clearance\)/);
@@ -121,20 +121,20 @@ describe("a fan of edges into one node", () => {
 });
 
 describe("the focused file's area and concepts", () => {
-  const hrefs = ["#/code/areas?area=engine", "#/code/concepts?concept=Agent+run+lifecycle", "#/code/concepts?concept=One+writer"];
+  const hrefs = ["#/code?area=engine", "#/code?concept=Agent+run+lifecycle", "#/code?concept=One+writer"];
 
   test("are on the focus card, each linked with its whole text as its title", () => {
     const { card } = report;
-    expect(card.text).toContain("Area: engineAgent run lifecycleOne writer(broken)");
+    expect(card.text).toContain("Area: engineAgent run lifecycleOne writer");
     expect(card.links.map((l) => l.href)).toEqual(hrefs);
-    expect(card.links.map((l) => l.title)).toEqual(["engine", "Flow: Agent run lifecycle, steps 3 to 6 of 7", "Rule: One writer, broken"]);
+    expect(card.links.map((l) => l.title)).toEqual(["engine", "Flow: Agent run lifecycle, steps 3 to 6 of 7", "Rule: One writer"]);
     expect(card.icons).toEqual(["octicon-workflow", "octicon-law"]);
     expect(card.height).toBe("140px");
   });
 
   test("have a line each on the card with the kind's icon, two at most, then how many more", () => {
     const flow = ["Agent run lifecycle", "octicon-workflow"];
-    const rule = ["One writer(broken)", "octicon-law"];
+    const rule = ["One writer", "octicon-law"];
     expect(report.cards.map((c) => c.lines.map((l) => [l.text, ...l.icons]))).toEqual([[], [flow], [flow, rule], [flow, rule, ["and 1 more"]], [flow, rule, ["and 2 more"]]]);
   });
 
@@ -143,11 +143,11 @@ describe("the focused file's area and concepts", () => {
     expect(report.cards.map((c) => c.laneHeight)).toEqual(["168px", "190px", "212px", "234px", "234px"]);
   });
 
-  test("are in the side panel with their kind, steps and state by icon and word", () => {
+  test("are in the side panel with their kind by icon and word, and their steps", () => {
     const { panel } = report;
-    expect(panel.text).toContain("Area: engineConcepts:FlowAgent run lifecyclesteps 3 to 6 of 7RuleOne writerbroken");
+    expect(panel.text).toContain("Area: engineConcepts:FlowAgent run lifecyclesteps 3 to 6 of 7RuleOne writer");
     expect(panel.links.map((l) => l.href)).toEqual(hrefs);
-    expect(panel.icons).toEqual(["octicon-workflow", "octicon-law", "octicon-unlink"]);
+    expect(panel.icons).toEqual(["octicon-workflow", "octicon-law"]);
   });
 });
 

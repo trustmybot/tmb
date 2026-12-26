@@ -61,7 +61,7 @@ export function WaitingChanges({ id, detail, onChoose }: { id: string; detail: I
   };
   if (pending.length === 0 && dropped === null) return null;
   return (
-    <section aria-label="Waiting for GitHub" data-waiting="" className="tmb-card mb-4 overflow-hidden">
+    <section aria-label="Waiting for GitHub" data-waiting="" className="tmb-card overflow-hidden">
       <h3 className="border-b border-(--tmb-line) px-4 py-2 text-sm font-semibold">Waiting for GitHub</h3>
       {pending.length > 0 && (
         <ul>

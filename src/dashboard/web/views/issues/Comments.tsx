@@ -1,0 +1,89 @@
+// The Comments container of an issue's page: its description, then its decisions, notes and mirrored comments, each folded to its first line.
+import type { ReactNode } from 'react';
+import type { Row } from '../../api/index.ts';
+import { authorName, Avatar, entryHref, EntryRow, exactCount, MARKER } from '../../shared/index.ts';
+import { firstLine, Label, type LabelVariant, Markdown, RelativeTime } from '../../ui/index.ts';
+import { Section } from '../tasks/index.ts';
+import { openedAt } from './remote.tsx';
+
+const SHORT_NOTE = 90;
+const NO_DESCRIPTION = 'No description provided.';
+const NO_TEXT = 'No text to show';
+
+type Comment = { id: string; kind: ReactNode; author: string; at: unknown; body: string; folds: boolean };
+
+const KIND_NAME: Readonly<Record<string, string>> = { note: 'Note', comment: 'Mirrored comment' };
+
+function Kind({ of, inForce }: { of: Row; inForce: unknown }) {
+  if (of['kind'] !== 'decision') return <Label variant="secondary">{KIND_NAME[String(of['kind'])] ?? String(of['kind'])}</Label>;
+  const isNewest = of['id'] === inForce;
+  const variant: LabelVariant = isNewest ? 'success' : 'secondary';
+  return (
+    <Label data-tour={isNewest ? undefined : 'earlier-decision'} variant={variant}>
+      {isNewest ? 'Newest decision' : 'Earlier decision'}
+    </Label>
+  );
+}
+
+/** Whether a note's first line, as plain text, is all of it, so that there is nothing to open. */
+export const isCompactNote = (row: Row): boolean => {
+  const body = String(row['body'] ?? '').trim();
+  return row['kind'] === 'note' && body.length < SHORT_NOTE && firstLine(body) === body;
+};
+
+const byTime = (a: Row, b: Row) => Date.parse(String(openedAt(a))) - Date.parse(String(openedAt(b))) || (String(a['id']) < String(b['id']) ? -1 : 1);
+
+function CommentEntry({ comment: { id, kind, author, at, body, folds }, issueId, rail }: { comment: Comment; issueId: string; rail: boolean }) {
+  return (
+    <EntryRow
+      data-comment
+      entryId={id}
+      oneLine
+      rail={rail}
+      marker={<Avatar author={author} size={MARKER.avatar} />}
+      summary={
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5">
+          <span data-first-line className={`min-w-0 grow basis-1/2 ${folds ? 'truncate' : 'break-words'}`}>
+            {firstLine(body) || (body.trim() === '' ? NO_DESCRIPTION : NO_TEXT)}
+          </span>
+          <span data-comment-facts className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-muted">
+            {kind}
+            <span className="font-semibold text-fg">{authorName(author)}</span>
+            <a href={entryHref(`issues/${encodeURIComponent(issueId)}`, id)} title="Link to this entry" className="hover:underline" onClick={(e) => e.stopPropagation()}>
+              <RelativeTime value={at} />
+            </a>
+          </span>
+        </span>
+      }
+    >
+      {folds ? <Markdown>{body}</Markdown> : null}
+    </EntryRow>
+  );
+}
+
+/** `children` stand after the entries: the box that adds one. */
+export function Comments({ issue, comments, inForce, children }: { issue: Row; comments: readonly Row[]; inForce: unknown; children: ReactNode }) {
+  const issueId = String(issue['id']);
+  const description = String(issue['body'] ?? '');
+  const entries: Comment[] = [
+    { id: 'description', kind: <Label variant="secondary">Description</Label>, author: String(issue['author'] ?? ''), at: openedAt(issue), body: description, folds: description.trim() !== '' },
+    ...[...comments].sort(byTime).map((row) => ({
+      id: String(row['id']),
+      kind: <Kind of={row} inForce={inForce} />,
+      author: String(row['author']),
+      at: openedAt(row),
+      body: String(row['body'] ?? ''),
+      folds: !isCompactNote(row),
+    })),
+  ];
+  return (
+    <Section title="Comments" total={`${exactCount(entries.length)} ${entries.length === 1 ? 'entry' : 'entries'}`}>
+      <ol>
+        {entries.map((comment, i) => (
+          <CommentEntry key={comment.id} comment={comment} issueId={issueId} rail={i < entries.length - 1} />
+        ))}
+      </ol>
+      {children}
+    </Section>
+  );
+}
