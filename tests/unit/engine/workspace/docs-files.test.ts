@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "../../../../src/engine/workspace/docs-files.ts";
+import { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, isProseOrImage } from "../../../../src/engine/workspace/docs-files.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 
 setDefaultTimeout(30_000);
@@ -27,6 +27,11 @@ describe("the docs task's file types", () => {
     // A leading dot starts a hidden file's name, not an extension.
     expect(isDocsFile(".md")).toBe(false);
     expect(isDocsFile("guide.md.ts")).toBe(false);
+  });
+
+  test("prose, images and the listed names are docs alone; data and code are not", () => {
+    for (const file of ["docs/guide.MD", "notes.txt", "flow.svg", "b.JPG", "LICENSE", "sub/readme"]) expect(isProseOrImage(file)).toBe(true);
+    for (const file of ["package.json", ".github/workflows/ci.yml", "a.yaml", "b.toml", "c.csv", "d.tsv", "src/a.ts", "Makefile", ".md"]) expect(isProseOrImage(file)).toBe(false);
   });
 
   test("the reference lists exactly the engine's types", () => {

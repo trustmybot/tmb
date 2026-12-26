@@ -6,7 +6,7 @@ import path from "node:path";
 import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import { type Feature, type Review, type Store, featureDependencies } from "../../record/index.ts";
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
-import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
+import { isProseOrImage, issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { holdsPush } from "./fold.ts";
 import { ABANDONED, APPROVED, docOf, DONE, FEATURE_OPEN, type OperationContext, PR_OPEN, REVIEW_STRATEGIES } from "./common.ts";
 import { SharedFolders } from "../../workspace/index.ts";
@@ -197,6 +197,22 @@ function baseMergesIn(dir: string, from: string, to: string, base: string): Base
 function filesChanged(dir: string, from: string, to: string): string[] {
   const diff = runGit(dir, ["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", from, to, "--"]);
   return diff.ok ? diff.stdout.split("\n").filter((file) => file !== "") : [];
+}
+
+/**
+ * Whether `feature` changes only docs at `tip`: its diff from the base commit it holds is not empty, and every path in it
+ * is prose or an image. Its review is then the doc review alone. False when git cannot say what changed.
+ */
+export function docsOnlyAt(store: Store, dir: string, feature: Feature, tip: string): boolean {
+  let base: string;
+  try {
+    base = heldBaseOf(store, dir, feature, tip, "what it changes is not known");
+  } catch (error) {
+    if (error instanceof HandlerError) return false;
+    throw error;
+  }
+  const files = filesChanged(dir, base, tip);
+  return files.length > 0 && files.every(isProseOrImage);
 }
 
 /**

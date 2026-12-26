@@ -2,9 +2,11 @@
 
 Read from the tmb-planning skill, Steps 1, 5, 9 and 12. You pick how a change is reviewed while you plan it, before `task_start`, and say why. The user's explicit ask wins. Standard and deep need no permission. A panel, one reviewer on each host set up, each answering the others, and then your ruling, needs the user's yes each time.
 
+**A branch that changes only docs, prompts, skills or images gets the doc review alone**, whatever was picked: no code review, no system review, no tests and no doc review of your own before it. Open the review as usual ("Open the review"): the brief says `docsOnly`, and the reviewer does the doc review. One file of any other type, a data file such as `package.json` included, brings the picked review back at the next tip. For every other branch:
+
 | | Standard review | Deep review |
 |---|---|---|
-| For | A bug fix, a docs change, an established pattern | A long-lived feature branch, any change to the workflow or the core design whatever its size, or a risk below |
+| For | A bug fix, an established pattern | A long-lived feature branch, any change to the code of the workflow or the core design whatever its size, or a risk below |
 | tmb-code-review, by the reviewer | The diff and its direct callers | The whole branch, callers at any depth, how the tasks meet; start the reviewer at high effort where the host lets you |
 | tmb-doc-review, by you | The automatic check of the changed lines | The rules the change touches, on every page that states one, before the reviewer starts |
 | Tests tmb runs, as the project's `pr_tests` names them | Its `command` | That, then `deep`; a panel then runs `panel` too |
@@ -32,7 +34,7 @@ Every review, standard, deep or panel, opens with your `feature_brief` call with
 Change it as the work turns out. Note the new one and why on the issue with `issue_note`, and open the review again under it: at the same tip only the tests it adds run. The brief then shows a stricter one in `review.opened`, and the reviewer goes by the brief. A lower one takes back only a raise of yours: a task's stricter pick stays, whatever the reviewer's prompt says. Raised to deep after a verdict: ask the reviewer there to judge the whole branch again, since a later round reads only the new commits and what a carried checklist item names.
 
 ## Run a panel
-For a change whose miss would cost far more than several reviews. Ask the user first, naming the branch, the hosts and the cost: one whole review per host, a shorter run per host to answer the others, and another review after any fix. When `pr_tests` has no `panel` part, tell the user before their yes which tests will run, or that none will, and that this setting names them. It takes at least two hosts set up, every task on the branch closed and the base merged in. An earlier pass at the tip keeps covering it until your ruling: open or merge no pull request meanwhile. `task_start`'s `review` stays standard or deep; the doc and system reviews go as in a deep one.
+For a change whose miss would cost far more than several reviews. Ask the user first, naming the branch, the hosts and the cost: one whole review per host, a shorter run per host to answer the others, and another review after any fix. When `pr_tests` has no `panel` part, tell the user before their yes which tests will run, or that none will, and that this setting names them. It takes at least two hosts set up, every task on the branch closed and the base merged in. An earlier pass at the tip keeps covering it until your ruling: open or merge no pull request meanwhile. `task_start`'s `review` stays standard or deep; the doc and system reviews go as in a deep one, except on a `docsOnly` branch.
 
 1. Call MCP tool: `issue_note`
    Parameters: issue_id, kind `decision`, body (the user's yes to this panel: the branch, the commit, the hosts)

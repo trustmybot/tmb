@@ -30,7 +30,7 @@ tmb checks the outcome at these three gates and watches no step in between ([PRI
 | **Topic** | A body of related work one planner session carries from start to end |
 
 - **Example 1.** The user asks for a light and a dark theme. That goal is one issue. The planner splits it into three tasks: the colour tokens, the toggle, and saving the choice.
-- **Example 2.** A task is one of two kinds. A worker implements a **code task** ([3.1](#31-task)). The planner writes a **docs task**, a docs or prompts change, itself ([Docs task](#docs-task)). Both end in the same review, merge gate and retry paths.
+- **Example 2.** A task is one of two kinds. A worker implements a **code task** ([3.1](#31-task)). The planner writes a **docs task**, a docs or prompts change, itself ([Docs task](#docs-task)). Both end in the review of their feature branch, the merge gate and the same retry paths.
 
 ## Quality layers
 
@@ -160,7 +160,7 @@ The marks are kept in the task's spec beside its criteria. `task_brief`, `tmb ta
 | Name the kind | planner | The planner judges whether a change is docs. A project declares no list of docs paths: such a list is wrong for the next project and the next file |
 | Author | planner | The planner writes in the task's worktree. No edit is refused on the way |
 | Close | engine | 3.1's checks, plus a check by file type: only prose, data and image types on a fixed list, and files with no extension such as a licence, may change. A type the list does not name counts as code. tmb does not read the file to guess. The list is in the [reference](../reference/README.md#what-a-docs-task-may-change) |
-| Review | reviewer | Seen in the same review as the code tasks. The engine cannot tell whether a config or data change alters behaviour; a docs task that did is a blocking finding |
+| Review | reviewer | On a branch with a code task, seen in the same review. A branch that changes only docs, prompts, skills or images gets [the doc review alone](3_WORKFLOW.md#feature-branch-review). The engine cannot tell whether a config or data change alters behaviour; a docs task that did is a blocking finding |
 
 - **Example 1.** A check fails at close. The task stays in progress: the planner fixes and closes again.
 - **Example 2.** The commit touches a file that is not a docs type. The close is refused and names the file. The code part becomes a code task for a worker.
@@ -209,7 +209,7 @@ Every failure and its path, in the order a task meets them:
 | Merge or rebase conflict | The step is undone and names the files; the task stays in progress until settled |
 | Review fail | The planner starts one fix task per root cause on the branch, naming each blocking finding it covers; the new tip is reviewed again |
 | A reviewer ends with no verdict: an item of the review's checklist could not be done, and nothing blocks | The planner removes what stopped it and starts the reviewer again, naming the item, or asks the user for a waiver |
-| Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass on a tip that lacks the base is refused, except a panel's ruling, and with a `command` in `pr_tests` a waiver too. A conflict is settled in a task |
+| Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass on a tip that lacks the base is refused, except a panel's ruling, and a waiver too when it runs the `command` of `pr_tests`. A conflict is settled in a task |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
 | A check or a comment fails an open pull request | The planner starts fix tasks on the branch, each naming [its cause](#why-a-task-is-rework). The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort, after the user's yes unless the project's account wrote it ([3.5](#35-pull-request-comment-triage)) |
 | Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it |

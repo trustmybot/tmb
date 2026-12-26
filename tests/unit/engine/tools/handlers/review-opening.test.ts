@@ -393,8 +393,8 @@ describe("tests of each strategy's own", () => {
     for (const part of REVIEWS) commitFile(project, `${part}.xml`, report(base[part] ?? { [part]: "passed" }));
     commitFile(project, "suite.test.ts");
     featureStart(store, HUMAN, { name: FEATURE }, context());
-    const task = startTask(["work.txt"], { feature: FEATURE, review: pick, review_reason: "its risk" });
-    commitFile(task.worktree, "work.txt");
+    const task = startTask(["work.ts"], { feature: FEATURE, review: pick, review_reason: "its risk" });
+    commitFile(task.worktree, "work.ts");
     for (const [part, outcomes] of Object.entries(atTip)) commitFile(task.worktree, `${part}.xml`, report(outcomes));
     await taskClose(store, WORKER, allDone(store, task.id), context());
     writeSetting(store, HUMAN, "pr_tests", { ...(parts.includes("standard") ? suite("standard") : {}), ...(parts.includes("deep") ? { deep: suite("deep") } : {}), ...(parts.includes("panel") ? { panel: suite("panel") } : {}) });
@@ -665,5 +665,114 @@ describe("tests of each strategy's own", () => {
     const { tests } = await open("standard");
     expect(tests!.results).toMatchObject([{ failingOnBoth: ["suite.test.ts > waves"], failingSkippedOnBase: ["suite.test.ts > greets"] }]);
     expect(tests!.means).toContain("skipped on the base");
+  });
+});
+
+describe("a branch that changes only docs", () => {
+  const SUITES = ["standard", "deep", "panel"];
+  /** Lands `files` in one task on the feature branch, picked for a deep review. */
+  async function land(files: Record<string, string>): Promise<void> {
+    const task = startTask(Object.keys(files), { feature: FEATURE, review: "deep", review_reason: "it changes a workflow" });
+    for (const [file, text] of Object.entries(files)) commitFile(task.worktree, file, text);
+    await taskClose(store, WORKER, allDone(store, task.id), context());
+  }
+  /** A branch of prose, a prompt and an image, on a base with code, where every strategy has tests. */
+  async function docsBranch(): Promise<void> {
+    commitFile(project, "suite.test.ts");
+    commitFile(project, "results.xml", report({ greets: "passed" }));
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    await land({ "docs/guide.md": "a guide\n", "prompts/roles/worker/ROLE.md": "a role\n", "docs/flow.svg": "<svg/>\n", LICENSE: "a licence\n" });
+    const suite = { command: command(), report: "out.xml" };
+    writeSetting(store, HUMAN, "pr_tests", { ...suite, deep: suite, panel: suite });
+  }
+  const SHORT = [
+    "1. Every task's spec and every file of the range read",
+    "2. The doc findings judged, and each changed doc, prompt or skill page checked for a contradiction, a gap or drift",
+    "3. Each finding given a file, a line, a scenario and a class",
+  ];
+  const DOC_REVIEW = { text: expect.stringContaining("doc review alone"), blocking: false };
+
+  for (const review of ["standard", "deep"]) {
+    test(`${review}: opens and passes with no suite run, on a brief that says it is a doc review with the short checklist`, async () => {
+      await docsBranch();
+      const opened = await open(review);
+      for (const each of [opened, await brief(reviewer())]) {
+        expect(each).toMatchObject({ docsOnly: true, docsOnlyMeans: expect.stringContaining("the doc review alone"), checklist: SHORT });
+        expect(each.tests).toEqual({ results: [], noCleanResult: [], noTestsSet: [], means: expect.stringContaining("changes only docs") });
+      }
+      expect(startsOf(opened).length).toBeGreaterThan(0);
+      const passed = await hand();
+      expect(passed).toMatchObject({ covered: true, review: { findings: [DOC_REVIEW] } });
+      expect(runs()).toBe(0);
+    });
+  }
+
+  test("is not covered until a reviewer passes it, and the planner's own pass is refused", async () => {
+    await docsBranch();
+    expect(await open("standard")).toMatchObject({ covered: false, coveredBy: null });
+    const own = reviewRecord(store, PLANNER, { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(SHORT) }, context());
+    expect((await asyncRefusal(() => own)).message).toContain("recorded by the reviewer");
+    await hand();
+    const covered = await brief(PLANNER);
+    expect(covered).toMatchObject({ covered: true, coveredBy: "review" });
+    expect(covered.reviews.at(-1)!.findings).toEqual([DOC_REVIEW]);
+  });
+
+  test("a waiver and a panel with its ruling run no suite either, and each report has the short checklist", async () => {
+    await docsBranch();
+    await featureWaive(store, HUMAN, { feature: FEATURE, reason: "trivial" }, context());
+    await open("panel");
+    expect((await brief(reviewer(A))).checklist).toEqual(SHORT);
+    for (const host of [A, B]) await hand(host);
+    const { checklist, docsOnly } = await brief(PLANNER);
+    expect(docsOnly).toBe(true);
+    const ruling = await reviewRecord(store, PLANNER, { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, context());
+    expect(ruling).toMatchObject({ covered: true, review: { findings: [{ text: expect.stringContaining("Panel review") }, DOC_REVIEW] } });
+    expect(runs()).toBe(0);
+  });
+
+  test("a later round keeps the item on the last fail and what it left undone", async () => {
+    await docsBranch();
+    store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id });
+    const marks = doneMarks(SHORT).map((mark) => (mark.item === 2 ? { item: 2, done: false, note: "no time" } : mark));
+    await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["docs/guide.md:1 wrong"], checklist: marks }, context());
+    await land({ "docs/guide.md": "a better guide\n" });
+    expect((await brief(reviewer())).checklist).toEqual([
+      SHORT[0]!,
+      "2. Each blocking finding of the last fail checked as fixed",
+      expect.stringContaining("3. Left undone by the last fail"),
+      SHORT[1]!.replace("2.", "4."),
+      SHORT[2]!.replace("3.", "5."),
+    ]);
+  });
+
+  for (const [what, file, text] of [["code", "src/a.ts", "export {};\n"], ["data", "package.json", "{}\n"]] as const) {
+    test(`one ${what} file brings the picked review back, with its tests and its whole checklist, also after a pass`, async () => {
+      await docsBranch();
+      await open("deep");
+      await hand();
+      await land({ [file]: text });
+      await land({ "docs/more.md": "more\n" });
+      expect((await brief(PLANNER)).tests!.noCleanResult).toEqual(SUITES as never);
+      const opened = await open("standard");
+      expect(opened).not.toHaveProperty("docsOnly");
+      expect(opened).not.toHaveProperty("docsOnlyMeans");
+      expect(opened.tests!.results.map(({ strategy }) => strategy)).toContain("deep");
+      expect(opened.checklist!.join("\n")).toContain("The callers and tests of each changed symbol");
+      expect(opened.checklist).toHaveLength(9);
+      expect(runs()).toBeGreaterThan(0);
+      expect((await hand()).review.findings).toEqual([]);
+    });
+  }
+
+  test("a code file renamed to a doc, or no change at all, makes no docs-only branch", async () => {
+    commitFile(project, "old.ts", "a long enough line to be seen as a rename\n");
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    expect(await brief(PLANNER)).not.toHaveProperty("docsOnly");
+    const task = startTask(["old.ts", "new.md"], { feature: FEATURE });
+    git(task.worktree, "mv", "old.ts", "new.md");
+    git(task.worktree, "commit", "-qm", "rename");
+    await taskClose(store, WORKER, allDone(store, task.id), context());
+    expect(await brief(PLANNER)).not.toHaveProperty("docsOnly");
   });
 });
