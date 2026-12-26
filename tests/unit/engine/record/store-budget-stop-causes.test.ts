@@ -3,7 +3,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { openStore, SCHEMA_VERSION, type Store, STOP_CAUSES } from "../../../../src/engine/record/index.ts";
-import { dbPath, expectRebuildEqual, EVENTS_SQL, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "./store-fixtures.ts";
+import { dbPath, downgradeQuestionsToV69, expectRebuildEqual, EVENTS_SQL, openTestStore, peek, PLANNER, snapshot, useStoreFixture, WORKER } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -21,6 +21,7 @@ test("a v68 record keeps its rows and events, and takes the two new stop causes,
   const read = (db: Database) => ({ rows: snapshot(db), events: db.query(EVENTS_SQL).all() });
   const before = peek(read);
   const db = new Database(dbPath);
+  downgradeQuestionsToV69(db);
   db.run("PRAGMA user_version = 68");
   db.close();
 

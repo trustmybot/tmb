@@ -133,6 +133,8 @@ export type { PullRequestLinkSource } from "./values.ts";
 export type { NewPassedCheck } from "./passed-checks.ts";
 export { changeField, changeLabel, type FieldValue, isLive, isReplaced, isSending, isUnderWay, mayBecome, mayHaveLanded, type NewPendingChange, type PendingChange, type PendingChangeUpdate, REPLACED, SENDING_MS, type StateWithStatus } from "./pending-changes.ts";
 export type { RemoteGuard } from "./remote-guards.ts";
+export type { Question, QuestionOver } from "./questions.ts";
+export { ANSWERED_BY, type AnsweredBy } from "./values.ts";
 export { LIVE_PENDING_CHANGE_STATES, PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts";
 export type { PullRequestReview } from "./pull-request-reviews.ts";
 export type { FirstRelease, ReleaseLists, RemoteRelease, RemoteTag } from "./releases.ts";

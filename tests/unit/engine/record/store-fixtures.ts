@@ -117,8 +117,15 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
+/** Turns a current database back into what version 69 stored: no question of a run, in rows or in events. The caller sets the user_version. */
+export function downgradeQuestionsToV69(db: Database): void {
+  db.run("DROP TABLE questions");
+  rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'question'"));
+}
+
 /** Turns a current database, on whose feature branches no review was opened, back into what version 67 stored: none has the column. The caller sets the user_version. */
 export function downgradeOpenedReviewToV67(db: Database): void {
+  downgradeQuestionsToV69(db);
   db.run("ALTER TABLE features DROP COLUMN opened_review");
 }
 
@@ -175,8 +182,8 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** What the upgrades to versions 54, 56, 57, 58 and 67 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account and no change that waits. */
-export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [] };
+/** What the upgrades to versions 54, 56, 57, 58, 67 and 70 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits and no question. */
+export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], questions: [] };
 
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };

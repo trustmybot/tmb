@@ -1111,14 +1111,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 69` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 70` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `questions`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
@@ -1157,6 +1157,7 @@ erDiagram
     features |o--o{ runs : "reviewed by"
     tasks ||--o{ check_runs : "checked by"
     runs |o--o{ reviews : "wrote"
+    runs ||--o{ questions : "asked"
     features |o--o{ reviews : "judged"
     tasks |o--o{ reviews : "judged"
     reviews |o--o{ reviews : "carried from"
@@ -1218,7 +1219,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `question`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created`, `updated` or `accounts_named` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -1757,7 +1758,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `task_id` | TEXT | nullable | FK → `tasks.id` |  |
 | `feature_id` | TEXT | nullable | FK → `features.id`, for a branch review |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL on a run older than the session record, or started where the host gave no session id |  |
-| `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped. NULL on a run from before version 25 |  |
+| `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped; for a run that continues a conversation with [an answer](#questions), the run that asked. NULL on a run from before version 25 |  |
 | `role` | TEXT | NOT NULL | `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine; the planner's turns are no run ([§5](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)). A created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any. Its stop whose prompt names a task in the record, in any state, ends its host's one open run of it on that task, or, with none there, its one open run naming no task; a stop naming no task, and a failed start, end the one run of it its host has open. With several candidates none is ended |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
 | `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` holds only what the host reported the run ran on, exactly as reported: no list of models is consulted and no id is rewritten. It is NULL when the run opens, whatever the start asked for, and set at the run's stop to the model its transcript shows did most of the work: the one with the most output tokens, the first by name on a tie. A stop with no transcript evidence (no cost, a usage source other than `transcript`, or no models) sets nothing, so a run that ended without a transcript keeps it NULL, unless its `host_report` names one; a later stop of a reopened run applies the same rule. A message Claude Code marks `<synthetic>` names no model. Before this rule a start wrote the name it asked for here. The upgrade to version 48 corrected each ended run that held `opus`, `sonnet`, `haiku` or `fable`: `model` became the one its `cost` shows did most of the work, by the same rule whatever its usage source, or NULL when the cost names no exact model. A run still open then was left for its own stop. Both NULL on a run from before version 28 |  |
@@ -1811,6 +1812,29 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 
 - **Example.** The planner's session is on one vendor's host and the worker runs on a local model. The run's `host` and `runner` say so from its start and its `model` from its stop; the session's row does not change.
 - **Edge case.** A worker starts with `sonnet` asked for, and its host dies before any stop. Its `requested_model` is `sonnet` and its `model` stays NULL: no one reported what it ran on.
+
+#### `questions`
+
+**One row per question a role asked the planner in the middle of its run, with its answer (trustmybot/tmb#1167).** [How a role asks and goes on](ADAPTERS.md#a-role-that-asks-a-question). The row is made when the role asks and changes once, when the planner answers. The run that goes on with the answer is a run of its own, whose `resumed_from` is the run that asked, in the same session. A run has at most one question with no answer. The table is local: no question is synced or in the dashboard's data.
+
+| Column | Type | Null | Holds and constraints | Planned |
+|---|---|---|---|---|
+| `id` | TEXT | PK | What `tmb role start <role> --resume` takes |  |
+| `run_id` | TEXT | NOT NULL | FK → `runs.id`. The run that asked |  |
+| `question` | TEXT | NOT NULL | The role's own words. CHECK not blank |  |
+| `options` | TEXT | nullable | A JSON list of the answers it offered; NULL when it offered none. CHECK `options IS NULL OR json_valid(options)` |  |
+| `recommended` | TEXT | nullable | The answer it recommends; NULL when it recommends none |  |
+| `asked_at` | TEXT | NOT NULL |  |  |
+| `answer` | TEXT | nullable | The answer, given to the role as its next prompt. CHECK not blank |  |
+| `answered_by` | TEXT | nullable | [ENUMS.md](../contributing/ENUMS.md#questionsanswered_by--who-gave-an-answer). `answer`, `answered_by` and `answered_at` are set together, by CHECK |  |
+| `answered_at` | TEXT | nullable |  |  |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |  |
+
+A question waits until its run was continued with the answer. It waits for nothing any more once its task left `in_progress`, its feature branch closed, a verdict or a waiver was recorded on that branch after it was asked, or a newer run of the role took the same task or branch over. That is worked out when it is read and never stored.
+
+- **Example.** A worker asks which of two names to use and ends its turn. The planner answers, and the worker's conversation goes on in a second run, linked to the first.
+- **Edge case.** The planner starts a new worker on the task instead. The question is over, though it has no answer.
+- **Edge case.** A created role's run names no task and no feature branch, so no later run of the role is taken for its successor: its question waits until it is answered.
 
 #### `check_runs`
 
@@ -2121,6 +2145,8 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_runs_task` | `runs` | `task_id, id` | no |
 | `idx_tasks_session`, `idx_runs_session` | `tasks`, `runs` | `session_id, id` | no |
 | `idx_tasks_doc` | `tasks` | `doc_id, id` | no |
+| `idx_questions_run` | `questions` | `run_id, id` | no |
+| `idx_questions_open` | `questions` | `run_id` | yes |
 | `idx_runs_extension` | `runs` | `extension_id, id` | no |
 | `idx_extensions_identity` | `extensions` | `kind`, `name` and `COALESCE(source, '')`, so a NULL source is one value | yes |
 | `idx_check_runs_task` | `check_runs` | `task_id, id` | no |

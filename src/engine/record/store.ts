@@ -56,6 +56,7 @@ import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests,
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { PendingChangeRepository } from "./pending-changes.ts";
+import { QuestionRepository } from "./questions.ts";
 import { RemoteGuardRepository } from "./remote-guards.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import type { UsualDuration } from "./run-durations.ts";
@@ -109,6 +110,8 @@ export class Store {
   readonly tasks: TaskRepository;
   readonly features: FeatureRepository;
   readonly runs: RunRepository;
+  /** The questions roles asked the planner in the middle of a run (trustmybot/tmb#1167). */
+  readonly questions: QuestionRepository;
   readonly reviews: ReviewRepository;
   readonly settingChanges: SettingChangeRepository;
   readonly roleChanges: RoleChangeRepository;
@@ -153,6 +156,7 @@ export class Store {
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
     this.runs = new RunRepository(this.log, this.prices);
+    this.questions = new QuestionRepository(this.log);
     this.reviews = new ReviewRepository(this.log);
     this.settingChanges = new SettingChangeRepository(this.log);
     this.roleChanges = new RoleChangeRepository(this.log);
