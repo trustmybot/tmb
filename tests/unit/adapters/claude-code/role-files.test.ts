@@ -615,8 +615,8 @@ describe("roleCommand", () => {
   describe("on a local model server", () => {
     const SERVER = "http://127.0.0.1:11434";
     const LIST_FLAGS = new Set(["--add-dir", "--mcp-config", "--tools", "--disallowedTools", "--allowedTools"]);
-    const WORKER_TOOLS = ["task_brief", "task_close", "code_graph_find", "code_graph_symbol"];
-    const REVIEWER_TOOLS = ["feature_brief", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"];
+    const WORKER_TOOLS = ["task_brief", "task_history", "task_close", "code_graph_find", "code_graph_symbol"];
+    const REVIEWER_TOOLS = ["feature_brief", "task_history", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"];
 
     function flagCount(argv: readonly string[], flag: string): number {
       return argv.filter((arg) => arg === flag).length;
@@ -659,7 +659,7 @@ describe("roleCommand", () => {
       expect(unsetEnvPrefixes).toEqual(["ANTHROPIC_"]);
       const workerPrompt = flagValue(argv, "-p");
       expect(workerPrompt).toBe(
-        `task_id=1\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
+        `task_id=1\n\nDo the whole task now, without asking anything except with mcp__tmb__question_ask. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_history, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need.`,
       );
       expect(workerPrompt?.split("\n")[0]).toBe("task_id=1");
       expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
@@ -731,7 +731,7 @@ describe("roleCommand", () => {
       expectSafeListFlags(argv);
       const reviewerPrompt = flagValue(argv, "-p");
       expect(reviewerPrompt).toBe(
-        `feature=feat/x\n\nDo the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
+        `feature=feat/x\n\nDo the whole review now, without asking anything except with mcp__tmb__question_ask. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__task_history, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact, mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
       );
       expect(reviewerPrompt?.split("\n")[0]).toBe("feature=feat/x");
       expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);
@@ -787,7 +787,7 @@ describe("roleCommand", () => {
       expectSafeListFlags(argv);
       const designerPrompt = flagValue(argv, "-p");
       expect(designerPrompt).toBe(
-        `agent=designer\nDraw it.\n\nDo the whole work now, without asking anything. On each call to a tool of tmb's, pass role "designer". Leave out each optional input of a tool that you do not need.`,
+        `agent=designer\nDraw it.\n\nDo the whole work now, without asking anything except with mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "designer". Leave out each optional input of a tool that you do not need.`,
       );
       expect(designerPrompt?.split("\n")[0]).toBe("agent=designer");
       expect(flagValue(argv, "--model")).toBe(LOCAL_RUN.model);

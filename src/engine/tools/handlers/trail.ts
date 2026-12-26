@@ -1,13 +1,14 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, AmountLine, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckWork, MissingAmount, ModelUsage, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
+import type { Actor, AmountLine, AnsweredBy, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckWork, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
-import { runsHiddenFrom } from "./panel-review.ts";
+import { requireShownTo, runsHiddenFrom } from "./panel-review.ts";
+import { questionText, type QuestionText, questionView, type QuestionView, shownTexts } from "./questions.ts";
 import { requireTask } from "./task-brief.ts";
 import { marksOf, storedSpec } from "./task-checklist.ts";
 import { TextWithholder } from "./withhold.ts";
@@ -63,6 +64,8 @@ export type RunView = {
   /** Why a stopped run stopped, when tmb knows, and in what words. */
   stopCause: Run["stopCause"];
   stopDetail: string | null;
+  /** The question it asked, with its answer or what it waits for; absent when it asked none. */
+  question?: QuestionView;
   /** Where its tokens came from; null on a run that ended without a stop, or before tmb measured it. */
   usageSource: Run["usageSource"];
   toolCalls: number | null;
@@ -98,9 +101,10 @@ function stallViews(store: Store, runs: readonly Run[], context: OperationContex
   );
 }
 
-function runView(run: Run): RunView {
+function runView(store: Store, run: Run, tmbCommand?: readonly string[]): RunView {
   // A run `tmb migrate` brought over from the old plugin holds a flat cost, not the array the type claims.
   const cost = runCostOf(run.cost);
+  const question = store.questions.ofRun(run.id);
   return {
     id: run.id,
     role: run.role,
@@ -120,6 +124,7 @@ function runView(run: Run): RunView {
     resumedFrom: run.resumedFrom,
     stopCause: run.stopCause,
     stopDetail: run.stopDetail,
+    ...(question === null ? {} : { question: questionView(store, question, tmbCommand) }),
     usageSource: run.usageSource,
     toolCalls: run.toolCalls,
     tools: run.tools,
@@ -144,7 +149,8 @@ export function runList(store: Store, actor: Actor, input: unknown, context?: Op
   const stalls = state === "stale" ? stallViews(store, page.runs, context) : null;
   const runs = page.runs.map((run) => {
     const stall = stalls?.get(run.id);
-    return stall === undefined ? runView(run) : { ...runView(run), stall };
+    const view = runView(store, run, context?.tmbCommand);
+    return stall === undefined ? view : { ...view, stall };
   });
   const next = offset + runs.length;
   if (next >= page.total) return { runs, total: page.total };
@@ -275,7 +281,10 @@ export function failedCheckList(store: Store, _actor: Actor, input: unknown): Fa
 
 export const taskHistorySchema: InputSchema = {
   type: "object",
-  properties: { id: { type: "string", description: "The task's id.", pattern: RECORD_ID } },
+  properties: {
+    id: { type: "string", description: "The task's id; or a question's, for its text and answer whole.", pattern: RECORD_ID },
+    offset: { type: "integer", description: "How many entries of the trail to skip, or characters of the question's text, to read on.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+  },
   required: ["id"],
   additionalProperties: false,
 };
@@ -296,7 +305,7 @@ export type CheckCommandView = {
  * One step of a task's trail. `what` says which: its start; a change (with the unfinished items of
  * the checklist, when a close was refused for them), a close (its state then,
  * with the commit) or an abandon (with the reason); the backup push after a close; a check run, which
- * is a close attempt; an agent run on it; a review verdict or a waiver of its commit; a denial by
+ * is a close attempt; an agent run on it; a question such a run asked, with its answer once it has one; a review verdict or a waiver of its commit; a denial by
  * the gate that names it; a task started to replace it.
  */
 export type TrailEntry =
@@ -315,6 +324,7 @@ export type TrailEntry =
       commands: CheckCommandView[];
     }
   | { what: "run"; at: string; by: Actor; id: string; role: string; endedAt: string | null; outcome: string | null }
+  | { what: "question"; at: string; by: Actor; id: string; run: string; question: string; options?: string[]; recommended?: string; answer: string | null; answeredBy: AnsweredBy | null; answeredAt: string | null; cut?: string }
   | { what: "review"; at: string; by: Actor; id: string; verdict: string; commit: string | null; findings: unknown[] }
   | { what: "waiver"; at: string; by: Actor; id: string; commit: string; reason: string }
   | { what: "gate_denial"; at: string; by: Actor; id: string; event: string; reason: string }
@@ -326,8 +336,8 @@ type FailedCheckRef = { id: string; pullRequest: string; name: string; conclusio
 /** The failed checks of a task: those it was started or reopened to fix, and those it may have caused, a candidate and not blame. */
 export type TaskFailedChecks = { startedToFix: FailedCheckRef[]; mayHaveCaused: FailedCheckRef[]; more: string };
 
-/** `failedChecks` is left out when the task has none. */
-export type TaskHistory = { id: string; title: string; state: string; trail: TrailEntry[]; failedChecks?: TaskFailedChecks };
+/** `total` counts the whole trail's entries, and `nextOffset` is there when an answer's cap cut the trail; `failedChecks` is left out when the task has none. */
+export type TaskHistory = { id: string; title: string; state: string; trail: TrailEntry[]; total: number; nextOffset?: number; failedChecks?: TaskFailedChecks };
 
 const CLOSE_STATES: readonly string[] = [DONE, IN_REVIEW, APPROVED];
 
@@ -391,6 +401,12 @@ function checkRunEntry(check: CheckRun): TrailEntry {
   };
 }
 
+function questionEntry(asked: Question, by: Actor): TrailEntry {
+  const { id, runId, options, recommended, askedAt, answeredBy, answeredAt } = asked;
+  const { question, answer, cut } = shownTexts(asked);
+  return { what: "question", at: askedAt, by, id, run: runId, question, ...(options === null ? {} : { options }), ...(recommended === null ? {} : { recommended }), answer, answeredBy, answeredAt, ...(cut === undefined ? {} : { cut }) };
+}
+
 /** The task's failed checks in a few fields each, with how to read the rest; null when it has none. */
 function taskFailedChecks(store: Store, task: Task): TaskFailedChecks | null {
   const { startedToFix, mayHaveCaused } = failedChecksOfTask(store, task);
@@ -406,15 +422,30 @@ function taskFailedChecks(store: Store, task: Task): TaskFailedChecks | null {
   };
 }
 
-/** The task's whole trail, oldest first, and its failed checks; refuses a task the record does not hold. */
+/** What task_history answers: a task's history, or the whole text of the question `id` names. */
+export function taskOrQuestionHistory(store: Store, actor: Actor, input: unknown): TaskHistory | QuestionText {
+  const { id, offset = 0 } = validateInput<{ id: string; offset?: number }>("task_history", taskHistorySchema, input);
+  const question = store.questions.get(id.toUpperCase());
+  if (question === null) return taskHistory(store, actor, input);
+  requireShownTo(store, actor, question.runId);
+  return questionText(question, offset);
+}
+
+/** The task's trail from `offset` on, oldest first, and its failed checks; refuses a task the record does not hold. */
 export function taskHistory(store: Store, actor: Actor, input: unknown): TaskHistory {
-  const { id } = validateInput<{ id: string }>("task_history", taskHistorySchema, input);
+  const { id, offset = 0 } = validateInput<{ id: string; offset?: number }>("task_history", taskHistorySchema, input);
   const task = requireTask(store, id);
   const hidden = runsHiddenFrom(store, actor);
+  const runs = store.listTaskRuns(id).filter((run) => !hidden.includes(run.id));
+  const askers = new Map(runs.map((run) => [run.id, run.createdBy]));
   const trail: TrailEntry[] = [
     ...store.history(id).map(eventEntry),
     ...store.listCheckRuns(id).map(checkRunEntry),
-    ...store.listTaskRuns(id).filter((run) => !hidden.includes(run.id)).map((run): TrailEntry => ({ what: "run", at: run.startedAt, by: run.createdBy, id: run.id, role: run.role, endedAt: run.endedAt, outcome: run.outcome })),
+    ...runs.map((run): TrailEntry => ({ what: "run", at: run.startedAt, by: run.createdBy, id: run.id, role: run.role, endedAt: run.endedAt, outcome: run.outcome })),
+    ...store.questions.ofTask(id).flatMap((question): TrailEntry[] => {
+      const by = askers.get(question.runId);
+      return by === undefined ? [] : [questionEntry(question, by)];
+    }),
     ...store.listTaskReviews(id).map((review): TrailEntry => ({ what: "review", at: review.createdAt, by: review.createdBy, id: review.id, verdict: review.verdict, commit: review.commitSha, findings: review.findings })),
     ...store
       .listWaivers()
@@ -429,5 +460,5 @@ export function taskHistory(store: Store, actor: Actor, input: unknown): TaskHis
   // Stable: entries at the same moment keep the order above, the task's own event first.
   trail.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   const failedChecks = taskFailedChecks(store, task);
-  return { id: task.id, title: task.title, state: task.state, trail, ...(failedChecks === null ? {} : { failedChecks }) };
+  return { id: task.id, title: task.title, state: task.state, trail: trail.slice(offset), total: trail.length, ...(failedChecks === null ? {} : { failedChecks }) };
 }

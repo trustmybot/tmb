@@ -1214,10 +1214,10 @@ describe("quality", () => {
   });
 });
 
-const none = { failed: 0, max_turns: 0, canceled: 0, escalated: 0, stuck: 0, not_started: 0 };
+const none = { failed: 0, max_turns: 0, canceled: 0, escalated: 0, stuck: 0, not_started: 0, max_budget: 0, input_required: 0 };
 const outcomes: InsightOutcomes = {
   ...byDay,
-  causes: [{ cause: "failed", slot: 2 }, { cause: "max_turns", slot: 3 }, { cause: "canceled", slot: 0 }, { cause: "escalated", slot: 1 }, { cause: "stuck", slot: 5 }, { cause: "not_started", slot: 4 }],
+  causes: [{ cause: "failed", slot: 2 }, { cause: "max_turns", slot: 5 }, { cause: "canceled", slot: 0 }, { cause: "escalated", slot: 1 }, { cause: "stuck", slot: 7 }, { cause: "not_started", slot: 6 }, { cause: "max_budget", slot: 4 }, { cause: "input_required", slot: 3 }],
   buckets: [
     { ...day("2026-12-20"), finished: 1, stopped: 2, stopCauses: { ...none, max_turns: 1, failed: 1 } },
     { ...day("2026-12-21"), finished: 2, stopped: 0, stopCauses: none },
@@ -1423,19 +1423,19 @@ describe("outcomes", () => {
       ["max_turns", "ordinary", "max turns", 1],
     ]);
     expect(m.segments[0]!.series.icon).toBe(STATUS.failed.icon);
-    expect(m.table.rows).toEqual([["failed", 1], ["max turns", 1], ["canceled", 0], ["escalated", 0], ["stuck", 0], ["not started", 0]]);
+    expect(m.table.rows).toEqual([["failed", 1], ["max turns", 1], ["canceled", 0], ["escalated", 0], ["stuck", 0], ["not started", 0], ["max budget", 0], ["input required", 0]]);
     expect(m.basis).toBe("2 stopped runs with a cause, too few to compare");
     expect(m.note).toBe("2 stopped runs not measured");
   });
 
-  test("one run of each of the six causes draws six different patterns, failed keeping its status tone, icon and word", () => {
-    const each = { failed: 1, max_turns: 1, canceled: 1, escalated: 1, stuck: 1, not_started: 1 };
-    const m: Segments & Card = map.stopCauses({ ...outcomes, buckets: [{ ...day("2026-12-20"), finished: 0, stopped: 6, stopCauses: each }] });
-    expect(m.segments).toHaveLength(6);
+  test("one run of each of the eight causes draws eight different patterns, failed keeping its status tone, icon and word", () => {
+    const each = { failed: 1, max_turns: 1, canceled: 1, escalated: 1, stuck: 1, not_started: 1, max_budget: 1, input_required: 1 };
+    const m: Segments & Card = map.stopCauses({ ...outcomes, buckets: [{ ...day("2026-12-20"), finished: 0, stopped: 8, stopCauses: each }] });
+    expect(m.segments).toHaveLength(8);
     const markup = renderToStaticMarkup(createElement(StackedBar, { label: m.label, segments: m.segments }));
-    const segmentPatterns = [...markup.matchAll(/data-pattern="([^"]+)"/g)].map((p) => p[1]).slice(0, 6);
+    const segmentPatterns = [...markup.matchAll(/data-pattern="([^"]+)"/g)].map((p) => p[1]).slice(0, 8);
     const swatches = [...markup.matchAll(/data-swatch="([^"]+)"/g)].map((p) => p[1]);
-    expect(new Set(segmentPatterns).size).toBe(6);
+    expect(new Set(segmentPatterns).size).toBe(8);
     expect(swatches).toEqual(segmentPatterns);
     const iconPath = /<path d="([^"]+)"/.exec(renderToStaticMarkup(createElement(STATUS.failed.icon, { size: 12 })))![1]!;
     expect(markup).toMatch(new RegExp(`data-segment="failed"[^]*?tmb-tone-${STATUS.failed.tone}[^]*?${iconPath.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^]*?>${STATUS.failed.word}<`));

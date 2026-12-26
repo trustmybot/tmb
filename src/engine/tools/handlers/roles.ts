@@ -1,7 +1,7 @@
 // Each role's permissions in this project, the roles the project creates, and the grants and revokes
 // of their permissions (docs/architecture/PERMISSIONS.md). A change is a row in the record
 // naming who made it.
-import { PERMISSIONS, type Permission, agentGrantRefusal, consultantRefusal, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, isPermission, isRoleName, isShippedRole, roleChangeRefusal } from "../../gates/index.ts";
+import { PERMISSIONS, type Permission, agentGrantRefusal, consultantRefusal, DEFAULT_ROLES, defaultPermissions, effectivePermissions, isPermission, isRoleName, isShippedRole, roleChangeRefusal } from "../../gates/index.ts";
 import { readSettings, writeSetting } from "../../workspace/index.ts";
 import { type Actor, isConsultant, MAIN_AGENT, type ProjectRole, type RoleChange, type Store, UNNAMED_AGENT } from "../../record/index.ts";
 import { detachRoleFromProjectSkills } from "../../team/index.ts";
@@ -20,7 +20,6 @@ export type RoleView = { role: string; purpose: string | null; permissions: Perm
  * Names no created role takes: the roles tmb ships, the planner's other name, and the names the
  * engine gives the host's main agent and an agent its host does not name.
  */
-const EVERY_ROLE_SET: ReadonlySet<string> = new Set(EVERY_ROLE);
 
 const RESERVED_NAMES: readonly string[] = [...Object.keys(DEFAULT_ROLES), "bro", MAIN_AGENT, UNNAMED_AGENT];
 
@@ -143,7 +142,8 @@ export function roleCreate(store: Store, actor: Actor, input: unknown, _context?
     const id = store.createRole(actor, { name, purpose: given.purpose.trim(), prompt: given.prompt });
     const changes = changesInForce(store);
     for (const permission of permissions) refuseChange(store, actor, name, permission, "grant", changes);
-    for (const permission of permissions.filter((permission) => !EVERY_ROLE_SET.has(permission))) store.recordRoleChange(actor, { role: name, permission, change: "grant" });
+    const defaults: ReadonlySet<string> = defaultPermissions(name);
+    for (const permission of permissions.filter((permission) => !defaults.has(permission))) store.recordRoleChange(actor, { role: name, permission, change: "grant" });
     // The role's agent is an extension the caller signs; one deleted earlier comes back as installed.
     store.recordExtensionInstall({ kind: "agent", name, source: null, attachments: [consultant ? { role: name, consultant: true } : { role: name }] }, actor);
     return { id, role: viewOf(store, name, changesInForce(store)) };
@@ -166,7 +166,7 @@ export function roleDelete(store: Store, actor: Actor, input: unknown, _context?
   return store.transaction(() => {
     const role = createdRole(store, name);
     if (role === null) throw new HandlerError("not_found", `there is no role ${name} the project created`);
-    const granted = [...effectivePermissions(name, changesInForce(store))].filter((permission) => !EVERY_ROLE_SET.has(permission));
+    const granted = [...effectivePermissions(name, changesInForce(store))].filter((permission) => !defaultPermissions(name).has(permission));
     for (const permission of granted) store.recordRoleChange(actor, { role: name, permission, change: "revoke" });
     store.deleteRole(actor, role.id);
     // The agent's row is kept as removed, because its runs still name it.

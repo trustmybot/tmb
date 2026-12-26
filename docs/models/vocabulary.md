@@ -116,6 +116,8 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | term:stop_cause.escalated | handed the work up |  |
 | term:stop_cause.stuck |  |  |
 | term:stop_cause.not_started | `not_started`, host failed to make the agent |  |
+| term:stop_cause.max_budget | `max_budget`, spending limit |  |
+| term:stop_cause.input_required | `input_required`, waits for an answer |  |
 | term:stop_cause.failed |  |  |
 | term:usage_source | runs.usage_source, host_report, not_measured |  |
 | term:review_mark | review mark, review marks, review_marks.kind |  |

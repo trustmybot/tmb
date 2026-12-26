@@ -220,7 +220,7 @@ While this runs, a warning about such a gap says so in place of a command. After
 - **Example 1.** A project set up before tmb installed tools gets the TypeScript compiler and a type-based graph at its next session, with no command run.
 - **Example 2.** Two sessions start together: one holds `.tmb/graph-tools.claim`, the other does nothing. A claim whose process is gone is taken over.
 - **Edge case 1.** A build that leaves a tool missing is kept with its reason in `.tmb/graph-tools.json`, and not tried again for 24 hours unless the program's version, the missing tools, the tools found on the machine or its JavaScript runtime change.
-- **Edge case 2.** The server downloads nothing when `tools.json` turns installs off or `TMB_NO_UPDATE=1` is set. `TMB_NO_UPDATE=1` does not stop `tmb init`, which still installs; `tools.json` does. A language's own toolchain is never installed.
+- **Edge case 2.** The server downloads nothing when `tools.json` turns installs off or `TMB_NO_UPDATE=1` is set. `TMB_NO_UPDATE=1` does not stop a build `tmb init` makes or starts, which still installs; `tools.json` does. Init builds nothing for a graph that is current ([When init builds the code graph](../flows/2_ONBOARD.md#when-init-builds-the-code-graph)), so there, with `TMB_NO_UPDATE=1`, the user installs a missing tool with `tmb tools install`. A language's own toolchain is never installed.
 - **Edge case 3.** A server whose host closes its input waits 1.5 seconds for a build under way, then ends: a download that never answers cannot keep it alive. A build cut off leaves the graph as it was, and the next server takes its claim over.
 
 ### The TypeScript compiler needs no installed runtime

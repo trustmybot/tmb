@@ -857,7 +857,7 @@ stateDiagram-v2
 
 **A run names its host and its effort, and says where the effort came from.** The effort is the one the host's transcript says the run ran at. Until the stop brings it, it is the one the start asked for: the start's own, else its role's on that host. One tmb filled in later is marked `backfilled`, and an unknown one stays empty. A new run of a role on a task, or on a feature branch for a branch review, whose latest earlier run there ended stopped names that run as the one it resumes (trustmybot/tmb#256).
 
-**A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`. An abandoned task's runs are `canceled`, with the abandonment's reason as the detail; a start the host failed to make is `not_started`, with the host's words. A run whose host [tmb started itself](ADAPTERS.md#a-worker-or-reviewer-on-another-host) is `failed` when that host failed, and `stuck` when it exited well with the task still in progress or the review with no verdict, with the agent's last words as the detail. A run its host resumes loses its cause. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
+**A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`, `max_budget`, `input_required`. An abandoned task's runs are `canceled`, with the abandonment's reason as the detail; a start the host failed to make is `not_started`, with the host's words. A run whose host [tmb started itself](ADAPTERS.md#a-worker-or-reviewer-on-another-host) is `failed` when that host failed, and `stuck` when it exited well with the task still in progress or the review with no verdict, with the agent's last words as the detail. One that reached [the most it may spend](ADAPTERS.md#a-role-on-the-users-own-api-key) is `max_budget`, with the limit in the detail. A run that ended after [its role asked a question](ADAPTERS.md#a-role-that-asks-a-question) is `input_required`, with the question as the detail. A run its host resumes loses its cause, except when a later prompt follows a run that ended `input_required`: that prompt starts a run of its own. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
 
 **A stop says where its usage came from:** `transcript` when the cost was read from the host's transcript, `host_report` when the host reported it some other way, `not_measured` when the stop carried none. The transcript also gives the run's tool calls, per tool with the characters of their results.
 
@@ -1071,14 +1071,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 70` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 72` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
@@ -1117,6 +1117,7 @@ erDiagram
     features |o--o{ runs : "reviewed by"
     tasks ||--o{ check_runs : "checked by"
     runs |o--o{ reviews : "wrote"
+    runs ||--o{ questions : "asked"
     features |o--o{ reviews : "judged"
     tasks |o--o{ reviews : "judged"
     reviews |o--o{ reviews : "carried from"
@@ -1188,7 +1189,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `message`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `message`, `question`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created`, `updated` or `accounts_named` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -1699,7 +1700,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `host` | TEXT | NOT NULL | The host's id |
 | `host_session_id` | TEXT | NOT NULL | The host's own id for the session, an opaque text. UNIQUE with `host` |
 | `role` | TEXT | NOT NULL | The role the host's main agent took: the one `tmb role start` started the host for, else the host's role in the settings when the row was made. A session that [claims a worker's or reviewer's run](ADAPTERS.md#a-worker-or-reviewer-on-another-host) takes that run's role, once |
-| `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one. NULL on Claude Code, which names no parent |
+| `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one: for a role [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started, the session that ran the command. Written with the row and never changed after. NULL for a session a person started, for a start typed on a terminal or from a host that does not name its session to the commands it runs, and on a row from before tmb recorded it |
 | `started_at` | TEXT | NOT NULL |  |
 | `ended_at` | TEXT | nullable | NULL while active. A resume clears it. On a host with no session end event it is the end of the session's last turn ([ADAPTERS.md](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)) |
 | `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', updated on prompt submission and at end, or at each turn's end on Antigravity. NULL until usage is read |
@@ -1707,7 +1708,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
 | `launch_folder` | TEXT | nullable | The folder the host session was launched in, as its session start gave it: relative to the project root, with forward slashes, `.` for the root itself (trustmybot/tmb#1021). Written with the row and never changed after. NULL when it is not known or lies outside the project |
 | `areas` | TEXT | nullable | A JSON list of the labels of the areas the session owns, replaced by `settings_set`'s `session_areas` on the user's word, as an updated event. NULL or empty when it owns none. The session start of a session that owns some lists their open issues first |
-| `billing` | TEXT | nullable | How the host was billed when the session started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |
+| `billing` | TEXT | nullable | How the host was billed when the session started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing), or `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |
 | `provider` | TEXT | nullable | As [`runs.provider`](#runs), for the session's own model |
 | `name` | TEXT | nullable | tmb's own address for the session, which it shows and routes by ([COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name)). UNIQUE where it is set, among open and closed sessions, ignoring the case of ASCII letters. It moves to another session by two events, the first of which clears it here. NULL on a row from before version 69 and on a worker's or a reviewer's session. Made once, when the session is first listed, named or sends a message, from the host's name or its id, and changed by the user alone |
 | `name_source` | TEXT | nullable | Where the `name` came from: [ENUMS.md](../contributing/ENUMS.md#sessionsname_source--where-a-sessions-name-came-from). NULL when `name` is |
@@ -1719,7 +1720,8 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 - **Example.** In a workspace with a repo `shop`, a planner launched at the workspace folder has `launch_folder` `.`, and one launched in the repo has `shop`, or `shop/src` from a folder of it. The dashboard's Live page shows it on the session's card, as "Whole workspace" or "Folder shop/src"; in a project of one repo it says nothing for `.`.
 - **Edge case.** `launch_folder` is NULL on a session from before version 63, when the host gave no folder, or one that is not absolute, no longer exists or lies outside the project root, such as a linked worktree elsewhere. So no home folder path enters the record. Folders are compared by their real paths, as macOS gives `/tmp` and `/private/tmp` for one folder.
 - **Edge case.** A row that a tool call or a later event opened keeps `launch_folder` NULL, since the session may have moved by then. A resume or a compaction in another folder leaves the value; a session tmb first sees on a resume holds the folder it was resumed in.
-- **Edge case.** A planner starts another planner. The second row names the first in `parent_id` when its host says so.
+- **Example.** A planner on Claude Code runs `tmb role start worker task_id=<id> --host codex`. The worker's row, on `codex`, names the planner's in `parent_id`.
+- **Edge case.** A role that asked a question is continued from another planner session. Its row is the same one, so `parent_id` still names the session that first started it.
 - **Edge case.** A Claude Code `/clear` gives the session a new id, so it is a new row. The event that ends the old one holds `end_reason` `clear`. In one write the new row takes the old one's `name`, `host_name`, `areas` and untold deliveries, and points at it with `continues_id`. What others wrote with the old id, such as a message's `held_by`, stays as it is and is read as the new session. When the user resumes the old one, `continues_id` of the new row goes back to NULL, and each id is read as its own session again.
 - **Edge case.** A session has the `name` `billing`, and its host then calls it "Session 4". `name` stays `billing`, and `host_name` is "Session 4". No other session can take the name `Billing`, also once this one is closed.
 - **No parallel sessions table.** A parallel session is a session; what it holds is the tasks and runs that name it.
@@ -1732,7 +1734,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `task_id` | TEXT | nullable | FK → `tasks.id` |  |
 | `feature_id` | TEXT | nullable | FK → `features.id`, for a branch review |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL on a run older than the session record, or started where the host gave no session id |  |
-| `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped. NULL on a run from before version 25 |  |
+| `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped; for a run that continues a conversation with [an answer](#questions), the run that asked. NULL on a run from before version 25 |  |
 | `role` | TEXT | NOT NULL | `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine; the planner's turns are no run ([§5](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)). A created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any. Its stop whose prompt names a task in the record, in any state, ends its host's one open run of it on that task, or, with none there, its one open run naming no task; a stop naming no task, and a failed start, end the one run of it its host has open. With several candidates none is ended |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
 | `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` holds only what the host reported the run ran on, exactly as reported: no list of models is consulted and no id is rewritten. It is NULL when the run opens, whatever the start asked for, and set at the run's stop to the model its transcript shows did most of the work: the one with the most output tokens, the first by name on a tie. A stop with no transcript evidence (no cost, a usage source other than `transcript`, or no models) sets nothing, so a run that ended without a transcript keeps it NULL, unless its `host_report` names one; a later stop of a reopened run applies the same rule. A message Claude Code marks `<synthetic>` names no model. Before this rule a start wrote the name it asked for here. The upgrade to version 48 corrected each ended run that held `opus`, `sonnet`, `haiku` or `fable`: `model` became the one its `cost` shows did most of the work, by the same rule whatever its usage source, or NULL when the cost names no exact model. A run still open then was left for its own stop. Both NULL on a run from before version 28 |  |
@@ -1743,7 +1745,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `started_at` | TEXT | NOT NULL |  |  |
 | `ended_at` | TEXT | nullable | Never before the latest `lastUsedAt` of its `cost`: usage a host stamps after the time the end was read at moves the end to it |  |
 | `outcome` | TEXT | nullable | `finished` or `stopped` |  |
-| `stop_cause` | TEXT | nullable | Set only on a stopped run, when tmb knows it: `failed`, `max_turns`, `canceled`, `escalated`, `stuck` or `not_started`, checked by the engine. The engine refuses one on a finished run. `out_of_turns` and `killed` before version 34, and an older event's `out_of_turns` reads as `max_turns` and its `killed` as `canceled` |  |
+| `stop_cause` | TEXT | nullable | Set only on a stopped run, when tmb knows it: `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`, `max_budget` or `input_required`, checked by the engine; the last two from version 69. The engine refuses one on a finished run. `out_of_turns` and `killed` before version 34, and an older event's `out_of_turns` reads as `max_turns` and its `killed` as `canceled` |  |
 | `stop_detail` | TEXT | nullable | The cause in words |  |
 | `cost` | TEXT | nullable | Tokens per model. A usage entry's `firstUsedAt` or `lastUsedAt` earlier than the run's `started_at` is stored as `started_at`, without moving `started_at`. CHECK `cost IS NULL OR json_valid(cost)` |  |
 | `usage_source` | TEXT | nullable | Where the token count came from: `transcript`, `host_report` or `not_measured`, checked by the engine. Set by the stop; NULL on a run that ended with no stop, or before version 25 |  |
@@ -1751,7 +1753,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `amount` | TEXT | nullable | JSON `{lines, missing}`: [what `cost` comes to](#an-amount-is-at-list-prices-not-the-bill) at the copied [`prices`](#prices). NULL while `cost` is NULL, when the prices could not be read, and on a run from before version 44 until the [price copy](#prices-are-copied-once-a-day) has looked for its split. CHECK `amount IS NULL OR json_valid(amount)` |  |
 | `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
 | `host_report` | TEXT | nullable | JSON: what the host reported of the run on its own output, when [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started that host; set once its process ended. NULL on every other run, and on one from before version 61. See below. CHECK `host_report IS NULL OR json_valid(host_report)` |  |
-| `billing` | TEXT | nullable | How the run's `host` was billed when the run started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |  |
+| `billing` | TEXT | nullable | How the run's `host` was billed when the run started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing), or `api` when tmb started it [on the user's API key](ADAPTERS.md#a-role-on-the-users-own-api-key): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |  |
 | `provider` | TEXT | nullable | Who served the model, in the host's own word, word for word ([which host gives one](ADAPTERS.md#who-served-the-model)). Set once the host names it, and a later reading that names none keeps it. One host may have two words for the same provider, as Claude Code has `anthropic` and `firstParty`. NULL is unknown: the host named none, or the row is from before version 65 |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
@@ -1763,14 +1765,15 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 |---|---|
 | `hostSessionId` | The host's own id for the session |
 | `models` | Every model that answered, as the host names it |
-| `tokens` | Per model, the tokens in every class the host names, under the host's own names; `model` is null when the host names none |
-| `vendorReportedCost` | `{amount, currency}`: the cost the host itself reports, never tmb's `amount`. A run gives it with its [source](#an-amount-is-at-list-prices-not-the-bill), `vendor_reported` |
-| `turns`, `durationMs`, `timeToFirstTokenMs` | As the host counted and measured them |
+| `tokens` | Per model, the tokens in every class the host names, under the host's own names; `model` is null when the host names none. Only this run's own: a continued run leaves out what the conversation's earlier runs used, and is empty [when the host does not tell them apart](ADAPTERS.md#a-worker-or-reviewer-on-another-host) |
+| `vendorReportedCost` | `{amount, currency}`: the cost the host itself reports for this run alone, as for `tokens`, never tmb's `amount`. A run gives it with its [source](#an-amount-is-at-list-prices-not-the-bill), `vendor_reported` |
+| `turns`, `durationMs`, `timeToFirstTokenMs` | As the host counted and measured them, over all the turns of the run's process |
 | `stopReason`, `status`, `isError`, `error`, `serviceTier` | How the run ended, in the host's words, and the tier that served it |
+| `apiKeySource` | Where the host says its API key came from, in its own word; left out when its output says nothing of it |
 | `events` | Per kind of event of the output, `{count, kept}`: how many came, and up to 20 as read, less the fields above that hold the conversation. Prompts, answers, commands and tool results are left out, and a text over 1,000 characters is cut |
 | `exitCode`, `signal`, `wallMs` | The host's process: its exit code, the signal that ended it, and its time from start to end |
 
-The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls` and `tools` where the host's transcript left them NULL, `usage_source` then being `host_report`, and gives a stopped run with no `stop_cause` one: `failed` when its host failed, else `stuck` when its work is still open. Calls made inside another tool's call, which no transcript counts, are added to `tool_calls` and `tools`.
+The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls` and `tools` where the host's transcript left them NULL, `usage_source` then being `host_report`, and gives a stopped run with no `stop_cause` one: `max_budget` when it reached its limit, `failed` when its host failed, else `stuck` when its work is still open. Calls made inside another tool's call, which no transcript counts, are added to `tool_calls` and `tools`.
 
 ##### How a run was billed and by whom its model was served
 
@@ -1778,12 +1781,38 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 
 - **Example.** The user answers `subscription` for Claude Code and `api` for Codex. A planner on Claude Code starts a worker on Codex: its session holds `subscription`, and the worker's run and session hold `api`.
 - **Example.** The user changes Codex's answer to `subscription`. The next run holds it; every earlier one keeps `api`.
+- **Example.** The worker's pair in `role_models` has `billing = "api"`, and the user answered `subscription` for its host. The worker's run and session hold `api`; the planner's session holds `subscription`. A subagent that this worker starts inside its session is paid by the same key, so its run holds `api` too.
 - **Edge case.** The settings cannot be read when a run starts. It starts, with `billing` NULL.
 
 ##### Examples and edge cases of a run
 
 - **Example.** The planner's session is on one vendor's host and the worker runs on a local model. The run's `host` and `runner` say so from its start and its `model` from its stop; the session's row does not change.
 - **Edge case.** A worker starts with `sonnet` asked for, and its host dies before any stop. Its `requested_model` is `sonnet` and its `model` stays NULL: no one reported what it ran on.
+
+#### `questions`
+
+**One row per question a role asked the planner in the middle of its run, with its answer (trustmybot/tmb#1167).** [How a role asks and goes on](ADAPTERS.md#a-role-that-asks-a-question). The row is made when the role asks and changes once, when a planner session of the project answers, be it the one that started the role or another. The run that goes on with the answer is a run of its own, whose `resumed_from` is the run that asked, in the same session. A run has at most one question with no answer. The table is local: no question is synced or in the dashboard's data.
+
+| Column | Type | Null | Holds and constraints | Planned |
+|---|---|---|---|---|
+| `id` | TEXT | PK | What `tmb role start <role> --resume` takes |  |
+| `run_id` | TEXT | NOT NULL | FK → `runs.id`. The run that asked |  |
+| `question` | TEXT | NOT NULL | The role's own words. CHECK not blank |  |
+| `options` | TEXT | nullable | A JSON list of the answers it offered; NULL when it offered none. CHECK `options IS NULL OR json_valid(options)` |  |
+| `recommended` | TEXT | nullable | The answer it recommends; NULL when it recommends none |  |
+| `asked_at` | TEXT | NOT NULL |  |  |
+| `answer` | TEXT | nullable | The answer, given to the role as its next prompt. CHECK not blank |  |
+| `answered_by` | TEXT | nullable | [ENUMS.md](../contributing/ENUMS.md#questionsanswered_by--who-gave-an-answer). `answer`, `answered_by` and `answered_at` are set together, by CHECK |  |
+| `answered_at` | TEXT | nullable |  |  |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |  |
+
+A question waits until its run was continued with the answer. It waits for nothing any more once its task left `in_progress`, its feature branch closed, a verdict or a waiver was recorded on that branch after it was asked, or a newer run of the role took the same task or branch over. That is worked out when it is read and never stored.
+
+Which start goes on with an answer is in the question's events, not in a column: `reserved_by` holds the start's id and its processes, each `{pid, startedAt}`. A run that tmb started names its processes the same way, in `start_processes` of its events. [How they are used](ADAPTERS.md#a-role-that-asks-a-question).
+
+- **Example.** A worker asks which of two names to use and ends its turn. The planner answers, and the worker's conversation goes on in a second run, linked to the first.
+- **Edge case.** The planner starts a new worker on the task instead. The question is over, though it has no answer.
+- **Edge case.** A created role's run names no task and no feature branch, so no later run of the role is taken for its successor: its question waits until it is answered.
 
 #### `check_runs`
 
@@ -2143,6 +2172,8 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_runs_task` | `runs` | `task_id, id` | no |
 | `idx_tasks_session`, `idx_runs_session` | `tasks`, `runs` | `session_id, id` | no |
 | `idx_tasks_doc` | `tasks` | `doc_id, id` | no |
+| `idx_questions_run` | `questions` | `run_id, id` | no |
+| `idx_questions_open` | `questions` | `run_id` | yes |
 | `idx_runs_extension` | `runs` | `extension_id, id` | no |
 | `idx_extensions_identity` | `extensions` | `kind`, `name` and `COALESCE(source, '')`, so a NULL source is one value | yes |
 | `idx_check_runs_task` | `check_runs` | `task_id, id` | no |

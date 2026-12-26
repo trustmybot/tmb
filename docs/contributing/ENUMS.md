@@ -54,6 +54,7 @@ A vocabulary is owned in one of three places:
 | `account` | `accounts` |
 | `pending_change` | `pending_changes` |
 | `message` | `messages` |
+| `question` | `questions` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -440,8 +441,19 @@ Owned by the code (`src/engine/team/host-runs.ts`). NULL while the run is open.
 | `escalated` | The agent handed the work up |
 | `stuck` | The agent made no progress: it ended with its work still open and handed nothing up; `stop_detail` holds its last words |
 | `not_started` | The host failed to make the agent after the gate allowed its start; `stop_detail` holds the host's words |
+| `max_budget` | The run reached the most it may spend; `stop_detail` names the limit |
+| `input_required` | The agent asked the planner [a question](../architecture/TRAJECTORY.md#questions) and ended its turn to wait for the answer; `stop_detail` holds the question |
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it, and refuses one on any run that did not end `stopped`. NULL when tmb does not know the cause (trustmybot/tmb#256). Before schema version 34 `max_turns` was stored `out_of_turns` and `canceled` was `killed`; the upgrade rewrites the rows, and an older event's old value reads as the new one.
+
+### `questions.answered_by` — who gave an answer
+
+| Value | Meaning |
+|---|---|
+| `planner` | The planner, from the spec and the record or as its own assumption |
+| `user` | The user, whom the planner asked |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL while the question is not answered.
 
 ### `runs.usage_source` — where a run's tokens came from
 
