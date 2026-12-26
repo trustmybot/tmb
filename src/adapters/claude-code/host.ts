@@ -103,6 +103,9 @@ export const MODELS = {
   inherit: "inherit",
 } as const;
 
+/** What opens a full model id Claude Code reports a run's model as; an alias, or a cloud provider's own name for a model, opens with something else. */
+export const FULL_MODEL_ID_PREFIX = "claude-";
+
 /**
  * `claude -p`, one prompt run to its end (`claude --help`, 2.1.353). No one answers a permission question
  * there, so the flags allow edits in the folder, shell commands and tmb's tools. `--add-dir`, `--mcp-config`
