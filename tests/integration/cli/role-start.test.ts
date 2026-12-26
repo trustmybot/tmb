@@ -8,7 +8,7 @@ import path from "node:path";
 import { adapterById, HOST_ADAPTERS, type HostAdapter, type HostRunReader, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
 import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { RoleStarter } from "../../../src/cli/commands/role-start.ts";
-import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, writeSetting } from "../../../src/engine/index.ts";
+import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, SUBAGENT_ROLES, writeSetting } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { appendOpenTask } from "../../unit/adapters/task-fixtures.ts";
 import { git } from "../../lib/git.ts";
@@ -125,6 +125,66 @@ describe.skipIf(!POSIX)("a created role in the main folder", () => {
   });
 });
 
+describe.skipIf(!POSIX)("the curator tmb ships", () => {
+  const AGENT_FILES: Record<string, string> = { "claude-code": ".claude/agents/curator.md", codex: ".codex/agents/curator.toml", antigravity: ".agents/agents/curator.md" };
+  const TOLD = "agent=curator\nRenew the concept Price rule.";
+
+  for (const host of HOSTS) {
+    test(`has its agent file with the knowledge skill on ${host.id}, and starts there in the project folder as the curator`, () => {
+      withStore((store) => {
+        settings({ curator: host.id });
+        writeRoleFiles(store, project, HOST_ADAPTERS);
+      });
+      const file = readFileSync(path.join(project, AGENT_FILES[host.id]!), "utf8");
+      expect(file).toContain("You are the curator");
+      expect(file).toContain("tmb-code-graph-knowledge");
+
+      const { status, stdout, stderr, seen } = onHost(host, ["curator", "agent=curator", "Renew", "the", "concept", "Price", "rule."], {}, "");
+      expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+      expect(seen.cwd).toBe(project);
+      if (host.id === "codex") expect(seen.stdin).toBe(TOLD);
+      else expect(seen.args).toContain(TOLD);
+      if (host.id === "codex") expect(seen.args[seen.args.indexOf("-s") + 1]).toBe("read-only");
+      expect(seen.answers[0]).toContain("tmb recorded this session as the curator of the line above");
+      expect(seen.answers[0]).toContain("You are the curator");
+      expect(seen.answers[0]).not.toContain("You are bro");
+      withStore((store) => {
+        const [run] = store.pageRuns({ role: "curator", limit: 10, offset: 0 }).runs;
+        expect(run).toMatchObject({ role: "curator", host: host.id, endedAt: expect.any(String) });
+        expect(store.sessionOf(host.id, hostRunSession(host.id))).toMatchObject({ role: "curator" });
+      });
+    });
+  }
+
+  test("cannot start a role from its own session: the start is refused in one line, runs no host and records nothing", () => {
+    withStore((store) => store.openSession({ host: "claude-code", hostSessionId: "curator-session", role: "curator" }));
+    settings({ curator: "claude-code" });
+    const told = path.join(project, "told.json");
+    const { program, start, stop, id } = HOSTS[0]!;
+    const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told }, { ...process.env, HOME: project, CLAUDE_CODE_SESSION_ID: "curator-session" });
+    const { status, stdout, stderr } = roleStart(["curator", "agent=curator", "Renew", "it."], env, "");
+    expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
+    expect(stderr.trim().split("\n")).toHaveLength(1);
+    expect(stderr).toContain("this command runs in a curator's session");
+    expect(stderr).toContain("task.start");
+    expect(existsSync(told)).toBe(false);
+    expect(withStore((store) => store.pageRuns({ role: "curator", limit: 10, offset: 0 }).runs)).toEqual([]);
+  });
+});
+
+describe.skipIf(!POSIX)("a role's turn limit on Claude Code", () => {
+  test.each(["curator", "worker"])("is on the %s's command, and a run that reaches it is recorded as stopped at max_turns and fails with one line", (role) => {
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    settings({ [role]: "claude-code" });
+    const detail = "Reached maximum number of turns (150)";
+    const output = `${JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true, num_turns: 150, session_id: hostRunSession("claude-code"), errors: [detail] })}\n`;
+    const { status, stdout, stderr, seen } = onHost(HOSTS[0]!, [role, role === "worker" ? `task_id=${task}` : `agent=${role}`], { output, exitCode: 1 }, "");
+    expect({ status, stdout, stderr }).toEqual({ status: 1, stdout: "", stderr: `tmb role start: Claude Code reported: ${detail}\n` });
+    expect(seen.args[seen.args.indexOf("--max-turns") + 1]).toBe(String(SUBAGENT_ROLES.find(({ name }) => name === role)!.maxTurns));
+    withStore((store) => expect(store.pageRuns({ role, limit: 10, offset: 0 }).runs).toMatchObject([{ outcome: "stopped", stopCause: "max_turns", stopDetail: detail }]));
+  });
+});
+
 describe.skipIf(!POSIX)("a created role and the agent files of the host that starts it", () => {
   const COUNTER = { name: "counter", purpose: "Counts lines.", prompt: "You count lines.", permissions: [] };
   const hostsSetUp = () => writeSettings(project, { host_roles: { codex: "planner", "claude-code": "planner" }, role_hosts: { counter: "claude-code" } });
@@ -212,7 +272,7 @@ describe.skipIf(!POSIX)("a created role and the agent files of the host that sta
       const { status, stdout, stderr } = roleStart(["counter", "agent=counternCount", "the", "lines", "of", "lines.txt."], process.env, "");
       expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
       expect(stderr).toContain('the counter starts with the line agent=counter, got "agent=counternCount"');
-      expect(stderr).toContain("A start line is task_id=<id> for a worker, feature=<name> for the reviewer, agent=<role> for a role the project created");
+      expect(stderr).toContain("A start line is task_id=<id> for a worker, feature=<name> for the reviewer, agent=<role> for the curator or a role the project created");
     });
   });
 
@@ -263,6 +323,21 @@ test.skipIf(!POSIX)("a host that runs no hook of tmb's leaves its answer, and sa
   const { status, stdout, stderr } = onHost(HOSTS[1]!, ["worker", `task_id=${task}`], { hooks: [] });
   expect({ status, stdout }).toEqual({ status: 0, stdout: ANSWER });
   expect(stderr).toContain("so nothing was recorded of it");
+});
+
+test.skipIf(!POSIX)("a start ends as soon as its host ended and closed its output, with no wait after the answer", async () => {
+  const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+  settings({ worker: "codex" });
+  const { id, program } = HOSTS[1]!;
+  const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [], exitCode: 0, told: path.join(project, "told.json") }, { ...process.env, HOME: project });
+  const child = Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", "worker", `task_id=${task}`], { cwd: project, env: withParentClimb(env) as Record<string, string>, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const first = await child.stdout.getReader().read();
+  const answeredAt = performance.now();
+  expect(await child.exited).toBe(0);
+  const heldMs = performance.now() - answeredAt;
+  expect(new TextDecoder().decode(first.value)).toBe(ANSWER);
+  // The wait for a host whose output stays open is two seconds, and the command answers once its host's output is read.
+  expect(heldMs).toBeLessThan(1_500);
 });
 
 test("a host that is not installed is one error that names it and the reason, and opens no run", () => {
@@ -988,7 +1063,7 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
 
     const seen = JSON.parse(readFileSync(seenFile, "utf8")) as { args: string[]; stdin: string };
     expect(seen.stdin).toBe(
-      `task_id=${task}\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_history, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
+      `task_id=${task}\n\nDo the whole task now, without asking anything except with mcp__tmb__question_ask. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_history, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
     );
     expect(seen.args[seen.args.indexOf("-m") + 1]).toBe("qwen3:8b");
     const overrides: string[] = [];
@@ -999,11 +1074,13 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
     const providerId = providerMatch![1]!;
     expect(providerId).toMatch(/^tmb_local_[A-Za-z0-9_]+$/);
     expect(overrides).toContain(`model_providers.${providerId}={name="tmb local",base_url="${serverUrl()}/v1",wire_api="responses"}`);
-    expect(overrides).toContain("features.multi_agent=false");
+    expect(seen.args).toContain("--no-subagents");
+    expect(overrides).not.toContain("agents.enabled=false");
+    expect(overrides).toContain("features.multi_agent_v2=false");
     expect(overrides).toContain("features.goals=false");
     expect(overrides).toContain('web_search="disabled"');
     expect(overrides).toContain("model_context_window=64000");
-    expect(overrides).toContain('mcp_servers.tmb.enabled_tools=["task_brief","task_history","task_close","code_graph_find","code_graph_symbol"]');
+    expect(overrides).toContain('mcp_servers.tmb.enabled_tools=["task_brief","task_history","task_close","code_graph_find","code_graph_symbol","question_ask"]');
     expect(readFileSync(configPath, "utf8")).toBe(configBefore);
     withStore((store) => {
       const [run] = store.listTaskRuns(task);
@@ -1332,7 +1409,8 @@ process.exit(37);
     expect(seen.args[seen.args.indexOf("-s") + 1]).toBe("workspace-write");
     expect(seen.overrides).toContain("model_reasoning_effort=medium");
     expect(seen.overrides).toContain('approval_policy="on-request"');
-    expect(seen.overrides).toContain("features.multi_agent=false");
+    expect(seen.overrides).toContain("agents.enabled=false");
+    expect(seen.overrides).toContain("features.multi_agent_v2=false");
     expect(seen.overrides).toContain("features.goals=false");
     expect(seen.overrides).toContain('web_search="disabled"');
     expect(seen.overrides).toContain("model_context_window=64000");
@@ -1443,7 +1521,7 @@ process.exit(37);
     expect(helpStatus).toBe(0);
     expect(helpOut).toContain("Codex");
     expect(helpOut).toContain('approval_policy="on-request"');
-    expect(helpOut).toContain("tmb's tools");
+    expect(helpOut.replace(/\s+/g, " ")).toContain("it leaves out only the definitions: the planner reaches each one its role may use by name with tool_call");
     expect(helpOut).toContain("unless\n                            its own role_models pair names another local server");
     expect(helpOut).not.toMatch(/not built/i);
 

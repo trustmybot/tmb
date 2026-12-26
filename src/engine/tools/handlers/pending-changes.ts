@@ -25,12 +25,13 @@
 import { dirname } from "node:path";
 import { messageOf } from "../../platform/index.ts";
 import { type Actor, changeField, changeLabel, HUMAN, isSending, isUnderWay, mayBecome, mayHaveLanded, type MirroredRow, outcomeState, type PendingChange, type PendingChangeUpdate, priorityIn, type RemoteGuard, REPLACED, SENDING_MS, type StateWithStatus, type Store, SYNCER } from "../../record/index.ts";
-import { loginsOf, readSettings, settingsOf, syncOf } from "../../workspace/index.ts";
+import { readSettings, settingsOf, syncOf } from "../../workspace/index.ts";
 import { HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type BeforeSend, type HeldValues, type HumanEditTarget, type Rebase, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, type SendCheck, wantedState } from "./common.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, isCloseOutstanding } from "./issue-close.ts";
-import { accountOf, BOTH_CHANGED, followBody, followOwnWrite, hasMoved, isTakenInPart, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, type TakenAnswer, type TypedEdit } from "./mirrored-issue.ts";
+import { BOTH_CHANGED, followBody, followOwnWrite, hasMoved, isTakenInPart, loginsOnRow, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, type TakenAnswer, type TypedEdit } from "./mirrored-issue.ts";
+import { askedSinceLeft, isOwedByPost, issuesLeft } from "./pending-posts.ts";
 import { isMergedField, type Merged, type MergedField } from "./value-merge.ts";
 
 type Value = PendingChange["value"];
@@ -311,7 +312,7 @@ function recordBase(store: Store, row: MirroredRow, fields: Iterable<RemoteIssue
 }
 
 /** What a change of these fields is compared by, whoever sends it. */
-const addressOf = (store: Store, row: MirroredRow) => ({ remote: String(row.remote), url: String(row.remote_url ?? ""), logins: loginsOf(accountOf(store, row)), isStatusRead: store.mirror.isStatusMirrored(row.id) });
+const addressOf = (store: Store, row: MirroredRow) => ({ remote: String(row.remote), url: String(row.remote_url ?? ""), logins: loginsOnRow(store, row), isStatusRead: store.mirror.isStatusMirrored(row.id) });
 
 /** The Human's edit of a mirrored issue: `target` is what it is compared by, the record's values or those whose token was given, `write` its own send, and `changes` its rows, one a value. */
 export type HumanEdit = { row: MirroredRow; edit: RemoteIssueEdit; target: HumanEditTarget; actor: Actor; write: IssueWrite; changes: readonly PendingChange[] };
@@ -560,7 +561,7 @@ export function takeBack(store: Store, actor: Actor, changes: readonly PendingCh
 /** A change as an answer gives it. */
 export function shownChange(store: Store, { id, issueId, field, value, base, state, why, askedAt, theirs }: PendingChange): ShownPendingChange {
   // The remote's id names a milestone the record holds, as an edit takes no other.
-  const shown = (held: Value): Value => (field === "milestone" && typeof held === "string" ? ((store.mirror.findMirrored("milestone", held)?.title as string | undefined) ?? held) : held);
+  const shown = (held: Value): Value => (field === "milestone" && typeof held === "string" ? (((store.mirror.findMirrored("milestone", held) ?? recordMilestone(store, field, held))?.title as string | undefined) ?? held) : held);
   return {
     id,
     field,
@@ -591,6 +592,9 @@ function syncOff(store: Store, row: MirroredRow): string | null {
   return syncOf(settingsOf(readSettings(store), repo)).issues.enabled ? null : `issue sync is off for ${repo === null ? "this project" : `the repo ${repo}`}`;
 }
 
+/** The milestone a change names by its record id, as GitHub had none of its title when the issue was posted; null for any other value. */
+const recordMilestone = (store: Store, field: string, value: Value): MirroredRow | null => (field === "milestone" && typeof value === "string" ? store.mirror.rowOf("milestone", value) : null);
+
 /** Why no sync may send this change now, in plain words; null when one may. Read from the settings in force at the time of the send. */
 function heldBack(store: Store, row: MirroredRow, { field, value }: Pick<PendingChange, "field" | "value">): string | null {
   const settings = readSettings(store);
@@ -601,6 +605,8 @@ function heldBack(store: Store, row: MirroredRow, { field, value }: Pick<Pending
     const blocked = fieldsNotSent(dirname(store.folder), settings, repo, String(row.remote));
     if (blocked !== null) return `${blocked.why} tmb does not send its ${field}; ${blocked.ways} to send it`;
   }
+  const milestone = recordMilestone(store, field, value);
+  if (milestone !== null && milestone.remote_id === null) return `GitHub has no milestone titled ${JSON.stringify(milestone.title)}, and tmb makes none, so it is sent once there is one`;
   if (field === "state" && (value as StateWithStatus).state === "closed" && row.state !== "closed") {
     const busy = closeBlockingTasks(store, row.id);
     if (busy.length > 0) return `${busy.length === 1 ? "a task" : `${busy.length} tasks`} on the issue ${busy.length === 1 ? "is" : "are"} not finished, so it is not closed yet`;
@@ -672,13 +678,27 @@ class IssueSend {
         if (change.state !== "sending" || isSending(change, now)) continue;
         this.store.pendingChanges.update(SYNCER, change.id, { state: "waiting", why: "the run that sent it ended before it was over", sendingUntil: sentUntil(this.store, change) });
       }
+      for (const { id, field, value } of this.store.pendingChanges.newest(this.issueId)) {
+        const remoteId = recordMilestone(this.store, field, value)?.remote_id;
+        if (typeof remoteId === "string") this.store.pendingChanges.update(SYNCER, id, { value: remoteId });
+      }
       return this.store.pendingChanges.newest(this.issueId).filter((change) => change.state === "waiting" && !isSending(change, now) && !isSendUnderWay(this.store, this.issueId, change.field, now));
     });
   }
 
-  /** Those the settings and the issue's tasks allow now; each other one says why it waits. */
+  /** Why issues left the setting since this change was written, where the issue was opened without it; null for any other. */
+  private leftSince(row: MirroredRow, { id }: PendingChange): string | null {
+    return isOwedByPost(this.store, id) ? issuesLeft(this.store, String(row.repo_id)) : null;
+  }
+
+  /** Those the settings and the issue's tasks allow now; each other one says why it waits, and one the new issue still owes GitHub waits for the user once issues left the setting. */
   private allowed(row: MirroredRow, changes: readonly PendingChange[]): PendingChange[] {
     return changes.filter((change) => {
+      const left = this.leftSince(row, change);
+      if (left !== null) {
+        this.note([change], { state: "conflict", why: askedSinceLeft(left) });
+        return false;
+      }
       const why = heldBack(this.store, row, change);
       if (why !== null) this.store.pendingChanges.update(SYNCER, change.id, { why });
       return why === null;
@@ -750,12 +770,12 @@ class IssueSend {
         this.note(changes, { why: `${MOVED}${check.remote} on GitHub, so the change is sent once tmb syncs its issues from there` });
         return false;
       }
-      if (changes.some((change) => heldBack(this.store, row, change) !== null)) return false;
+      if (changes.some((change) => heldBack(this.store, row, change) !== null || this.leftSince(row, change) !== null)) return false;
       return this.write.check(changes, check);
     });
   }
 
-  /** The remote answered the write: the issue's row takes what it holds, in the Human's name, and each change is settled, all at once. */
+  /** The remote answered the write: the issue's row takes what it holds, in the name of whoever asked for the change, and each change is settled, all at once. */
   private async taken(row: MirroredRow, changes: readonly PendingChange[], edit: RemoteIssueEdit, answer: TakenAnswer): Promise<void> {
     const before = this.store.getIssue(this.issueId)!;
     this.store.transaction(() => {
@@ -763,7 +783,7 @@ class IssueSend {
       const others = changes.filter(({ field }) => field !== left?.field);
       const untaken = notTaken(this.store, left === undefined ? edit : { ...edit, [left.field]: undefined }, answer.issue);
       this.write.end(changes, heardIn(left, untaken));
-      recordAnswer(this.store, HUMAN, row, new Set(others.map(({ field }) => field as RemoteIssueField)), answer);
+      for (const { asker, fields } of this.byAsker(others)) recordAnswer(this.store, asker, row, fields, answer);
       if (left !== undefined) this.note(changes.filter(({ field }) => field === left.field), { why: left.why, ...(left.temporary ? {} : { state: "conflict" }) });
       for (const change of others) {
         const refused = untakenOf(untaken, change.field);
@@ -783,6 +803,14 @@ class IssueSend {
     const isStateSent = changes.some(({ field }) => field === "state");
     if (!settled(after.body) || (!isStateSent && (body === undefined || settled(before.body)))) return;
     await closeIssuesIfDone(this.store, SYNCER, [this.issueId], this.writer);
+  }
+
+  /** The fields of these changes by who asked for each: the Human, but for what a new issue still owed GitHub, which is its writer's. */
+  private byAsker(changes: readonly PendingChange[]): { asker: Actor; fields: Set<RemoteIssueField> }[] {
+    const asked = changes.map(({ id, field }) => ({ field: field as RemoteIssueField, asker: this.store.history(id)[0]!.actor }));
+    // With no change left, the remote's update time is still the Human's to record.
+    if (asked.length === 0) return [{ asker: HUMAN, fields: new Set() }];
+    return [...Map.groupBy(asked, ({ asker }) => JSON.stringify(asker)).values()].map((each) => ({ asker: each[0]!.asker, fields: new Set(each.map(({ field }) => field)) }));
   }
 
   /** Leaves each change in conflict to the Human, whichever side changed the value last. Returns the others. */

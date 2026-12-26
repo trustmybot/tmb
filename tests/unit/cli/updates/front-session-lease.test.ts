@@ -50,7 +50,7 @@ afterEach(() => {
 const install = (version: string) => installStandIn(installed, version);
 const engines = () => readEngines(path.join(scratch, "engines"));
 
-async function startFront(host: string) {
+async function startFront(host: string, hostEnv: NodeJS.ProcessEnv = {}) {
   install(OWN);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -60,6 +60,7 @@ async function startFront(host: string) {
     TMB_RELEASES_URL: "http://127.0.0.1:9",
     TMB_RELEASES_API: "http://127.0.0.1:9",
     SESSION_ENGINES: path.join(scratch, "engines"),
+    ...hostEnv,
   };
   for (const name of ["TMB_NO_UPDATE", "TMB_HANDED_OVER", "TMB_INSTALLED_FILE"]) delete env[name];
   const proc = spawn(installed, ["mcp", "--host", host, "--project", project], { env, stdio: ["pipe", "pipe", "pipe"] });
@@ -159,6 +160,8 @@ describe("tmb mcp's front names the session in its lease from tools/call _meta",
       front: INSTALLED,
       hostSessions: [{ host: "codex", id: "codex-before" }],
     });
+    // The server of a host that names no session at its start knows no id to write.
+    expect(session.readLease()).not.toHaveProperty("hostSession");
 
     // A call on the new front with a second session keeps the first and adds the second.
     await session.ask(4, "tools/call", { name: "meta", arguments: {}, _meta: { sessionId: "codex-after" } });
@@ -166,6 +169,24 @@ describe("tmb mcp's front names the session in its lease from tools/call _meta",
       { host: "codex", id: "codex-before" },
       { host: "codex", id: "codex-after" },
     ]);
+
+    expect(await session.end()).toBe(0);
+  });
+
+  test("a front that takes over a lease naming no session writes the host's session id and keeps the other fields", async () => {
+    const session = await startFront("claude-code", { CLAUDE_CODE_SESSION_ID: "claude-1" });
+    // A lease from a build that did not write the host's session yet.
+    const { hostSession, ...started } = session.readLease();
+    expect(hostSession).toEqual({ host: "claude-code", id: "claude-1" });
+    const older: Lease = { ...started, title: "My session", hostSessions: [{ host: "claude-code", id: "claude-0" }] };
+    writeFileSync(session.leasePath, JSON.stringify(older));
+
+    install(INSTALLED);
+    await session.ask(2, "tools/call", { name: "meta", arguments: {} });
+    await until("the new front wrote its version to the lease", () => existsSync(session.leasePath) && session.readLease().front === INSTALLED);
+
+    const { pid, project: leaseProject, startedAt, ancestors, title, hostSessions } = older;
+    expect(session.readLease()).toMatchObject({ pid, project: leaseProject, startedAt, ancestors, title, hostSessions, build: INSTALLED, hostSession: { host: "claude-code", id: "claude-1" } });
 
     expect(await session.end()).toBe(0);
   });

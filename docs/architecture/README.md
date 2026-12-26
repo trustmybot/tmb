@@ -27,7 +27,7 @@ tmb harnesses the agents a host runs. It is one compiled program per platform, n
 
 | Part | What it does |
 |---|---|
-| **Host** | Runs the agents under the Human's own login. Its main agent is the planner. Every other agent is a subagent the host starts: tmb's worker and reviewer, and any agent the project adds. |
+| **Host** | Runs the agents under the Human's own login. Its main agent is the planner. Every other agent is a subagent the host starts: tmb's worker, reviewer and curator, and any agent the project adds. |
 | **Host adapter** | The only part that knows a host ([ADAPTERS.md](ADAPTERS.md)). |
 | **Engine** | Holds the three parts below. |
 | Harness | The workflow and the gate that enforces it. It briefs the agents and gates the outcome. |
@@ -128,7 +128,7 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | [ADAPTERS](ADAPTERS.md) | Host | An agent program, such as Claude Code, that runs the agents. |
 | [ADAPTERS](ADAPTERS.md) | Host adapter | The one part of tmb that knows a host: its file formats, its events and its limits. |
 | [TRAJECTORY](TRAJECTORY.md) | Record | The record of the work: what was asked, decided, done and judged, kept as events in one file per workspace. |
-| [TRAJECTORY](TRAJECTORY.md) | Run | One start of a worker or the reviewer, from the gate's allow to its end, finished or stopped. |
+| [TRAJECTORY](TRAJECTORY.md) | Run | One start of a worker, the reviewer, the curator or a created agent, from the gate's allow to its end, finished or stopped. |
 | [COMMUNICATION](COMMUNICATION.md#when-the-syncer-runs) | Syncer | The part that reads the remote's issues, comments, milestones and pull requests into the record. |
 | [COMMUNICATION](COMMUNICATION.md) | bro2bro | The part that decides which planner sessions hear of something and delivers it, messages between them included. In part Planned (trustmybot/tmb#1146). |
 | [ADAPTERS](ADAPTERS.md) | Brief | What the engine gives an agent to start from: a task's spec and worktree, or a feature branch's tasks and their commits. |

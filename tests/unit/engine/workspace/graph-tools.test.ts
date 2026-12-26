@@ -10,6 +10,7 @@ import * as graph from "../../../../src/engine/graph/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { projectGapLines } from "../../../../src/engine/workspace/index.ts";
 import { openView } from "../../../../src/engine/workspace/fresh.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
 import { machineWithoutTools } from "../../../lib/no-tools.ts";
 import { RECORD_IGNORE, gitRepo } from "../../../lib/project.ts";
@@ -61,7 +62,7 @@ const installsOn = () => writeFileSync(path.join(state, "tools.json"), "{}");
 /** As committed, indexed; installs are then on. */
 async function indexed(files: Record<string, string> = MAIN): Promise<void> {
   committed(files);
-  await lookUp();
+  await buildFirstGraph(project, store);
   writeFileSync(path.join(state, "tools.json"), "{}");
 }
 
@@ -233,22 +234,41 @@ describe("servers that share a project", () => {
     const gate = Promise.withResolvers<void>();
     const stub = build(async () => gate.promise);
     const first = bring({ index: stub.index });
-    const second = bring({ index: stub.index });
-    await second;
+    const second = bring({ index: stub.index, pollMs: 10 });
+    await Bun.sleep(100);
+    expect(stub.calls).toHaveLength(1);
     gate.resolve();
-    await first;
+    await Promise.all([first, second]);
+    // The failure the first kept is not tried again by the second.
     expect(stub.calls).toHaveLength(1);
   });
 
   const writeClaim = (pid: number, at = new Date().toISOString()) => writeFileSync(claimFile(), JSON.stringify({ pid, at }));
 
-  test("a claim of a running process stops the work", async () => {
+  test("a claim of a running process holds the work up until it is free", async () => {
     await indexed();
     writeClaim(process.ppid);
-    const stub = build();
-    await bring({ index: stub.index });
+    const stub = installing();
+    const done = bring({ index: stub.index, pollMs: 10 });
+    await Bun.sleep(100);
     expect(stub.calls).toHaveLength(0);
     expect(existsSync(claimFile())).toBe(true);
+    rmSync(claimFile());
+    await done;
+    expect(stub.calls).toHaveLength(1);
+    expect(baseNote()).toBeNull();
+  });
+
+  test("a claim held until the session ends is waited for no longer", async () => {
+    await indexed();
+    writeClaim(process.ppid);
+    const ended = new AbortController();
+    const stub = build();
+    const done = bring({ index: stub.index, pollMs: 10, ended: ended.signal });
+    await Bun.sleep(50);
+    ended.abort();
+    await done;
+    expect(stub.calls).toHaveLength(0);
   });
 
   test("a claim whose process is gone, or a day old, is taken over", async () => {
@@ -353,16 +373,15 @@ describe("while a server installs and rebuilds", () => {
 });
 
 describe("a session that starts with no graph file", () => {
-  test("installs once a lookup has built the graph", async () => {
+  test("installs once a build without the tool has made the graph", async () => {
     committed();
     installsOn();
     const stub = installing();
     const done = bring({ index: stub.index, pollMs: 10 });
     await Bun.sleep(100);
     expect(stub.calls).toHaveLength(0);
-    // The lookup builds without the tool: installs are off for it, as a read installs nothing.
     writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
-    await lookUp();
+    await buildFirstGraph(project, store);
     installsOn();
     await done;
     expect(stub.calls).toHaveLength(1);

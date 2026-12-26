@@ -1,6 +1,6 @@
 ---
 name: tmb-code-graph-knowledge
-description: Writes what a search for a topic finds in the code graph - the areas, the named parts of the project such as login or billing, and the concepts, the things the code does, each with its files and the everyday words people search by. Also marks which code is test code and names the SQL databases, so each gets its own entity-relationship diagram. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area or an area marked broken or for review, when a search does not find code that exists, when you learn while scoping what a piece of code does and no concept says it, and when the user says "split billing out", "add an area for the admin pages", "fill the code graph", "the qa folder is tests too" or "the shop and audit schemas are two databases". Do NOT use for scoping one task from the graph (use tmb-planning instead).
+description: Writes what a search for a topic finds in the code graph - the areas, the named parts of the project such as login or billing, and the concepts, the things the code does, each with its files and the everyday words people search by. Also marks which code is test code and names the SQL databases, so each gets its own entity-relationship diagram. Use when onboarding has built the code graph, when code_graph_area_list shows files in no area, when an entry is marked broken or for review (the planner runs `tmb index`, whose curator renews it by this skill), when a search does not find code that exists, when you learn while scoping what a piece of code does and no concept says it, and when the user says "split billing out", "add an area for the admin pages", "fill the code graph", "the qa folder is tests too" or "the shop and audit schemas are two databases". Do NOT use for scoping one task from the graph (use tmb-planning instead).
 metadata:
   mcp-server: tmb
 ---
@@ -13,7 +13,9 @@ Someone who does not know this code types a few words, a question or a symptom, 
 |---|---|
 | A graph with no areas or concepts yet, or a part with none | Steps 1 to 5, one area at a time |
 | Something you learned about the code that no concept says | Steps 3 to 5, for that one thing |
-| An entry marked broken or for review, or files in no area | Step 6, then Step 5 for each concept written again |
+| Files in no area | Step 6, for those files |
+| An entry marked broken or for review, as the planner | Run `tmb index`, with the repo's name in a workspace: it starts a curator that renews these entries. Where the command cannot run, the row below |
+| An entry marked broken or for review, as the curator | Step 6, then Step 5 for each concept written again |
 | Test code the graph takes for product code, or several SQL databases | `references/tests-and-databases.md` |
 
 ## Instructions
@@ -75,6 +77,7 @@ Then write the corrections (Step 3). Of each pair keep the one anchored where th
 Only when it is one concept or two, read the code at their anchors once more yourself instead.
 
 ### Step 6: Keep them current
+Files in no area are the planner's to place. Entries marked broken or for review are renewed here by the curator, or by the planner where `tmb index` cannot run.
 Call MCP tool: `code_graph_area_list`
 Parameters: none
 Wait for: the areas, the files in no area, and the areas marked broken or for review.

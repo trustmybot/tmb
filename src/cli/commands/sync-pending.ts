@@ -1,6 +1,7 @@
 // `tmb sync pending`: the Human's changes to mirrored issues that GitHub did not take, and, on a terminal, their answer to each.
+// It lists the issues, notes and decisions queued for GitHub too, and asks nothing about them.
 // An answer is the same issue_update the dashboard sends, as the Human. With no terminal nothing is asked, so an agent changes nothing.
-import { changeLabel, ConflictError, type FieldValue, HandlerError, type IssueUpdateResult, type ListedPendingChange, listPending, type PendingItem, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
+import { changeLabel, ConflictError, type FieldValue, HandlerError, type IssueUpdateResult, type ListedPendingChange, listPending, listPosts, type PendingItem, type PendingPostItem, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
 import { type Ask, HUMAN, type Output } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
 
@@ -13,14 +14,22 @@ export type PendingAnswers = {
   readonly ask: Ask | null;
 };
 
-/** The whole list as data, without a stranger's words. */
-export const pendingJson = (store: Store): string => JSON.stringify(listPending(store, { withhold: true }), null, 2);
+/** The whole list as data, without a stranger's words: each entry holds a `change` to an issue or a `post`. */
+export const pendingJson = (store: Store): string => JSON.stringify([...listPending(store, { withhold: true }), ...listPosts(store, { withhold: true })], null, 2);
 
 /** Lists each change and, on a terminal, asks about it; 1 when an answer could not be carried out. */
 export async function runPending(io: PendingAnswers): Promise<number> {
   const { store, output, ask } = io;
   // Only the Human at a terminal is shown a stranger's words.
   const items = listPending(store, { withhold: ask === null });
+  const posts = listPosts(store, { withhold: ask === null });
+  if (posts.length > 0) {
+    const refused = posts.filter(({ post }) => post.state === "refused").length;
+    output.out(`Posts refused: ${refused}. Waiting to be posted on GitHub: ${posts.length - refused}.`);
+    for (const item of posts) output.out(`\n${postText(item)}`);
+    if (items.length === 0) return 0;
+    output.out("");
+  }
   if (items.length === 0) {
     output.out("No change waits for your answer or for GitHub.");
     return 0;
@@ -121,11 +130,24 @@ function sentText({ field, value }: ListedPendingChange, { pending = [] }: Issue
   return `Your change to its ${label} is kept and waits for ${kept.state === "conflict" ? "your answer" : "GitHub"}: ${kept.why ?? "GitHub did not take it"}.`;
 }
 
+/** An issue by its title, or by who wrote it where that is withheld, and its link. */
+function issueLine(issue: PendingItem["issue"]): string {
+  const title = issue.textWithheld === undefined ? oneLine(issue.title) : leftOut("title", issue, null);
+  return `${title}${issue.url === null ? "" : `  ${issue.url}`}`;
+}
+
+/** What each live state of a post means to the Human. */
+const POST_STATES: Partial<Record<PendingPostItem["post"]["state"], string>> = { refused: "refused", waiting: "waits to be posted", sending: "being posted, or its answer never came" };
+
+function postText({ issue, post }: PendingPostItem): string {
+  const what = post.kind === "issue" ? "the issue itself" : `a ${post.kind} on it`;
+  return [issueLine(issue), `  ${what} (issue ${issue.id}), since ${post.askedAt}: ${POST_STATES[post.state] ?? post.state}`, `    why: ${printable(post.why ?? "the next sync posts it")}`].join("\n");
+}
+
 /** A change as the Human reads it: the issue and its link, then the field with both values, since when it waits and why. */
 function itemText({ issue, change }: PendingItem): string {
-  const title = issue.textWithheld === undefined ? oneLine(issue.title) : leftOut("title", issue, null);
   const waits = change.state === "waiting" ? "waits for GitHub" : issue.gone ? "cannot be sent, as the issue is gone from GitHub" : "waits for your answer";
-  return [`${title}${issue.url === null ? "" : `  ${issue.url}`}`, ...changeLines(change, waits, issue)].join("\n");
+  return [issueLine(issue), ...changeLines(change, waits, issue)].join("\n");
 }
 
 function changeLines(change: ListedPendingChange, waits: string, issue: PendingItem["issue"]): string[] {

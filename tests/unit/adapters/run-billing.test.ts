@@ -113,19 +113,19 @@ describe("the provider on Codex", () => {
       startWorker(codex, task);
       stopWorker(codex, file);
     }
-    raise(codex, "session-end", "SessionEnd", { transcript_path: null });
+    raise(codex, "session-end", "SessionEnd", { transcript_path: "/none/rollout.jsonl" });
     expect([none, blank, absent].map((task) => runOf(task).provider)).toEqual([null, null, null]);
     expect(sessionOf(codex).provider).toBeNull();
   });
 
   test("is set when the rollout names it only after the row was made, and kept when a later reading names none", () => {
     raise(codex, "session-start", "SessionStart");
-    raise(codex, "user-prompt-submit", "UserPromptSubmit", { prompt: "go on", transcript_path: null });
+    raise(codex, "user-prompt-submit", "UserPromptSubmit", { prompt: "go on", transcript_path: "/none/rollout.jsonl" });
     expect(sessionOf(codex).provider).toBeNull();
     // A rollout with no usage yet names the provider all the same.
     raise(codex, "user-prompt-submit", "UserPromptSubmit", { prompt: "go on", transcript_path: transcript(meta({ model_provider: "openai" })) });
     expect(sessionOf(codex).provider).toBe("openai");
-    raise(codex, "session-end", "SessionEnd", { transcript_path: null });
+    raise(codex, "session-end", "SessionEnd", { transcript_path: "/none/rollout.jsonl" });
     expect(sessionOf(codex).provider).toBe("openai");
   });
 

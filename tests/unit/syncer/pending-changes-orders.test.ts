@@ -36,8 +36,11 @@
 //
 // Orders that lead to the same state are run on from there once: two states are the same when GitHub, the record, the kept changes and the
 // account are, with each time replaced by its place among the others, as the code only asks which of two times is later.
+//
+// Each unit states how many events it runs over how many states (`Walked`), so a run that explores anything else fails. After a change to the
+// events, to what tells two states apart or to what the code keeps, state the new counts.
 import { Database } from "bun:sqlite";
-import { beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
 import { type Answer, type Ask, Folder, readDetails, writeIssue } from "../../../src/syncer/index.ts";
@@ -50,6 +53,12 @@ setDefaultTimeout(30_000);
 Database.MAX_QUERY_CACHE_SIZE = 1_000;
 setUpEachTest();
 beforeEach(() => set("sync", { issues: { direction: "bidirectional", push: ["fields"] } }));
+
+const realTicks = performance.now;
+// `setSystemTime` leaves this clock running. The code then takes an event that lasts a real millisecond for one in which the machine's clock
+// was put back, and dates its guard later, so how busy the machine is would decide which states are reached.
+beforeEach(() => void (performance.now = () => Date.now()));
+afterEach(() => void (performance.now = realTicks));
 
 const HUMAN = { kind: "human" } as const;
 const REPO = { host: "github.com", owner: "trustmybot", name: "tmb" };
@@ -101,22 +110,27 @@ const NEWER: { hold: "read" | "send" | null; networks: Network[] }[] = [
   { hold: "send", networks: ["well", "in part", "answer lost", "refused", "rate limited"] },
 ];
 
+/** How many events a walk runs, and how many states they lead to: the same on every run. */
+type Walked = { events: number; states: number };
+
 /**
  * One value that is changed as one: its fields as GitHub first holds them, the Human's edits, and other people's changes on GitHub.
  * The orders start where the record holds what GitHub does, and where the first of those changes was made and no sync read it yet.
  */
-type Unit = { name: string; length: number; first: Values; edits: Values[]; others: Values[] };
+type Unit = { name: string; length: number; walked: Walked; /** How many pairs of overlapping calls are tried; left out where the unit has none. */ overlaps?: number; first: Values; edits: Values[]; others: Values[] };
 
 const UNITS: Unit[] = [
-  { name: "a title", length: 3, first: { title: "Old" }, edits: [{ title: "New" }, { title: "New 2" }], others: [{ title: "Theirs" }, { title: "Old" }] },
+  { name: "a title", length: 3, walked: { events: 1520, states: 556 }, overlaps: 1232, first: { title: "Old" }, edits: [{ title: "New" }, { title: "New 2" }], others: [{ title: "Theirs" }, { title: "Old" }] },
   {
     name: "a state with its status",
     length: 3,
+    walked: { events: 3877, states: 1148 },
+    overlaps: 1900,
     first: { state: "open", status: "todo" },
     edits: [{ state: "closed", status: "done" }, { state: "open", status: "in_progress" }, { state: "closed" }],
     others: [{ status: "done" }, { status: "todo" }, { state: "open" }, { state: "open", status: "todo" }],
   },
-  { name: "a priority", length: 3, first: { priority: "high" }, edits: [{ priority: "low" }, { priority: "medium" }], others: [{ priority: "urgent" }, { priority: "high" }] },
+  { name: "a priority", length: 3, walked: { events: 878, states: 419 }, first: { priority: "high" }, edits: [{ priority: "low" }, { priority: "medium" }], others: [{ priority: "urgent" }, { priority: "high" }] },
 ];
 
 const NAMES: Record<string, string> = { todo: "Todo", in_progress: "In progress", done: "Done", low: "Low", medium: "Medium", high: "High", urgent: "Urgent" };
@@ -847,6 +861,7 @@ test.each(UNITS)("every short order of events on $name keeps the rule", async (u
     const { orders, run, states, failures } = await runOrders(new Play(openedStore(), unit), unit.length, 5);
     console.log(`${unit.name}: ${orders} orders of up to ${unit.length} events, run as ${run} events over ${states} states`);
     expect(failures.map(told)).toEqual([]);
+    expect({ unit: unit.name, events: run, states }).toEqual({ unit: unit.name, ...unit.walked });
   } finally {
     setSystemTime();
   }
@@ -873,6 +888,7 @@ test.each(UNITS.slice(0, 2))("an edit of $name with a second call beside it, how
     }
     console.log(`${unit.name}: ${run} overlaps, ${failures.length} wrong`);
     expect(failures).toEqual([]);
+    expect({ unit: unit.name, overlaps: run }).toEqual({ unit: unit.name, overlaps: unit.overlaps! });
   } finally {
     setSystemTime();
   }
@@ -884,7 +900,7 @@ test.each(UNITS.slice(0, 2))("an edit of $name with a second call beside it, how
 type Parts = Record<string, string>;
 type Change = { name: string; to: (parts: Parts) => Parts };
 /** `every`: of the last events of an order, about one in so many is run, the same ones each time, as each merge of a body starts git. `starts`: the events, by name, that lead to where the orders begin, and how many events follow. */
-type MergedUnit = { field: "labels" | "body"; every: number; starts: { after: string[]; length: number }[]; first: Parts; write: (parts: Parts) => unknown; read: (value: unknown) => Parts; edits: Change[]; others: Change[] };
+type MergedUnit = { field: "labels" | "body"; every: number; walked: Walked; starts: { after: string[]; length: number }[]; first: Parts; write: (parts: Parts) => unknown; read: (value: unknown) => Parts; edits: Change[]; others: Change[] };
 /** All of the project's list, so an answer may name each again once GitHub took it off. */
 const [HELD, ADDED, ADDED_LATER] = ["theme/tech-debt", "area/tests", "theme/docs-drift"];
 const withPart = (key: string, text = "on"): Change => ({ name: `${key} ${text}`, to: (parts) => ({ ...parts, [key]: text }) });
@@ -905,6 +921,7 @@ const MERGED: MergedUnit[] = [
   {
     field: "labels",
     every: 2,
+    walked: { events: 11807, states: 3750 },
     starts: [
       { after: [], length: 3 },
       { after: LOST_THEN_ASKED("area/tests on", "x on", "theme/docs-drift on"), length: 2 },
@@ -919,6 +936,7 @@ const MERGED: MergedUnit[] = [
   {
     field: "body",
     every: 19,
+    walked: { events: 6561, states: 3824 },
     starts: [
       { after: [], length: 3 },
       { after: LOST_THEN_ASKED("1 one of mine", "3 two of theirs", "7 four of mine"), length: 2 },
@@ -937,7 +955,7 @@ const MERGED: MergedUnit[] = [
 ];
 
 /** What the Human asks for: the value typed, the one it was typed over, which the issue showed or a conflict did, and whether an older change was not over yet, which it takes the place of. */
-type Wanted = { typed: Parts; over: Parts; at: string; isInstead: boolean; /** The parts someone changed on GitHub after a send of it changed them, or where it takes back an older change of the Human's. */ takesBack: string[] };
+type Wanted = { typed: Parts; over: Parts; at: string; isInstead: boolean; /** The parts someone changed on GitHub after a send of it changed them, or where it takes back an older change of the Human's. */ takesBack: string[]; /** The parts in which the Human's whole text and GitHub's differed when they were first asked about it as a whole. */ askedWhole?: string[] };
 type MergeWorld = {
   now: number;
   github: { parts: Parts; updatedAt: number };
@@ -998,6 +1016,7 @@ class MergePlay {
   async at(run: () => Promise<void>, after = STEP_MS): Promise<void> {
     this.tick(after);
     await run();
+    this.noteAskedWhole();
   }
 
   private tick(by = 1_000): number {
@@ -1037,10 +1056,11 @@ class MergePlay {
     if (wanted !== null) this.world.made = [...new Set([...made, ...this.differing(wanted.over, wanted.typed).filter((key) => github.parts[key] === wanted.typed[key])])].sort();
   }
 
-  /** Whether the Human changed a line of the body in the same block as this one: with no line between them that nobody changed. Git asks about such a block as one, and the Human's text stands in all of it. */
+  /** Whether the Human changed a line of the body, or was asked about it as part of their whole text, in the same block as this one: with no line between them that nobody changed. Git asks about such a block as one, and the Human's text stands in all of it. */
   private isInOwnBlock(key: string): boolean {
     if (this.unit.field === "labels") return false;
-    const { asked, touched } = this.world;
+    const { touched, wanted } = this.world;
+    const asked = [...this.world.asked, ...(wanted?.askedWhole ?? [])];
     const unchanged = Object.keys(this.unit.first).filter((each) => !asked.includes(each) && !touched.includes(each));
     const isApart = (one: string, other: string) => (one === APART) !== (other === APART) || unchanged.some((each) => (each > one && each < other) || (each > other && each < one));
     return asked.some((each) => !isApart(each, key));
@@ -1135,6 +1155,12 @@ class MergePlay {
     return this.store.pendingChanges.live(this.issueId);
   }
 
+  /** The two values the Human is asked to choose between; null where they are not asked. */
+  question(): { mine: Parts; theirs: Parts } | null {
+    const conflict = this.live().find(({ state }) => state === "conflict");
+    return conflict === undefined ? null : { mine: this.unit.read(conflict.value), theirs: this.unit.read(conflict.theirs!.value) };
+  }
+
   private async call(input: Record<string, unknown>, writer: RemoteIssueWriter): Promise<void> {
     try {
       await runTool("issue_update", this.store, HUMAN, { id: this.issueId, ...input }, { projectDir: dir, remoteIssues: writer });
@@ -1194,14 +1220,27 @@ class MergePlay {
     return this.unit.field === "body" && this.differing(kept, wanted!.typed).length === 0 && unheard.some(({ asked, replaced }) => !isHeld(asked) && !isHeld(replaced));
   }
 
-  /** What a conflict keeps as the Human's is their whole text (`isAskedWhole`), or holds each part someone set on GitHub that the Human did not change, but for one in a block the Human changed too. One that reads as an older edit of theirs cannot be told from it. */
+  /** Notes what the Human's whole text and GitHub's differ in when the Human is first asked about it so. */
+  private noteAskedWhole(): void {
+    const { github, wanted } = this.world;
+    const conflict = this.live().find(({ state }) => state === "conflict");
+    if (conflict === undefined || wanted === null || conflict.askedAt !== wanted.at || wanted.askedWhole !== undefined) return;
+    const kept = this.unit.read(conflict.value);
+    if (this.isAskedWhole(kept)) wanted.askedWhole = this.differing(github.parts, kept);
+  }
+
+  /**
+   * What a conflict keeps as the Human's holds each part someone set on GitHub that the Human did not change, but for one in a block the Human
+   * changed too. Where they were asked about their whole text (`isAskedWhole`), the parts that differed then count as changed by them, and
+   * what GitHub changes after that question is held as ever. One that reads as an older edit of theirs cannot be told from it.
+   */
   private judgeMine({ askedAt, value }: PendingChange): void {
     const { github, setBy, tried, wanted } = this.world;
     if (!this.isOwnLineTwice(value)) this.judgeLines(value, "the Human's version of a conflict");
     if (wanted === null || askedAt !== wanted.at) return;
     const kept = this.unit.read(value);
-    if (this.isAskedWhole(kept)) return;
-    const own = [...this.differing(wanted.over, wanted.typed), ...wanted.takesBack];
+    this.noteAskedWhole();
+    const own = [...this.differing(wanted.over, wanted.typed), ...wanted.takesBack, ...(wanted.askedWhole ?? [])];
     for (const key of this.differing(github.parts, kept)) {
       if (setBy[key] === "other" && !own.includes(key) && !this.isInOwnBlock(key) && !tried[key]?.includes(github.parts[key] ?? "off")) this.wrong.push(`${key} is ${kept[key] ?? "off"} in the Human's version of a conflict, and someone set it to ${github.parts[key] ?? "off"}`);
     }
@@ -1328,10 +1367,33 @@ test.each(MERGED)("in every short order of changes to its $field by both sides, 
     console.log(`its ${unit.field}: ${run} events over ${seen.size} states, ${play.merges} merges sent`);
     expect(failures).toEqual([]);
     expect(play.merges).toBeGreaterThan(0);
+    expect({ unit: unit.field, events: run, states: seen.size }).toEqual({ unit: unit.field, ...unit.walked });
   } finally {
     setSystemTime();
   }
 }, 120_000);
+
+/** After a send of the Human's that got no answer and somebody's change, an edit is asked about as a whole. Then GitHub changes again. */
+const ASKED_WHOLE = ["the Human sets 7 off (answer lost)", "someone sets 3 two of theirs on GitHub", "the Human sets 7 four of mine (well)"];
+test.each<{ name: string; order: string[]; mine: Parts }>([
+  { name: "a line apart", order: [...ASKED_WHOLE, "someone sets 9 end of theirs on GitHub"], mine: { 1: "one", 3: "two", 5: "three", 7: "four of mine", [APART]: "end of theirs" } },
+  { name: "a line beside one that differs, and one apart", order: [...ASKED_WHOLE.slice(0, 2), "the Human sets 7 off (well)", "someone sets 4 added & 8 added on GitHub"], mine: { 1: "one", 3: "two", 5: "three", 8: "added", [APART]: "end" } },
+  { name: "a line apart, after the Human asks again for what the lost send asked (trustmybot/tmb#1209)", order: [...ASKED_WHOLE.slice(0, 2), "the Human sets 7 off (well)", "someone sets 9 end of theirs on GitHub"], mine: { 1: "one", 3: "two", 5: "three", [APART]: "end of theirs" } },
+  { name: "a line apart, after an edit made out of reach", order: [...ASKED_WHOLE, "the Human sets 7 off (out of reach)", "someone sets 9 end of theirs on GitHub"], mine: { 1: "one", 3: "two", 5: "three", [APART]: "end of theirs" } },
+])("a body asked about as a whole takes in what GitHub changes after the question, and nothing is sent: $name", async ({ order, mine }) => {
+  try {
+    const play = new MergePlay(openedStore(), MERGED.find(({ field }) => field === "body")!);
+    await play.begin();
+    for (const name of order) await play.at(play.events().find((event) => event.name === name)!.run);
+    const { github } = structuredClone(play.world);
+    await play.judgeRest();
+    expect(play.wrong).toEqual([]);
+    expect(play.question()).toEqual({ mine, theirs: github.parts });
+    expect(play.world.github).toEqual(github);
+  } finally {
+    setSystemTime();
+  }
+});
 
 // --- a body that settles the outcomes, beside a state with its status ---------------------------
 
@@ -1677,7 +1739,11 @@ class SettlingPlay {
   }
 }
 
-test.each(["open", "closed"] as const)("in every short order, a body that settles the outcomes of an issue that was %s, its work merged before or later, closes it against no wish the Human made with it or later", async (first) => {
+const SETTLED: { first: "open" | "closed"; merged: Walked; mergedLaterToo: Walked }[] = [
+  { first: "open", merged: { events: 6619, states: 5568 }, mergedLaterToo: { events: 8138, states: 6874 } },
+  { first: "closed", merged: { events: 2745, states: 2341 }, mergedLaterToo: { events: 4468, states: 3825 } },
+];
+test.each(SETTLED)("in every short order, a body that settles the outcomes of an issue that was $first, its work merged before or later, closes it against no wish the Human made with it or later", async ({ first, merged, mergedLaterToo }) => {
   // A closed issue is read too, so one can be where the orders start.
   set("sync", { issues: { state: "all", direction: "bidirectional", push: ["fields"] } });
   const stopClock = moveClockByReads();
@@ -1719,14 +1785,18 @@ test.each(["open", "closed"] as const)("in every short order, a body that settle
       await play.at(waits.run);
       await follow(["the work is merged", waits.name], 3, 0);
     });
-    const say = (work: string) => console.log(`an issue that was ${first}, its work ${work}: ${run} events over ${tried.size} states, ${play.closes} closes`);
-    say("merged");
+    const walked = (work: string): Walked => {
+      console.log(`an issue that was ${first}, its work ${work}: ${run} events over ${tried.size} states, ${play.closes} closes`);
+      return { events: run, states: tried.size };
+    };
+    const fromMerge = walked("merged");
     // What comes after the merge was tried from there.
     play.isWhole = false;
     await follow([], 3, 1);
-    say("merged later too");
+    const inAll = walked("merged later too");
     expect(failures).toEqual([]);
     expect(play.closes).toBeGreaterThan(0);
+    expect({ unit: `an issue that was ${first}`, merged: fromMerge, mergedLaterToo: inAll }).toEqual({ unit: `an issue that was ${first}`, merged, mergedLaterToo });
   } finally {
     stopClock();
     setSystemTime();

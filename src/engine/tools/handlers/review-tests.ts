@@ -44,6 +44,7 @@ const NOT_OPENED =
 const listed = (strategies: readonly AskedReview[]): string => strategies.join(" and ");
 const noTestsSetNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The setting pr_tests sets no tests of its own for ${listed(strategies)}.`);
 const emptyNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The report of the ${listed(strategies)} tests held no test, so that result shows nothing.`);
+const baseNotRunNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The ${listed(strategies)} tests did not run on the base (baseNotRun), because every test that ran at the tip passed.`);
 
 /** Whether a path, a folder's too, is in the tree of `commit`, from `dir`; the tree is read once, when first asked. */
 export function pathsAt(dir: string, commit: string): (file: string) => boolean {
@@ -86,6 +87,7 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
       base,
       passed: clean.passed,
       ...(clean.noTest ? { noTest: true as const } : {}),
+      ...(clean.baseNotRun ? { baseNotRun: true as const } : {}),
       failingOnBoth: both.named,
       ...(both.leftOut > 0 ? { failingOnBothLeftOut: both.leftOut } : {}),
       ...(skipped.named.length > 0 ? { failingSkippedOnBase: skipped.named } : {}),
@@ -97,6 +99,7 @@ export function reviewTestsAt(store: Store, dir: string, feature: Feature, strat
     !open ? NOT_OPENED : results.length === 0 ? NONE_FOR_THIS : RAN,
     open && results.some((result) => result.failingSkippedOnBase !== undefined) ? SKIPPED_ON_BASE : "",
     emptyNote(results.filter((result) => result.noTest).map((result) => result.strategy)),
+    baseNotRunNote(results.filter((result) => result.baseNotRun).map((result) => result.strategy)),
     noCleanResult.length === 0 ? "" : NO_CLEAN_RESULT,
     noTestsSetNote(noTestsSet),
   ].join("");

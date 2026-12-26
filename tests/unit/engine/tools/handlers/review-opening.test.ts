@@ -76,12 +76,27 @@ describe("opening a review", () => {
         noTestsSet: review === "standard" ? [] : review === "deep" ? ["deep"] : ["deep", "panel"],
         means: expect.stringContaining("does not run them again: with a doubt it runs that one test and says why in its report"),
       });
+      expect(opened.tests!.means).not.toContain("baseNotRun");
       expect((await brief(PLANNER)).tests).toEqual(opened.tests!);
       expect(opened.tests!.means.includes("sets no tests of its own")).toBe(review !== "standard");
       const read = await brief(reviewer());
       expect(read.tests).toEqual(opened.tests!);
       expect(existsSync(read.worktree!)).toBe(true);
       expect(runs()).toBe(2);
+    });
+  }
+
+  for (const review of REVIEWS) {
+    test(`${review}: a tip whose tests all pass opens without the base, says so in every brief, and a second opening runs nothing`, async () => {
+      await branch({ greets: "passed", waves: "failed" }, { greets: "passed", waves: "passed" });
+      const opened = await open(review);
+      expect(runs()).toBe(1);
+      expect(startsOf(opened).length).toBeGreaterThan(0);
+      expect(opened.tests!.results).toEqual([{ strategy: "standard", command: command(), commit: tip(), base: git(project, "rev-parse", "main"), passed: 2, baseNotRun: true, failingOnBoth: [] }]);
+      expect(opened.tests!.means).toContain("The standard tests did not run on the base (baseNotRun), because every test that ran at the tip passed.");
+      expect((await brief(reviewer())).tests).toEqual(opened.tests!);
+      await open(review);
+      expect(runs()).toBe(1);
     });
   }
 
@@ -129,6 +144,8 @@ describe("opening a review", () => {
     for (const review of REVIEWS) {
       test(`${review}: ${what} refuses, stores no panel, and the next brief starts nothing`, async () => {
         await branch({ greets: "passed" }, atTip);
+        // A test file that crashes on load leaves its tests out of the report, and only the exit code tells.
+        if (what === "a missing test") writeSetting(store, HUMAN, "pr_tests", { command: `${command()}; exit 1`, report: "out.xml" });
         const { message } = await asyncRefusal(() => open(review));
         expect(message).toStartWith("the review was not opened: ");
         expect(message).toContain(says);
@@ -366,9 +383,8 @@ describe("a project that names no suite", () => {
 describe("tests of each strategy's own", () => {
   type Part = (typeof REVIEWS)[number];
   const suite = (part: Part) => ({ command: `cp ${part}.xml out.xml; echo ${part} >> '${logged()}'`, report: "out.xml" });
-  /** The suites run so far, in order, each run at the tip and at its base. */
+  /** The suites run so far, in order: once at the tip, and again at its base when the tip's run was not clean. */
   const ran = () => (existsSync(logged()) ? readFileSync(logged(), "utf8").trim().split("\n") : []);
-  const twice = (...parts: Part[]) => parts.flatMap((part) => [part, part]);
   const strategies = async (review: string) => (await open(review)).tests!.results.map(({ strategy }) => strategy);
   const isOpen = async (actor: Actor) => (await brief(actor)).reviewLine !== undefined;
 
@@ -388,7 +404,7 @@ describe("tests of each strategy's own", () => {
     test(`${review}: runs its own and those below, in order, and names what has no clean result`, async () => {
       await branchOf();
       const { tests } = await open(review);
-      expect(ran()).toEqual(twice(...REVIEWS.slice(0, at + 1)));
+      expect(ran()).toEqual(REVIEWS.slice(0, at + 1));
       expect(tests!.results.map(({ strategy, command, passed }) => ({ strategy, command, passed }))).toEqual(REVIEWS.slice(0, at + 1).map((part) => ({ strategy: part, command: suite(part).command, passed: 1 })));
       expect(tests!.noCleanResult).toEqual(REVIEWS.slice(at + 1));
     });
@@ -398,10 +414,10 @@ describe("tests of each strategy's own", () => {
     await branchOf();
     expect(await strategies("standard")).toEqual(["standard"]);
     expect(await strategies("deep")).toEqual(["standard", "deep"]);
-    expect(ran()).toEqual(twice("standard", "deep"));
+    expect(ran()).toEqual(["standard", "deep"]);
     expect((await brief(reviewer())).tests).toMatchObject({ results: [{ strategy: "standard" }, { strategy: "deep" }], noCleanResult: ["panel"] });
     expect(await strategies("panel")).toEqual([...REVIEWS]);
-    expect(ran()).toEqual(twice(...REVIEWS));
+    expect(ran()).toEqual([...REVIEWS]);
   });
 
   test("the first new failure stops the opening, naming its part, and the suites before it are kept", async () => {
@@ -410,10 +426,10 @@ describe("tests of each strategy's own", () => {
     expect(message).toStartWith("the review was not opened: ");
     expect(message).toContain('"suite.test.ts > deep"');
     expect(message).toContain("pr_tests.deep");
-    expect(ran()).toEqual(twice("standard", "deep"));
+    expect(ran()).toEqual(["standard", "deep", "deep"]);
     expect(feature().panel).toBeNull();
     expect(await strategies("standard")).toEqual(["standard"]);
-    expect(ran()).toEqual(twice("standard", "deep"));
+    expect(ran()).toEqual(["standard", "deep", "deep"]);
   });
 
   test("the pick counts when it is stricter than the review asked for, in the opening, the brief and the pass", async () => {
@@ -424,7 +440,7 @@ describe("tests of each strategy's own", () => {
     expect(await isOpen(reviewer())).toBe(false);
     store.appendRun(reviewer(), { role: "reviewer", featureId: feature().id });
     await reviewRecord(store, reviewer(), { feature: FEATURE, commit: tip(), verdict: "pass", checklist: doneMarks(checklist!) }, context());
-    expect(ran()).toEqual(twice("standard", "deep", "standard", "deep"));
+    expect(ran()).toEqual(["standard", "deep", "standard", "deep"]);
   });
 
   test("a deep pick with only the standard tests clean opens no reviewer's brief, and refuses the pass on a new failure", async () => {
@@ -584,10 +600,10 @@ describe("tests of each strategy's own", () => {
     const calls = await Promise.allSettled([open("deep"), open("deep"), open("deep")]).finally(() => sleeping.mockRestore());
     expect(calls.map(({ status }) => status)).toEqual(["rejected", "rejected", "rejected"]);
     for (const call of calls) expect(String((call as PromiseRejectedResult).reason.message)).toContain('"suite.test.ts > deep"');
-    expect(ran()).toEqual(twice("standard", "deep"));
+    expect(ran()).toEqual(["standard", "deep", "deep"]);
     // What a refused comparison read is not used again: the tip's suite runs anew, as for a flaky test.
     await asyncRefusal(() => open("deep"));
-    expect(ran()).toEqual([...twice("standard", "deep"), "deep"]);
+    expect(ran()).toEqual(["standard", "deep", "deep", "deep"]);
   });
 
   test("a refusal for a new failure says first how to try a flaky one, then who fixes it", async () => {
@@ -610,7 +626,7 @@ describe("tests of each strategy's own", () => {
   test("a waiver runs the standard part alone, whatever the pick", async () => {
     await branchOf({ pick: "deep", atTip: { deep: { deep: "failed" } } });
     await featureWaive(store, HUMAN, { feature: FEATURE, reason: "urgent" }, context());
-    expect(ran()).toEqual(twice("standard"));
+    expect(ran()).toEqual(["standard"]);
   });
 
   test("a panel's tests alone: a lower review and a waiver run none and say so, and a panel runs them", async () => {
@@ -621,11 +637,11 @@ describe("tests of each strategy's own", () => {
     await featureWaive(store, HUMAN, { feature: FEATURE, reason: "urgent" }, context());
     expect(ran()).toEqual([]);
     expect(await strategies("panel")).toEqual(["panel"]);
-    expect(ran()).toEqual(twice("panel"));
+    expect(ran()).toEqual(["panel"]);
   });
 
   test("{base} and {tip} in a command are the two commits, in both runs, and its result is reused for that pair", async () => {
-    await branchOf();
+    await branchOf({ base: { deep: { deep: "failed" } } });
     writeSetting(store, HUMAN, "pr_tests", { deep: { command: `cp deep.xml out.xml; echo {base} {tip} >> '${logged()}'`, report: "out.xml" } });
     const { tests } = await open("deep");
     const pair = `${git(project, "rev-parse", "main")} ${tip()}`;
@@ -633,6 +649,15 @@ describe("tests of each strategy's own", () => {
     expect(tests!.results[0]!.command).toContain(`echo ${pair} >>`);
     await open("deep");
     expect(ran()).toEqual([pair, pair]);
+  });
+
+  test("the brief says of each suite whether the base ran", async () => {
+    await branchOf({ base: { deep: { deep: "failed" } } });
+    const { tests } = await open("deep");
+    expect(ran()).toEqual(["standard", "deep", "deep"]);
+    expect(tests!.results).toMatchObject([{ strategy: "standard", baseNotRun: true, failingOnBoth: [] }, { strategy: "deep", failingOnBoth: ["suite.test.ts > deep"] }]);
+    expect(tests!.results[1]).not.toHaveProperty("baseNotRun");
+    expect(tests!.means).toContain("The standard tests did not run on the base");
   });
 
   test("a test that fails on the tip and was skipped on the base is shown with that reason, and refuses nothing", async () => {

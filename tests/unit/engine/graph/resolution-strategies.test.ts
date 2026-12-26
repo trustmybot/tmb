@@ -16,6 +16,7 @@ import { writeSetting } from "../../../../src/engine/index.ts";
 import { resolutionStrategyOf } from "../../../../src/engine/workspace/settings.ts";
 import { validateSetting } from "../../../../src/engine/workspace/setting-validation.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -167,6 +168,7 @@ describe("the default strategy", () => {
     const s = opened(project);
     writeSetting(s, HUMAN, "base_branch", "main");
     writeSetting(s, HUMAN, "graph_resolution", "name-based");
+    await buildFirstGraph(project, s);
     const view = await openView(project, s);
     expect(view.freshness.resolution).toEqual({ strategy: "name-based", note: null });
     expect(new Set(edges(view.db, view.layer).map((r) => r.strategy))).toEqual(new Set(["name-based"]));
@@ -186,6 +188,7 @@ describe("the default strategy", () => {
     git(web, "commit", "-q", "-m", "first");
     const s = opened(project);
     writeSetting(s, HUMAN, "repos", { web: { base_branch: "main", graph_resolution: "name-based" } });
+    await buildFirstGraph(project, s, "web");
     const view = await openView(project, s, { repo: "web" });
     expect(view.freshness.resolution).toEqual({ strategy: "name-based", note: null });
     expect(new Set(edges(view.db, view.layer).map((r) => r.strategy))).toEqual(new Set(["name-based"]));

@@ -2,7 +2,7 @@
 // text on stdout for the model, and for a deny exit code 2 with the reason on stderr.
 import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
-import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
+import { calledTool, isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
@@ -54,6 +54,17 @@ function roleOf(input: JsonObject): string {
 /** Codex's own id for the subagent a hook came from, its thread id; none for the main agent's hooks. */
 function hostAgentIdOf(input: JsonObject): string | undefined {
   return stringField(input, "agent_id");
+}
+
+/**
+ * Whether the hook is of a session the Codex app started for itself: a main session of which Codex says
+ * it keeps no transcript (`transcript_path` null; codex-rs/core/src/session/mod.rs, `hook_transcript_path`,
+ * at rust-v0.180.0). A role's session, a local model's and an unattended run have none for another reason,
+ * and an older Codex sends no such field.
+ */
+function isAppsOwnSession(input: JsonObject, run: HookRun): boolean {
+  const main = hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
+  return main && input.transcript_path === null && run.start === undefined && run.localSession === undefined && !run.unattended;
 }
 
 /** An event of the agent the hook came from, or of `role` for a start; a subagent's own hook names it, so its stop and resumed calls find the same run. */
@@ -131,7 +142,7 @@ export class CodexHookTranslator {
         withRole: true,
         budget: SESSION_TEXT_BUDGET_BYTES,
         budgetUnit: "bytes",
-        ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote) } : { hostNote: START_SUBAGENT_NOTE }),
+        ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote, true) } : { hostNote: START_SUBAGENT_NOTE }),
         hostFamily: MODEL_FAMILY,
         model: stringField(input, "model"),
       },
@@ -151,9 +162,9 @@ export class CodexHookTranslator {
    * read, as the gates fail closed; the tool's own handler would refuse such a call too.
    */
   private preToolUse(input: JsonObject, run: HookRun): string | HookReply {
-    const tool = stringField(input, "tool_name");
-    if (tool === undefined) return "";
-    const toolInput = isObject(input.tool_input) ? input.tool_input : {};
+    const named = stringField(input, "tool_name");
+    if (named === undefined) return "";
+    const { tool, input: toolInput } = calledTool(named, isObject(input.tool_input) ? input.tool_input : {});
     if (SPAWN_AGENT_TOOLS.includes(tool)) return this.spawn(input, toolInput, run);
     if (tool === EDIT_TOOL) return this.edit(input);
     if (TASK_NAMING_TOOLS.includes(tool)) return this.taskNaming(input, tool, toolInput);
@@ -277,14 +288,14 @@ export class CodexHookTranslator {
   /** The end of the main agent's turn, which ends the run its session claimed. Codex takes no answer. */
   private stop(input: JsonObject): string {
     if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
-    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: () => sessionReadingOf(stringField(input, "transcript_path")) });
+    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: (since) => sessionReadingOf(stringField(input, "transcript_path"), since) });
     return "";
   }
 
   /** Codex takes no answer to a session's end; the session's row ends with the main rollout's token use, read from transcript_path, or none when it is unreadable. */
   private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, ...sessionReadingOf(stringField(input, "transcript_path")) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, read: (since) => sessionReadingOf(stringField(input, "transcript_path"), since) });
     return "";
   }
 
@@ -318,12 +329,14 @@ export class CodexHookTranslator {
 
   /**
    * Turns Codex's hook input into the engine's event and the engine's answer into Codex's: the stdout
-   * text, empty when there is nothing to say, or a deny reply. Throws on an unknown hook or bad input.
+   * text, empty when there is nothing to say, or a deny reply. A session the app started for itself is no
+   * planner's: it gets nothing and raises no event. Throws on an unknown hook or bad input.
    */
   answer(event: string, stdinText: string, run: HookRun): string | HookReply {
     const answer = Object.hasOwn(this.answers, event) ? this.answers[event as HookName] : undefined;
     if (!answer) throw new Error(`unknown hook event '${event}'`);
-    return answer(parsed(stdinText), run);
+    const input = parsed(stdinText);
+    return isAppsOwnSession(input, run) ? "" : answer(input, run);
   }
 }
 

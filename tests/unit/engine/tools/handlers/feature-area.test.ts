@@ -8,6 +8,7 @@ import path from "node:path";
 import { featureList, featureStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { graphAreaUpsert } from "../../../../../src/engine/tools/handlers/graph-areas.ts";
 import { graphDbPath } from "../../../../../src/engine/graph/index.ts";
+import { buildFirstGraph } from "../../../../lib/first-graph.ts";
 import { git } from "../../../../lib/git.ts";
 import { context, FEATURE, HUMAN, PLANNER, project, refusal, store, useFeatureProject } from "./feature-branch-fixtures.ts";
 
@@ -23,6 +24,7 @@ async function withAreas(): Promise<void> {
   }
   git(project, "add", ".");
   git(project, "commit", "-q", "-m", "areas' files");
+  await buildFirstGraph(project, store);
   await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Signing in.", include: ["src/login"] }, context());
   await graphAreaUpsert(store, PLANNER, { name: "billing", purpose: "Invoices.", include: ["src/billing"] }, context());
 }

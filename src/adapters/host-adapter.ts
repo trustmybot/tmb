@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, FormUi, GitTarget, HostCommand, HostResume, HostRunReading, LocalSession, ModelAdvice, ModelUsage, ProjectConnections, ProjectSkillHost, QuestionUi, RoleRun, RoleStart, SessionReading, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TextUnit, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -43,17 +43,43 @@ export type HostRunReader = {
   read(line: string): boolean;
   /** Where the host says its API key came from, in its own word; null when it names no source, undefined until it says. Absent for a host tmb gives no key. */
   apiKeySource?(): string | null | undefined;
+  /** The host's own id for the run's session, null until its output names it. Absent for a host whose spending tmb does not watch. */
+  hostSessionId?(): string | null;
   end(): HostRunReading;
 };
 
-/** How a host is started on the user's own API key. */
+/** What a paid run's own session shows so far: the host's id of the provider that serves it, null when it names none, and the run's use. */
+export type PaidUse = { readonly provider: string | null; readonly cost: ModelUsage[] | null };
+
+/** What one look at a paid run's session gives: its use, that nothing changed since the last look, or null when it cannot be read. */
+export type SessionLook = PaidUse | "unchanged" | null;
+
+/** How tmb keeps the limit of a paid run on a host that has none for money, and learns who pays there: from the host's file of the session, while the run goes on. */
+export type SpendingWatch = {
+  /** The provider the record names for such a run, at whose list prices its use is counted. */
+  readonly provider: string;
+  /** That provider's name, for a message. */
+  readonly vendor: string;
+  /** Watches the session `hostSessionId`, counting its use from `since` on when it is given: each call looks at it once. Never throws. */
+  readonly watch: (hostSessionId: string, since?: string) => () => SessionLook;
+};
+
+/**
+ * How a host is started on the user's own API key. A host either names its sign-in and limits what a run spends itself
+ * (`source`), or does neither, and `tmb role start` does both (`spending`, with the command's `paidProvider`).
+ */
 export type ApiKeyRule = {
   /** The variable tmb reads the user's key from. */
   readonly variable: string;
   /** The variable the host reads it from, which the started process alone is given. */
   readonly hostVariable: string;
+  /** The variable the vendor's own programs read a key from, which tmb never uses by itself. */
+  readonly vendorVariable: string;
   /** What the host names as the source of its key when it uses that one. */
-  readonly source: string;
+  readonly source?: string;
+  readonly spending?: SpendingWatch;
+  /** Whether the host's `error` says that the vendor refused the key. Absent when the host's own words are clear. */
+  readonly refusesKey?: (error: string) => boolean;
 };
 
 /** What whoever started this tmb said about the run, as the command line read it. */
@@ -172,8 +198,15 @@ export interface HostAdapter {
    * caller's conflict log; none when there are none. Absent when the host writes no file it keeps. Reads only.
    */
   conflicts?(projectDir: string): HostFileConflict[];
+  /**
+   * Whether `file`, a path as `conflicts` gives it, is where this host keeps an agent or skill file of tmb's,
+   * also when it is missing or this version no longer ships it. Absent when `conflicts` is. Reads only.
+   */
+  managesFile?(projectDir: string, file: string): boolean;
   /** The host's question UI; absent when it has none, and a questionnaire then goes out as tmb words it. */
   readonly askHuman?: AskHuman;
+  /** The forms tmb's tool server asks in, for a host whose client shows them by MCP elicitation; absent when it does not. */
+  readonly askInForms?: FormUi;
   /**
    * "Recommend models": the host's model-and-effort pairs for each role, the recommended one first,
    * which init writes for a role with none, and how one start names another where the host has a way.
@@ -237,6 +270,8 @@ export interface HostAdapter {
    * in `projectDir`. Absent when the host does not support starting an interactive local planner yet.
    */
   interactiveCommand?(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand;
+  /** True when the instruction this host gives a local planner has no room for the names tool_call reaches, so the tool's description holds them. */
+  readonly namesInToolCall?: boolean;
   /**
    * "Continue a role": how this host goes on with a session of `roleCommand` that ended to wait for an answer. Absent when
    * the host does not support it yet; a role there cannot ask the planner midway. `readSession` reads the host's own files of
@@ -250,9 +285,10 @@ export interface HostAdapter {
   runReader(continues?: boolean): HostRunReader;
   /**
    * What the host's own files say of the session `hostSessionId`, for a run whose stop hook never ran: a worker's
-   * close removes the folder its session runs in, and Codex runs no hook there after. Never throws. Absent when no run needs it.
+   * close removes the folder its session runs in, and Codex runs no hook there after. From `since` on when it is given, as
+   * for a run that goes on with an earlier one's conversation. Never throws. Absent when no run needs it.
    */
-  readSession?(hostSessionId: string): SessionReading;
+  readSession?(hostSessionId: string, since?: string): SessionReading;
   /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null
@@ -321,6 +357,11 @@ export interface HostAdapter {
    * Never throws: a failure gives none. Absent when the host has no way to list them.
    */
   sessionNames?(): ReadonlyMap<string, string>;
+  /**
+   * Starts a turn in the open session with the host's own id given, by a command of the host's that tmb does not wait for.
+   * Never throws: a failure starts none. Absent when the host has no such command.
+   */
+  wakeSession?(hostSessionId: string): void;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;
   /**

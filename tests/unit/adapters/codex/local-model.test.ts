@@ -38,10 +38,12 @@ const PLANNER_TOOLS = [
   "settings_get",
   "code_graph_scope",
   "code_graph_find",
+  "question_answer",
+  "tool_call",
 ];
 const LOCAL_SESSION_VARS = ["TMB_LOCAL_SERVER", "TMB_LOCAL_MODEL", "TMB_LOCAL_EFFORT"];
-const WORKER_TOOLS = ["task_brief", "task_history", "task_close", "code_graph_find", "code_graph_symbol"];
-const REVIEWER_TOOLS = ["feature_brief", "task_history", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"];
+const WORKER_TOOLS = ["task_brief", "task_history", "task_close", "code_graph_find", "code_graph_symbol", "question_ask"];
+const REVIEWER_TOOLS = ["feature_brief", "task_history", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact", "question_ask"];
 
 let root: string;
 let project: string;
@@ -78,7 +80,7 @@ describe("a role on a local model server on Codex", () => {
       project,
     );
     expect(stdin).toBe(
-      `${LINE}\n\nDo the whole task now, without asking anything. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_history, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
+      `${LINE}\n\nDo the whole task now, without asking anything except with mcp__tmb__question_ask. tmb's tools are named mcp__tmb__task_brief, mcp__tmb__task_history, mcp__tmb__task_close, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "worker". You are done only when task_close says the task is closed. Leave out each optional input of a tool that you do not need. Write a file with a short shell command, a few lines at a time, and do not use apply_patch.`,
     );
     expect(stdin?.split("\n")[0]).toBe(LINE);
     expect(env).toBeUndefined();
@@ -95,7 +97,9 @@ describe("a role on a local model server on Codex", () => {
     const provider = overrides.find((o) => o.startsWith(`model_providers.${providerId}=`));
     expect(provider).toBe(`model_providers.${providerId}={name="tmb local",base_url="${SERVER}/v1",wire_api="responses"}`);
     expect(provider).not.toMatch(/api_key|env_key|requires_openai_auth/);
-    expect(overrides).toContain("features.multi_agent=false");
+    expect(argv.slice(0, 3)).toEqual(["codex", "exec", "--no-subagents"]);
+    expect(overrides).not.toContain("agents.enabled=false");
+    expect(overrides).toContain("features.multi_agent_v2=false");
     expect(overrides).toContain("features.goals=false");
     expect(overrides).toContain('web_search="disabled"');
     expect(overrides).toContain(`model_context_window=${LOCAL_RUN.contextWindow}`);
@@ -136,7 +140,7 @@ describe("a role on a local model server on Codex", () => {
       project,
     );
     expect(stdin).toBe(
-      `${REVIEW}\n\nDo the whole review now, without asking anything. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__task_history, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
+      `${REVIEW}\n\nDo the whole review now, without asking anything except with mcp__tmb__question_ask. tmb's tools are named mcp__tmb__feature_brief, mcp__tmb__task_history, mcp__tmb__feature_review, mcp__tmb__issue_get, mcp__tmb__code_graph_find, mcp__tmb__code_graph_symbol, mcp__tmb__code_graph_impact, mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "reviewer". You are done only when feature_review has recorded your verdict. Leave out each optional input of a tool that you do not need.`,
     );
     expect(stdin?.split("\n")[0]).toBe(REVIEW);
     // Does not substitute Codex's counterpart when a local server serves the model.
@@ -149,6 +153,26 @@ describe("a role on a local model server on Codex", () => {
     expect(overrides).toContain(`mcp_servers.tmb.enabled_tools=[${REVIEWER_TOOLS.map((t) => JSON.stringify(t)).join(",")}]`);
   });
 
+  test("goes on with a thread under the provider its rollout names, and under a new one when that is none of tmb's", () => {
+    const role = { name: "worker", model: "gpt-oss:20b", server: SERVER };
+    const thread = "0198c0de-0000-7000-8000-000000000002";
+    const day = path.join(process.env.CODEX_HOME!, "sessions", "2026", "12", "26");
+    mkdirSync(day, { recursive: true });
+    const providerAfter = (model_provider: string) => {
+      writeFileSync(path.join(day, `rollout-2026-12-26T10-00-00-${thread}.jsonl`), `${JSON.stringify({ type: "session_meta", payload: { id: thread, model_provider } })}\n`);
+      const { argv, stdin } = adapter.resume.command(role, thread, "The answer", worktree, project);
+      expect(argv.slice(-3)).toEqual(["resume", thread, "-"]);
+      expect(argv).toContain("features.multi_agent_v2=false");
+      expect(argv).not.toContain("--no-subagents");
+      expect(argv).not.toContain("agents.enabled=false");
+      expect(stdin).toBe("The answer");
+      return configOverrides(argv).find((o) => o.startsWith("model_provider="));
+    };
+    expect(providerAfter("tmb_local_0123456789abcdef")).toBe('model_provider="tmb_local_0123456789abcdef"');
+    expect(providerAfter("openai")).toMatch(/^model_provider="tmb_local_[0-9a-f]{16}"$/u);
+    expect(providerAfter("tmb_local_x={}")).toMatch(/^model_provider="tmb_local_[0-9a-f]{16}"$/u);
+  });
+
   test("for a created role not in LOCAL_ROLE_TOOLS, omits enabled_tools even when tmb's server is registered", () => {
     adapter.parts.userWide.config.put(TMB_CMD);
     const { argv, stdin } = adapter.roleCommand(
@@ -158,7 +182,7 @@ describe("a role on a local model server on Codex", () => {
       project,
     );
     expect(stdin).toBe(
-      `agent=designer\nDraw it.\n\nDo the whole work now, without asking anything. On each call to a tool of tmb's, pass role "designer". Leave out each optional input of a tool that you do not need.`,
+      `agent=designer\nDraw it.\n\nDo the whole work now, without asking anything except with mcp__tmb__question_ask. On each call to a tool of tmb's, pass role "designer". Leave out each optional input of a tool that you do not need.`,
     );
     expect(stdin?.split("\n")[0]).toBe("agent=designer");
     const overrides = configOverrides(argv);
@@ -227,6 +251,7 @@ describe("a role on a local model server on Codex", () => {
     expect(env).toBeUndefined();
     expect(argv[0]).toBe("codex");
     expect(argv).not.toContain("exec");
+    expect(argv).not.toContain("--no-subagents");
     expect(argv).not.toContain("--json");
     expect(argv.slice(-2)).toEqual(["--", "fix the login bug"]);
     expect(argv[argv.indexOf("-m") + 1]).toBe("gpt-oss:20b");
@@ -242,7 +267,8 @@ describe("a role on a local model server on Codex", () => {
     const provider = overrides.find((o) => o.startsWith(`model_providers.${providerId}=`));
     expect(provider).toBe(`model_providers.${providerId}={name="tmb local",base_url="${SERVER}/v1",wire_api="responses"}`);
     expect(provider).not.toMatch(/api_key|env_key|requires_openai_auth/);
-    expect(overrides).toContain("features.multi_agent=false");
+    expect(overrides).toContain("agents.enabled=false");
+    expect(overrides).toContain("features.multi_agent_v2=false");
     expect(overrides).toContain("features.goals=false");
     expect(overrides).toContain('web_search="disabled"');
     expect(overrides).toContain(`model_context_window=${LOCAL_RUN.contextWindow}`);

@@ -9,6 +9,7 @@ import { listTools } from "../../../../src/engine/tools/server.ts";
 import { graphScope } from "./code-graph-calls.ts";
 import { writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { git } from "../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
@@ -27,7 +28,7 @@ const FILES: Record<string, string> = {
 let project: string;
 let store: Store;
 
-beforeAll(() => {
+beforeAll(async () => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-tool-scope-tables-")));
   git(project, "init", "-q", "-b", "main");
   for (const [file, text] of Object.entries(FILES)) {
@@ -40,6 +41,7 @@ beforeAll(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
+  await buildFirstGraph(project, store);
 });
 
 afterAll(() => {

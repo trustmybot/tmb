@@ -14,7 +14,7 @@ export function feedbackExplanation(env: FeedbackEnv): string[] {
   const name = env.program.name;
   return [
     "When tmb itself breaks, the planner may draft a bug report for tmb's maintainers. You see the whole report and say yes or no to each one; nothing is sent without your yes.",
-    `A report becomes a public issue on ${repo} from your GitHub account. It holds tmb's version, your OS, your agent program, the command that failed, the error and tmb's stack, and the kinds of recent record events, with your paths cleaned. It never holds source code, file contents, prompts, agent messages or environment variables.`,
+    `A report becomes a public issue on ${repo} from the account gh is signed in as, or from yours when you submit the bug form yourself. It holds tmb's version, your OS, your agent program, the command that failed, the error and tmb's stack, and the kinds of recent record events, with your paths cleaned. It never holds source code, file contents, prompts, agent messages or environment variables.`,
     `Turn it on or off with \`${name} feedback on\` or \`${name} feedback off\`; TMB_NO_FEEDBACK=1 or DO_NOT_TRACK=1 turns it off whatever the setting says. \`${name} feedback\` drafts a report yourself.`,
   ];
 }

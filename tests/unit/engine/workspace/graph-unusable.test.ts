@@ -1,4 +1,5 @@
 // In a workspace only the repo whose graph cannot be built is refused.
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -21,6 +22,7 @@ test("the other repo's lookups, tasks and reviews work, and issue tools work for
     featureStart(store, PLANNER, { name: "feat/a", repo: "a" }, context());
     featureStart(store, PLANNER, { name: "feat/b", repo: "b" }, context());
     const issue = issueCreate(store, HUMAN, { title: "The goal", repo: "a" }, context()).id;
+    await buildFirstGraph(workspace, store, "b");
     const file = graphDbPath(workspace, "a");
     rmSync(`${file}-wal`, { force: true });
     rmSync(`${file}-shm`, { force: true });

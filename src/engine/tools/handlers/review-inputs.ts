@@ -102,11 +102,12 @@ export type PanelRole = { part: PanelPart; means: string };
 
 /**
  * One suite's clean result, from the kept outcomes: `strategy` is the one that adds the suite, `command` the command as it
- * ran, and `base` the commit of the base branch the tip was compared with. `failingOnBoth` names, up to a cap, the tests that
+ * ran, and `base` the commit of the base branch the tip holds. `failingOnBoth` names, up to a cap, the tests that
  * fail on both, so are not the branch's; `failingSkippedOnBase`, when there are any, those that fail at the tip and were
- * skipped on the base. `noTest` when the report at the tip held no test, so the result shows nothing.
+ * skipped on the base. `noTest` when the report at the tip held no test, so the result shows nothing. `baseNotRun` when the
+ * tests did not run on the base, because every test that ran at the tip passed and the command exited 0.
  */
-export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; noTest?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number };
+export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; noTest?: true; baseNotRun?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number };
 /**
  * The review's tests at the tip: each suite with a clean result there, whichever review ran it; in `noCleanResult` the
  * strategies whose own suite has none, since it did not run or failed; and in `noTestsSet` those up to the branch's

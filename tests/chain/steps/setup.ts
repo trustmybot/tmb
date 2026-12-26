@@ -11,6 +11,7 @@ import { chainVersions } from "../release.ts";
 import { callTools } from "../tool-server.ts";
 import { NEEDS_LANGUAGE_TOOL, PROGRAM, REPOS, type World } from "../world.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
+import { BUILD_GRAPHS } from "../../lib/first-graph.ts";
 
 const hookOf = (world: World, repo: string) => path.join(world.repo(repo as (typeof REPOS)[number]), ".git", "hooks", "pre-push");
 const readIf = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
@@ -69,7 +70,10 @@ export const init: Step = {
     for (const repo of ["api", "notes"]) checks.ok(`init writes the push gate's pre-push hook in ${repo} (trustmybot/tmb#163)`, runsPushGate(readIf(hookOf(world, repo))), readIf(hookOf(world, repo)));
     checks.ok("init leaves the other tool's pre-push hook in tools as it was (trustmybot/tmb#184)", readIf(hookOf(world, "tools")) === FOREIGN_HOOK, readIf(hookOf(world, "tools")));
     checks.ok("init says the push gate is off in tools and names the command that adds it (trustmybot/tmb#184)", /push gate is off in \S*tools/.test(result.stdout) && result.stdout.includes("--add-push-gate"), result.output);
-    for (const repo of REPOS) checks.ok(`init indexes the code graph of ${repo} (trustmybot/tmb#163)`, result.stdout.includes(`Indexed the code graph of ${repo} from main`), result.output);
+    checks.ok("init says that it builds the code graphs in the background, naming each repo (trustmybot/tmb#163)", REPOS.every((repo) => /^Building the code graphs? of .* in the background/m.exec(result.stdout)?.[0].includes(repo) === true), result.output);
+    // Waits for that build, which the next steps read the graphs of.
+    const built = world.tmb([...BUILD_GRAPHS]);
+    checks.ok("the background build of init's ends with no failure", built.status === 0, built.output);
     for (const repo of REPOS) {
       const status = world.git(world.repo(repo), "status", "--porcelain", "--ignored=no");
       checks.ok(`git status in ${repo} lists none of tmb's files (trustmybot/tmb#180)`, status === "", status);

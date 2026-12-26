@@ -253,7 +253,7 @@ describe("roles a project creates", () => {
     expect(created.role).toMatchObject({ role: "designer", purpose: designer.purpose, permissions: ["task.close", "question.ask", "record.read", "code_graph.read"], granted: ["task.close"] });
     expect(store.listRoles()).toMatchObject([{ name: "designer", prompt: "You are the designer.", createdBy: planner }]);
     expect(store.listRoleChanges()).toMatchObject([{ role: "designer", permission: "task.close", change: "grant", createdBy: planner }]);
-    expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).map((view) => view.role)).toEqual(["human", "planner", "worker", "reviewer", "designer"]);
+    expect(OPERATIONS.team_role_list.run(store, HUMAN, {}, context()).map((view) => view.role)).toEqual(["human", "planner", "worker", "reviewer", "curator", "designer"]);
     // The one check: granted task.close is taken, task.start is refused.
     expect(() => requirePermission(agent("designer"), "task.close", store.listRoleChanges())).not.toThrow();
     expect(() => requirePermission(agent("designer"), "task.start", store.listRoleChanges())).toThrow("the designer may not");
@@ -266,7 +266,7 @@ describe("roles a project creates", () => {
 
   test("a bad name, a name tmb keeps, a name in use, a fixed step or a permission the planner may not lend is refused, writing nothing", () => {
     expect(refused("team_role_create", { ...designer, name: "Designer" })).toContain("lowercase");
-    for (const name of ["planner", "worker", "reviewer", "human", "bro", "main-agent", "unnamed-agent"]) expect(refused("team_role_create", { ...designer, name })).toContain("is a name tmb keeps");
+    for (const name of ["planner", "worker", "reviewer", "curator", "human", "bro", "main-agent", "unnamed-agent"]) expect(refused("team_role_create", { ...designer, name })).toContain("is a name tmb keeps");
     expect(refused("team_role_create", { ...designer, purpose: " " })).toContain("purpose");
     expect(refused("team_role_create", { ...designer, permissions: ["project.purge"] })).toContain("is the user's alone");
     expect(refused("team_role_create", { ...designer, permissions: ["review.record"] })).toContain("review.record");

@@ -2,7 +2,7 @@
 // write it; the regressions from the base to the tip; the base's outcomes kept per base commit and
 // command; and a suite run whose report is missing or unreadable.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CHECK_TIMEOUT_MS, comparePrTests, JunitParseError, keptCleanResult, missingTests, parseJunit, PR_TESTS_TIMEOUT_MS, regressionsText, runTestSuite, type SuiteRun, type TestOutcome, type TestOutcomes, type TestReport, testRegressions } from "../../../../src/engine/gates/index.ts";
@@ -222,7 +222,7 @@ describe("comparePrTests", () => {
 
   test("a clean result names apart the tests failing on both and those skipped on the base", async () => {
     await comparePrTests(PR_TESTS, "tip", "base", folder, runner({ tip: { outcomes: { a: "failed", b: "failed", c: "passed" } }, base: { outcomes: { a: "failed", b: "skipped", c: "failed" } } }).runAt);
-    expect(keptCleanResult(PR_TESTS, "tip", "base", folder)).toEqual({ command: PR_TESTS.command, passed: 1, noTest: false, failingOnBoth: ["a"], skippedOnBase: ["b"] });
+    expect(keptCleanResult(PR_TESTS, "tip", "base", folder)).toEqual({ command: PR_TESTS.command, passed: 1, noTest: false, baseNotRun: false, failingOnBoth: ["a"], skippedOnBase: ["b"] });
   });
 
   test("a run tmb cannot read names its commit, and a base it cannot read is not kept", async () => {
@@ -232,6 +232,73 @@ describe("comparePrTests", () => {
     const again = runner({ tip: { outcomes: {} }, base: { outcomes: {} } });
     await comparePrTests(PR_TESTS, "tip", "base", folder, again.runAt);
     expect(again.ran).toEqual(["tip", "base"]);
+  });
+});
+
+describe("a tip's run that is clean on its own", () => {
+  const SUITE = { command: "t", report: "out.xml" };
+  /** Compares SUITE at `tip`, whose run gives `atTip`, with a base where `a` passed; returns the commits it ran and what it found. */
+  async function compare(atTip: SuiteRun, tip = "tip") {
+    const ran: string[] = [];
+    const found = await comparePrTests(SUITE, tip, "base", folder, async (commit) => (ran.push(commit), commit === tip ? atTip : { outcomes: { a: "passed" }, exitedZero: true }));
+    return { ran, found };
+  }
+  const CLEAN = { regressions: [], missing: [] };
+
+  test("runs nothing at the base, is kept as clean, and a second call runs nothing", async () => {
+    const passing: SuiteRun = { outcomes: { a: "passed", b: "skipped" }, exitedZero: true };
+    expect(await compare(passing)).toEqual({ ran: ["tip"], found: CLEAN });
+    expect(keptOutcomes(folder, "base", SUITE)).toBeNull();
+    expect(keptCleanResult(SUITE, "tip", "base", folder)).toEqual({ command: "t", passed: 1, noTest: false, baseNotRun: true, failingOnBoth: [], skippedOnBase: [] });
+    expect(await compare(passing)).toEqual({ ran: [], found: CLEAN });
+  });
+
+  const others: { what: string; atTip: TestReport; found: { regressions: string[]; missing: string[] } }[] = [
+    { what: "a failing test, though the command exited 0", atTip: { outcomes: { a: "failed", b: "passed" }, exitedZero: true }, found: { regressions: ["a"], missing: [] } },
+    { what: "a non-zero exit with every reported test passing", atTip: { outcomes: { a: "passed" }, exitedZero: false }, found: CLEAN },
+    { what: "no test at all", atTip: { outcomes: {}, exitedZero: true }, found: CLEAN },
+    { what: "only skipped tests", atTip: { outcomes: { a: "skipped" }, exitedZero: true }, found: CLEAN },
+    { what: "no word on its exit, as an earlier tmb kept it", atTip: { outcomes: { a: "passed" } }, found: CLEAN },
+  ];
+  for (const { what, atTip, found } of others) {
+    test(`a run with ${what} runs the base, and the next tip reuses its outcomes`, async () => {
+      expect(await compare(atTip)).toEqual({ ran: ["tip", "base"], found });
+      expect(await compare(atTip, "tip2")).toEqual({ ran: ["tip2"], found });
+      if (found === CLEAN) expect(keptCleanResult(SUITE, "tip", "base", folder)).toMatchObject({ baseNotRun: false });
+      else expect(keptCleanResult(SUITE, "tip", "base", folder)).toBeNull();
+    });
+  }
+
+  /** Rewrites the one file of the kept outcomes whose name starts with `commit` and ends with `end`, as an earlier tmb wrote it. */
+  function withoutExit(commit: string, end: string, change: (kept: any) => void): void {
+    const dir = path.join(folder, "pr-tests");
+    const file = path.join(dir, readdirSync(dir).find((name) => name.startsWith(`${commit}-`) && name.endsWith(end))!);
+    const kept = JSON.parse(readFileSync(file, "utf8"));
+    change(kept);
+    writeFileSync(file, JSON.stringify(kept));
+  }
+
+  test("outcomes an earlier tmb kept, without the exit code, are clean only beside the base's", async () => {
+    keepOutcomes(folder, "tip", SUITE, { outcomes: { a: "passed" }, exitedZero: true });
+    withoutExit("tip", ".json", (kept) => delete kept.exitedZero);
+    expect(keptOutcomes(folder, "tip", SUITE)).toMatchObject({ outcomes: { a: "passed" }, exitedZero: false });
+    expect(keptCleanResult(SUITE, "tip", "base", folder)).toBeNull();
+    keepOutcomes(folder, "base", SUITE, { outcomes: { a: "passed" } });
+    expect(keptCleanResult(SUITE, "tip", "base", folder)).toMatchObject({ passed: 1, baseNotRun: false });
+  });
+
+  test("a run still waiting to be compared is used without a second run, and without the exit code needs the base", async () => {
+    const atTip = { outcomes: { a: "passed" as const }, exitedZero: true };
+    const waiting = async () => {
+      await compare(atTip);
+      withoutExit("tip", ".last", (last) => (last.uncompared = true));
+      rmSync(path.join(folder, "pr-tests", readdirSync(path.join(folder, "pr-tests")).find((name) => /^tip-.*\.json$/.test(name))!));
+    };
+    await waiting();
+    expect(await compare(atTip)).toEqual({ ran: [], found: CLEAN });
+    await waiting();
+    withoutExit("tip", ".last", (last) => delete last.result.exitedZero);
+    expect(await compare(atTip)).toEqual({ ran: ["base"], found: CLEAN });
   });
 });
 
@@ -312,7 +379,13 @@ describe("one run for one suite", () => {
 describe("runTestSuite", () => {
   test("a command exiting non-zero is fine: its report is read", async () => {
     const run = await runTestSuite({ command: `printf '<testsuite name="s"><testcase name="t"><failure/></testcase></testsuite>' > out.xml; exit 1`, report: "out.xml" }, folder);
-    expect(run).toEqual({ outcomes: { "s > t": "failed" }, origins: { "s > t": { suite: "s" } } });
+    expect(run).toEqual({ outcomes: { "s > t": "failed" }, origins: { "s > t": { suite: "s" } }, exitedZero: false });
+  });
+
+  test("a run says that its command exited 0, and one cut off after its report was written does not", async () => {
+    const writes = `printf '<testsuite name="s"><testcase name="t"/></testsuite>' > out.xml`;
+    expect(await runTestSuite({ command: writes, report: "out.xml" }, folder)).toMatchObject({ outcomes: { "s > t": "passed" }, exitedZero: true });
+    expect(await runTestSuite({ command: `${writes}; sleep 10`, report: "out.xml" }, folder, 1000)).toMatchObject({ outcomes: { "s > t": "passed" }, exitedZero: false });
   });
 
   test("a missing report is a problem naming the exit and the output tail; an old report in the folder is not read", async () => {

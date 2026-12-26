@@ -1,26 +1,43 @@
-// Which settings let tmb send a change to a mirrored issue's type, labels, assignees and priority. The Human's edit asks before it is sent, and
-// the syncer asks again before it sends one that waited, so both keep to one rule.
-import { mustAllow, renameSteps, type Settings, settingsOf, syncOf } from "../../workspace/index.ts";
+// Which settings let tmb send what `sync.issues.push` names: a change to a mirrored issue's type, labels, assignees and priority, and what is
+// written locally, posted. Each is asked for when it is made, and by the syncer again before it sends one that waited, so both keep to one rule.
+import { type IssueSyncPush, listsSource, mustAllow, renameSteps, type Settings, settingsOf, syncOf } from "../../workspace/index.ts";
 
 /** The fields of a mirrored issue tmb writes to its remote only under `sync.issues.direction = "bidirectional"` with `sync.issues.push` holding `fields` (trustmybot/tmb#948). */
 export const BIDIRECTIONAL_FIELDS = ["type", "labels", "assignees", "priority"] as const;
 
+/** What of the local record `sync.issues.push` lets tmb post on the remote. */
+export type PostKind = Exclude<IssueSyncPush, "fields">;
+
+/** What `sync` says of the issues once it is on, also while it is off. */
+const issuesOnceOn = ({ sync }: Settings) => syncOf({ sync: sync === null ? null : { ...sync, enabled: true } }).issues;
+
+/** Why the setting in force for `repo` does not name this kind of post, in plain words; null while it does. Sync that is only switched off, or issues off, take nothing out of it. */
+export function kindLeft(settings: Settings, repo: string | null, kind: PostKind): string | null {
+  const { direction, push } = issuesOnceOn(settingsOf(settings, repo));
+  const where = repo === null ? "" : ` for the repo ${repo}`;
+  if (direction !== "bidirectional") return `sync.issues.direction is "${direction}"${where}, so what waited is not posted`;
+  return push.includes(kind) ? null : `sync.issues.push no longer names "${kind}"${where}, so what waited is not posted`;
+}
+
 /**
- * Why tmb does not send those fields of an issue of `repo`, as the start of a sentence, and the values that would have it do so; null when it
+ * Why tmb does not send `kind` of an issue of `repo`, as the start of a sentence, and the values that would have it do so; null when it
  * sends them. Each value is named where it is in force, the repo's own table or the workspace's. Where the repo sets one of them itself,
  * what to change is named in its own table, so no other repo changes with it. `named` names the repo beside a workspace's value too, for a
  * refusal that speaks of two repos.
  */
-function fieldsNotPushed(settings: Settings, repo: string | null, named = false): { why: string; needs: string } | null {
+function notPushed(settings: Settings, repo: string | null, kind: IssueSyncPush, named = false): { why: string; needs: string } | null {
+  // tmb does no work in an exempt repo, though the workspace's settings are the ones in force there.
+  if (kind !== "fields" && repo !== null && settings.repos?.[repo]?.exempt === true) return { why: `while the repo ${repo} is exempt`, needs: `exempt = false and a base_branch for the repo ${repo}` };
   const inForce = settingsOf(settings, repo);
   // The repo's own values, when they have effect.
   const own = inForce === settings || repo === null ? undefined : settings.repos?.[repo]?.sync;
-  // While sync is off, what the setting says once it is on, so the refusal names all there is to change.
-  const issuesOf = ({ sync }: Settings) => syncOf({ sync: sync === null ? null : { ...sync, enabled: true } }).issues;
   const off = inForce.sync?.enabled === false;
-  const { direction, push } = issuesOf(inForce);
+  // While sync is off, what the setting says once it is on, so the refusal names all there is to change.
+  const { direction, push, enabled } = issuesOnceOn(inForce);
+  // A post is only sent once the remote's issues were read, so it can be told from one that is there already.
+  const unread = kind !== "fields" && !enabled;
   const pull = direction !== "bidirectional";
-  if (!off && !pull && push.includes("fields")) return null;
+  if (!off && !unread && !pull && push.includes(kind)) return null;
   const inRepo = (before: string, value: string, isOwn: boolean): string => {
     if (isOwn) return `${before} the repo ${repo}'s ${value}`;
     if (!named) return `${before} ${value}`;
@@ -30,35 +47,54 @@ function fieldsNotPushed(settings: Settings, repo: string | null, named = false)
   };
   const why = off
     ? inRepo("while", "sync.enabled is false", own?.enabled !== undefined)
-    : pull
-      ? inRepo("under", 'sync.issues.direction = "pull"', own?.issues?.direction !== undefined)
-      : inRepo("while", 'sync.issues.push does not hold "fields"', own?.issues?.push !== undefined);
+    : unread
+      ? inRepo("while", "sync.issues.enabled is false", own?.issues?.enabled !== undefined || own?.preset !== undefined)
+      : pull
+        ? inRepo("under", 'sync.issues.direction = "pull"', own?.issues?.direction !== undefined)
+        : inRepo("while", `sync.issues.push does not hold "${kind}"`, own?.issues?.push !== undefined);
   // Under pull the push in force is empty; once the direction is set, the workspace's counts again for a repo with none of its own.
-  const pushes = (own?.issues?.push ?? issuesOf(settings).push).includes("fields");
-  const needs = [...(off ? ["sync.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(pushes ? [] : ['sync.issues.push = ["fields"]'])];
-  const inOwnTable = [own?.enabled, own?.issues?.direction, own?.issues?.push].some((value) => value !== undefined);
-  return { why, needs: `${needs.join(", ").replace(/, ([^,]*)$/, " and $1")}${inOwnTable ? ` for the repo ${repo}` : ""}` };
+  const pushes = own?.issues?.push ?? issuesOnceOn(settings).push;
+  const pushed = [...pushes, kind].map((each) => JSON.stringify(each)).join(", ");
+  const needs = [...(off ? ["sync.enabled = true"] : []), ...(unread ? ["sync.issues.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(pushes.includes(kind) ? [] : [`sync.issues.push = [${pushed}]`])];
+  const inOwnTable = [own?.enabled, own?.issues?.direction, own?.issues?.push, ...(unread ? [own?.preset, own?.issues?.enabled] : [])].some((value) => value !== undefined);
+  return { why, needs: `${[needs.slice(0, -1).join(", "), ...needs.slice(-1)].filter((part) => part !== "").join(" and ")}${inOwnTable ? ` for the repo ${repo}` : ""}` };
 }
 
+/** Why tmb does not send a change to the BIDIRECTIONAL_FIELDS of an issue of `own` on `remote`, as `notSent` answers. */
+export const fieldsNotSent = (projectDir: string, settings: Settings, own: string | null, remote: string): NotSent | null => notSent(projectDir, settings, own, remote, "fields");
+
+/** Why tmb does not post this kind of what an issue of `own` holds on `remote`, as `notSent` answers. */
+export const postsNotSent = (projectDir: string, settings: Settings, own: string | null, remote: string, kind: PostKind): NotSent | null => notSent(projectDir, settings, own, remote, kind);
+
+/** The remote this kind of an issue of `own` is posted on: the one it is mirrored on, else the one its repo's issues come from. Null when there is none or the settings do not send it there. */
+export function postRemote(projectDir: string, settings: Settings, own: string | null, mirroredOn: string | null, kind: PostKind): string | null {
+  // Asked first, so a project that posts nothing asks git nothing.
+  if (notPushed(settings, own, kind) !== null) return null;
+  const remote = mirroredOn ?? listsSource(projectDir, settings, own).remote;
+  return remote !== null && postsNotSent(projectDir, settings, own, remote, kind) === null ? remote : null;
+}
+
+type NotSent = { why: string; ways: string };
+
 /**
- * Why tmb does not send those fields of an issue of `own` on `remote`, and the ways to have it do so; null when every repo that must allow it
- * (mustAllow) does. The issue's own settings are a limit no other repo lifts, and the remote is read by the deciding repo's, so a field that
+ * Why tmb does not send `kind` of an issue of `own` on `remote`, and the ways to have it do so; null when every repo that must allow it
+ * (mustAllow) does. The issue's own settings are a limit no other repo lifts, and the remote is read by the deciding repo's, so what that
  * repo does not send would drift.
  */
-export function fieldsNotSent(projectDir: string, settings: Settings, own: string | null, remote: string): { why: string; ways: string } | null {
+function notSent(projectDir: string, settings: Settings, own: string | null, remote: string, kind: IssueSyncPush): NotSent | null {
   const { others, decider } = mustAllow(projectDir, settings, own, remote);
   const inForce = settingsOf(settings, own);
   // While the sync of the issue's own repo is off, that alone is said: it holds the write whoever decides.
   const ownOff = inForce !== settings && inForce.sync?.enabled === false;
-  const ownStop = fieldsNotPushed(settings, own, others.length > 0 && !ownOff);
-  const otherStops = ownOff ? [] : others.flatMap((repo) => fieldsNotPushed(settings, repo, true) ?? []);
+  const ownStop = notPushed(settings, own, kind, others.length > 0 && !ownOff);
+  const otherStops = ownOff ? [] : others.flatMap((repo) => notPushed(settings, repo, kind, true) ?? []);
   if (otherStops.length === 0) return ownStop === null ? null : { why: ownStop.why, ways: `set ${ownStop.needs}` };
   const stops = [...(ownStop === null ? [] : [ownStop]), ...otherStops];
   // Repos with the same to change are all held by the workspace's value, as a repo's own names the repo: it is said once, with no repo listed.
   const needs = [...new Set(stops.map((stop) => stop.needs))];
   const whys = needs.map((need) => {
     const [stop, another] = stops.filter((each) => each.needs === need);
-    return (another === undefined ? stop! : (fieldsNotPushed(settings, null) ?? stop!)).why.replace(/,$/, "");
+    return (another === undefined ? stop! : (notPushed(settings, null, kind) ?? stop!)).why.replace(/,$/, "");
   });
   const why = whys.join(", and ");
   const set = `set ${needs.join(", and ")}`;

@@ -1,5 +1,5 @@
-// The review's test gate (pr_tests): each of the project's test suites a review runs, run on a feature branch's tip
-// and on the base commit the tip holds, compared per test from each run's JUnit XML report. A test
+// The review's test gate (pr_tests): each of the project's test suites a review runs, run on a feature branch's tip and,
+// unless that run is clean on its own, on the base commit the tip holds, compared per test from each run's JUnit XML report. A test
 // that fails on the tip and passed on the base, or did not exist there, is a regression, and a
 // regression keeps a review from opening and a pass or a waiver from being recorded. The outcomes are kept per commit,
 // command as it ran and report (the tip's when nothing regressed), so a command that names neither commit runs once on
@@ -20,8 +20,11 @@ export type TestOutcome = "passed" | "failed" | "skipped";
 export type TestOutcomes = Record<string, TestOutcome>;
 /** Where a report says a test lives: its testcase `file` and `classname` attributes and its outermost testsuite's name. */
 export type TestOrigin = { file?: string; classname?: string; suite?: string };
-/** A report: each test's outcome and, by the same key, where the report says it lives. */
-export type TestReport = { outcomes: TestOutcomes; origins?: Record<string, TestOrigin> };
+/**
+ * A report: each test's outcome and, by the same key, where the report says it lives. `exitedZero` is whether the command
+ * that wrote it exited 0; outcomes an earlier tmb kept lack it, which counts as no.
+ */
+export type TestReport = { outcomes: TestOutcomes; origins?: Record<string, TestOrigin>; exitedZero?: boolean };
 
 /** The most regressions a refusal names one by one; the rest it counts. */
 export const REGRESSIONS_NAMED = 20;
@@ -62,7 +65,7 @@ type Frame = { tag: string; name: string | null; testcase?: { key: string; outco
  * well-formed XML or holds no testsuites or testsuite root. Keeps where each test lives, for the
  * missing-test rule.
  */
-export function parseJunit(xml: string): Required<TestReport> {
+export function parseJunit(xml: string): Required<Omit<TestReport, "exitedZero">> {
   const outcomes: TestOutcomes = {};
   const origins: Record<string, TestOrigin> = {};
   const record = (testcase: NonNullable<Frame["testcase"]>): void => {
@@ -178,7 +181,7 @@ export type SuiteRun = TestReport | { problem: string };
 
 /**
  * Runs the pr_tests command in `folder` and reads its report there. A command that exits non-zero
- * is fine, since failing tests do that; a report that is missing or does not parse is a problem
+ * is fine, since failing tests do that, and the run says so; a report that is missing or does not parse is a problem
  * naming the command's exit and output tail. A report already in the folder is removed first, so
  * an old one is never read as this run's.
  */
@@ -190,7 +193,7 @@ export async function runTestSuite(prTests: TestSuite, folder: string, timeoutMs
   const tail = result.outputTail.trim() === "" ? "it printed nothing" : `its output ends:\n${result.outputTail}`;
   if (!existsSync(report)) return { problem: `${ran} and wrote no report at ${prTests.report}; ${tail}` };
   try {
-    return parseJunit(readFileSync(report, "utf8"));
+    return { ...parseJunit(readFileSync(report, "utf8")), exitedZero: result.exitCode === 0 };
   } catch (error) {
     if (!(error instanceof JunitParseError)) throw error;
     return { problem: `${ran}, and its report ${prTests.report} does not parse as JUnit XML (${error.message}); ${tail}` };
@@ -208,19 +211,19 @@ export function keptOutcomes(folder: string, base: string, suite: TestSuite): Te
   const file = outcomesFile(folder, base, suite);
   if (!existsSync(file)) return null;
   try {
-    const kept = JSON.parse(readFileSync(file, "utf8")) as { base?: unknown; command?: unknown; report?: unknown; outcomes?: unknown; origins?: unknown };
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { base?: unknown; command?: unknown; report?: unknown; outcomes?: unknown; origins?: unknown; exitedZero?: unknown };
     if (kept.base !== base || kept.command !== suite.command || kept.report !== suite.report || typeof kept.outcomes !== "object" || kept.outcomes === null) return null;
     // A file kept before origins were recorded has none; the base then runs again.
     if (typeof kept.origins !== "object" || kept.origins === null) return null;
-    return { outcomes: kept.outcomes as TestOutcomes, origins: kept.origins as Record<string, TestOrigin> };
+    return { outcomes: kept.outcomes as TestOutcomes, origins: kept.origins as Record<string, TestOrigin>, exitedZero: kept.exitedZero === true };
   } catch {
     return null;
   }
 }
 
 /** Keeps the outcomes for the commit `base` and `suite`, its command as it ran; written whole, through a temp file. */
-export function keepOutcomes(folder: string, base: string, suite: TestSuite, { outcomes, origins }: TestReport): void {
-  writeWhole(outcomesFile(folder, base, suite), { base, command: suite.command, report: suite.report, outcomes, origins: origins ?? {} });
+export function keepOutcomes(folder: string, base: string, suite: TestSuite, { outcomes, origins, exitedZero }: TestReport): void {
+  writeWhole(outcomesFile(folder, base, suite), { base, command: suite.command, report: suite.report, outcomes, origins: origins ?? {}, exitedZero: exitedZero === true });
 }
 
 /** The comparison's result: the regressed tests, or why tmb could not compare at which commit. */
@@ -234,33 +237,46 @@ const comparedReports = (tip: TestReport, base: TestReport, fileExistsAtTip?: (f
 const isClean = ({ regressions, missing }: { regressions: string[]; missing: string[] }): boolean => regressions.length === 0 && missing.length === 0;
 
 /**
+ * Whether a run at the tip is clean on its own, so the base has nothing to tell: its command exited 0, no test failed and at
+ * least one passed. A test file that crashed on load shows only in the exit code.
+ */
+function isCleanAlone({ outcomes, exitedZero }: TestReport): boolean {
+  const each = Object.values(outcomes);
+  return exitedZero === true && each.includes("passed") && !each.includes("failed");
+}
+
+/**
  * `suite` with the commits its command names filled in: `{base}` and `{tip}` are the two compared, at both runs alike, so its
  * outcomes are kept for that pair. The shell's own `${base}` stays.
  */
 const suiteFor = (suite: TestSuite, tip: string, base: string): TestSuite => ({ ...suite, command: suite.command.replace(/(?<!\$)\{(base|tip)\}/g, (_, named) => (named === "tip" ? tip : base)) });
 
-/** A clean result as the kept outcomes hold it: the command as it ran, how many tests passed at the tip, those that fail there and on the base, and those that fail there and were skipped on the base. `noTest` when the report at the tip held no test. */
-export type CleanResult = { command: string; passed: number; noTest: boolean; failingOnBoth: string[]; skippedOnBase: string[] };
+/** A clean result as the kept outcomes hold it: the command as it ran, how many tests passed at the tip, those that fail there and on the base, and those that fail there and were skipped on the base. `noTest` when the report at the tip held no test, `baseNotRun` when the tip's run was clean on its own, so the base's was not needed. */
+export type CleanResult = { command: string; passed: number; noTest: boolean; baseNotRun: boolean; failingOnBoth: string[]; skippedOnBase: string[] };
 
-/** The clean result kept in `folder` for `tip` compared with `base`, or null when either was not run, the two were not compared yet or something regressed. Runs nothing. */
+/** The clean result kept in `folder` for `tip` compared with `base`, or null when the tip was not run or, unless its run is clean on its own, the base was not, the two were not compared yet or something regressed. Runs nothing. */
 export function keptCleanResult(suite: TestSuite, tip: string, base: string, folder: string, fileExistsAtTip?: (file: string) => boolean): CleanResult | null {
   const named = suiteFor(suite, tip, base);
   const atTip = keptOutcomes(folder, tip, named);
-  const atBase = atTip === null ? null : keptOutcomes(folder, base, named);
-  if (atTip === null || atBase === null || !isClean(comparedReports(atTip, atBase, fileExistsAtTip))) return null;
+  if (atTip === null) return null;
+  const baseNotRun = isCleanAlone(atTip);
+  const atBase = baseNotRun ? null : keptOutcomes(folder, base, named);
+  if (!baseNotRun && (atBase === null || !isClean(comparedReports(atTip, atBase, fileExistsAtTip)))) return null;
   const outcomes = Object.entries(atTip.outcomes);
-  const failingAnd = (onBase: TestOutcome) => outcomes.filter(([key, outcome]) => outcome === "failed" && atBase.outcomes[key] === onBase).map(([key]) => key);
+  const failingAnd = (onBase: TestOutcome) => outcomes.filter(([key, outcome]) => outcome === "failed" && atBase?.outcomes[key] === onBase).map(([key]) => key);
   return {
     command: named.command,
     passed: outcomes.filter(([, outcome]) => outcome === "passed").length,
     noTest: outcomes.length === 0,
+    baseNotRun,
     failingOnBoth: failingAnd("failed"),
     skippedOnBase: failingAnd("skipped"),
   };
 }
 
 /**
- * Compares the suite at `tip` with the suite at `base`: `runAt` runs it, its command naming both commits, at one of them. The base's
+ * Compares the suite at `tip` with the suite at `base`: `runAt` runs it, its command naming both commits, at one of them. The tip
+ * comes first, and when its run is clean on its own nothing runs at the base and its outcomes are kept. Else the base's
  * outcomes kept in `folder` for that commit, command and report are reused, else the base suite runs and
  * its outcomes are kept. The tip's are kept too when nothing regressed, so asking again after a
  * clean run runs nothing; a refused one is run again, as for a flaky test. Until the two are compared, the tip's wait apart, for a
@@ -282,6 +298,11 @@ export async function comparePrTests(
   const keptAtTip = () => uncomparedRun<TestReport>(tipFile) ?? (isKeptClean() ? keptOutcomes(folder, tip, prTests) : null);
   const atTip = await runOnce<TestReport>(tipFile, limitMs, true, keptAtTip, () => runAt(tip, prTests));
   if ("problem" in atTip) return { problem: atTip.problem, commit: tip };
+  if (isCleanAlone(atTip)) {
+    keepOutcomes(folder, tip, prTests, atTip);
+    markCompared(tipFile);
+    return { regressions: [], missing: [] };
+  }
   const keptAtBase = () => keptOutcomes(folder, base, prTests);
   const atBase = await runOnce<TestReport>(outcomesFile(folder, base, prTests), limitMs, false, keptAtBase, async () => {
     const ran = await runAt(base, prTests);

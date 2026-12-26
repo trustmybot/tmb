@@ -1,6 +1,6 @@
 // `tmb search`: search the areas, concepts and code by topic, and the issues, notes, decisions and pull request reviews.
 import { existsSync } from "node:fs";
-import { baseBranchOf, baseCommit, baseLayerState, cleanMessageOf, type CodeSearchAnswer, graphDbPath, graphProblem, HandlerError, hasOlderSchema, repoOf, resolveRepo, runningName, SEARCHED_KINDS, type SearchedKind, searchWhole, type ShownHit } from "../../engine/index.ts";
+import { baseBranchOf, baseCommit, baseLayerState, cleanMessageOf, type CodeSearchAnswer, graphDbPath, graphProblem, HandlerError, hasOlderSchema, noGraph, repoOf, resolveRepo, runningName, SEARCHED_KINDS, type SearchedKind, searchWhole, type ShownHit } from "../../engine/index.ts";
 import { count, HUMAN, listed, type Output, ParsedCommand, parseWithJson, UsageError, words } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
 import { asTyped, inRecord, JSON_NOTE, type OpenedRecord, type RecordContext } from "./record.ts";
@@ -95,7 +95,7 @@ async function searchedCode({ store, projectDir, cwd }: OpenedRecord, { query, a
       "refused",
       older
         ? `${graph} has an older schema than this tmb reads; the dashboard's Code Graph page brings it up to date, as an agent's next lookup does`
-        : `${graph} is not built yet; the dashboard's Code Graph page builds it, as an agent's first lookup does`,
+        : noGraph(projectDir, searched.name).message,
     );
   }
   if (commit !== null && !held.current) output.err(`Bringing ${graph} up to date first, which can take a while.`);

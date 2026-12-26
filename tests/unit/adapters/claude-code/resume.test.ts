@@ -39,8 +39,8 @@ describe("the resume command", () => {
     expect(env).toEqual(first.env);
   });
 
-  test("is Claude Code's alone for now", () => {
-    expect(HOST_ADAPTERS.filter(({ resume }) => resume !== undefined).map(({ id }) => id)).toEqual(["claude-code"]);
+  test("is Claude Code's and Codex's alone for now", () => {
+    expect(HOST_ADAPTERS.filter(({ resume }) => resume !== undefined).map(({ id }) => id)).toEqual(["claude-code", "codex"]);
   });
 });
 

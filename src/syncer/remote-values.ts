@@ -8,6 +8,13 @@ import type { RemoteIssue, TimelineItem } from "./types.ts";
 /** A blank title on the remote still makes an issue the record can show. */
 export const UNTITLED = "(untitled)";
 
+/** The issue number in an issue's address on the remote. */
+const NUMBER_IN_URL = /\/(?:issues|pull)\/(\d+)$/;
+export function numberInUrl(url: string | null): number | null {
+  const found = url === null ? null : NUMBER_IN_URL.exec(url);
+  return found === null ? null : Number(found[1]);
+}
+
 /** The row's column the timeline names each field's change by: a state's, as GitHub's timeline names no change of a status. */
 export const COLUMN_OF: Partial<Record<RemoteIssueField, string>> = { title: "title", state: "state", milestone: "milestone_id", labels: "labels", assignees: "assignees", priority: "priority" };
 

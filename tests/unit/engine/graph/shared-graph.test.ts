@@ -24,9 +24,11 @@ import {
   upsertDatabase,
 } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
+import { lacksBaseGraph } from "../../../../src/engine/workspace/missing-graph.ts";
 import { oldGraphs } from "../../../../src/engine/workspace/old-graph.ts";
 import { writeSetting } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { git } from "../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
@@ -139,7 +141,9 @@ const lacked = () => oldGraphs(project, null)[0]!.lacks?.map(({ what, differs })
 const names = (db: Db) => listAreas(db).map((area) => area.name).sort();
 const writeArea = (db: Db, name: string, purpose: string) => refusedNot(upsertArea(db, HUMAN, { name, purpose, include: ["src/pricing"], exclude: [], symbols: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, git(project, "rev-parse", "main")));
 
+/** Reads the graph as a lookup does, built first when it is not there. */
 const read = async (repo?: string) => {
+  if (lacksBaseGraph(project, repo ?? null)) await buildFirstGraph(project, store, repo);
   const view = await openView(project, store, repo === undefined ? {} : { repo });
   view.db.close();
   return view.freshness;
@@ -437,8 +441,13 @@ describe("an earlier tmb's graph", () => {
   test("is copied once by two processes at once", async () => {
     newProject();
     const was = await makeOldGraph();
-    // The file is there already: two processes making one new graph file at once is code-graph's to order.
-    withGraph(() => {});
+    // Built with no copy made yet, as the code-graph command builds it: a lookup builds no first graph.
+    const shared = openGraphDb(project);
+    try {
+      await buildLayer(shared, project, git(project, "rev-parse", "main"), BASE_LAYER);
+    } finally {
+      shared.close();
+    }
     const script = `
       const { openView } = await import(${JSON.stringify(path.resolve(import.meta.dir, "../../../../src/engine/workspace/fresh.ts"))});
       const { openProjectStore } = await import(${JSON.stringify(path.resolve(import.meta.dir, "../../../../src/engine/index.ts"))});

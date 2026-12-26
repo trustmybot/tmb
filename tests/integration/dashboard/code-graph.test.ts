@@ -9,6 +9,7 @@ import path from "node:path";
 import { CodeGraphView } from "../../../src/dashboard/graph/index.ts";
 import { lookupSymbol } from "../../../src/engine/graph/index.ts";
 import { FUNCTION_KINDS, openProjectStore, openView, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { buildFirstGraph } from "../../lib/first-graph.ts";
 import { gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 
 setDefaultTimeout(30_000);
@@ -46,6 +47,7 @@ beforeAll(async () => {
   store = opened.store;
   writeSetting(store, { kind: "human" }, "base_branch", "main");
   writeSetting(store, { kind: "human" }, "graph_resolution", "name-based");
+  await buildFirstGraph(project, store);
   ({ db, layer } = await openView(project, store));
 });
 

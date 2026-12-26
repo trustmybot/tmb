@@ -1,7 +1,7 @@
 // The messages between planner sessions (docs/architecture/COMMUNICATION.md): one `session_message` tool sends, claims, answers, hands over,
 // ends and lists them. session/message-acts.ts holds who may do each; this file checks the input and names each refusal.
-import type { Actor, Store } from "../../record/index.ts";
-import { type ActAnswer, type ListAnswer, messageActs, type Named, signsOf, type ThreadAnswer } from "../../session/index.ts";
+import { type Actor, sessionOfActor, type Store } from "../../record/index.ts";
+import { type ActAnswer, type ListAnswer, messageActs, type Named, signsOf, type ThreadAnswer, wakeFor } from "../../session/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
@@ -45,7 +45,13 @@ export type SessionMessageResult = ActAnswer | ListAnswer | ThreadAnswer;
 export function sessionMessage(store: Store, actor: Actor, input: unknown, context: OperationContext): SessionMessageResult {
   const request = validateInput<SessionMessageInput>("session_message", sessionMessageSchema, input);
   requireFields(request);
-  const acts = messageActs(store, actor, signsOf(context.projectDir, context), context.sessionNames);
+  const signs = signsOf(context.projectDir, context);
+  const acts = messageActs(store, actor, signs, context.sessionNames);
+  // Once the act is in the record, so the woken session's hook finds the message.
+  const waking = (answer: ActAnswer): ActAnswer => {
+    wakeFor(store, context.projectDir, answer.id, sessionOfActor(actor), signs, context.sessionWakers);
+    return answer;
+  };
   const { action, text = "", to = "", message = "", issue_id, thread } = request;
   switch (action) {
     case "list":
@@ -53,15 +59,15 @@ export function sessionMessage(store: Store, actor: Actor, input: unknown, conte
     case "notice":
       return acts.notice(text);
     case "request":
-      return acts.request(text, request.to, issue_id === undefined ? undefined : issueNamed(store, issue_id));
+      return waking(acts.request(text, request.to, issue_id === undefined ? undefined : issueNamed(store, issue_id)));
     case "claim":
       return acts.claim(namedIn(request));
     case "answer":
-      return acts.answer(message, text);
+      return waking(acts.answer(message, text));
     case "hand_over":
-      return acts.handOver(namedIn(request), to);
+      return waking(acts.handOver(namedIn(request), to));
     case "end":
-      return acts.end(message, request.text);
+      return waking(acts.end(message, request.text));
   }
 }
 

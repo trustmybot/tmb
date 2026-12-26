@@ -3,9 +3,9 @@
 // the smoke test of a published install.
 export type ToolAnswer = { ok: boolean; text: string; json: unknown };
 
-/** Starts the tool server of the tmb `program` in `project` with the environment `env`, calls each tool in turn and stops it. */
-export async function askToolServer(program: string, project: string, env: Record<string, string | undefined>, calls: { name: string; args: Record<string, unknown> }[]): Promise<ToolAnswer[]> {
-  const child = Bun.spawn([program, "mcp", "--host", "claude-code"], {
+/** Starts the tool server of the tmb `program` in `project` with the environment `env`, calls each tool in turn and stops it; `as` is the host that asks and the `_meta` it sends with each call. */
+export async function askToolServer(program: string, project: string, env: Record<string, string | undefined>, calls: { name: string; args: Record<string, unknown> }[], as: { host: string; meta?: Record<string, unknown> } = { host: "claude-code" }): Promise<ToolAnswer[]> {
+  const child = Bun.spawn([program, "mcp", "--host", as.host], {
     cwd: project,
     env,
     stdin: "pipe",
@@ -15,7 +15,7 @@ export async function askToolServer(program: string, project: string, env: Recor
   const messages: unknown[] = [
     { jsonrpc: "2.0", id: 0, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "tmb-test", version: "1" } } },
     { jsonrpc: "2.0", method: "notifications/initialized" },
-    ...calls.map((call, index) => ({ jsonrpc: "2.0", id: index + 1, method: "tools/call", params: { name: call.name, arguments: call.args } })),
+    ...calls.map((call, index) => ({ jsonrpc: "2.0", id: index + 1, method: "tools/call", params: { name: call.name, arguments: call.args, ...(as.meta === undefined ? {} : { _meta: as.meta }) } })),
   ];
   for (const message of messages) child.stdin.write(`${JSON.stringify(message)}\n`);
   await child.stdin.flush();

@@ -3,6 +3,7 @@
 // waits for the end before it removes the project's folder.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isProcessRunning } from "../../src/engine/platform/index.ts";
 
 /** How long a background build may take to start or end. */
 const WAIT_MS = 25_000;
@@ -16,6 +17,8 @@ export type BackgroundBuilds = {
   /** Keeps each build started from now on waiting before it does anything, until `release`. */
   hold(): void;
   release(): void;
+  /** Kills every build still running, as a crash does, and counts it as ended once it is gone. */
+  kill(): Promise<void>;
   /** Resolves once `count` builds started; throws when they do not. */
   untilStarted(count: number): Promise<void>;
   /** Resolves once `count` builds started and every one ended; throws when they do not. */
@@ -52,6 +55,15 @@ if (process.argv.includes("--behind")) {
     ended: () => count("ended"),
     hold: () => writeFileSync(held, ""),
     release: () => rmSync(held, { force: true }),
+    kill: async () => {
+      const pids = (mark: string) => readdirSync(dir).filter((name) => name.startsWith(`${mark}-`)).map((name) => Number(name.slice(mark.length + 1)));
+      const ended = pids("ended");
+      for (const pid of pids("started").filter((pid) => !ended.includes(pid))) {
+        process.kill(pid, "SIGKILL");
+        await until(() => !isProcessRunning(pid), `the killed build ${pid} did not end`);
+        writeFileSync(path.join(dir, `ended-${pid}`), "");
+      }
+    },
     untilStarted: (wanted) => until(() => count("started") >= wanted, `${wanted} background builds did not start`),
     untilEnded: (wanted) => until(() => count("started") >= wanted && count("ended") === count("started"), `${wanted} background builds did not end`),
   };

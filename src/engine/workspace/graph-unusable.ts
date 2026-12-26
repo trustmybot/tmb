@@ -39,13 +39,13 @@ export function graphUnusable(projectDir: string, repo: string | null, error: un
     return new GraphUnusable(
       repo,
       `its graph file ${file} is damaged (${said.replace(READ_ONLY_OPEN, "").replace(`${file}: `, "")})`,
-      `delete ${filesOf(file).join(", ")} and the next lookup rebuilds the graph; the areas, concepts and databases written into it are lost with it`,
+      `delete ${filesOf(file).join(", ")} then run \`${runningName()} init\` again, which rebuilds the graph in the background; the areas, concepts and databases written into it are lost with it`,
     );
   }
   if (NOT_WRITABLE.test(said)) return notWritable(repo, file, said);
   if (DISK_FULL.test(said)) return new GraphUnusable(repo, `the disk refused a write (${said})`, "free disk space and try again");
   if (LOCKED.test(said)) return new GraphUnusable(repo, `another process holds its graph file ${file} (${said})`, "try again once that process has finished");
-  return new GraphUnusable(repo, `the build failed (${said})`, "fix what the failure names, after which the next lookup builds the graph again");
+  return new GraphUnusable(repo, `the build failed (${said})`, `fix what the failure names, then run \`${runningName()} init\` again, which builds the graph in the background`);
 }
 
 /** The refusal when what a lookup read is damaged or could not be written, else null: a lookup's other errors are its own. */

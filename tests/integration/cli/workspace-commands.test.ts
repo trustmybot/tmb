@@ -11,6 +11,7 @@ import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { openProjectStore } from "../../../src/engine/index.ts";
 import { stdoutOf } from "../../lib/tmb-command.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -28,6 +29,8 @@ function git(cwd: string, ...args: string[]): void {
 
 function run(args: string[], cwd: string) {
   const result = spawnSync(process.execPath, [CLI, ...args], { cwd, env, encoding: "utf8", timeout: 30_000 });
+  // The graph is there for the test, and no build of init's outlives it.
+  if (args[0] === "init" && result.status === 0) buildGraphsAt(cwd, env);
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 

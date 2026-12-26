@@ -111,6 +111,7 @@ export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = 
   planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "review.record", "checks.dry-run", "skill.eval", "question.answer", "session.message"],
   worker: ["task.close", "question.ask"],
   reviewer: ["review.record", "question.ask"],
+  curator: ["code_graph.write"],
 } satisfies Record<ShippedRole, readonly Permission[]>;
 
 export function isPermission(name: string): name is Permission {

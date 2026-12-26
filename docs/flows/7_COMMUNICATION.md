@@ -2,7 +2,7 @@
 
 How a change on GitHub reaches the right planner session, and how planner sessions send each other notices and requests. This page holds every case of flows 7.1, 7.2 and 7.3 in [FLOWS.md](FLOWS.md). Who decides, and by which rules, is in [COMMUNICATION.md](../architecture/COMMUNICATION.md).
 
-All three flows are built. **Planned (trustmybot/tmb#1146):** waking an idle session, which only a request may do.
+All three flows are built. Of the messages between sessions, only a request, and its final outcome for the session that sent it, wake an idle session. The user's own message to every session, sent from the dashboard, wakes each idle one. Waking is built on Claude Code and Codex. On Claude Code it is tried only in throwaway sessions that another program drives, not yet in the interactive terminal or the desktop app. On Codex it is tried with the session open in the desktop app, not yet in the terminal program or with every Codex program closed, where the line that wakes it waits. **Planned (trustmybot/tmb#1146):** waking one on Antigravity.
 
 ```mermaid
 flowchart LR
@@ -67,8 +67,9 @@ sequenceDiagram
 - **Example.** A session asks all others to hold merges for an hour. Nobody answers, and the sender can see who has read it.
 - **Edge case 1.** A session never had a turn between the notice and its lifting. It is told of neither. One that was closed when the notice came, and is resumed before the lifting, is told of both.
 - **Edge case 2.** The sender's session ended. The notice stays active, and another planner session lifts it on the user's word.
-- **Edge case 3.** The user sent the notice. No session lifts it, open or not: the user ends it on the dashboard, or replaces it there: a session that read the old one is told of its end, then of the new one.
+- **Edge case 3.** The user sent the notice. No session lifts it, open or not: the user ends it on the dashboard, or replaces it there: a session that read the old one is told of the new one first, as that one wakes it, then of the old one's end.
 - **Edge case 4.** A session reads the notice in the middle of a step it forbids. It stops where that is safe, and tells the user what is half done.
+- **Edge case 5.** A session is idle. Another session's notice does not wake it: it reads the notice at its next turn. The user's own, sent from the dashboard, [wakes each idle one](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered) where its host has a way; any other hears at its next turn, or on Antigravity at its start or when it lists its messages.
 
 ## A request that one session claims
 
@@ -95,7 +96,10 @@ stateDiagram-v2
 - **Example 1.** A planner on Claude Code asks the session "Schema" on Codex for a review. That session reads it at its next turn, claims it and answers.
 - **Example 2.** A request to everyone. Two sessions claim it at once, one wins, and the other is told who has it.
 - **Example 3.** The session that claimed a request was closed halfway. Another session sees that its holder is gone, takes the claim over and reads the thread before it goes on.
-- **Edge case 1.** The named session is idle. The request waits for its next turn, and the sender sees that it is unread and may ask someone else.
+- **Example 4.** The named session is idle on Claude Code or Codex. The request [wakes it](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered): it starts a turn with the request in it.
+- **Example 5.** A request to everyone wakes one session: of the others that can be woken, the one active last. One in the middle of a turn finishes it first.
+- **Example 6.** The request is completed, declined or given up while its sender is idle. That wakes the sender once, with the answer or the reason. A claim, a later answer and a withdrawal wake nobody.
+- **Edge case 1.** The named session is idle on a host tmb cannot wake. The request waits for its next turn, and the sender sees that it is unread and may ask someone else.
 - **Edge case 2.** The named session is closed. The sender is told at once, and the request waits as a change does in flow 7.1.
 - **Edge case 3.** The request asks for something only the user may approve. The receiver asks the user: the sender's word is [no approval](../architecture/COMMUNICATION.md#9-a-message-gives-no-permission).
 - **Edge case 4.** The sender ended before the answer came. The answer waits in the thread for the user or a later session to read.

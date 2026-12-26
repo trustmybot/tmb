@@ -9,6 +9,7 @@ import path from "node:path";
 import { featureStart, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { graphAreaUpsert } from "../../../../../src/engine/tools/handlers/graph-areas.ts";
 import { graphDbPath } from "../../../../../src/engine/graph/index.ts";
+import { buildFirstGraph } from "../../../../lib/first-graph.ts";
 import { git } from "../../../../lib/git.ts";
 import { context, FEATURE, HUMAN, PLANNER, project, startTask, store, useFeatureProject } from "./feature-branch-fixtures.ts";
 
@@ -16,7 +17,7 @@ useFeatureProject();
 
 const LOGIN_BRANCH = "feat/login";
 
-/** Commits a file under each area's folder and a test file on main, and writes the areas login and billing. */
+/** Commits a file under each area's folder and a test file on main, builds the graph, and writes the areas login and billing. */
 async function withAreas(): Promise<void> {
   for (const file of ["src/login/session.ts", "src/billing/invoice.ts", "tests/login.test.ts"]) {
     mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
@@ -24,6 +25,7 @@ async function withAreas(): Promise<void> {
   }
   git(project, "add", ".");
   git(project, "commit", "-q", "-m", "areas' files");
+  await buildFirstGraph(project, store);
   await graphAreaUpsert(store, PLANNER, { name: "login", purpose: "Signing in.", include: ["src/login"] }, context());
   await graphAreaUpsert(store, PLANNER, { name: "billing", purpose: "Invoices.", include: ["src/billing"] }, context());
 }

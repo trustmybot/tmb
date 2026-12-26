@@ -55,11 +55,11 @@ export function projectLanguages(projectDir: string, unusable: (problem: GraphUn
   return each.length === 0 ? null : [...new Set(each.flat())].sort();
 }
 
-/** The languages of the project's indexed code that hold enough of some repo's code to be named when their tool is missing. */
-export function warnedLanguages(projectDir: string): string[] | null {
+/** The languages of the project's indexed code that hold enough of some repo's code to be named when their tool is missing; the repos `leftOut` names are not read. */
+export function warnedLanguages(projectDir: string, leftOut: ReadonlySet<string | null> = new Set()): string[] | null {
   const graphs = projectGraphs(projectDir);
   if (graphs === null) return null;
-  const counted = graphs.flatMap((repo) => {
+  const counted = graphs.filter((repo) => !leftOut.has(repo)).flatMap((repo) => {
     // A graph that cannot be used was named by its own build.
     if (graphLanguages(projectDir, repo).languages === null) return [];
     const db = openGraphDb(projectDir, repo);

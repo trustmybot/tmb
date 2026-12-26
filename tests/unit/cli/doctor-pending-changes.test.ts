@@ -53,3 +53,16 @@ test("still names it when the config file does not parse", () => {
   appendFileSync(path.join(project, ".tmb", "config.toml"), 'checks = = ["x"]\n');
   expect(findings()).toMatchObject([{ status: "warn", details: [expect.stringContaining('title of "Issue 1"')] }]);
 });
+
+test("warns of a post that was refused and of one that waited more than a day, each with its issue and why, and of no other", () => {
+  const posts = () => of(runChecks(env({ now: () => new Date() })), "pending posts");
+  const later = () => of(runChecks(env({ now: () => new Date(Date.now() + 25 * 3_600_000) })), "pending posts");
+  expect(posts()).toEqual([]);
+  const queue = (title: string) => withStore(project, (store) => store.pendingPosts.ask(HUMAN, { issueId: store.createIssue(HUMAN, { title, body: "" }) }).id);
+  queue("Waits");
+  expect(posts()).toEqual([]);
+  const refused = queue("Refused");
+  withStore(project, (store) => store.pendingPosts.update(SYNCER, refused, { state: "refused", why: "too long" }));
+  expect(posts()).toMatchObject([{ status: "warn", summary: "1 post to GitHub was refused, or waited more than a day", details: [expect.stringMatching(/^issue "Refused", since \S+: refused: too long$/)] }]);
+  expect(later()).toMatchObject([{ details: [expect.stringContaining('"Refused"'), expect.stringMatching(/^issue "Waits", since \S+: waits: /)] }]);
+});

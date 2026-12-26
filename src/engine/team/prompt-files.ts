@@ -4,6 +4,7 @@
 // compiled binary carries it, and is parsed by prompt-headers.ts (a role's folder here, since it checks the
 // skills this module loads). This module gives the rest of the engine the parsed roles and skills and the
 // rules each role gets at its start. Everything else asks this module.
+import curatorFile from "../../../prompts/roles/curator/ROLE.md" with { type: "text" };
 import plannerFile from "../../../prompts/roles/planner/ROLE.md" with { type: "text" };
 import reviewerFile from "../../../prompts/roles/reviewer/ROLE.md" with { type: "text" };
 import workerFile from "../../../prompts/roles/worker/ROLE.md" with { type: "text" };
@@ -75,6 +76,7 @@ const ROLE_SOURCES = {
   planner: { name: "planner", main: plannerFile, references: {} },
   worker: { name: "worker", main: workerFile, references: {} },
   reviewer: { name: "reviewer", main: reviewerFile, references: {} },
+  curator: { name: "curator", main: curatorFile, references: {} },
 } as const satisfies Record<string, FolderSource>;
 
 /** Each rule's folder, in the order the rules end a role's prompt. */
@@ -141,6 +143,7 @@ const roleOf = (source: FolderSource, subagent: boolean) => parseRoleFolder(sour
 export const PLANNER_FILE: RoleFile = roleOf(ROLE_SOURCES.planner, false);
 export const WORKER_FILE: RoleFile = roleOf(ROLE_SOURCES.worker, true);
 export const REVIEWER_FILE: RoleFile = roleOf(ROLE_SOURCES.reviewer, true);
+export const CURATOR_FILE: RoleFile = roleOf(ROLE_SOURCES.curator, true);
 
 /** tmb's skills, in the order a host lists them. */
 export const SKILL_FILES: readonly SkillFile[] = SKILL_SOURCES.map((source) => parseSkillFolder(source.name, source.main, source.references));
