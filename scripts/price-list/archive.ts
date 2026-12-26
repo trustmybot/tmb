@@ -38,6 +38,8 @@ function textOf(bytes: Uint8Array<ArrayBuffer>, url: string): string {
   }
 }
 
+const takenAt = (link: string): string | undefined => /\/web\/(\d{14})id_\//.exec(link)?.[1];
+
 /** Fetches from the archive as text, with one more try when it is busy or failing. */
 export async function fetchArchived(url: string, get: (url: string, init: RequestInit) => Promise<Response> = fetch, retryAfterMs = RETRY_AFTER_MS): Promise<string> {
   const ask = (): Promise<Response> => get(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { "user-agent": "tmb-price-list" } });
@@ -51,6 +53,7 @@ export async function fetchArchived(url: string, get: (url: string, init: Reques
   if (isBusy(res.status)) throw new Error(`${url} answered ${res.status} twice`);
   if (!res.ok) throw new UnreadableCopy(`${url} answered ${res.status}`);
   // The archive redirects to another copy when it cannot serve the one asked for: that is evidence for another time.
-  if (res.redirected) throw new UnreadableCopy(`${url} was answered with ${res.url}`);
+  // To the same copy it redirects when the page's address had a slash at its end.
+  if (res.redirected && (takenAt(url) === undefined || takenAt(res.url) !== takenAt(url))) throw new UnreadableCopy(`${url} was answered with ${res.url}`);
   return textOf(new Uint8Array(await res.arrayBuffer()), url);
 }
