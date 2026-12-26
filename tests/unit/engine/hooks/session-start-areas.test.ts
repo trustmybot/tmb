@@ -92,7 +92,7 @@ describe("the session start of a session that owns areas", () => {
     });
     const text = (budget?: number) =>
       handleEvent({ type: "session-start", projectDir: shared.project, unattended: false, host: "claude-code", hostSessionId: "one", texts: { withRole: false, budget } }).context;
-    const STALLED = "Open runs that may have stalled";
+    const STALLED = "May have stalled:";
     // How many lines each of the three parts lists, its count of the rest left out.
     const listed = (shown: string) => {
       const starts = [OWNS, STALLED, MISSING_REQUIRED_HEADING].map((part) => shown.indexOf(part));
