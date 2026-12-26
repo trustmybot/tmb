@@ -75,6 +75,8 @@ export type PullRequestTask = Named & {
   work_ms: number | null;
   issue: Named;
 };
+/** What the runs behind several tasks used together, each run counted once however many of the tasks it served. */
+export type TasksUsage = Pick<PullRequestTask, "tokens" | "amount">;
 /** A pull request as the tasks bound to it name it; `number` is null when its url ends in none. */
 export type BoundPullRequest = { id: string; number: number | null; title: string | null; state: string; url: string; draft: boolean; merged: boolean; opened_at: string; merged_at: string | null };
 /** How an issue's tasks, the abandoned left out, are shared out: `here` in this pull request, the rest in `elsewhere`, oldest pull request first, or in none yet. */
@@ -89,6 +91,7 @@ export type PullRequestDetail = {
   issues: Array<{ number: number; url: string; issue: Named | null }>;
   /** The tasks bound to it, of its feature branch or its own. */
   tasks: PullRequestTask[];
+  tasks_usage: TasksUsage;
   /** One entry for each issue it closes that the record holds and each issue of its tasks, oldest issue first. */
   issue_tasks: IssueTaskShare[];
 };
@@ -165,7 +168,7 @@ export function pullRequestDetail(
   db: Database,
   store: Store,
   id: string,
-  tasksOf: (pullRequest: { id: string; task_id: string | null; feature_id: string | null }, closedIssues: string[]) => Pick<PullRequestDetail, "tasks" | "issue_tasks">,
+  tasksOf: (pullRequest: { id: string; task_id: string | null; feature_id: string | null }, closedIssues: string[]) => Pick<PullRequestDetail, "tasks" | "tasks_usage" | "issue_tasks">,
 ): PullRequestDetail | null {
   const found = db.query(`${PULL_REQUEST_SQL} WHERE p.id = ?`).get(id) as StoredRow | null;
   if (found === null) return null;

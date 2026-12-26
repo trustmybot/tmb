@@ -1,14 +1,12 @@
-// The folder level of the Code page, after the TMB plugin's Project Map: the repo's folder tree on
-// the left, the folder's subfolders and files on the right as a list or a treemap, and below them
-// the dependency graph of the repo's files.
+// The Code page's Files part, after the TMB plugin's Project Map: the repo's folder tree on the left, and the
+// folder's subfolders and files on the right as a list or a treemap. A file opens in the graph.
 import { useState } from 'react';
-import { DepGraph } from './DepGraph.tsx';
 import { FolderListing } from './FolderListing.tsx';
 import { FolderTree } from './FolderTree.tsx';
 import { FolderTreemap } from './FolderTreemap.tsx';
 import { ancestors, TOP } from './folders.ts';
 import { LanguageCounts } from './LanguageCounts.tsx';
-import { Breadcrumb, plural } from './navigation.tsx';
+import { plural } from './navigation.tsx';
 import { type Segment, SegmentedControl } from './SegmentedControl.tsx';
 import type { TreeData } from './types.ts';
 
@@ -36,8 +34,7 @@ export function FolderLevel({ data, repo }: { data: TreeData; repo: string | nul
     });
   return (
     <>
-      <Breadcrumb path={data.path} />
-      <p className="text-sm text-fg-muted">{plural(data.functions, 'function')} under this folder. Click a folder or a file to open it.</p>
+      <p className="text-sm text-fg-muted">{plural(data.functions, 'function')} under this folder. Click a folder to open it here, or a file to open it in the graph.</p>
       <div className="grid gap-4 md:grid-cols-[280px_minmax(0,1fr)] [&>*]:min-w-0">
         <nav aria-label="Folder tree" className="overflow-x-auto py-1 pr-1 pl-2">
           <FolderTree repo={repo} current={data.path} expanded={expanded} onToggle={toggle} />
@@ -48,7 +45,6 @@ export function FolderLevel({ data, repo }: { data: TreeData; repo: string | nul
         </div>
       </div>
       {data.path === TOP && <LanguageCounts counts={data.languages} />}
-      <DepGraph repo={repo} />
     </>
   );
 }

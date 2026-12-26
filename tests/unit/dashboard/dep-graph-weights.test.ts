@@ -1,4 +1,4 @@
-// The dependency graph's lists: a file's weight stays beside its name however long the name is,
+// The file graph's lists: a file's weight stays beside its name however long the name is,
 // the name cut short and the weight never shrunk away.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
@@ -27,7 +27,7 @@ const GRAPH = {
   ],
 };
 
-/** The markup of the dependency graph focused on src/focus.ts, its files read from the cache. */
+/** The markup of the file graph focused on src/focus.ts, its files read from the cache. */
 async function rendered(): Promise<string> {
   const { DepGraph } = await import(path.join(WEB, "DepGraph.tsx"));
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
@@ -39,7 +39,7 @@ async function rendered(): Promise<string> {
 const marked = (html: string, attr: string) =>
   [...html.matchAll(new RegExp(`<(\\w+)[^>]*\\b${attr}="true"[^>]*\\bclass="([^"]*)"[^>]*>([^<]*)`, "g"))].map((m) => ({ classes: m[2]!.split(" "), text: m[3]! }));
 
-describe("the dependency graph's weights", () => {
+describe("the file graph's weights", () => {
   test("every listed file's weight keeps its room, and its long name is cut short", async () => {
     const html = await rendered();
     const weights = marked(html, "data-weight");

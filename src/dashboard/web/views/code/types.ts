@@ -147,4 +147,46 @@ export type Concept = {
   steps: CodeAnchor[];
   areas: string[];
 };
-export type ConceptsData = Base & { concepts: Concept[] };
+/** One area on the map: `files` counts its product files and those of the areas nested in it, `concepts` the concepts with a step in them. */
+export type AreaNode = { name: string; purpose: string; files: number; status: string; concepts: number };
+/** GET /api/graph/area-map: the top areas and the links between them; `testFiles` were left out, `unplaced` product files are in no area. */
+export type AreaMapData = Base & {
+  areas: AreaNode[];
+  links: { from: string; to: string; calls: number; imports: number }[];
+  testFiles: number;
+  unplaced: number;
+  toUpdate: { areas: number; concepts: number };
+};
+/** The links between an area and the files outside it that count under `area`; null for those in no area. `files` are the area's own files at the inner end, as places in its `files`. */
+export type AreaLink = { area: string | null; calls: number; imports: number; files: number[] };
+/** GET /api/graph/area: one area with what uses it, what it uses, the most links first, and what it holds; an unknown name is a 404 with the closest `areas`. */
+export type AreaData = Base & {
+  name: string;
+  purpose: string;
+  parent: string | null;
+  status: string;
+  statusReason: string | null;
+  /** `files` are those the concept has a step in, as places in `files`. */
+  concepts: (Pick<Concept, 'name' | 'kind' | 'body' | 'status'> & { files: number[] })[];
+  areas: { name: string; purpose: string }[];
+  /** `areas` are the smaller areas that hold the file. */
+  files: { path: string; areas: string[] }[];
+  usedBy: AreaLink[];
+  uses: AreaLink[];
+};
+/** A step with its symbol; both are null for a whole file and for code that is gone. */
+export type ConceptStep = CodeAnchor & { id: number | null; kind: string | null };
+/** GET /api/graph/concept: one concept, the calls among its steps by symbol id, and the product functions, methods and types outside it; an unknown name is a 404 with the closest `concepts`. */
+export type ConceptData = Base &
+  Omit<Concept, 'steps'> & {
+    steps: ConceptStep[];
+    calls: { from: number; to: number; count: number }[];
+    usedBy: NodeRef[];
+    uses: NodeRef[];
+    /** How many functions were left out past the cap. */
+    more: { usedBy: number; uses: number };
+    /** How many files, variables and CSS selectors at the other end of a call are not listed. */
+    others: { usedBy: number; uses: number };
+    /** How many test functions call its steps, none of them in `usedBy`. */
+    testCallers: number;
+  };

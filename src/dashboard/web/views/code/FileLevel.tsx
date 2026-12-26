@@ -1,12 +1,13 @@
-// The file level of the Code page: the file's dependency graph, then a table of its functions and
+// The file level of the Code Graph: the files around the file, then a table of its functions and
 // types, one readable row each, with the unnamed callbacks inside a function folded into its row.
 import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import { type Column, DataTable, REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { DepGraph } from './DepGraph.tsx';
+import { TOP } from './folders.ts';
 import { AreaLink, ConceptsInText } from './PassingConcepts.tsx';
 import { SearchInArea } from './knowledge.tsx';
-import { Breadcrumb, functionPlace, LINK, lines, placeHref, plural } from './navigation.tsx';
+import { currentAddress, followed, type GraphAddress, LINK, lines, pathHref, pathOf, placeHref, plural } from './navigation.tsx';
 import type { FileData, FileSymbol } from './types.ts';
 
 /** One row of the table: a named function or type, with the unnamed callbacks folded into it. */
@@ -52,7 +53,7 @@ const COLUMNS: Column[] = [
           {row.symbol === null ? (
             <span className="italic text-fg-muted">top level of the file</span>
           ) : (
-            <a className={`${LINK} font-mono`} href={placeHref(functionPlace({ ...row.symbol, path: r['path'] as string }))} title={row.symbol.qualifiedName}>
+            <a className={`${LINK} font-mono`} href={r['href'] as string} title={row.symbol.qualifiedName}>
               {row.symbol.name}
             </a>
           )}
@@ -67,31 +68,31 @@ const COLUMNS: Column[] = [
   { key: 'unresolved', header: 'Unresolved', title: 'Calls that could not be proven to mean one definition, its callbacks included' },
 ];
 
-export function FileLevel({ data }: { data: FileData }) {
+export const filePath = (data: FileData, at: GraphAddress) => pathOf(at, { file: data.path }, data.areas[0] ?? null);
+
+const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : TOP);
+
+export function FileLevel({ data, at = currentAddress() }: { data: FileData; at?: GraphAddress }) {
   const repo = useHashParam(REPO_PARAM);
-  const rows = useMemo<Row[]>(
-    () =>
-      symbolRows(data.symbols).map((row) => ({
-        row,
-        path: data.path,
-        name: row.symbol?.name ?? '',
-        kind: row.symbol?.kind ?? '',
-        lines: row.symbol === null ? '' : lines(row.symbol.startLine, row.symbol.endLine),
-        callsOut: row.callsOut,
-        unresolved: row.unresolved,
-      })),
-    [data.symbols, data.path],
-  );
+  const path = filePath(data, at);
+  const rows: Row[] = useMemo(() => symbolRows(data.symbols), [data.symbols]).map((row) => ({
+    row,
+    href: row.symbol === null ? null : pathHref(followed(path, { file: data.path, fn: row.symbol.qualifiedName })),
+    name: row.symbol?.name ?? '',
+    kind: row.symbol?.kind ?? '',
+    lines: row.symbol === null ? '' : lines(row.symbol.startLine, row.symbol.endLine),
+    callsOut: row.callsOut,
+    unresolved: row.unresolved,
+  }));
   return (
     <>
-      <Breadcrumb path={data.path} last={undefined} />
       <p data-file-summary className="text-sm text-fg-muted">
         {plural(data.functions, 'function')} in this file{data.lang ? ` (${data.lang})` : ''}
         {data.areas.length > 0 && <>, in the area{data.areas.length > 1 && 's'} {data.areas.map((name, i) => <span key={name}>{i > 0 && ', '}<AreaLink name={name} /> (<SearchInArea name={name} />)</span>)}</>}
-        {data.concepts.length > 0 && <>, in the concept{data.concepts.length > 1 && 's'} <ConceptsInText concepts={data.concepts} /></>}.
+        {data.concepts.length > 0 && <>, in the concept{data.concepts.length > 1 && 's'} <ConceptsInText concepts={data.concepts} /></>}. <a className={LINK} href={placeHref({ dir: folderOf(data.path) })}>Show its folder in Files</a>
       </p>
       {data.notParsed !== null && <p className="tmb-tinted tmb-tone-bad rounded-inner px-3 py-2 text-sm text-fg">This file was not parsed: {data.notParsed}.</p>}
-      <DepGraph focus={data.path} repo={repo} />
+      <DepGraph focus={data.path} repo={repo} onOpen={(file) => { window.location.hash = pathHref(followed(path, { file })); }} />
       <section aria-label="Functions in this file" className="space-y-2">
         <h2 className="text-base font-semibold">Functions and types</h2>
         {rows.length === 0 ? <p className="text-sm text-fg-muted">No functions or types in this file.</p> : <DataTable rows={rows} columns={COLUMNS} />}

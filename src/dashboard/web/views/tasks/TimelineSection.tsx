@@ -1,11 +1,11 @@
 import { ChecklistIcon, CloudIcon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
-import type { Actor, CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
-import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, EntryRow, hasFigure, hostAndModel, isExplained, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
+import type { Actor, CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskAmountTotal, TaskDetail, TaskReview } from '../../api/index.ts';
+import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, EntryRow, Facts, hasFigure, hasRuns, hostAndModel, isExplained, MARKER, MarkerTile, pageHref, RUN_COLUMNS, RunAmount, runTokenTotal, runUsage, Sha, statusText, TaskAmount, TaskTokens, TokenFigure, TRAJECTORY_PAGE_NAME, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
-import { panelReportName, taskTimeline, type TimelineEntry } from './timeline.ts';
+import { agentTime, panelReportName, taskTimeline, type TimelineEntry } from './timeline.ts';
 
 const OUTPUT_LINES = 20;
 /** A review's verdict under the status whose word a reader knows. */
@@ -56,7 +56,7 @@ function RunDetails({ run }: { run: Row }) {
   return (
     <div className="space-y-3">
       <DescriptionList items={runDetails(run)} />
-      <RunsLink id={run['id']}>Open this run on Runs & Gates</RunsLink>
+      <RunsLink id={run['id']}>{`Open this run on the ${TRAJECTORY_PAGE_NAME.runs} page`}</RunsLink>
     </div>
   );
 }
@@ -143,7 +143,7 @@ function CheckDetails({ check }: { check: TaskDetail['check_runs'][number] }) {
       ) : (
         <Muted>No commands recorded for this run.</Muted>
       )}
-      <RunsLink id={check['id']}>Open this check run on Runs & Gates</RunsLink>
+      <RunsLink id={check['id']}>{`Open this check run on the ${TRAJECTORY_PAGE_NAME.runs} page`}</RunsLink>
     </div>
   );
 }
@@ -206,6 +206,7 @@ function Entry({ entry, taskId, last }: { entry: TimelineEntry; taskId: string; 
   return (
     <EntryRow
       data-timeline={entry.kind}
+      entryId={entry.id}
       marker={marker}
       rail={!last}
       summary={
@@ -226,19 +227,41 @@ function Entry({ entry, taskId, last }: { entry: TimelineEntry; taskId: string; 
   );
 }
 
-export function TimelineSection({ detail }: { detail: TaskDetail }) {
+/** A task's work, reviews and checks, oldest first, wherever a page opens a task. */
+export function TaskEntries({ detail }: { detail: TaskDetail }) {
   const entries = taskTimeline(detail);
+  if (entries.length === 0) return <Muted>No work, review or check run is recorded for this task yet.</Muted>;
   return (
-    <Section title="Timeline">
-      {entries.length ? (
-        <ol>
-          {entries.map((entry, i) => (
-            <Entry key={`${entry.kind}:${entry.id}`} entry={entry} taskId={String(detail.task['id'])} last={i === entries.length - 1} />
-          ))}
-        </ol>
-      ) : (
-        <Muted>No work, review or check run is recorded for this task yet.</Muted>
-      )}
+    <ol>
+      {entries.map((entry, i) => (
+        <Entry key={`${entry.kind}:${entry.id}`} entry={entry} taskId={String(detail.task['id'])} last={i === entries.length - 1} />
+      ))}
+    </ol>
+  );
+}
+
+/** What the entries come to: the record's own totals of the task, which count each run once. */
+function TimelineTotal({ detail }: { detail: TaskDetail }) {
+  const { tokens, amount } = detail.task;
+  const count = taskTimeline(detail).length;
+  const time = agentTime(detail);
+  const priced = amount as TaskAmountTotal | undefined;
+  return (
+    <Facts
+      facts={[
+        `${count} ${count === 1 ? 'entry' : 'entries'}`,
+        hasRuns(tokens) && tokens.total !== null ? <TaskTokens tokens={tokens} named /> : null,
+        priced && priced.totals.length > 0 ? <TaskAmount amount={priced} inline /> : null,
+        time === null ? null : `agents took ${durationText(time)}`,
+      ]}
+    />
+  );
+}
+
+export function TimelineSection({ detail }: { detail: TaskDetail }) {
+  return (
+    <Section title={TRAJECTORY_PAGE_NAME.runs} tourName="Timeline" total={<TimelineTotal detail={detail} />}>
+      <TaskEntries detail={detail} />
     </Section>
   );
 }
