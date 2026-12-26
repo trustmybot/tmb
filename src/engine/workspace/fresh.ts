@@ -113,10 +113,10 @@ function layerIsCurrent(held: LayerRow | null, repoDir: string, commit: string, 
 /**
  * The commit a repo's base layer is at, and whether the next read of the base branch at `commit`
  * leaves it as it is, by the same test the read makes before it builds: so a caller can say a rebuild
- * is coming without running one. Null when the graph holds no base layer, or its file cannot be read
+ * is coming without running one. `newerReader` says the layer is left to the newer reader that wrote it. Null when the graph holds no base layer, or its file cannot be read
  * as it is, which an ordinary open then upgrades. Opens the graph read only, so it never waits on a build.
  */
-export function baseLayerState(projectDir: string, store: Store, repo: Repo, commit: string | null): { commit: string; current: boolean } | null {
+export function baseLayerState(projectDir: string, store: Store, repo: Repo, commit: string | null): { commit: string; current: boolean; newerReader: boolean } | null {
   if (!existsSync(graphDbPath(projectDir, repo.name))) return null;
   let db: Database;
   try {
@@ -127,13 +127,40 @@ export function baseLayerState(projectDir: string, store: Store, repo: Repo, com
   try {
     const held = layerRow(db, BASE_LAYER);
     if (held === null) return null;
-    return { commit: held.commit_sha, current: commit !== null && layerIsCurrent(held, repo.dir, commit, resolutionStrategyOf(readSettings(store), repo.name)) };
+    return { commit: held.commit_sha, newerReader: leftToNewerReader(held) !== null, current: commit !== null && layerIsCurrent(held, repo.dir, commit, resolutionStrategyOf(readSettings(store), repo.name)) };
   } catch {
     // A graph file made but never built has no layers table yet.
     return null;
   } finally {
     db.close();
   }
+}
+
+/**
+ * Where a repo's base layer stands before a build: `current`, at the base branch's newest commit;
+ * `left`, a newer reader's, with the line that says so; `behind`, there but not as a read would leave
+ * it; `absent`, not there, not readable as it is, or with no base branch commit to compare to.
+ */
+export type BaseGraphStanding =
+  | { readonly kind: "current"; readonly baseBranch: string; readonly commit: string }
+  | { readonly kind: "left"; readonly said: string }
+  | { readonly kind: "behind" | "absent" };
+
+/** Where the repo's base layer stands, by `baseLayerState`'s test; it builds nothing, and leaves saying why none can be built to the build. */
+export function baseGraphStanding(projectDir: string, store: Store, repo: Repo): BaseGraphStanding {
+  let baseBranch: string;
+  let commit: string;
+  try {
+    baseBranch = baseBranchOf(repo);
+    commit = currentBaseCommit(repo.dir, baseBranch);
+  } catch (error) {
+    if (error instanceof HandlerError) return { kind: "absent" };
+    throw error;
+  }
+  const held = baseLayerState(projectDir, store, repo, commit);
+  if (held === null) return { kind: "absent" };
+  if (held.newerReader) return { kind: "left", said: new LeftToNewerReader(repo.name, baseBranch, held.commit).message };
+  return held.current ? { kind: "current", baseBranch, commit } : { kind: "behind" };
 }
 
 /**
