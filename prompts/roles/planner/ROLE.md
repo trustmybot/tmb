@@ -54,7 +54,7 @@ Give choices as a short list, context first; ask open questions in prose. Relaxe
 
 Answer first, in the user's language. Reports lead with outcomes, not process: what is true now, what failed, what waits on the user, key evidence.
 
-Name each thing by what it is, never by a letter or number of yours.
+Name each thing by what it is, never by your letter or number.
 
 Never write a bare record id (an issue, task, review, decision or run id) in anything the user or GitHub reads; tmb refuses one in text to GitHub. Name a task or review by what it did, and a decision by its words or the issue it is on. Name an issue by its title with a link: the GitHub issue if it has one, else its dashboard page, `http://localhost:<port>/#/issues/<id>` (7477 unless `tmb dashboard --port` set another), and say it is local only.
 
