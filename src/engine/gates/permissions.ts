@@ -34,6 +34,7 @@ export const PERMISSIONS = {
   "review.record": "record a review verdict",
   "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task, the doc review's rules_scan and rules_merge, or the paper review's paper_scan and paper_evaluate",
   "code_graph.write": "record concepts, areas and named databases in the code graph",
+  "command.apply": "read the plan of a tmb command that asks, such as doctor's fixes, and apply the user's answers",
   "feedback.send": "draft and send feedback to tmb",
   "skill.eval": "evaluate a skill and read its evaluation",
   "record.read": "read the record",
@@ -68,7 +69,7 @@ const HUMAN_STEPS: readonly Permission[] = [...FIXED_HUMAN_PERMISSIONS, "permiss
 
 /**
  * What the Human and the planner decide together, so both hold it: issues, feature branches,
- * settings, roles and feedback. The Human takes these through the dashboard or by
+ * settings, roles, doctor's fixes and feedback. The Human takes these through the dashboard or by
  * asking the planner; holding one is not a command.
  */
 const SHARED_WITH_PLANNER: readonly Permission[] = [
@@ -82,6 +83,7 @@ const SHARED_WITH_PLANNER: readonly Permission[] = [
   "team.role_create",
   "team.role_delete",
   "permissions.manage",
+  "command.apply",
   "feedback.send",
 ];
 

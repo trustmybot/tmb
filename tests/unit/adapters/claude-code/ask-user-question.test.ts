@@ -244,3 +244,32 @@ describe("Claude Code's model offers", () => {
     }
   });
 });
+
+describe("a question to pick several of with a none of its own", () => {
+  const fixes = (...values: string[]): Questionnaire => ({
+    name: "test",
+    questions: [question("fixes", { kind: "pick_several", options: [...values.map((value) => option(value, { whole: true })), option("none", { label: "None of them", clears: true })] })],
+  });
+  const answer = (asked: Questionnaire, picks: string[]) => askUserQuestion.readAnswers(asked, Object.fromEntries((askUserQuestion.layOut(asked) as AskUserQuestionLayout).cards.flatMap((card) => card.questions).map((card, at) => [card.question, picks[at]!])));
+
+  test("keeps it as an option on one card question, and puts None of these on each part of more", () => {
+    const labels = (asked: Questionnaire) => (askUserQuestion.layOut(asked) as AskUserQuestionLayout).cards.flatMap((card) => card.questions).map((card) => card.options.map((each) => each.label));
+    expect(labels(fixes("a", "b", "c"))).toEqual([["Label a", "Label b", "Label c", "None of them"]]);
+    expect(labels(fixes("a", "b", "c", "d"))).toEqual([["Label a", "Label b", "Label c", "None of these"], ["Label d", "None of these"]]);
+  });
+
+  test("joins the parts' picks, takes none on every part as its none, and refuses None of these with a pick", () => {
+    const five = fixes("a", "b", "c", "d", "e");
+    expect(answer(five, ["Label a,Label c", "Label e"])).toEqual({ fixes: ["a", "c", "e"] });
+    expect(answer(five, ["None of these", "Label d"])).toEqual({ fixes: ["d"] });
+    expect(answer(five, ["None of these", "None of these"])).toEqual({ fixes: ["none"] });
+    expect(() => answer(five, ["Label a,None of these", "Label e"])).toThrow("picked alone");
+  });
+
+  test("reads joined labels that hold commas themselves", () => {
+    const asked = fixes("a", "b");
+    asked.questions[0]!.options[0]!.label = "One, two";
+    asked.questions[0]!.options[1]!.label = "One, two,three";
+    expect(answer(asked, ["One, two,One, two,three"])).toEqual({ fixes: ["a", "b"] });
+  });
+});

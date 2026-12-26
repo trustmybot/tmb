@@ -40,7 +40,7 @@ describe("feedback_draft's matches", () => {
     await withStore(async (store) => {
       const first = await feedbackDraft(store, PLANNER, FAILING, context);
       expect(first.matches).toEqual([]);
-      feedbackSend(store, PLANNER, { draft_id: first.draft_id, human_answer: "yes" }, context);
+      feedbackSend(store, PLANNER, { draft_id: first.draft_id, answer: "new" }, context);
       // The same failure again, its error's first line in other case and spacing.
       const again = await feedbackDraft(store, PLANNER, { ...FAILING, error: "error:  CANNOT read properties of undefined (reading 'id')" }, context);
       expect(again.matches).toEqual([{ url: null, title: DRAFT_INPUT.summary, found: "record", at: expect.any(String) }]);
@@ -62,7 +62,6 @@ describe("feedback_draft's matches", () => {
       // Only the cleaned first line is searched for: never the project's path.
       expect(env.github.searches).toEqual(["Error: boom at <project>/src/a.ts"]);
       expect(draft.search_skipped).toEqual([]);
-      expect(draft.next).toContain("add_to");
       expect(env.github.issues).toHaveLength(0);
     });
   });
@@ -91,8 +90,8 @@ describe("adding to a match", () => {
     await withStore(async (store) => {
       const draft = await feedbackDraft(store, PLANNER, FAILING, context);
       expect(draft.matches.map((match) => match.url)).toEqual([ISSUE.url]);
-      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: "https://github.com/trustmybot/tmb/issues/1" }, context))).code).toBe("invalid_input");
-      const added = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: ISSUE.url }, context);
+      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: "https://github.com/trustmybot/tmb/issues/1" }, context))).code).toBe("invalid_input");
+      const added = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: ISSUE.url }, context);
       expect(added).toMatchObject({ route: "comment", url: `${ISSUE.url}#issuecomment-1`, issue: ISSUE.url });
       expect(env.github.issues).toHaveLength(0);
       expect(env.github.comments).toHaveLength(1);
@@ -102,7 +101,7 @@ describe("adding to a match", () => {
       const report = store.listFeedbackReports()[0]!;
       expect(report).toMatchObject({ route: "comment", url: ISSUE.url });
       expect(store.history(report.id)[0]!.data).toMatchObject({ comment: `${ISSUE.url}#issuecomment-1`, signature: { command: "task_close" } });
-      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes" }, context))).message).toContain("already added to a match");
+      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: "new" }, context))).message).toContain("already added to a match");
       // The next search finds the choice in the record, once, not again from GitHub.
       const next = await feedbackDraft(store, PLANNER, FAILING, context);
       expect(next.matches).toEqual([{ url: ISSUE.url, title: ISSUE.title, found: "record", at: expect.any(String), ...MIA }]);
@@ -118,7 +117,7 @@ describe("adding to a match", () => {
         // Without gh the match comes from the record; the seeded report is the only one at the end.
         if (!github.signedIn()) store.recordFeedbackReport(PLANNER, { route: "issue", url: ISSUE.url, detail: { title: ISSUE.title, signature: { command: "task_close", errorLine: "Error: cannot read properties of undefined (reading 'id')" } } });
         const draft = await feedbackDraft(store, PLANNER, { ...FAILING, summary: `task_close failed on task ${id}.` }, context);
-        const error = await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: ISSUE.url }, context));
+        const error = await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: ISSUE.url }, context));
         expect(error.code).toBe("refused");
         expect(error.message).toContain(id);
         expect(error.message).toContain("Draft it again without them");
@@ -137,7 +136,7 @@ describe("adding to a match", () => {
       store.recordFeedbackReport(PLANNER, { route: "issue", url: ISSUE.url, detail: { title: ISSUE.title, signature: { command: "task_close", errorLine: "Error: cannot read properties of undefined (reading 'id')" } } });
       const draft = await feedbackDraft(store, PLANNER, FAILING, context);
       expect(draft.matches).toMatchObject([{ url: ISSUE.url, found: "record" }]);
-      const added = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: ISSUE.url }, context);
+      const added = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: ISSUE.url }, context);
       expect(added).toMatchObject({ route: "match", url: ISSUE.url, opened: true });
       expect(opened).toEqual([ISSUE.url]);
       const reports = store.listFeedbackReports();
@@ -167,7 +166,7 @@ describe("a stranger's title", () => {
         const draft = await feedbackDraft(store, PLANNER, FAILING, { ...context, unattended });
         expect(draft.matches).toEqual([{ url: ISSUE.url, found: "github", at: null, ...writer }]);
         expect(JSON.stringify(draft)).not.toContain(WORD);
-        if (!unattended) feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: ISSUE.url }, context);
+        if (!unattended) feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: ISSUE.url }, context);
       }
       expect(JSON.stringify(store.history(store.listFeedbackReports()[0]!.id))).not.toContain(WORD);
       const next = await feedbackDraft(store, PLANNER, FAILING, context);
@@ -200,7 +199,7 @@ describe("a stranger's title", () => {
         { url: own, title: "Our own report", found: "record", at: expect.any(String) },
       ]);
       // Added to, the project's own report still comes back with its title.
-      feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes", add_to: own }, context);
+      feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: own }, context);
       expect((await feedbackDraft(store, PLANNER, FAILING, context)).matches.at(-1)).toMatchObject({ url: own, title: "Our own report" });
     });
   });
@@ -212,17 +211,18 @@ describe("a stranger's title", () => {
       const file = path.join(stateDir, "feedback", `${draft_id}.json`);
       const old = JSON.parse(readFileSync(file, "utf8"));
       writeFileSync(file, JSON.stringify({ ...old, matches: [{ url: ISSUE.url, title: `${WORD} old`, found: "github", at: null }] }));
-      feedbackSend(store, PLANNER, { draft_id, human_answer: "yes", add_to: ISSUE.url }, context);
+      feedbackSend(store, PLANNER, { draft_id, answer: ISSUE.url }, context);
       expect(JSON.stringify(store.history(store.listFeedbackReports()[0]!.id))).not.toContain(WORD);
     });
   });
 });
 
 describe("the tmb-feedback skill", () => {
-  test("shows the matches and lets the Human add to one before feedback_send", () => {
+  test("words no question of its own and names the inputs the tools take", () => {
     const skill = SKILLS.find((one) => one.name === "tmb-feedback")!;
     expect(skill.prompt).toContain("matches");
-    expect(skill.prompt).toContain("add_to");
+    expect(skill.prompt).not.toMatch(/add_to|human_answer/);
+    expect(skill.prompt).toContain("as_text");
     expect(skill.prompt).toContain("skipped");
   });
 });
