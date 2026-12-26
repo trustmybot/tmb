@@ -1,7 +1,7 @@
 // What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The Human's edit and the syncer's
 // later try of one that waited both go through here, so the record reads the same whichever of them sent it.
 import { isDeepStrictEqual } from "node:util";
-import { type Actor, attributionColumns, attributionOf, type FieldValue, isLive as isLiveChange, isReplaced, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, type StoredEvent, SYNCER, writeAttribution } from "../../record/index.ts";
+import { type Actor, attributionColumns, attributionOf, type FieldValue, isLive as isLiveChange, isReplaced, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, SYNCER, writeAttribution } from "../../record/index.ts";
 import { attributionOn, loginsOf, settingsByRepo } from "../../workspace/index.ts";
 import { isMergedField, isSameMerged, type Merged, type MergedField, mergeValue, putOn, showsChange, unlessHeld } from "./value-merge.ts";
 import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, wantedState, type WrittenValue } from "./common.ts";
@@ -169,25 +169,16 @@ function isWished(change: PendingChange, newer: readonly PendingChange[]): boole
 
 /**
  * Whether the record showed a part of the change `at` since it was last asked for, so that it was taken off there on purpose. Not where a
- * newer edit of the user's took it out that was typed over a value without it, nor where the late answer to an older send did.
+ * newer edit of the user's took it out that was typed over a value without it. What only a late answer took out of the record is still on
+ * the remote, whose value every edit is merged with.
  */
 function isTakenOff(store: Store, field: MergedField, changes: readonly KeptChange[], at: number, { isIn }: ChangePart): boolean {
   const newer = changes.slice(at + 1).filter((each) => !isWithdrawn(each.now));
   const added = newer.findLastIndex((each) => !isIn(replacedBy(each.now)) && isIn(each.now.value));
   const since = (newer[added] ?? changes[at]!).versions[0]!.eventId;
-  const reads = store.history(changes[at]!.now.issueId).filter(({ id, data }) => id > since && field in data);
-  if (!reads.some(({ data }) => isIn(data[field] as FieldValue))) return false;
+  if (!store.history(changes[at]!.now.issueId).some(({ id, data }) => id > since && field in data && isIn(data[field] as FieldValue))) return false;
   const takesOut = (change: PendingChange) => isIn(replacedBy(change)) && !isIn(change.value);
-  if (newer.slice(added + 1).some((each) => takesOut(each.now) && !takesOut(each.versions[0]!.change))) return false;
-  const answered = answeredBy(changes, reads.at(-1)!);
-  return answered === null || answered >= changes[at]!.now.id;
-}
-
-/** The change whose answer wrote this value into the record, as it is settled right after that in one transaction; null for a sync's read. */
-function answeredBy(changes: readonly KeptChange[], read: StoredEvent): string | null {
-  if (read.actor.kind !== "human") return null;
-  const settled = changes.flatMap(({ now, versions }) => versions.filter(({ eventId, change }) => eventId > read.id && !isLiveChange(change)).slice(0, 1).map(({ eventId }) => ({ id: now.id, eventId })));
-  return settled.sort((one, other) => (one.eventId < other.eventId ? -1 : 1))[0]?.id ?? null;
+  return !newer.slice(added + 1).some((each) => takesOut(each.now) && !takesOut(each.versions[0]!.change));
 }
 
 /** The mark of a change that no run is sending any more. One whose run was killed before it sent anything has none: a send guards the value with the same mark. */

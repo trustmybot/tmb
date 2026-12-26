@@ -2921,6 +2921,7 @@ describe("an edit typed over an older value, which it names as its base", () => 
     const during = (remote: GitHub, when: "write" | "writing", work: () => Promise<unknown>): void => {
       remote.inTheWay[when] = async () => {
         remote.inTheWay[when] = undefined;
+        setSystemTime(new Date(later(1)));
         await work();
         return undefined;
       };
@@ -2935,6 +2936,7 @@ describe("an edit typed over an older value, which it names as its base", () => 
     const SENDS = OWN.flatMap((each) => (["write", "writing"] as const).flatMap((when) => ([true, false] as const).map((isOnline) => ({ ...each, when, isOnline }))));
     test.each(SENDS)("$field: an edit made while the first is sent ($when, online $isOnline) keeps the first and theirs", async ({ field, opened: first, theirs, steps, ends, when, isOnline }) => {
       const remote = await opened({});
+      setSystemTime(new Date(later(60)));
       remote.change(theirs, later(0));
       during(remote, when, () => step(isOnline ? remote.writer : down, field, steps[1], steps[0]));
       await step(remote.writer, field, steps[0], first);
@@ -3003,6 +3005,18 @@ describe("an edit typed over an older value, which it names as its base", () => 
       expect(holds(remote, field)).toEqual(other);
       await step(remote.writer, field, steps[1], steps[0]);
       expect(holds(remote, field)).toEqual(all);
+    });
+
+    test("assignees: each name of the change is judged by itself, by who took it out", async () => {
+      const remote = await opened({ assignees: logins("ann", "bo", "cy") });
+      const first = ["ann", "bo", "me1"];
+      during(remote, "write", () => step(down, "assignees", ["ann", "bo", "cy", "di"], ["ann", "bo", "cy"]));
+      await step(remote.writer, "assignees", first, ["ann", "bo", "cy"]);
+      remote.change({ assignees: logins("ann", "bo") }, later(120));
+      await syncTwice(remote);
+      expect(holds(remote, "assignees")).toEqual(["ann", "bo", "cy", "di"]);
+      await step(remote.writer, "assignees", [...first, "me2"], first);
+      expect(holds(remote, "assignees")).toEqual(["ann", "bo", "di", "me2"]);
     });
 
     test.each(OWN)("$field: a change that the late answer to an older send took out of the record is kept", async ({ field, opened: first, steps }) => {
