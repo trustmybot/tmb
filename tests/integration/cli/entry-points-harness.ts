@@ -49,6 +49,8 @@ export const TOOLS = [
   "task_start",
   "task_brief",
   "task_close",
+  "question_ask",
+  "question_answer",
   "task_abandon",
   "task_list",
   "task_history",
