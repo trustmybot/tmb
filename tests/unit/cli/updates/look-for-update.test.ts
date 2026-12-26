@@ -551,7 +551,7 @@ describe.skipIf(process.platform === "win32")("a prompt", () => {
       chmodSync(stateDir, 0o755);
     }
     await toolCall();
-    for (const stop = Date.now() + 10_000; !existsSync(log) && Date.now() < stop; ) await Bun.sleep(20);
+    for (const stop = Date.now() + 10_000; (!existsSync(log) || readFileSync(log, "utf8") === "") && Date.now() < stop; ) await Bun.sleep(20);
     expect(readFileSync(log, "utf8")).toBe("look-for-update\n");
     expect(readdirSync(stateDir)).toEqual([]);
   });
