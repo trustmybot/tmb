@@ -1,5 +1,6 @@
 // trustmybot/tmb#70: tmb doctor reads the session listener's sync_state row as the listener's, not as a
 // poll: its error is its own `session listener` finding, and its synced_at (when it started) is no sync.
+import { hostname } from "node:os";
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { lastSynced, remoteSyncCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
@@ -54,6 +55,24 @@ test("a failed listener gives a session listener finding with its reason, and th
   expect(poll!.status).toBe("ok");
   expect(poll!.summary).not.toContain("did not run");
   expect(poll!.summary).toBe(`the project: ${REMOTE} last synced ${POLLED}`);
+});
+
+test("a listener that runs on after its stream stopped is said to read comments, and one that ended to have stopped", () => {
+  const lastError = "https://github.com/trustmybot/tmb/pull/7: not in the preview";
+  const own = `${process.pid}@${hostname()}`;
+  const summary = (fields: Partial<SyncRow>): string => {
+    put(LISTENER_ROW, { syncedAt: STARTED, lastError, ...fields });
+    return of(check(), "session listener")[0]!.summary;
+  };
+  const running = summary({ claimedBy: own, claimUntil: "2026-11-20T10:20:00.000Z" });
+  expect(running).toContain(`an event stream of the session listener of ${REMOTE} stopped (${lastError})`);
+  expect(running).toContain("still reads comments");
+
+  const ended = `the session listener of ${REMOTE} stopped (${lastError}); the issues and pull requests still come in by polling`;
+  // Its claim cleared, its lease run out, or its process gone.
+  expect(summary({})).toBe(`the project: ${ended}`);
+  expect(summary({ claimedBy: own, claimUntil: "2026-11-20T09:59:00.000Z" })).toBe(`the project: ${ended}`);
+  expect(summary({ claimedBy: `${2 ** 30}@${hostname()}`, claimUntil: "2026-11-20T10:20:00.000Z" })).toBe(`the project: ${ended}`);
 });
 
 test("a listener that found no gh points at installing gh", () => {

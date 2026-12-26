@@ -133,7 +133,7 @@ function processAlive(pid: number): boolean {
  * Whether the row shows a live listener: a claim whose lease has not run out, held by a process
  * that is alive. A process on another machine cannot be looked up, so its lease alone decides.
  */
-function liveListener(row: SyncRow | undefined, now: Date, alive: (pid: number) => boolean): boolean {
+export function listenerRuns(row: SyncRow | undefined, now: Date, alive: (pid: number) => boolean = processAlive): boolean {
   if (row === undefined || row.claimUntil === null || Date.parse(row.claimUntil) <= now.getTime()) return false;
   const holder = parseListenerId(row.claimedBy);
   if (holder === null) return false;
@@ -176,12 +176,15 @@ const pullRequestsSynced = (settings: Settings): boolean => syncOf(settings).pul
 
 const commentsSynced = (settings: Settings): boolean => listsSynced(settings, LISTENED_COMMENT_LISTS).length > 0;
 
+/** Whether a comment may wake an idle session: `wake_from` names someone, and some repo's comments are read. */
+const commentsMayWake = (settings: Settings): boolean => (settings.wake_from ?? []).length > 0 && reposByValue(settings, commentsSynced).has(true);
+
 /** The origin remote whose sync_state keeps the listener's row, or why the project has no listener. */
 function listenerRemote(store: Store, projectDir: string): { remote: string } | { why: "off" | "not_github"; detail: string } {
   const settings = readSettings(store);
-  // The one listener follows every repo's pull requests, so it is off only when no repo has them on.
+  // The one listener follows every repo's pull requests, so it is off only when no repo has them on and no comment may wake a session.
   if (!reposByValue(settings, syncerRuns).has(true)) return { why: "off", detail: "sync is off" };
-  if (!reposByValue(settings, pullRequestsSynced).has(true)) return { why: "off", detail: "pull requests are not synced" };
+  if (!reposByValue(settings, pullRequestsSynced).has(true) && !commentsMayWake(settings)) return { why: "off", detail: "pull requests are not synced" };
   const origin = githubRepoOf(projectDir);
   if (origin === null) return { why: "not_github", detail: "origin names no GitHub repository" };
   return { remote: remoteName(origin) };
@@ -209,7 +212,7 @@ export function startListener(projectDir: string, options: ListenerControlOption
       const now = (options.now ?? (() => new Date()))();
       const lease = iso(new Date(now.getTime() + options.leaseMs));
       const row = listenerRowOf(store, where.remote);
-      if (liveListener(row, now, options.alive ?? processAlive)) {
+      if (listenerRuns(row, now, options.alive)) {
         store.mirror.putSyncRow({ ...row!, claimUntil: lease, resume: String(options.leaseMs) });
         return { started: false, why: "renewed", detail: `${row!.claimedBy} holds the lease until ${lease}` };
       }
@@ -255,7 +258,7 @@ export function renewListener(projectDir: string, options: ListenerControlOption
       const row = listenerRowOf(store, where.remote);
       if (row?.lastError === null || row?.lastError === undefined) return null;
       const now = (options.now ?? (() => new Date()))();
-      if (liveListener(row, now, options.alive ?? processAlive)) return null;
+      if (listenerRuns(row, now, options.alive)) return null;
       return { started: false, why: "last_failed", detail: `the last listener failed (${row.lastError}); only a session start tries again` };
     });
     if (heldBack !== null) return heldBack;
@@ -425,8 +428,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
   /** Whether a comment may wake a session now, so the listener goes on where it would end; read only there, as the signs cost a look at each session. */
   const staysToWake = (store: Store): boolean => {
     try {
-      const settings = readSettings(store);
-      if ((settings.wake_from ?? []).length === 0 || !reposByValue(settings, commentsSynced).has(true)) return false;
+      if (!commentsMayWake(readSettings(store))) return false;
       return plannerSessionsNow(store, null, signsOf(projectDir, options.signs ?? {})).open.length > 0;
     } catch (error) {
       log(`open sessions not read: ${error instanceof Error ? error.message : String(error)}`);

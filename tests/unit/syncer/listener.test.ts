@@ -774,6 +774,34 @@ describe("runListener while wake_from names someone (trustmybot/tmb#1198)", () =
     expect(await listener.run).toMatchObject({ end: "stopped" });
   });
 
+  describe("with pull requests off", () => {
+    test("a start hook starts it for the comments alone, and it subscribes to nothing", async () => {
+      set("sync", { pull_requests: { enabled: false } });
+      withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+      const listener = listenForWake(["octo"]);
+      expect(listenerRow()).toMatchObject({ claimedBy: OWN_ID });
+      await listener.readsAt(2 * MINUTE);
+      await listener.readsAt(9 * MINUTE);
+      // The stay rule holds for it too.
+      expect(listenerRow()!.claimUntil).toBe(at(9 * MINUTE + LEASE_MS).toISOString());
+      expect(listener.gh.children).toEqual([]);
+      set("wake_from", []);
+      listener.tickAt(10 * MINUTE);
+      expect(await listener.run).toMatchObject({ end: "off" });
+    });
+
+    test("it does not start with wake_from empty, nor with no comments synced", () => {
+      const start = () => startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fakeSpawn().spawn, command: ["/bin/tmb"], alive: () => true });
+      set("sync", { pull_requests: { enabled: false } });
+      set("wake_from", []);
+      expect(start()).toEqual({ started: false, why: "off", detail: "pull requests are not synced" });
+      set("wake_from", ["octo"]);
+      set("sync", { pull_requests: { enabled: false }, issues: { enabled: false }, milestones: { enabled: true } });
+      expect(start()).toEqual({ started: false, why: "off", detail: "pull requests are not synced" });
+      expect(listenerRow()).toBeUndefined();
+    });
+  });
+
   test("another listener's claim still ends it, also at 24 hours", async () => {
     const listener = listenForWake(["octo"]);
     const other = listenerId(5555);

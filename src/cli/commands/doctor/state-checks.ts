@@ -7,7 +7,7 @@ import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
 import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, cleanMessageOf, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, firstBuildFailed, gapState, reindexStep, gapText, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isBuilding, isLeftToNewerReader, lacksBaseGraph, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, listsSource, syncNoEffect, shellWord, stalledRunLine, stalledRuns, startsFirstBuild, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, withoutKeys, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
-import { LISTENER_ROW, LISTS, listsSynced, REVIEWED_ROW } from "../../../syncer/index.ts";
+import { LISTENER_ROW, listenerRuns, LISTS, listsSynced, REVIEWED_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
@@ -357,12 +357,12 @@ function syncFix(error: string): Finding["fix"] {
   return { say: "shown only: the next session start, or the planner's next read of the issues, tries again" };
 }
 
-/** How a failed session listener is fixed, by the reason listener.ts kept in its row; it starts again only at a session start. */
-function listenerFix(error: string): Finding["fix"] {
+/** How a failed session listener is fixed, by the reason listener.ts kept in its row; it starts again only at a session start, and one still `running` follows its stream again only as it subscribes afresh. */
+function listenerFix(error: string, running: boolean): Finding["fix"] {
   // listener.ts keeps no reason code: a missing gh reads "<pull request url>: gh is not installed",
   // so that text, or a no_client reason, is the no_client-like one.
   if (error.startsWith("no_client") || error.includes("gh is not installed")) return syncFix("no_client");
-  return { say: "shown only: the next session start tries again" };
+  return { say: running ? "shown only: the listener tries the stream again when it subscribes afresh, after 24 hours, or when a new one starts" : "shown only: the next session start tries again" };
 }
 
 /** The poll's rows: every sync_state row but the session listener's, whose times and error are the listener's own. */
@@ -393,12 +393,14 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
     if (remote === null) return [finding("remote sync", { status: "ok", summary: `${label}: ${issueRemote === null ? "origin" : `issue_remote ${issueRemote}`} names no GitHub repository, so the record is all there is` })];
     const all = store.mirror.syncRows(remote);
     const rows = pollRows(all);
-    const listenerError = all.find((row) => row.list === LISTENER_ROW)?.lastError ?? null;
+    const listenerRow = all.find((row) => row.list === LISTENER_ROW);
+    const listenerError = listenerRow?.lastError ?? null;
+    const running = listenerRuns(listenerRow, env.now());
     // A listener is optional and polling carries on without it, so its failure is ok, only named.
     const listener =
       listenerError === null
         ? []
-        : [finding("session listener", { status: "ok", summary: `${label}: the session listener of ${remote} stopped (${listenerError}); the issues and pull requests still come in by polling`, fix: listenerFix(listenerError) })];
+        : [finding("session listener", { status: "ok", summary: `${label}: ${running ? `an event stream of the session listener of ${remote} stopped (${listenerError}); the listener still reads comments, and the issues and pull requests` : `the session listener of ${remote} stopped (${listenerError}); the issues and pull requests`} still come in by polling`, fix: listenerFix(listenerError, running) })];
     // A list turned off is not read again, so its last error says nothing now; the teams of the account have a check of their own, and the search for reviews a finding of its own: the read ran without either.
     const off: string[] = [TEAMS_ROW, REVIEWED_ROW, ...LISTS.filter((list) => !listsSynced(inForce, LISTS).includes(list))];
     const error = rows.find((row) => row.lastError !== null && !off.includes(row.list))?.lastError ?? null;

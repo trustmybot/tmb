@@ -282,7 +282,7 @@ flowchart LR
 | Kind off | Not read | What stays |
 |---|---|---|
 | `issues` | The issues list, and an issue a tool names that the record lacks | Held issues, unchanged |
-| `pull_requests` | The pull requests, their review comments and failed checks; no listener starts | Held pull requests, unchanged. tmb settles its own merges from git, as with sync off |
+| `pull_requests` | The pull requests, their review comments and failed checks; no listener starts, unless [a comment may wake a session](COMMUNICATION.md#the-listener-stays-while-a-comment-may-wake-a-session) | Held pull requests, unchanged. tmb settles its own merges from git, as with sync off |
 | `labels` | The repo's list of labels | The labels last read. Issue types, issue fields and the open milestone count are still read, and an item's own labels come in with it |
 | `milestones` | The milestones list | Held milestones, and a held item's milestone that the record cannot name |
 | `releases`, off by default | The releases and the tags | Held releases and tags, which still trace a pull request |

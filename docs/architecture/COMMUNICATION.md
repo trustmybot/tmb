@@ -288,7 +288,7 @@ flowchart LR
 - **Example 2.** The user merges the pull request in the browser. The event makes the syncer read it, and the feature branch is merged in the record within seconds instead of at the next poll.
 - **Edge case 1.** The account is not in the preview, the remote is GitHub Enterprise Server, or `gh` is missing. The listener keeps the reason in its row's `last_error` and exits, unless [a comment may wake a session](#the-listener-stays-while-a-comment-may-wake-a-session). `tmb doctor` names the reason, and the syncer polls only, as before.
 - **Edge case 2.** The host is killed, so the session's end hook never runs. The lease runs out and the listener exits by itself. Nothing restarts it until a session's hook runs again.
-- **Edge case 3.** The user turns pull requests off in `sync`. No listener starts. In a workspace one starts while any repo has them on, and it follows the pull requests of those repos alone.
+- **Edge case 3.** The user turns pull requests off in `sync`. No listener starts, unless [a comment may wake a session](#the-listener-stays-while-a-comment-may-wake-a-session): then one starts, subscribes to nothing and reads the comments. In a workspace one starts while any repo has them on, and it follows the pull requests of those repos alone.
 
 #### The listener stays while a comment may wake a session
 
@@ -305,6 +305,8 @@ It ends as before when `wake_from` is unset or empty, when no planner session is
 - **Example.** `wake_from = ["ann"]`, and the only session is left idle overnight. The listener renews its lease through the night, and a comment by `ann` at 03:00 is in the record about 2 minutes later.
 - **Edge case 1.** The host is killed in that night. Its tool server's connection is gone, so the listener renews no more and exits when its lease runs out.
 - **Edge case 2.** The user empties `wake_from` while the listener runs with no stream left. It exits at its next check.
+- **Edge case 3.** Updates are off (`TMB_NO_UPDATE=1`), or tmb runs from source. tmb then has no connections to read, so only activity in the last 30 minutes shows a session as open. Once every session has been idle for longer, the listener ends when its lease runs out.
+- **Edge case 4.** Each stream failed and the listener runs on. `tmb doctor` says that its event stream stopped, with the reason, and that it still reads comments. Once the listener has ended, `tmb doctor` says that the listener stopped.
 
 ## What tmb leaves out
 

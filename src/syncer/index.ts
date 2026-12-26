@@ -30,6 +30,7 @@ export {
   type ListenerControlOptions,
   type ListenerEnd,
   listenerId,
+  listenerRuns,
   type ListenerStart,
   listenThroughGh,
   renewListener,
