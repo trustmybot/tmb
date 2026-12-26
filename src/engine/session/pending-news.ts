@@ -1,5 +1,5 @@
 // What the planner is told of the Human's changes to mirrored issues that GitHub did not take at once: how many wait and for whom,
-// and each that gave way to GitHub's newer change, once. Only the Human answers one, on a terminal, so the planner is told to ask.
+// and each that an earlier build let give way to GitHub's newer change, once. Only the Human answers one, on a terminal, so the planner is told to ask.
 import { changeLabel, type PendingChange, type Store } from "../record/index.ts";
 import { runningName } from "../platform/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";

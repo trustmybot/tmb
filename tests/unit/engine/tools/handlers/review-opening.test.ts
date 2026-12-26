@@ -1,15 +1,16 @@
 // Opening a review: the planner's feature_brief with a review runs the review's tests once, before any reviewer
 // starts, and every brief shows the result. The suite is a stand-in that copies a committed JUnit report and logs each run.
 import { beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
-import { featureStart, featureWaive, reviewRecord, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, featureWaive, issueCreate, reviewRecord, taskClose, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief, PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
 import { git } from "../../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { asyncRefusal, commitFile, context, FEATURE, HUMAN, mergeInto, PLANNER, project, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -192,6 +193,133 @@ describe("opening a review", () => {
     expect(result!.failingOnBoth).toHaveLength(10);
     expect(Math.max(...result!.failingOnBoth.map((name) => name.length))).toBeLessThanOrEqual(200);
   });
+});
+
+describe("a run whose shared folder was withheld, since the lockfiles differ", () => {
+  const kept = { greets: "passed", waves: "failed" } as const;
+  const regressed = { greets: "failed", waves: "failed" } as const;
+  /** Gives the suite's outcomes with node_modules there, and fails every test without it. */
+  const needsPackages = "if [ -d node_modules ]; then cp results.xml out.xml; else cp none.xml out.xml; fi";
+
+  /** The feature branch with `atTip`, a main folder whose lockfile fits neither the tip nor the base, and `run` as the pr_tests command. */
+  async function withheld(atTip: Outcomes, run: string, folders = ["node_modules"]): Promise<void> {
+    commitFile(project, "bun.lock", "new\n");
+    commitFile(project, "none.xml", report({ greets: "failed", waves: "failed" }));
+    await branch(kept, atTip, false);
+    writeFileSync(path.join(project, "bun.lock"), "old\n");
+    for (const folder of folders) mkdirSync(path.join(project, folder));
+    writeSetting(store, HUMAN, "shared_folders", folders);
+    writeSetting(store, HUMAN, "pr_tests", { command: `echo run >> '${logged()}'; ${run}`, report: "out.xml" });
+  }
+
+  for (const review of REVIEWS) {
+    test(`${review}: refuses when the folder is still missing, though the new failure looks like an old one`, async () => {
+      await withheld(regressed, needsPackages);
+      const { message } = await asyncRefusal(() => open(review));
+      expect(message).toStartWith("the review was not opened: tmb cannot compare the tests");
+      expect(message).toContain("node_modules is still missing");
+      expect(message).toContain("bun.lock differs");
+      expect(message).toContain("the pr_tests command must install the dependencies when the folder is missing");
+      expect(feature().panel).toBeNull();
+      expect(startsOf(await brief(PLANNER))).toEqual([]);
+    });
+  }
+
+  test("refuses when no test failed either, and the next opening runs the command again", async () => {
+    await withheld(kept, "cp results.xml out.xml");
+    for (const ran of [1, 2]) {
+      expect((await asyncRefusal(() => open("standard"))).message).toContain("node_modules is still missing");
+      expect(runs()).toBe(ran);
+    }
+  });
+
+  test("a waiver refuses too", async () => {
+    await withheld(regressed, needsPackages);
+    const { message } = await asyncRefusal(() => featureWaive(store, HUMAN, { feature: FEATURE, reason: "urgent" }, context()));
+    expect(message).toContain("node_modules is still missing");
+  });
+
+  test("a command that makes the folder opens the review", async () => {
+    await withheld(kept, `mkdir -p node_modules; ${needsPackages}`);
+    const given = await open("standard");
+    expect(given.reviewLine).toBeDefined();
+    expect(given.tests!.results).toMatchObject([{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }]);
+  });
+
+  test("a command that makes the folder still refuses a new failure, by its name", async () => {
+    await withheld(regressed, `mkdir -p node_modules; ${needsPackages}`);
+    const { message } = await asyncRefusal(() => open("standard"));
+    expect(message).toContain('"suite.test.ts > greets"');
+    expect(message).not.toContain("still missing");
+  });
+
+  test("names only the folders the command did not make", async () => {
+    await withheld(kept, "mkdir node_modules; cp results.xml out.xml", ["node_modules", "vendor"]);
+    const { message } = await asyncRefusal(() => open("standard"));
+    expect(message).toContain("vendor is still missing");
+    expect(message).not.toContain("node_modules");
+  });
+
+  test("a command that makes the lockfiles equal, and not the folder, is still refused", async () => {
+    await withheld(regressed, `cp '${path.join(project, "bun.lock")}' bun.lock; ${needsPackages}`);
+    expect((await asyncRefusal(() => open("standard"))).message).toContain("bun.lock differs");
+  });
+
+  test("a command that wrote no report gives both reasons", async () => {
+    await withheld(kept, "echo no packages");
+    const { message } = await asyncRefusal(() => open("standard"));
+    expect(message).toContain("node_modules is still missing");
+    expect(message).toContain("wrote no report at out.xml");
+    expect(message).toContain("no packages");
+  });
+});
+
+describe("a project in a subfolder of its repo", () => {
+  const outcomes = { greets: "passed", waves: "failed" } as const;
+  const writeReport = "cp results.xml out.xml";
+
+  /** Opens a standard review for the project in `app` of the repo, whose main folder has node_modules and `mainLock` as its lockfile. */
+  async function openInSubfolder(run: string, mainLock: string): Promise<FeatureBrief> {
+    const projectDir = path.join(project, "app");
+    commitFile(project, "app/bun.lock", "new\n");
+    commitFile(project, "app/results.xml", report(outcomes));
+    const opened = openCopiedProjectStore(projectDir);
+    if (!opened.ok) throw opened.error;
+    const own = opened.store;
+    try {
+      const at = { projectDir, toolCatalog: toolCatalog() };
+      writeSetting(own, HUMAN, "base_branch", "main");
+      writeSetting(own, HUMAN, "checks", ["true"]);
+      featureStart(own, HUMAN, { name: FEATURE }, at);
+      const { id } = issueCreate(own, HUMAN, { title: "The goal" });
+      const task = taskStart(own, PLANNER, { issue_id: id, kind: "code", intent: "Change results.xml", files: ["results.xml"], criteria: ["SC1"], feature: FEATURE }, at);
+      commitFile(task.worktree, "app/results.xml", `${report(outcomes)}\n`);
+      await taskClose(own, WORKER, allDone(own, task.id), at);
+      writeFileSync(path.join(projectDir, "bun.lock"), mainLock);
+      mkdirSync(path.join(projectDir, "node_modules"));
+      writeSetting(own, HUMAN, "shared_folders", ["node_modules"]);
+      writeSetting(own, HUMAN, "pr_tests", { command: run, report: "out.xml" });
+      return (await featureBriefOnGraph(own, PLANNER, asked("standard"), at)) as FeatureBrief;
+    } finally {
+      own.close();
+    }
+  }
+
+  for (const [lockfiles, mainLock] of [["equal", "new\n"], ["differing", "old\n"]] as const) {
+    test(`${lockfiles} lockfiles: a command that makes the folder in the project's folder opens the review`, async () => {
+      const given = await openInSubfolder(`mkdir node_modules; ${writeReport}`, mainLock);
+      expect(given.reviewLine).toBeDefined();
+      expect(given.tests!.results).toMatchObject([{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }]);
+    });
+
+    test(`${lockfiles} lockfiles: a command that makes the folder at the repo's top opens the review`, async () => {
+      expect((await openInSubfolder(`mkdir ../node_modules; ${writeReport}`, mainLock)).reviewLine).toBeDefined();
+    });
+
+    test(`${lockfiles} lockfiles: a command that makes no folder is refused, naming it`, async () => {
+      expect((await asyncRefusal(() => openInSubfolder(writeReport, mainLock))).message).toContain("node_modules is still missing");
+    });
+  }
 });
 
 describe("a brief read without a clean result", () => {
