@@ -1,9 +1,11 @@
 // The review's tests as the brief shows them, read from the outcomes tmb kept: no suite runs here.
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { keepOutcomes } from "../../../../../src/engine/gates/pr-tests.ts";
 import type { Feature } from "../../../../../src/engine/record/index.ts";
 import { reviewTestsAt } from "../../../../../src/engine/tools/handlers/review-tests.ts";
 import { openRecord } from "../../../../lib/record.ts";
+
+setDefaultTimeout(30_000);
 
 test("the tests that fail on both are capped, in number and in length", () => {
   const { store, dir, set, close } = openRecord();

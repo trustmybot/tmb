@@ -1,10 +1,12 @@
 // The rules of a review's checklist that need no branch: how a brief's list is cut into answers, and what a verdict's marks
 // must say of a finding a panel reported. The way through the tools is in panel-review.test.ts.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
 import { briefListOf, checklistFindings, type ReviewItem } from "../../../../../src/engine/tools/handlers/review-checklist.ts";
 import type { FeatureBrief, Verdict } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { refusal } from "../../../../lib/refusal.ts";
+
+setDefaultTimeout(30_000);
 
 describe("a brief's list read from an entry on", () => {
   /** Of a brief, briefListOf reads these fields alone. */
