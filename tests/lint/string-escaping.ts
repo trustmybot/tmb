@@ -73,17 +73,18 @@ function fixedStrings(source: string): string[] | null {
 
 type Replace = { call: ts.CallExpression; receiver: ts.Expression; global: boolean; regex: { source: string; flags: string } | null; fixed: string[] | null; to: string | null };
 
-/**
- * What a file with a fault holds: parsing only those halves the test's time. In a replace, a pattern
- * that is a name, a string that starts with no letter or a short regular expression without repeats;
- * or a replacement that starts with a backslash, or that strips a "<" or "..". Else a tag's name or a
- * comment's mark.
- */
+/** The signs of a fault in a file's text. Only a file with one is parsed, which takes most of the test's time. */
 const WORTH_PARSING = [
-  /\.replace(?:All)?\(\s*(?:[\w$]|["'`]\W|\/(?:\\\W|[^\\\n/+*?^$.]){1,20}\/)/,
-  /\.replace(?:All)?\([^\n]*?,\s*["'`]\\/,
+  // A replace whose pattern is a name.
+  /\.replace(?:All)?\(\s*[\w$]+,/,
+  // A replace of the first match of a mark or a path's dots, as a string or a regular expression without repeats.
+  /\.replace\(\s*["'`](?:\\.|[^\w\s\\]|\/?\.\.\/?)["'`],/,
+  /\.replace\(\s*\/(?:\\\W|\\[nrt]|[^\\\n/+*?^$.]){1,20}\/(?![a-z]*g)/,
+  // A replacement that starts an escape, or that strips a "<" or "..".
+  /\.replace(?:All)?\([^\n]*?,\s*["'`](?:\\[^nrt]|[%&])/,
   /\.replace(?:All)?\(\s*\/[^\n]*(?:<|\.\\)[^\n]*,\s*(?:""|'')/,
-  /--!?>|<!-|<[^\s>]{0,40}(?:script|style)/i,
+  // A regular expression with a script or style tag or a comment's mark.
+  /\/[^\n]*(?:--!?>|<!-|<[^\s>]{0,40}(?:script|style))[^\n]*\/[a-z]*[\s.,;)\]]/i,
 ];
 
 /** The faults of `source`, the text of `file`, in the order they are written. */
