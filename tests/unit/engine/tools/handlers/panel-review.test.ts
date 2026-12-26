@@ -748,11 +748,15 @@ describe("a panel, its base and the branch's open tasks", () => {
     });
   }
 
-  test("a base that moves while pr_tests runs refuses no ruling, and the suite compared with the base the panel judged", async () => {
+  test("a suite that fails refuses the ruling's pass, a base that moves while it runs does not, and the suite compared with the base the panel judged", async () => {
     await opened();
     const judged = git(project, "rev-parse", "main");
     await report(A);
     await report(B);
+    // The planner's pass waits for the suite as any pass does.
+    writeSetting(store, HUMAN, "pr_tests", { command: "echo no report here", report: "report.xml" });
+    expect(await ruleRefused()).toContain("the pass was not recorded: tmb cannot compare the tests");
+    expect(store.listFeatureReviews(feature().id)).toEqual([]);
     const ran = path.join(scratch, "suite-at");
     // It exits non-zero, so the tip's run is not clean on its own and the base runs too.
     writeSetting(store, HUMAN, "pr_tests", { command: `git rev-parse HEAD >> '${ran}'; echo '<testsuites><testsuite name="s"><testcase name="t" classname="s"/></testsuite></testsuites>' > report.xml; exit 1`, report: "report.xml" });
@@ -994,6 +998,13 @@ describe("a finding a panel reported", () => {
     expect(why).toContain("Holds: I ran it and it crashes");
     expect(why).not.toContain(found(B, "two"));
     expect(await ruleRefused({ verdict: "fail" })).toContain("a fail names at least one blocking finding");
+    // The rules of a mark, which review-checklist-rules.test.ts holds one by one, hold for the planner's ruling too.
+    const marked = (mark: { done: boolean; note?: string }) => checklist.map((each) => (each.item === 6 ? { item: 6, ...mark } : each));
+    for (const given of [{ verdict: "pass" as const }, { blocking: ["y"] }]) {
+      expect(await ruleRefused({ ...given, checklist: marked({ done: true }) })).toContain("done, with no note saying what you ran");
+      expect(await ruleRefused({ ...given, checklist: marked({ done: true, note: "I ran it: holds" }) })).toContain('a note that does not open with "holds" or "does not hold"');
+    }
+    expect(await ruleRefused({ verdict: "pass", checklist: marked({ done: false, note: "needs a network" }) })).toContain("not done: needs a network");
     expect(store.listFeatureReviews(feature().id)).toEqual([]);
     const { review, covered } = await rule({ verdict: "fail", checklist });
     expect(covered).toBe(false);

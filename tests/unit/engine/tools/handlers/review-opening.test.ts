@@ -217,7 +217,7 @@ describe("a run whose shared folder was withheld, since the lockfiles differ", (
     writeSetting(store, HUMAN, "pr_tests", { command: `echo run >> '${logged()}'; ${run}`, report: "out.xml" });
   }
 
-  test("refuses when the folder is still missing, though the new failure looks like an old one", async () => {
+  test("refuses, a waiver too, when the folder is still missing, though the new failure looks like an old one, and names that failure once the command makes the folder", async () => {
     await withheld(regressed, needsPackages);
     const { message } = await asyncRefusal(() => open("panel"));
     expect(message).toStartWith("the review was not opened: tmb cannot compare the tests");
@@ -226,6 +226,11 @@ describe("a run whose shared folder was withheld, since the lockfiles differ", (
     expect(message).toContain("the pr_tests command must install the dependencies when the folder is missing");
     expect(feature().panel).toBeNull();
     expect(startsOf(await brief(PLANNER))).toEqual([]);
+    const waiver = await asyncRefusal(() => featureWaive(store, HUMAN, { feature: FEATURE, reason: "urgent" }, context()));
+    expect(waiver.message).toContain("node_modules is still missing");
+    // With the folder made, the failure is seen as the new one it is.
+    writeSetting(store, HUMAN, "pr_tests", { command: `mkdir -p node_modules; ${needsPackages}`, report: "out.xml" });
+    expect((await asyncRefusal(() => open("panel"))).message).toContain('"suite.test.ts > greets"');
   });
 
   test("refuses when no test failed either, and the next opening runs the command again", async () => {

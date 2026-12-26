@@ -6,7 +6,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureList, featureStart, featureWaive, reviewRecord, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureBrief, featureList, featureStart, featureWaive, reviewRecord, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { type PrTests, readSettings, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -110,6 +110,9 @@ describe("a close with no remote", () => {
 describe("no review unless the tip holds the base", () => {
   test("feature_review refuses a tip that does not hold the local base, and says to bring the base in", async () => {
     const goal = await featureWithWork();
+    // A review opened before the base moved, as every review is, excuses nothing.
+    featureBrief(store, PLANNER, { feature: FEATURE, review: "standard" }, context());
+    expect(store.findFeature(FEATURE)!.openedReview).toBe("standard");
     const base = commitFile(project, "base.txt");
     const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(base);
