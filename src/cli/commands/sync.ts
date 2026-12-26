@@ -50,8 +50,8 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   tmb sync prices           Copy what is new in tmb's public price file into the record now, for
                             the models your runs and sessions used, and split older usage stored
                             as totals only from the host's transcripts, so it can be priced. tmb
-                            does it by itself once a day. Prints one line; exits 1 when the
-                            prices could not be copied
+                            does it by itself once a day, and once a model is first used. Prints
+                            one line; exits 1 when the prices could not be copied
   tmb sync backfill [<kind>] [--author <login>]... [--dry-run | --decline]
                             Fill past data the record lacks, for this folder's repo and the items
                             your own account wrote, and those of each --author. No backfill starts

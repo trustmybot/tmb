@@ -80,6 +80,7 @@ export const TOOLS = [
   "code_graph_duplicates",
   "code_graph_unresolved",
   "code_graph_stats",
+  "session_message",
   "command_plan",
   "command_apply",
   "feedback_draft",

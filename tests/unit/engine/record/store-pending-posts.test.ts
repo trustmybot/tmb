@@ -1,8 +1,8 @@
-// The local issues and comments to be posted, as the record keeps them, and the schema step that adds their table to a version-68 record.
+// The local issues and comments to be posted, as the record keeps them, and the schema step that adds their table to a version-69 record, alone or after the step before it.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { openStore, SCHEMA_VERSION, type Store, ValueError } from "../../../../src/engine/record/index.ts";
-import { dbPath, downgradePendingPostsToV68, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { dbPath, downgradeMessagesToV68, downgradePendingPostsToV69, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -15,18 +15,19 @@ useStoreFixture(() => {
 const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const note = (s: Store, issueId: string, body = "A note") => s.appendComment(PLANNER, { issueId, kind: "note", body });
 
-test("a v68 record upgraded equals a fresh one, in its rows, its events and its schema, with nothing queued of the issues and notes it held", () => {
+test.each([[69, downgradePendingPostsToV69], [68, downgradeMessagesToV68]] as const)("a v%d record upgraded equals a fresh one, in its rows, its events and its schema, with nothing queued of the issues and notes it held", (version, downgrade) => {
   const current = openTestStore();
   note(current, current.createIssue(HUMAN, { title: "Older" }));
+  if (version === 69) current.messages.create(PLANNER, { kind: "notice", fromSession: current.openSession({ host: "host-a", hostSessionId: "one", role: "planner" }), body: "Hold merges" });
   current.close();
-  const schema = (db: Database) => db.query("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE tbl_name = 'pending_posts' ORDER BY name").all();
+  const schema = (db: Database) => db.query("SELECT type, name, tbl_name, sql FROM sqlite_master WHERE tbl_name IN ('pending_posts', 'messages', 'deliveries') ORDER BY name").all();
   const read = (db: Database) => ({ rows: snapshot(db), events: db.query("SELECT * FROM events ORDER BY id").all(), schema: schema(db) });
   const fresh = peek(read);
   const db = new Database(dbPath);
   try {
-    downgradePendingPostsToV68(db);
-    expect(schema(db)).toEqual([]);
-    db.run("PRAGMA user_version = 68");
+    downgrade(db);
+    expect(db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('pending_posts', 'messages', 'deliveries') ORDER BY name").all()).toEqual(version === 69 ? [{ name: "deliveries" }, { name: "messages" }] : []);
+    db.run(`PRAGMA user_version = ${version}`);
   } finally {
     db.close();
   }

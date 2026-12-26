@@ -38,6 +38,7 @@ export * from "./review-coverage.ts";
 export { lastTipTmbMade } from "./review-tree.ts";
 export * from "./review-inputs.ts";
 export * from "./roles.ts";
+export * from "./session-message.ts";
 export * from "./settings.ts";
 export { PANEL_REVIEW, REVIEW_STRATEGIES } from "./common.ts";
 export { beginHostStart, type HostStartPlan, hostStartPlan, type RoleStartRequest } from "./role-start.ts";

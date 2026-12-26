@@ -5,10 +5,7 @@
 import type { Feature } from "./features.ts";
 import type { Store } from "./store.ts";
 import { issueWorkDone, taskWorkDelivered } from "./issue-work.ts";
-import { ABANDONED, APPROVED, CLOSED, type IssueLinkStage, OPEN, UNCERTAIN_STAGE } from "./values.ts";
-
-/** The feature branch states not yet merged, closed or abandoned. */
-export const OPEN_FEATURE_STATES = [OPEN, APPROVED, "pr_open"] as const;
+import { ABANDONED, CLOSED, type IssueLinkStage, OPEN_FEATURE_STATES, UNCERTAIN_STAGE } from "./values.ts";
 
 /**
  * One dependency, with the link it comes from: `issueId`, served by the dependent branch, is blocked by

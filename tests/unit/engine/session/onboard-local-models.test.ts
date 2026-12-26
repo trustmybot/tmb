@@ -3,7 +3,7 @@
 // discovery in unattended runs or when no server answers.
 import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer as createTcpServer, type Socket } from "node:net";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { hostStartPlan, onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
 import { hostStartOf } from "../../../../src/engine/tools/handlers/start-on.ts";
 import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, onboardQuestionnaire, type Question, readSettings, registerHostModels, registerHostName, registerRoleCommand, writeSetting } from "../../../../src/engine/index.ts";
@@ -11,6 +11,8 @@ import { ADVICE, context, HUMAN, PLANNER, project, setUpEachTest, store } from "
 
 setDefaultTimeout(30_000);
 setUpEachTest();
+// The names are the process's own, and other files' tests expect a host with none to go by its id.
+afterEach(() => registerHostName("host-a", "host-a"));
 
 async function startStubOllama(models: { id: string; capabilities?: string[] }[]): Promise<{ url: string; close: () => Promise<void> }> {
   const byId = new Map(models.map((m) => [m.id, m]));

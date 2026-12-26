@@ -1,11 +1,12 @@
 // `tmb dashboard`: serve the record as a local web page.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { activityProbeOf, HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
+import { activityProbeOf, HOST_ADAPTERS } from "../../adapters/index.ts";
 import { DEFAULT_PORT, startDashboard } from "../../dashboard/index.ts";
 import { projectRootOf } from "../../engine/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { listed, noArguments, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
+import { connectionsOf } from "./connections.ts";
 import { buildGraphs, type GraphBuildOptions } from "./graph-build.ts";
 
 /** The highest port a dashboard may serve on. */
@@ -15,11 +16,6 @@ const MAX_PORT = 65535;
 const BUILD_FLAG = "--build-graph";
 
 type DashboardOptions = { readonly build: GraphBuildOptions } | { readonly build?: undefined; readonly port: number; readonly project: string | undefined };
-
-/** The hosts whose tool server names its session (at its start or from its calls): only their sessions can be told live from a lease. */
-export function namingHostsOf(adapters: readonly HostAdapter[] = HOST_ADAPTERS): string[] {
-  return adapters.filter((adapter) => adapter.toolServerSessionId !== undefined || adapter.toolCallSessionId !== undefined).map((adapter) => adapter.id);
-}
 
 export class DashboardCommand extends ParsedCommand<DashboardOptions> {
   readonly name = "dashboard";
@@ -56,13 +52,8 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     const projectDir = projectRootOf(project ?? this.runtime.cwd());
     // The Human's change to a mirrored issue is written to its remote first, through the syncer.
     // A page's reads bring the remote's changes in first, at most once a floor, as the planner's reads do.
-    const updater = this.runtime.updater();
-    const namingHosts = namingHostsOf(HOST_ADAPTERS);
-    const connections = () => {
-      const held = updater.connections(projectDir);
-      return held && { sessions: held.sessions.map(({ host, id }) => ({ host, hostSessionId: id })), unnamed: held.unnamed, namingHosts };
-    };
-    const dashboard = startDashboard({ projectDir, port, remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), connections, onRecordRead: syncTrigger() });
+    const connections = connectionsOf(this.runtime.updater());
+    const dashboard = startDashboard({ projectDir, port, remoteIssues: remoteIssueWriter(projectDir), activity: activityProbeOf(HOST_ADAPTERS), connections: () => connections(projectDir), onRecordRead: syncTrigger() });
     this.runtime.out(`tmb dashboard for ${projectDir}: ${dashboard.url}`);
     this.runtime.out("Press Ctrl+C to stop.");
     await this.runtime.untilStopped();

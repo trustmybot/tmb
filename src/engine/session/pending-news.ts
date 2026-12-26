@@ -1,10 +1,10 @@
-// What the planner is told of the Human's changes to mirrored issues that GitHub did not take at once: how many wait and for whom,
-// and each that an earlier build let give way to GitHub's newer change, once; and, at a session start, of the posts that were refused. Only the Human answers one, on a terminal, so the planner is told to ask.
-import { changeLabel, type PendingChange, type PendingPost, type Store } from "../record/index.ts";
+// What a planner session is told of the user's changes to mirrored issues that GitHub did not take at once: how many wait and for whom,
+// and each that an earlier build let give way to GitHub's newer change, once to each session routing.ts delivered it to; and, at a session start, of the posts that were refused. Only the user answers one, on a terminal, so the planner is told to ask.
+import { changeLabel, type PendingChange, type PendingPost, type Store, type StoredEvent } from "../record/index.ts";
 import { runningName } from "../platform/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";
 import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
-import { BEFORE_ANY_EVENT } from "./outside-changes.ts";
+import { BEFORE_ANY_EVENT, markOutsideChangesTold, untoldNews } from "./outside-changes.ts";
 import { hasWithheldTitle, linkTo, quoted, strangerOf, titleOf, TITLES_WITHHELD_LINE } from "./post-author.ts";
 
 export const PENDING_NEWS_HEADING = "## The user's changes GitHub did not take";
@@ -16,39 +16,45 @@ const REFUSED_POSTS_NAMED = 3;
 /** One read of pending news, fitted to any budget without marking items told yet. */
 export type PendingNewsPlan = {
   /**
-   * The section whose items fit in `budget` (unlimited when omitted), and the event id to mark told;
-   * `through` is null when nothing should be marked. With `shorten` true (an empty turn's whole
+   * The section whose items fit in `budget` (unlimited when omitted), and the events whose deliveries to mark told,
+   * none when nothing should be marked. With `shorten` true (an empty turn's whole
    * budget), a first item longer than the remaining room is told shortened with the tool that shows
    * the rest so news always moves on.
    */
-  fit(budget?: number, unit?: TextUnit, shorten?: boolean): { text: string; through: string | null };
+  fit(budget?: number, unit?: TextUnit, shorten?: boolean): { text: string; told: readonly string[] };
 };
 
-/** Marks pending news up to `through` as told, never moving the cursor backwards. */
-export function markPendingNewsTold(store: Store, through: string | null): void {
-  if (through === null) return;
-  const current = store.pendingToldThrough();
-  if (current === null || through > current) store.setPendingToldThrough(through);
+/** What became of the user's changes, of these events: those that gave way to GitHub's newer change, and those that began a wait that still lasts. */
+function newsOf(events: readonly StoredEvent[], live: readonly PendingChange[]): { gaveWay: StoredEvent[]; beganToWait: StoredEvent[] } {
+  return {
+    gaveWay: events.filter(({ data }) => data.state === "superseded"),
+    beganToWait: events.filter(({ recordId, data }) => data.state !== undefined && live.some(({ id }) => id === recordId)),
+  };
+}
+
+/** The events since `afterId` that a planner session is to be told of, for routing.ts to deliver. */
+export function pendingNewsSince(store: Store, afterId: string): StoredEvent[] {
+  const events = store.outsideEvents(afterId, ["pending_change"]);
+  if (events.length === 0) return [];
+  const { gaveWay, beganToWait } = newsOf(events, store.pendingChanges.outstanding(null));
+  return [...gaveWay, ...beganToWait];
 }
 
 /**
- * Reads what the planner should be told of pending changes without marking them told yet, so a
+ * Reads what the session should be told of pending changes, of what was delivered to it, without marking it told yet, so a
  * caller with a budget can fit whole items and mark only what the text sent holds. Reading and
- * marking in two transactions (as a session start does) means two starts at the same moment may
+ * marking in two transactions (as a session start does) means a start and a turn of one session at the same moment may
  * tell an item twice and never lose one.
  */
-export function readPendingNews(store: Store, atStart: boolean): PendingNewsPlan {
-  const told = store.pendingToldThrough() ?? BEFORE_ANY_EVENT;
-  const newest = store.newestEventId();
-  if (newest === null) return { fit: () => ({ text: "", through: null }) };
+export function readPendingNews(store: Store, session: string | null, atStart: boolean): PendingNewsPlan {
+  const { events } = untoldNews(store, session, ["pending_change"]);
+  if (events.length === 0 && !atStart) return { fit: () => ({ text: "", told: [] }) };
   const live = store.pendingChanges.outstanding(null);
-  const events = newest > told ? store.outsideEvents(told, ["pending_change"]) : [];
-  const gaveWay = events.filter(({ data }) => data.state === "superseded");
+  const { gaveWay, beganToWait } = newsOf(events, live);
   const changes = gaveWay.map(({ recordId }) => store.pendingChanges.get(recordId)!);
   const named = changes.slice(0, PENDING_NEWS_MAX);
-  const beganToWait = events.some(({ recordId, data }) => data.state !== undefined && live.some(({ id }) => id === recordId));
   const refused = atStart ? store.pendingPosts.live().filter(({ state }) => state === "refused") : [];
-  const waiting = [...(live.length > 0 && (atStart || beganToWait) ? [waitingLine(live)] : []), ...(refused.length > 0 ? [refusedLine(store, refused)] : [])].join("\n\n");
+  const waiting = [...(live.length > 0 && (atStart || beganToWait.length > 0) ? [waitingLine(live)] : []), ...(refused.length > 0 ? [refusedLine(store, refused)] : [])].join("\n\n");
   const logins = loginsByRepo(store);
   const lines = named.map((change) => gaveWayLine(store, change, logins));
 
@@ -57,18 +63,18 @@ export function readPendingNews(store: Store, atStart: boolean): PendingNewsPlan
     return parts.length === 0 ? "" : `${PENDING_NEWS_HEADING}\n\n${parts.join("\n\n")}`;
   };
   const render = (count: number): string => renderLines(lines.slice(0, count), changes.length - count);
-  const throughFor = (count: number): string | null => {
+  const toldWith = (count: number): string[] => {
     // With some left for the next time, told only up to the last one named.
-    const through = gaveWay.length > count ? (count === 0 ? null : gaveWay[count - 1]!.id) : newest;
-    return through !== null && through > told ? through : null;
+    const through = gaveWay.length > count ? (gaveWay[count - 1]?.id ?? BEFORE_ANY_EVENT) : null;
+    return events.filter(({ id }) => through === null || id <= through).map(({ id }) => id);
   };
 
   return {
     fit(budget?: number, unit: TextUnit = "characters", shorten: boolean = false) {
-      if (budget === undefined) return { text: render(named.length), through: throughFor(named.length) };
+      if (budget === undefined) return { text: render(named.length), told: toldWith(named.length) };
       for (let count = named.length; count >= 1; count -= 1) {
         const text = render(count);
-        if (textSize(text, unit) <= budget) return { text, through: throughFor(count) };
+        if (textSize(text, unit) <= budget) return { text, told: toldWith(count) };
       }
       if (shorten && named.length > 0) {
         const suffix = "… (cut to fit; issue_get shows the rest)";
@@ -86,36 +92,37 @@ export function readPendingNews(store: Store, atStart: boolean): PendingNewsPlan
           const prefix = sliceToSize(source, limit - suffixSize, unit).trimEnd();
           if (prefix === "" || prefix === "-") continue;
           const text = renderLines([`${prefix}${suffix}`], changes.length - 1, includeWaiting);
-          if (textSize(text, unit) <= budget) return { text, through: throughFor(1) };
+          if (textSize(text, unit) <= budget) return { text, told: toldWith(1) };
         }
       }
       if (waiting !== "") {
         const text = render(0);
-        if (textSize(text, unit) <= budget) return { text, through: throughFor(0) };
-        return { text: "", through: null };
+        if (textSize(text, unit) <= budget) return { text, told: toldWith(0) };
+        return { text: "", told: [] };
       }
-      return { text: "", through: throughFor(0) };
+      return { text: "", told: toldWith(0) };
     },
   };
 }
 
 /**
  * The section, and marks what it says as told; empty when there is nothing to say. `atStart` counts what waits whenever anything
- * does; else it is counted only when one began to wait since the planner was last told. The read and the mark are one
- * transaction, so two turns at once name each change that was not applied once (two session starts at the same moment read
- * and mark separately, so they may tell an item twice and never lose one). A record never told of any names them all.
+ * does; else it is counted only when one began to wait that this session was not told of yet. The read and the mark are one
+ * transaction, so two turns at once name each change that was not applied once.
  * With `budget`, whole items that fit are returned and marked told; with `shorten` true (an empty turn's whole budget), a
  * first item longer than the budget is told shortened with the tool that shows the rest.
  */
-export function takePendingNews(store: Store, atStart: boolean, budget?: number, unit: TextUnit = "characters", shorten: boolean = true): string {
+export function takePendingNews(store: Store, session: string | null, atStart: boolean, budget?: number, unit: TextUnit = "characters", shorten: boolean = true): string {
+  // Most turns have nothing new, and take no write lock to find that out.
+  if (!atStart && untoldNews(store, session, ["pending_change"]).events.length === 0) return "";
   return store.transaction(() => {
-    const { text, through } = readPendingNews(store, atStart).fit(budget, unit, shorten);
-    markPendingNewsTold(store, through);
+    const { text, told } = readPendingNews(store, session, atStart).fit(budget, unit, shorten);
+    markOutsideChangesTold(store, session, told);
     return text;
   });
 }
 
-/** How many wait for the Human's answer and how many for GitHub, and the command. */
+/** How many wait for the user's answer and how many for GitHub, and the command. */
 function waitingLine(live: readonly PendingChange[]): string {
   const toAnswer = live.filter(({ state }) => state === "conflict").length;
   const ask = toAnswer === 0 ? "The user can take one back there" : "Ask the user to answer there, in their own terminal";

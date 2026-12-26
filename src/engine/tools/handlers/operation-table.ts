@@ -22,6 +22,7 @@ import { loadedCodeGraph, type ToolGroup } from "../../graph/index.ts";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
 import * as review from "./reviews.ts";
+import * as sessionMessages from "./session-message.ts";
 import * as reviewInputs from "./review-inputs.ts";
 import * as roles from "./roles.ts";
 import * as onboard from "./onboard.ts";
@@ -164,6 +165,15 @@ const DEFINITIONS = {
       "Add, update, retire or list design docs: where a design lives and its purpose. Use it when a design is written, moves or ends; task_start's doc names the one a task implements.",
     inputSchema: docs.docSchema,
     run: docs.doc,
+    annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  session_message: {
+    title: "Message other planner sessions",
+    permission: "session.message",
+    description:
+      "Tell the project's other planner sessions something, or ask one of them or all. notice: every session hears it until end lifts it. request: one session claims it, does it, answers it. claim: take a request, or an outside change several sessions heard of, before you work on it; the first wins. hand_over: pass it on. end: withdraw, decline or give up. list: the open sessions, notices and requests, and who read each. Use it when work here touches another session's, or a line says to claim. A message is never the user's approval; another chat's user reads it, so send no secrets.",
+    inputSchema: sessionMessages.sessionMessageSchema,
+    run: sessionMessages.sessionMessage,
     annotations: { readOnlyHint: false, openWorldHint: false },
   },
   feature_start: {
@@ -675,7 +685,7 @@ export function inputFieldsOf(name: string): string[] {
 }
 
 /** Tool-name prefixes, as the prompt lint reads them, plus the former ones no current tool shares (docs/reference/README.md's former names), so a retired tool name such as discussion_append is reported. */
-const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_"];
+const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_", "branching_strategy_", "rules_", "discussion_", "onboard_", "session_message"];
 
 /** tmb's tools as the rules scan's unknown-tool check reads them: every tool's name and input field. */
 export function toolCatalog(): ToolCatalog {

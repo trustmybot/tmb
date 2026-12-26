@@ -11,6 +11,7 @@ import type { Store } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
+import { routed } from "../../../lib/outside-changes.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 import { appendOpenTask } from "../task-fixtures.ts";
@@ -249,7 +250,7 @@ describe("the session start", () => {
           const resumeInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: dir, source: "resume" });
           const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: dir });
 
-          // First start establishes plannerToldThrough.
+          // The first start sets where the news begins.
           adapter.answerHook("session-start", startInput, runBase);
 
           // Add a note outside the chat after the first start.
@@ -345,10 +346,11 @@ describe("the session start", () => {
         const expectedLine = (issueId: string, index: number) => `- title of ${issueId} "Mirrored issue ${index} with a descriptive title", "https://github.com/o/r/issues/${index}"`;
 
         // Every edit marked as told after session start must appear whole in startText.
-        const toldAfterStart = withRecordAt(dir, (store) => store.pendingToldThrough());
+        const toldEvents = () => withRecordAt(dir, (store) => store.deliveries.ofEvents([...changeEventIds.values()]).flatMap(({ eventId, toldAt }) => (toldAt === null ? [] : [eventId])));
+        const toldAfterStart = toldEvents();
         for (const [index, issueId] of issueIds.entries()) {
           const eventId = changeEventIds.get(issueId)!;
-          if (toldAfterStart !== null && eventId <= toldAfterStart) {
+          if (toldAfterStart.includes(eventId)) {
             expect(startText).toContain(expectedLine(issueId, index + 1));
           }
         }
@@ -357,13 +359,13 @@ describe("the session start", () => {
         for (let step = 0; step < 20; step++) {
           const turnText = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
           expect(Buffer.byteLength(turnText, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
-          const toldNow = withRecordAt(dir, (store) => store.pendingToldThrough());
+          const toldNow = toldEvents();
           if (turnText === "") break;
           texts.push(turnText);
           // Every edit newly marked as told must appear whole in one of the sent texts so far.
           for (const [index, issueId] of issueIds.entries()) {
             const eventId = changeEventIds.get(issueId)!;
-            if (toldNow !== null && eventId <= toldNow) {
+            if (toldNow.includes(eventId)) {
               expect(texts.some((text) => text.includes(expectedLine(issueId, index + 1)))).toBe(true);
             }
           }
@@ -407,7 +409,7 @@ describe("the session start", () => {
       });
     });
 
-    // Establish plannerToldThrough.
+    // The first start sets where the news begins.
     adapter.answerHook("session-start", startInput, RUN);
 
     const noteBody = "Please prioritize fixing the flaky check first";
@@ -467,7 +469,7 @@ describe("the session start", () => {
       });
     });
 
-    // Establish plannerToldThrough.
+    // The first start sets where the news begins.
     adapter.answerHook("session-start", startInput, RUN);
 
     const commentTags: string[] = [];
@@ -500,6 +502,8 @@ describe("the session start", () => {
           author_association: "MEMBER",
         });
       }
+      // The short checks are read after the line was routed, so they are news of their own until it names them.
+      routed(store, store.sessionOf("codex", JSON.parse(promptInput).session_id)!.id);
       store.recordFailedChecks(
         syncer,
         prId,
@@ -538,7 +542,7 @@ describe("the session start", () => {
     const resumeInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "resume" });
     const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
 
-    // Establish plannerToldThrough.
+    // The first start sets where the news begins.
     adapter.answerHook("session-start", startInput, RUN);
 
     const newIssueIds: string[] = [];
