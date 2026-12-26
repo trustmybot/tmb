@@ -13,11 +13,17 @@ export function joined(parts: readonly string[]): string {
 /** How many items each list shows: the open work's lists, the runs that may have stalled, and the map's directories. */
 export type ListSizes = { work: number; stalled: number; dirs: number };
 
-/** The sizes tried, longest first, each half the one before, down to none. */
+/**
+ * The sizes tried, longest first, down to none: the open work and the map halve first, then the
+ * stalled runs, because a stalled run holds work back until the planner acts, while the rest can be looked up.
+ */
 export function listSizes(): ListSizes[] {
   const sizes: ListSizes[] = [{ work: OPEN_WORK_MAX, stalled: STALLED_RUNS_MAX, dirs: PROJECT_MAP_MAX_DIRS }];
-  for (let last = sizes[0]!; last.work > 0 || last.stalled > 0 || last.dirs > 0; ) {
-    last = { work: Math.floor(last.work / 2), stalled: Math.floor(last.stalled / 2), dirs: Math.floor(last.dirs / 2) };
+  for (let last = sizes[0]!; last.work > 0 || last.dirs > 0 || last.stalled > 0; ) {
+    last =
+      last.work > 0 || last.dirs > 0
+        ? { ...last, work: Math.floor(last.work / 2), dirs: Math.floor(last.dirs / 2) }
+        : { ...last, stalled: Math.floor(last.stalled / 2) };
     sizes.push(last);
   }
   return sizes;
