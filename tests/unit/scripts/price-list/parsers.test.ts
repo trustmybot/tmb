@@ -20,7 +20,7 @@ import { parseMoonshot } from "../../../../scripts/price-list/moonshot.ts";
 import { type PriceRow, amountOf } from "../../../../src/engine/record/amounts.ts";
 import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_ORDER_TWO_TIERS, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_SPOT, FIREWORKS_US, GROQ_CACHING, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel, groqHtml } from "./fixtures.ts";
 import { ALIBABA_CACHE, ALIBABA_PRICING, MISTRAL_LARGE_URL, MISTRAL_PAGES, MISTRAL_SMALL_URL, MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER, MOONSHOT_SOURCE, mistralPage, mistralPrices, moonshotPage } from "./fixtures.ts";
-import { asMarkdown, htmlToMarkdown, isHtml } from "../../../../scripts/price-list/html.ts";
+import { asMarkdown, elementsOf, htmlToMarkdown, isHtml } from "../../../../scripts/price-list/html.ts";
 import { plainCell } from "../../../../scripts/price-list/markdown.ts";
 import { parseArchivedMiniMax, parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
 import { parseArchivedXai, parseXai } from "../../../../scripts/price-list/xai.ts";
@@ -1229,6 +1229,8 @@ describe("a hostile page", () => {
     ["the name of a tag that never closes", "html.ts", "reader.htmlToMarkdown(input)", '"<html><" + "a".repeat(100_000)'],
     ["comments that never close", "html.ts", "reader.htmlToMarkdown(input)", '"<!-- a ".repeat(15_000)'],
     ["scripts that never close", "html.ts", "reader.htmlToMarkdown(input)", '"<script>".repeat(15_000)'],
+    ["end tags of a script that never close", "html.ts", "reader.htmlToMarkdown(input)", '"<script>".repeat(5_000) + "</script ".repeat(10_000)'],
+    ["end tags of cells that never close", "html.ts", 'reader.elementsOf(input, ["td"])', '"<td>".repeat(10_000) + "</td ".repeat(20_000)'],
     ["a list of models that breaks off", "xai.ts", "reader.parseXai(input)", 'fixtures.XAI_PRICING.replace("Currently `grok-4.7` and `grok-4.6` only", "Currently " + "grok-a, and ".repeat(9_000) + "grok-a")'],
     ["a model field with no list of ids", "zai.ts", "reader.parseZai(fixtures.ZAI_PRICING, input)", '"model:\\n" + "        a: b\\n".repeat(9_000)'],
     ["table rows that never close", "alibaba.ts", "reader.parseAlibaba(input, fixtures.ALIBABA_CACHE)", 'fixtures.ALIBABA_PRICING.replace("<table>", "<table>" + "<tr>".repeat(30_000) + "</table>\\n<table>")'],
@@ -1255,9 +1257,21 @@ describe("a hostile page", () => {
     expect(htmlToMarkdown('<p>one</p><script src="two<p>')).toBe('one\n< script src="two\n');
   });
 
+  test("a comment ends at --!> too, and an element at an end tag with a space or attributes, as in a browser", () => {
+    expect(htmlToMarkdown("<p>$4<!-- a --!> or $9<!-- b --> each</p>")).toBe("$4 or $9 each\n");
+    expect(htmlToMarkdown("<p>$4<!-- a --> or $9<!-- b --!> each</p>")).toBe("$4 or $9 each\n");
+    for (const name of ["script", "style", "svg", "template", "noscript"]) {
+      for (const end of [`</${name} >`, `</${name}\t\n a="b">`, `</${name}/>`, `</${name.toUpperCase()} a>`]) {
+        expect(htmlToMarkdown(`<p>$4<${name}>x</${name}s>y${end} or $9<${name}></${name}> each</p>`)).toBe("$4 or $9 each\n");
+      }
+    }
+    for (const end of ["</td >", "</td\n a>", "</td/>", "</TD>"]) expect(elementsOf(`<td>$4${end}<td>$9</td>`, ["td"]).map(({ content }) => content)).toEqual(["$4", "$9"]);
+    expect(() => elementsOf("<td>$4</td $9 <td>$5</td>", ["td"])).toThrow(/cannot tell where a tag ends/);
+  });
+
   test("a page is HTML when its first tag is, after any number of whole comments", () => {
-    for (const page of ["<html>", " \n<!DOCTYPE html>", "<!-- a --> <!----><!-- b --><html lang='en'>"]) expect(isHtml(page)).toBe(true);
-    for (const page of ["", "# Pricing <html>", "<!-- a <html>", "<htmlx>", "<!-- a --> text <html>"]) expect(isHtml(page)).toBe(false);
+    for (const page of ["<html>", " \n<!DOCTYPE html>", "<!-- a --> <!----><!-- b --><html lang='en'>", "<!-- a --!><html>", "<!-- a --!> <!-- b --> <html>"]) expect(isHtml(page)).toBe(true);
+    for (const page of ["", "# Pricing <html>", "<!-- a <html>", "<htmlx>", "<!-- a --> text <html>", "<!-- a --!> text <!-- b --><html>"]) expect(isHtml(page)).toBe(false);
   });
 });
 

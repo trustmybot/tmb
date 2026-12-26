@@ -14,7 +14,7 @@ const MARKUP_START = /<(?=\/?[a-z]|!--|(?:\/|!-?)?<)/iy;
 const FIRST_TAG = /<(?:!doctype html|html)\b/iy;
 const SPACE = /\s*/y;
 const COMMENT = "<!--";
-const COMMENT_END = "-->";
+const COMMENT_END = /--!?>/g;
 /** Tags that stand inside a line of text; any other one ends the line. */
 const INLINE = new Set(["a", "b", "strong", "em", "i", "span", "code", "s", "del", "sup", "sub", "small", "button"]);
 
@@ -33,6 +33,21 @@ const matchAt = (sticky: RegExp, text: string, at: number): RegExpExecArray | nu
   sticky.lastIndex = at;
   return sticky.exec(text);
 };
+
+/** Where the comment that opens here ends, as in a browser, or -1 when it never closes. */
+function commentEnd(html: string, at: number): number {
+  COMMENT_END.lastIndex = at + COMMENT.length;
+  return COMMENT_END.test(html) ? COMMENT_END.lastIndex : -1;
+}
+
+/** The first end tag of this name from here on, as a browser finds it: in any case, with spaces or attributes. Null when there is no whole one. */
+function endTag(html: string, name: string, from: number): { start: number; end: number } | null {
+  const closing = new RegExp(`</${name}(?=[\\s/>])`, "gi");
+  closing.lastIndex = from;
+  const start = closing.exec(html)?.index;
+  const end = start === undefined ? 0 : html.indexOf(">", closing.lastIndex) + 1;
+  return start === undefined || end === 0 ? null : { start, end };
+}
 
 type Token = { text: string } | { name: string; closes: boolean; attributes: string };
 
@@ -71,11 +86,9 @@ function* tokensOf(html: string): Generator<Token> {
   const hiddenEnd = (at: number): number => {
     const name = html.startsWith(COMMENT, at) ? COMMENT : matchAt(HIDDEN, html, at)?.[1]!.toLowerCase();
     if (name === undefined || unclosed.has(name)) return -1;
-    const closing = name === COMMENT ? /-->/g : new RegExp(`</${name}\\s*>`, "gi");
-    closing.lastIndex = at + (name === COMMENT ? COMMENT.length : 1 + name.length);
-    if (closing.test(html)) return closing.lastIndex;
-    unclosed.add(name);
-    return -1;
+    const end = name === COMMENT ? commentEnd(html, at) : (endTag(html, name, at + 1 + name.length)?.end ?? -1);
+    if (end < 0) unclosed.add(name);
+    return end;
   };
   let at = 0;
   while (at < html.length) {
@@ -104,7 +117,7 @@ function* tokensOf(html: string): Generator<Token> {
   }
 }
 
-/** The elements of one of these names, each from its opening tag to its first closing one. One that has no end is left out; an opening tag that another tag cuts short throws. */
+/** The elements of one of these names, each from its opening tag to its first closing one. One that has no end is left out; a tag of theirs that another tag cuts short throws. */
 export function elementsOf(html: string, names: readonly string[]): { name: string; attributes: string; content: string }[] {
   const found: { name: string; attributes: string; content: string }[] = [];
   const opening = new RegExp(`<(${names.join("|")})(?=[\\s>])`, "g");
@@ -113,15 +126,17 @@ export function elementsOf(html: string, names: readonly string[]): { name: stri
     const name = start[1]!;
     if (unclosed.has(name)) continue;
     const inside = html.indexOf(">", opening.lastIndex) + 1;
-    const end = html.indexOf(`</${name}>`, inside);
-    if (inside === 0 || end < 0) {
+    const closing = inside === 0 ? null : endTag(html, name, inside);
+    if (!closing) {
       unclosed.add(name);
       continue;
     }
     const attributes = html.slice(opening.lastIndex, inside - 1);
     if (attributes.includes("<")) throw new Error(`cannot tell where a tag ends: <${name}${attributes.slice(0, 80)}`);
-    found.push({ name, attributes, content: html.slice(inside, end) });
-    opening.lastIndex = end;
+    const endText = html.slice(closing.start, closing.end);
+    if (endText.includes("<", 1)) throw new Error(`cannot tell where a tag ends: ${endText.slice(0, 80)}`);
+    found.push({ name, attributes, content: html.slice(inside, closing.start) });
+    opening.lastIndex = closing.end;
   }
   return found;
 }
@@ -145,9 +160,9 @@ export function isHtml(text: string): boolean {
   const afterSpace = (from: number): number => from + matchAt(SPACE, text, from)![0].length;
   let at = afterSpace(0);
   while (text.startsWith(COMMENT, at)) {
-    const end = text.indexOf(COMMENT_END, at + COMMENT.length);
+    const end = commentEnd(text, at);
     if (end < 0) return false;
-    at = afterSpace(end + COMMENT_END.length);
+    at = afterSpace(end);
   }
   return matchAt(FIRST_TAG, text, at) !== null;
 }
