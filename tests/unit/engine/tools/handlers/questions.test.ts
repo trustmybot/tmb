@@ -1,0 +1,245 @@
+// The tools a role asks the planner with and is answered by, what `--resume` runs from the record, and where a question
+// that waits shows. What the whole path does with a host is in tests/integration/adapters/role-question.test.ts.
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { rmSync } from "node:fs";
+import path from "node:path";
+import { needsAttention, stalledRuns } from "../../../../../src/engine/session/index.ts";
+import { recordHostRun, registerResume, registerRoleCommand, type RoleStart, writeSetting } from "../../../../../src/engine/index.ts";
+import { mainAgentTurn, ownSessionStart } from "../../../../../src/engine/hooks/main-session.ts";
+import { startableSpawns } from "../../../../../src/engine/hooks/spawn-candidates.ts";
+import type { Actor, StartOptions } from "../../../../../src/engine/record/index.ts";
+import { continueStartPlan, OPERATIONS, type QuestionAnswerResult, questionAnswer, questionAsk, runList, taskBrief, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+
+setDefaultTimeout(30_000);
+useTaskProject();
+
+const HOST = "host-resumes";
+const PLAIN = "host-plain";
+const PAID: StartOptions = { model: "m1", effort: "low", billing: "api", maxUsd: 2 };
+const TMB = ["/opt/my tmb"];
+let held: Set<string>;
+for (const host of [HOST, PLAIN]) registerRoleCommand(host, (role, prompt) => ({ argv: ["run", role.name, prompt] }));
+registerResume(HOST, {
+  command: (role, session, prompt, folder) => ({ argv: ["go-on", session, role.name, role.model ?? "-", role.effort ?? "-", role.server ?? "-", role.billing ?? "-", String(role.maxUsd ?? "-"), folder, prompt] }),
+  holds: (session) => held.has(session),
+});
+beforeEach(() => {
+  held = new Set(["s1"]);
+  writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", [HOST]: "planner", [PLAIN]: "planner" });
+});
+
+const ctx = () => ({ ...context(), tmbCommand: TMB });
+const openTask = () => taskStart(store, PLANNER, spec(), context());
+const rows = () => store["log"].db.query("SELECT count(*) AS n FROM events").get();
+
+/** A run as `tmb role start` leaves it once its host's session claimed it. */
+function started(target: { taskId?: string; featureId?: string }, { role = "worker", host = HOST, options = PAID as StartOptions | null, folder = "work" as string | null, session: hostSessionId = "s1" } = {}) {
+  const session = store.openSession({ host, hostSessionId, role, launchFolder: folder });
+  const actor: Actor = { kind: "agent", role, host, session };
+  const run = store.appendRun(actor, { role, host, ...target });
+  store.bindRunAgent(actor, run, hostSessionId, `start-${run}`, options ?? undefined);
+  return { actor, run };
+}
+const asks = (actor: Actor, more = {}) => questionAsk(store, actor, { question: "A or B?", options: ["A", "B"], recommended: "B", ...more }, ctx());
+const answers = (id: string, more = {}) => questionAnswer(store, PLANNER, { id, answer: "A", answered_by: "planner", ...more }, ctx());
+const ends = (actor: Actor, run: string) => store.endRun(actor, run, { outcome: "stopped", stopCause: "input_required", stopDetail: "A or B?" });
+/** A worker's run on a new task that asked and ended, its folder the task's worktree. */
+function waiting(options: StartOptions = PAID) {
+  const task = openTask();
+  const { actor, run } = started({ taskId: task.id }, { options, folder: path.relative(project, task.worktree) });
+  const { id } = asks(actor);
+  ends(actor, run);
+  return { task, actor, run, id };
+}
+function unchanged(call: () => unknown, ...why: string[]): void {
+  const before = rows();
+  const said = refusal(call).message;
+  for (const words of why) expect(said).toContain(words);
+  expect(rows()).toEqual(before);
+}
+
+describe("question_ask", () => {
+  test("saves the question and tells the role to end its turn", () => {
+    const { actor, run } = started({ taskId: openTask().id });
+    const { id, next } = asks(actor);
+    expect(store.questions.get(id)).toMatchObject({ runId: run, question: "A or B?", options: ["A", "B"], recommended: "B", answer: null });
+    expect(next).toContain("End your turn now");
+  });
+
+  test("is refused, with the question to go in the report, for a run no start of tmb's can go on with", () => {
+    const { id: taskId } = openTask();
+    const report = "end with the question in your report";
+    // A subagent's calls carry the session of the planner, which claimed no run.
+    const planner = store.openSession({ host: HOST, hostSessionId: "planner", role: "planner" });
+    unchanged(() => asks({ kind: "agent", role: "worker", host: HOST, session: planner }), report);
+    unchanged(() => asks({ kind: "agent", role: "worker", host: HOST }), report);
+    const { actor } = started({ taskId });
+    const others = [
+      started({ taskId }, { host: PLAIN }).actor,
+      started({ taskId }, { options: null, session: "by-hand" }).actor,
+      started({ taskId }, { folder: null, session: "nowhere" }).actor,
+      // Another agent of the same session, such as a subagent of the started role.
+      { ...actor, role: "reviewer" } as Actor,
+    ];
+    for (const other of others) unchanged(() => asks(other), report);
+  });
+
+  test("is refused for a second question of the run, for a run that ended, and for a recommendation that is no option", () => {
+    const { id: taskId } = openTask();
+    const { actor } = started({ taskId });
+    unchanged(() => asks(actor, { recommended: "C" }), "recommended must be one of options");
+    asks(actor);
+    unchanged(() => asks(actor, { question: "C or D?" }), "asked already", "end your turn now");
+    const other = started({ taskId }, { session: "s2" });
+    store.endRun(other.actor, other.run, { outcome: "finished" });
+    unchanged(() => asks(other.actor), "is not running any more", "end with the question in your report");
+  });
+
+  test("is for the worker, the reviewer and created roles, and question_answer for the planner", () => {
+    unchanged(() => OPERATIONS.question_ask.run(store, PLANNER, { question: "A?" }, ctx()), "question.ask");
+    unchanged(() => OPERATIONS.question_answer.run(store, REVIEWER, { id: "01MA0000000000000000000000", answer: "A", answered_by: "user" }, ctx()), "question.answer");
+  });
+});
+
+describe("question_answer", () => {
+  test("saves the answer with who gave it, and returns the command and the folder that continue the role", () => {
+    const { task, id } = waiting();
+    expect(answers(id, { answered_by: "user" })).toMatchObject({
+      question: "A or B?",
+      answer: "A",
+      answeredBy: "user",
+      host: HOST,
+      folder: task.worktree,
+      command: `'/opt/my tmb' role start worker --resume ${id}`,
+      argv: [...TMB, "role", "start", "worker", "--resume", id],
+    } satisfies Partial<QuestionAnswerResult>);
+    expect(store.questions.get(id)).toMatchObject({ answer: "A", answeredBy: "user" });
+  });
+
+  test("is refused for an answered question, naming the command that continues it", () => {
+    const { id } = waiting();
+    answers(id);
+    unchanged(() => answers(id, { answer: "B" }), "was answered by the planner already", `role start worker --resume ${id}`);
+    unchanged(() => answers("01MA0000000000000000000000"), "no question");
+  });
+
+  test("is refused once nothing waits for it, saying what to do: a task that ended, a branch that was reviewed, a newer run", async () => {
+    const ended = waiting();
+    store.updateTask(PLANNER, ended.task.id, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } });
+    unchanged(() => answers(ended.id), "is abandoned", "task_start");
+
+    const replaced = waiting();
+    const newer = started({ taskId: replaced.task.id }, { session: "s3" }).run;
+    unchanged(() => answers(replaced.id), `the newer run ${newer} took its work over`, "wait for that run");
+
+    const featureId = store.findFeature(FEATURE)!.id;
+    const review = started({ featureId }, { role: "reviewer", session: "s4" });
+    const { id } = asks(review.actor);
+    await Bun.sleep(5);
+    store.appendReview(review.actor, { verdict: "fail", findings: ["x"], featureId, commitSha: "c".repeat(40) });
+    unchanged(() => answers(id), "was judged after it was asked", "feature_brief");
+  });
+});
+
+describe("a continued start", () => {
+  test("is read from the run that asked, but for a limit of its own", () => {
+    const { task, id } = waiting();
+    answers(id);
+    const plan = continueStartPlan(store, project, { role: "worker", resume: id });
+    expect(plan).toMatchObject({ host: HOST, folder: task.worktree, line: `task_id=${task.id}`, resumes: id, options: PAID, asked: { model: "m1", effort: "low" }, api: { maxUsd: 2 } });
+    expect(plan.argv.slice(0, -1)).toEqual(["go-on", "s1", "worker", "m1", "low", "-", "api", "2", task.worktree]);
+    expect(plan.argv.at(-1)).toContain("The planner's answer: A");
+    expect(continueStartPlan(store, project, { role: "worker", resume: id, maxUsd: 7 })).toMatchObject({ options: { ...PAID, maxUsd: 7 }, api: { maxUsd: 7 } });
+  });
+
+  test("keeps a local server, and takes no --max-usd where no key pays", () => {
+    const { id } = waiting({ server: "http://127.0.0.1:9", model: "qwen3" });
+    answers(id);
+    const plan = continueStartPlan(store, project, { role: "worker", resume: id });
+    expect(plan.local).toEqual({ server: "http://127.0.0.1:9", model: "qwen3" });
+    expect(plan.api).toBeUndefined();
+    unchanged(() => continueStartPlan(store, project, { role: "worker", resume: id, maxUsd: 7 }), "leave it out");
+  });
+
+  test("is refused before the run that asked ended, and once its folder or its host's conversation is gone", () => {
+    const task = openTask();
+    const { actor, run } = started({ taskId: task.id }, { folder: path.relative(project, task.worktree) });
+    const { id } = asks(actor);
+    answers(id);
+    const resumes = () => continueStartPlan(store, project, { role: "worker", resume: id });
+    unchanged(resumes, "has not ended yet", "wait until");
+    ends(actor, run);
+    held.clear();
+    unchanged(resumes, `role start worker task_id=${task.id} --host ${HOST} --model m1 --effort low --billing api --max-usd 2`, "put the answer in it");
+    rmSync(task.worktree, { recursive: true });
+    unchanged(resumes, "is gone", "reopen its task with task_start");
+  });
+});
+
+describe("a question that waits", () => {
+  test("shows in the brief, the list of runs and the planner's session start until its role goes on; nothing calls its run stalled or starts it again", () => {
+    const { task, run, id } = waiting();
+    const brief = () => taskBrief(store, PLANNER, { id: task.id }, ctx()).question;
+    const listed = () => runList(store, PLANNER, { task_id: task.id }, ctx()).runs[0]!.question;
+    expect(brief()).toEqual({ id, runId: run, question: "A or B?", options: ["A", "B"], recommended: "B", askedAt: expect.any(String), next: expect.stringContaining("waits for the planner's question_answer") });
+    expect(listed()).toEqual(brief()!);
+    expect(needsAttention(store, 5)).toContain(`- the worker on task ${task.id} ended to wait for an answer to its question "A or B?"; question_answer with id ${id}`);
+    expect(startableSpawns(project, 5)).toEqual([]);
+    store["log"].db.run("UPDATE runs SET started_at = '2020-01-01T00:00:00.000Z'");
+    expect(stalledRuns(store, new Date())).toEqual([]);
+
+    answers(id);
+    expect(brief()).toMatchObject({ answer: "A", answeredBy: "planner", next: expect.stringContaining(`'/opt/my tmb' role start worker --resume ${id}`) });
+    expect(needsAttention(store, 5)).toContain(`role start worker --resume ${id}`);
+
+    store.appendRun({ kind: "agent", role: "worker", host: HOST, session: store.getRun(run)!.sessionId! }, { role: "worker", taskId: task.id, resumedFrom: run });
+    expect(brief()).toBeUndefined();
+    expect(needsAttention(store, 5)).toBe("");
+  });
+
+  test("whose answer never reached its conversation shows in the brief of the run that took the work over", () => {
+    const { task, id } = waiting();
+    answers(id);
+    started({ taskId: task.id }, { session: "s2" });
+    expect(taskBrief(store, PLANNER, { id: task.id }, ctx()).question).toMatchObject({ id, answer: "A" });
+  });
+
+  test("of one host of a panel review is not dropped for another host's run there", () => {
+    const featureId = store.findFeature(FEATURE)!.id;
+    const { actor } = started({ featureId }, { role: "reviewer" });
+    const { id } = asks(actor);
+    started({ featureId }, { role: "reviewer", host: PLAIN, session: "s2" });
+    expect(store.questions.over(store.questions.get(id)!)).toBeNull();
+    expect(store.questions.shownOn({ featureId }, PLAIN)).toBeNull();
+  });
+});
+
+describe("a session that was to go on with an answer", () => {
+  const goesOn = (id: string, folder: string) => {
+    const start: RoleStart = { line: `task_id=${store.getRun(store.questions.get(id)!.runId)!.taskId}`, id: "second", options: PAID, resumes: id };
+    return { projectDir: project, host: HOST, hostSessionId: "s1", folder, start };
+  };
+
+  test("claims a second run once, and only once", () => {
+    const { task, run, id } = waiting();
+    answers(id);
+    const session = goesOn(id, task.worktree);
+    expect(ownSessionStart(session, { cost: null })).toContain("the prompt is the answer to the question it asked");
+    mainAgentTurn(session, { prompt: "The answer.", cost: null });
+    const [, next, ...more] = store.listTaskRuns(task.id);
+    expect(more).toEqual([]);
+    expect(next).toMatchObject({ resumedFrom: run, stopCause: null, endedAt: null });
+    expect(store.runs.startOptions(next!.id)).toEqual(PAID);
+  });
+
+  test("and whose run was not opened is told that the start failed, and records nothing on the run that asked", () => {
+    const { task, run, id } = waiting();
+    const session = goesOn(id, task.worktree);
+    expect(ownSessionStart(session, { cost: null })).toContain("recorded no run for it");
+    const before = store.getRun(run);
+    const reading = { report: { hostSessionId: "s1", error: null }, answer: "x", model: null, provider: null } as unknown as Parameters<typeof recordHostRun>[1];
+    expect(recordHostRun({ projectDir: project, host: HOST, startId: "second", resumes: true }, reading, { exitCode: 0, signal: null, wallMs: 1 })).toBeNull();
+    expect(store.getRun(run)).toEqual(before);
+  });
+});

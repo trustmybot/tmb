@@ -95,7 +95,7 @@ export function createdSubagentRole(role: ProjectRole): SubagentRole {
   return {
     name: role.name,
     description: role.purpose,
-    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd())}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n`, role.name),
+    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd())}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n\nMidway, ask with \`question_ask\` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n`, role.name),
     capabilities: CAPABILITIES,
   };
 }

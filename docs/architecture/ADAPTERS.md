@@ -54,6 +54,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Restart the host | Says how the user restarts the host, for a session whose tool server cannot move to a new build by itself. |
 | Reload tool definitions | Says what loads a tool's full new definition in a running session, for the line of a session's move ([Hot update](../flows/1_INSTALL.md#hot-update)); a host with no such way names a new session. |
 | Name the session | Says where the tool server finds the host's own id for the session that calls it ([The tool server learns its session the host's way](#the-tool-server-learns-its-session-the-hosts-way)). |
+| Continue a role | Says how the host goes on with a session that ended to wait for an answer; Claude Code only for now ([A role that asks a question](#a-role-that-asks-a-question)). |
 | Last activity | Says when a subagent, or a whole session, last did something, or that it cannot tell ([When an agent last did something](#when-an-agent-last-did-something)). |
 | Remove | Undoes exactly what setup added. |
 
@@ -359,6 +360,36 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 - **The limit** is Claude Code's `--max-budget-usd`, which counts by its own estimate and may be passed by the last answer. A run that reaches it is stopped with the cause `max_budget`, its detail naming the limit. A run that ends in an error of the API, such as an account with no credit, is stopped as `failed` with the API's words.
 - **Permissions.** `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` makes Claude Code keep the key from the commands, hooks and tool servers it starts. It also makes Claude Code ignore `--permission-mode acceptEdits`, so the command allows `Edit(**)`, edits in the role's folder; the agent file still denies them to a role that may not edit.
 - **Record.** The run and its session hold `billing` `api`, whatever [`host_billing`](CONFIG.md#host_billing) says, so the run's amount is [`computed`](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill). The planner's session keeps its own.
+
+## A role that asks a question
+
+**A role that `tmb role start` runs on Claude Code can ask the planner a question midway, and goes on in the same conversation once it is answered.** It works on the subscription, on [the user's own API key](#a-role-on-the-users-own-api-key) and on [a local server](#a-role-on-a-local-model). Codex, Antigravity and a subagent of the planner's session cannot be continued this way, so `question_ask` is refused there and the question goes in the role's report.
+
+```mermaid
+sequenceDiagram
+    participant P as Planner
+    participant T as tmb role start
+    participant R as Role on its host
+    P->>T: role start worker task_id=…
+    T->>R: first prompt
+    R->>R: question_ask, then ends its turn
+    T-->>P: prints the question and exits 0
+    P->>P: question_answer
+    P->>T: role start worker --resume <question>
+    T->>R: the answer, as the next prompt of the same conversation
+```
+
+1. **Ask.** The role calls `question_ask` with the question and, when it has them, the options and the one it recommends. tmb saves it as [a row of `questions`](TRAJECTORY.md#questions) and tells the role to end its turn. A run asks one question.
+2. **End.** The run ends as `stopped` with the cause `input_required`, whatever the host's exit code, unless its task closed or its verdict was recorded after it asked. `tmb role start` prints the question, its options and the next step in place of the host's last answer, and exits 0. That exit is what wakes the planner.
+3. **Answer.** The planner calls `question_answer` with the answer and whose it is, `planner` or `user`. It returns the folder and the command that continues the role. In an unattended run the planner answers by its own recommendation and marks it as its own.
+4. **Go on.** `tmb role start <role> --resume <question>` runs the host's command for the same conversation with the answer as the prompt. The host, the folder, the start line, the model, the effort, the server or the billing, and the limit are those of the run that asked. Only `--max-usd` may be passed beside it. A limit counts anew for each start.
+
+- **The new run is one of its own.** It names the run that asked in `resumed_from`, in the same row of `sessions`, which is active again. The conversation's transcript also holds the earlier turns, so tmb counts only what was written since the new run started. Its limit, cost and `host_report` are its own.
+- **How a start is kept.** The run's claim event holds the model, effort, server, billing, limit and review its host was started with, and never a key. The key is read from the environment at each start.
+- **Where a question shows.** It is in `task_brief` or `feature_brief`, in `run_list`, and first under "Needs attention" at the planner's session start, until its role goes on. Nothing starts that work again by itself.
+- **Once the work moved on** the question waits no more: its task ended, its feature branch was reviewed or closed, or a newer run took the work over. `question_answer` and `--resume` are then refused, and say what to do. An answer that never reached its conversation shows in the brief of the newer run.
+- **Edge case: the host lost the conversation.** Claude Code deletes old transcripts. `--resume` is refused before the host starts, with the ordinary start command to run, the answer going with it.
+- **What an adapter gives:** the optional `resume`, the command that goes on with a session and whether the host still has it. A host whose adapter has none refuses `question_ask`.
 
 ## Cold start
 

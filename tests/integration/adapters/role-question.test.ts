@@ -9,11 +9,12 @@ import { OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.
 import { writeSetting } from "../../../src/engine/index.ts";
 import { allDone } from "../../lib/checklist.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
-import { hostReportOf } from "../../lib/record-rows.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
+/** For a test that starts tmb, its hooks and its tool server several times over. */
+const SEVERAL_STARTS_MS = 60_000;
 useTaskProject();
 
 /** Made up, and shaped like no vendor's key. */
@@ -132,10 +133,9 @@ describe.skipIf(process.platform === "win32")("a role that asks a question midwa
     const [before, after] = runs(task);
     expect(before).toEqual(run!);
     expect(after).toMatchObject({ resumedFrom: run!.id, sessionId: run!.sessionId, outcome: "finished", stopCause: null, billing: "api", requestedModel: "claude-haiku-5-5", effort: "low", cost: [{ inputTokens: 7, outputTokens: 1 }] });
-    expect(hostReportOf(store, before!.id)).toMatchObject({ totalCostUsd: 0.5 });
-    expect(hostReportOf(store, after!.id)).toMatchObject({ totalCostUsd: 0.25 });
+    expect([before, after].map((each) => each!.vendorReportedCost)).toMatchObject([{ amount: 0.5 }, { amount: 0.25 }]);
     expect(store.getSession(run!.sessionId!)?.endedAt).toEqual(expect.any(String));
-  });
+  }, SEVERAL_STARTS_MS);
 
   test("may ask again after an answer, with a limit of its own for that start, and ends as finished when it closes its task after it asked", async () => {
     const { id: task, worktree } = openTask();
@@ -154,7 +154,7 @@ describe.skipIf(process.platform === "win32")("a role that asks a question midwa
     expect(seen().args.join(" ")).toContain("--max-budget-usd 9 ");
     expect(ended).toMatchObject({ status: 0, stdout: "last words\n" });
     expect(runs(task)[2]).toMatchObject({ resumedFrom: second.id, outcome: "finished", stopCause: null, cost: [{ inputTokens: 4 }] });
-  });
+  }, SEVERAL_STARTS_MS);
 
   test("on the subscription, a role the project created asks and goes on with no task, its start line rebuilt", async () => {
     openTask();
@@ -168,7 +168,7 @@ describe.skipIf(process.platform === "win32")("a role that asks a question midwa
     await answered(id);
     expect(start(["designer", "--resume", id], { tokens: 5, cost: 0 }, { TMB_ANTHROPIC_API_KEY: undefined })).toEqual({ status: 0, stdout: "last words\n", stderr: "" });
     expect(store.claimedRun(session)).toMatchObject({ role: "designer", resumedFrom: first.id, outcome: "finished", cost: [{ inputTokens: 5 }] });
-  });
+  }, SEVERAL_STARTS_MS);
 
   test("goes on nowhere, and starts no host, without an answer, for another role, once continued or closed, or when the host lost the conversation", async () => {
     const { id: task } = openTask();
@@ -193,7 +193,7 @@ describe.skipIf(process.platform === "win32")("a role that asks a question midwa
     writeFileSync(transcript(), kept);
     start(["worker", "--resume", id], { tokens: 3, cost: 0.1 });
     refusedWith(`run ${runs(task)[1]!.id} went on with its answer already`);
-  });
+  }, SEVERAL_STARTS_MS);
 
   test("a reviewer's question waits on its feature branch, whose brief shows it, and is dropped once the branch is judged", async () => {
     const { id: task, worktree } = openTask();
@@ -210,5 +210,5 @@ describe.skipIf(process.platform === "win32")("a role that asks a question midwa
     await answered(id);
     expect(start(["reviewer", "--resume", id], { tokens: 9, cost: 0 }).status).toBe(0);
     expect(store.claimedRun(store.getRun(runId)!.sessionId!)).toMatchObject({ role: "reviewer", featureId: feature.id, resumedFrom: runId, cost: [{ inputTokens: 9 }] });
-  });
+  }, SEVERAL_STARTS_MS);
 });
