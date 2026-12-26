@@ -44,7 +44,7 @@ Each layer owns one level of quality, and no layer repeats another's check. [3_T
 **Every tmb project has the worker, the reviewer and the curator, and a host runs them.**
 
 - **Example 1.** Init writes the worker, the reviewer and the curator into the project in the host's own format.
-- **Example 2.** The planner starts a worker. tmb starts no agent on its own, runs no model and never reads a login ([ADAPTERS.md](ADAPTERS.md)).
+- **Example 2.** The planner starts a worker. tmb starts no agent on its own: even [`tmb index`](../reference/README.md#renewing-areas-and-concepts), which starts the curator, is a command the user or the planner runs. It runs no model and never reads a login ([ADAPTERS.md](ADAPTERS.md)).
 - **Example 3.** A role's file is its identity. The start prompt is the task context. A skill adds a procedure the role loads when needed ([4_EXTENDING.md](../flows/4_EXTENDING.md#tmbs-own-skills)).
 - **Edge case.** A role file tmb did not write sits in the project. Init replaces and removes only role files it wrote ([ENGINE.md](ENGINE.md#what-tmb-writes-and-where)).
 

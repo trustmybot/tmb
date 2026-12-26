@@ -33,7 +33,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 
 - **Example 1: every rule is in the engine.** Each rule is written once, against tmb's own events. A host hook and git's hook only raise an event.
 - **Example 2: hooks are for gates.** tmb gates the outcome and does not watch each step an agent takes. A host hook is wired only where a gate needs one, and git's own hook is used wherever git has one.
-- **Example 3: tmb leaves the rest to the host.** tmb decides no start of an agent, runs no model, and starts and schedules no session. It only carries messages between planner sessions, on any host, that a person or the host started: notices, requests and claims, told at a session's start and before its next turn ([COMMUNICATION.md](COMMUNICATION.md)). It runs a host's own command in three cases, all under the user's login: `skill_eval`, the host's eval command; the host's list of its open sessions, for [the names they show](#the-names-a-hosts-sessions-show); and `tmb role start`, one run of a role on another host, when the planner runs it ([A worker or reviewer on another host](#a-worker-or-reviewer-on-another-host)). The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
+- **Example 3: tmb leaves the rest to the host.** tmb starts no agent on its own, runs no model, and starts and schedules no session. It only carries messages between planner sessions, on any host, that a person or the host started: notices, requests and claims, told at a session's start and before its next turn ([COMMUNICATION.md](COMMUNICATION.md)). It runs a host's own command in four cases, all under the user's login: `skill_eval`, the host's eval command; the host's list of its open sessions, for [the names they show](#the-names-a-hosts-sessions-show); `tmb role start`, one run of a role on another host, when the planner runs it ([A worker or reviewer on another host](#a-worker-or-reviewer-on-another-host)); and `tmb index`, one run of the curator when areas or concepts are out of date, when the user or the planner runs it ([Renewing areas and concepts](../reference/README.md#renewing-areas-and-concepts)). The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
 - **Edge case.** An adapter grows a rule of its own. That is a defect.
 
 ## What an adapter provides
@@ -172,7 +172,7 @@ The tool server's front also writes the session into its own lease: at its start
 
 ## The planner starts every subagent
 
-**The planner, the host's main agent, starts and manages every subagent: tmb's worker, reviewer and curator, and any agent the project adds.** tmb does not start the host's models, apart from `skill_eval`'s run of the host's eval command, and never reads, stores or passes on a login.
+**The planner, the host's main agent, starts and manages every subagent: tmb's worker, reviewer and curator, and any agent the project adds.** tmb does not start the host's models, apart from [the commands a person or the planner runs](#the-engine-never-names-a-host) for that, and never reads, stores or passes on a login.
 
 | Step | Who |
 |---|---|
@@ -198,7 +198,7 @@ Why this way:
 
 **The planner runs one tmb command in its own shell; tmb starts the other host for that role, and records that host's main session, and what the host reports of it, as the run (trustmybot/tmb#802).** Another mix is a host set up as the project's reviewer ([CONFIG.md](CONFIG.md#host_roles)).
 
-The rule of [the section above](#the-planner-starts-every-subagent) stays: the planner decides every start, and tmb handles no login. The other host runs under its own user's login, like any command the planner runs.
+The rule of [the section above](#the-planner-starts-every-subagent) stays: the planner decides every start, apart from the curator's when the user runs [`tmb index`](../reference/README.md#renewing-areas-and-concepts), and tmb handles no login. The other host runs under its own user's login, like any command the planner runs.
 
 | Step | Who |
 |---|---|
