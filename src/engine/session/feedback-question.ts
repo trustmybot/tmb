@@ -19,7 +19,7 @@ function addOption(match: ReportMatch & { url: string }): QuestionOption {
 }
 
 /** The question on a draft. Its options depend on the draft alone, so a number always stands for the same one. */
-export function feedbackQuestion(env: FeedbackEnv, draft: Draft): Question {
+function feedbackQuestion(env: FeedbackEnv, draft: Draft): Question {
   const matches = draft.matches.flatMap((match) => (match.url === null ? [] : [addOption({ ...match, url: match.url })]));
   const adding = env.github.signedIn()
     ? "Added to a report that is there, it becomes a public comment on it, from your GitHub account."
@@ -48,5 +48,5 @@ export function feedbackQuestion(env: FeedbackEnv, draft: Draft): Question {
 }
 
 export function feedbackQuestionnaire(env: FeedbackEnv, draft: Draft): Questionnaire {
-  return { name: "feedback", questions: [feedbackQuestion(env, draft)] };
+  return { name: `feedback ${draft.id}`, questions: [feedbackQuestion(env, draft)] };
 }

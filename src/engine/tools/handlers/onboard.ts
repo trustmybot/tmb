@@ -234,7 +234,7 @@ export const onboardAnswerSchema: InputSchema = {
   properties: {
     answers: {
       type: "object",
-      description: "Each answer under its question's text or id: the label(s) or number(s) picked, or text typed.",
+      description: "Each answer under its question's text or id: the label(s) picked, number(s) only of the numbered text, or text typed.",
       additionalProperties: {},
     },
   },

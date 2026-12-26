@@ -2,6 +2,7 @@
 // feedback_send. gh is a stub throughout.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type AskUserQuestionLayout, askUserQuestion } from "../../../src/adapters/claude-code/ask-user-question.ts";
+import type { TextLayout } from "../../../src/engine/index.ts";
 import { feedbackDraft, feedbackSend } from "../../../src/engine/tools/handlers/index.ts";
 import { DRAFT_INPUT, fakeEnv, fakeGithub, PLANNER, project, refusal, setUpEachTest, withStore } from "../../lib/feedback.ts";
 
@@ -13,7 +14,7 @@ const issues = (count: number) => Array.from({ length: count }, (_, at) => ({ ur
 
 function setUp(count: number) {
   const env = fakeEnv({ github: fakeGithub(true, issues(count)) });
-  return { context: { projectDir: project, feedback: env, questionUi: askUserQuestion }, sent: () => [env.github.issues.length, env.github.comments.map(({ url }) => url)] };
+  return { context: { projectDir: project, feedback: env, questionUi: askUserQuestion, shownQuestions: new Map() }, sent: () => [env.github.issues.length, env.github.comments.map(({ url }) => url)] };
 }
 
 describe("the feedback report's card", () => {
@@ -55,6 +56,31 @@ describe("the feedback report's card", () => {
       const { draft_id } = await feedbackDraft(store, PLANNER, { ...FAILING, as_text: true }, context);
       feedbackSend(store, PLANNER, { draft_id, answer: "4" }, context);
       expect(sent()).toEqual([0, [issues(4)[2]!.url]]);
+    });
+  });
+
+  test("sends nothing on a number in any form while its own draft was last shown as a card or is not known to be shown, and as_text for it reads the number", async () => {
+    const { context, sent } = setUp(3);
+    await withStore(async (store) => {
+      const { draft_id, ask } = await feedbackDraft(store, PLANNER, FAILING, context);
+      const [first, second] = (ask as AskUserQuestionLayout).cards[0]!.questions.map(({ question }) => question);
+      expect((ask as AskUserQuestionLayout).cards[0]!.questions[1]!.options.map(({ label }) => label)).toEqual(["Add to trustmybot/tmb#3", "Send nothing", "None of these"]);
+      const given = ["2", { send: 2 }, { send: ["1"] }, { [second!]: "1" }, { [second!]: 2 }, { [first!]: "4" }, { [first!]: "None of these", [second!]: "2" }, { "What should tmb do with this report?": "1" }];
+      const allRefused = async (on: typeof context) => {
+        for (const answer of given) expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id, answer }, on))).message, JSON.stringify(answer)).toMatch(/option's label.*as_text.*Nothing was sent/);
+        expect(sent()).toEqual([0, []]);
+      };
+      await allRefused(context);
+      await feedbackDraft(store, PLANNER, { ...FAILING, as_text: true }, context);
+      await allRefused(context);
+      await allRefused({ ...context, shownQuestions: new Map() });
+      await feedbackDraft(store, PLANNER, { draft_id, as_text: true }, context);
+      await feedbackDraft(store, PLANNER, { draft_id }, context);
+      await allRefused(context);
+      const { ask: numbered } = await feedbackDraft(store, PLANNER, { draft_id, as_text: true }, context);
+      expect((numbered as TextLayout).text).toContain("  2. Add to trustmybot/tmb#1: ");
+      feedbackSend(store, PLANNER, { draft_id, answer: { [second!]: "2" } }, context);
+      expect(sent()).toEqual([0, [issues(3)[0]!.url]]);
     });
   });
 });

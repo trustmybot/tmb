@@ -1,6 +1,7 @@
 // Onboard's answers: each one checked against its question and as the setting it becomes, and
 // the checked answers sorted, by question id, into the settings they are for.
 import { type Answer, AnswerError, type Answers, checkAnswer, type Question, refusedAnswer, YES } from "./questionnaire.ts";
+import { refusedNumber } from "./questionnaire-text.ts";
 import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
 import { NO_ACCOUNT } from "./onboard-mode-questions.ts";
@@ -28,8 +29,8 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);
-    // A number of a text this session did not show, whose option is not known here: no model is named so.
-    if (kind === "role_model" && /^\d+$/.test(answer as string)) throw refusedAnswer(question);
+    // A number past the options known here, which may be fewer than the user was shown: no model is named so.
+    if (kind === "role_model" && /^\d+$/.test(answer as string)) throw refusedNumber(question);
     if (kind === "role_model") return answer === HOST_DEFAULT_MODEL ? HOST_DEFAULT_MODEL : roleModelText(parseRoleModel(answer as string));
   } catch (error) {
     if (error instanceof SettingError) throw kind === "account" ? refusedAnswer(question, NO_LOGIN) : refusedAnswer(question);

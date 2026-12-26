@@ -125,7 +125,7 @@ export { hostRole, hostsSetUp, issueRemoteOf, settingsOf, settingsSynced, syncDe
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./session/index.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./session/index.ts";
-export { askAsText, numbersAsValues, questionnaireText, type TextLayout } from "./session/index.ts";
+export { askAsText, joinedLabels, numbersAsValues, questionnaireText, type TextLayout, withoutNumbers } from "./session/index.ts";
 export { applyPlan, type CommandPlan, commandPlan, type CommandPlans, type PlanAnswer, type PlanEffect, type PlannedRun, type PlanOutcome } from "./session/index.ts";
 export { HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./session/index.ts";

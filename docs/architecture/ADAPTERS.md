@@ -398,7 +398,7 @@ flowchart TD
 - **Example 3: long output.** A command prints forty lines. In a session the planner tells the user what matters in a few lines and offers the rest.
 - **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer plan into cards. A question that takes several answers and has a "none" of its own, as doctor's fixes have, gets "None of these" on each part in its place. The engine knows no such limit.
 - **Edge case 2: a command typed inside a session.** No terminal is there to answer. `tmb doctor --fix` changes nothing and prints one line saying that the planner can ask, and the planner shows the cards.
-- **Edge case 4: the question tool is missing or refused.** The planner reads the questions again with `as_text`, and shows the numbered text as it is.
+- **Edge case 4: the question tool is missing or refused.** The planner reads the questions again with `as_text`, and shows the numbered text as it is. Only then does a number answer: a card numbers nothing, so under one [a number is refused](COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none).
 - **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the user may take, such as waiving a review, is not taken ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-users-alone)).
 
 No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing. The feedback draft's question is one of them: `feedback_draft` lays it out in a session, and `tmb feedback` prints it as numbered text on a terminal.

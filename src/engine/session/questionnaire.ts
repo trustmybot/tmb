@@ -52,7 +52,7 @@ export type Answer = string | string[];
 export type Answers = Record<string, Answer>;
 
 export type Questionnaire = {
-  /** The command the questions are for. */
+  /** What the questions are for, such as a command or one drafted report: a number answers only the questions shown under the same name. */
   name: string;
   questions: Question[];
 };

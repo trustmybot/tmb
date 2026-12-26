@@ -21,7 +21,7 @@ const draftsKept = () => readdirSync(path.join(stateDir, "feedback")).filter((fi
 
 function setUp(found = [ISSUE], more: Partial<OperationContext> = {}) {
   const env = fakeEnv({ github: fakeGithub(true, found) });
-  const context: OperationContext = { projectDir: project, feedback: env, questionUi: cards, shownOptions: new Map(), ...more };
+  const context: OperationContext = { projectDir: project, feedback: env, questionUi: cards, shownQuestions: new Map(), ...more };
   return { env, context, sent: () => [env.github.issues.length, env.github.comments.map(({ url }) => url)] };
 }
 
@@ -106,7 +106,7 @@ describe("feedback_send's answer", () => {
       const { context, sent } = setUp([ISSUE], { questionUi });
       await withStore(async (store) => {
         // Its own error on each host, so the other's report is no match of this draft.
-        const { draft_id } = await feedbackDraft(store, PLANNER, { ...FAILING, error: `Error: ${questionUi === undefined}` }, context);
+        const { draft_id } = await feedbackDraft(store, PLANNER, { ...FAILING, error: `Error: ${questionUi === undefined}`, as_text: true }, context);
         const result = feedbackSend(store, PLANNER, { draft_id, answer }, context);
         expect(sent()).toEqual(outcome as ReturnType<typeof sent>);
         if (result.route === "none") {
@@ -120,7 +120,7 @@ describe("feedback_send's answer", () => {
   test("is read by its own draft's options, not by those of a draft shown later", async () => {
     const first = setUp([issue(1), issue(2)]);
     await withStore(async (store) => {
-      const { draft_id } = await feedbackDraft(store, PLANNER, FAILING, first.context);
+      const { draft_id } = await feedbackDraft(store, PLANNER, { ...FAILING, as_text: true }, first.context);
       const later = { ...first.context, feedback: fakeEnv({ github: fakeGithub(true, [issue(2), issue(1)]) }) };
       await feedbackDraft(store, PLANNER, { ...FAILING, as_text: true }, later);
       feedbackSend(store, PLANNER, { draft_id, answer: "2" }, first.context);

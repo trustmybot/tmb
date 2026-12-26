@@ -23,7 +23,7 @@ describe("the planner's command_plan and command_apply", () => {
   const context = (more: Partial<OperationContext> = {}): OperationContext => ({
     projectDir: project,
     questionUi: askUserQuestion,
-    shownOptions: new Map(),
+    shownQuestions: new Map(),
     commandPlans: { "doctor --fix": () => plannedDoctor(env(), { inSession: true }) },
     ...more,
   });
@@ -88,6 +88,60 @@ describe("the planner's command_plan and command_apply", () => {
       const shown = await plan(on, asText);
       expect(await apply(on, { fixes: "1, 2" }, shown.fingerprint)).toMatchObject({ state: "applied", changed: [{}, {}] });
     }
+  });
+
+  test("a number under any part of split cards, under the id or in a list applies nothing, in a session that last showed cards or is not known to have shown any", async () => {
+    const worktrees = sevenFixes();
+    const on = context();
+    await plan(on, { as_text: true });
+    const shown = await plan(on);
+    const [first, second] = cardsOf(shown).map((card) => card.question);
+    const label = cardsOf(shown)[0]!.options[0]!.label;
+    const given: Record<string, unknown>[] = [{ [first!]: "4" }, { [first!]: `1,${label}` }, { [first!]: 1, [second!]: NOT_HERE }, { [second!]: "1" }, { [second!]: ["1", "2"] }, { fixes: 1 }, { fixes: `${label}, 2` }];
+    for (const [session, all] of [[on, given], [context(), [{ [second!]: "1,2" }, { fixes: [1, label] }]]] as const) {
+      for (const answers of all) {
+        const answer = await apply(session, answers, shown.fingerprint);
+        expect(answer, JSON.stringify(answers)).toMatchObject({ state: "refused", reason: expect.stringMatching(/option's label.*as_text.*Nothing was changed/) });
+      }
+    }
+    expect([...worktrees, buildDir("1.1.0"), sessionFile()].every((file) => existsSync(file))).toBe(true);
+  }, 90_000);
+
+  test.each([
+    ["in one text under the id", () => ({ fixes: "4, 1" })],
+    ["in a list under the id", () => ({ fixes: ["4", 1] })],
+    ["mixed with a label", () => ({ fixes: "4, Old build 1.1.0" })],
+    ["under a card part's text", (part: string) => ({ [part]: ["1", 4] })],
+  ])("numbers after as_text apply just the fixes that text numbers so: %s", async (_how, answersOf) => {
+    const worktrees = sevenFixes();
+    const on = context();
+    const part = cardsOf(await plan(on))[1]!.question;
+    const shown = await plan(on, { as_text: true });
+    const { text } = shown.ask as TextLayout;
+    expect(text).toContain("  1. Old build 1.1.0: ");
+    const fourth = /^ {2}4\. Worktree (\S+): /m.exec(text)![1]!;
+    expect(await apply(on, answersOf(part), shown.fingerprint)).toMatchObject({ state: "applied", changed: [{}, {}], not_done: [] });
+    expect([existsSync(buildDir("1.1.0")), existsSync(sessionFile())]).toEqual([false, true]);
+    expect(worktrees.filter((worktree) => !existsSync(worktree)).map((worktree) => path.basename(worktree))).toEqual([fourth]);
+  });
+
+  test("a stale apply lays the new plan out in the form the session last showed, and its numbers are read", async () => {
+    oldBuild();
+    const on = context();
+    const shown = await plan(on);
+    await plan(on, { as_text: true });
+    endedSession();
+    const stale = await apply(on, { fixes: 1 }, shown.fingerprint);
+    if (stale.state !== "stale") throw new Error(stale.state);
+    expect((stale.plan.ask as TextLayout).text).toContain("  2. 1 ended session entry");
+    expect(await apply(on, { fixes: 2 }, stale.plan.fingerprint)).toMatchObject({ state: "applied", changed: [{}] });
+    expect([existsSync(buildDir("1.1.0")), existsSync(sessionFile())]).toEqual([true, false]);
+    endedSession();
+    await plan(on);
+    const cards = await apply(on, { fixes: 1 }, "sha256:old");
+    if (cards.state !== "stale") throw new Error(cards.state);
+    expect(cardsOf(cards.plan)).toHaveLength(1);
+    expect(await apply(on, { fixes: 1 }, cards.plan.fingerprint)).toMatchObject({ state: "refused" });
   });
 
   test("a wrong answer changes nothing, and a moved state is stale with the new plan laid out", async () => {

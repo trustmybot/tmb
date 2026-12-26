@@ -66,7 +66,7 @@ A suggestion is not a default. The default is the value a question takes when no
 
 **Each plan carries a fingerprint of the state it read. Applying with that fingerprint is refused when the state moved since, and the refusal carries the new plan.** The fingerprint covers what the questions and the effects are about, such as each file a fix deletes, and no time and no order.
 
-- **Example 1.** The planner shows doctor's fix cards. Meanwhile the user runs `tmb doctor --fix` on a terminal and deletes an old build. The planner's apply is answered `stale` with the new plan, and the planner asks again only what is still open.
+- **Example 1.** The planner shows doctor's fix cards. Meanwhile the user runs `tmb doctor --fix` on a terminal and deletes an old build. The planner's apply is answered `stale` with the new plan, laid out in the form the session last showed, and the planner asks again only what is still open.
 - **Example 2.** Nothing moved. The apply runs.
 - **Edge case.** The user types the command by hand with no fingerprint. It runs against the state as it is now, as any command does.
 
@@ -77,8 +77,10 @@ A suggestion is not a default. The default is the value a question takes when no
 - **Example 1.** All answers are allowed values. tmb applies them, and the record holds what each step records when it runs any other way.
 - **Example 2.** One answer names a fix that is not in the plan. Nothing is changed, and the refusal says which of the answers is at fault, by its place, and what is allowed. It repeats no answer, as a key can be pasted into one.
 - **Example 3.** On a second run, each question marks its stored option, so the same answers change nothing and record nothing. The stored option comes first, except on [the model questions](../flows/2_ONBOARD.md#local-models-at-setup).
-- **Edge case 1.** A fix that fails, or that keeps what it is about because its state moved while it ran, stops none of the others. The apply names it under `not_done`, with why.
-- **Edge case 2.** In an unattended run the plan can be read, and an apply that names a fix needing a yes is refused.
+- **Example 4.** The question was last shown as numbered text, and the user answers "1, 3". Each number is the option that text numbers so. The same holds for a number beside labels, as in "1, Old build 1.1.0".
+- **Edge case 1.** The question was last shown as cards, or tmb does not know how, as after a restart. A card numbers nothing, so a number that is no option's value or label is refused, under a card's text or the question's id, and nothing changes. The refusal says to answer with an option's label or to ask again with `as_text`. A question that takes typed text keeps a number above its count of options as typed text, except on a role's model, as no model is named so. `settings_answer` and `feedback_send` follow the same rule, and for a report only its own draft's question counts.
+- **Edge case 2.** A fix that fails, or that keeps what it is about because its state moved while it ran, stops none of the others. The apply names it under `not_done`, with why.
+- **Edge case 3.** In an unattended run the plan can be read, and an apply that names a fix needing a yes is refused.
 
 ## 7. Some answers are the user's alone
 
@@ -98,7 +100,7 @@ A suggestion is not a default. The default is the value a question takes when no
 **In a session the planner gets the plan and applies the answers through two of tmb's tools, `command_plan` and `command_apply`, which serve the same document as `--plan`.** Its `inputs` come as `ask`, laid out to show the user, and `then` says what to do with the answers. `command_apply` needs the fingerprint. A session never parses command output. Onboarding keeps its own tools, since it has no command.
 
 - **Example 1.** The user asks the planner to fix what `tmb doctor` found. The planner calls `command_plan` for `doctor --fix`, shows each fix as a choice of one question, then calls `command_apply` with the ones the user picks and the fingerprint.
-- **Example 2.** The host has no question UI, or the session's question tool is missing or refused and the planner passes `as_text`. `ask` then holds one text, worded by the engine, with each option numbered. An answer is an option's number, its value or its label. A number is read as an option only when no option's value or label is that text. `settings_questions` and `settings_answer` do the same.
+- **Example 2.** The host has no question UI, or the session's question tool is missing or refused and the planner passes `as_text`. `ask` then holds one text, worded by the engine, with each option numbered. An answer is an option's number, its value or its label, and [a number counts only from that text](#6-answers-come-back-together-applied-all-or-none). A text that is itself an option's value or label is that option. `settings_questions` and `settings_answer` do the same.
 - **Edge case 1.** A fix moves or rewrites the project's record, such as its repair. The session's process holds the record open, so the fix is no option of a session's plan: a note gives the command to run on a terminal.
 - **Edge case 2.** Doctor finds more than twenty fixes that need a yes. A session's plan offers twenty, so the answer reaches the planner whole, and a note says how many are left for the next plan.
 - **Edge case 3.** A tool exists for the step already, such as the settings tools or `feedback_draft`, which asks its own question on the report it wrote. The planner uses it; the plan is for a command's questions, not a second way to every action.

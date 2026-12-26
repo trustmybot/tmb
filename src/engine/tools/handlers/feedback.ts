@@ -4,7 +4,7 @@
 import { runningName } from "../../platform/index.ts";
 import { addToMatch, BareIdError, channelFor, type Draft, draftReport, draftReportFile, draftText, type FeedbackEnv, readDraft, type ReportMatch, routeLine, sendDraft, sentLine, skippedLine, statusOf } from "../../feedback/index.ts";
 import { type Actor, NewerRecordError, type Store } from "../../record/index.ts";
-import { AnswerError, checkAnswer, feedbackQuestion, feedbackQuestionnaire, refusedAnswer, SEND_NEW, SEND_NOTHING } from "../../session/index.ts";
+import { AnswerError, checkAnswer, feedbackQuestionnaire, refusedAnswer, SEND_NEW, SEND_NOTHING } from "../../session/index.ts";
 import { answersById, AS_TEXT_FIELD, askedOf } from "./asked-questions.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -85,7 +85,7 @@ export const feedbackSendSchema: InputSchema = {
     draft_id: { type: "string", description: "The draft the user read.", pattern: NOT_BLANK },
     answer: {
       type: ["object", "string"],
-      description: "The user's own answer to the draft's question, never your choice: its value, label or number, or the question tool's answers by question text.",
+      description: "The user's own answer to the draft's question, never your choice: its value or label, its number only from the numbered text, or the question tool's answers by question text.",
       additionalProperties: {},
     },
   },
@@ -102,15 +102,16 @@ export type FeedbackSendResult =
 
 /**
  * What the Human chose for the draft: SEND_NEW, a match's url or SEND_NOTHING. Throws a refusal for
- * anything that is not one clear pick. A number is read by the draft's own options, never by those the
- * session last showed, which may be another draft's.
+ * anything that is not one clear pick. A number is read by the numbered text this draft's question was
+ * last shown as, never by another draft's.
  */
 function choiceOf(env: FeedbackEnv, draft: Draft, given: string | Record<string, unknown>, context: OperationContext): string {
-  const question = feedbackQuestion(env, draft);
+  const questionnaire = feedbackQuestionnaire(env, draft);
+  const question = questionnaire.questions[0]!;
   try {
     const entries = Object.entries(typeof given === "string" ? { [question.id]: given } : given).map(([key, answer]) => [key === question.question ? question.id : key, answer] as const);
     if (new Set(entries.map(([key]) => key)).size < entries.length) throw refusedAnswer(question, "the question takes one answer, and several were given to");
-    const { [question.id]: answer, ...others } = answersById({ name: "feedback", questions: [question] }, Object.fromEntries(entries), { ...context, shownOptions: undefined });
+    const { [question.id]: answer, ...others } = answersById(questionnaire, Object.fromEntries(entries), context);
     if (Object.keys(others).length > 0) throw refusedAnswer(question, "an answer is under neither the text nor the id of");
     return checkAnswer(question, answer) as string;
   } catch (error) {
@@ -172,7 +173,7 @@ export class FeedbackService {
       sendable: true,
       matches: draft.matches,
       search_skipped,
-      ask: askedOf(feedbackQuestionnaire(env, draft), { ...this.context, shownOptions: undefined }, asText),
+      ask: askedOf(feedbackQuestionnaire(env, draft), this.context, asText),
       next:
         "Show the user the whole report first, word for word, in your message, and offer to change the sentence on what happened: on a change, draft again with their words. " +
         skippedNext(draft) +

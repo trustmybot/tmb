@@ -2,7 +2,7 @@
 // its questions laid out to show, one applies the user's answers. The command line hands in the plans.
 import { applyPlan, type CommandPlan, commandPlan, PLANNED_COMMANDS, type PlanAnswer, type PlannedCommand, type PlannedRun, type Questionnaire } from "../../session/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
-import { answersById, AS_TEXT_FIELD, askedOf } from "./asked-questions.ts";
+import { answersById, AS_TEXT_FIELD, askedAgain, askedOf } from "./asked-questions.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -25,10 +25,10 @@ function nextStep({ questions }: Questionnaire, { effects, notes }: CommandPlan,
   return `${tell}Show the user every question as it is written, then pass the answers to command_apply with this fingerprint, each under its question's id. An answer is the user's own: never answer for them.`;
 }
 
-function shownPlan(run: PlannedRun, context: OperationContext, asText?: boolean): ShownPlan {
+function shownPlan(run: PlannedRun, context: OperationContext, ask: unknown): ShownPlan {
   const plan = commandPlan(run);
   const { inputs: _, ...document } = plan;
-  return { ...document, ask: askedOf(run.questionnaire, context, asText), then: nextStep(run.questionnaire, plan, context.unattended === true) };
+  return { ...document, ask, then: nextStep(run.questionnaire, plan, context.unattended === true) };
 }
 
 // --- command_plan --------------------------------------------------------------------------
@@ -42,7 +42,8 @@ export const commandPlanSchema: InputSchema = {
 
 export function commandPlanRead(_store: Store, _actor: Actor, input: unknown, context: OperationContext): ShownPlan {
   const { command, as_text } = validateInput<{ command: PlannedCommand; as_text?: boolean }>("command_plan", commandPlanSchema, input);
-  return shownPlan(plannedRun(context, command), context, as_text);
+  const run = plannedRun(context, command);
+  return shownPlan(run, context, askedOf(run.questionnaire, context, as_text));
 }
 
 // --- command_apply -------------------------------------------------------------------------
@@ -51,7 +52,7 @@ export const commandApplySchema: InputSchema = {
   type: "object",
   properties: {
     command: COMMAND_FIELD,
-    answers: { type: "object", description: "Each answer under its question's text or id: label, value or number, or a list.", additionalProperties: {} },
+    answers: { type: "object", description: "Each answer under its question's text or id: label or value, a number only of the numbered text, or a list.", additionalProperties: {} },
     fingerprint: { type: "string", description: "The plan's fingerprint.", pattern: NOT_BLANK },
   },
   required: ["command", "answers", "fingerprint"],
@@ -64,5 +65,5 @@ export async function commandApply(_store: Store, _actor: Actor, input: unknown,
   const { command, answers, fingerprint } = validateInput<{ command: PlannedCommand; answers: Record<string, unknown>; fingerprint: string }>("command_apply", commandApplySchema, input);
   const run = plannedRun(context, command);
   const answer = await applyPlan(run, { answers, fingerprint, unattended: context.unattended, read: (questionnaire, given) => answersById(questionnaire, given, context) });
-  return answer.state === "stale" ? { state: "stale", plan: shownPlan(run, context) } : answer;
+  return answer.state === "stale" ? { state: "stale", plan: shownPlan(run, context, askedAgain(run.questionnaire, context)) } : answer;
 }

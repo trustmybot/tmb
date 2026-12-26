@@ -7,7 +7,7 @@ import type { ActivityProbe, CommandPlans, QuestionUi } from "../session/index.t
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownOptions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type ShownQuestions, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { currentInput, currentToolName } from "./former-names.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
@@ -154,8 +154,8 @@ export class ToolSession {
   private store: Store | null = null;
   /** The `sessions` row of each host session id a call named, once a call has found or opened it. */
   private readonly sessionIds = new Map<string, string>();
-  /** The options of the questions last shown, for the numbers in an answer. */
-  private readonly shownOptions: ShownOptions = new Map();
+  /** How the questions were last shown, for the numbers in an answer. */
+  private readonly shownQuestions: ShownQuestions = new Map();
 
   constructor(
     readonly projectDir: string,
@@ -289,7 +289,7 @@ export class ToolSession {
         remoteIssues: this.remoteIssues,
         readRemoteIssue: this.readRemoteIssue,
         questionUi: this.questionUi,
-        shownOptions: this.shownOptions,
+        shownQuestions: this.shownQuestions,
         commandPlans: this.commandPlans,
         modelAdvice: this.modelAdvice,
         host: this.host,

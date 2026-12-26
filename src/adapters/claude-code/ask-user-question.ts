@@ -1,6 +1,6 @@
 // "Ask the Human" on Claude Code: a questionnaire laid out as the cards its AskUserQuestion tool
 // takes, and that tool's answers read back by question. The tool's limits live in host.ts.
-import { AnswerError, type Answers, foundSentence, type Question, type Questionnaire, type QuestionOption, type QuestionUi, refusedAnswer } from "../../engine/index.ts";
+import { AnswerError, type Answers, foundSentence, joinedLabels, type Question, type Questionnaire, type QuestionOption, type QuestionUi, refusedAnswer } from "../../engine/index.ts";
 import { ASK_TOOL } from "./host.ts";
 
 /** One option of a card's question, as AskUserQuestion takes it. */
@@ -89,7 +89,7 @@ function layOutParts(questionnaire: Questionnaire): { parts: Part[]; typed: { id
   return { parts, typed };
 }
 
-/** What the Human picked in one part of `question`: the labels, as the tool gives them or as a list. */
+/** What the Human picked in one part of `question`: the labels, as the tool gives them, joined with commas in a pick-several question, or as a list. */
 function picked(question: Question, part: Part, given: unknown): string[] {
   const texts = Array.isArray(given) ? given : [given];
   return texts.flatMap((text) => {
@@ -97,17 +97,6 @@ function picked(question: Question, part: Part, given: unknown): string[] {
     const known = (label: string) => part.labelled.some((each) => each.label.toLowerCase() === label.trim().toLowerCase()) || label.trim().toLowerCase() === NOT_HERE.toLowerCase();
     return part.card.multiSelect && !known(text) ? (joinedLabels(text, known) ?? [text]) : [text];
   });
-}
-
-/** The labels a text joins, as the tool joins those picked in a pick-several question with commas, though a label may hold a comma too; null when it is no such text. */
-function joinedLabels(text: string, known: (label: string) => boolean): string[] | null {
-  if (known(text)) return [text];
-  for (let comma = text.lastIndexOf(","); comma > 0; comma = text.lastIndexOf(",", comma - 1)) {
-    if (!known(text.slice(0, comma))) continue;
-    const rest = joinedLabels(text.slice(comma + 1), known);
-    if (rest !== null) return [text.slice(0, comma), ...rest];
-  }
-  return null;
 }
 
 /**

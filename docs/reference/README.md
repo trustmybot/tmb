@@ -158,7 +158,7 @@ When a planner's session starts and the base branch or the checks is empty, the 
 | Tool | Does |
 |---|---|
 | `settings_questions` | The onboarding questions as one document: [the account](../flows/2_ONBOARD.md#the-account-is-proposed-from-ghs-login), [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-users-choice), [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question), [the issue lists](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), each role's model and [how each host is billed](../flows/2_ONBOARD.md#how-each-host-is-billed-is-asked-once), with tmb's recommendation for each but the billing and the account when several logins are known, and the values it recommends for the settings that get no card |
-| `settings_answer` | Stores your answers, all or none, and says when another question follows. An answer is an option's label, its value or its number |
+| `settings_answer` | Stores your answers, all or none, and says when another question follows. An answer is an option's label or its value; [a number counts only from the numbered text](../architecture/COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none) |
 | `settings_get`, `settings_set` | Read the settings and what tmb found; set one, the planner's alone |
 
 With several sessions at work, you can give one an area in your own words, such as "you own Dashboard". The planner records it with `settings_set` as `session_areas`, a list of labels such as `["area/dashboard"]`; it replaces that session's list, and `[]` gives the areas up. That session's start then lists those areas' open issues first, and keeps them through a compaction, a resume and a restart. A session after `/clear` is new and owns none. It is refused for a label no list holds and no issue carries, and in an unattended run. `settings_get` shows `session_areas` when the session owns some.
@@ -306,7 +306,7 @@ When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public
 | `DO_NOT_TRACK=1` | The same. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo, to try the two routes on a fork. |
 
-The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are the planner's alone and are refused while the program is off. `feedback_draft` gives the question `tmb feedback` asks, as a card or as numbered text, and `feedback_send` is refused unless it carries your answer to it. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
+The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are the planner's alone and are refused while the program is off. `feedback_draft` gives the question `tmb feedback` asks, as a card or as numbered text, and `feedback_send` is refused unless it carries your answer to it; a number is no answer to a card. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
 
 ## How the planner explains
 

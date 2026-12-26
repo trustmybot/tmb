@@ -1,6 +1,6 @@
 // A questionnaire as plain text with numbered options, for a session with no question UI, and the
 // numbers of that text read back as the options they stand for.
-import { foundSentence, namesOption, type Question, type Questionnaire, type QuestionOption } from "./questionnaire.ts";
+import { AnswerError, foundSentence, namesOption, type Question, type Questionnaire, type QuestionOption, refusedAnswer } from "./questionnaire.ts";
 
 /** A questionnaire to show as text: what to do with it, the text, and each question's id by its sentence. */
 export type TextLayout = { how: string; text: string; ids: Record<string, string> };
@@ -44,22 +44,61 @@ export function askAsText(questionnaire: Questionnaire): TextLayout {
 }
 
 const NUMBER = /^\d+$/;
-const NUMBERS = /^\d+(\s*,\s*\d+)+$/;
+
+/** The labels a text joins with commas, though a label may hold a comma too; null when `known` does not know them all. */
+export function joinedLabels(text: string, known: (label: string) => boolean): string[] | null {
+  if (known(text)) return [text];
+  for (let comma = text.lastIndexOf(","); comma > 0; comma = text.lastIndexOf(",", comma - 1)) {
+    if (!known(text.slice(0, comma))) continue;
+    const rest = joinedLabels(text.slice(comma + 1), known);
+    if (rest !== null) return [text.slice(0, comma), ...rest];
+  }
+  return null;
+}
+
+/** Whether a text is a number that picks one of `count` options, right or wrong: where the question takes typed text, a number past them is that text. */
+function isPick(question: Question, text: string, count: number): boolean {
+  return NUMBER.test(text.trim()) && !namesOption(question, text) && (question.other === null || (Number(text) >= 1 && Number(text) <= count));
+}
+
+function holdsPick(question: Question, text: string, count: number): boolean {
+  return !namesOption(question, text) && text.split(",").some((part) => isPick(question, part, count));
+}
+
+const asText = (item: unknown): unknown => (typeof item === "number" ? String(item) : item);
 
 /**
- * An answer with each option's number replaced by the option's value; `values` are the options' values
- * in the order they were shown. A number is left as it is when an option's own value or label is that
- * text, or when no option has it.
+ * An answer to a question shown as numbered text, with each option's number replaced by the option's
+ * value; `values` are the options' values in the order they were shown. A number is left as it is when
+ * an option's own value or label is that text, or when no option has it. Throws AnswerError for a
+ * number among typed text.
  */
 export function numbersAsValues(question: Question, given: unknown, values: readonly string[] = question.options.map((option) => option.value)): unknown {
-  const one = (item: unknown): unknown => {
-    const text = typeof item === "number" ? String(item) : item;
-    if (typeof text !== "string" || !NUMBER.test(text.trim()) || namesOption(question, text)) return text;
-    return values[Number(text) - 1] ?? text;
+  const picks = (text: string) => isPick(question, text, values.length);
+  const several = (item: unknown): unknown[] => {
+    const text = asText(item);
+    if (typeof text !== "string" || !holdsPick(question, text, values.length)) return [text];
+    const parts = joinedLabels(text, (part) => picks(part) || namesOption(question, part));
+    if (parts !== null) return parts.map((part) => (picks(part) ? values[Number(part) - 1] : undefined) ?? part.trim());
+    if (question.other !== null) throw refusedAnswer(question);
+    return [text];
   };
-  const several = (item: unknown): unknown[] =>
-    question.kind === "pick_several" && typeof item === "string" && NUMBERS.test(item.trim()) && !namesOption(question, item) ? item.split(",").map((part) => one(part.trim())) : [one(item)];
   if (Array.isArray(given)) return given.flatMap(several);
   const read = several(given);
   return read.length === 1 ? read[0] : read;
+}
+
+/** The refusal of a number that stands for no option the session showed under it. */
+export function refusedNumber(question: Question): AnswerError {
+  const { message } = refusedAnswer(question, "a number counts only when the question was last shown as numbered text, and only one that text has, so what was given is not an answer to");
+  return new AnswerError(`${message} Answer with an option's label, as the user names it, or ask the user again with as_text.`);
+}
+
+/** An answer to a question not last shown as numbered text, as it was given. Throws AnswerError for one that holds a number that may be meant as a pick. */
+export function withoutNumbers(question: Question, given: unknown): unknown {
+  for (const item of Array.isArray(given) ? given : [given]) {
+    const text = asText(item);
+    if (typeof text === "string" && holdsPick(question, text, question.options.length)) throw refusedNumber(question);
+  }
+  return given;
 }
