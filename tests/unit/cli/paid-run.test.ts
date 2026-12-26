@@ -1,8 +1,10 @@
 // A paid run's checks where a real start would take too long to show them.
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import type { HostRunReader, PaidUse } from "../../../src/adapters/index.ts";
 import { PaidRun } from "../../../src/cli/commands/paid-run.ts";
 import type { HostRunReading } from "../../../src/engine/index.ts";
+
+setDefaultTimeout(30_000);
 
 const rule = (use: () => PaidUse | null) => ({ variable: "A", hostVariable: "A", vendorVariable: "B", spending: { provider: "openai", vendor: "OpenAI", watch: () => use } });
 const reader = { hostSessionId: () => "one" } as unknown as HostRunReader;

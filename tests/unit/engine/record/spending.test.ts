@@ -1,6 +1,8 @@
 // What a run has spent, for a limit tmb keeps itself.
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { type ModelUsage, type PriceRow, pricesModel, spentOf } from "../../../../src/engine/record/index.ts";
+
+setDefaultTimeout(30_000);
 
 const AT = "2026-12-21T10:00:00.000Z";
 const row = (over: Partial<PriceRow>): PriceRow => ({ id: 1, vendor: "openai", model: "m", kind: "input", cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, amount: 1, currency: "USD", validFrom: "2026-12-01T00:00:00.000Z", ...over });

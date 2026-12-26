@@ -15,7 +15,7 @@ import { executableIn } from "../../lib/stand-in-process.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 useTaskProject();
 isolateCodexHome();
 

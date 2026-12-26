@@ -42,6 +42,7 @@ const DRAIN_MS = 2_000;
 const NOT_STARTED = 1;
 /** How long a host told to end may take before it is killed: until then it may still spend on the wrong account. */
 const END_GRACE_MS = 3_000;
+
 /** The user's own API key for one start, and how its host takes it. */
 type PaidStart = { readonly key: string; readonly rule: ApiKeyRule };
 
