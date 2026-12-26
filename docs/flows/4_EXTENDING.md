@@ -2,7 +2,7 @@
 
 What a project adds to its team: skills, published extensions, created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
 
-tmb ships four agent roles, planner, worker, reviewer and curator, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the rest of published extensions (trustmybot/tmb#112): registry search, tool servers and host plugins.
+tmb ships four agent roles, planner, worker, reviewer and curator, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the rest of published extensions: registry search, tool servers and host plugins.
 
 ```mermaid
 flowchart LR

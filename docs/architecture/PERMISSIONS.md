@@ -24,7 +24,7 @@ flowchart LR
 | `project.purge` | Remove the wiring and delete the record for good | ✓ | | | | |
 | `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | | |
 | `permissions.manage` | Grant or revoke a role's permissions | ✓ | ✓ | | | |
-| `extension.install`, `extension.remove` | Install a project skill or a published skill from git and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-users-approval)). Planned for the registry, tool servers and host plugins (trustmybot/tmb#112) | ✓ | | | | |
+| `extension.install`, `extension.remove` | Install a project skill or a published skill from git and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-users-approval)). Planned for the registry, tool servers and host plugins | ✓ | | | | |
 | `session.rename` | Give a planner session another address, with `tmb session rename` after a typed yes | ✓ | | | | |
 | `feature.waive` | Waive a review, with `tmb feature waive` after a typed yes; an agent's `feature_waive` is refused, and no role is granted it | ✓ | | | | |
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.abandon`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | | |
