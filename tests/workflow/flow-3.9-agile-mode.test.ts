@@ -48,11 +48,11 @@ describe("the review of a feature branch", () => {
 
       // 2. The reviewer fails the tip.
       expect(startSubagent(project, "reviewer", `${brief.reviewLine}\nReview the branch.`)).toBeNull();
-      expect(await callRefused(client, "feature_review", { feature: "feat/greet", commit: firstTip, verdict: "fail", role: "reviewer" })).toContain(
+      expect(await callRefused(client, "feature_review", { feature: "feat/greet", commit: firstTip, verdict: "fail", checklist: doneMarks(brief.checklist), role: "reviewer" })).toContain(
         "at least one blocking finding",
       );
       expect(
-        await callRefused(client, "feature_review", { feature: "feat/greet", commit: firstTip, verdict: "pass", blocking: ["x"], role: "reviewer" }),
+        await callRefused(client, "feature_review", { feature: "feat/greet", commit: firstTip, verdict: "pass", blocking: ["x"], checklist: doneMarks(brief.checklist), role: "reviewer" }),
       ).toContain("names no blocking finding");
       const failed = await callJson(client, "feature_review", { ...verdict, notes: ["consider a default name"], checklist: doneMarks(brief.checklist), role: "reviewer" });
       expect(failed).toMatchObject({ covered: false, review: { verdict: "fail", commit: firstTip } });
