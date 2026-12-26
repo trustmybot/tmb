@@ -1,5 +1,5 @@
-// A task wherever a page lists tasks: the word Task, its title, its state as icon and word, then the facts the
-// record holds, which stand under the title when the row is too narrow for both. Medium is an entry that opens; small is the title and state alone.
+// A task wherever a page lists tasks: the word Task, its title, its state as icon and word, then on their own
+// line below it the facts the record holds. Medium is an entry that opens; small is the title and state alone.
 import { FileIcon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { LinkedTask, PullRequestTask } from '../api/index.ts';
@@ -8,7 +8,7 @@ import { TaskAmount } from './amounts.tsx';
 import { Avatar } from './Avatar.tsx';
 import { Badge } from './Badge.tsx';
 import { durationText, ENTITY_LINK, hrefFor, Sha } from './columns.tsx';
-import { EntryRow, hostAndModel, MARKER, MarkerTile, TITLE_LINE } from './EntryRow.tsx';
+import { EntryRow, hostAndModel, MARKER, MarkerTile } from './EntryRow.tsx';
 import { Facts } from './Facts.tsx';
 import { hostWords } from './hosts.ts';
 import { TaskTokens } from './usage.tsx';
@@ -19,12 +19,13 @@ const taskName = (task: LinkedTask) => task.title || `Task ${task.id}`;
 
 function TaskHead({ task, wraps = false }: { task: LinkedTask; wraps?: boolean }) {
   const name = taskName(task);
+  const badge = task.state ? <Badge value={task.state} /> : null;
   return (
     <>
       <a href={hrefFor('task', task.id)} title={name} className={`${ENTITY_LINK} min-w-0 ${wraps ? 'line-clamp-2 break-words' : 'truncate'} font-semibold`} onClick={(e) => e.stopPropagation()}>
         {name}
       </a>
-      {task.state ? <Badge value={task.state} /> : null}
+      {badge && wraps ? <span className="ml-auto inline-flex shrink-0">{badge}</span> : badge}
     </>
   );
 }
@@ -59,8 +60,8 @@ export function TaskRow({ task, work, rail = false, children }: TaskRowProps) {
       rail={rail}
       marker={task.kind === DOCS_KIND ? <MarkerTile icon={FileIcon} /> : <Avatar author="worker" size={MARKER.avatar} />}
       summary={
-        <span data-task-line className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span data-title-line className={TITLE_LINE}>
+        <span data-task-line className="flex min-w-0 flex-1 flex-col gap-y-0.5">
+          <span data-title-line className="flex min-w-0 items-center gap-2">
             <span data-entry-kind className={`shrink-0 font-semibold ${FACTS}`}>Task</span>
             <TaskHead task={task} wraps />
           </span>

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { AmountTotal, Row, ShownAmount, TaskAmountTotal } from '../api/index.ts';
 import { AMOUNT_SOURCES_HELP, ESTIMATE_MARK, estimatesIn, REPORTED_BY_VENDOR, runSourceWords, sumSourceWords } from './amountSource.ts';
 import type { Column } from './DataTable.tsx';
+import { LeftOut } from './usage.tsx';
 
 const MONEY = 'font-mono text-xs tabular-nums';
 
@@ -34,8 +35,8 @@ const EstimateMark = () => (
   </span>
 );
 
-/** Each currency's total beside the next, never added, then in words what it leaves out; nothing when nothing was priced. */
-function AmountFigure({ totals, estimate, notes, stacked, inline = false, title }: { totals: AmountTotal[]; estimate: boolean; notes: string[]; stacked: boolean; inline?: boolean; title: string[] }) {
+/** Each currency's total beside the next, never added, then in words whose figure it is, when not tmb's, and what it leaves out; nothing when nothing was priced. */
+function AmountFigure({ totals, estimate, origin, leftOut, stacked, inline = false, title }: { totals: AmountTotal[]; estimate: boolean; origin?: string; leftOut: string[]; stacked: boolean; inline?: boolean; title: string[] }) {
   if (totals.length === 0) return null;
   return (
     <span data-amount title={amountTitle(totals, title)} className={inline ? undefined : stacked ? 'inline-flex max-w-32 flex-col items-end whitespace-normal' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>
@@ -51,7 +52,8 @@ function AmountFigure({ totals, estimate, notes, stacked, inline = false, title 
           ))}
         </span>
       ))}
-      {notes.length > 0 ? <span className="text-xs text-fg-muted">{notes.join(', ')}</span> : null}
+      {origin ? <span className="text-xs text-fg-muted">{origin}</span> : null}
+      {leftOut.length > 0 ? <LeftOut stacked={stacked}>{leftOut.join(', ')}</LeftOut> : null}
     </span>
   );
 }
@@ -78,7 +80,8 @@ export function RunAmount({ amount, stacked = false }: { amount: ShownAmount; st
     <AmountFigure
       totals={ofVendor ? [vendorTotal(vendorReported)] : totals}
       estimate={source === 'estimate'}
-      notes={ofVendor ? [REPORTED_BY_VENDOR] : partial ? ['partial'] : []}
+      origin={ofVendor ? REPORTED_BY_VENDOR : undefined}
+      leftOut={partial && !ofVendor ? ['partial'] : []}
       stacked={stacked}
       title={[runSourceWords(amount) ?? '', ...gaps.map(gapText)].filter(Boolean)}
     />
@@ -100,7 +103,7 @@ export const moneyFormat = (currency: string) => (value: number) => moneyText({ 
 export function TaskAmount({ amount, stacked = false, inline = false }: { amount: TaskAmountTotal; stacked?: boolean; inline?: boolean }) {
   const { totals, partial, runs, priced } = amount;
   const left = runs - priced;
-  return <AmountFigure totals={totals} estimate={estimatesIn(amount) > 0} notes={[...(partial ? ['partial'] : []), ...(left > 0 ? [`${priced} of ${runs} runs`, `${left} not priced`] : [])]} stacked={stacked} inline={inline} title={[sumSourceWords(amount) ?? '', ...gapNotes(amount)].filter(Boolean)} />;
+  return <AmountFigure totals={totals} estimate={estimatesIn(amount) > 0} leftOut={[...(partial ? ['partial'] : []), ...(left > 0 ? [`${priced} of ${runs} runs`, `${left} not priced`] : [])]} stacked={stacked} inline={inline} title={[sumSourceWords(amount) ?? '', ...gapNotes(amount)].filter(Boolean)} />;
 }
 
 /** The same in a list's cell, or "not priced" when none of the runs is. */

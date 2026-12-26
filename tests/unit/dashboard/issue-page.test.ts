@@ -41,8 +41,8 @@ function mirrored(fields: Record<string, unknown>): string {
   return store.mirror.createMirrored(SYNCER, "issue", { title: "The goal", body: "", repo_id: store.registerRepo(HUMAN, null), state: "open", remote: REMOTE, remote_id: "I5", remote_url: `https://${REMOTE}/issues/5`, ...fields });
 }
 
-function page(id: string): string {
-  const detail = { ...queries.issueDetail(id), changed_on_remote: [] };
+function page(id: string, fields: Record<string, unknown> = {}): string {
+  const detail = { ...queries.issueDetail(id), changed_on_remote: [], ...fields };
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(IssuePage, { id, detail })));
 }
 
@@ -136,6 +136,17 @@ describe("an issue's tasks", () => {
     expect(folded).toContain(`href="#/tasks/${first}"`);
     expect(section).not.toMatch(/<details open/);
     expect(totalOf(section)).toBe("1 of 2 done · 1 abandoned");
+  });
+
+  test("are headed by their figures, each with what it leaves out in brackets after it, and none where it leaves nothing out", () => {
+    const id = mirrored({});
+    task(id, "Waits");
+    const headedBy = (left: { notMeasured: number; priced: number }) => {
+      const tasks_usage = { tokens: { total: 12_000_000, runs: 2, notMeasured: left.notMeasured }, amount: { totals: [{ currency: "USD", low: 10.43, high: 10.43 }], partial: false, runs: 2, priced: left.priced, estimates: 1 } };
+      return totalOf(container(page(id, { tasks_usage }), "Tasks")).replaceAll(/\s+/g, " ");
+    };
+    expect(headedBy({ notMeasured: 1, priced: 1 })).toBe("0 of 1 done · 12M tokens (1 of 2 runs not measured) · USD 10.43 est. estimate (1 of 2 runs, 1 not priced)");
+    expect(headedBy({ notMeasured: 0, priced: 2 })).toBe("0 of 1 done · 12M tokens · USD 10.43 est. estimate");
   });
 
   test("with none, it says so", () => {

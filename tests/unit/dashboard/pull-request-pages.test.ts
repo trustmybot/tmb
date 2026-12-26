@@ -357,17 +357,17 @@ describe("a pull request's issues and tasks", () => {
     expect(withShare({ elsewhere: [], in_no_pull_request: 0 })).not.toContain("data-ships-elsewhere");
   });
 
-  test("a row's title takes up to two lines and its facts wrap and are never cut, under the title when the row is too narrow for both", () => {
+  test("a row's title takes the full width, up to two lines, with the state at its right end, and its facts wrap on their own line below it and are never cut, with few facts too", () => {
     const row = /<summary[^>]*>.*?<\/summary>/s.exec(container(page(ids.branch), "Tasks"))![0];
     const classesOf = (pattern: RegExp) => pattern.exec(row)![1]!.split(" ");
-    expect(classesOf(/<span data-task-line="true" class="([^"]*)"/)).toEqual(expect.arrayContaining(["flex", "flex-wrap", "min-w-0", "flex-1"]));
-    expect(classesOf(/<span data-title-line="true" class="([^"]*)"/)).toEqual(expect.arrayContaining(["min-w-0", "grow", "basis-1/2"]));
+    expect(classesOf(/<span data-task-line="true" class="([^"]*)"/)).toEqual(expect.arrayContaining(["flex", "flex-col", "min-w-0", "flex-1"]));
+    expect(row).toMatch(/<span class="[^"]*\bml-auto\b[^"]*"><span data-status-tone="[^"]*".*?<\/span><\/span><\/span><span data-task-facts="true"/);
     expect(classesOf(/<a href="#\/tasks\/[^"]*" title="[^"]*" class="([^"]*)"/)).toContain("line-clamp-2");
     expect(row.slice(row.indexOf("data-task-facts"))).not.toMatch(/truncate|overflow-hidden|line-clamp/);
     const [task] = queries.pullRequestDetail(ids.branch)!.tasks;
     const partlyPriced = { totals: [{ currency: "USD", low: 3.71, high: 3.71 }], partial: false, runs: 5, priced: 2, estimates: 1 };
     const priced = renderToStaticMarkup(createElement(TaskRow, { task: { ...task!, amount: partlyPriced }, work: null }));
-    expect(textOf(priced).replaceAll("\u00a0", " ")).toContain("USD 3.71 est. estimate 2 of 5 runs, 3 not priced");
+    expect(textOf(priced).replaceAll("\u00a0", " ")).toContain("USD 3.71 est. estimate (2 of 5 runs, 3 not priced)");
     expect(priced).toContain("An estimate: 1 of 2 priced runs is an estimate");
   });
 
