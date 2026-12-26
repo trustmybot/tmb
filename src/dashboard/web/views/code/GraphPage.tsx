@@ -1,18 +1,19 @@
 // The Code Graph: one graph from the areas to a concept to a function. The address names the level, the
 // deepest one it names, and the path to it, so a reload and the browser's back button show it again.
 import { useState } from 'react';
-import { useApi } from '../../api/index.ts';
+import { useApi, useGraphUpdates } from '../../api/index.ts';
 import { useListParams } from '../../shared/index.ts';
 import { functionAddress, graphAddress } from './address.ts';
 import { AreaLevel } from './AreaLevel.tsx';
 import { conceptPath, ConceptLevel } from './ConceptLevel.tsx';
 import { FileLevel, filePath } from './FileLevel.tsx';
 import { FunctionLevel, functionPath } from './FunctionLevel.tsx';
-import { GraphLoading } from './GraphBuild.tsx';
+import { GraphLoading, ofRepo } from './GraphBuild.tsx';
 import { GraphTop } from './GraphTop.tsx';
 import { ClosestNames, closestNames } from './knowledge.tsx';
 import { MapLevel } from './MapLevel.tsx';
 import { areaRead, AT_MAP, conceptRead, functionRead, type GraphAddress, GraphFooter, type GraphPath, GraphPathNav, graphQuery, pathHref, pathOf } from './navigation.tsx';
+import { UpdateButton, UpdateEnd } from './UpdateButton.tsx';
 import type { AreaData, AreaMapData, Base, ConceptData, FileData, FunctionData } from './types.ts';
 
 type Level =
@@ -53,6 +54,7 @@ export function GraphPage({ repo }: { repo: string | null }) {
   const at = graphAddress(params);
   const named = readOf(at, repo);
   const q = useApi<Level['data']>(named?.read ?? '', { enabled: named !== null });
+  const update = ofRepo(useGraphUpdates(), repo);
   const [last, setLast] = useState<{ shown: Shown; params: URLSearchParams } | null>(null);
   const isAnswered = named !== null && q.data !== undefined;
   const answered = isAnswered ? { shown: { ...named, at, data: q.data } as Shown, params } : null;
@@ -65,12 +67,13 @@ export function GraphPage({ repo }: { repo: string | null }) {
   const inside = shown !== undefined && q.error === null && shown.kind === 'function' && shown.data.unnamed ? shown.data.name : undefined;
   return (
     <>
-      <GraphTop repo={repo}>
+      <GraphTop repo={repo} action={<UpdateButton update={update} stale={shown?.kind === 'map' && q.error === null ? shown.data.toUpdate : null} repo={repo} />}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
           <GraphPathNav path={shown === undefined || q.error !== null ? pathNamed(at) : pathShown(shown)} inside={inside} />
           {isLoading && shown !== undefined && <span role="status" className="text-xs text-fg-muted">Loading the next level…</span>}
         </div>
       </GraphTop>
+      <UpdateEnd update={update} />
       {closest !== null ? (
         <p role="status" className="text-sm text-fg-muted wrap-anywhere">
           <ClosestNames message={q.error!.message} closest={closest} hrefOf={(name) => pathHref({ ...AT_MAP, [named.kind]: name })} />

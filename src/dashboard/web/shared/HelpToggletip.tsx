@@ -1,6 +1,6 @@
 // Forked from Primer CSS Popover (github.com/primer/css, MIT), rebuilt as a toggletip on tmb's glass control and popover without Primer CSS.
 import { QuestionIcon } from '@primer/octicons-react';
-import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 
 export const HOVER_OPEN_MS = 150;
 export const HOVER_GRACE_MS = 200;
@@ -50,16 +50,23 @@ export function helpTransition(state: HelpState, event: HelpEvent): HelpState {
 const TRIGGER =
   'tmb-control relative z-10 inline-flex size-5 cursor-pointer items-center justify-center rounded-chip text-fg-muted transition-colors hover:border-(--tmb-line-strong) hover:text-fg aria-expanded:border-(--tmb-line-strong) aria-expanded:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
+const WORD_TRIGGER =
+  'cursor-pointer rounded-sm underline decoration-dotted underline-offset-4 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)';
+
 const PANEL =
   'z-20 space-y-2 rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-4 text-left text-sm text-fg shadow-(--shadow-floating-small) transition-[opacity,visibility] duration-[120ms] motion-reduce:transition-none max-sm:fixed max-sm:inset-x-3 max-sm:max-h-[60vh] max-sm:overflow-y-auto sm:absolute sm:top-full sm:mt-1 sm:w-max sm:max-w-[22rem]';
 
 const now = () => performance.now();
 
-/** Explains one word on a card: a small trigger beside it, named "About" the word, whose panel opens below. */
-export function HelpToggletip({ term, text }: { term: string; text: string }) {
+/**
+ * Explains one word: by a small trigger beside it, named "About" the word, or by the word itself, `children`,
+ * with a dotted line under it and the text as its description. The panel opens below.
+ */
+export function HelpToggletip({ term, text, children }: { term: string; text: string; children?: ReactNode }) {
   const id = useId();
   const panelId = `${id}-panel`;
   const headingId = `${id}-heading`;
+  const isWord = children !== undefined;
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const restoring = useRef(false);
@@ -114,30 +121,27 @@ export function HelpToggletip({ term, text }: { term: string; text: string }) {
       <button
         ref={trigger}
         type="button"
-        className={TRIGGER}
-        aria-label={`About ${term}`}
-        aria-expanded={state.open}
-        aria-controls={panelId}
+        className={isWord ? WORD_TRIGGER : TRIGGER}
+        {...(isWord ? { 'aria-describedby': panelId } : { 'aria-label': `About ${term}`, 'aria-expanded': state.open, 'aria-controls': panelId })}
         onFocus={() => {
           if (!restoring.current) dispatch({ type: 'focus' });
         }}
         onClick={() => dispatch({ type: 'click' })}
       >
-        <QuestionIcon size={12} aria-hidden="true" />
+        {children ?? <QuestionIcon size={12} aria-hidden="true" />}
       </button>
       <div
         id={panelId}
         data-scrollspy-skip=""
-        role="region"
-        aria-labelledby={headingId}
+        {...(isWord ? { role: 'tooltip' } : { role: 'region', 'aria-labelledby': headingId })}
         // A press inside keeps the panel open once the pointer leaves.
         onPointerDown={() => {
           if (!current.current.pinned) dispatch({ type: 'click' });
         }}
         className={`${PANEL} font-normal sm:left-0 ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}
       >
-        <h2 id={headingId} className="text-sm font-semibold">{term}</h2>
-        <p className="text-fg-muted">{text}</p>
+        {!isWord && <h2 id={headingId} className="text-sm font-semibold">{term}</h2>}
+        <p className={isWord ? '' : 'text-fg-muted'}>{text}</p>
       </div>
     </div>
   );
