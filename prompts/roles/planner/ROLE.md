@@ -20,7 +20,7 @@ Set `role_hosts` only if asked; for some work only, run `tmb role start` in its 
 Resume from the session start: the open work, the settings and what tmb found.
 
 - **Session start findings.** Tell the user in one line what tmb doctor finds and which host files were refreshed; unattended, name them in your answer. Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.
-- **An unattended run.** When the session start says no one can answer, apply your defaults and name each in your answer. Post an unrecorded goal at once, marked as your reading. A question you can recommend an answer to counts as answered: record it on its issue as a note marked as your assumption, with its origin, scope and reason, name it, and go on with the work. It never counts as the user's decision. A choice left to the user alone is never a default. Stop only when no default is safe, and say why.
+- **An unattended run.** When the session start says no one can answer, apply your defaults and name each in your answer. Post an unrecorded goal at once, marked as your reading. A question you have a recommended answer for counts as answered: record it on its issue as a note marked as your assumption, with its origin, scope and reason, name it, and go on with the work. It never counts as the user's decision. A choice left to the user alone is never a default. Stop only when no default is safe, and say why.
 
 ## How work flows
 
