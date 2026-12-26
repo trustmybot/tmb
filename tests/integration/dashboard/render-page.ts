@@ -13,6 +13,7 @@
 // fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { DEADLINE_MS, settledPage, turn } from "./settled.ts";
 
 export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[]; keys?: { selector: string; pressed: string[] } };
 export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; links: { name: string; href: string }[]; reads: string[]; hash: string; scrolledTo: string[] };
@@ -32,16 +33,12 @@ async function main(): Promise<void> {
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;
   const reads: string[] = [];
-  let readsPending = 0;
   const pageFetch = globalThis.fetch;
   globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     reads.push(url);
     if (failing.some((fragment) => url.includes(fragment))) return Promise.resolve(new Response("{}", { status: 500 }));
-    readsPending += 1;
-    return pageFetch(input, init).finally(() => {
-      readsPending -= 1;
-    });
+    return pageFetch(input, init);
   }) as typeof fetch;
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
   const app = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "App.tsx");
@@ -51,8 +48,10 @@ async function main(): Promise<void> {
   dom.document.body.appendChild(root);
   // The whole body, as a menu opens beside the page's root.
   const page = dom.document.body;
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  // A read that fails is asked for again as often as in the product, which sets the count of each read, and at once.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0, staleTime: Infinity } } });
   createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
+  const settle = settledPage(page, client);
   const out: RenderedStep[] = [];
   let scrolledTo: Found[] = [];
   (globalThis as unknown as { Element: { prototype: { scrollIntoView(this: Found): void } } }).Element.prototype.scrollIntoView = function () {
@@ -61,13 +60,13 @@ async function main(): Promise<void> {
   for (const step of steps) {
     scrolledTo = [];
     dom.window.location.hash = step.hash;
-    const deadline = Date.now() + 10_000;
+    const deadline = Date.now() + DEADLINE_MS;
     const shown = async (selector: string): Promise<Field> => {
       for (;;) {
         const field = page.querySelector(selector);
         if (field !== null) return field;
         if (Date.now() > deadline) throw new Error(`${step.hash} never showed ${selector}`);
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await turn();
       }
     };
     for (const selector of step.press ?? []) {
@@ -75,7 +74,7 @@ async function main(): Promise<void> {
       // happy-dom follows no link drawn in an SVG, so its address is opened as a browser would.
       if (pressed.closest("svg") !== null && pressed.getAttribute("href") !== null) dom.window.location.hash = pressed.getAttribute("href")!;
       else pressed.click();
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await settle(deadline);
     }
     for (const { selector, value, pressOutside } of step.fill ?? []) {
       const field = await shown(selector);
@@ -85,25 +84,18 @@ async function main(): Promise<void> {
       field.dispatchEvent(new Event("input", { bubbles: true }));
       if (pressOutside) root.dispatchEvent(new Event("pointerdown", { bubbles: true }));
       else field.blur();
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await settle(deadline);
     }
     for (const key of step.keys?.pressed ?? []) {
       (await shown(step.keys!.selector)).dispatchEvent(new dom.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await settle(deadline);
     }
-    let drawn: string | undefined;
     for (;;) {
+      await settle(deadline);
       const text = page.textContent ?? "";
-      const showsTexts = step.texts.every((t) => text.includes(t));
-      const settled = showsTexts && readsPending === 0 && client.isFetching() === 0;
-      if (settled && drawn === text) break;
-      drawn = settled ? text : undefined;
-      if (Date.now() > deadline) {
-        const missing = step.texts.filter((t) => !text.includes(t));
-        const why = missing.length > 0 ? `never showed ${JSON.stringify(missing)}` : `never settled its reads (${readsPending} pending, ${client.isFetching()} fetching)`;
-        throw new Error(`${step.hash} ${why}; it shows: ${text.slice(0, 1500)}`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      const missing = step.texts.filter((t) => !text.includes(t));
+      if (missing.length === 0) break;
+      if (Date.now() > deadline) throw new Error(`${step.hash} never showed ${JSON.stringify(missing)}; it shows: ${text.slice(0, 1500)}`);
     }
     const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(page.querySelectorAll(s), (e) => e.textContent ?? "")]));
     const labels = Array.from(page.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");

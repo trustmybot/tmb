@@ -10,6 +10,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { contentOf } from "./manage-card.ts";
+import { DEADLINE_MS, settledPage, turn } from "./settled.ts";
 
 export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string | string[]> } | { recordEditedElsewhere: string } | { holdWrites: true } | { release: "oldest" } | { waitForWrites: number } | { holdReads: string } | { releaseReads: true } | { refuseReads: string; why: string };
 /** `writes` are the changes the page has sent so far, those held included; `running` how many of them have no answer yet; `warnsOnLeave` whether closing the page would ask first. */
@@ -36,6 +37,8 @@ async function main(): Promise<void> {
   const held: (() => void)[] = [];
   let holds = false;
   let reads: { path: string; answer: Promise<Response | null>; release: () => void } | null = null;
+  /** The reads that get no answer for now, by the path their query is kept under. */
+  let unanswered: string[] = [];
   let running = 0;
   const serverFetch = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -54,18 +57,20 @@ async function main(): Promise<void> {
   dom.window.location.hash = hash;
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
-  createRoot(root).render(react.createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, react.createElement(App)));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
+  const settle = settledPage(dom.document.body, client, () => unanswered);
 
   const { page, within } = contentOf(hash, dom.document.body, root);
   const all = (selector: string) => Array.from(page().querySelectorAll(within(selector)));
   const text = (el: El) => (el.textContent ?? "").trim();
   const until = async <T>(what: string, find: () => T | undefined | false | null): Promise<T> => {
-    const deadline = Date.now() + 10_000;
+    const deadline = Date.now() + DEADLINE_MS;
     for (;;) {
       const found = find();
       if (found) return found;
       if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows: ${text(page()).slice(0, 1500)}`);
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      await turn();
     }
   };
   /** A field's name: its aria-label, the label that names it by id, or the one it is in. */
@@ -92,6 +97,7 @@ async function main(): Promise<void> {
       (await until(`the box ${action.tick}`, () => all("label").find((l) => text(l).startsWith(action.tick))?.querySelector("input[type=checkbox]"))).click();
     } else if ("milestoneEditedElsewhere" in action || "issueEditedElsewhere" in action || "recordEditedElsewhere" in action) {
       // The page's poll for a changed record never answers again, so the page is stale at the next action every time.
+      unanswered.push("__version");
       const pageFetch = globalThis.fetch;
       globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => (String(input).endsWith("/api/version") ? new Promise<Response>(() => {}) : pageFetch(input, init))) as typeof fetch;
       if ("recordEditedElsewhere" in action) {
@@ -106,13 +112,18 @@ async function main(): Promise<void> {
     } else if ("holdWrites" in action) holds = true;
     else if ("holdReads" in action) {
       const { promise, resolve } = Promise.withResolvers<null>();
-      reads = { path: action.holdReads, answer: promise, release: () => resolve(null) };
+      unanswered.push(action.holdReads);
+      const release = () => {
+        unanswered = unanswered.filter((path) => path !== action.holdReads);
+        resolve(null);
+      };
+      reads = { path: action.holdReads, answer: promise, release };
     } else if ("releaseReads" in action) reads!.release();
     else if ("refuseReads" in action) reads = { path: action.refuseReads, answer: Promise.resolve(Response.json({ error: "refused", message: action.why }, { status: 400 })), release: () => {} };
     else if ("waitForWrites" in action) await until(`${action.waitForWrites} changes sent`, () => writes.length >= action.waitForWrites);
     else if ("release" in action) (await until("a change held on its way", () => held.shift()))();
     else await until(action.wait, () => text(page()).includes(action.wait));
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await settle();
   };
 
   const views: NewIssueView[] = [];

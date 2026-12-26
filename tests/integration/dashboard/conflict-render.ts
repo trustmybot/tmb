@@ -8,6 +8,7 @@
 // or edits the issue as another tab would; `unseen`, the page's poll for a changed record never answers again, so only what it asks for shows it that edit.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { DEADLINE_MS, settledPage, turn } from "./settled.ts";
 
 export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { focused: string } | { asksTest: string; beforeNextSend?: true } | { otherTabEdits: Record<string, unknown>; unseen?: true };
 export type ConflictView = {
@@ -70,18 +71,20 @@ async function main(): Promise<void> {
   const { body } = dom.document;
   const root = dom.document.createElement("div");
   body.appendChild(root);
-  createRoot(root).render(react.createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, react.createElement(App)));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
+  const settle = settledPage(dom.document.body, client, () => (isPollSilent ? ["__version"] : []));
 
   const text = (el: El | null | undefined) => (el?.textContent ?? "").trim();
   const all = (selector: string, within: El = body) => Array.from(within.querySelectorAll(selector));
   const byAttribute = (attribute: string) => Object.fromEntries(all(`[${attribute}]`).map((el) => [el.getAttribute(attribute) ?? "", text(el)]));
   const until = async <T>(what: string, find: () => T | undefined | false | null): Promise<T> => {
-    const deadline = Date.now() + 10_000;
+    const deadline = Date.now() + DEADLINE_MS;
     for (;;) {
       const found = find();
       if (found) return found;
       if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows: ${text(body).slice(0, 2500)}`);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await turn();
     }
   };
   const focusName = () => dom.document.activeElement?.getAttribute("aria-label") ?? text(dom.document.activeElement);
@@ -104,7 +107,7 @@ async function main(): Promise<void> {
     } else if ("shows" in step) await until(`${step.shows} with ${step.text ?? "any text"}`, () => all(step.shows).some((el) => text(el).includes(step.text ?? "")));
     else if ("focused" in step) await until(`the focus on ${step.focused}`, () => focusName() === step.focused);
     else await until(`the end of ${step.gone}`, () => body.querySelector(step.gone) === null);
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await settle();
   };
   const view = (): ConflictView => {
     const dialog = body.querySelector("[data-dialog]");
