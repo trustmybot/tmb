@@ -193,7 +193,7 @@ describe("tmb sync prices", () => {
   });
 
   test("a file that cannot be read says why on one line and exits 1", async () => {
-    const { code, lines } = await sync({ prices: { fetch: priceFetch(null) } }, ["prices"]);
+    const { code, lines } = await sync({ prices: { fetch: priceFetch(null), wait: async () => undefined } }, ["prices"]);
     expect(code).toBe(1);
     expect(lines).toEqual([expect.stringMatching(/^prices: not copied: could not read the price file at .*: the answer was 503$/)]);
   });

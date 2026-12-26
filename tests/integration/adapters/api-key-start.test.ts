@@ -311,7 +311,7 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
   });
 
   test.each([
-    [["worker", "LINE", "--host", "codex", "--billing", "api"], 1, "Codex (codex) takes no API key from tmb yet"],
+    [["worker", "LINE", "--host", "antigravity", "--billing", "api"], 1, "Antigravity (antigravity) takes no API key from tmb yet"],
     [["worker", "LINE", "--host", "claude-code", "--billing", "api", "--server", "http://127.0.0.1:9", "--model", "m"], 1, "a local server takes no key"],
     [["worker", "LINE", "--host", "claude-code", "--max-usd", "2"], 1, "--max-usd needs --billing api"],
     [["planner", "--host", "claude-code", "--billing", "api"], 1, "takes no --billing"],
@@ -319,7 +319,7 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     [["worker", "LINE", "--host", "claude-code", "--billing", "api", "--max-usd", "0"], 2, "--max-usd takes a positive number"],
   ] as const)("options that do not fit are refused before the host runs: %p", (args, status, why) => {
     const task = openTask();
-    settings();
+    settings({ host_roles: { "claude-code": "planner", antigravity: "planner" } });
     const ended = start(args.map((arg) => (arg === "LINE" ? `task_id=${task}` : arg)), { session: "paid", lines: [] });
     expect(ended).toMatchObject({ status, stdout: "" });
     expect(ended.stderr).toContain(why);

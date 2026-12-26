@@ -246,10 +246,11 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     const loaded = loadedCodeGraph();
     const codeGraphs = loaded === null ? [] : [loaded];
     const hostSessionId = adapter?.toolServerSessionId?.(runtime.env) ?? null;
+    const named = hostSessionId === null ? {} : { hostSession: { host, id: hostSessionId } };
     if (takeOver === undefined) {
       if (updater.active) updater.tidy();
-      updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors(), codeGraphs, ...(hostSessionId === null ? {} : { hostSession: { host, id: hostSessionId } }) });
-    } else updater.updateSession(pid, { build: takeOver.engineVersion, front: runtime.version, codeGraph: null, codeGraphs, moveError: null, waitReason: null, frontError: null });
+      updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors(), codeGraphs, ...named });
+    } else updater.updateSession(pid, { build: takeOver.engineVersion, front: runtime.version, codeGraph: null, codeGraphs, moveError: null, waitReason: null, frontError: null, ...named });
     const writtenSessions = new Set<string>();
     const onToolCallMeta =
       hostSessionId === null && adapter?.toolCallSessionId !== undefined
