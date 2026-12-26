@@ -609,7 +609,7 @@ stateDiagram-v2
     discarded --> applied: replaced while its own send was on its way, which landed
     discarded --> applied_in_part: the same, and the remote took only a part
     waiting --> applied: the remote took it, or holds it already
-    waiting --> conflict: both sides changed the same, the value is guarded, or the remote refuses it for good
+    waiting --> conflict: both sides changed the same, the value is guarded, the remote refuses it for good, or a new issue owes it and issues left the setting
     waiting --> discarded: the user takes it back, or a newer edit takes its place
     conflict --> discarded: the user keeps the remote's value, or their answer takes its place
 ```
