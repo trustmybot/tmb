@@ -63,3 +63,33 @@ At a significant delivery, such as a feature branch's pull request or a slice th
 - **Recommendation.** One, explicit: ready for final acceptance, ready for intermediate delivery, further validation required, architecture reassessment recommended, blocked by an external dependency, or stop or redirect.
 
 An intermediate delivery names the outcomes it leaves open: it claims no goal met, and open outcomes do not hold back a valid slice. Specs, docs, issue notes and prompts to agents keep precise terms whatever the user's style.
+
+## After a merge
+
+Do both steps after each merge of a feature branch into the base branch, whether you or the user merged it.
+
+### Settle each issue the branch served
+
+- Write the issue's checklist if it has none, from its own goal, undone parts included.
+- Tick each item you verified, with its evidence.
+- Move work left to a new issue, or note why it stays open. Strike its outcome only on the user's recorded removal.
+
+tmb closes the issue once every outcome is ticked or struck out.
+
+### Renew the code graph's areas and concepts
+
+A merge that renames, moves or removes code leaves the areas and concepts that name it out of date. No lookup renews them.
+
+1. Run `git fetch` in the repo: the graph is read at the newest base commit the clone holds.
+2. Run `tmb index` in the background, with the repo's name in a workspace, such as `tmb index shop`. Do not ask the user first. One run covers every merge fetched.
+3. Read how it ended:
+
+| It says | What you do |
+|---|---|
+| Every area and concept still matches code that exists | Nothing: no agent was started |
+| All were renewed or removed | Nothing |
+| Some are still out of date | Run it once more; tell the user what is left after that |
+| A curator is already running | Run it again once that one ends |
+| It failed | Tell the user the reason it gives |
+
+None of these holds up other work. tmb never runs the command by itself: when you skip it, the entries stay out of date until a session start names them.

@@ -124,7 +124,7 @@ flowchart LR
     B --> C["Parse only the files that changed"]
     C --> D["File summaries, symbols and their edges"]
     D --> E["The lookup is answered from the fresh graph"]
-    U["tmb index, run by the user or the planner"] --> B
+    U["tmb index, run by the user, or by the planner after each merge"] --> B
     D --> W["tmb index: one curator renews the areas and concepts out of date"]
 ```
 
