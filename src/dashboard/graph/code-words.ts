@@ -67,7 +67,7 @@ export const LANGUAGES: Readonly<Record<string, Language>> = {
     pages: ["https://perldoc.perl.org/perlsub", "https://perldoc.perl.org/perlclass", "https://perldoc.perl.org/constant"],
     words: { function: perlFunction, global_variable: "Constant" },
   },
-  bash: { pages: ["https://www.gnu.org/software/bash/manual/html_node/Shell-Functions.html"], words: { function: "Function" } },
+  bash: { pages: ["https://tiswww.case.edu/php/chet/bash/bashref.html"], words: { function: "Function" } },
   sql: { pages: ["https://www.postgresql.org/docs/current/sql-commands.html"], words: { function: sqlFunction } },
   css: CSS,
   html: CSS,
