@@ -93,6 +93,8 @@ describe("the wake hook", () => {
 
   test("an ended session is told nothing, and its resume tells what waited", () => {
     createRecord();
+    // With the role in its own hook, as init wires it, the start's text has room for the message.
+    settingsFile.install(project, ["/opt/tmb/bin/tmb"]);
     for (const session of ["s1", "s2"]) answer("session-start", session);
     onRecord((store) => actsOf(store, "s1").request("Run the billing tests"));
     answer("session-end", "s2", ATTENDED, { reason: "exit" });
