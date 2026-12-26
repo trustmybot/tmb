@@ -1,33 +1,29 @@
 import { CommentDiscussionIcon, PaperAirplaneIcon, PersonIcon, StackIcon, VerifiedIcon } from '@primer/octicons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type MessageSession, type MessageThread, type MessageThreadDetail, type MessageThreads, useApi, useApiPages } from '../../api/index.ts';
-import { BackButton, fieldParams, FilterBar, FilteredEmpty, type FilterField, hostWords, type ListField, type ListQuery, Loading, queryHref, type TableSort, useListParams, useListQuery, valueName } from '../../shared/index.ts';
+import { type MessageSession, type MessageThread, type MessageThreadDetail, type MessageThreads, type Row, useApi, useApiPages } from '../../api/index.ts';
+import { BackButton, fieldParams, FilterBar, FilteredEmpty, type FilterField, hostWords, type ListField, type ListQuery, Loading, listValues, queryHref, type TableSort, useListParams, useListQuery, valueName } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
-import { addressWords, KIND_NAME, sessionName, stateName, threadPath } from './looks.tsx';
+import { addressName, KIND_NAME, sessionName, stateName, threadPath } from './looks.tsx';
 import { MessageDialog, type Source } from './MessageDialog.tsx';
 import { Thread } from './Thread.tsx';
 import { ThreadList, UserMessageList } from './ThreadList.tsx';
 import { UserMessage } from './UserMessage.tsx';
 
+/** What the read's value for a session with no address starts with, before its host. */
 const HOST_PREFIX = 'host:';
-/** The value the read takes for a session: its address, or its host while it has none. */
-const sessionValue = ({ address, host }: MessageSession) => address ?? `${HOST_PREFIX}${host}`;
-
-type Offered = MessageThreads['offered'][number];
-const sessionsIn = ({ sessions, to }: Pick<Offered, 'sessions' | 'to'>): MessageSession[] => [...sessions, ...(to === null ? [] : [to])];
 
 const SESSION = 'session';
 const STATES = ['submitted', 'working', 'completed', 'canceled', 'rejected', 'failed', 'active', 'lifted'] as const satisfies readonly MessageThread['state'][];
 
 export const MESSAGE_FILTERS: readonly FilterField[] = [
-  { key: SESSION, label: 'Bro', icon: PersonIcon, values: (row) => sessionsIn(row as Offered).map(sessionValue), name: (value) => (value.startsWith(HOST_PREFIX) ? hostWords(value.slice(HOST_PREFIX.length)) : addressWords(value)) },
+  { key: SESSION, label: 'Bro', icon: PersonIcon, values: listValues('sessions'), name: (value) => (value.startsWith(HOST_PREFIX) ? hostWords(value.slice(HOST_PREFIX.length)) : addressName(value)) },
   { key: 'kind', label: 'Kind', icon: StackIcon, values: ({ kind }) => [String(kind)], name: (value) => KIND_NAME[value as MessageThread['kind']] ?? value, order: Object.keys(KIND_NAME) },
   { key: 'state', label: 'State', icon: VerifiedIcon, values: ({ state }) => [String(state)], name: (value) => ((STATES as readonly string[]).includes(value) ? stateName(value as MessageThread['state']) : value), order: STATES },
 ];
 
 /** The list's query with each session the threads hold under its name, for the menu and the chips; a value they do not hold keeps the filter's own words. */
-function withSessionNames(query: ListQuery, offered: readonly Offered[]): ListQuery {
-  const names = new Map(offered.flatMap(sessionsIn).flatMap((session) => (session.address === null ? [] : [[session.address, sessionName(session)] as const])));
+function withSessionNames(query: ListQuery, sessions: readonly MessageSession[]): ListQuery {
+  const names = new Map(sessions.flatMap((session) => (session.address === null ? [] : [[session.address, sessionName(session)] as const])));
   const nameIn = (field: ListField): ListField => (field.key === SESSION ? { ...field, name: (value: string) => names.get(value) ?? valueName(field, value) } : field);
   const fields = query.fields.map(nameIn);
   return { ...query, fields, narrowing: fields };
@@ -82,7 +78,9 @@ export function MessagesView({ id }: { id: string | undefined }) {
   const pages = list.data?.pages;
   // A thread that changes between two reads moves up, so the next page can hold one already shown.
   const threads = useMemo(() => [...new Map((pages ?? []).flatMap((page) => page.rows).map((thread) => [thread.id, thread])).values()], [pages]);
-  const openId = useOpenThread(id, path, list.isPlaceholderData ? undefined : changedLast([...(pages?.at(-1)?.from_user ?? []), ...threads.slice(0, 1)])?.id);
+  const first = pages?.[0];
+  const offered = useMemo(() => (first?.offered ?? []).flatMap(({ count, ...values }) => Array<Row>(count).fill(values)), [first]);
+  const openId = useOpenThread(id, path, list.isPlaceholderData ? undefined : changedLast([...(first?.from_user ?? []), ...threads.slice(0, 1)])?.id);
   const pane = useRef<HTMLDivElement>(null);
   const shownId = useRef(id);
   useEffect(() => {
@@ -107,7 +105,7 @@ export function MessagesView({ id }: { id: string | undefined }) {
     <div ref={root} tabIndex={-1} className="outline-none">
       <Loading q={list}>
         {({ pages: read }) => {
-          const { total, offered, from_user: fromUser } = read.at(-1)!;
+          const { total, sessions, from_user: fromUser } = read[0]!;
           if (total === 0) {
             return (
               <div className="flex flex-col gap-3">
@@ -116,7 +114,7 @@ export function MessagesView({ id }: { id: string | undefined }) {
               </div>
             );
           }
-          const named = withSessionNames(query, offered);
+          const named = withSessionNames(query, sessions);
           return (
             <div className="tmb-card grid grid-cols-[minmax(0,1fr)] md:grid-cols-[19rem_minmax(0,1fr)]" data-messages="">
               <div
