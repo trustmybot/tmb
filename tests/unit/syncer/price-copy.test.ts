@@ -57,6 +57,29 @@ describe("copyPrices", () => {
     expect(state()).toEqual({ readAt: before(HOUR), triedAt: T0.toISOString(), failure: why, lookedFor: lookedFor("a"), dueFor: [] });
   });
 
+  test("a server error or a lost connection is asked again in the same copy, which stores the prices", async () => {
+    useModel();
+    const lost = (async () => {
+      throw new Error("the connection was closed");
+    }) as unknown as typeof fetch;
+    const answers = [priceFetch(null), lost, priceFetch(null), priceFetch({ prices: [price()] })];
+    const next = ((...args: Parameters<typeof fetch>) => answers.shift()!(...args)) as unknown as typeof fetch;
+    expect(await copyPrices(dir, { now, fetch: next, wait: async () => undefined })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 0 });
+    expect(amounts()).toEqual([3]);
+    expect(state()).toMatchObject({ readAt: T0.toISOString(), failure: null });
+  });
+
+  test("a copy whose every ask fails ends after four, changes no price and notes the last reason", async () => {
+    useModel();
+    await copyPrices(dir, { now: () => new Date(before(HOUR)), fetch: priceFetch({ prices: [price()] }) });
+    let asks = 0;
+    const down = (async () => new Response("down", { status: ++asks < 4 ? 500 : 503 })) as unknown as typeof fetch;
+    const why = expect.stringMatching(/: the answer was 503$/);
+    expect(await copyPrices(dir, { now, fetch: down, wait: async () => undefined })).toEqual({ ok: false, why });
+    expect({ asks, amounts: amounts() }).toEqual({ asks: 4, amounts: [3] });
+    expect(state()).toEqual({ readAt: before(HOUR), triedAt: T0.toISOString(), failure: why, lookedFor: lookedFor("a"), dueFor: [] });
+  });
+
   test("splits older usage before the file is read, so its model's prices come in, and searches for each once", async () => {
     const [found, lost] = [olderRun(5), olderRun(6)];
     forgetAmounts(dbPath());
@@ -117,7 +140,7 @@ describe("copyPrices", () => {
       throw new Error("broken");
     };
     const why = expect.stringContaining("could not read the price file");
-    expect(await copyPrices(dir, { now, fetch: priceFetch(null), splitsOf })).toEqual({ ok: false, why });
+    expect(await copyPrices(dir, { now, fetch: priceFetch(null), wait: async () => undefined, splitsOf })).toEqual({ ok: false, why });
     expect(state()).toEqual({ readAt: null, triedAt: T0.toISOString(), failure: why, lookedFor: [], dueFor: [] });
   });
 
@@ -348,7 +371,7 @@ describe("startPriceCopy", () => {
     setState(copied(MINUTE, "old"));
     stoppedRun("anthropic");
     expect(start().started).toBe(true);
-    expect(await copyPrices(dir, { now, fetch: priceFetch(null) })).toMatchObject({ ok: false });
+    expect(await copyPrices(dir, { now, fetch: priceFetch(null), wait: async () => undefined })).toMatchObject({ ok: false });
     expect(state().lookedFor).toEqual(lookedFor("old"));
     const later = (ms: number) => startPriceCopy(dir, { command: ["/bin/tmb"], now: () => new Date(T0.getTime() + ms), spawn: () => 7 });
     expect(later(HOUR)).toBe(false);
@@ -417,7 +440,7 @@ describe("startPriceCopy", () => {
     forgetAmounts(dbPath());
     expect(start().started).toBe(true);
     setState({});
-    await copyPrices(dir, { now, fetch: priceFetch(null), splitsOf: () => new Map() });
+    await copyPrices(dir, { now, fetch: priceFetch(null), wait: async () => undefined, splitsOf: () => new Map() });
     setState({});
     expect(start().started).toBe(false);
   });

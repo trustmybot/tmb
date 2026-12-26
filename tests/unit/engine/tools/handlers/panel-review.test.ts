@@ -818,7 +818,8 @@ describe("a panel, its base and the branch's open tasks", () => {
     await report(A);
     await report(B);
     const ran = path.join(scratch, "suite-at");
-    writeSetting(store, HUMAN, "pr_tests", { command: `git rev-parse HEAD >> '${ran}'; echo '<testsuites><testsuite name="s"><testcase name="t" classname="s"/></testsuite></testsuites>' > report.xml`, report: "report.xml" });
+    // It exits non-zero, so the tip's run is not clean on its own and the base runs too.
+    writeSetting(store, HUMAN, "pr_tests", { command: `git rev-parse HEAD >> '${ran}'; echo '<testsuites><testsuite name="s"><testcase name="t" classname="s"/></testsuite></testsuites>' > report.xml; exit 1`, report: "report.xml" });
     const ruling = rule();
     moveBase();
     const { review } = await ruling;
