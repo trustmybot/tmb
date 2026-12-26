@@ -26,6 +26,7 @@ import {
   type SyncOutcome,
 } from "../../../src/syncer/index.ts";
 import { changes, dir, graphqlStandIn, item, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, set, settings } from "./sync-fixtures.ts";
+import { OldItems } from "../../../src/syncer/old-items.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 import { routeOutsideChanges, syncRowOf, takeOutsideChanges } from "../../lib/record.ts";
 import { jsonAnswer } from "../../lib/sync-answer.ts";
@@ -948,28 +949,32 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
   const MINUTE = 60_000;
   const HOST = "stub-host";
   const ISSUE = "https://github.com/trustmybot/tmb/issues/1";
-  type Written = { author?: string | null; role?: string; body?: string; n?: number; editedAt?: string; review?: boolean };
+  type Written = { author?: string | null; role?: string; body?: string; n?: number; at?: string; editedAt?: string; review?: boolean; past?: boolean };
   const ids: Record<string, string> = {};
+  let hostOf: Record<string, string>;
   let connected: string[];
   let looks: number;
   let woken: string[];
   let onWake: (id: string) => void;
   const as = (name: string): Actor => ({ kind: "agent", role: "planner", host: HOST, session: ids[name]! }) as Actor;
-  const connections = () => (looks++, { sessions: connected.map((hostSessionId) => ({ host: HOST, hostSessionId })), unnamed: false, namingHosts: [HOST] });
+  const connections = () => (looks++, { sessions: connected.map((hostSessionId) => ({ host: hostOf[hostSessionId] ?? HOST, hostSessionId })), unnamed: false, namingHosts: [HOST, "mute-host"] });
 
   /** Folds one comment as the listener's read does, on the issue or, for a review comment, on the pull request. */
-  function write({ author = "octo", role = "MEMBER", body = "@zax please look", n = 9, editedAt, review = false }: Written = {}): void {
-    const at = "2026-12-06T10:01:00Z";
+  function write({ author = "octo", role = "MEMBER", body = "@zax please look", n = 9, at = "2026-12-06T10:01:00Z", editedAt, review = false, past = false }: Written = {}): void {
     const remote = { ...item(`C${n}`, `${ISSUE}#issuecomment-${n}`, at), author, authorAssociation: role, ...(editedAt === undefined ? {} : { remoteUpdatedAt: editedAt }) };
     const on = review ? ({ kind: "pull_request", number: 2 } as const) : ({ kind: "issue", number: 1 } as const);
-    withStore((store) => new Folder(store, ".", false, settings()).fold(changes({ issues: [], pullRequests: [], milestones: [], comments: [{ ...remote, body, on, review }] } as never)));
+    withStore((store) => {
+      const folder = new Folder(store, ".", false, settings());
+      if (past) folder.old = new OldItems("2026-12-20T00:00:00Z");
+      folder.fold(changes({ issues: [], pullRequests: [], milestones: [], comments: [{ ...remote, body, on, review }] } as never));
+    });
   }
 
   /** Three idle sessions, the last one active last, in a record whose news was routed at their starts; and a listener that a hook gave a lease. */
   function start(wakeFrom: string[] = ["Octo"]) {
     set("account", ["zax", "zax-bot"]);
     set("wake_from", wakeFrom);
-    [connected, looks, woken, onWake] = [["a", "b", "c"], 0, [], () => undefined];
+    [hostOf, connected, looks, woken, onWake] = [{}, ["a", "b", "c"], 0, [], () => undefined];
     withStore((store) => {
       new Folder(store, ".", false, settings()).fold(changes());
       for (const name of connected) {
@@ -1005,6 +1010,20 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     };
     const end = async (): Promise<void> => (listener.stop.abort(), void (await listener.run));
     return { ...listener, read, end };
+  }
+  /** Moves a session to a host tmb has no way to wake. */
+  function cannotWake(name: string): void {
+    const db = new Database(dbPath());
+    db.run("UPDATE sessions SET host = 'mute-host' WHERE host_session_id = ?", [name]);
+    db.close();
+    hostOf[name] = "mute-host";
+  }
+  const work = (...names: string[]): void => withStore((store) => names.forEach((name) => store.appendTask(as(name), { issueId: issueId(), title: "Work" })));
+  /** `count` checks two minutes apart with no new comment, and whom each woke. */
+  async function quiet(read: () => Promise<string[]>, count: number): Promise<string[][]> {
+    const got: string[][] = [];
+    for (let n = 0; n < count; n += 1) got.push(await read());
+    return got;
   }
   const tell = (name: string): string => withStore((store) => takeOutsideChanges(store, ids[name]!));
   const issueId = (): string => withStore((store) => store.mirror.findMirrored("issue", "I1")!.id as string);
@@ -1145,6 +1164,13 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     ["a listed stranger that names a session, whose names the routing does not read", { role: "NONE", body: "bro:name-a look" }, ["octo"]],
     ["a comment whose author the record does not hold", { author: null }, ["octo"]],
     ["a listed login's comment edited before tmb first read it", { editedAt: "2026-12-06T10:02:00Z" }, ["octo"]],
+    ["a planner's post through a listed login", { body: "bro:name-a and @zax: done.\n\nPosted by Claude via [Trust My Bot](https://trustmy.bot)" }, ["octo"]],
+    ["the user's post by an agent through a listed login", { body: "@zax done.\r\n\r\nPowered by [Trust My Bot](https://trustmy.bot)\r\n" }, ["octo"]],
+    ["a comment written more than 24 hours ago", { at: "2026-12-05T10:01:00Z" }, ["octo"]],
+    ["a review comment written more than 24 hours ago, though submitted now", { review: true, at: "2026-12-05T10:01:00Z", editedAt: "2026-12-06T10:01:00Z" }, ["octo"]],
+    ["a comment whose time the record does not hold", { at: "" }, ["octo"]],
+    ["a review comment whose time the record does not hold", { at: "", editedAt: "2026-12-06T10:01:00Z", review: true }, ["octo"]],
+    ["a comment marked past, though written within 24 hours", { past: true }, ["octo"]],
     ["anyone, with wake_from empty", {}, []],
   ] as [string, Written, string[]][]) {
     test(`nobody is woken by ${what}`, async () => {
@@ -1191,6 +1217,103 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
     tell("c");
     expect(await read()).toEqual([]);
     expect(await read({ n: 13 })).toEqual(["a"]);
+    await end();
+  });
+
+  test("a comment tmb's attribution line ends is told as news, and one that only quotes the line wakes", async () => {
+    const { read, end } = start();
+    const line = "Posted by Claude via [Trust My Bot](https://trustmy.bot)";
+    expect(await read({ body: `@zax done.\n\n${line}` })).toEqual([]);
+    expect(tell("c")).toContain("done.");
+    expect(await read({ n: 10, body: `@zax why?\n\n> ${line}` })).toEqual(["c"]);
+    tell("c");
+    expect(await read({ n: 11, body: `${line}\n\n@zax why this?` })).toEqual(["c"]);
+    await end();
+  });
+
+  test("a comment written less than 24 hours ago wakes", async () => {
+    const { read, end } = start();
+    expect(await read({ at: "2026-12-05T10:03:00Z" })).toEqual(["c"]);
+    await end();
+  });
+
+  test("with the session at work on a host tmb cannot wake, one other is woken, told for whom it waits", async () => {
+    const { read, end } = start();
+    work("b");
+    cannotWake("b");
+    // The one active last cannot be woken either.
+    cannotWake("c");
+    expect(await read({})).toEqual(["a"]);
+    const text = tell("a");
+    expect(text).toContain("please look");
+    expect(text).toContain('it waits for session "name-b", not told of it yet');
+    expect(text).toContain("claim it before you act on it");
+    expect(await quiet(read, 7)).toEqual(Array(7).fill([]));
+    await end();
+  });
+
+  test("with the named session told already, nobody is woken in place of one that cannot be", async () => {
+    const { read, end } = start();
+    cannotWake("b");
+    write({ body: "bro:name-b look" });
+    withStore((store) => routeOutsideChanges(store, ids.b!, { connections }));
+    tell("b");
+    expect(await read()).toEqual([]);
+    await end();
+  });
+
+  test("a comment left untold for 10 minutes wakes the next session, each once, however many comments come", async () => {
+    const { read, end } = start();
+    const got: string[][] = [];
+    // Read at minute 2 and each two minutes after.
+    for (let n = 0; n < 25; n += 1) got.push(await read({ n: 100 + n }));
+    const woke = got.flatMap((names, at) => names.map((name) => `${name} at ${(at + 1) * 2}`));
+    expect(woke).toEqual(["c at 2", "b at 12", "a at 22"]);
+    await end();
+  });
+
+  test("once one session was told, no other is woken for the comment", async () => {
+    const { read, end } = start();
+    expect(await read({})).toEqual(["c"]);
+    expect((await quiet(read, 5)).flat()).toEqual(["b"]);
+    tell("c");
+    expect((await quiet(read, 12)).flat()).toEqual([]);
+    await end();
+  });
+
+  test("a named session that leaves it untold passes it on, with a delivery that says for whom it waits", async () => {
+    const { read, end } = start();
+    expect(await read({ body: "bro:name-a look" })).toEqual(["a"]);
+    expect(tell("c")).toBe("");
+    expect(await quiet(read, 5)).toEqual([[], [], [], [], ["c"]]);
+    expect(tell("c")).toContain('it waits for session "name-a", not told of it yet');
+    expect((await quiet(read, 6)).flat()).toEqual([]);
+    await end();
+  });
+
+  test("two comments whose named sessions both left them untold wake one more session, not one each", async () => {
+    const { read, end } = start();
+    expect(await read({ body: "bro:name-a look" }, { n: 10, body: "bro:name-b look" })).toEqual(["a", "b"]);
+    expect((await quiet(read, 5)).flat()).toEqual(["c"]);
+    expect((await quiet(read, 10)).flat()).toEqual([]);
+    expect(tell("c").match(/ look"/g)).toHaveLength(2);
+    await end();
+  });
+
+  test("a comment for all beside one that names a session wakes the named one alone", async () => {
+    const { read, end } = start();
+    expect(await read({}, { n: 10, body: "bro:name-a look" })).toEqual(["a"]);
+    await end();
+  });
+
+  test("the only session, told of one comment and not of a second that did not fit, is woken again for that one", async () => {
+    const { read, end } = start();
+    connected = ["a"];
+    expect(await read({}, { n: 10 })).toEqual(["a"]);
+    const [first] = withStore((store) => store.deliveries.untold(ids.a!));
+    withStore((store) => store.deliveries.markTold(ids.a!, [first!.eventId]));
+    expect(await read({ n: 11 })).toEqual(["a"]);
+    expect((await quiet(read, 7)).flat()).toEqual([]);
     await end();
   });
 

@@ -484,7 +484,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const wakeSessions = (): void => {
     if (ended) return;
     try {
-      withProjectStore(projectDir, (store) => wakeForComments(store, projectDir, woken, signsOf(projectDir, options.signs ?? {}), options.wakers));
+      withProjectStore(projectDir, (store) => wakeForComments(store, projectDir, woken, clock(), signsOf(projectDir, options.signs ?? {}), options.wakers));
     } catch (error) {
       log(`sessions not woken: ${error instanceof Error ? error.name : "unknown error"}`);
     }

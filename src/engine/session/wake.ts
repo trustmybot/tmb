@@ -8,7 +8,7 @@ import { hearsAtTurns, readSettings } from "../workspace/index.ts";
 import { isUntoldOf, wokenBy } from "./message-news.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 import { wakeRule } from "./outside-changes.ts";
-import { routeUnasked } from "./routing.ts";
+import { offerTo, routeUnasked } from "./routing.ts";
 
 /** The name of every session's wake file, which the host's hook matches. */
 export const WAKE_FILE = "tmb-wake";
@@ -91,50 +91,64 @@ export function wakeAllFor(store: Store, projectDir: string, id: string, signs: 
   }
 }
 
-/** The comments each session was last woken for, by the ids of session and event. The caller keeps it for as long as it runs. */
-export type WokenFor = Map<string, ReadonlySet<string>>;
+/**
+ * By the id of each session a comment woke: the comment it was last woken for, by its event, and when. It is woken again only once it was told of
+ * that one, so for one comment at most once. The caller keeps it for as long as it runs.
+ */
+export type WokenFor = Map<string, { comment: string; at: number }>;
+
+/** How long a woken session may leave the comment untold before the comment wakes another one. */
+export const WAKE_NEXT_AFTER_MS = 10 * 60_000;
 
 /**
  * Wakes the open planner sessions that comments on the remote are for, by `wakeRule`, once what nobody routed yet is routed. A comment
- * wakes each open session it names or that is doing its work. With none of those, and while no session was told of it, it wakes one: of the open
- * ones it was delivered to that can be woken, the one active last. A session in `woken` is left alone until it was told of what it was
- * woken for. Nothing of a comment reaches the wake. Does nothing while `wake_from` is empty. Throws when the record cannot be read.
+ * wakes each open session it names or that is doing its work. When none of those is left to wake, and while no session was told of it, one
+ * other reads it: a session woken in the last WAKE_NEXT_AFTER_MS that has yet to start its turn, else, woken now, of the open ones that can be
+ * woken and still hold no comment they were woken for, the one active last. So however many comments come, one session more is woken at a time.
+ * Nothing of a comment reaches the wake. Does nothing while `wake_from` is empty. Throws when the record cannot be read.
  */
-export function wakeForComments(store: Store, projectDir: string, woken: WokenFor, signs: SessionSigns, wakers?: SessionWakers): void {
+export function wakeForComments(store: Store, projectDir: string, woken: WokenFor, now: Date, signs: SessionSigns, wakers?: SessionWakers): void {
   const settings = readSettings(store);
   if ((settings.wake_from ?? []).length === 0) return;
   routeUnasked(store, signs);
   const untold = new Map(store.sessions.plannerSessions().map(({ id }) => [id, new Set(store.deliveries.untold(id).flatMap(({ eventId, messageId }) => (messageId === null ? [eventId] : [])))]));
-  const comments = store.eventsById([...new Set([...untold.values()].flatMap((ids) => [...ids]))]).filter(wakeRule(store, settings));
+  const comments = store.eventsById([...new Set([...untold.values()].flatMap((ids) => [...ids]))].toSorted()).filter(wakeRule(store, settings, undefined, now));
   // Which sessions are open is read only here, as it is the slow part.
   if (comments.length === 0) return;
   const { open, lastEventAt } = plannerSessionsNow(store, null, signs);
   const isUntold = ({ id }: Session, comment: string): boolean => untold.get(id)?.has(comment) === true;
-  const isStillToRead = (session: Session): boolean => [...(woken.get(session.id) ?? [])].some((comment) => isUntold(session, comment));
-  const lastActiveFirst = open.toSorted((a, b) => lastEventAt(b).localeCompare(lastEventAt(a)));
-
-  const chosen = new Map<Session, string[]>();
-  for (const { id } of comments) {
-    const given = store.deliveries.ofEvents([id]);
-    const concerned = open.filter((session) => given.some(({ sessionId, rule }) => sessionId === session.id && (rule === "named" || rule === "doing")));
-    let targets = concerned.filter((session) => isUntold(session, id));
-    if (concerned.length === 0 && given.every(({ toldAt }) => toldAt === null)) {
-      const holding = lastActiveFirst.filter((session) => isUntold(session, id));
-      // One already woken reads this comment too, so another session is not woken for it.
-      const one = holding.some(isStillToRead) ? undefined : holding.find((session) => wayToWake(projectDir, session, wakers) !== null);
-      targets = one === undefined ? [] : [one];
-    }
-    for (const session of targets) chosen.set(session, [...(chosen.get(session) ?? []), id]);
-  }
-  for (const [session, ids] of chosen) {
-    const wake = isStillToRead(session) ? null : wayToWake(projectDir, session, wakers);
-    if (wake === null) continue;
-    woken.set(session.id, new Set(ids));
+  /** When the session was woken for a comment it was not told of yet; null when it holds none. */
+  const wokenAt = (session: Session): number | null => {
+    const last = woken.get(session.id);
+    return last !== undefined && isUntold(session, last.comment) ? last.at : null;
+  };
+  const wake = (session: Session, comment: string): boolean => {
+    const way = wokenAt(session) === null ? wayToWake(projectDir, session, wakers) : null;
+    if (way === null) return false;
+    woken.set(session.id, { comment, at: now.getTime() });
     try {
-      wake();
+      way();
     } catch {
       // The comment is in the record, and is told at the session's next turn.
     }
+    return true;
+  };
+
+  // Those that a comment names or that do its work come first, as each of them reads the other comments too.
+  const left = comments.filter(({ id }) => {
+    const given = store.deliveries.ofEvents([id]);
+    const concerned = open.filter((session) => isUntold(session, id) && given.some(({ sessionId, rule }) => sessionId === session.id && (rule === "named" || rule === "doing")));
+    const isWoken = concerned.map((session) => wake(session, id)).includes(true);
+    return !isWoken && given.every(({ toldAt }) => toldAt === null);
+  });
+  const lastActiveFirst = open.toSorted((a, b) => lastEventAt(b).localeCompare(lastEventAt(a)));
+  for (const { id } of left) {
+    const toRead = lastActiveFirst.filter((session) => now.getTime() - (wokenAt(session) ?? -Infinity) < WAKE_NEXT_AFTER_MS);
+    const reader = toRead.find((session) => isUntold(session, id)) ?? toRead[0] ?? lastActiveFirst.find((session) => wokenAt(session) === null && wayToWake(projectDir, session, wakers) !== null);
+    if (reader === undefined) return;
+    if (!isUntold(reader, id)) offerTo(store, reader.id, id);
+    untold.get(reader.id)!.add(id);
+    if (wokenAt(reader) === null) wake(reader, id);
   }
 }
 

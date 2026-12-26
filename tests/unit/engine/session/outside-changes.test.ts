@@ -1742,7 +1742,7 @@ describe("cutting outside changes to a budget", () => {
   test("the comments that may wake come first at every budget, which each text keeps, and every change is told once", () => {
     writeSetting(store, HUMAN, "account", "zax");
     writeSetting(store, HUMAN, "wake_from", ["octo"]);
-    const at = "2026-12-26T10:00:00Z";
+    const at = new Date().toISOString();
     const waking = ["W0", "W1"];
     for (let budget = 1_700; budget < 4_500; budget += 150) {
       const issue = store.createIssue(PLANNER, { title: "Synced" });

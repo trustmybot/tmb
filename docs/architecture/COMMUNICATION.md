@@ -219,26 +219,31 @@ Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0, and waking on Co
 
 | What | The rule |
 |---|---|
-| It is new | The record holds it as created, by a read that did not mark it old. An edit wakes nobody |
+| It is new | It was written within the last 24 hours, by the time GitHub gives, and the record holds it as created, by a read that did not mark it old. With no such time it wakes nobody, and neither does an edit. An older one stays news |
 | Its author is listed | The author is the one GitHub names, as the record mirrors it, never a name in the text. With none named, nobody is woken |
 | Its author is not the project | A login of [`account`](CONFIG.md#account), in any repo, wakes nobody, also when it is listed |
 | It is for the project | It mentions the account, or names a session as `bro:Name` by rule 2 of [section 4](#4-every-open-session-a-change-concerns-hears-of-it) |
+| No agent posted it | It does not end with [tmb's attribution line](CONFIG.md#attribution), the user's or a planner's, whoever's login posted it, so two projects that list each other never wake each other in turn. It is still told as news |
 | It is free | No session claimed it, and it was handed to none |
 
-**It wakes each open session it names or that is doing the work, by rules 2 and 3.** With none of those, and while no session was told of it, it wakes one: of the open sessions it was delivered to that can be woken, the one active last.
+**It wakes each open session it names or that is doing the work, by rules 2 and 3.** When none of those can be woken, and while no session was told of it, it wakes one other: of the open sessions that can be woken, the one active last. That session's line says for whom the comment waits, and to claim it first.
 
-**The listener wakes, after each read of the comments and at each check.** It first routes the news that no session's turn routed yet. A session it woke is not woken again until it was told of the comments it was woken for. The wake carries no word of a comment, and neither does the listener's log.
+**A comment left untold for 10 minutes wakes the next session.** It is again the one active last, of the open sessions that can be woken and were not woken yet, and so on every 10 minutes until one session was told. A session is woken at most once for a comment. However many comments come, they wake one session more at a time, besides the ones they name or that do the work.
+
+**The listener wakes, after each read of the comments and at each check.** It first routes the news that no session's turn routed yet. A session it woke is not woken again until it was told of the comment it was woken for, and in its first 10 minutes it stands for the other comments too. The wake carries no word of a comment, and neither does the listener's log.
 
 - **Example 1.** `wake_from = ["ann"]`, and every session is idle. `ann` writes "@bob-bot please look at the failing import" on an issue nobody works on. Within about 2 minutes the session active last starts a turn, with the comment as the first change it is told of.
 - **Example 2.** `ann` writes "bro:schema, is this right?" on a pull request of the session "Billing". Both are woken.
-- **Example 3.** `ann` writes three such comments in ten minutes, and the woken session has not started its turn. It is woken once, and reads all three.
+- **Example 3.** `ann` writes three such comments in ten minutes, and the woken session has not started its turn. It is woken once, and reads all three. Had it still not started after 10 minutes, one more session would be woken for all three.
+- **Example 4.** The session at work on the issue runs on a host tmb cannot wake. `ann` comments there, and the idle session active last is woken in its place.
 - **Edge case 1.** `ann` writes "looks good" and mentions nobody. It is news, told at the next turn.
 - **Edge case 2.** `ann` names a session that is closed. The comment waits for that session, and one open session is woken, whose line says for whom it waits.
 - **Edge case 3.** `ann` is a stranger to the repository. A mention of the account still wakes, and the session is given who, role and link without the text. `bro:Name` in it names nobody.
 - **Edge case 4.** `ann` changes a comment on an issue or in a pull request's conversation before tmb first reads it. It wakes nobody, as GitHub does not say who made the edit. A review comment is not checked so: its times also differ when its review is submitted after it was written.
 - **Edge case 5.** Someone with write access to the repository edits a comment `ann` wrote. GitHub still names `ann` as its author, and tmb cannot see who edited it. The edit itself wakes nobody, but an edited review comment that tmb had not read yet may.
-- **Edge case 6.** The listener starts again while a comment is still unread. It may wake the session once more.
+- **Edge case 6.** The listener starts again while a comment is still unread. It keeps no memory of whom it woke, so it may wake a session once more, and the 10 minutes start again.
 - **Edge case 7.** A review's own text, a new issue or a finished check wakes nobody.
+- **Edge case 8.** A stranger comments on an old issue that the `sync` setting had left out, reopens a pull request, or an issue is assigned. The next read takes the item in with its old comments, and a comment `ann` wrote there seven weeks ago arrives as new. It wakes nobody.
 
 ## 8. Sessions speak A2A, and the record keeps the messages
 

@@ -5,9 +5,10 @@
 // syncer reads on the pull requests of tmb's own work, as the record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each session once of each change that routing.ts delivered to it.
-import { ABANDONED, type Actor, type Delivery, type FailedCheck, type RecordKind, type Session, type StoredEvent, type Store, CHECKS_PASSED } from "../record/index.ts";
+import { ABANDONED, type Actor, type Delivery, type FailedCheck, type RecordKind, type Session, type StoredEvent, type Store, CHECKS_PASSED, readAttribution } from "../record/index.ts";
 import { accountTeams, DEFAULT_PR_MERGER, type PrMerger, type LoginsByRepo, loginsByRepo, loginsOf, readSettings, reposByValue, type Settings, settingsByRepo } from "../workspace/index.ts";
 import { addressOf, oneWordName } from "./addresses.ts";
+import { DAY_MS } from "../platform/index.ts";
 import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
 import { LINK_MAX, linkTo, person, quoted, reviewWriterOf, strangerOf, type Writer, writerOf } from "./post-author.ts";
 
@@ -136,15 +137,27 @@ export const fitsName = (session: Session, typed: string): boolean => hasAddress
 export const mayName = (writer: Writer | null): boolean => writer !== null && writer.row <= 3;
 
 /**
- * Whether a comment on the remote may wake a session, the one rule of that, for the wake and for the text a session is told. It is a new
- * comment that no session claimed; its mirrored author is in `wake_from` and is no login of the project's account in any repo; and it
- * mentions that account, or names a session as the routing reads it. An author the record does not name wakes nobody.
+ * How long after it was written a comment may wake a session. A poll that takes in an item the record did not hold brings its old comments
+ * in as new, and anyone may cause that, as by a comment on the item, so when tmb read a comment says nothing of its age.
  */
-export function wakeRule(store: Store, settings: Settings = readSettings(store), logins: LoginsByRepo = loginsByRepo(store, settings)): (event: StoredEvent) => boolean {
+export const WAKE_WITHIN_MS = DAY_MS;
+
+/** The logins `account` names, of the project and of each repo, in lower case. */
+export const ownLogins = ({ account, repos }: Settings): ReadonlySet<string> =>
+  new Set([account, ...Object.values(repos ?? {}).map((policy) => policy.account ?? null)].flatMap((each) => [...(loginsOf(each) ?? [])]));
+
+/**
+ * Whether a comment on the remote may wake a session at `now`, the one rule of that, for the wake and for the text a session is told. It is a new
+ * comment, written within WAKE_WITHIN_MS, that no session claimed; its mirrored author is in `wake_from` and is no login of the project's account
+ * in any repo; it does not end with tmb's attribution line, as an agent then posted it, whoever's login it used; and it mentions that account, or
+ * names a session as the routing reads it. An author the record does not name wakes nobody.
+ */
+export function wakeRule(store: Store, settings: Settings = readSettings(store), logins: LoginsByRepo = loginsByRepo(store, settings), now: Date = new Date()): (event: StoredEvent) => boolean {
   const listed = loginsOf(settings.wake_from) ?? new Set<string>();
-  const own = new Set([settings.account, ...Object.values(settings.repos ?? {}).map(({ account }) => account ?? null)].flatMap((account) => [...(loginsOf(account) ?? [])]));
+  const own = ownLogins(settings);
   return (event) => {
-    if (listed.size === 0 || event.recordKind !== "comment" || !isNewComment(event)) return false;
+    if (listed.size === 0 || event.recordKind !== "comment" || !isNewComment(event, now)) return false;
+    if (typeof event.data.body !== "string" || readAttribution(event.data.body) !== null) return false;
     const writer = eventWriter(store, event, logins);
     const login = writer?.login?.toLowerCase();
     if (login === undefined || !listed.has(login) || own.has(login) || store.messages.ofChange(event.id) !== null) return false;
@@ -153,12 +166,14 @@ export function wakeRule(store: Store, settings: Settings = readSettings(store),
 }
 
 /**
- * Whether the event is a comment's creation, with the text its writer first gave it. One edited before tmb first read it is as an edit,
+ * Whether the event is the creation of a comment written of late, with the text its writer first gave it. One edited before tmb first read it is as an edit,
  * which another account may have made. A review comment's times differ also when its review was submitted after it was written, so they say nothing.
  */
-function isNewComment({ type, data }: StoredEvent): boolean {
-  if (type !== "created" || data.past === true) return false;
-  return Boolean(data.review_comment) || (typeof data.remote_created_at === "string" && data.remote_created_at === data.remote_updated_at);
+function isNewComment({ type, data }: StoredEvent, now: Date): boolean {
+  if (type !== "created" || data.past === true || typeof data.remote_created_at !== "string") return false;
+  // A time that cannot be read is NaN, which no comparison takes.
+  if (!(now.getTime() - Date.parse(data.remote_created_at) <= WAKE_WITHIN_MS)) return false;
+  return Boolean(data.review_comment) || data.remote_created_at === data.remote_updated_at;
 }
 
 /** Whether a comment that was routed names a session. The routing looks at no name while one session is open, so its text is read again. */

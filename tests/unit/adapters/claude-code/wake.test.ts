@@ -140,7 +140,7 @@ describe("the wake hook", () => {
 
   describe("with comments on the remote", () => {
     const SYNCER: Actor = { kind: "tmb", source: "syncer" };
-    const AT = "2026-12-26T10:00:00Z";
+    const AT = new Date().toISOString();
     const comment = (store: Store, n: number, author: string, body: string) =>
       store.mirror.createMirrored(SYNCER, "comment", { issue_id: store.listIssues()[0]!.id, kind: "comment", body, ...(body.includes("@zax") ? { mentioned: true } : {}), url: `https://github.com/o/r/issues/1#c${n}`, remote: "github.com/o/r", remote_id: `C${n}`, remote_author: author, author_association: "MEMBER", remote_created_at: AT, remote_updated_at: AT });
 

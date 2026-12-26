@@ -73,7 +73,7 @@ test("only the named host's adapter is asked, and one that cannot wake a session
 
 test("the queued line's turn holds the comment that woke the session first, under the rules on who wrote it, however much other news waits", () => {
   const SYNCER: Actor = { kind: "tmb", source: "syncer" };
-  const AT = "2026-12-26T10:00:00Z";
+  const AT = new Date().toISOString();
   const record = openRecord({ account: "zax", wake_from: ["octo"] });
   const { store, dir } = record;
   try {

@@ -333,7 +333,7 @@ describe("tmb sync listen", () => {
     set("account", "zax");
     set("wake_from", ["octo"]);
     const syncer: Actor = { kind: "tmb", source: "syncer" };
-    const at = "2026-12-06T10:00:00Z";
+    const at = new Date().toISOString();
     withStore((store) => {
       const issueId = store.createIssue({ kind: "human" }, { title: "Export" });
       routeOutsideChanges(store, store.openSession({ host: "codex", hostSessionId: "thread-1", role: "planner" }));

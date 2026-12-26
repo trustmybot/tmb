@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { lastSynced, remoteSyncCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
+import { wakeCheck } from "../../../src/cli/commands/doctor/wake-check.ts";
 import type { Settings, Store, SyncRow } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -125,4 +126,38 @@ test("with no list polled, the remote is not reported as never synced", () => {
   const [poll] = withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, { ...SETTINGS, sync }));
   expect(poll!.status).toBe("ok");
   expect(poll!.summary).toBe(`the project: ${REMOTE}: the sync setting polls no list`);
+});
+
+/** What doctor says of waking (trustmybot/tmb#1198), with these sessions connected on a host tmb can wake and on one it cannot. */
+function waking(settings: Partial<Settings>, { can = [], cannot = [] }: { can?: string[]; cannot?: string[] } = {}) {
+  const adapters = [{ id: "loud", wakeSession: () => { throw new Error("doctor wakes nobody"); }, toolCallSessionId: () => null }, { id: "mute", toolCallSessionId: () => null }];
+  const sessions = [...can.map((id) => ({ host: "loud", id })), ...cannot.map((id) => ({ host: "mute", id }))];
+  const env = { now: DOCTOR_ENV.now, adapters, connections: () => ({ sessions, unnamed: false }) } as unknown as DoctorEnv;
+  return withStore((store) => {
+    for (const { host, id } of [...sessions, { host: "loud", id: "closed" }]) store.openSession({ host, hostSessionId: id, role: "planner" });
+    return wakeCheck(env, project, store, { ...SETTINGS, account: null, wake_from: null, ...settings } as Settings);
+  });
+}
+
+test("with wake_from naming someone, one line says whether the listener runs, when comments were read, how many sessions can be woken, and a listed login of the account", () => {
+  put("comments", { syncedAt: POLLED });
+  put("review_comments", { syncedAt: "2026-11-20T09:58:00.000Z" });
+  put("issues", { syncedAt: "2026-11-20T09:59:00.000Z" });
+  put(LISTENER_ROW, { syncedAt: STARTED, claimedBy: `${process.pid}@${hostname()}`, claimUntil: "2026-11-20T10:20:00.000Z" });
+  const findings = waking({ wake_from: ["ann", "Zax", "api-bot"], account: ["zax"], repos: { api: { base_branch: "main", account: ["api-bot"] } } } as unknown as Partial<Settings>, { can: ["a", "b"], cannot: ["c"] });
+  expect(findings).toHaveLength(1);
+  expect(findings[0]).toMatchObject({ check: "comment wakes", status: "ok" });
+  expect(findings[0]!.summary).toBe(
+    "wake_from names ann, Zax, api-bot: the session listener runs; comments were last read 2026-11-20T09:58:00.000Z; 2 of 3 open sessions can be woken; Zax, api-bot of the list are the project's own account, whose comments wake nobody",
+  );
+});
+
+test("with no listener, no read and no open session, the line says each", () => {
+  put(LISTENER_ROW, { syncedAt: STARTED });
+  expect(waking({ wake_from: ["ann"], account: ["zax"] })[0]!.summary).toBe("wake_from names ann: the session listener does not run; comments were never read; 0 of 0 open sessions can be woken");
+});
+
+test("with wake_from empty or unset, doctor says nothing of waking", () => {
+  expect(waking({ wake_from: [] }, { can: ["a"] })).toEqual([]);
+  expect(waking({}, { can: ["a"] })).toEqual([]);
 });

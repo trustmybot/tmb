@@ -26,6 +26,7 @@ export {
   LISTENER_CHECK_MS,
   LISTENER_LOG,
   LISTENER_MAX_MS,
+  LISTENED_COMMENT_LISTS,
   LISTENER_ROW,
   type ListenerControlOptions,
   type ListenerEnd,

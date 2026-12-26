@@ -186,6 +186,9 @@ function routeNew(store: Store, asking: string | null, signs: SessionSigns): voi
   });
 }
 
+/** Gives a session a change that waits for others, whose line says for whom and to claim it first; one it has a delivery of stays as it is. */
+export const offerTo = (store: Store, sessionId: string, eventId: string): void => store.deliveries.add(eventId, [{ sessionId, rule: "waits_for_other" }]);
+
 /** How long an open session may leave a change untold before the others are offered it. */
 export const OFFER_ON_AFTER_MS = DAY_MS;
 
