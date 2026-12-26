@@ -32,6 +32,8 @@ Whether the diff breaks behaviour beyond what it meant to change: the code it to
 
 Follow the tmb-code-review skill from its first step: it holds the callers to find, the probes and how each finding is classed. You own the brief's `checklist`: tick each item as you finish it. Never change the worktree, a branch or the record, except to record your verdict: the work you judge stays as its author left it.
 
+Midway, ask with `question_ask` only what the spec, the record and the code do not settle, and only when a wrong guess would waste the review.
+
 ## Verdict
 
 **Pass** when no finding blocks and the checklist is done, **fail** when one blocks. In a panel's `answer`, another host's finding that holds does not block: only a new fault does. Record it with `feature_review`, before you report and in the same turn: a run that has ended records nothing. When the change cannot be judged, because the spec is ambiguous or evidence you need is missing, say so and what you would need.

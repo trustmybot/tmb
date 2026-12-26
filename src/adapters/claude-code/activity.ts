@@ -1,6 +1,7 @@
 // When a Claude Code subagent, or a whole session, last did something: the last write of its transcript.
 // Claude Code keeps a session's transcript as <config folder>/projects/<project>/<session id>.jsonl and
 // each of its subagents' as <session id>/subagents/agent-<agent id>.jsonl beside it.
+import { existsSync } from "node:fs";
 import path from "node:path";
 import type { ActivityTarget } from "../../engine/index.ts";
 import { entriesIn, type HostEnv, hostFolder, isFileNameId, lastWrite, oncePerRead, sessionKey } from "../common/index.ts";
@@ -19,6 +20,13 @@ function projectsBySession(projects: string): Map<string, Set<string>> {
     }
   }
   return found;
+}
+
+/** The transcript Claude Code goes on from when it resumes the session; undefined once it is gone, as Claude Code deletes old ones itself. */
+export function transcriptOf(hostSessionId: string, env: HostEnv = process.env): string | undefined {
+  if (!isFileNameId(hostSessionId)) return undefined;
+  const projects = projectsFolder(env);
+  return [...(projectsBySession(projects).get(sessionKey(hostSessionId)) ?? [])].map((project) => path.join(project, `${hostSessionId}.jsonl`)).find((file) => existsSync(file));
 }
 
 const projectsBySessionOnce = oncePerRead(projectsBySession);

@@ -21,8 +21,20 @@ const BRIEF_ENTRY_LISTS = [["checklist"], ["panel", "notes"]] as const;
 const BRIEF_FROM_FIELD = "from";
 /** The fields that tell feature_brief's brief from any other answer: another tool may take a `from` of its own. */
 const BRIEF_MARKS = ["checklist", "reviewRange"] as const;
-/** The room kept for the sentence that names the `from` to call. */
-const FROM_ADVICE_ROOM = 200;
+/** Whether the agent an answer goes to can call a tool. */
+type HasTool = (tool: string) => boolean;
+const HAS_EVERY_TOOL: HasTool = () => true;
+
+const TASK_READS = ["task_brief", "task_history"] as const;
+/** How to read a task that a cut brief leaves out, with the tools the agent has; empty when it has none that reads one. */
+function tasksAdvice(hasTool: HasTool): string {
+  const reads = TASK_READS.filter(hasTool);
+  if (reads.length === 0) return "";
+  const read = `${reads.join(" and ")} ${reads.length === 1 ? "reads" : "read"}`;
+  return hasTool("task_list") ? ` task_list gives the id of each task left out, and ${read} one by its id.` : ` ${read} a task left out by its id.`;
+}
+/** The room kept for that sentence and the one that names the `from` to call. */
+const BRIEF_ADVICE_ROOM = 200 + tasksAdvice(HAS_EVERY_TOOL).length;
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Step = string | number;
@@ -37,13 +49,15 @@ const PAGE_MARKS = ["total", "offset", MORE_FIELD] as const;
 /**
  * The answer as the agent receives it: unchanged at or under the cap, else cut to fit it with a note.
  * `inputFields` are the tool's input field names, so the note can point at its paging or limit field;
- * `input` is the call's input, so a cut page's next offset follows from the offset it was asked at.
+ * `input` is the call's input, so a cut page's next offset follows from the offset it was asked at;
+ * `hasTool` keeps the note from naming a tool the agent cannot call.
  */
 export function capAnswer(
   text: string,
   inputFields: readonly string[] = [],
   cap: number = TOOL_ANSWER_CAP,
   input: Readonly<Record<string, unknown>> = {},
+  hasTool: HasTool = HAS_EVERY_TOOL,
 ): string {
   if (text.length <= cap) return text;
   let root: Json;
@@ -52,17 +66,17 @@ export function capAnswer(
   } catch {
     return cutPlainText(text, inputFields, cap);
   }
-  return isBrief(root) ? cutBrief(root, text, inputFields, cap, input) : cutAnswer(root, text, inputFields, cap, input);
+  return isBrief(root) ? cutBrief(root, text, inputFields, cap, input, hasTool) : cutAnswer(root, text, inputFields, cap, input);
 }
 
 function isBrief(root: Json): boolean {
   return root !== null && typeof root === "object" && !Array.isArray(root) && BRIEF_MARKS.every((field) => field in root);
 }
 
-/** An answer cut by cutAnswer whose note, when an entry of BRIEF_ENTRY_LISTS was left out or cut, names the `from` to call for it. */
-function cutBrief(root: Json, text: string, inputFields: readonly string[], cap: number, input: Readonly<Record<string, unknown>>): string {
+/** An answer cut by cutAnswer whose note says how to read a task that was left out, and names the `from` to call for an entry of BRIEF_ENTRY_LISTS that was left out or cut. */
+function cutBrief(root: Json, text: string, inputFields: readonly string[], cap: number, input: Readonly<Record<string, unknown>>, hasTool: HasTool): string {
   const entriesOf = (answer: Json): string[][] => BRIEF_ENTRY_LISTS.map((path) => valueAt(answer, path)).map((list) => (Array.isArray(list) ? list.map((entry) => JSON.stringify(entry)) : []));
-  const cut = cutAnswer(root, text, inputFields, cap - FROM_ADVICE_ROOM, input);
+  const cut = cutAnswer(root, text, inputFields, cap - BRIEF_ADVICE_ROOM, input);
   let answer: { [key: string]: Json };
   try {
     answer = JSON.parse(cut) as { [key: string]: Json };
@@ -72,9 +86,11 @@ function cutBrief(root: Json, text: string, inputFields: readonly string[], cap:
   const kept = entriesOf(answer);
   const whole = entriesOf(root).flatMap((list, index) => list.map((entry, at) => kept[index]![at] === entry));
   const first = whole.indexOf(false);
-  if (first < 0) return cut;
+  const tasksCut = BRIEF_TASK_LISTS.some((path) => JSON.stringify(valueAt(answer, path)) !== JSON.stringify(valueAt(root, path)));
+  if (first < 0 && !tasksCut) return cut;
   const note = String(answer[ANSWER_CUT_FIELD]).replace(/ Narrow the query.*$/su, "");
-  return JSON.stringify({ ...answer, [ANSWER_CUT_FIELD]: `${note} Call feature_brief with feature and ${BRIEF_FROM_FIELD} ${first + 1} to read on in the checklist and then panel.notes.` });
+  const readOn = first < 0 ? "" : ` Call feature_brief with feature and ${BRIEF_FROM_FIELD} ${first + 1} to read on in the checklist and then panel.notes.`;
+  return JSON.stringify({ ...answer, [ANSWER_CUT_FIELD]: `${note}${readOn}${tasksCut ? tasksAdvice(hasTool) : ""}` });
 }
 
 /** The answer over the cap, cut to fit it with a note. */

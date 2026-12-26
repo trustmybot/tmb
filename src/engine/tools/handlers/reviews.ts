@@ -22,6 +22,7 @@ import { behindBase, checksOf, docReviewOf, featureBriefOf, heldBaseOf, mergeBas
 import { opensReviews, ordinaryItemsOf, panelChangeOf, panelItemsOf, type PanelRequest, type PanelState, panelNote, panelRoleOf, panelRunOf, panelStartsOf, panelStateOf, panelStatusOf, partOf, refuseHandedInSince, requireRuling, rulingItemsOf, rulingOpen } from "./panel-review.ts";
 import { briefListOf, checklistFindings, judgedRangeOf, numbered, reasonsOf, wholeRangeOf } from "./review-checklist.ts";
 import { LOWEST_REVIEW, pathsAt, type ReviewSuite, reviewTestsAt, stricterReview, suitesOfReview } from "./review-tests.ts";
+import { briefQuestion } from "./questions.ts";
 import { hostStartOf } from "./start-on.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
@@ -117,7 +118,9 @@ export class FeatureReviewService {
     const { store, actor } = this;
     const { feature, ...asked } = validateInput<{ feature: string } & PanelRequest>("feature_brief", featureBriefSchema, input);
     const named = this.requireFeature(feature);
-    const brief = featureBriefOf(store, this.context.projectDir, named);
+    // The hosts of a panel review do not see each other's work, so a reviewer sees its own host's question alone.
+    const asker = actor.kind === "agent" && actor.role === "reviewer" ? actor.host : undefined;
+    const brief = { ...featureBriefOf(store, this.context.projectDir, named), ...briefQuestion(store, { featureId: named.id }, this.context.tmbCommand, asker) };
     const change = panelChangeOf(store, this.context.projectDir, actor, named, brief.tip, asked, blockedBy ?? (takesReview(named) ? undefined : `it is ${named.state}, so it takes no review`));
     const featureRepo = featureDir(store, this.context.projectDir, named);
     const testsOf = (strategy: AskedReview) => reviewTestsAt(store, featureRepo, named, strategy, brief.tip, brief.mergeBase);

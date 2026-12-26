@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { handleEvent, registerRoleCommand, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
+import { handleEvent, registerHostModels, registerRoleCommand, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
 import { reviewHolding } from "../../../../../src/engine/hooks/task-folder.ts";
 import { type Actor, PANEL_REPORT } from "../../../../../src/engine/record/index.ts";
 import { beginHostStart, coveredCommits, endedReviewWorktrees, featureBrief, featureDrop, featureWaive, history, hostStartPlan, reviewRecord, reviewWorktreePath, reviewWorktreesOf, runList, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -144,6 +144,17 @@ describe("opening a panel", () => {
 
 describe("the starts of a panel", () => {
   const command = (host: string) => ["tmb", "role", "start", "reviewer", LINE, "--review", "panel", "--host", host];
+
+  test("run the planner's own host by command too when the user's API key pays for its reviewer", async () => {
+    registerHostModels(A, { takesApiKey: true });
+    try {
+      writeSetting(store, HUMAN, "role_models", { [A]: { reviewer: { model: "m", billing: "api" } } });
+      await opened([A, B]);
+      expect(status().starts.map((each) => ("startOn" in each ? each.startOn.argv : each))).toEqual([command(A), command(B)]);
+    } finally {
+      registerHostModels(A, {});
+    }
+  });
 
   test("are one per missing host with no run open, and once the reports are in one per host that owes an answer", async () => {
     await opened([A, B, C]);
