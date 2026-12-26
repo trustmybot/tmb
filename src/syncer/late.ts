@@ -278,14 +278,18 @@ const WHY: Record<OwedReason, string> = { mentioned: "a comment mentions the acc
  * no longer counts is owed for, is not taken.
  * One taken owes its comments and its details, as any item taken after its comments were read. A
  * failed ask stays kept, behind the others; one that asks for a wait ends the asking and keeps the wait.
- * With `only`, it asks for those items instead, and keeps one only when its ask failed, for the next poll.
+ * With `only`, it asks for those items instead, each joined with what is already kept for it, and keeps
+ * one only when its ask failed, for the next poll.
  * Returns whether the remote answered each ask.
  */
 export async function takeOwedItems({ store, remote, repo, ask, folder, clock }: Late, only?: readonly OwedItem[]): Promise<boolean> {
   const row = rowOf(store, remote, MENTIONS_ROW);
   if (row !== undefined && isWaiting(row, clock)) return false;
   let failed = false;
-  for (const entry of mergeOwed(only ?? owedOf(row)).slice(0, MENTION_TAKES_MAX)) {
+  const queued = owedOf(row);
+  // An asked item may hold fewer reasons than its queued entry: the filter must see them all, as the entry goes once asked.
+  const asked = only === undefined ? queued : [...queued.filter((entry) => only.some((each) => sameItem(each, entry))), ...only];
+  for (const entry of mergeOwed(asked).slice(0, MENTION_TAKES_MAX)) {
     const { kind, number, reasons } = entry;
     const drop = (entries: OwedItem[]) => entries.filter((each) => !sameItem(each, entry));
     const held = kind === "issue" ? store.mirror.issueIdOn(remote, number) : store.mirror.pullRequestIdOn(remote, number);

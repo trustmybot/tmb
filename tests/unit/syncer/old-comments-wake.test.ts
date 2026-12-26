@@ -3,7 +3,7 @@
 // that answers as GitHub does; no network, no `gh`.
 import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
-import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
+import { type Answer, type Request, type SyncOptions, syncProject } from "../../../src/syncer/index.ts";
 import { routeOutsideChanges, wakeForComments } from "../../lib/record.ts";
 import { dir, rawPullFields, recordedAsk, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
@@ -19,8 +19,8 @@ afterEach(() => void setSystemTime());
 const ago = (ms: number): string => new Date(NOW - ms).toISOString().replace(/\.\d+Z$/, "Z");
 const URL_BASE = "https://github.com/trustmybot/tmb";
 type Fields = { state?: "open" | "closed"; assignees?: string[]; updated?: string };
-type Item = { number: number; state: string; updated_at: string };
-type Comment = { html_url: string; user: { login: string } };
+type Item = { number: number; state: string; updated_at: string; body: string };
+type Comment = { html_url: string; updated_at: string; user: { login: string } };
 type World = { issues: Item[]; pulls?: Item[]; comments: Comment[]; review?: Comment[] };
 
 const issue = (number: number, { state = "open", assignees = [], updated = ago(40 * DAY) }: Fields = {}) => ({
@@ -32,14 +32,15 @@ const comment = (id: number, on: string, at: string, body: string, login = "octo
   node_id: `C_${id}`, body, created_at: at, updated_at: at, html_url: `${URL_BASE}/${on}#issuecomment-${id}`, user: { login }, author_association: login === "octo" ? "MEMBER" : "NONE",
 });
 
-/** Polls this world three minutes later, as an ordinary trigger does. */
-async function poll({ issues, pulls = [], comments, review = [] }: World): Promise<void> {
+/** Polls this world three minutes later, as an ordinary trigger does; `down` answers 502 to each ask for one item. */
+async function poll({ issues, pulls = [], comments, review = [] }: World, { down = false, ...options }: SyncOptions & { down?: boolean } = {}): Promise<void> {
   setSystemTime(new Date((clock += 3 * 60_000)));
   const ok = (body: unknown): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(body) });
   const listed = (items: Item[], path: string): Item[] =>
     items.filter(({ state }) => !path.includes("state=open") || state === "open").toSorted((a, b) => (path.includes("direction=asc") ? 1 : -1) * a.updated_at.localeCompare(b.updated_at));
   const one = ({ path }: Request): Answer => {
     const [, kind, number, ofItem] = /\/(issues|pulls)\/(\d+)(\/comments)?/.exec(path)!;
+    if (down && ofItem === undefined) return { sent: true, status: 502, headers: {}, body: "{}" };
     if (ofItem !== undefined) return ok((kind === "issues" ? comments : review).filter(({ html_url }) => new RegExp(`/(issues|pull)/${number}#`).test(html_url)));
     return ok((kind === "issues" ? issues : pulls).find((item) => item.number === Number(number)));
   };
@@ -54,7 +55,7 @@ async function poll({ issues, pulls = [], comments, review = [] }: World): Promi
   };
   const { ask } = recordedAsk([
     ["graphql", graphql],
-    ["/issues/comments", () => ok(comments)],
+    ["/issues/comments", ({ path }) => ok(comments.filter(({ updated_at }) => updated_at >= decodeURIComponent(/since=([^&]+)/.exec(path)?.[1] ?? "")))],
     ["/pulls/comments", () => ok(review)],
     ["/issues?", ({ path }) => ok(listed(issues, path))],
     ["/pulls?", ({ path }) => ok(listed(pulls, path))],
@@ -62,7 +63,7 @@ async function poll({ issues, pulls = [], comments, review = [] }: World): Promi
     ["/issues/", one],
     ["/pulls/", one],
   ]);
-  expect((await syncProject(dir, { askFor: () => ask }))[0]).toMatchObject({ ok: true });
+  expect((await syncProject(dir, { askFor: () => ask, ...options }))[0]).toMatchObject({ ok: true });
 }
 
 const signs = { connections: () => ({ sessions: [{ host: "stub", hostSessionId: "a" }], unnamed: false, namingHosts: ["stub"] }) };
@@ -125,4 +126,36 @@ for (const [way, sync, worlds] of WAYS) {
       expect(comments[0]!.data.past).toBeUndefined();
     });
   }
+}
+
+/** A read of the comments alone, as the session listener makes it. */
+const listenerRead = (): SyncOptions => ({ lists: ["comments", "review_comments"], askedToWake: new Set() });
+
+for (const [way, mentions, down, listenerDown] of [
+  ["more than one round takes", 25, false, false],
+  ["a 502, and the listener's ask succeeds", 1, true, false],
+  ["a 502, and the listener's ask fails too", 1, true, true],
+] as const) {
+  test(`an issue queued for a counted mention still comes in after the listener asks for it: ${way}`, async () => {
+    set("account", "zax");
+    set("wake_from", ["octo"]);
+    set("sync", { issues: { filter: ["mentioned"] } });
+    const world: World = { issues: [{ ...mine, body: "@zax" }], comments: [later] };
+    await poll(world);
+    for (let number = 100; number < 100 + mentions; number++) {
+      world.issues.push(issue(number, { updated: ago(DAY / 24) }));
+      world.comments.push(comment(number, `issues/${number}`, ago(DAY / 24), "@zax please fix", "bob"));
+    }
+    // Moves the comment list's place past the mentions, so no later poll reads them again.
+    world.comments.push(comment(31, "issues/1", ago(0), "Nothing to do"));
+    await poll(world, { down });
+    const queued = (): number[] => withStore((store) => JSON.parse(store.mirror.syncRows("github.com/trustmybot/tmb").find(({ list }) => list === "mentions")?.resume ?? "[]").map((entry: { number: number }) => entry.number));
+    const [number] = queued();
+    expect(number).toBeDefined();
+    world.comments.push(comment(7, `issues/${number}`, new Date(clock).toISOString(), "bro:schema have a look"));
+    await poll(world, { ...listenerRead(), down: listenerDown });
+    expect(queued().includes(number!)).toBe(listenerDown);
+    await poll(world);
+    expect(isHeld(number!)).toBe(true);
+  });
 }
