@@ -1,18 +1,19 @@
 // tmb init and the code graphs of a project (2_ONBOARD.md, "When init builds the code graph"): a current
-// one is left alone, one behind its base branch is brought forward by one background process, and one
-// that is not there is built while init waits (trustmybot/tmb#1195). init runs as a child, so the
-// background process is the real hidden command; tool installs are off.
+// one is left alone, and those that are missing or behind their base branch are built by one background
+// process (trustmybot/tmb#1195). init runs as a child, so the background process is the real hidden
+// command; tool installs are off.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { startAlone } from "../../../src/cli/updates/index.ts";
 import { type BackgroundBuilds, watchBackgroundBuilds } from "../../lib/background-build.ts";
+import { signedOutGh } from "../../lib/fake-gh.ts";
 import { fakeClaudeFolder } from "../../lib/fake-host.ts";
 import { git } from "../../lib/git.ts";
-import { CLI_ENTRY } from "../../lib/paths.ts";
+import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { commitFiles } from "../../lib/project.ts";
 import { existingRecord } from "../../lib/record.ts";
 import { HOST } from "../../lib/workspace.ts";
@@ -32,7 +33,7 @@ beforeEach(() => {
   writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
   builds = watchBackgroundBuilds(path.join(scratch, "builds"));
   env = {
-    PATH: [fakeClaudeFolder(scratch), process.env.PATH].join(path.delimiter),
+    PATH: [signedOutGh(scratch).bin, fakeClaudeFolder(scratch), process.env.PATH].join(path.delimiter),
     HOME: path.join(scratch, "home"),
     XDG_CONFIG_HOME: path.join(scratch, "xdg-config"),
     CLAUDE_CONFIG_DIR: path.join(scratch, "claude-config"),
@@ -64,6 +65,22 @@ function init(): string {
   return result.stdout;
 }
 
+/** Runs init and waits for the background build it starts. */
+async function initAndBuild(): Promise<void> {
+  const before = builds.started();
+  init();
+  await builds.untilEnded(before + 1);
+}
+
+/** A lookup on the project's tool server, in a process of its own. */
+function lookUp(repo: string): { isError: boolean; text: string } {
+  const call = path.join(REPO_ROOT, "tests", "lib", "call-tool.ts");
+  const result = spawnSync(process.execPath, [call, CLI_ENTRY, workspace, "code_graph_find", JSON.stringify({ query: "pick", repo })], { cwd: workspace, env, encoding: "utf8" });
+  return JSON.parse(result.stdout) as { isError: boolean; text: string };
+}
+
+const claimFile = () => path.join(workspace, ".tmb", "graph-tools.claim");
+
 /** The commit a repo's base layer is at and when it was built. */
 function layerOf(repo: string): { commit_sha: string; built_at: string } {
   const record = existingRecord(workspace);
@@ -79,58 +96,93 @@ function layerOf(repo: string): { commit_sha: string; built_at: string } {
 const headOf = (repo: string) => git(path.join(workspace, repo), "rev-parse", "HEAD");
 
 describe("tmb init and the code graphs", () => {
-  test("with every graph current, builds nothing, starts no process and names each commit", () => {
+  test("with every graph current, builds nothing, starts no process and names each commit", async () => {
     makeRepo("api");
     makeRepo("web");
-    init();
+    await initAndBuild();
     const before = ["api", "web"].map(layerOf);
 
     const said = init();
 
     expect(["api", "web"].map(layerOf)).toEqual(before);
     for (const repo of ["api", "web"]) expect(said).toContain(`\nThe code graph of ${repo} is current with main at ${headOf(repo).slice(0, 12)}.\n`);
-    expect(said).not.toContain("Index");
-    expect(builds.started()).toBe(0);
+    expect(said).not.toContain("in the background");
+    expect(builds.started()).toBe(1);
   });
 
   test("with graphs behind, returns before their build ends, and one process builds only those", async () => {
     for (const repo of ["api", "lib", "web"]) makeRepo(repo);
-    init();
+    await initAndBuild();
     const web = layerOf("web");
     const old = { api: layerOf("api"), lib: layerOf("lib") };
     for (const repo of ["api", "lib"]) commitFiles(path.join(workspace, repo), { "b.ts": "export function newer() {}\n" }, "second");
 
     builds.hold();
     const said = init();
-    await builds.untilStarted(1);
+    await builds.untilStarted(2);
     expect(said).toContain("\nUpdating the code graphs of api and lib in the background; lookups work meanwhile, and `tmb doctor` shows the state.\n");
     expect(said).toContain("\nThe code graph of web is current with main at ");
-    expect(said).not.toContain("Index");
-    expect(builds.ended()).toBe(0);
+    expect(builds.ended()).toBe(1);
     expect({ api: layerOf("api"), lib: layerOf("lib") }).toEqual(old);
 
     builds.release();
-    await builds.untilEnded(1);
-    expect(builds.started()).toBe(1);
+    await builds.untilEnded(2);
+    expect(builds.started()).toBe(2);
     for (const repo of ["api", "lib"]) expect(layerOf(repo).commit_sha).toBe(headOf(repo));
     expect(layerOf("web")).toEqual(web);
   });
 
-  test("with no graph, says which repo it indexes and that it can take minutes, then builds it", () => {
+  test("with no graph, builds nothing itself and names the repos; from then on a lookup says each is being built, until the process has built it", async () => {
     makeRepo("api");
     makeRepo("web");
-    const lines = init().split("\n");
+    // Held before it does anything, so all that says a build runs is what init left.
+    builds.hold();
+    const said = init();
+    await builds.untilStarted(1);
+    expect(said).toContain("\nBuilding the code graphs of api and web for the first time in the background; a first graph can take minutes, lookups in its repo work once it is there, and `tmb doctor` shows the state.\n");
+    expect(said).not.toContain("Index");
     for (const repo of ["api", "web"]) {
-      const at = lines.indexOf(`Indexing the code graph of ${repo}; this can take minutes.`);
-      expect(at).toBeGreaterThan(-1);
-      expect(lines[at + 1]).toStartWith(`Indexed the code graph of ${repo} from main at ${headOf(repo).slice(0, 12)}: 1 files`);
+      expect(lookUp(repo)).toEqual({ isError: true, text: expect.stringContaining(`The code graph of the repo ${repo} is being built for the first time`) });
+      expect(existsSync(path.join(workspace, repo, ".code-graph"))).toBe(false);
     }
-    expect(builds.started()).toBe(0);
+    const doctor = spawnSync(process.execPath, [CLI_ENTRY, "doctor"], { cwd: workspace, env, encoding: "utf8" }).stdout;
+    expect(doctor).toContain("the code graph of api is being built for the first time");
+
+    builds.release();
+    await builds.untilEnded(1);
+    expect(builds.started()).toBe(1);
+    for (const repo of ["api", "web"]) {
+      expect(layerOf(repo).commit_sha).toBe(headOf(repo));
+      expect(lookUp(repo).isError).toBe(false);
+    }
+    expect(existsSync(claimFile())).toBe(false);
   });
 
-  test("a graph a newer reader wrote is left, in the words of a build that leaves it", () => {
+  test("with one graph missing and one behind, one line tells them apart", async () => {
+    makeRepo("api");
+    await initAndBuild();
+    commitFiles(path.join(workspace, "api"), { "b.ts": "export function newer() {}\n" }, "second");
+    makeRepo("web");
+    const said = init();
+    await builds.untilEnded(2);
+    expect(said).toContain("\nBuilding the code graph of web for the first time and updating the code graph of api in the background; ");
+    for (const repo of ["api", "web"]) expect(layerOf(repo).commit_sha).toBe(headOf(repo));
+  });
+
+  test("a base branch with no commit to build from is said, and no process starts", () => {
     makeRepo("api");
     init();
+    const record = existingRecord(workspace);
+    record.set("repos", { api: { base_branch: "gone", checks: [] } });
+    record.close();
+    const before = builds.started();
+    expect(init()).toContain("\nThe code graph of api is not indexed yet: ");
+    expect(builds.started()).toBe(before);
+  });
+
+  test("a graph a newer reader wrote is left, in the words of a build that leaves it", async () => {
+    makeRepo("api");
+    await initAndBuild();
     const record = existingRecord(workspace);
     const graph = record.openGraph("api");
     graph.run("UPDATE layers SET extractor = extractor + 1");
@@ -140,13 +192,14 @@ describe("tmb init and the code graphs", () => {
     commitFiles(path.join(workspace, "api"), { "b.ts": "export function newer() {}\n" }, "second");
     expect(init()).toContain(`\nLeft the code graph of api from main at ${before.commit_sha.slice(0, 12)} as it is. A newer `);
     expect(layerOf("api")).toEqual(before);
-    expect(builds.started()).toBe(0);
+    expect(builds.started()).toBe(1);
   });
 
-  test("when no background process can start, builds the graph behind while init waits", async () => {
+  test("when no background process can start, builds a graph behind and a first one while init waits", async () => {
     makeRepo("api");
-    init();
+    await initAndBuild();
     const head = commitFiles(path.join(workspace, "api"), { "b.ts": "export function newer() {}\n" }, "second");
+    makeRepo("web");
     const output: string[] = [];
     await runInit({
       projectDir: workspace,
@@ -160,7 +213,10 @@ describe("tmb init and the code graphs", () => {
     });
     const at = output.indexOf("Indexing the code graph of api; this can take minutes.");
     expect(output[at + 1]).toStartWith(`Indexed the code graph of api from main at ${head.slice(0, 12)}`);
+    expect(output).toContain("Indexing the code graph of web; this can take minutes.");
     expect(output.join("\n")).not.toContain("in the background");
     expect(layerOf("api").commit_sha).toBe(head);
+    expect(layerOf("web").commit_sha).toBe(headOf("web"));
+    expect(existsSync(claimFile())).toBe(false);
   });
 });

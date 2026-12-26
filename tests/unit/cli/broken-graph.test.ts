@@ -10,6 +10,7 @@ import path from "node:path";
 import { watchBackgroundBuilds } from "../../lib/background-build.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { fakeClaudeFolder } from "../../lib/fake-host.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -63,6 +64,7 @@ function repoAt(dir: string, files: Record<string, string>): string {
 function project(files: Record<string, string> = { "a.ts": "export function pick() {}\n" }): string {
   const dir = repoAt(path.join(scratch, "project"), files);
   expect(tmb(dir, "init", "--host", "claude-code").status).toBe(0);
+  buildGraphsAt(dir, env);
   return dir;
 }
 
@@ -93,6 +95,7 @@ describe("a workspace with one damaged graph", () => {
     const root = path.join(scratch, "workspace");
     for (const repo of ["one", "two"]) repoAt(path.join(root, repo), { "a.ts": "export function pick() {}\n" });
     expect(tmb(root, "init", "--host", "claude-code").status).toBe(0);
+    buildGraphsAt(root, env);
     damage(path.join(root, "one/.code-graph/graph.db"));
     writeFileSync(path.join(root, "two/b.ts"), "export function newer() {}\n");
     run(path.join(root, "two"), "git", ["add", "-A"]);

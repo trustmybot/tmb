@@ -1,16 +1,18 @@
 // The build the dashboard starts (`tmb dashboard --build-graph`): a repo with no commit, a graph a newer
 // reader wrote and the tools its build installs. And `tmb graph` and `tmb index`, removed: one line each, and nothing built.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BUILD_BEHIND_ARGS, buildGraphs } from "../../../src/cli/commands/graph-build.ts";
+import { signedOutGh } from "../../lib/fake-gh.ts";
 import { git } from "../../lib/git.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { commitFiles, RECORD_IGNORE } from "../../lib/project.ts";
 import { openRecord } from "../../lib/record.ts";
 import { spyOnBuildLayer } from "../../lib/spy-build.ts";
+import { wireRoleHook } from "../../lib/wired-project.ts";
 
 setDefaultTimeout(30_000);
 
@@ -98,14 +100,14 @@ describe("a build of a layer a newer reader wrote", () => {
   });
 });
 
-describe("a build of the graphs behind, as tmb init starts it", () => {
+describe("a build of the graphs missing or behind, as tmb init starts it", () => {
   /** Builds with the real hidden command; the exit code and the parsed answer. */
   const buildBehind = (dir: string) => {
     const result = spawnSync(process.execPath, [CLI_ENTRY, ...BUILD_BEHIND_ARGS], { cwd: dir, encoding: "utf8", env: process.env });
     return { code: result.status, answer: JSON.parse(result.stdout) as unknown };
   };
 
-  test("builds the repo whose graph is behind, and neither a current one nor one with no graph", async () => {
+  test("builds the repo whose graph is behind and the one with none, and leaves a current one", async () => {
     const dir = emptyFolder();
     for (const name of ["api", "web", "new"]) repo(path.join(dir, name), true);
     const policy = { base_branch: "main", checks: [] };
@@ -115,19 +117,78 @@ describe("a build of the graphs behind, as tmb init starts it", () => {
     record.close();
     const head = commitFiles(path.join(dir, "api"), { "b.ts": "export const b = 1;\n" }, "second");
 
-    const skipped = "its graph is not behind";
-    expect(buildBehind(dir)).toMatchObject({ code: 0, answer: [{ repo: "api", commit: head, files: 2 }, { repo: "new", skipped }, { repo: "web", skipped }] });
-    expect(existsSync(record.graphFile("new"))).toBe(false);
+    const skipped = "its graph is current";
+    expect(buildBehind(dir)).toMatchObject({ code: 0, answer: [{ repo: "api", commit: head, files: 2 }, { repo: "new", files: 1 }, { repo: "web", skipped }] });
+    expect(existsSync(path.join(dir, ".tmb", "graph-tools.claim"))).toBe(false);
   });
 
-  test("in a project of one repo, builds it only when it is behind", async () => {
+  test("in a project of one repo, builds it when it is missing or behind, and not when it is current", async () => {
     const dir = project();
-    const skipped = { code: 0, answer: { repo: null, skipped: "its graph is not behind" } };
-    expect(buildBehind(dir)).toEqual(skipped);
-    expect((await build(dir)).code).toBe(0);
+    const skipped = { code: 0, answer: { repo: null, skipped: "its graph is current" } };
+    expect(buildBehind(dir)).toMatchObject({ code: 0, answer: { repo: null, files: 2 } });
     expect(buildBehind(dir)).toEqual(skipped);
     const head = commitFiles(dir, { "b.ts": "export const b = 1;\n" }, "second");
     expect(buildBehind(dir)).toMatchObject({ code: 0, answer: { repo: null, commit: head } });
+  });
+});
+
+describe("two builders started together", () => {
+  /** Runs the hidden command with `args` beside others; its parsed answer. */
+  const start = (dir: string, args: readonly string[]) =>
+    new Promise<Record<string, unknown>>((resolve, reject) => {
+      const child = spawn(process.execPath, [CLI_ENTRY, ...args], { cwd: dir, env: process.env, stdio: ["ignore", "pipe", "ignore"] });
+      let said = "";
+      child.stdout.setEncoding("utf8").on("data", (text: string) => (said += text));
+      child.once("close", (code) => (code === 0 ? resolve(JSON.parse(said) as Record<string, unknown>) : reject(new Error(`exited ${code}: ${said}`))));
+    });
+
+  test.each([
+    ["two of init's", BUILD_BEHIND_ARGS, BUILD_BEHIND_ARGS],
+    ["the dashboard's two", ["dashboard", "--build-graph"], ["dashboard", "--build-graph"]],
+  ])("%s build a first graph once", async (_, one, other) => {
+    const dir = project();
+    // A claim this process holds, let go once both are up, so neither is done before the other looks.
+    const claim = path.join(dir, ".tmb", "graph-tools.claim");
+    writeFileSync(claim, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+    const both = [start(dir, one), start(dir, other)];
+    await Bun.sleep(1500);
+    rmSync(claim);
+    const answers = await Promise.all(both);
+    expect(answers.filter((answer) => "files" in answer)).toHaveLength(1);
+    expect(existsSync(claim)).toBe(false);
+  });
+});
+
+describe("a first build that fails", () => {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  const tmb = (dir: string, args: readonly string[], input?: string) => spawnSync(process.execPath, [CLI_ENTRY, ...args], { cwd: dir, encoding: "utf8", env, input }).stdout;
+  const lookUp = (dir: string) => {
+    const result = spawnSync(process.execPath, [path.join(REPO_ROOT, "tests", "lib", "call-tool.ts"), CLI_ENTRY, dir, "code_graph_find", JSON.stringify({ query: "hello" })], { cwd: dir, encoding: "utf8", env: process.env });
+    return JSON.parse(result.stdout) as { isError: boolean; text: string };
+  };
+  const sessionStart = (dir: string) => tmb(dir, ["hook", "session-start", "--host", "claude-code"], JSON.stringify({ session_id: "s", cwd: dir, hook_event_name: "SessionStart", source: "startup" }));
+
+  test("keeps its reason for doctor, the session start and the lookup's refusal, until a good build", () => {
+    const dir = project();
+    // The role comes from a hook of its own, so the session start holds the project's state alone.
+    wireRoleHook(dir);
+    env.PATH = `${signedOutGh(emptyFolder()).bin}${path.delimiter}${process.env.PATH}`;
+    // The commit's list of files gone from git: the commit is there, and its build fails.
+    const tree = git(dir, "rev-parse", "HEAD^{tree}");
+    const object = path.join(dir, ".git", "objects", tree.slice(0, 2), tree.slice(2));
+    renameSync(object, `${object}.away`);
+    const behind = () => spawnSync(process.execPath, [CLI_ENTRY, ...BUILD_BEHIND_ARGS], { cwd: dir, encoding: "utf8", env: process.env }).status;
+    expect(behind()).not.toBe(0);
+    const { reason } = (JSON.parse(readFileSync(path.join(dir, ".tmb", "graph-tools.json"), "utf8")) as Record<string, { reason: string }>)[""]!;
+    expect(reason).not.toBe("");
+    const failed = "Its last build failed on ";
+    const said = () => [tmb(dir, ["doctor"]), sessionStart(dir), lookUp(dir).text];
+    for (const text of said()) expect(text).toContain(failed);
+
+    renameSync(`${object}.away`, object);
+    expect(behind()).toBe(0);
+    for (const text of said()) expect(text).not.toContain(failed);
+    expect(existsSync(path.join(dir, ".tmb", "graph-tools.json"))).toBe(false);
   });
 });
 
