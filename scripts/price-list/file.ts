@@ -1,7 +1,8 @@
 // The price file: read, check, write. One row per line, so a diff of the file is readable.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { BASES, KINDS, TIERS, TTLS, VENDORS, type PriceFile, type Row } from "./types.ts";
+import { BASES, KINDS, TIERS, TTLS, type PriceFile, type Row } from "./types.ts";
 import { ECB_URL } from "./ecb.ts";
+import { VENDORS } from "./vendors.ts";
 
 export function emptyFile(): PriceFile {
   return { schema_version: 1, vendors: {}, prices: [], exchange_rates: { source: ECB_URL, checked_at: null, days: [] } };

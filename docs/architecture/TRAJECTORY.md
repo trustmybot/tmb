@@ -882,7 +882,7 @@ stateDiagram-v2
 What holds for tmb's own figure, whichever its source:
 
 
-- **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply.
+- **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply. A vendor whose price depends on the time of day, such as DeepSeek, gives usage of the default tier its `off_peak` price as low and its `peak` price as high: tmb does not work the hour out. Usage of any other tier fits only rows of that tier.
 - **Written with the cost, computed again later.** The event that writes a run's or session's cost writes its amount. When a [price copy](#prices-are-copied-once-a-day) adds a row for a model, late or corrected, tmb computes the amounts that used it again, still at the prices of the time of use, and writes an event where one changed.
 - **Older usage gets its split from the host's transcript.** The [price copy](#prices-are-copied-once-a-day) looks for an ended run or session with totals only in the transcripts its host still keeps: today Claude Code's and Antigravity's. On Claude Code a run that names its session looks only in that session's transcripts. On Antigravity a subagent's conversation is kept beside its session's and does not name it, so a run looks in every conversation, and a session only in its own, in [the folders of agy and of the desktop app](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from). A conversation in both counts once. The parts and the amount are then written in one event, and the totals never change. With no fit the cost stays as it is and the amount says `not_split`.
   - **A whole transcript fits** when its totals are exactly the same for every model that used a token, and all its usage lies between the start and the end, give or take two minutes. It goes first.
@@ -909,10 +909,22 @@ What holds for tmb's own figure, whichever its source:
 
 | `provider` | The vendor whose rows price it |
 |---|---|
+| `alibaba` | `alibaba` |
 | `anthropic`, `firstParty` | `anthropic` |
-| `openai` | `openai` |
+| `cerebras` | `cerebras` |
+| `deepinfra` | `deepinfra` |
+| `deepseek` | `deepseek` |
+| `fireworks`, `fireworks-ai` | `fireworks` |
 | `google`, `gemini` | `google` |
+| `groq` | `groq` |
+| `minimax` | `minimax` |
+| `mistral` | `mistral` |
+| `moonshot` | `moonshot` |
+| `openai` | `openai` |
 | `openrouter` | `openrouter` |
+| `together`, `togetherai` | `together` |
+| `xai` | `xai` |
+| `zai` | `zai` |
 | Any other word, such as a cloud or a name the user configured | None: `no_price` |
 | NULL | The one vendor with rows of the exact model id. With rows of two, `no_price`. With none, Google when the id ends in an effort, below |
 
@@ -1077,10 +1089,10 @@ The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
-- **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
+- **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`.
 - **Search** — `search`, one full-text index.
-- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, and `prices` and `exchange_rates`, copied from the public price file and append-only. A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
