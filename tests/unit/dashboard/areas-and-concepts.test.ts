@@ -25,7 +25,6 @@ const { ConceptLevel } = await import(path.join(CODE, "ConceptLevel.tsx"));
 const { FileLevel } = await import(path.join(CODE, "FileLevel.tsx"));
 const { FunctionLevel } = await import(path.join(CODE, "FunctionLevel.tsx"));
 const { FolderListing } = await import(path.join(CODE, "FolderListing.tsx"));
-const { AREA_KIND, CODE_KINDS, CONCEPT_KINDS, stepKind } = await import(path.join(CODE, "knowledge.tsx"));
 const { stepsText } = await import(path.join(CODE, "PassingConcepts.tsx"));
 
 const PLANNER = { kind: "agent", role: "planner", host: "h" } as never;
@@ -417,18 +416,66 @@ describe("the map of the areas", () => {
 
 const totalFunctionPage = () => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(FunctionLevel, { data: { ...read().functionByName("src/shop/cart.ts", "Cart.total")!, ...BASE } })));
 
-describe("the legend of the icons", () => {
-  const LEGEND = "Area: a part of the project and its files; Concept: one thing the code does, as a Flow (steps in order) or a Rule (what always holds); Function; Method; Type; Variable; File; Folder; Other code";
-  const read = (html: string) => Array.from(legendOf(html).matchAll(/<li>([^]*?)<\/li>/g), ([, entry]) => textOf(entry!, "")).join("; ");
+/** A project of two languages, whose concept has a step of each and whose first step a Go function calls. */
+function twoLanguages(): void {
+  insertGraph(db, {
+    files: {
+      ...GRAPH.files,
+      "src/shop/cart.py": { lang: "python", symbols: [{ name: "Cart", kind: "type", signature: "class Cart(Struct):" }, { name: "Cart.total", kind: "field", parent: "Cart", signature: "total: int = 0" }] },
+      "src/api/main.go": { lang: "go", symbols: [{ name: "Shape", kind: "type", signature: "type Shape interface { Area() int }" }, { name: "main", signature: "func main()" }] },
+      "src/api/seed.ts": { lang: "typescript", symbols: [{ name: "Seed.rows", kind: "field", signature: "rows = []" }, { name: "crate_gone", signature: "trigger crate_gone", lang: "sql" }] },
+    },
+    edges: [{ from: "src/api/main.go:main", to: "src/shop/cart.py:Cart", kind: "instantiates" }],
+  });
+  area("shop", ["src/shop"]);
+  concept("Cart", "rule", [["src/shop/cart.py", "Cart"], ["src/shop/cart.py", "Cart.total"]]);
+  concept("Seeds", "flow", [["src/shop/cart.py", "Cart.total"], ["src/api/seed.ts", "Seed.rows"], ["src/api/seed.ts", "crate_gone"], ["src/api/routes.ts", ""]]);
+}
 
-  test("is the same to the right of the title at every level, with no sentence on directions", () => {
+/** The icons drawn in some markup, by the class octicons gives them. */
+const iconsIn = (html: string) => new Set(Array.from(html.matchAll(/octicon octicon-([\w-]+)/g), (icon) => icon[1]!));
+
+describe("the legend of the icons", () => {
+  const TIPS = ["A part of the project and its files.", "One thing the code does: a flow (steps in order) or a rule (what always holds)."];
+  const entriesOf = (html: string) => legendOf(html).split("<li>").slice(1).map((entry) => textOf(entry.replace(/<div [^>]*role="tooltip"[^]*?<\/div>/, "")));
+
+  test("names an area and a concept alone in the map, a file and an area with no concept open", () => {
     seed();
-    for (const html of [mapPage(), mapPage(mapOf([])), areaPage("shop"), conceptPage("Checkout"), totalFunctionPage()]) {
-      const header = /<header[^]*?<\/header>/.exec(html)![0];
-      expect(read(header)).toBe(LEGEND);
-      expect(header).toMatch(/Code Graph<\/h2><ul role="list" aria-label="Icons"/);
-      expect(header).not.toMatch(/on the left|To the right|Above and below|Click/);
+    for (const html of [mapPage(), mapPage(mapOf([])), areaPage("tests")]) expect(entriesOf(html)).toEqual(["Area", "Concept"]);
+  });
+
+  test("names beside them the kinds of the boxes in view, each once, those that share an icon together, in one order", () => {
+    twoLanguages();
+    expect(entriesOf(conceptPage("Cart"))).toEqual(["Area", "Concept", "Rule", "Class", "Function", "Attribute", "File"]);
+    expect(entriesOf(conceptPage("Seeds"))).toEqual(["Area", "Concept", "Flow", "Trigger", "Attribute, Property", "File", "Folder"]);
+    expect(entriesOf(areaPage("shop"))).toEqual(["Area", "Concept", "Flow", "Rule"]);
+    expect(entriesOf(areaPage("shop", "&open=concept:Cart"))).toEqual(["Area", "Concept", "Flow", "Rule", "Class", "Attribute", "File"]);
+  });
+
+  test("holds every icon the boxes of a concept and its steps draw, and no other", () => {
+    twoLanguages();
+    for (const name of ["Cart", "Seeds"]) {
+      const html = conceptPage(name);
+      const boxes = iconsIn(canvasOf(html).split("</header>")[1]!);
+      expect(iconsIn(legendOf(html))).toEqual(new Set([...boxes, "stack"]));
     }
+  });
+
+  test("tells what an area and a concept are as the description of their words, which take focus, and nothing in the line", () => {
+    seed();
+    for (const html of [mapPage(), areaPage("shop"), conceptPage("Checkout"), totalFunctionPage()]) {
+      const legend = legendOf(html);
+      const described = Array.from(legend.matchAll(/<button type="button" class="[^"]*decoration-dotted[^"]*" aria-describedby="([^"]+)"/g), ([, id]) => id!);
+      expect(described.map((id) => textOf(legend.split(`id="${id}"`)[1]!.split("</div>")[0]!.replace(/^[^>]*>/, "")))).toEqual(TIPS);
+      expect(html).toMatch(/Code Graph<\/h2><ul role="list" aria-label="Icons"/);
+    }
+  });
+
+  test("puts the words on one baseline, with or without an icon", () => {
+    seed();
+    const legend = legendOf(conceptPage("Checkout"));
+    expect(legend).toMatch(/^<ul [^>]*\bitems-baseline\b/);
+    expect(legend.match(/<svg/g)).toHaveLength(legend.match(/<\/svg><span class="self-baseline">/g)!.length);
   });
 
   test("comes before the Area Graph's legend of its lines", () => {
@@ -436,13 +483,41 @@ describe("the legend of the icons", () => {
     expect(html.indexOf("data-legend")).toBeLessThan(html.indexOf('aria-label="Edge kinds"'));
     expect(html).toContain('aria-label="Edge kinds"');
   });
+});
 
-  test("holds every icon that a box of an area, a concept or a step can draw", () => {
-    seed();
-    const drawn = [AREA_KIND, ...Object.values(CONCEPT_KINDS), ...Object.values(CODE_KINDS), ...["function", "method", "type", "global_variable", "field", "data_source", "setting", "selector", null].map((kind) => stepKind({ qualifiedName: "x", kind })), stepKind({ qualifiedName: "", kind: null })] as { icon: never }[];
-    const legend = legendOf(mapPage());
-    for (const { icon } of drawn) expect(legend).toContain(/octicon-[\w-]+/.exec(renderToStaticMarkup(createElement(icon)))![0]);
-    expect(stepKind({ qualifiedName: ".total", kind: "selector" }).word).toBe("Selector");
+describe("the word for a piece of code", () => {
+  const fileOf = (path: string) => read().file(path)!.symbols.map(({ qualifiedName, word }) => [qualifiedName, word]);
+  const ENTRY = (word: string, qualifiedName: string) => expect.objectContaining({ word, qualifiedName });
+
+  test("is that of its own language in every read of it", () => {
+    twoLanguages();
+    expect(fileOf("src/shop/cart.py")).toEqual([["Cart", "Class"]]);
+    expect(fileOf("src/api/seed.ts")).toEqual([["crate_gone", "Trigger"]]);
+    expect(read().concept("Seeds").steps.map(({ word }) => word)).toEqual(["Attribute", "Property", "Trigger", null]);
+    expect(read().concept("Cart").usedBy).toEqual([ENTRY("Function", "main")]);
+    expect(read().functionByName("src/shop/cart.py", "Cart")).toMatchObject({ word: "Class", callers: [ENTRY("Function", "main")] });
+    expect(read().functionByName("src/api/main.go", "main")!.callees).toEqual([ENTRY("Class", "Cart")]);
+    expect(read().search("shape").hits).toEqual([ENTRY("Interface", "Shape")]);
+  });
+
+  test("is File for a caller at a file's top level", () => {
+    insertGraph(db, { files: GRAPH.files, edges: [{ from: "src/api/routes.ts", to: "src/shop/pay/card.ts:charge" }] });
+    expect(read().functionByName("src/shop/pay/card.ts", "charge")!.callers).toMatchObject([{ id: null, word: "File" }]);
+  });
+
+  test("shows in the boxes' names and tips, a function's card and panel, and a file's table", () => {
+    twoLanguages();
+    const functionHtml = (file: string, fn: string) => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(FunctionLevel, { data: { ...read().functionByName(file, fn)!, ...BASE } })));
+    const html = functionHtml("src/api/main.go", "main");
+    expect(columnOf(html, "Uses")).toContain('title="Class: Cart · src/shop/cart.py · called at 1"');
+    expect(words(columnOf(html, "Uses"))).toContain("|Class: |Cart|");
+    const card = functionHtml("src/shop/cart.py", "Cart");
+    expect(words(canvasOf(card).split("data-focus")[1]!)).toContain("|Class|Cart|");
+    expect(words(panelOf(card))).toContain("|Cart|Class in |src/shop/cart.py|");
+    expect(conceptPage("Cart")).toContain('title="Attribute: Cart.total in src/shop/cart.py"');
+    at("#/code?file=src/shop/cart.py");
+    const table = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(FileLevel, { data: { ...read().file("src/shop/cart.py")!, ...BASE } })));
+    expect(words(table.split("Functions and types")[1]!)).toContain("|Class|");
   });
 });
 
@@ -669,8 +744,8 @@ describe("a concept in the graph", () => {
     });
     concept("Totals", "flow", [["src/shop/cart.ts", "Cart.total"]]);
     const html = conceptPage("Totals");
-    expect(words(columnOf(html, "Used by"))).toContain("Used by · 1|src/api/routes.ts |1|checkout|:1|");
-    expect(words(columnOf(html, "Uses"))).toContain("Uses · 1|src/shop/pay/card.ts |1|charge|called at 1|");
+    expect(words(columnOf(html, "Used by"))).toContain("Used by · 1|src/api/routes.ts |1|Function: |checkout|:1|");
+    expect(words(columnOf(html, "Uses"))).toContain("Uses · 1|src/shop/pay/card.ts |1|Function: |charge|called at 1|");
     expect(words(panelOf(html))).toContain("Left out: 1 other entry, such as CSS selectors and variables (1 it uses).");
   });
 

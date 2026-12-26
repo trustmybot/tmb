@@ -4,7 +4,7 @@
 // however many entries there are.
 import type { ReactNode } from 'react';
 import { BORDER, COLUMN_HEADER, CPAD, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GRAPH_CARD, GRAPH_HEADER, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
-import { GraphLegend } from './knowledge.tsx';
+import { codeKind, GraphLegend, type Kind } from './knowledge.tsx';
 import { type GraphPath, refStep, followed, pathHref } from './navigation.tsx';
 import type { NodeRef } from './types.ts';
 
@@ -19,14 +19,15 @@ const RIGHT_X = MID_X + MID_W + SPAN;
 export const LEVEL_WIDTH = RIGHT_X + COL_W;
 
 /** One node of a column, in the group `path` names; `note` is its short text at the right. */
-export type LevelNode = { key: string; path: string; name: string; note: string; title: string; href: string; isTopLevel?: boolean };
+export type LevelNode = { key: string; path: string; kind: Kind; name: string; note: string; title: string; href: string; isTopLevel?: boolean };
 export type LevelSide = { nodes: readonly LevelNode[]; more: number; none: string };
 
-export function GraphHeader({ aside }: { aside?: ReactNode }) {
+/** `drawn` are the kinds the view's boxes show, which the legend names. */
+export function GraphHeader({ aside, drawn }: { aside?: ReactNode; drawn?: readonly Kind[] }) {
   return (
     <header data-tour="code-graph" className={`flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
       <h2 className="m-0 text-[15px] font-semibold">Code Graph</h2>
-      <GraphLegend />
+      <GraphLegend drawn={drawn} />
       {aside}
     </header>
   );
@@ -52,17 +53,19 @@ type LevelGraphProps = {
   focus: ReactNode;
   /** What stands under the focus card, in its column. */
   below?: ReactNode;
+  /** The kinds the focus card and what stands under it show. */
+  drawn: readonly Kind[];
   panel: ReactNode;
   panelLabel: string;
 };
 
-export function LevelGraph({ label, usedBy, uses, focus, below, panel, panelLabel }: LevelGraphProps) {
+export function LevelGraph({ label, usedBy, uses, focus, below, drawn, panel, panelLabel }: LevelGraphProps) {
   const left = layoutColumn(usedBy.nodes, usedBy.more);
   const right = layoutColumn(uses.nodes, uses.more);
   const minHeight = Math.max(MIN_H, left.height, right.height);
   return (
     <section aria-label={label} className={GRAPH_CARD}>
-      <GraphHeader />
+      <GraphHeader drawn={[...drawn, ...[...usedBy.nodes, ...uses.nodes].map(({ kind }) => kind)]} />
       <GraphAndPanel panel={panel} panelLabel={panelLabel} centre="across">
         <div className="relative flow-root" style={{ width: LEVEL_WIDTH, minHeight }}>
           <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0" style={{ width: LEVEL_WIDTH, height: minHeight }}>
@@ -117,9 +120,11 @@ function ColumnView({ label, x, column, side }: { label: string; x: number; colu
   );
 }
 
-function NodeBox({ node: { name, note, title, href, isTopLevel }, style }: { node: LevelNode; style: { left: number; top: number; width: number; height: number } }) {
+function NodeBox({ node: { kind: { icon: NodeIcon, word }, name, note, title, href, isTopLevel }, style }: { node: LevelNode; style: { left: number; top: number; width: number; height: number } }) {
   return (
     <a href={href} title={title} className={`absolute ${NODE_BOX}`} style={style}>
+      <NodeIcon size={14} aria-hidden="true" className={`shrink-0 ${MUTED}`} />
+      <span className="sr-only">{`${word}: `}</span>
       <span className={`min-w-0 flex-1 truncate font-mono text-xs ${isTopLevel ? `italic ${MUTED}` : ''}`}>{name}</span>
       {note !== '' && <span className={`truncate text-[11px] tabular-nums max-w-[45%] ${FAINT}`}>{note}</span>}
     </a>
@@ -141,9 +146,10 @@ export function refNodes(refs: readonly NodeRef[], side: 'caller' | 'callee', pa
     return {
       key: `${ref.path}#${ref.id ?? ref.qualifiedName}`,
       path: ref.path,
+      kind: codeKind(ref.word),
       name,
       note: at === '' ? '' : isCaller ? `:${at}` : `called at ${at}`,
-      title: `${name} · ${ref.path}${at === '' ? '' : isCaller ? `:${at}` : ` · called at ${at}`}`,
+      title: `${ref.word}: ${name} · ${ref.path}${at === '' ? '' : isCaller ? `:${at}` : ` · called at ${at}`}`,
       href: pathHref(followed(path, refStep(ref))),
       isTopLevel,
     };

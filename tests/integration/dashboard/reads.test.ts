@@ -243,7 +243,7 @@ describe("the API reads the code graph", () => {
     expect(by("callback of `map`").parent).toBe(by("pick").id);
     expect(theme.edges).toContainEqual({ from: by("toggleTheme").id, to: by("pick").id, count: 1 });
     const pick = await api<GraphRead<FunctionResult>>(`graph/function/${by("pick").id}`);
-    expect(pick.callers).toEqual([{ id: by("toggleTheme").id, qualifiedName: "toggleTheme", kind: "function", path: "src/theme.ts", lines: [2], moreLines: 0 }]);
+    expect(pick.callers).toEqual([{ id: by("toggleTheme").id, qualifiedName: "toggleTheme", kind: "function", word: "Function", path: "src/theme.ts", lines: [2], moreLines: 0 }]);
     const found = await api<GraphRead<{ hits: SearchHit[] }>>("graph/search?q=toggle");
     expect(found.hits.map((h) => h.qualifiedName)).toEqual(["toggleTheme"]);
   });

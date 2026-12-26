@@ -25,9 +25,10 @@ type El = { textContent: string | null; getAttribute(name: string): string | nul
 type Dom = { IS_REACT_ACT_ENVIRONMENT?: boolean; document: { body: El; createElement(tag: string): El }; location: { hash: string } };
 
 const BASE = { commit: "abcdefg", baseBranch: "main" };
-const ref = (id: number, qualifiedName: string, file: string, line: number) => ({ id, qualifiedName, kind: "function", path: file, lines: [line], moreLines: 0 });
+const ref = (id: number, qualifiedName: string, file: string, line: number) => ({ id, qualifiedName, kind: "function", word: "Function", path: file, lines: [line], moreLines: 0 });
 const fn = (id: number, name: string, file: string, callers: unknown[]) => ({
   ...BASE, id, name, unnamed: false, parent: null, parentName: null, concepts: [], fileConcepts: [], callers, callees: [], more: { callers: 0, callees: 0 }, unresolved: 0,
+  word: "Function",
   card: { symbol: { kind: "function", qualifiedName: name, path: file, startLine: 1, endLine: 9, signature: "", doc: "" }, calls: { resolved: 0, external: 0, unresolved: 0 }, areas: ["web"] },
 });
 const NAV = "src/PageNav.tsx";
@@ -47,14 +48,14 @@ const ANSWERS: Record<string, unknown> = {
   "graph/builds": { builds: [] },
   "graph/area-map": { ...BASE, areas: [{ name: "web", purpose: "The page", files: 2, status: "ok", concepts: 1 }], links: [], testFiles: 3, unplaced: 0, toUpdate: { areas: 0, concepts: 0 } },
   "graph/area?name=web": { ...BASE, name: "web", purpose: "The page", parent: null, status: "ok", statusReason: null, concepts: [{ name: "Dock", kind: "flow", body: "A dock.", status: "verified", files: [0] }], areas: [], files: [{ path: NAV, areas: [] }], usedBy: [], uses: [] },
-  "graph/concept?name=Dock": { ...BASE, name: "Dock", kind: "flow", body: "A dock.", designPage: null, status: "verified", statusReason: null, steps: [{ path: NAV, qualifiedName: "PageDock", present: true, id: 1, kind: "function" }], areas: ["web"], calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 0 }, testCallers: 0 },
+  "graph/concept?name=Dock": { ...BASE, name: "Dock", kind: "flow", body: "A dock.", designPage: null, status: "verified", statusReason: null, steps: [{ path: NAV, qualifiedName: "PageDock", present: true, id: 1, kind: "function", word: "Function" }], areas: ["web"], calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 0 }, testCallers: 0 },
   [`graph/function?path=${NAV}&name=PageDock`]: fn(1, "PageDock", NAV, [ref(2, "PageNav", NAV, 104)]),
   [`graph/function?path=${NAV}&name=PageNav`]: fn(2, "PageNav", NAV, [ref(3, "App", "src/App.tsx", 76)]),
   "graph/function?path=src/App.tsx&name=App": fn(3, "App", "src/App.tsx", []),
   "graph/area?name=dashboard": area("dashboard", [["web/app.ts", ["dashboard-web"]], [UI_NAV, ["dashboard-web"]], ["server/index.ts", []]], [conceptIn("Paging", 1, 2), conceptIn("Serving", 2)], ["dashboard-web"]),
   "graph/area?name=dashboard-web": area("dashboard-web", [["web/app.ts", []], [UI_NAV, []]], [conceptIn("Paging", 1)]),
   "graph/area?name=core": area("core", [["core/a.ts", []]], Array.from({ length: 40 }, (_, i) => conceptIn(`Part ${10 + i}`, 0))),
-  "graph/concept?name=Paging": { ...BASE, name: "Paging", kind: "flow", body: "How Paging works.", designPage: null, status: "verified", statusReason: null, steps: [{ path: "server/index.ts", qualifiedName: "serve", present: true, id: 8, kind: "function" }, { path: UI_NAV, qualifiedName: "PageDock", present: true, id: 9, kind: "function" }], areas: ["dashboard-web"], calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 0 }, testCallers: 0 },
+  "graph/concept?name=Paging": { ...BASE, name: "Paging", kind: "flow", body: "How Paging works.", designPage: null, status: "verified", statusReason: null, steps: [{ path: "server/index.ts", qualifiedName: "serve", present: true, id: 8, kind: "function", word: "Function" }, { path: UI_NAV, qualifiedName: "PageDock", present: true, id: 9, kind: "function", word: "Function" }], areas: ["dashboard-web"], calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 0 }, testCallers: 0 },
   [`graph/function?path=${UI_NAV}&name=PageDock`]: fn(9, "PageDock", UI_NAV, []),
   "graph/tree?path=src": { ...BASE, path: "src", functions: 2, children: [], edges: [], areas: [], languages: [] },
   "graph/tree?path=.": { ...BASE, path: ".", functions: 2, children: [], edges: [], areas: [], languages: [] },

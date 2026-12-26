@@ -29,6 +29,8 @@ export type RepoCard =
 export type FileSymbol = {
   id: number;
   kind: string;
+  /** What its own language calls it, as in every type below. */
+  word: string;
   name: string;
   qualifiedName: string;
   unnamed: boolean;
@@ -64,7 +66,7 @@ export type FileGraph = Base & {
 };
 
 /** One caller or callee, listed once with its lines: the first few, and a count of the rest. */
-export type NodeRef = { id: number | null; qualifiedName: string; kind: string; path: string; lines: number[]; moreLines: number };
+export type NodeRef = { id: number | null; qualifiedName: string; kind: string; word: string; path: string; lines: number[]; moreLines: number };
 export type FunctionData = Base & {
   id: number;
   name: string;
@@ -72,6 +74,7 @@ export type FunctionData = Base & {
   parent: number | null;
   /** The container's qualified name, to link it by name; null when it has none or is unnamed. */
   parentName: string | null;
+  word: string;
   card: {
     symbol: { kind: string; qualifiedName: string; path: string; startLine: number | null; endLine: number | null; signature: string; doc: string };
     calls: CallCounts;
@@ -89,7 +92,7 @@ export type FunctionData = Base & {
   unresolved: number;
 };
 
-export type Hit = { id: number; name: string; qualifiedName: string; kind: string; path: string; line: number | null };
+export type Hit = { id: number; name: string; qualifiedName: string; kind: string; word: string; path: string; line: number | null };
 
 /** What a topic finds of one kind: the first few, the best match first; `mayHaveMore` when they are as many as the search lists. */
 export type Found<T> = { first: T[]; mayHaveMore: boolean };
@@ -174,8 +177,8 @@ export type AreaData = Base & {
   usedBy: AreaLink[];
   uses: AreaLink[];
 };
-/** A step with its symbol; both are null for a whole file and for code that is gone. */
-export type ConceptStep = CodeAnchor & { id: number | null; kind: string | null };
+/** A step with its symbol; all three are null for a whole file and for code that is gone. */
+export type ConceptStep = CodeAnchor & { id: number | null; kind: string | null; word: string | null };
 /** GET /api/graph/concept: one concept, the calls among its steps by symbol id, and the product functions, methods and types outside it; an unknown name is a 404 with the closest `concepts`. */
 export type ConceptData = Base &
   Omit<Concept, 'steps'> & {

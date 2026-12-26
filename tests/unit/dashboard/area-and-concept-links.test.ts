@@ -173,11 +173,11 @@ describe("the read of one concept", () => {
     const { steps, status, areas } = read().concept("Checkout");
     expect({ status, areas }).toEqual({ status: "broken", areas: ["api", "shop", "payments"] });
     expect(steps).toEqual([
-      { path: "src/api/routes.ts", qualifiedName: "checkout", present: true, id: idAt("src/api/routes.ts:checkout"), kind: "function" },
-      { path: "src/shop/cart.ts", qualifiedName: "Cart.total", present: true, id: idAt("src/shop/cart.ts:Cart.total"), kind: "method" },
-      { path: "src/shop/pay/card.ts", qualifiedName: "charge", present: true, id: idAt("src/shop/pay/card.ts:charge"), kind: "function" },
-      { path: "src/shop/pay/refund.ts", qualifiedName: "", present: true, id: null, kind: null },
-      { path: "lib/money.ts", qualifiedName: "money", present: false, id: null, kind: null },
+      { path: "src/api/routes.ts", qualifiedName: "checkout", present: true, id: idAt("src/api/routes.ts:checkout"), kind: "function", word: "Function" },
+      { path: "src/shop/cart.ts", qualifiedName: "Cart.total", present: true, id: idAt("src/shop/cart.ts:Cart.total"), kind: "method", word: "Method" },
+      { path: "src/shop/pay/card.ts", qualifiedName: "charge", present: true, id: idAt("src/shop/pay/card.ts:charge"), kind: "function", word: "Function" },
+      { path: "src/shop/pay/refund.ts", qualifiedName: "", present: true, id: null, kind: null, word: null },
+      { path: "lib/money.ts", qualifiedName: "money", present: false, id: null, kind: null, word: null },
     ]);
   });
 
@@ -192,10 +192,10 @@ describe("the read of one concept", () => {
     expect(read1.calls).toEqual(expect.arrayContaining([{ from: first, to: total, count: 2 }, { from: total, to: charge, count: 2 }]));
     const [usedBy, uses] = [read1.usedBy, read1.uses].map((refs) => refs.toSorted((a, b) => a.qualifiedName.localeCompare(b.qualifiedName)));
     expect(usedBy).toEqual([
-      { id: idAt("src/shared/both.ts:both"), qualifiedName: "both", kind: "function", path: "src/shared/both.ts", lines: [1, 7], moreLines: 0 },
-      { id: idAt("tools/seed.ts:seed"), qualifiedName: "seed", kind: "function", path: "tools/seed.ts", lines: [1], moreLines: 0 },
+      { id: idAt("src/shared/both.ts:both"), qualifiedName: "both", kind: "function", word: "Function", path: "src/shared/both.ts", lines: [1, 7], moreLines: 0 },
+      { id: idAt("tools/seed.ts:seed"), qualifiedName: "seed", kind: "function", word: "Function", path: "tools/seed.ts", lines: [1], moreLines: 0 },
     ]);
-    expect(uses).toEqual([{ id: idAt("lib/money.ts:money"), qualifiedName: "money", kind: "function", path: "lib/money.ts", lines: [1], moreLines: 0 }]);
+    expect(uses).toEqual([{ id: idAt("lib/money.ts:money"), qualifiedName: "money", kind: "function", word: "Function", path: "lib/money.ts", lines: [1], moreLines: 0 }]);
     // The top level of seed.ts, which is a file, is counted.
     expect(read1).toMatchObject({ more: { usedBy: 0, uses: 0 }, others: { usedBy: 1, uses: 0 }, testCallers: 1 });
   });

@@ -1,12 +1,12 @@
 // The Code Graph page's search, tmb's own: a topic finds the concepts and the areas about it first, then
 // its code, so a person who knows no function's name still finds it. The address may limit it to one area,
 // which the box shows as a label.
-import { CodeIcon, StackIcon, WorkflowIcon } from '@primer/octicons-react';
+import { StackIcon, WorkflowIcon } from '@primer/octicons-react';
 import { type KeyboardEvent, useState } from 'react';
 import { useApi } from '../../api/index.ts';
 import { hrefWith, replaceHash, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch, Flash } from '../../ui/index.ts';
-import { areaHref, ClosestNames, closestNames, CONCEPT_KINDS, conceptHref, SEARCH_AREA_PARAM, SearchedWords } from './knowledge.tsx';
+import { areaHref, ClosestNames, closestNames, codeKind, CONCEPT_KINDS, conceptHref, SEARCH_AREA_PARAM, SearchedWords } from './knowledge.tsx';
 import { graphQuery, placeHref } from './navigation.tsx';
 import { type Entry, type Group, placed, ResultPanel, Results, Said, SHORTEST_SEARCH, useResultList } from './ResultList.tsx';
 import type { Area, AreasData, SearchData } from './types.ts';
@@ -17,18 +17,6 @@ const OUTSIDE_KINDS = {
   concept: { icon: WorkflowIcon, word: 'Concept', hrefOf: conceptHref },
   area: { icon: StackIcon, word: 'Area', hrefOf: areaHref },
 };
-
-/** The engine's kinds of code in words. */
-const CODE_KINDS: ReadonlyMap<string, string> = new Map([
-  ['function', 'Function'],
-  ['method', 'Method'],
-  ['type', 'Type'],
-  ['field', 'Field'],
-  ['global_variable', 'Constant'],
-  ['selector', 'CSS selector'],
-  ['setting', 'Setting'],
-  ['data_source', 'Data source'],
-]);
 
 export function groupsOf({ concepts, areas, hits, outside = [] }: SearchData, area: string | null = null): Group[] {
   const moreOf = (noun: string, { mayHaveMore }: { mayHaveMore: boolean }) => (mayHaveMore ? `More ${noun} may match. Add a word to narrow the search.` : undefined);
@@ -41,9 +29,9 @@ export function groupsOf({ concepts, areas, hits, outside = [] }: SearchData, ar
     },
     {
       label: 'Code',
-      entries: hits.map(({ id, name, qualifiedName, kind, path, line }) => {
+      entries: hits.map(({ id, name, qualifiedName, word, path, line }) => {
         const at = line === null ? path : `${path}:${line}`;
-        return { key: String(id), href: placeHref({ file: path, fn: qualifiedName }), icon: CodeIcon, kind: CODE_KINDS.get(kind) ?? kind, name, detail: at };
+        return { key: String(id), href: placeHref({ file: path, fn: qualifiedName }), icon: codeKind(word).icon, kind: word, name, detail: at };
       }),
     },
     {

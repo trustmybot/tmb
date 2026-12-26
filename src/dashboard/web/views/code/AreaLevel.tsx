@@ -1,7 +1,7 @@
 // The area level of the Code Graph, each direction with one meaning: the areas that use it stand above its
 // card and those it uses below, and to the right, column by column, its concepts and their functions.
 import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, CircleSlashIcon, type Icon, LinkIcon } from '@primer/octicons-react';
-import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { useApis } from '../../api/index.ts';
 import { REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch, useRem } from '../../ui/index.ts';
@@ -12,10 +12,10 @@ import { TOP } from './folders.ts';
 import { ACCENT_BORDER, CHEAD, CPAD, curve, EDGE, EDGE_DIMMED, EDGE_HI, FAINT, FOCUS_CARD, GRAPH_CARD, GROUP_BOX, MUTED, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
 import { holdersOf } from './holders.ts';
 import { type AreaColumn, boxKey, type ColumnChoice, commonFolder, type ConceptGroup, FIRST_CHOICE, type InsideBox, type InsideColumn, insideColumns, listed, SHOWN_FIRST } from './inside.ts';
-import { AREA_KIND, CONCEPT_KINDS, SearchedWords } from './knowledge.tsx';
+import { AREA_KIND, CONCEPT_KINDS, type Kind, SearchedWords } from './knowledge.tsx';
 import { FocusTitle, GraphAndPanel, GraphHeader } from './LevelGraph.tsx';
 import { areaRead, AT_MAP, conceptRead, currentAddress, type GraphAddress, type GraphPath, LINK, pathHref, placeHref, plural } from './navigation.tsx';
-import { StepBoxes } from './StepBoxes.tsx';
+import { stepBoxKinds, StepBoxes } from './StepBoxes.tsx';
 import type { AreaData, AreaLink, ConceptData } from './types.ts';
 
 type Side = 'usedBy' | 'uses';
@@ -33,11 +33,12 @@ export function AreaLevel({ data, at = currentAddress() }: { data: AreaData; at?
   const columns = insideColumns(data, at.open, reads);
   const path: GraphPath = { ...AT_MAP, area: data.name, open: at.open };
   const stage = JSON.stringify([repo, data.name]);
+  const choices = useColumnChoices(stage);
   return (
     <section aria-label={`What is around and inside ${data.name}`} className={GRAPH_CARD}>
-      <GraphHeader />
+      <GraphHeader drawn={columns.flatMap((column) => kindsIn(column, choices.choiceOf(columnKey(column))))} />
       <GraphAndPanel panelLabel="Area details" panel={<InsidePanel columns={columns} path={path} />}>
-        <AreaStage key={stage} stage={stage} data={data} columns={columns} path={path} />
+        <AreaStage key={stage} choices={choices} data={data} columns={columns} path={path} />
       </GraphAndPanel>
     </section>
   );
@@ -47,14 +48,22 @@ export function AreaLevel({ data, at = currentAddress() }: { data: AreaData; at?
 const CHOICES_LEFT = new Map<string, Readonly<Record<string, ColumnChoice>>>();
 
 function useColumnChoices(stage: string) {
-  const [choices, setChoices] = useState(CHOICES_LEFT.get(stage) ?? {});
+  const [, redraw] = useReducer((times: number) => times + 1, 0);
+  const choices = CHOICES_LEFT.get(stage) ?? {};
   const choiceOf = (column: string) => choices[column] ?? FIRST_CHOICE;
   const choose = (column: string, choice: ColumnChoice) => {
-    const next = { ...choices, [column]: choice };
-    CHOICES_LEFT.set(stage, next);
-    setChoices(next);
+    CHOICES_LEFT.set(stage, { ...choices, [column]: choice });
+    redraw();
   };
   return { choiceOf, choose };
+}
+
+const columnKey = ({ open }: InsideColumn) => JSON.stringify(open);
+
+/** The kinds a column's boxes draw beside the areas, for the legend. */
+function kindsIn(column: InsideColumn, choice: ColumnChoice): Kind[] {
+  if (column.state === 'concept') return stepBoxKinds(column.data.steps);
+  return column.state === 'area' ? listed(column, choice).groups.map(({ kind }) => CONCEPT_KINDS[kind]) : [];
 }
 
 const NO_GROUPS = { openAt: -1, headings: 0, headingsToOpen: 0 };
@@ -67,15 +76,14 @@ function sizeOf(column: InsideColumn, choice: ColumnChoice, rem: number): Column
   return { rows: rows.length + (left > 0 ? 1 : 0), atMost: column.boxes.length, openAt: rows.findIndex(isOpen), head: hasFilter ? searchHeight(rem) : 0, headings: groups.length, headingsToOpen: groups.findIndex(({ boxes }) => boxes.some(isOpen)) + 1 };
 }
 
-function AreaStage({ stage, data, columns, path }: { stage: string; data: AreaData; columns: readonly InsideColumn[]; path: GraphPath }) {
+function AreaStage({ choices: { choiceOf, choose }, data, columns, path }: { choices: ReturnType<typeof useColumnChoices>; data: AreaData; columns: readonly InsideColumn[]; path: GraphPath }) {
   const { name, purpose, usedBy, uses } = data;
   const [pointed, setPointed] = useState<Pointed | null>(null);
-  const { choiceOf, choose } = useColumnChoices(stage);
   const rem = useRem();
   const arrow = useId().replace(/\W/g, '');
   const newest = useRef<HTMLElement>(null);
 
-  const keys = columns.map(({ open }) => JSON.stringify(open));
+  const keys = columns.map(columnKey);
   const layout = areaLayout(usedBy.length, uses.length, columns.map((column, i) => sizeOf(column, choiceOf(keys[i]!), rem)));
 
   const last = `${keys.at(-1)}:${columns.at(-1)!.state}`;

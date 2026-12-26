@@ -18,6 +18,7 @@ export type TourReport = {
   focusAfterFocusElsewhere: string | null;
   page: { onIssues: boolean; afterFilter: boolean; afterPageChange: boolean };
   termOpen: { onClick: boolean; afterPressElsewhere: boolean };
+  wordOpen: Record<"atFirst" | "onHover" | "afterHover" | "onFocus" | "afterEscape" | "onTap" | "afterTapElsewhere", boolean>;
 };
 
 type El = {
@@ -56,6 +57,8 @@ const STEPS = [
   { target: "last", title: "Last", text: "The end." },
 ];
 const FRAME_MS = 60;
+/** Past the wait before a hover opens a word's help and the one before it closes. */
+const HOVER_SETTLED_MS = 300;
 
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/issues", width: 1512, height: 860 });
@@ -187,6 +190,27 @@ async function main(): Promise<void> {
   await act(async () => trigger.dispatchEvent(new dom.PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" })));
   const termOpen = { onClick, afterPressElsewhere: isTermOpen() };
 
+  const word = await mount(createElement(HelpToggletip, { term: "Area", text: "A part of the project." }, "Area"));
+  const wordTrigger = word.root.querySelector("[aria-describedby]")!;
+  const isWordOpen = () => word.root.querySelector('[role="tooltip"]')!.getAttribute("class")!.split(" ").includes("visible");
+  const pointer = async (at: El, type: string, pointerType: string) => {
+    await act(async () => at.dispatchEvent(new dom.PointerEvent(type, { bubbles: true, pointerType })));
+    await act(async () => Bun.sleep(HOVER_SETTLED_MS));
+  };
+  const atFirst = isWordOpen();
+  await pointer(wordTrigger, "pointerover", "mouse");
+  const onHover = isWordOpen();
+  await pointer(wordTrigger, "pointerout", "mouse");
+  const afterHover = isWordOpen();
+  await act(async () => wordTrigger.focus());
+  const onFocus = isWordOpen();
+  await act(async () => wordTrigger.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  const afterEscape = isWordOpen();
+  await act(async () => wordTrigger.click());
+  const onTap = isWordOpen();
+  await pointer(trigger, "pointerdown", "touch");
+  const wordOpen = { atFirst, onHover, afterHover, onFocus, afterEscape, onTap, afterTapElsewhere: isWordOpen() };
+
   dom.fetch = () => new Promise(() => {});
   const app = await mount(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(App)));
   const goTo = async (hash: string) => {
@@ -200,7 +224,7 @@ async function main(): Promise<void> {
   const onIssues = dialog() !== null;
   const page = { onIssues, afterFilter: await goTo("#/issues?state=closed"), afterPageChange: await goTo("#/tasks") };
 
-  const report: TourReport = { moments, focusAfter, docksOutAfterEscape, scrolledTo: scrolled, tabbed, focusAfterFocusElsewhere, page, termOpen };
+  const report: TourReport = { moments, focusAfter, docksOutAfterEscape, scrolledTo: scrolled, tabbed, focusAfterFocusElsewhere, page, termOpen, wordOpen };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }

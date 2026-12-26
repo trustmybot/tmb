@@ -8,7 +8,7 @@ import { CONCEPT_KINDS } from './knowledge.tsx';
 import { FocusTitle, LevelGraph, refNodes, StatTiles } from './LevelGraph.tsx';
 import { AT_MAP, currentAddress, type GraphAddress, type GraphPath, LINK, pathHref, pathOf } from './navigation.tsx';
 import { AreaLabels } from './PassingConcepts.tsx';
-import { StepBoxes } from './StepBoxes.tsx';
+import { stepBoxKinds, StepBoxes } from './StepBoxes.tsx';
 import type { ConceptData } from './types.ts';
 
 export const conceptPath = (data: ConceptData, at: GraphAddress) => pathOf(at, null, data.areas[0] ?? null);
@@ -28,6 +28,7 @@ export function ConceptLevel({ data, at = currentAddress() }: { data: ConceptDat
         </>
       }
       below={<Steps data={data} path={path} />}
+      drawn={[CONCEPT_KINDS[data.kind], ...stepBoxKinds(data.steps)]}
       panelLabel="Concept details"
       panel={<ConceptPanel data={data} />}
     />

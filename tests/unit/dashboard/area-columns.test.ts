@@ -148,7 +148,7 @@ describe("the boxes a column lists", () => {
 describe("the boxes a concept's steps stand in", () => {
   /** Each box of these steps, given as `path#name`, or as a path alone for a whole file: what holds them and their places. */
   const boxesOf = (...steps: string[]) =>
-    holdersOf(steps.map((step) => ({ path: step.split("#")[0]!, qualifiedName: step.split("#")[1] ?? "", present: true, id: null, kind: null })))
+    holdersOf(steps.map((step) => ({ path: step.split("#")[0]!, qualifiedName: step.split("#")[1] ?? "", present: true, id: null, kind: null, word: null })))
       .map(({ kind, path, name, steps: held }) => [kind, path, name, held.map(({ place }) => place)]);
 
   test("are one for one file", () => {

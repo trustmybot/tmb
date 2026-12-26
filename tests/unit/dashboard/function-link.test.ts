@@ -192,7 +192,7 @@ describe("the path to what the graph shows", () => {
 });
 
 describe("the function page's columns", () => {
-  const ref = (qualifiedName: string, p: string, id: number | null = 1, kind = "function"): NodeRef => ({ id, qualifiedName, kind, path: p, lines: [3], moreLines: 0 });
+  const ref = (qualifiedName: string, p: string, id: number | null = 1, kind = "function"): NodeRef => ({ id, qualifiedName, kind, word: "Function", path: p, lines: [3], moreLines: 0 });
 
   test("refs are grouped by file in the order each file first appears, one node each", () => {
     const column = layoutColumn([ref("a", "src/x.ts"), ref("b", "src/y.ts"), ref("c", "src/x.ts")], 0);
@@ -233,6 +233,7 @@ describe("the function page's columns", () => {
       unnamed: false,
       parent: null,
       parentName: null,
+      word: "Function",
       card: { symbol: { kind: "function", qualifiedName: "decide", path: "src/decide.ts", startLine: 1, endLine: 9, signature: "", doc: "" }, calls: { internal: 0, external: 0 } },
       concepts: [],
       fileConcepts: [],
@@ -251,7 +252,7 @@ describe("the function page's columns", () => {
     expect(top).toBeLessThan(columnHeight / 4);
     expect(focusStyle).not.toContain("translate");
     // Every caller's and callee's edge still ends on the card.
-    const edges = [...html.split("</header>")[1]!.matchAll(/<path d="([^"]*)"/g)].map((m) => m[1]!);
+    const edges = [...html.split("</header>")[1]!.matchAll(/<path d="([^"]*)" fill="none"/g)].map((m) => m[1]!);
     expect(edges).toHaveLength(32);
     for (const d of edges) expect(d).toMatch(new RegExp(`(^M[\\d.]+,${FOCUS_ANCHOR} |,${FOCUS_ANCHOR}$)`));
   });

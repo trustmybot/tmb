@@ -182,11 +182,11 @@ describe("the product tours' steps", () => {
   });
 
   test("the Code Graph's tour explains an area and a concept in the words of the page's legend", async () => {
-    const { AREA_KIND, CONCEPT_KINDS, CONCEPT_MEANING } = await load("views", "code", "knowledge.tsx");
+    const { AREA_MEANING, CONCEPT_MEANING } = await load("shared", "help-copy.ts");
     const step = HELP["code"]!.find(({ target }) => target === "code-graph")!.text;
-    const kinds = Object.values(CONCEPT_KINDS as Record<string, { word: string; meaning: string }>).map(({ word, meaning }) => `a ${word} (${meaning})`).join(" or ");
-    expect(step).toContain(`areas, each ${(AREA_KIND as { meaning: string }).meaning}`);
-    expect(step).toContain(`concepts, each ${CONCEPT_MEANING}, as ${kinds}`);
+    const inSentence = (meaning: string) => meaning.replace(/^./, (first) => first.toLowerCase()).slice(0, -1);
+    expect(step).toContain(`areas, each ${inSentence(AREA_MEANING as string)}`);
+    expect(step).toContain(`concepts, each ${inSentence(CONCEPT_MEANING as string)}`);
   });
 
   test("no step explains a common pattern: creating, searching, sorting or clearing filters", () => {
@@ -320,6 +320,10 @@ describe("a product tour in a page", () => {
 
   test("a word's own help on a card still closes on a press elsewhere", () => {
     expect(report.termOpen).toEqual({ onClick: true, afterPressElsewhere: false });
+  });
+
+  test("a word that is its own help shows it on hover, on focus and on a tap, and hides it after each", () => {
+    expect(report.wordOpen).toEqual({ atFirst: false, onHover: true, afterHover: false, onFocus: true, afterEscape: false, onTap: true, afterTapElsewhere: false });
   });
 });
 

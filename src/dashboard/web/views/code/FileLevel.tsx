@@ -77,7 +77,7 @@ export function FileLevel({ data, at = currentAddress() }: { data: FileData; at?
     row,
     href: row.symbol === null ? null : pathHref(followed(path, { file: data.path, fn: row.symbol.qualifiedName })),
     name: row.symbol?.name ?? '',
-    kind: row.symbol?.kind ?? '',
+    kind: row.symbol?.word ?? '',
     lines: row.symbol === null ? '' : lines(row.symbol.startLine, row.symbol.endLine),
     callsOut: row.callsOut,
     unresolved: row.unresolved,

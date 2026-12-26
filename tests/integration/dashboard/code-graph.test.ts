@@ -76,7 +76,7 @@ test("one function's view shows the same callers and callees as the agents' look
     const { id } = db.query("SELECT id FROM symbols WHERE layer = ? AND qualified_name = ? AND unnamed = 0").get(layer, name) as { id: number };
     const view = new CodeGraphView(db, layer).functionView(id)!;
     expect(view.card).toEqual(card);
-    expect(view.callers.map(({ id: _id, ...ref }) => ref)).toEqual(card.callers);
+    expect(view.callers.map(({ id: _id, word: _word, ...ref }) => ref)).toEqual(card.callers);
     expect(view.callees.map((c) => c.qualifiedName)).toEqual(card.callees.filter((c) => c.target !== null).map((c) => c.target!.qualifiedName));
     for (const ref of [...view.callers, ...view.callees]) if (ref.kind !== "file") expect(ref.id).not.toBeNull();
     if (name === "Cart.total") expect(view.card.callsNote).toContain("Unresolved calls: 2 of 3.");

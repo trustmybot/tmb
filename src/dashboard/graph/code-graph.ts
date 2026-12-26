@@ -31,6 +31,7 @@ import { topicWords } from "../../topic-search.ts";
 import { HttpError } from "../http/index.ts";
 import { AreaLinks, type FileEdge, weighed } from "./area-links.ts";
 import type { AreaMapResult, AreaResult, AreasResult, ConceptResult, ConceptsResult, DiagramResult, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, Found, FunctionResult, GraphPlace, NodeRef, PassingConcept, SearchResult, TreeArea, TreeChild, TreeResult } from "./code-graph-types.ts";
+import { codeWord, type DeclaredCode, generalWord, SYMBOL_LANGUAGE, UNKNOWN_CODE } from "./code-words.ts";
 import { conceptLinks } from "./concept-links.ts";
 
 // Functions, not constants: a tmb whose code-graph did not load still loads this file, so it reads none of code-graph's values before a call.
@@ -120,6 +121,7 @@ type SymbolRow = {
   exported: number;
   parent_id: number | null;
   unnamed: number;
+  lang: string | null;
 };
 
 type FileRow = { path: string; lang: string | null; lane: string; parse_error: string | null; parsed: number };
@@ -128,7 +130,7 @@ type FileRow = { path: string; lang: string | null; lane: string; parse_error: s
 const fileColumns = (): string =>
   `f.path, f.lang, f.lane, f.parse_error, EXISTS (SELECT 1 FROM symbols m WHERE m.layer = f.layer AND m.path = f.path AND m.kind = '${NODE_LABELS.file}') AS parsed`;
 
-const SYMBOL_COLUMNS = "s.id, s.path, s.kind, s.qualified_name, s.name, s.signature, s.doc, s.start_line, s.end_line, s.exported, s.parent_id, s.unnamed";
+const SYMBOL_COLUMNS = `s.id, s.path, s.kind, s.qualified_name, s.name, s.signature, s.doc, s.start_line, s.end_line, s.exported, s.parent_id, s.unnamed, ${SYMBOL_LANGUAGE}`;
 
 /** The code graph page's reads over one graph layer, on the connection the read opened. */
 export class CodeGraphView {
@@ -268,6 +270,7 @@ export class CodeGraphView {
       (r): FileSymbol => ({
         id: r.id,
         kind: r.kind,
+        word: codeWord(r),
         name: r.unnamed === 1 ? r.qualified_name : r.name,
         qualifiedName: r.qualified_name,
         unnamed: r.unnamed === 1,
@@ -309,6 +312,14 @@ export class CodeGraphView {
     return row?.id ?? null;
   }
 
+  /** The same entries, each with the word for the symbol its id opens; one with no id is a file's top level, or code the graph holds no symbol of. */
+  private worded<T extends { id: number | null; kind: string }>(entries: readonly T[]): (T & { word: string })[] {
+    const ids = JSON.stringify(entries.flatMap(({ id }) => id ?? []));
+    const rows = this.db.query(`SELECT s.id, s.kind, s.signature, ${SYMBOL_LANGUAGE} FROM json_each(?) a JOIN symbols s ON s.id = a.value`).all(ids) as (DeclaredCode & { id: number })[];
+    const words = new Map(rows.map((row) => [row.id, codeWord(row)]));
+    return entries.map((entry) => ({ ...entry, word: (entry.id === null ? undefined : words.get(entry.id)) ?? (entry.kind === NODE_LABELS.file ? generalWord(entry.kind) : UNKNOWN_CODE) }));
+  }
+
   /**
    * One symbol found by its file and qualified name, the address that outlives a rebuild of the
    * graph: the first named one by id, as `idOf` picks, or null when the file holds none by that name.
@@ -328,11 +339,11 @@ export class CodeGraphView {
     if (!row) return null;
     const card = symbolCard(db, layer, row);
     const concepts = listConcepts(db);
-    const callers = card.callers.map((c): NodeRef => ({ ...c, id: c.kind === NODE_LABELS.file ? null : this.idOf(c.path, c.qualifiedName, c.kind) }));
+    const callers: NodeRef[] = this.worded(card.callers.map((c) => ({ ...c, id: c.kind === NODE_LABELS.file ? null : this.idOf(c.path, c.qualifiedName, c.kind) })));
     // A call of the symbol's own code has no edge, so it draws none from the symbol to itself.
-    const callees = card.callees
+    const targets = card.callees
       .filter((c) => c.target !== null && c.own !== 1)
-      .map((c): NodeRef => ({
+      .map((c) => ({
         id: this.idOf(c.target!.path, c.target!.qualifiedName),
         qualifiedName: c.target!.qualifiedName,
         kind: c.edge,
@@ -340,6 +351,7 @@ export class CodeGraphView {
         lines: c.lines,
         moreLines: c.moreLines,
       }));
+    const callees: NodeRef[] = this.worded(targets);
     const parentRow = row.parent_id === null ? null : (db.query("SELECT kind, qualified_name, unnamed FROM symbols WHERE id = ?").get(row.parent_id) as { kind: string; qualified_name: string; unnamed: number } | null);
     const hasParent = parentRow !== null && parentRow.kind !== NODE_LABELS.file;
     return {
@@ -348,6 +360,7 @@ export class CodeGraphView {
       unnamed: row.unnamed === 1,
       parent: hasParent ? row.parent_id : null,
       parentName: hasParent && parentRow.unnamed === 0 ? parentRow.qualified_name : null,
+      word: codeWord(row),
       card,
       concepts: row.unnamed === 1 ? [] : (conceptsBy(concepts, functionPlace).get(functionPlace({ path: row.path, qualifiedName: row.qualified_name })) ?? []),
       fileConcepts: conceptsBy(concepts, filePlace).get(row.path) ?? [],
@@ -385,12 +398,12 @@ export class CodeGraphView {
     return {
       concepts: foundOf(concepts),
       areas: foundOf(areas),
-      hits: code.flatMap((hit) => {
+      hits: this.worded(code.flatMap((hit) => {
         if (hit.kind !== "symbol") return [];
         const { name, qualifiedName, symbolKind: kind, path, line } = hit;
         const id = this.idOf(path, qualifiedName, kind);
         return id === null ? [] : [{ id, name, qualifiedName, kind, path, line }];
-      }),
+      })),
       ...(isTopicless && note !== undefined ? { note, outside: outside ?? [] } : {}),
     };
   }

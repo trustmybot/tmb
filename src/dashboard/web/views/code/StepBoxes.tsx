@@ -4,9 +4,12 @@ import { Badge } from '../../shared/index.ts';
 import { TOP } from './folders.ts';
 import { CGAP, CHEAD, CPAD, GAP, GROUP_BOX, GROUP_LABEL, groupHeight, MUTED, NH, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
 import { type HeldStep, type Holder, holdersOf, isWholeFile } from './holders.ts';
-import { CODE_KINDS, stepKind } from './knowledge.tsx';
+import { HOLDER_KINDS, type Kind, stepKind } from './knowledge.tsx';
 import { baseName, followed, type GraphPath, pathHref } from './navigation.tsx';
 import type { ConceptData } from './types.ts';
+
+/** The kinds the boxes of these steps draw, for the legend. */
+export const stepBoxKinds = (steps: ConceptData['steps']): Kind[] => holdersOf(steps).flatMap(({ kind, steps: held }) => [HOLDER_KINDS[kind], ...held.map(({ step }) => stepKind(step))]);
 
 export function StepBoxes({ label, data: { kind, steps }, path }: { label: string; data: ConceptData; path: GraphPath }) {
   return (
@@ -17,7 +20,7 @@ export function StepBoxes({ label, data: { kind, steps }, path }: { label: strin
 }
 
 function HolderBox({ holder: { kind, path: held, name, steps }, isNumbered, path }: { holder: Holder; isNumbered: boolean; path: GraphPath }) {
-  const { icon: HolderIcon, word } = CODE_KINDS[kind];
+  const { icon: HolderIcon, word } = HOLDER_KINDS[kind];
   const fullPath = held === TOP ? 'The top folder' : held;
   return (
     <div data-holder={kind} className={`relative ${GROUP_BOX}`} style={{ height: groupHeight(steps.length), padding: `${CHEAD}px ${CPAD}px 0` }}>
