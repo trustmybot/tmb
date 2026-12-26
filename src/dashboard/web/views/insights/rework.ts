@@ -74,7 +74,7 @@ const CAUSE_WORDS: Record<string, string> = {
   reopened: 'reopened for more work',
   failed_check: 'fix for a failed remote check',
   review_comment: 'fix for a pull request comment',
-  human_feedback: 'change the Human asked for',
+  human_feedback: 'change the user asked for',
   pull_request_fix: 'fix for its open pull request',
   review_failed: 'review failed',
   rebase_conflict: 'conflict with its base branch',

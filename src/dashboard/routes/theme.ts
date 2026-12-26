@@ -1,4 +1,4 @@
-// The Theme menu's read and write: the project's Theme settings in force, and the Human's change of
+// The Theme menu's read and write: the project's Theme settings in force, and the user's change of
 // one, written through the engine's own setting write. It writes the `dashboard` setting and no other.
 // The page itself is served with the settings in force, so that its first paint shows them.
 import { type Actor, readSettings, type Store, themeOf, writeSetting } from "../../engine/index.ts";

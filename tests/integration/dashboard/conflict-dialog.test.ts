@@ -160,6 +160,19 @@ describe("a conflict", () => {
     expect(Object.keys(views[6]!.waiting)).toEqual(["body"]);
   });
 
+  test("says to pick a value or ask the agent, with a question that names the fields still open and is copied as shown", async () => {
+    remote.change({ title: "Theirs", body: "Their body" }, "RenamedTitleEvent");
+    const copy: ConflictStep = { press: `${DIALOG} button[aria-label="Copy the question"]` };
+    const { views, copied } = await onPage([...edit({ title: "Mine", body: "My body" }), { shows: DIALOG }, copy, keep("theirs", "title"), { gone: "[data-conflict=title]" }, copy, { key: "Escape" }]);
+    const both = '@bro What is the conflict on the title and the body of "Mirrored" (o/r#1)?';
+    const one = '@bro What is the conflict on the body of "Mirrored" (o/r#1)?';
+    expect(views[4]!.dialog).toMatchObject({ agentQuestion: both, help: expect.stringContaining("Pick one value for each, or ask the agent:") });
+    expect(views[4]!.focus).toBe("Keep GitHub's: Title");
+    expect(views[7]!.dialog).toMatchObject({ agentQuestion: one, help: expect.stringContaining("Pick one value, or ask the agent:") });
+    expect(copied).toEqual([both, one]);
+    expect(views.at(-1)!.dialog).toBeNull();
+  });
+
   test("a body shows both texts with the lines only one has marked by a sign and in words, and names nobody GitHub does not name", async () => {
     remote.change({ body: "One\nTwo of theirs\nThree" });
     const { last } = await onPage([...edit({ body: "One\nTwo of mine\nThree" }), { shows: DIALOG }]);

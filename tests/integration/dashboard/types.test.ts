@@ -1,4 +1,4 @@
-// The Types card of the Manage drawer: the project's issue types in force and the Human's edit of them, saved whole
+// The Types card of the Manage drawer: the project's issue types in force and the user's edit of them, saved whole
 // through the engine's setting write, and the Type menus that offer them. Issue sync is off before
 // the server starts.
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -75,7 +75,7 @@ describe("the route", () => {
     expect(await read()).toEqual({ list: {}, unset: true, own_repos: [], open_issues: { Bug: 2 }, issues: { Bug: { open: 2, closed: 1 } }, in_use: ["Bug"] });
   });
 
-  test("saves the whole list through the engine's setting write, as the Human", async () => {
+  test("saves the whole list through the engine's setting write, as the user", async () => {
     expect(await post({ list: OWN, read: {} })).toEqual({ status: 200, body: { changed: true } });
     expect(await read()).toMatchObject({ list: OWN, unset: false });
     expect(inStore((store) => store.newestSettingChange("types", null))).toMatchObject({ key: "types", createdBy: HUMAN, oldValue: null });

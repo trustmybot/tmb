@@ -1,4 +1,4 @@
-// The dashboard's check of which sidebar fields the Human changes on the remote instead of here asks the engine over a connection that
+// The dashboard's check of which sidebar fields the user changes on the remote instead of here asks the engine over a connection that
 // can write nothing, so what it asks may write nothing.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";

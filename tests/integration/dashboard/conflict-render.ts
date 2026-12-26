@@ -10,7 +10,7 @@ import path from "node:path";
 export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { otherTabEdits: Record<string, unknown>; unseen?: true };
 export type ConflictView = {
   /** The dialog's fields, with each side's text; null while no dialog is open. */
-  dialog: { name: string; fields: Record<string, { text: string; mine: string; theirs: string }>; keepAll: string[]; only: string[]; images: number } | null;
+  dialog: { name: string; fields: Record<string, { text: string; mine: string; theirs: string }>; keepAll: string[]; only: string[]; images: number; agentQuestion: string; help: string } | null;
   focus: string | null;
   waiting: Record<string, string>;
   sync: string[];
@@ -20,7 +20,7 @@ export type ConflictView = {
   sections: Record<string, string>;
   alerts: string[];
 };
-export type ConflictRun = { views: ConflictView[]; posts: { path: string; body: Record<string, unknown> }[] };
+export type ConflictRun = { views: ConflictView[]; posts: { path: string; body: Record<string, unknown> }[]; copied: string[] };
 
 type El = {
   textContent: string | null;
@@ -33,13 +33,14 @@ type El = {
   dispatchEvent(event: Event): boolean;
   click(): void;
 };
-type Dom = { KeyboardEvent: new (type: string, init: object) => Event; document: { body: El; activeElement: El | null; createElement(tag: string): El }; window: { location: { hash: string }; confirm: () => boolean } };
+type Dom = { KeyboardEvent: new (type: string, init: object) => Event; document: { body: El; activeElement: El | null; createElement(tag: string): El }; navigator: { clipboard: { writeText(text: string): Promise<void> } }; window: { location: { hash: string }; confirm: () => boolean } };
 
 async function main(): Promise<void> {
   const [base, hash, stepsJson] = process.argv.slice(2);
   if (base === undefined || hash === undefined || stepsJson === undefined) throw new Error("usage: bun conflict-render.ts <base url> <hash> '<steps as JSON>'");
   GlobalRegistrator.register({ url: base });
   const posts: ConflictRun["posts"] = [];
+  const copied: string[] = [];
   const pageFetch = globalThis.fetch;
   let isPollSilent = false;
   globalThis.fetch = ((input: string, init?: RequestInit) => {
@@ -52,6 +53,7 @@ async function main(): Promise<void> {
   const dom = globalThis as unknown as Dom;
   // Close Issue asks first, and the person says yes.
   dom.window.confirm = () => true;
+  dom.navigator.clipboard.writeText = async (value) => void copied.push(value);
   dom.window.location.hash = hash;
   const { body } = dom.document;
   const root = dom.document.createElement("div");
@@ -96,6 +98,8 @@ async function main(): Promise<void> {
         fields: Object.fromEntries(all("[data-conflict]", dialog).map((field) => [field.getAttribute("data-conflict") ?? "", { text: text(field), mine: side(field, "mine"), theirs: side(field, "theirs") }])),
         keepAll: all("[data-keep-all]", dialog).map(text),
         only: all("[data-only]", dialog).map(text),
+        agentQuestion: text(dialog.querySelector("[data-agent-question]")),
+        help: text(dialog),
         images: all("img, script", dialog).length,
       },
       focus: dom.document.activeElement?.getAttribute("aria-label") ?? text(dom.document.activeElement),
@@ -112,7 +116,7 @@ async function main(): Promise<void> {
     await act(step);
     views.push(view());
   }
-  process.stdout.write(JSON.stringify({ views, posts } satisfies ConflictRun));
+  process.stdout.write(JSON.stringify({ views, posts, copied } satisfies ConflictRun));
 }
 
 main().then(

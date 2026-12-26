@@ -1,4 +1,4 @@
-// The Human creates an issue on the dashboard: through the engine's issue_create as the Human, on
+// The user creates an issue on the dashboard: through the engine's issue_create as the user, on
 // the repo's issue form or with a title and body, in a milestone it has or a new one, and in the repo
 // chosen in a workspace of several. Issue sync is off before each server starts.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -132,7 +132,7 @@ describe("the route", () => {
     expect(shop.label_groups.flatMap((group) => group.labels.map((label) => label.name))).toContain("needs design");
   });
 
-  test("records the issue as the Human's through the engine, with its new milestone", async () => {
+  test("records the issue as the user's through the engine, with its new milestone", async () => {
     const { status, body } = await create(one, { title: "From the route", body: "Text", milestone: "v-route", created_by: { kind: "tmb" } });
     expect(status).toBe(200);
     const { issue } = await get<IssueDetail>(one, `issues/${String(body.id)}`);
@@ -160,7 +160,7 @@ describe("the route", () => {
 });
 
 describe("the form", () => {
-  test("the Human fills in the project's form with a new milestone, and lands on the new issue", async () => {
+  test("the user fills in the project's form with a new milestone, and lands on the new issue", async () => {
     const views = await page(one, "#/issues", [
       { click: "New issue" },
       { wait: "What went wrong" },

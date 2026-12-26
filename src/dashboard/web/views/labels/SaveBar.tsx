@@ -10,7 +10,7 @@ export interface SaveBarProps {
   busy: boolean;
   /** Why the save was not made, when the reason names no entry on the page. */
   refusal: string | null;
-  /** The names open issues carry that wait for the Human's yes, or null while nothing waits. */
+  /** The names open issues carry that wait for the user's yes, or null while nothing waits. */
   confirming: readonly CarriedChange[] | null;
   onSave: () => void;
   onConfirm: () => void;

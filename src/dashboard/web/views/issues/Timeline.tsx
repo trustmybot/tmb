@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { CommentIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import { Markdown, Label, RelativeTime } from '../../ui/index.ts';
-import { Avatar } from '../../shared/index.ts';
+import { authorName, Avatar } from '../../shared/index.ts';
 import { openedAt } from './remote.tsx';
 
 const SHORT_NOTE = 90;
@@ -23,7 +23,7 @@ export function CommentCard({ author, verb, at, badge, body }: { author: string;
           <span className="flex sm:hidden">
             <Avatar author={author} size="small" />
           </span>
-          <span className="font-semibold text-fg">{author}</span>
+          <span className="font-semibold text-fg">{authorName(author)}</span>
           <span>
             {verb} <RelativeTime value={at} />
           </span>
@@ -45,7 +45,7 @@ function TimelineEvent({ c }: { c: Row }) {
       </span>
       <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 break-words">
         <Avatar author={String(c['author'])} size="small" />
-        <span className="font-semibold text-fg">{String(c['author'])}</span>
+        <span className="font-semibold text-fg">{authorName(String(c['author']))}</span>
         <span>{String(c['body'])}</span>
         <RelativeTime value={c['created_at']} />
       </span>

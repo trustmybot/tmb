@@ -10,6 +10,7 @@ import {
   type Column,
   DataTable,
   authorCell,
+  authorName,
   badge,
   durationText,
   endingStatus,
@@ -154,7 +155,7 @@ const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ 
 
 const runFilters = (intents: readonly Intent[]): readonly FilterField[] => [
   { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), multi: 'any', name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check', 'remote_check'] },
-  { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), noneLabel: 'No role', appliesTo: isLocal },
+  { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), name: authorName, noneLabel: 'No role', appliesTo: isLocal },
   { key: 'outcome', label: 'Outcome', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal },
   { key: 'ended_as', label: 'Ended as', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck },
   ...RUN_MODEL_FIELDS,
@@ -252,7 +253,7 @@ export const RUN_LIST_COLUMNS: Column[] = [
       r['role'] ? (
         <span className="inline-flex items-center gap-1.5">
           <Avatar author={String(r['role'])} size="small" />
-          {String(r['role'])}
+          {authorName(String(r['role']))}
         </span>
       ) : (
         muted(null)
@@ -277,7 +278,7 @@ const RUN_PINS: PinShape = {
   refOf: (r) => ({ kind: String(r['kind']), id: String(r['id']).slice(String(r['kind']).length + 1) }),
   rowOf: (pin) => listedRow({ kind: pin.kind === 'check' ? 'check' : 'run', row: pin.row }),
   canPin: isLocal,
-  nameOf: (r) => `${KIND_NAME[r['kind'] as RunKind] ?? String(r['kind'])} of ${String(r['task_title'] || r['role'] || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`,
+  nameOf: (r) => `${KIND_NAME[r['kind'] as RunKind] ?? String(r['kind'])} of ${String(r['task_title'] || authorName(String(r['role'] ?? '')) || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`,
 };
 
 /** The most rows Per Session and Per Day answer, the server's own cap. */

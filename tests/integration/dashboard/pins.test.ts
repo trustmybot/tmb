@@ -1,4 +1,4 @@
-// The Human's pins, run as `tmb dashboard` over a workspace of two repos: pin and unpin a row of
+// The user's pins, run as `tmb dashboard` over a workspace of two repos: pin and unpin a row of
 // each of the three lists, the pinned rows read in their list's own shape and narrowed by the repo
 // filter, the cap refused in words, and the pins kept in the record across a restart.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -108,7 +108,7 @@ describe("pinning rows on the dashboard's lists", () => {
     expect(runs.pins[1]!.row).toEqual(rowOf(await read<Row[]>("runs?limit=50"), shop.run)!);
   });
 
-  test("each pin is a setting change the Human made", () => {
+  test("each pin is a setting change the user made", () => {
     const pins = inRecord((store) => store.listSettingChanges()).filter((change) => change.key.startsWith("pins."));
     expect(pins.map((change) => `${change.key} (${change.repo})`).sort()).toEqual(["pins.issues (shop)", "pins.runs (shop)", "pins.runs (shop)", "pins.tasks (shop)"]);
     expect(pins.every((change) => change.createdBy.kind === "human")).toBe(true);

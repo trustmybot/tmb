@@ -68,7 +68,7 @@ async function browser(url: string, actions: ThemeAction[], stored: Record<strin
 }
 
 describe("the route", () => {
-  test("answers each setting's default while none is set, and writes one key as the Human, keeping the others", async () => {
+  test("answers each setting's default while none is set, and writes one key as the user, keeping the others", async () => {
     const url = await launch();
     expect(await read(url)).toEqual(DEFAULTS);
     expect(await post(url, { key: "background", value: "rain" })).toEqual({ status: 200, body: { ...DEFAULTS, background: "rain" } });
