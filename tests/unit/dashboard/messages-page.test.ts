@@ -38,11 +38,12 @@ const drawn = (client: QueryClient, element: ReturnType<typeof createElement>) =
 const newClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
 
 /** The page at `#/messages`, with `id` the thread its address names and `query` its filters. */
-function page(id?: string, query = ""): string {
+function page(id?: string, query = "", offsets = [0]): string {
   globals.window = { location: { hash: `#/messages${id === undefined ? "" : `/${id}`}${query === "" ? "" : `?${query}`}` } };
-  const list = record.list(query);
+  const pages = offsets.map((offset) => record.list(query, offset));
+  const list = pages[0]!;
   const client = newClient();
-  client.setQueryData([query === "" ? "messages" : `messages?${query}`, "pages"], { pages: [list], pageParams: [0] });
+  client.setQueryData([query === "" ? "messages" : `messages?${query}`, "pages"], { pages, pageParams: offsets });
   const open = id ?? list.rows[0]?.id;
   if (open !== undefined) client.setQueryData([`messages/${open}`], record.detail(open));
   return drawn(client, createElement(MessagesView, { id }));
@@ -97,6 +98,35 @@ describe("the list", () => {
     const none = page(undefined, "kind=request");
     expect(words(none)).toContain("No messages match these filters");
     expect(words(none)).toContain("Kind: Request");
+  });
+
+  test("offers in each menu every value the threads hold, with how many hold it under the other filters, on every page read", () => {
+    record.open("bare", null, "codex");
+    record.as("bare").notice("Hold merges into dev");
+    const review = record.as("communication").request("Review the schema draft", "dashboard").id;
+    record.as("dashboard").claim({ message: review });
+    for (const text of ["Who can review this?", "Who can merge this?"]) record.as("communication").request(text);
+    record.user.notice("Stop starting tasks");
+    const menu = (html: string, key: string) => {
+      const [, drawnMenu] = new RegExp(`data-filter-menu="${key}".*?role="menu"[^>]*>(.*?)</div>`, "s").exec(html)!;
+      return [...drawnMenu!.matchAll(/<button.*?<\/button>/gs)].map(([option]) => shown(option).split("|").filter(Boolean).join(" ")).slice(1);
+    };
+    const menus = (html: string) => ["session", "kind", "state"].map((key) => menu(html, key));
+    const all = [
+      ["communication 3", "Codex 1", "dashboard 1"],
+      ["Notice 2", "Request 3"],
+      ["Not claimed 2", "Claimed 1", "Active 2"],
+    ];
+    expect(menus(page())).toEqual(all);
+    const both = page(undefined, "", [0, 3]);
+    expect(menus(both)).toEqual(all);
+    expect(items(both, "Your messages")).toHaveLength(1);
+    expect(items(both)).toHaveLength(4);
+    expect(menus(page(undefined, "kind=request&state=working"))).toEqual([
+      ["communication 1", "dashboard 1", "Codex 0"],
+      ["Notice 0", "Request 1"],
+      ["Not claimed 2", "Claimed 1", "Active 0"],
+    ]);
   });
 
   test("shows one side at a time on a phone, the thread with a way back that keeps the filters", () => {

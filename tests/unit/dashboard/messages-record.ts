@@ -48,6 +48,16 @@ export class MessagesRecord {
     this.connected.delete(session);
   }
 
+  /** Damages the record's file with `sql`, as no act of the engine does, so a read that needs what is gone fails. */
+  damage(sql: string): void {
+    const db = new Database(this.record.path);
+    try {
+      db.run(sql);
+    } finally {
+      db.close();
+    }
+  }
+
   /** The user clears `session`, and `next` carries it on. */
   clear(session: string, next: string): void {
     const host = this.hostOf(session);
