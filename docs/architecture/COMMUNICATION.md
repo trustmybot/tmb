@@ -79,7 +79,7 @@ flowchart LR
 
 ## 4. The first rule that matches picks who hears
 
-**bro2bro picks the session by fixed rules over the record. No model guesses, and each delivery says which rule chose it.** The rules hold for a change on the remote, a mention of the project's account and a change on the dashboard. They need no label and no setting.
+**bro2bro picks the session by fixed rules over the record. No model guesses, and the record keeps which rule chose each delivery.** The rules hold for a change on the remote, a mention of the project's account and a change on the dashboard. They need no label and no setting.
 
 | Order | Rule | Rests on |
 |---|---|---|

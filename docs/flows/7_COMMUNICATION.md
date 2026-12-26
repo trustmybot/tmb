@@ -22,7 +22,7 @@ flowchart TD
     B -- no --> W["It waits, picked for nobody, until a session opens"]
     W --> B
     B -- yes --> C{"Whom do the rules pick? Asked once"}
-    C -- "one open session" --> D["It is told at its next turn, with the rule that chose it"]
+    C -- "one open session" --> D["It is told at its next turn"]
     C -- "a closed session" --> E["It waits, and each open session gets one line saying so"]
     C -- "nobody, or several" --> F["Each of them gets one line"]
     E --> G["The first to claim it acts"]
