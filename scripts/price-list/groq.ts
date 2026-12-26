@@ -3,7 +3,7 @@
 // cached input: the page does not state it, and today's caching page does not say what it cost then.
 import { parseDollars, round } from "./amounts.ts";
 import { textsIn } from "./anthropic-html.ts";
-import { isHtml } from "./html.ts";
+import { elementsOf, isHtml } from "./html.ts";
 import { cellText, columns, tableUnder } from "./markdown.ts";
 import { Collector, type ParsedVendor } from "./types.ts";
 
@@ -85,11 +85,11 @@ export function parseArchivedGroq(page: string): ParsedVendor {
 /** The model page as HTML, which only archived copies are read in. */
 export function parseGroqHtml(html: string): ParsedVendor {
   const out = new Collector();
-  for (const [table] of html.matchAll(/<table[\s>][\s\S]*?<\/table>/g)) {
-    const headers = [...table.matchAll(/<th[\s>][\s\S]*?<\/th>/g)].map((h) => textsIn(h[0]).join(" "));
+  for (const { content: table } of elementsOf(html, ["table"])) {
+    const headers = elementsOf(table, ["th"]).map((h) => textsIn(h.content).join(" "));
     const at = columns(headers, COLUMNS, "a table of the HTML page");
-    for (const [row] of table.matchAll(/<tr[\s>][\s\S]*?<\/tr>/g)) {
-      const cells = [...row.matchAll(/<td[\s>][\s\S]*?<\/td>/g)].map((c) => c[0]);
+    for (const { content: row } of elementsOf(table, ["tr"])) {
+      const cells = elementsOf(row, ["td"]).map((c) => c.content);
       if (cells.length === 0) continue; // the headers
       if (cells.length !== COLUMNS.length) throw new Error(`a table row has ${cells.length} cells under ${COLUMNS.length} headers`);
       const idCell = cells[at["model id"]!]!;

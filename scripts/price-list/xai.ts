@@ -54,6 +54,9 @@ function statedFactor(lines: readonly string[], heading: string): string {
   return factor;
 }
 
+/** What stands between the last two bars of a table row; "" in any other line. */
+const lastCell = (line: string): string => (line.endsWith("|") ? line.slice(line.lastIndexOf("|", line.length - 2) + 1, -1) : "");
+
 const MODEL_ID = /^grok-[a-z0-9._-]+$/;
 
 /** The models under each "20% off standard rates", or in a row of the page's HTML, "grok-4.7 grok-4.6 | 20%". */
@@ -92,7 +95,7 @@ function usRegion(text: string): Multiplier[] {
   const lines = section(text, heading);
   const factor = statedFactor(lines, heading);
   mustSay(lines, `The ${factor}x multiplier applies to input, output, and cached input tokens, including long-context rates.`, heading);
-  const named = lines.map((l) => /\| Currently (grok-\S+(?:(?:, and |, | and )grok-\S+)*) only \|$/.exec(l)?.[1]).find((n) => n !== undefined);
+  const named = lines.map((l) => /^ Currently (.+) only $/.exec(lastCell(l))?.[1]).find((n) => n !== undefined);
   const models = named?.split(/, and |, | and /) ?? [];
   if (models.length === 0 || !models.every((id) => MODEL_ID.test(id))) throw new Error(`${heading}: cannot read which models it serves`);
   return [{ percent: round(Number(factor) * 100), models }];

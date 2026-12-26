@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
 import { parseAnthropic } from "../../../../scripts/price-list/anthropic.ts";
 import { parseAnthropicHtml } from "../../../../scripts/price-list/anthropic-html.ts";
 import { parseEcb } from "../../../../scripts/price-list/ecb.ts";
@@ -19,7 +20,8 @@ import { parseMoonshot } from "../../../../scripts/price-list/moonshot.ts";
 import { type PriceRow, amountOf } from "../../../../src/engine/record/amounts.ts";
 import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_ORDER_TWO_TIERS, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_SPOT, FIREWORKS_US, GROQ_CACHING, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel, groqHtml } from "./fixtures.ts";
 import { ALIBABA_CACHE, ALIBABA_PRICING, MISTRAL_LARGE_URL, MISTRAL_PAGES, MISTRAL_SMALL_URL, MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER, MOONSHOT_SOURCE, mistralPage, mistralPrices, moonshotPage } from "./fixtures.ts";
-import { asMarkdown } from "../../../../scripts/price-list/html.ts";
+import { asMarkdown, htmlToMarkdown, isHtml } from "../../../../scripts/price-list/html.ts";
+import { plainCell } from "../../../../scripts/price-list/markdown.ts";
 import { parseArchivedMiniMax, parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
 import { parseArchivedXai, parseXai } from "../../../../scripts/price-list/xai.ts";
 import { parseArchivedZai, parseZai } from "../../../../scripts/price-list/zai.ts";
@@ -715,6 +717,19 @@ describe("fireworks", () => {
     }
   });
 
+  test("a section that states the order of a cell's prices a second time throws, in the known words or in others", () => {
+    const stated = FIREWORKS_ORDER_TWO_TIERS;
+    const first = "In each **Standard**, **Priority**, or **Spot** cell, prices are **input / cached input / output** (USD per 1M tokens), in that order.";
+    const reversed = "In each **Spot** cell, prices are **output / cached input / input** (USD per 1M tokens), in that order.";
+    expect(FIREWORKS_PRICING).toContain(first);
+    for (const text of [`${first} ${reversed}`, `${first}\n\n${reversed}`, `${first} ${stated}`, `${first} For Spot, read a cell from right to left.`, `${first} Spot is given in the reverse order.`]) {
+      expect(() => read(FIREWORKS_PRICING.replace(first, text))).toThrow(/order of a cell's prices more than once/);
+    }
+    // One sentence that names some of the columns only, before the one that names the others.
+    const twoOrders = `In each **Standard** cell, prices are **output / input**. In each **Priority** or **Spot** cell, prices are **input / cached input / output** (USD per 1M tokens), in that order.`;
+    expect(() => read(FIREWORKS_PRICING.replace(first, twoOrders))).toThrow(/does not state/);
+  });
+
   test("a changed page throws", () => {
     for (const [from, to, why] of [
       ["## Text and vision models", "## Models", /"Text and vision models" is gone/],
@@ -1149,6 +1164,65 @@ describe("moonshot", () => {
     expect(amount(parsed, { model: "kimi-k2.6", kind: "input", tier: "standard" })).toBe(0.8);
     expect(amount(parsed, { model: "kimi-k2.6", kind: "cache_read", tier: "standard" })).toBe(0.16);
     expect(() => parseMoonshot(MOONSHOT_PRICING_SEPTEMBER.replace("1M tokens", "1K tokens"))).toThrow(/the unit is "1K tokens"/);
+  });
+});
+
+describe("a hostile page", () => {
+  const READERS = path.join(import.meta.dir, "../../../../scripts/price-list");
+  /** A pattern that backtracks cannot be interrupted, so each input is read in a process of its own, which is killed. */
+  const KILLED_AFTER_MS = 5000;
+  const LIMIT_MS = 1000;
+  /** The milliseconds a call takes, whether it throws or not. `call` and `input` are source text: `input` is made before the clock starts. */
+  function millisecondsOf(module: string, call: string, input: string): number {
+    const script = `
+      const reader = await import(${JSON.stringify(path.join(READERS, module))});
+      const fixtures = await import(${JSON.stringify(path.join(import.meta.dir, "fixtures.ts"))});
+      const input = ${input};
+      if (input.length < 100_000) throw new Error("the input is too short: " + input.length);
+      const start = performance.now();
+      try { ${call}; } catch {}
+      console.log(performance.now() - start);`;
+    const child = Bun.spawnSync([process.execPath, "-e", script], { timeout: KILLED_AFTER_MS, stdout: "pipe", stderr: "pipe" });
+    if (child.exitedDueToTimeout) return Infinity;
+    expect(child.stderr.toString()).toBe("");
+    return Number(child.stdout.toString());
+  }
+
+  test.each([
+    ["comments that never end before the page's first tag", "html.ts", "reader.isHtml(input)", '"<!--" + "--><!--".repeat(15_000)'],
+    ["tags that never close", "html.ts", "reader.htmlToMarkdown(input)", '"<a ".repeat(35_000)'],
+    ["quotes in tags that never close", "html.ts", "reader.htmlToMarkdown(input)", '`<a "\'" `.repeat(15_000)'],
+    ["comments that never close", "html.ts", "reader.htmlToMarkdown(input)", '"<!-- a ".repeat(15_000)'],
+    ["scripts that never close", "html.ts", "reader.htmlToMarkdown(input)", '"<script>".repeat(15_000)'],
+    ["a list of models that breaks off", "xai.ts", "reader.parseXai(input)", 'fixtures.XAI_PRICING.replace("Currently `grok-4.7` and `grok-4.6` only", "Currently " + "grok-a, and ".repeat(9_000) + "grok-a")'],
+    ["a model field with no list of ids", "zai.ts", "reader.parseZai(fixtures.ZAI_PRICING, input)", '"model:\\n" + "        a: b\\n".repeat(9_000)'],
+    ["table rows that never close", "alibaba.ts", "reader.parseAlibaba(input, fixtures.ALIBABA_CACHE)", 'fixtures.ALIBABA_PRICING.replace("<table>", "<table>" + "<tr>".repeat(30_000) + "</table>\\n<table>")'],
+    ["cells that never close", "groq.ts", "reader.parseGroqHtml(input)", 'fixtures.groqHtml("0.15", "0.60").replace("</tr></thead>", "<td>".repeat(30_000) + "</tr></thead>")'],
+    ["footnotes and tags that never close in a cell", "markdown.ts", "reader.cellText(input)", '"<sup>".repeat(10_000) + "<".repeat(60_000)'],
+  ])("%s take well under a second to read", (_, module, call, input) => {
+    expect(millisecondsOf(module, call, input)).toBeLessThan(LIMIT_MS);
+  });
+
+  test("a tag put together from the pieces around another one is no tag in the text", () => {
+    const nested = "a<scr<script></script>ipt>b<!<!-- -->-- c -->d<<b>script>e";
+    for (const text of [htmlToMarkdown(`<p>${nested}</p>`), plainCell(nested)]) expect(text).not.toMatch(/<(?:!--|\/?[a-z])/i);
+    const batch = "[Batch calls](/help/en/model-studio/batch) at half price";
+    const note = (html: string) => () => parseAlibaba(ALIBABA_PRICING.replace(batch, html), ALIBABA_CACHE);
+    expect(ALIBABA_PRICING).toContain(batch);
+    expect(note("<scr<script></script>ipt>")).toThrow(/unknown note "> ipt>"/);
+  });
+
+  test("comments, and the content of a script, a style, an svg, a template and a noscript, are not in the text", () => {
+    const hidden = ["script", "style", "svg", "template", "noscript"].map((name) => `<${name} a="b">1 < 2 <!-- <p>hidden</p></${name.toUpperCase()} >`).join("");
+    expect(htmlToMarkdown(`<p>$4<!-- a > b <script> -->.00${hidden} each</p><svg><p>seen</p>`)).toBe("$4.00 each\nseen\n");
+    // As a browser reads it, a comment or a tag that never closes takes in the rest of the page.
+    expect(htmlToMarkdown("<p>one</p><!-- <p>two</p>")).toBe("one\n");
+    expect(htmlToMarkdown('<p>one</p><script src="two<p>')).toBe("one\n");
+  });
+
+  test("a page is HTML when its first tag is, after any number of whole comments", () => {
+    for (const page of ["<html>", " \n<!DOCTYPE html>", "<!-- a --> <!----><!-- b --><html lang='en'>"]) expect(isHtml(page)).toBe(true);
+    for (const page of ["", "# Pricing <html>", "<!-- a <html>", "<htmlx>", "<!-- a --> text <html>"]) expect(isHtml(page)).toBe(false);
   });
 });
 

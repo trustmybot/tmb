@@ -1,11 +1,22 @@
 // A page's HTML as the markdown its vendor writes: the headings, tables, tabs and folded blocks the readers look for,
-// and the paragraphs. Only archived copies need it, so one reader serves both forms of a page.
+// and the paragraphs. Only archived copies need it, so one reader serves both forms of a page. A page comes from outside,
+// so it is read token by token from left to right, in time linear in its length whatever it holds, and no part of it is
+// deleted first: what is left on both sides of a deleted piece can form a new tag.
 import { decode } from "./google.ts";
 
 /** Code points a page adds to a heading's link, which show nothing. */
 const INVISIBLE = /[\u200b\ufeff]/g;
-const DROPPED = /<!--[\s\S]*?-->|<(script|style|svg|template|noscript)\b[\s\S]*?<\/\1\s*>/gi;
-const TOKEN = /<(\/?)([a-z][a-z0-9-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>|[^<]+|</gi;
+/** Elements whose content is no text of the page. */
+const HIDDEN = new Set(["script", "style", "svg", "template", "noscript"]);
+/** Sticky, so each is tried at one place only. */
+const TAG = /<(\/?)([a-z][a-z0-9-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/iy;
+const TAG_START = /<\/?[a-z]/iy;
+/** The start of a tag or a comment that another "<" cuts short. As text, it could form a tag with what comes after that one. */
+const CUT_START = /<(?:\/|!-?)?(?=<)/y;
+const FIRST_TAG = /<(?:!doctype html|html)\b/iy;
+const SPACE = /\s*/y;
+const COMMENT = "<!--";
+const COMMENT_END = "-->";
 /** Tags that stand inside a line of text; any other one ends the line. */
 const INLINE = new Set(["a", "b", "strong", "em", "i", "span", "code", "s", "del", "sup", "sub", "small", "button"]);
 
@@ -19,6 +30,76 @@ const plain = (text: string): string =>
     return point === 0x26 || point > 0x10ffff ? entity : String.fromCodePoint(point);
   }).replace(/&nbsp;/g, " "));
 const oneLine = (text: string): string => plain(text).replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
+
+const matchAt = (sticky: RegExp, text: string, at: number): RegExpExecArray | null => {
+  sticky.lastIndex = at;
+  return sticky.exec(text);
+};
+
+type Token = { text: string } | { name: string; closes: boolean; attributes: string };
+
+/**
+ * The page's text and tags in order, without its comments and the content of the hidden elements. As a browser reads it,
+ * a comment or a tag that never closes takes in the rest of the page. A hidden element that never closes hides nothing.
+ */
+function* tokensOf(html: string): Generator<Token> {
+  /** The hidden elements that no longer close from here on, so their end is looked for once. */
+  const unclosed = new Set<string>();
+  let at = 0;
+  while (at < html.length) {
+    if (html[at] !== "<") {
+      const next = html.indexOf("<", at);
+      const end = next < 0 ? html.length : next;
+      yield { text: html.slice(at, end) };
+      at = end;
+    } else if (html.startsWith(COMMENT, at)) {
+      const end = html.indexOf(COMMENT_END, at + COMMENT.length);
+      if (end < 0) return;
+      at = end + COMMENT_END.length;
+    } else if (matchAt(TAG_START, html, at)) {
+      const tag = matchAt(TAG, html, at);
+      if (!tag) return;
+      at += tag[0].length;
+      const name = tag[2]!.toLowerCase();
+      const closes = tag[1] === "/";
+      if (HIDDEN.has(name) && !closes && !unclosed.has(name)) {
+        const closing = new RegExp(`</${name}\\s*>`, "gi");
+        closing.lastIndex = at;
+        if (closing.test(html)) {
+          at = closing.lastIndex;
+          continue;
+        }
+        unclosed.add(name);
+      }
+      yield { name, closes, attributes: tag[3]! };
+    } else if (matchAt(CUT_START, html, at)) {
+      at = CUT_START.lastIndex;
+    } else {
+      yield { text: "<" };
+      at++;
+    }
+  }
+}
+
+/** The elements of one of these names, each from its opening tag to its first closing one. One that has no end is left out. */
+export function elementsOf(html: string, names: readonly string[]): { name: string; attributes: string; content: string }[] {
+  const found: { name: string; attributes: string; content: string }[] = [];
+  const opening = new RegExp(`<(${names.join("|")})(?=[\\s>])`, "g");
+  const unclosed = new Set<string>();
+  for (let start = opening.exec(html); start; start = opening.exec(html)) {
+    const name = start[1]!;
+    if (unclosed.has(name)) continue;
+    const inside = html.indexOf(">", opening.lastIndex) + 1;
+    const end = html.indexOf(`</${name}>`, inside);
+    if (inside === 0 || end < 0) {
+      unclosed.add(name);
+      continue;
+    }
+    found.push({ name, attributes: html.slice(opening.lastIndex, inside - 1), content: html.slice(inside, end) });
+    opening.lastIndex = end;
+  }
+  return found;
+}
 
 /** A table's rows with a cell that spans several written in each of them, as the markdown pages do. */
 function spread(rows: readonly Cell[][]): string[][] {
@@ -34,7 +115,17 @@ function spread(rows: readonly Cell[][]): string[][] {
   return grid;
 }
 
-export const isHtml = (text: string): boolean => /^\s*(?:<!--[\s\S]*?-->\s*)*<(?:!doctype html|html)\b/i.test(text);
+/** Whether the first tag, after any comments, is that of an HTML page. */
+export function isHtml(text: string): boolean {
+  const afterSpace = (from: number): number => from + matchAt(SPACE, text, from)![0].length;
+  let at = afterSpace(0);
+  while (text.startsWith(COMMENT, at)) {
+    const end = text.indexOf(COMMENT_END, at + COMMENT.length);
+    if (end < 0) return false;
+    at = afterSpace(end + COMMENT_END.length);
+  }
+  return matchAt(FIRST_TAG, text, at) !== null;
+}
 
 /** A page in either form as markdown. */
 export const asMarkdown = (text: string): string => (isHtml(text) ? htmlToMarkdown(text) : text);
@@ -56,11 +147,13 @@ export function htmlToMarkdown(html: string): string {
   };
   const span = (attributes: string, name: string): number => Math.max(1, Number(attribute(attributes, name) ?? 1) || 1);
 
-  for (const [token, slash, tag, attributes = ""] of html.replace(DROPPED, "").matchAll(TOKEN)) {
-    const name = tag?.toLowerCase();
-    const closes = slash === "/";
-    if (name === undefined) text += token;
-    else if (name === "s" || name === "del") text += "~~";
+  for (const token of tokensOf(html)) {
+    if ("text" in token) {
+      text += token.text;
+      continue;
+    }
+    const { name, closes, attributes } = token;
+    if (name === "s" || name === "del") text += "~~";
     else if (name === "code") text += "`";
     else if (name === "br" || (name === "a" && !closes)) text += " ";
     else if (rows) {

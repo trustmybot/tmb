@@ -79,7 +79,7 @@ const ARCHIVED_COLUMNS: Record<string, Key["kind"]> = { input: "input", output: 
 export function parseArchivedMiniMax(page: string): ParsedVendor {
   const quoted = quotedLlmSection(asMarkdown(page).replace(/<br ?\/?>/g, " "));
   const lines = quoted.map(unquoted);
-  const depthOf = (i: number): number => (/^(?: {0,3}> ?)*/.exec(quoted[i]!)![0].match(/>/g) ?? []).length;
+  const depthOf = (i: number): number => (quoted[i]!.slice(0, quoted[i]!.length - lines[i]!.length).match(/>/g) ?? []).length;
   const out = new Collector();
   let heading: string | null = null;
   let tab: { name: string; depth: number } | null = null;

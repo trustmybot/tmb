@@ -187,7 +187,7 @@ Copies of these vendors' pages count as one series in the same way, whatever the
 
 **A vendor is one line in `scripts/price-list/vendors.ts`: its name, its page or pages, and its reader.** The source names, the `source` of its rows and the reading follow from it.
 
-1. Write the reader in a file of its own in `scripts/price-list/`. It takes the texts of the pages and returns the prices. What it does not know, such as a new column or an id it cannot read, throws; what is not a price of text tokens is skipped with a reason.
+1. Write the reader in a file of its own in `scripts/price-list/`. It takes the texts of the pages and returns the prices. What it does not know, such as a new column or an id it cannot read, throws; what is not a price of text tokens is skipped with a reason. A page comes from outside, so its reader takes time linear in its length whatever it holds: no pattern with a repetition inside another that can match the same text in two ways. Tags are left out by reading the text once from left to right, as `scripts/price-list/html.ts` does, never by deleting them from it.
 2. Add the line, in order of name. A vendor with a page per model writes its own `read`, which may ask for any number of pages. `archived: true` lets [section 6](#6-an-earlier-start-from-archived-pages) read the archived copies of its page. Its page's other addresses, and a reader for copies in another form, go in `scripts/price-list/history.ts`.
 3. Add the name to the `accept` options of `.github/workflows/price-list.yml`. A test compares them with the source names.
 4. Add the hosts' word for the vendor to `VENDOR_OF_PROVIDER` in `src/engine/record/amounts.ts`, so runs it served are priced.

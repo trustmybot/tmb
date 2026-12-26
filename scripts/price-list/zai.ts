@@ -25,8 +25,19 @@ const NO_PRICE = ["-", "\\"];
 
 /** The ids the API reference lists as values of a request's `model`. */
 function apiIds(reference: string): Set<string> {
-  const lists = [...reference.matchAll(/^( *)model:\n(?:\1 +.*\n)*?\1 +enum:\n((?:\1 +- .*\n)+)/gm)];
-  const ids = lists.flatMap((m) => m[2]!.trimEnd().split("\n").map((line) => line.trim().slice(2)));
+  const lines = reference.split("\n");
+  const ids: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const indent = /^( *)model:$/.exec(lines[i]!)?.[1];
+    if (indent === undefined) continue;
+    const isInside = (at: number): boolean => lines[at]?.startsWith(`${indent} `) ?? false;
+    const isItem = (at: number): boolean => isInside(at) && lines[at]!.trimStart().startsWith("- ");
+    let at = i + 1;
+    while (isInside(at) && !(lines[at]!.trimStart() === "enum:" && isItem(at + 1))) at++;
+    if (!isInside(at)) continue;
+    for (at++; isItem(at); at++) ids.push(lines[at]!.trim().slice(2));
+    i = at - 1;
+  }
   if (ids.length === 0) throw new Error("the API reference lists no model ids");
   const bad = ids.find((id) => !/^[a-z0-9][a-z0-9._-]*$/.test(id));
   if (bad !== undefined) throw new Error(`the API reference: cannot read a model id from "${bad}"`);

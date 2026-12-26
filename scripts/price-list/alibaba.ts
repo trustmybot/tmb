@@ -5,6 +5,7 @@
 // others' comes from the page on context caching.
 import { parseContextCache } from "./alibaba-cache.ts";
 import { parseDollars, round } from "./amounts.ts";
+import { elementsOf } from "./html.ts";
 import { cellText, readTable } from "./markdown.ts";
 import { Collector, type Key, type Listed, type ParsedVendor, type Skipped } from "./types.ts";
 
@@ -47,9 +48,24 @@ const BATCH_SHARE = 0.5;
 type Price = number | { peak: number; off_peak: number };
 type Table = { headers: string[]; rows: string[][] };
 
-/** The text of a cell, a line per paragraph. */
+/** An escaped "<", which is text, a tag, or text. A tag that the next one cuts short is a tag as well, so no piece of it is left as text. */
+const CELL_PART = /\\<|<[^<>]*>?|[^<\\]+|\\/g;
+
+/** The text of a cell without its tags and footnotes, a line per paragraph. */
 function linesOf(cell: string): string[] {
-  return cell.replace(/<br\s*\/?>|<\/p>/g, "\n").replace(/<sup>[\s\S]*?<\/sup>/g, "").replace(/<[^<>]*>/g, "").split("\n").map(cellText).filter((line) => line !== "");
+  let text = "";
+  /** What has been read of an open footnote; it counts as text when the footnote never closes. */
+  let note: string | null = null;
+  for (const [part] of cell.matchAll(CELL_PART)) {
+    let shown = "";
+    if (!part.startsWith("<")) shown = part;
+    else if (part === "</p>" || /^<br\s*\/?>$/.test(part)) shown = "\n";
+    else if (part === "<sup>") note ??= "";
+    else if (part === "</sup>") note = null;
+    if (note === null) text += shown;
+    else note += shown;
+  }
+  return (text + (note ?? "")).split("\n").map(cellText).filter((line) => line !== "");
 }
 
 /** A header without the notes under it. */
@@ -57,12 +73,12 @@ const headerText = (cell: string): string => linesOf(cell).filter((line) => !lin
 
 /** An HTML table with each spanning cell repeated where it reaches; a row that does not fill the table's width throws. */
 function readHtmlTable(html: string): Table {
-  const rows = [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((row) => {
-    const cells = [...row[1]!.matchAll(/<(t[hd])\b([^>]*)>([\s\S]*?)<\/\1>/g)].map(([, tag, attributes, text]) => {
-      const span = (side: string): number => Number(new RegExp(`\\b${side}span=["{](\\d+)`, "i").exec(attributes!)?.[1] ?? 1);
-      return { isHeader: tag === "th", text: text!, down: span("row"), across: span("col") };
+  const rows = elementsOf(html, ["tr"]).map(({ content: row }) => {
+    const cells = elementsOf(row, ["th", "td"]).map(({ name, attributes, content }) => {
+      const span = (side: string): number => Number(new RegExp(`\\b${side}span=["{](\\d+)`, "i").exec(attributes)?.[1] ?? 1);
+      return { isHeader: name === "th", text: content, down: span("row"), across: span("col") };
     });
-    if (cells.length === 0 || cells.length !== (row[1]!.match(/<t[hd]\b/g) ?? []).length) throw new Error(`cannot read the cells of a table row: ${row[1]!.trim().slice(0, 80)}`);
+    if (cells.length === 0 || cells.length !== (row.match(/<t[hd]\b/g) ?? []).length) throw new Error(`cannot read the cells of a table row: ${row.trim().slice(0, 80)}`);
     return cells;
   });
   if (rows.length === 0 || rows.length !== (html.match(/<tr\b/g) ?? []).length) throw new Error("cannot read the rows of a table");

@@ -5,11 +5,23 @@ export function stripLinks(cell: string): string {
   return cell.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
 }
 
+/** The text without the parts from an opening mark to the next closing one, read once from left to right. An opening mark that is never closed is text. */
+function without(text: string, opening: string, closing: string): string {
+  let kept = "";
+  let from = 0;
+  for (;;) {
+    const at = text.indexOf(opening, from);
+    const end = at < 0 ? -1 : text.indexOf(closing, at + opening.length);
+    if (end < 0) return kept + text.slice(from);
+    kept += text.slice(from, at);
+    from = end + closing.length;
+  }
+}
+
 /** A cell without links, tags and the backticks around a name, on one line. */
 export function plainCell(cell: string): string {
-  return stripLinks(cell)
-    .replace(/<sup>[\s\S]*?<\/sup>/g, "")
-    .replace(/<[^>]*>/g, "")
+  // The tags go last, and each from the first "<" on: no "<" that is kept has a ">" after it, so what is left holds no tag.
+  return without(without(stripLinks(cell), "<sup>", "</sup>"), "<", ">")
     .replace(/`/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -25,7 +37,7 @@ export const inForce = (cell: string): string => cell.replace(/~~[^~]*~~/g, "").
 
 /** A line without the marks of the block quotes it is in. */
 export function unquoted(line: string): string {
-  return line.replace(/^(?: {0,3}> ?)+/, "");
+  return line.replace(/^ {0,3}>(?: {0,4}>)* ?/, "");
 }
 
 function splitRow(line: string): string[] {

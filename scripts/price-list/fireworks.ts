@@ -43,12 +43,21 @@ function listedIds(page: string, what: string): string[] {
   return ids;
 }
 
-/** Throws unless the text of the table's section says of each of these columns that a cell is input, cached input and output. */
+const COLUMN_NAME = String.raw`\*\*(?:Standard|Priority|Spot)\*\*`;
+const ORDER = new RegExp(String.raw`In each (${COLUMN_NAME}(?:(?:, or |, | or )${COLUMN_NAME})*) cell, prices are \*\*input / cached input / output\*\* \(USD per 1M tokens\), in that order\.`);
+/** Words that state what a cell holds, or in what order. */
+const ABOUT_ORDER = /\bcells?\b|\border\b|\/ (?:cached input|input|output)\b/i;
+
+/** Throws unless the text of the table's section says once, and of each of these columns, that a cell is input, cached input and output. */
 function requireOrder(pricing: string, tiers: readonly string[]): void {
   const section = pricing.split(/^#{1,6} /m).find((part) => part.split("\n", 1)[0]!.trim() === HEADING) ?? "";
-  const cells = /In each (.+) cell, prices are \*\*input \/ cached input \/ output\*\* \(USD per 1M tokens\), in that order\./.exec(section)?.[1]?.toLowerCase();
+  const prose = section.split("\n").filter((line) => !line.trimStart().startsWith("|")).join("\n");
+  const stated = ORDER.exec(prose);
+  const cells = stated?.[1]!.toLowerCase();
   const unstated = tiers.filter((tier) => !cells?.includes(`**${tier}**`));
   if (unstated.length > 0) throw new Error(`${HEADING}: the page does not state in the form we know that ${unstated.join(", ")} prices are input, cached input and output, in that order`);
+  const rest = prose.split(stated![0]);
+  if (rest.length > 2 || rest.some((text) => ABOUT_ORDER.test(text))) throw new Error(`${HEADING}: the page states the order of a cell's prices more than once`);
 }
 
 /** Input, cached input and output of a cell such as "$3.00 / $0.30 / $15.00", or null when it has no price. */
