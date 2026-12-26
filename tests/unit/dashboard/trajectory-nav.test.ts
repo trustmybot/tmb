@@ -1,5 +1,5 @@
-// The Trajectory pages: one bottom navigation entry for Issues, Pull Requests, Tasks and Runs & Gates,
-// a side navigation that lists the four on each of them, and the entry's memory of the page last used.
+// The Trajectory pages: one bottom navigation entry for Issues, Pull Requests, Tasks, Runs & Gates and Messages,
+// a side navigation that lists the five on each of them, and the entry's memory of the page last used.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
@@ -12,8 +12,8 @@ const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "we
 const { TABS } = await import(path.join(WEB, "App.tsx"));
 const { TrajectoryArea, TRAJECTORY_PAGES, TRAJECTORY_TAB, trajectoryPageOf, lastTrajectoryPage, rememberTrajectoryPage } = await import(path.join(WEB, "shared", "index.ts"));
 
-const PAGES = ["issues", "pulls", "tasks", "runs"];
-const NAMES = ["Issues", "Pull Requests", "Tasks", "Runs & Gates"];
+const PAGES = ["issues", "pulls", "tasks", "runs", "messages"];
+const NAMES = ["Issues", "Pull Requests", "Tasks", "Runs & Gates", "Messages"];
 
 type Link = { href: string; current: boolean; name: string; hasIcon: boolean };
 const links = (html: string): Link[] =>
@@ -45,14 +45,14 @@ afterEach(() => {
 });
 
 describe("the bottom navigation", () => {
-  test("has one Trajectory entry and none of the four pages", () => {
+  test("has one Trajectory entry and none of the five pages", () => {
     const entries = TABS.map(([key, label]: readonly [string, string]) => [key, label]);
     expect(entries).toContainEqual([TRAJECTORY_TAB, "Trajectory"]);
     expect(entries.filter(([key, label]: string[]) => PAGES.includes(key!) || NAMES.includes(label!))).toEqual([]);
     expect(entries.map(([key]: string[]) => key)).toEqual(["overview", "live", "insights", TRAJECTORY_TAB, "code"]);
   });
 
-  test.each(["issues", "milestones", "labels", "types", "pulls", "tasks", "runs"])("counts %s and its sub-pages as a Trajectory page", (tab) => {
+  test.each(["issues", "milestones", "labels", "types", "pulls", "tasks", "runs", "messages"])("counts %s and its sub-pages as a Trajectory page", (tab) => {
     expect(PAGES).toContain(trajectoryPageOf(tab));
   });
 
@@ -68,19 +68,19 @@ describe("the Trajectory side navigation", () => {
     return links(renderToStaticMarkup(createElement(TrajectoryArea, { page, nested }, "content")));
   };
 
-  test("has one definition of the four pages, in order, each with its icon", () => {
+  test("has one definition of the five pages, in order, each with its icon", () => {
     expect(TRAJECTORY_PAGES.map(({ key, label }: { key: string; label: string }) => [key, label])).toEqual(PAGES.map((key, i) => [key, NAMES[i]!]));
     expect(TRAJECTORY_PAGES.every(({ icon }: { icon: unknown }) => icon)).toBe(true);
   });
 
-  test.each(PAGES)("on %s, lists all four at their addresses with icons and marks only the current one", (page) => {
+  test.each(PAGES)("on %s, lists all five at their addresses with icons and marks only the current one", (page) => {
     const found = render(page);
     expect(found.map(({ href, name }) => [href, name])).toEqual(PAGES.map((key, i) => [`#/${key}`, NAMES[i]!]));
     expect(found.every(({ hasIcon }) => hasIcon)).toBe(true);
     expect(found.filter(({ current }) => current).map(({ href }) => href)).toEqual([`#/${page}`]);
   });
 
-  test("lists only the four on a page under Issues, whatever else it is handed", () => {
+  test("lists only the five on a page under Issues, whatever else it is handed", () => {
     const [, , icon] = TABS[0];
     const found = render("issues", { tabs: [["milestones", "Milestones", icon]], active: "milestones", hrefOf: (key: string) => `#/${key}` });
     expect(found.map(({ name }) => name)).toEqual(NAMES);

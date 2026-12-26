@@ -1,6 +1,6 @@
 import { MAX_PERIODS } from '../../../compare-periods.ts';
 
-export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull';
+export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull' | 'messages';
 
 /** One step of a page's product tour, for a feature that is tmb's own or hard to find, never a common pattern. */
 export interface HelpStep {
@@ -28,12 +28,12 @@ const pinStep = (what: string): HelpStep => ({
 });
 
 /** The Trajectory pages' names, in the order the side navigation lists them. */
-export const TRAJECTORY_PAGE_NAME = { issues: 'Issues', pulls: 'Pull Requests', tasks: 'Tasks', runs: 'Runs & Gates' } as const;
+export const TRAJECTORY_PAGE_NAME = { issues: 'Issues', pulls: 'Pull Requests', tasks: 'Tasks', runs: 'Runs & Gates', messages: 'Messages' } as const;
 export type TrajectoryPage = keyof typeof TRAJECTORY_PAGE_NAME;
 
 const listed = (names: readonly string[]) => `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 
-/** The step, on one Trajectory page, for the side navigation that opens the other three. */
+/** The step, on one Trajectory page, for the side navigation that opens the others. */
 const trajectoryStep = (page: TrajectoryPage): HelpStep => ({
   target: 'sections-dock',
   title: 'More pages',
@@ -101,6 +101,12 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'per-session', title: 'Totals', text: '[Per Session], and [Per Day] below it, add up only the runs your filters leave. [Unmeasured] counts the runs whose tokens are not known.' },
     { target: 'gate-decisions', title: 'What tmb allowed', text: '[Gate Decisions] shows what tmb decided when an agent tried to use a tool, and the reason.' },
     trajectoryStep('runs'),
+  ],
+  messages: [
+    { target: 'message-threads', title: 'What sessions tell each other', text: 'Each entry is a notice, or a request with its answers, with its state and the sessions in it. Press one to read it from the first message on.' },
+    { target: 'filter-state', title: 'Where a request stands', text: '[State] tells apart the requests that are [Not claimed], those a session has [Claimed], and those that are [Done].' },
+    { target: 'open-thread', title: 'A record to read', text: 'Under each message stands who read it and who has not, and between the messages who claimed the request or handed it on. Nothing here waits for you.' },
+    trajectoryStep('messages'),
   ],
   insights: [
     { target: 'sections-dock', title: 'Sections dock', text: 'This dock opens the other sections of Insights. When it is hidden, move the pointer to the left edge of the window to bring it out.' },

@@ -304,6 +304,12 @@ describe("every page shows its data", () => {
     await show("#/code/databases", "Databases", "No SQL tables in this project");
   });
 
+  test("messages: one line while sessions sent none, and an address of a thread the record lacks is not found", async () => {
+    await show("#/messages", "No messages yet");
+    expect(dom().document.title).toStartWith("Messages");
+    expect((await realFetch(new URL("api/messages/01M00000000000000000000000", base))).status).toBe(404);
+  });
+
   // Last in the file's order: the pages are done once it runs.
   test("tearing the pages down leaves no update to run after the DOM is gone", async () => {
     const errors: unknown[] = [];

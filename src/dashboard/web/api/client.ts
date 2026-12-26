@@ -385,6 +385,57 @@ export interface FailedRemoteCheck {
   fixed_by: LinkedTask[];
 }
 
+/** A session as the page names it: by its address, or by its host while it has none. */
+export type MessageSession = { address: string | null; host: string };
+/** The issue or the pull request an outside change was made to. */
+export type ChangedItem = { kind: 'issue' | 'pull_request'; id: string; title: string };
+
+export type MessageThread = {
+  id: string;
+  /** The first line of its first message, as Markdown, or the change it claims. */
+  title: string;
+  kind: 'notice' | 'request';
+  state: 'active' | 'lifted' | 'submitted' | 'working' | 'completed' | 'canceled' | 'failed' | 'rejected';
+  holder: MessageSession | null;
+  /** Whether it is claimed by a session that is no longer open. */
+  holder_gone: boolean;
+  sender: MessageSession;
+  /** Null for every session. */
+  to: MessageSession | null;
+  /** Whether it is the claim of a change on the remote, which was sent to no session. */
+  about_change: boolean;
+  /** Every session that wrote in it or claimed it, the sender first. */
+  sessions: MessageSession[];
+  issue: { id: string; title: string } | null;
+  changed_at: string;
+};
+
+/** What a session did to a message after it was sent; `taken_over` is a claim of what a session that is gone held. */
+export type MessageEventKind = 'claimed' | 'taken_over' | 'handed_over' | 'withdrawn' | 'declined' | 'given_up' | 'done' | 'lifted';
+/** `place` orders the thread's messages and events together, by when each was recorded. */
+export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageSession; to: MessageSession | null; why: string | null };
+
+export type ThreadMessage = {
+  id: string;
+  place: number;
+  sender: MessageSession;
+  at: string;
+  /** Its Markdown; for a claimed change, what changed, as plain text. */
+  text: string;
+  /** What a request that claims an outside change is about; null for a message with a text of its own. */
+  changed: ChangedItem | null;
+  /** The sessions it went to, but for its sender, who is told only of what others do with it. */
+  read_by: MessageSession[];
+  unread_by: MessageSession[];
+  events: MessageEvent[];
+};
+
+/** GET /api/messages/:id. */
+export type MessageThreadDetail = { thread: MessageThread; messages: ThreadMessage[] };
+
+/** GET /api/messages: `offered` has the values of each thread the search and the issue leave, for the menus to count. */
+export type MessageThreads = { rows: MessageThread[]; matching: number; total: number; offered: Array<Pick<MessageThread, 'kind' | 'state' | 'to' | 'sessions'>> };
+
 /** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, sorted over the whole record. */
 export interface RunListPage {
   rows: Array<{ kind: 'run' | 'check'; row: Row } | { kind: 'remote_check'; row: FailedRemoteCheck }>;

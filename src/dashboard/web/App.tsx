@@ -3,7 +3,7 @@ import { CodeIcon, GraphIcon, HomeIcon, PulseIcon, WorkflowIcon } from '@primer/
 import { useLiveRefresh } from './api/index.ts';
 import { ACCOUNT_PARAM, helpKey, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, tourAt, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
-import { CodeView, InsightsView, IssuesView, IssueView, LiveView, ManageDrawer, managedPageOf, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView } from './views/index.ts';
+import { CodeView, InsightsView, IssuesView, IssueView, LiveView, ManageDrawer, managedPageOf, MessagesView, MilestoneView, OverviewView, PullRequestsView, PullRequestView, RunsView, TasksView, TaskView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
   ['overview', PAGE_NAME.overview, HomeIcon],
@@ -87,6 +87,7 @@ function TabView({ tab, id }: { tab: string; id: string | undefined }) {
     case 'pulls': return <TrajectoryArea page="pulls"><PullRequestsView /></TrajectoryArea>;
     case 'tasks': return <TrajectoryArea page="tasks"><TasksView /></TrajectoryArea>;
     case 'runs': return <TrajectoryArea page="runs"><RunsView /></TrajectoryArea>;
+    case 'messages': return <TrajectoryArea page="messages"><MessagesView id={id} /></TrajectoryArea>;
     case 'insights': return <InsightsView section={id} />;
     case 'code': return <CodeView part={id} />;
     default: return <OverviewView />;

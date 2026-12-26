@@ -20,6 +20,8 @@ export type MessageThread = {
   sender: MessageSession;
   /** Null for every session. */
   to: MessageSession | null;
+  /** Whether it is the claim of a change on the remote, which was sent to no session. */
+  about_change: boolean;
   /** Every session that wrote in it or claimed it, the sender first. */
   sessions: MessageSession[];
   issue: { id: string; title: string } | null;
@@ -170,6 +172,7 @@ class ThreadReader {
       holder_gone: isHolderGone(first, (id) => this.open.has(id)),
       sender: this.session(first.fromSession),
       to: first.toSession === null ? null : this.session(first.toSession),
+      about_change: change !== null,
       sessions: [...members].map((id) => this.session(id)),
       issue: issue && { id: issue.id, title: issue.title },
       changed_at: messages.map(({ updatedAt }) => updatedAt).reduce((a, b) => (a > b ? a : b)),
