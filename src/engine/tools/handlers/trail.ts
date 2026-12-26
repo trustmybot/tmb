@@ -5,7 +5,7 @@ import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
-import type { CheckCommandResult } from "../../gates/index.ts";
+import { type CheckCommandResult, keptOutcomesAt, type NamedOutcome, outcomesOfNames, type TestOutcomes } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireShownTo, runsHiddenFrom } from "./panel-review.ts";
 import { periodFields, type PeriodInput, periodOf } from "./period.ts";
@@ -185,6 +185,21 @@ type RunRef = { id: string; outcome: string | null };
 /** `kind` tells a docs task, which the planner writes with no worker run, from a code task. */
 type TaskRef = { task: string; kind: string | null; title: string; workerRuns: RunRef[] };
 
+/**
+ * How the review's own tests (`pr_tests`) ended, at the failed commit, for each name in `failures`: the ending most of them share as
+ * `rest`, the other names under theirs. `no_result`: no result of that commit is kept; `no_names`: `failures` holds none.
+ */
+export type ReviewTestsOfFailures = "no_result" | "no_names" | ({ rest: NamedOutcome } & { [ending in NamedOutcome]?: string[] });
+
+function reviewTestsOf(failures: readonly string[] | null, keptResults: () => readonly TestOutcomes[]): ReviewTestsOfFailures {
+  if (failures === null || failures.length === 0) return "no_names";
+  const results = keptResults();
+  if (results.length === 0) return "no_result";
+  const byEnding = [...Map.groupBy(outcomesOfNames(results, failures), ([, ending]) => ending)].sort(([, a], [, b]) => b.length - a.length);
+  const others = byEnding.slice(1).map(([ending, tests]) => [ending, tests.map(([name]) => name)]);
+  return { rest: byEnding[0]![0], ...Object.fromEntries(others) };
+}
+
 /** One failed check with the local work it belongs to; its candidates are where it may come from, never who is to blame. */
 export type FailedCheckView = {
   id: string;
@@ -200,6 +215,7 @@ export type FailedCheckView = {
   url: string | null;
   /** What failed inside it: its failed tests, or a code scan's alert titles. Null: not read yet; empty: it names none, or can no longer be read. */
   failures: string[] | null;
+  reviewTests: ReviewTestsOfFailures;
   /** Whether the pull request is linked to a feature branch or a task, or the project's `account` opened it; null when that is not known. Apart from `linked`. */
   ours: boolean | null;
   linked: boolean;
@@ -225,7 +241,7 @@ function isOurs(linked: boolean, author: string | null, logins: ReadonlySet<stri
   return logins === null || author === null ? null : logins.has(author.toLowerCase());
 }
 
-function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, logins: ReadonlySet<string> | null, withholder: TextWithholder): FailedCheckView {
+function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, logins: ReadonlySet<string> | null, withholder: TextWithholder, keptResults: () => readonly TestOutcomes[]): FailedCheckView {
   const runRef = (run: Run): RunRef => ({ id: run.id, outcome: run.outcome });
   const clipped = (title: string): string => {
     const chars = Array.from(title);
@@ -241,6 +257,7 @@ function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, p
     commit: check.headCommit,
     endedAt: check.endedAt,
     url: check.url,
+    reviewTests: reviewTestsOf(names.failures, keptResults),
     ours: isOurs(linked, author, logins),
     linked,
     mayComeFrom: mayComeFrom.map(taskRef),
@@ -273,7 +290,14 @@ export function failedCheckList(store: Store, _actor: Actor, input: unknown): Fa
   const logins = loginsByRepo(store);
   const loginsOfPull = (id: string) => logins(store.mirror.rowOf("pull_request", id)?.repo_id);
   const withholder = new TextWithholder(store);
-  const failedChecks = page.checks.map((work) => failedCheckView(work, loginsOfPull(work.check.pullRequestId), withholder));
+  // Several failures share a commit, and a result can be large, so each commit's are read once.
+  const results = new Map<string, TestOutcomes[]>();
+  const resultsAt = (commit: string): TestOutcomes[] => {
+    const read = results.get(commit) ?? keptOutcomesAt(store.folder, commit);
+    results.set(commit, read);
+    return read;
+  };
+  const failedChecks = page.checks.map((work) => failedCheckView(work, loginsOfPull(work.check.pullRequestId), withholder, () => resultsAt(work.check.headCommit)));
   const next = offset + failedChecks.length;
   if (next >= page.total) return { failedChecks, total: page.total };
   return { failedChecks, total: page.total, more: `${page.total - next} more failed checks are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };

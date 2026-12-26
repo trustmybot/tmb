@@ -61,6 +61,7 @@ export {
   type FeatureChanges,
   type Panel,
   panelAt,
+  FAILURE_NAME_CHARS_MAX,
   type NewFailedCheck,
   type RemoteLabel,
   type SeenAccount,

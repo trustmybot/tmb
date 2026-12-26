@@ -621,27 +621,31 @@ process.exit(status ?? 1);
       const B_READS = "tests/unit/b/reads.test.ts > reads";
       const editPrompt = () => write("prompts/greet/hello.md", "changed\n");
 
-      test("adds all the integration and workflow tests, and no unit test that sees a changed text file only through a function", () => {
+      const editModule = () => write("src/a/a.ts", "export const a = 2;\n");
+      const editShared = () => write("package.json", "{}\n\n");
+
+      test("runs the integration and workflow tests alone, from either checkout", () => {
         const { tip, base } = compared(editPrompt, readsPrompt, { flags: ["--deep"] });
-        expect(tip).toMatchObject({ code: 0, tests: [LINT, INTEGRATION, WORKFLOW, B_JOINS, B_READS].sort() });
+        expect(tip).toMatchObject({ code: 0, tests: [INTEGRATION, WORKFLOW] });
         expect(base).toMatchObject({ code: 0, tests: tip.tests });
       });
 
-      test("left out, none of them runs", () => {
+      test("left out, none of them runs, nor a unit test that sees a changed text file only through a function", () => {
         const { tip, base } = compared(editPrompt, readsPrompt);
         expect(tip).toMatchObject({ code: 0, tests: [LINT, B_JOINS, B_READS].sort() });
         expect(base.tests).toEqual(tip.tests);
       });
 
-      test("does not widen a change to a code file past its module", () => {
-        const { tip } = compared(() => write("src/a/a.ts", "export const a = 2;\n"), readsPrompt, { flags: ["--deep"] });
-        expect(tip.tests).toEqual([LINT, A, INTEGRATION, WORKFLOW].sort());
-      });
-
-      test("adds the integration and workflow tests to a change that runs every unit test", () => {
-        const { tip } = compared(() => write("package.json", "{}\n\n"), () => {}, { flags: ["--deep"] });
-        expect(tip.tests).toHaveLength(EVERY_UNIT.length + 2);
-        expect(tip.tests).toEqual(expect.arrayContaining([INTEGRATION, WORKFLOW]));
+      const EVERY = [LINT, A, "tests/unit/a/other.test.ts > a-other", "tests/unit/b/b.test.ts > b", "tests/unit/dashboard/d.test.ts > dashboard", "tests/unit/scripts/tool.test.ts > script"];
+      test.each([
+        ["a text file", editPrompt, [LINT, B_JOINS, B_READS]],
+        ["a code file", editModule, [LINT, A]],
+        ["a file every test depends on", editShared, [...EVERY, B_JOINS, B_READS, "tests/unit/b/speaks.test.ts > speaks"]],
+      ])("after the run without it, runs no test twice, and the two hold all a deep review needs: %s changed", (_, change, standard) => {
+        const without = compared(change, readsPrompt).tip.tests!;
+        const deep = compared(change, readsPrompt, { flags: ["--deep"] }).tip.tests!;
+        // Sorted lists, not sets: a test in both runs would stand twice.
+        expect([...without, ...deep].sort()).toEqual([...standard, INTEGRATION, WORKFLOW].sort());
       });
     });
 

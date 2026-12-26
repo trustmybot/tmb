@@ -5,6 +5,9 @@ import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import type { FailedCheckEnding } from "./values.ts";
 
+/** The most characters of each name of what failed inside a check: a name of this length may be cut. */
+export const FAILURE_NAME_CHARS_MAX = 300;
+
 /** One failed attempt of a check, as the remote gives it. */
 export type NewFailedCheck = {
   /** The remote's own id for the attempt: each attempt has its own. */
