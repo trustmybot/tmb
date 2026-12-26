@@ -1,13 +1,16 @@
-// Cerebras' model catalog (markdown) lists the ids, and the page of each model its price. The price of cached
-// input stands only in the prompt caching guide and is not read.
+// Cerebras' model catalog (markdown) lists the ids, and the page of each model its price. The prompt caching
+// guide says that cached input costs what other input costs.
 import { parseDollars } from "./amounts.ts";
 import { cellText, columns, tableUnder } from "./markdown.ts";
 import { Collector, type ParsedVendor } from "./types.ts";
 
 export const CATALOG_URL = "https://inference-docs.cerebras.ai/models/overview.md";
+export const CACHING_URL = "https://inference-docs.cerebras.ai/capabilities/prompt-caching.md";
 
 const HEADING = "Available Models";
 const COLUMNS = ["model name", "model id", "parameters", "context (free / paid)", "speed (tokens/s)"];
+
+const CACHED_IS_INPUT = "Input tokens, whether served from the cache or processed fresh, are billed at the standard input token rate for the respective model.";
 
 type CatalogEntry = { model: string; page: string };
 
@@ -34,11 +37,14 @@ function readPrices(text: string, model: string): { input: number; output: numbe
 
 export async function readCerebras(fetchText: (url: string) => Promise<string>): Promise<ParsedVendor> {
   const out = new Collector();
-  const entries = readCatalog(await fetchText(CATALOG_URL));
+  const [catalog, caching] = await Promise.all([fetchText(CATALOG_URL), fetchText(CACHING_URL)]);
+  if (!caching.includes(CACHED_IS_INPUT)) throw new Error("the prompt caching guide does not state the price of cached input in the form we know");
+  const entries = readCatalog(catalog);
   const pages = await Promise.all(entries.map(({ page }) => fetchText(page)));
   entries.forEach(({ model }, i) => {
     const { input, output } = readPrices(pages[i]!, model);
     out.add({ model, kind: "input", tier: "standard" }, [{ from: null, amount: input }]);
+    out.add({ model, kind: "cache_read", tier: "standard" }, [{ from: null, amount: input }]);
     out.add({ model, kind: "output", tier: "standard" }, [{ from: null, amount: output }]);
   });
   return out.result();

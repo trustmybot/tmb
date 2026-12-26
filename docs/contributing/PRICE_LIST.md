@@ -54,7 +54,7 @@ A price row. The fields marked key identify the price:
 | `model` | yes | The model's exact id at that vendor |
 | `kind` | yes | `input`, `output`, `cache_read` or `cache_write` |
 | `cache_ttl` | yes | A cache write's lifetime: `5m`, `30m`, `1h` or `12h`; `null` for the other kinds, or when the vendor states none |
-| `tier` | yes | The speed or service tier: `standard`, `fast`, `ultrafast`, `batch`, `flex`, `priority`, `spot` or `contributor`. A vendor whose price depends on the time of day has `off_peak` and `peak` in place of `standard` |
+| `tier` | yes | The speed or service tier: `standard`, `fast`, `ultrafast`, `batch`, `flex`, `priority`, `spot` or `contributor`. A vendor whose price depends on the time of day has `off_peak` and `peak` in place of `standard`. An id that selects a variant by itself, such as Fireworks' `kimi-k3-fast`, has its price as `standard`, because a host reports only the id |
 | `prompt_over`, `prompt_up_to` | yes | The prompt sizes it holds for, in tokens; `null` where there is no limit |
 | `region` | yes | `us` for US-only inference; `null` for the vendor's default |
 | `currency` | yes | The currency the vendor prices in |
@@ -74,12 +74,12 @@ A published date without a time starts at 00:00 UTC.
 |---|---|---|
 | Alibaba Cloud Model Studio (Qwen) | `alibaba` | [Model invocation price](https://www.alibabacloud.com/help/en/model-studio/model-pricing.md), and cached input from [Context Cache](https://www.alibabacloud.com/help/en/model-studio/context-cache.md) |
 | Anthropic | `anthropic` | [Pricing](https://platform.claude.com/docs/en/about-claude/pricing.md), and the exact ids from [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations.md) |
-| Cerebras | `cerebras` | [Model catalog](https://inference-docs.cerebras.ai/models/overview.md), and the page of each model it lists |
+| Cerebras | `cerebras` | [Model catalog](https://inference-docs.cerebras.ai/models/overview.md), the page of each model it lists, and the price of cached input from [prompt caching](https://inference-docs.cerebras.ai/capabilities/prompt-caching.md) |
 | DeepInfra | `deepinfra` | [Models API](https://api.deepinfra.com/models/list) |
 | DeepSeek | `deepseek` | [Models & Pricing](https://api-docs.deepseek.com/quick_start/pricing.md) |
-| Fireworks | `fireworks` | [Serverless pricing](https://docs.fireworks.ai/serverless/pricing.md), and the ids of its variants from [serverless modes](https://docs.fireworks.ai/serverless/serverless-modes.md) and [US-only serverless](https://docs.fireworks.ai/serverless/us-only-serverless.md) |
+| Fireworks | `fireworks` | [Serverless pricing](https://docs.fireworks.ai/serverless/pricing.md), and the ids of its variants from [serverless modes](https://docs.fireworks.ai/serverless/serverless-modes.md), [US-only serverless](https://docs.fireworks.ai/serverless/us-only-serverless.md) and [Spot serverless](https://docs.fireworks.ai/guides/spot-serverless.md) |
 | Google | `google` | [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing.md) |
-| Groq | `groq` | [Supported models](https://console.groq.com/docs/models.md) |
+| Groq | `groq` | [Supported models](https://console.groq.com/docs/models.md), and the discount on cached input from [prompt caching](https://console.groq.com/docs/prompt-caching.md) |
 | MiniMax | `minimax` | [Pricing overview](https://platform.minimax.io/docs/pricing/overview.md) |
 | Mistral | `mistral` | [The list of models](https://docs.mistral.ai/models.md), and the page of each model it links |
 | Moonshot AI (Kimi) | `moonshot` | [Pricing](https://platform.kimi.ai/docs/pricing/chat), the HTML page: its markdown copy lost the tables |
@@ -108,9 +108,9 @@ Whether the job reads the archived copies of these vendors, looked up from Janua
 
 | Vendor | Archived copies |
 |---|---|
-| Fireworks | Read, from August 2026. The copy of May has a layout the reader refuses. The ids of its Fast, Ultra-fast, Flex and US rows are today's |
+| Fireworks | Read, from August 2026. The copy of May has a layout the reader refuses. The ids of its variants are today's |
 | Together | Read, from May 2026 |
-| Groq | Not read. Only its HTML page is archived, and the job reads the markdown one |
+| Groq | Read, from its [HTML page](https://console.groq.com/docs/models), the only form archived. It gives no price of cached input, so that one starts at the job's first read |
 | Cerebras | Not read. Neither its catalog nor its models' markdown pages are archived |
 | DeepInfra | Not read. Its models API is not archived |
 | Moonshot | Read, from September 2026. Older copies have no prices |
@@ -158,9 +158,9 @@ Whether the job reads the archived copies of these vendors, looked up from Janua
 - A Mistral model whose page has no price or names no id of the API, its audio, OCR, embedding and moderation models, and an id that two pages give different prices.
 - A Mistral model's "Aliases" that are not among its API model IDs, which hold the `-latest` names: some are names of documentation pages, and nothing on the page tells them apart.
 - Moonshot's batch prices, but for the models its pricing page names with their share of the standard price.
-- At Fireworks, Flex and Spot at once, which a row cannot state; a Fast, Ultra-fast, Flex or US row whose id its pages do not list, such as DeepSeek V4.1 Flash 1214 Ultra-fast; and the models it prices by size only, its decision model and its LoRA adapters.
+- At Fireworks, the US price of a base id, which a request to the US address pays: a run does not say which address it called; a Fast, Ultra-fast, Flex or US row whose id its pages do not list, such as DeepSeek V4.1 Flash 1214 Ultra-fast; and the models it prices by size only, its decision model and its LoRA adapters.
 - Together's US-only prices: their table names no ids.
-- Cached input at Groq and Cerebras: the pages read do not give its price.
+- Cached input at Groq for a model its prompt caching page does not name.
 - A Groq model whose price is on request.
 - A DeepInfra model whose prices depend on the prompt size, which its models API gives only as a sentence, and one past its deprecation date.
 - A Z.ai model whose name in lower case is not an id in the API reference.

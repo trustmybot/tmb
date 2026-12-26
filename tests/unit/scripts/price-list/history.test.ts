@@ -8,7 +8,7 @@ import { UnreadableCopy, fetchArchived } from "../../../../scripts/price-list/ar
 import { parseFile } from "../../../../scripts/price-list/file.ts";
 import { main, type Io } from "../../../../scripts/price-list/index.ts";
 import type { Row } from "../../../../scripts/price-list/types.ts";
-import { FIREWORKS_PRICING_AUGUST, TOGETHER_MODELS } from "./fixtures.ts";
+import { FIREWORKS_PRICING_AUGUST, TOGETHER_MODELS, groqHtml } from "./fixtures.ts";
 import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, SAVED_PAGES } from "./fixtures.ts";
 import { MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER } from "./fixtures.ts";
 
@@ -281,7 +281,7 @@ describe("--history-since", () => {
     });
   });
 
-  describe("Fireworks and Together", () => {
+  describe("Fireworks, Groq and Together", () => {
     const FIREWORKS = "https://docs.fireworks.ai/serverless/pricing.md";
     const MODES = "https://docs.fireworks.ai/serverless/serverless-modes.md";
     const TOGETHER = "https://docs.together.ai/docs/serverless/models.md";
@@ -293,7 +293,7 @@ describe("--history-since", () => {
       const august = "2026-08-19T15:33:44.000Z";
       expect(code).toBe(0);
       expect(starts(added, "accounts/fireworks/models/kimi-k3")).toEqual([["standard", null, 3, august], ["priority", null, 3.75, august]]);
-      expect(starts(added, "accounts/fireworks/routers/kimi-k3-fast")).toEqual([["fast", null, 4.5, august]]);
+      expect(starts(added, "accounts/fireworks/routers/kimi-k3-fast")).toEqual([["standard", null, 4.5, august]]);
       expect(starts(added, "accounts/fireworks/routers/kimi-k3-us")).toEqual([]);
       expect(new Set(added.map((r) => r.source))).toEqual(new Set([link(FIREWORKS, "20260819153344")]));
       expect(asked.filter((url) => url === MODES)).toHaveLength(1);
@@ -309,6 +309,18 @@ describe("--history-since", () => {
       expect(await main([file, "--history-since", "2026-01-01"], { ...archive, fetchText: down })).toBe(1);
       expect(err.join("\n")).toMatch(/^fireworks: stopped at the copy .*answered 503/m);
       expect(prices()).toEqual(before);
+    });
+
+    test("Groq's prices start at the oldest agreeing copy of its HTML page; cached input, which no copy gives, does not", async () => {
+      const GROQ_HTML = "https://console.groq.com/docs/models";
+      await firstRead();
+      const { added, code } = await backfill({ [GROQ_HTML]: { "20260901000000": groqHtml("0.15", "0.60"), "20261101000000": groqHtml("0.33", "0.71"), "20261201000000": groqHtml("0.33", "0.71") } }, "2026-01-01");
+      expect(code).toBe(0);
+      const source = link(GROQ_HTML, "20261101000000");
+      expect(added.map((r) => [r.vendor, r.model, r.kind, r.amount, r.valid_from, r.source])).toEqual([
+        ["groq", "openai/gpt-oss-120b", "input", 0.33, "2026-11-01T00:00:00.000Z", source],
+        ["groq", "openai/gpt-oss-120b", "output", 0.71, "2026-11-01T00:00:00.000Z", source],
+      ]);
     });
 
     test("Together's prices start at the oldest copy that agrees", async () => {

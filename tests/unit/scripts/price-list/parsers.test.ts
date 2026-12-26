@@ -9,7 +9,7 @@ import { parseOpenRouter } from "../../../../scripts/price-list/openrouter.ts";
 import { readCerebras } from "../../../../scripts/price-list/cerebras.ts";
 import { parseDeepInfra } from "../../../../scripts/price-list/deepinfra.ts";
 import { parseFireworks } from "../../../../scripts/price-list/fireworks.ts";
-import { parseGroq } from "../../../../scripts/price-list/groq.ts";
+import { parseGroq, parseGroqHtml } from "../../../../scripts/price-list/groq.ts";
 import { parseTogether } from "../../../../scripts/price-list/together.ts";
 import { parseDeepSeek } from "../../../../scripts/price-list/deepseek.ts";
 import { parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
@@ -19,9 +19,10 @@ import { parseMistral, readMistral } from "../../../../scripts/price-list/mistra
 import { parseMoonshot } from "../../../../scripts/price-list/moonshot.ts";
 import { parseXai } from "../../../../scripts/price-list/xai.ts";
 import { parseZai } from "../../../../scripts/price-list/zai.ts";
+import { type PriceRow, amountOf } from "../../../../src/engine/record/amounts.ts";
 import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
 import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, googleTemplateTab, openRouterModels, DEEPSEEK_PRICING, MINIMAX_PRICING, XAI_PRICING, ZAI_PRICING, ZAI_REFERENCE, zaiReference } from "./fixtures.ts";
-import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_US, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel } from "./fixtures.ts";
+import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_SPOT, FIREWORKS_US, GROQ_CACHING, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel, groqHtml } from "./fixtures.ts";
 import { ALIBABA_CACHE, ALIBABA_PRICING, MISTRAL_LARGE_URL, MISTRAL_PAGES, MISTRAL_SMALL_URL, MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER, MOONSHOT_SOURCE, mistralPage, mistralPrices, moonshotPage } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -542,8 +543,10 @@ const pricesAt = (parsed: ParsedVendor, model: string, tier: Key["tier"] = "stan
   Object.fromEntries(parsed.listed.filter(({ key }) => key.model === model && key.tier === tier && key.region === region).map(({ key, steps }) => [key.kind + (key.cache_ttl ?? ""), steps[0]!.amount]));
 
 describe("fireworks", () => {
-  const parsed = parseFireworks(FIREWORKS_PRICING, FIREWORKS_MODES, FIREWORKS_US);
+  const read = (pricing = FIREWORKS_PRICING, modes = FIREWORKS_MODES, us = FIREWORKS_US, spot = FIREWORKS_SPOT): ParsedVendor => parseFireworks(pricing, modes, us, spot);
+  const parsed = read();
   const KIMI = "accounts/fireworks/models/kimi-k3";
+  const US = "accounts/fireworks/routers/kimi-k3-us";
 
   test("a cell is input, cached input and output, of the id an API call sends, per tier column", () => {
     expect(pricesAt(parsed, KIMI)).toEqual({ input: 3, cache_read: 0.3, output: 15 });
@@ -551,34 +554,37 @@ describe("fireworks", () => {
     expect(pricesAt(parsed, KIMI, "spot")).toEqual({ input: 1.5, cache_read: 0.15, output: 7.5 });
   });
 
-  test("a Fast, Ultra-fast or Flex row has the tier and the id its own page lists", () => {
-    expect(pricesAt(parsed, "accounts/fireworks/routers/kimi-k3-fast", "fast")).toEqual({ input: 4.5, cache_read: 0.45, output: 22.5 });
-    expect(pricesAt(parsed, "accounts/fireworks/routers/glm-5p3-flash-ultrafast", "ultrafast").input).toBe(0.375);
-    expect(pricesAt(parsed, "accounts/fireworks/routers/glm-5p3-flash-flex", "flex").output).toBe(0.25);
-    expect(pricesAt(parsed, KIMI, "fast")).toEqual({});
+  test("a Fast, Ultra-fast, Flex or US row is the standard price of the id its own page lists", () => {
+    expect(pricesAt(parsed, "accounts/fireworks/routers/kimi-k3-fast")).toEqual({ input: 4.5, cache_read: 0.45, output: 22.5 });
+    expect(pricesAt(parsed, "accounts/fireworks/routers/glm-5p3-flash-ultrafast").input).toBe(0.375);
+    expect(pricesAt(parsed, "accounts/fireworks/routers/glm-5p3-flash-flex").output).toBe(0.25);
+    expect(pricesAt(parsed, US)).toEqual({ input: 4.5, cache_read: 0.45, output: 22.5 });
+    expect(pricesAt(parsed, US, "priority").input).toBe(5.625);
+    expect(pricesAt(parsed, US, "spot").input).toBe(2.25);
   });
 
-  test("a US row is region us: under its own id in every tier, and under the base id as standard", () => {
-    const us = "accounts/fireworks/routers/kimi-k3-us";
-    expect(pricesAt(parsed, us, "standard", "us")).toEqual({ input: 4.5, cache_read: 0.45, output: 22.5 });
-    expect(pricesAt(parsed, us, "priority", "us").input).toBe(5.625);
-    expect(pricesAt(parsed, us, "spot", "us").input).toBe(2.25);
-    expect(pricesAt(parsed, KIMI, "standard", "us")).toEqual(pricesAt(parsed, us, "standard", "us"));
-    expect(pricesAt(parsed, KIMI, "priority", "us")).toEqual({});
+  test("an id that asks for Spot by itself has the Spot price as its standard one", () => {
+    expect(pricesAt(parsed, "accounts/fireworks/routers/kimi-k3-spot")).toEqual({ input: 1.5, cache_read: 0.15, output: 7.5 });
+    expect(pricesAt(parsed, "accounts/fireworks/models/glm-5p3-flash-spot").input).toBe(0.075);
+    expect(pricesAt(parsed, "accounts/fireworks/routers/kimi-k3-us-spot").input).toBe(2.25);
+    expect(pricesAt(parsed, "accounts/fireworks/routers/glm-5p3-flash-flex-spot").input).toBe(0.0375);
+    expect(pricesAt(parsed, "accounts/fireworks/routers/glm-5p3-flash-flex", "spot")).toEqual({});
   });
 
-  test("Flex and Spot at once, and a row whose id no page lists, are skipped with a reason; other tables are not read", () => {
-    expect(parsed.skipped).toEqual([
-      { model: "GLM 5.3 Flash Flex (spot)", reason: "a row cannot state flex and spot at once" },
-      { model: "DeepSeek V4.1 Flash 1214 Ultra-fast (Preview)", reason: "accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast is not an id Fireworks' pages list" },
-    ]);
+  test("a base id has one standard price: the US price of the same id is not listed, and no row has a region", () => {
+    expect(parsed.listed.filter(({ key }) => key.model === KIMI && key.kind === "input" && key.tier === "standard")).toHaveLength(1);
+    expect(parsed.listed.filter(({ key }) => key.region !== null)).toEqual([]);
+  });
+
+  test("a row whose id no page lists is skipped with a reason; other tables are not read", () => {
+    expect(parsed.skipped).toEqual([{ model: "DeepSeek V4.1 Flash 1214 Ultra-fast (Preview) (standard)", reason: "Fireworks' pages list no id that ends in deepseek-v4p1-flash-1214-ultrafast" }]);
     expect(modelsOf(parsed).filter((model) => /rune|1214/.test(model))).toEqual([]);
   });
 
   test("the layout of older copies gives the same keys", () => {
-    const august = parseFireworks(FIREWORKS_PRICING_AUGUST, FIREWORKS_MODES, FIREWORKS_US);
+    const august = read(FIREWORKS_PRICING_AUGUST);
     expect(pricesAt(august, KIMI)).toEqual(pricesAt(parsed, KIMI));
-    expect(pricesAt(august, KIMI, "standard", "us").input).toBe(3.3);
+    expect(pricesAt(august, US).input).toBe(3.3);
   });
 
   test("a changed page throws", () => {
@@ -589,9 +595,10 @@ describe("fireworks", () => {
       ["\\$3.00 / \\$0.30 / \\$15.00", "\\$3.00 / \\$15.00", /cannot read input, cached input and output/],
       ["\\$3.00 /", "from \\$3.00 /", /cannot read a price/],
       ["Kimi K3 (US)", "Kimi K3 (EU)", /listed twice with different prices/],
-    ] as const) expect(() => parseFireworks(FIREWORKS_PRICING.replace(from, to), FIREWORKS_MODES, FIREWORKS_US)).toThrow(why);
-    expect(() => parseFireworks(FIREWORKS_PRICING, "<html>moved</html>", FIREWORKS_US)).toThrow(/serverless modes lists no model ids/);
-    expect(() => parseFireworks(FIREWORKS_PRICING, FIREWORKS_MODES, "<html>moved</html>")).toThrow(/US-only models lists no model ids/);
+    ] as const) expect(() => read(FIREWORKS_PRICING.replace(from, to))).toThrow(why);
+    expect(() => read(FIREWORKS_PRICING, "<html>moved</html>")).toThrow(/serverless modes lists no model ids/);
+    expect(() => read(FIREWORKS_PRICING, FIREWORKS_MODES, "<html>moved</html>")).toThrow(/US-only models lists no model ids/);
+    expect(() => read(FIREWORKS_PRICING, FIREWORKS_MODES, FIREWORKS_US, "<html>moved</html>")).toThrow(/Spot models lists no model ids/);
   });
 });
 
@@ -624,11 +631,11 @@ describe("together", () => {
 });
 
 describe("groq", () => {
-  const parsed = parseGroq(GROQ_MODELS);
+  const parsed = parseGroq(GROQ_MODELS, GROQ_CACHING);
 
   test("production and preview models under the id of their link", () => {
     expect(modelsOf(parsed)).toEqual(["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
-    expect(pricesAt(parsed, "openai/gpt-oss-120b")).toEqual({ input: 0.33, output: 0.71 });
+    expect(pricesAt(parsed, "openai/gpt-oss-120b")).toEqual({ input: 0.33, cache_read: 0.165, output: 0.71 });
     expect(pricesAt(parsed, "qwen/qwen3.8-27b")).toEqual({ input: 0.8, output: 4 });
   });
 
@@ -646,20 +653,48 @@ describe("groq", () => {
       ["PRICE PER 1M TOKENS", "PRICE", /unknown table shape/],
       [")openai/gpt-oss-120b |", ")openai/gpt-oss-120b-v2 |", /cannot read a model id/],
       ["$0.33 input$0.71 output", "$0.33 input", /openai\/gpt-oss-120b: cannot read a price/],
-    ] as const) expect(() => parseGroq(GROQ_MODELS.replace(from, to))).toThrow(why);
+    ] as const) expect(() => parseGroq(GROQ_MODELS.replace(from, to), GROQ_CACHING)).toThrow(why);
+  });
+
+  test("cached input is the discounted input price of the models the caching page names, and no other's", () => {
+    expect(parsed.listed.filter(({ key }) => key.kind === "cache_read").map(({ key }) => key.model)).toEqual(["openai/gpt-oss-120b"]);
+    expect(pricesAt(parseGroq(GROQ_MODELS, GROQ_CACHING.replace("50%", "25%")), "openai/gpt-oss-120b").cache_read).toBe(0.2475);
+  });
+
+  test("a caching page in other words throws", () => {
+    for (const [from, to, why] of [
+      ["There is a 50% discount for cached input tokens.", "Cached input tokens are discounted by up to 50%.", /does not state the discount/],
+      ["currently only supported for the following models", "supported for models such as", /which models it covers/],
+      ["| Model ID | Model |", "| Model | Name |", /unknown table shape/],
+    ] as const) expect(() => parseGroq(GROQ_MODELS, GROQ_CACHING.replace(from, to))).toThrow(why);
+  });
+
+  test("the archived HTML page gives input and output, and no cached price", () => {
+    const html = groqHtml("0.15", "0.60");
+    const old = parseGroqHtml(html);
+    expect(modelsOf(old)).toEqual(["openai/gpt-oss-120b"]);
+    expect(pricesAt(old, "openai/gpt-oss-120b")).toEqual({ input: 0.15, output: 0.6 });
+    expect(old.skipped.map((s) => s.model)).toEqual(["whisper-large-v3", "llama-3.1-8b-instant", "groq/compound"]);
+    for (const [from, to, why] of [
+      ["1M TOKENS", "1K TOKENS", /unknown table shape/],
+      ['font-mono">openai/gpt-oss-120b', 'font-mono">openai/gpt-oss-20b', /cannot read a model id/],
+      ["$0.15", "from $0.15", /cannot read a price/],
+      ["<table>", "<div>", /no price per text token/],
+    ] as const) expect(() => parseGroqHtml(html.replace(from, to))).toThrow(why);
   });
 });
 
 describe("cerebras", () => {
   const CATALOG = "https://inference-docs.cerebras.ai/models/overview.md";
+  const CACHING = "https://inference-docs.cerebras.ai/capabilities/prompt-caching.md";
   const OSS = "https://inference-docs.cerebras.ai/models/openai-oss.md";
   const read = (over: Record<string, string> = {}): Promise<ParsedVendor> => readCerebras(async (url) => over[url] ?? SAVED_PAGES[url]!);
 
   test("each id of the catalog has the price of its own page", async () => {
     const parsed = await read();
     expect(modelsOf(parsed)).toEqual(["inkling-2-small", "gpt-oss-120b"]);
-    expect(pricesAt(parsed, "inkling-2-small")).toEqual({ input: 0.19, output: 1.5 });
-    expect(pricesAt(parsed, "gpt-oss-120b")).toEqual({ input: 0.35, output: 0.75 });
+    expect(pricesAt(parsed, "inkling-2-small")).toEqual({ input: 0.19, cache_read: 0.19, output: 1.5 });
+    expect(pricesAt(parsed, "gpt-oss-120b")).toEqual({ input: 0.35, cache_read: 0.35, output: 0.75 });
   });
 
   test("a changed catalog, a page of another id or one without a readable price refuses the whole read", async () => {
@@ -671,6 +706,7 @@ describe("cerebras", () => {
       [{ [OSS]: cerebrasModel("gpt-oss-20b", "0.35", "0.75") }, /gpt-oss-120b: its page does not give this id/],
       [{ [OSS]: page.replace("per million tokens", "per thousand tokens") }, /no price in the form we know/],
       [{ [OSS]: page.replace("\\$0.75", "Contact us") }, /cannot read a price/],
+      [{ [CACHING]: SAVED_PAGES[CACHING]!.replace("at the standard input token rate", "at a reduced rate") }, /does not state the price of cached input/],
     ];
     for (const [over, why] of cases) await expect(read(over)).rejects.toThrow(why);
   });
@@ -980,5 +1016,36 @@ describe("moonshot", () => {
     expect(amount(parsed, { model: "kimi-k2.6", kind: "input", tier: "standard" })).toBe(0.8);
     expect(amount(parsed, { model: "kimi-k2.6", kind: "cache_read", tier: "standard" })).toBe(0.16);
     expect(() => parseMoonshot(MOONSHOT_PRICING_SEPTEMBER.replace("1M tokens", "1K tokens"))).toThrow(/the unit is "1K tokens"/);
+  });
+});
+
+describe("a run on a host of open models, with no tier or region reported", () => {
+  const M = 1_000_000;
+  /** What 1M input, 1M cached input and 1M output tokens come to, or why they have no amount. */
+  function amountAt(vendor: string, parsed: ParsedVendor, model: string, cacheReadTokens = M): number | string {
+    const rows = parsed.listed.map(({ key, steps }, i): PriceRow => ({
+      id: i, vendor, model: key.model, kind: key.kind, cacheTtl: key.cache_ttl, tier: key.tier, promptOver: key.prompt_over, promptUpTo: key.prompt_up_to, region: key.region, amount: steps[0]!.amount, currency: "USD", validFrom: "2026-12-01T00:00:00Z",
+    }));
+    const used = { inputTokens: M, outputTokens: M, cacheReadTokens, cacheWriteTokens: 0 };
+    const amount = amountOf([{ model, ...used, parts: [{ firstUsedAt: "2026-12-21T10:00:00Z", tier: null, region: null, promptOver: null, promptUpTo: null, ...used }] }], rows, vendor)!;
+    const [line] = amount.lines;
+    return line ? (line.low === line.high ? line.low : `${line.low} to ${line.high}`) : amount.missing[0]!.why;
+  }
+
+  test("Fireworks: a variant's id and a base id each have one price", () => {
+    const parsed = parseFireworks(FIREWORKS_PRICING, FIREWORKS_MODES, FIREWORKS_US, FIREWORKS_SPOT);
+    expect(amountAt("fireworks", parsed, "accounts/fireworks/models/kimi-k3")).toBeCloseTo(18.3);
+    expect(amountAt("fireworks", parsed, "accounts/fireworks/routers/kimi-k3-fast")).toBeCloseTo(27.45);
+    expect(amountAt("fireworks", parsed, "accounts/fireworks/routers/kimi-k3-us")).toBeCloseTo(27.45);
+    expect(amountAt("fireworks", parsed, "accounts/fireworks/routers/kimi-k3-spot")).toBeCloseTo(9.15);
+    expect(amountAt("fireworks", parsed, "accounts/fireworks/routers/glm-5p3-flash-flex")).toBeCloseTo(0.34);
+  });
+
+  test("Groq and Cerebras: cached input is priced where the documentation states it, and nowhere else", async () => {
+    const groq = parseGroq(GROQ_MODELS, GROQ_CACHING);
+    expect(amountAt("groq", groq, "openai/gpt-oss-120b")).toBeCloseTo(1.205);
+    expect(amountAt("groq", groq, "qwen/qwen3.8-27b")).toBe("no_price");
+    expect(amountAt("groq", groq, "qwen/qwen3.8-27b", 0)).toBeCloseTo(4.8);
+    expect(amountAt("cerebras", await readCerebras(async (url) => SAVED_PAGES[url]!), "gpt-oss-120b")).toBeCloseTo(1.45);
   });
 });

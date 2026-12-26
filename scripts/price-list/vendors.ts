@@ -6,9 +6,9 @@ import { DEPRECATIONS_URL, PRICING_URL as ANTHROPIC_URL, parseAnthropic } from "
 import { CATALOG_URL as CEREBRAS_URL, readCerebras } from "./cerebras.ts";
 import { MODELS_URL as DEEPINFRA_URL, parseDeepInfra } from "./deepinfra.ts";
 import { PRICING_URL as DEEPSEEK_URL, parseDeepSeek } from "./deepseek.ts";
-import { MODES_URL as FIREWORKS_MODES_URL, PRICING_URL as FIREWORKS_URL, US_URL as FIREWORKS_US_URL, parseFireworks } from "./fireworks.ts";
+import { MODES_URL as FIREWORKS_MODES_URL, PRICING_URL as FIREWORKS_URL, SPOT_URL as FIREWORKS_SPOT_URL, US_URL as FIREWORKS_US_URL, parseFireworks } from "./fireworks.ts";
 import { PRICING_URL as GOOGLE_URL, parseGoogle } from "./google.ts";
-import { MODELS_URL as GROQ_URL, parseGroq } from "./groq.ts";
+import { CACHING_URL as GROQ_CACHING_URL, MODELS_URL as GROQ_URL, parseGroq } from "./groq.ts";
 import { PRICING_URL as MINIMAX_URL, parseMiniMax } from "./minimax.ts";
 import { MODELS_URL as MISTRAL_URL, readMistral } from "./mistral.ts";
 import { PRICING_URL as MOONSHOT_URL, parseMoonshot } from "./moonshot.ts";
@@ -44,9 +44,9 @@ export const VENDOR_SOURCES = {
   cerebras: { url: CEREBRAS_URL, read: readCerebras, archived: false },
   deepinfra: fromPages([DEEPINFRA_URL], (text) => parseDeepInfra(text)),
   deepseek: fromPages([DEEPSEEK_URL], parseDeepSeek),
-  fireworks: fromPages([FIREWORKS_URL, FIREWORKS_MODES_URL, FIREWORKS_US_URL], parseFireworks, { archived: true }),
+  fireworks: fromPages([FIREWORKS_URL, FIREWORKS_MODES_URL, FIREWORKS_US_URL, FIREWORKS_SPOT_URL], parseFireworks, { archived: true }),
   google: fromPages([GOOGLE_URL], parseGoogle, { archived: true }),
-  groq: fromPages([GROQ_URL], parseGroq),
+  groq: fromPages([GROQ_URL, GROQ_CACHING_URL], parseGroq, { archived: true }),
   minimax: fromPages([MINIMAX_URL], parseMiniMax),
   mistral: { url: MISTRAL_URL, read: readMistral, archived: false },
   moonshot: fromPages([MOONSHOT_URL], parseMoonshot, { archived: true }),

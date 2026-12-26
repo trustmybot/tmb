@@ -4,6 +4,7 @@ import { HTML_URL, isInHtmlTable, parseAnthropicHtml } from "./anthropic-html.ts
 import { DEPRECATIONS_URL } from "./anthropic.ts";
 import { UnreadableCopy, isArchived, listCopies, type Copy } from "./archive.ts";
 import { FORMER_PRICING_URL as FORMER_GOOGLE_URL } from "./google.ts";
+import { HTML_URL as GROQ_HTML_URL, parseGroqHtml } from "./groq.ts";
 import { listsThroughout, rowsByKey } from "./merge.ts";
 import { readVendor, sourceUrl, type Fetch } from "./sources.ts";
 import { keyId, type ParsedVendor, type Row, type Vendor } from "./types.ts";
@@ -15,8 +16,8 @@ export const HISTORY_VENDORS: readonly Vendor[] = VENDORS.filter((vendor) => VEN
 export type HistoryIo = { fetchText: Fetch; fetchArchived: Fetch; out: (line: string) => void };
 export type History = { rows: Row[]; /** Why older copies were not looked at, or null. */ stopped: string | null };
 
-/** The addresses a vendor's page had before, whose archived copies are evidence as well. */
-const FORMER_URLS: Partial<Record<Vendor, readonly string[]>> = { google: [FORMER_GOOGLE_URL] };
+/** The other addresses a vendor's page has or had, whose archived copies are evidence as well. */
+const OTHER_URLS: Partial<Record<Vendor, readonly string[]>> = { google: [FORMER_GOOGLE_URL], groq: [GROQ_HTML_URL] };
 
 /** `endedAt`: the time of the copy that ended the walk back, null while none did. */
 type Candidate = { earliest: Row; oldestAgreeing: Copy | null; endedAt: string | null };
@@ -75,6 +76,7 @@ function copyReader(vendor: Vendor, idPages: readonly Copy[], io: HistoryIo): Re
       }
     };
     try {
+      if (copy.link.endsWith(`/${GROQ_HTML_URL}`)) return parseGroqHtml(await textOf(copy));
       return await readVendor(vendor, pageOf);
     } catch (e) {
       // Without an id page nothing is known about the copy, so the walk must not go past it.
@@ -138,7 +140,7 @@ export async function historyRows(prices: readonly Row[], vendor: Vendor, since:
     (await listCopies(url, since, firstRead.slice(0, 10), io.fetchArchived, per)).filter((c) => c.time < firstRead);
   const candidates = candidatesOf(byKey, firstRead);
   const copies: Copy[] = [];
-  for (const url of [sourceUrl(vendor), ...(FORMER_URLS[vendor] ?? [])]) copies.push(...(await copiesOf(url)));
+  for (const url of [sourceUrl(vendor), ...(OTHER_URLS[vendor] ?? [])]) copies.push(...(await copiesOf(url)));
   const idPages = vendor === "anthropic" && copies.length > 0 ? await listCopies(DEPRECATIONS_URL, since, now.slice(0, 10), io.fetchArchived) : [];
   const walk = await walkBack({ vendor, candidates, firstRead, copies, read: copyReader(vendor, idPages, io), concerns: () => true, listsAll: true }, io);
   const stops = [walk.stopped];

@@ -621,6 +621,19 @@ export const FIREWORKS_US = `# US-only Serverless
 | Kimi K3 | \`accounts/fireworks/routers/kimi-k3-us\` |
 `;
 
+export const FIREWORKS_SPOT = `# Spot Serverless
+
+| Model | Model ID (with \`service_tier: "spot"\`) | Spot model ID |
+| - | - | - |
+| GLM 5.3 Flash | \`accounts/fireworks/models/glm-5p3-flash\` | \`accounts/fireworks/models/glm-5p3-flash-spot\` |
+| Kimi K3 | \`accounts/fireworks/models/kimi-k3\` | \`accounts/fireworks/routers/kimi-k3-spot\` |
+
+| Model | Spot model ID |
+| - | - |
+| Kimi K3 | \`accounts/fireworks/routers/kimi-k3-us-spot\` |
+| GLM 5.3 Flash Flex | \`accounts/fireworks/routers/glm-5p3-flash-flex-spot\` |
+`;
+
 export const TOGETHER_MODELS = `# Available models
 
 ## Chat models
@@ -662,6 +675,35 @@ ${GROQ_HEADER}
 ${GROQ_HEADER}
 | [![Canopy Labs](https://console.groq.com/_next/image?url=%2Fcanopylabs.png&w=48&q=75)Canopy Labs Orpheus V1 English](/docs/model/canopylabs/orpheus-v1-english)canopylabs/orpheus-v1-english | \\- | $22.00 per 1M characters | 50K TPM250 RPM | 4,000 | 50,000 | \\- |
 | [![Alibaba Cloud](https://console.groq.com/_next/image?url=%2Fqwen_logo.png&w=48&q=75)Qwen/Qwen3.8-27B](/docs/model/qwen/qwen3.8-27b)qwen/qwen3.8-27b | 450 | $0.80 input$4.00 output | 250K TPM1K RPM | 131,072 | 16,384 | 20 MB |
+`;
+
+export const GROQ_CACHING = `# Prompt Caching
+
+## [Supported Models](#supported-models)
+
+Prompt caching is currently only supported for the following models:
+
+| Model ID | Model |
+| -------- | ----- |
+| openai/gpt-oss-20b | [GPT-OSS 20B](https://console.groq.com/docs/model/openai/gpt-oss-20b) |
+| openai/gpt-oss-120b | [GPT-OSS 120B](https://console.groq.com/docs/model/openai/gpt-oss-120b) |
+
+## [Pricing](#pricing)
+
+Prompt caching is provided at no additional cost. There is a 50% discount for cached input tokens.
+`;
+
+const groqHtmlRow = (id: string, name: string, price: string): string =>
+  `<tr class="group"><td class="w-[30%]"><div id="${id}"><a class="underline" href="/docs/model/${id}"><img alt="Meta" src="/_next/image?url=%2FMeta_logo.png&amp;w=48"/>${name}</a><span class="font-mono">${id}</span></div><button type="button"><svg><path d="M4 16"></path></svg></button></td><td><div>500</div></td><td><div>${price}</div></td><td><div><span>250K<!-- --> <span>TPM</span></span></div></td><td><div>131,072</div></td><td><div>65,536</div></td><td><div>-</div></td></tr>`;
+const groqHtmlPrice = (input: string, output: string): string => `<span>$${input}<!-- --> <span class="text-xs">input</span></span><span>$${output}<!-- --> <span class="text-xs">output</span></span>`;
+/** Groq's model page as archived: the prices of gpt-oss-120b as given, and other models. */
+export const groqHtml = (input: string, output: string): string => `<!DOCTYPE html><html><body><h2>Production Models</h2><table><thead><tr>${["MODEL ID", "SPEED<br/>(T/SEC)", "PRICE PER<br/>1M TOKENS", "RATE LIMITS<br/>(DEVELOPER PLAN)", "CONTEXT WINDOW<br/>(TOKENS)", "MAX<br/>COMPLETION TOKENS", "MAX FILE<br/>SIZE"].map((h) => `<th><div>${h}</div></th>`).join("")}</tr></thead><tbody>${groqHtmlRow("openai/gpt-oss-120b", "GPT OSS 120B", groqHtmlPrice(input, output))}${groqHtmlRow("whisper-large-v3", "Whisper", "<span>$0.111<!-- --> <span>per hour</span></span>")}${groqHtmlRow("llama-3.1-8b-instant", "Llama 3.1 8B", "<span>Contact</span><span>Sales</span>")}${groqHtmlRow("groq/compound", "Compound", "-").replace("/docs/model/groq", "/docs/compound/systems")}</tbody></table></body></html>`;
+
+export const CEREBRAS_CACHING = `# Prompt Caching
+
+> [accordion] How are cached tokens priced?
+>
+> There is no additional fee for using prompt caching. Input tokens, whether served from the cache or processed fresh, are billed at the standard input token rate for the respective model.
 `;
 
 export const CEREBRAS_CATALOG = `# Model Catalog
@@ -1075,13 +1117,16 @@ export const SAVED_PAGES: Record<string, string> = {
   "https://inference-docs.cerebras.ai/models/overview.md": CEREBRAS_CATALOG,
   "https://inference-docs.cerebras.ai/models/inkling-2-small.md": cerebrasModel("inkling-2-small", "0.19", "1.50"),
   "https://inference-docs.cerebras.ai/models/openai-oss.md": cerebrasModel("gpt-oss-120b", "0.35", "0.75"),
+  "https://inference-docs.cerebras.ai/capabilities/prompt-caching.md": CEREBRAS_CACHING,
   "https://api.deepinfra.com/models/list": DEEPINFRA_MODELS,
   "https://api-docs.deepseek.com/quick_start/pricing.md": DEEPSEEK_PRICING,
   "https://docs.fireworks.ai/serverless/pricing.md": FIREWORKS_PRICING,
   "https://docs.fireworks.ai/serverless/serverless-modes.md": FIREWORKS_MODES,
   "https://docs.fireworks.ai/serverless/us-only-serverless.md": FIREWORKS_US,
+  "https://docs.fireworks.ai/guides/spot-serverless.md": FIREWORKS_SPOT,
   "https://aistudio.google.com/docs/pricing.md": GOOGLE_PRICING,
   "https://console.groq.com/docs/models.md": GROQ_MODELS,
+  "https://console.groq.com/docs/prompt-caching.md": GROQ_CACHING,
   "https://platform.minimax.io/docs/pricing/overview.md": MINIMAX_PRICING,
   ...MISTRAL_PAGES,
   "https://platform.kimi.ai/docs/pricing/chat": MOONSHOT_PRICING,

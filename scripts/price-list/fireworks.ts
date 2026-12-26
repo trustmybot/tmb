@@ -1,6 +1,8 @@
 // Fireworks' serverless pricing page (markdown): the "Text and vision models" table. A Fast, Ultra-fast, Flex or US
 // row links to its base model, but an API call names an id of its own for it, so those ids are looked up on the
-// pages that list them.
+// pages that list them. Such an id alone selects the variant and a host reports nothing more, so its price is the
+// standard one, without a region. The US address bills the base id at the US price; a run does not say which address
+// it called, so that has no row.
 import { parseDollars } from "./amounts.ts";
 import { cellText, columns, tableUnder } from "./markdown.ts";
 import { Collector, type Key, type ParsedVendor } from "./types.ts";
@@ -10,27 +12,28 @@ export const PRICING_URL = "https://docs.fireworks.ai/serverless/pricing.md";
 export const MODES_URL = "https://docs.fireworks.ai/serverless/serverless-modes.md";
 /** The ids of the US rows. */
 export const US_URL = "https://docs.fireworks.ai/serverless/us-only-serverless.md";
+/** The ids that ask for Spot by themselves. */
+export const SPOT_URL = "https://docs.fireworks.ai/guides/spot-serverless.md";
 
 const HEADING = "Text and vision models";
 const ACCOUNT = "accounts/fireworks";
 const TIER_COLUMNS = ["standard", "priority", "spot"] as const;
 const KINDS_IN_CELL: Key["kind"][] = ["input", "cache_read", "output"];
 const NO_PRICE = "—";
-/** A row's speed, by the word at the end of its name; `suffix` is what its id ends in. */
-const SPEEDS: Record<string, { tier: Key["tier"]; suffix: string }> = {
-  Fast: { tier: "fast", suffix: "-fast" },
-  "Ultra-fast": { tier: "ultrafast", suffix: "-ultrafast" },
-  Flex: { tier: "flex", suffix: "-flex" },
-};
+/** What the id of a variant ends in, by the word at the end of its row's name. */
+const SPEED_SUFFIX: Record<string, string> = { Fast: "-fast", "Ultra-fast": "-ultrafast", Flex: "-flex" };
+const US_SUFFIX = "-us";
+const SPOT_SUFFIX = "-spot";
 
-type TableRow = { name: string; slug: string; speed: (typeof SPEEDS)[string] | null; isUs: boolean };
+/** `suffix`: what the row's own id ends in, "" for the base model. */
+type TableRow = { name: string; slug: string; suffix: string; hasSpeed: boolean };
 
 function readRow(cell: string): TableRow {
   const link = /^\[([^\]]+)\]\(https:\/\/app\.fireworks\.ai\/models\/fireworks\/([a-z0-9][a-z0-9._-]*)\)$/.exec(cell);
   if (!link) throw new Error(`cannot read a model id from "${cell}"`);
   // Copies up to August 2026 write US without parentheses.
   const m = /^.+?(?: (Fast|Ultra-fast|Flex))?( \(US\)| US)?(?: \(Preview\))?$/.exec(link[1]!)!;
-  return { name: link[1]!, slug: link[2]!, speed: m[1] === undefined ? null : SPEEDS[m[1]]!, isUs: m[2] !== undefined };
+  return { name: link[1]!, slug: link[2]!, suffix: (m[1] === undefined ? "" : SPEED_SUFFIX[m[1]]!) + (m[2] === undefined ? "" : US_SUFFIX), hasSpeed: m[1] !== undefined };
 }
 
 /** The ids a page gives in backticks. */
@@ -48,33 +51,34 @@ function readPrices(cell: string, what: string): number[] | null {
   return parts.map((part) => parseDollars(part, what));
 }
 
-export function parseFireworks(pricing: string, modes: string, usOnly: string): ParsedVendor {
-  const routers = new Set([...listedIds(modes, "serverless modes"), ...listedIds(usOnly, "US-only models")]);
+/** The models and tiers a price stands for: a request asks for priority or spot by tier, and some ids ask for spot by themselves. */
+function keysOf({ slug, suffix, hasSpeed }: TableRow, column: (typeof TIER_COLUMNS)[number], listed: ReadonlySet<string>): Pick<Key, "model" | "tier">[] {
+  const idOf = (name: string): string | undefined => ["models", "routers"].map((kind) => `${ACCOUNT}/${kind}/${name}`).find((id) => listed.has(id));
+  const own = suffix === "" ? `${ACCOUNT}/models/${slug}` : idOf(slug + suffix);
+  const spot = column === "spot" ? idOf(slug + suffix + SPOT_SUFFIX) : undefined;
+  // The pages give Spot on a Flex model by its own id only, never as a tier of the Flex id.
+  const isTierOfOwn = !(hasSpeed && column === "spot");
+  const keys: Pick<Key, "model" | "tier">[] = own !== undefined && isTierOfOwn ? [{ model: own, tier: column }] : [];
+  if (spot !== undefined) keys.push({ model: spot, tier: "standard" });
+  return keys;
+}
+
+export function parseFireworks(pricing: string, modes: string, usOnly: string, spot: string): ParsedVendor {
+  const listed = new Set([...listedIds(modes, "serverless modes"), ...listedIds(usOnly, "US-only models"), ...listedIds(spot, "Spot models")]);
   const table = tableUnder(pricing, HEADING);
   // Copies up to August 2026 have no Spot column.
   const tiers = TIER_COLUMNS.filter((tier) => tier !== "spot" || table.headers.includes("Spot"));
   const at = columns(table.headers, ["model", ...tiers], HEADING);
   if (table.rows.length === 0) throw new Error(`no model under "${HEADING}"`);
   const out = new Collector();
-  for (const row of table.rows) {
-    const { name, slug, speed, isUs } = readRow(row[at.model!]!);
-    const base = `${ACCOUNT}/models/${slug}`;
-    const router = `${ACCOUNT}/routers/${slug}${speed?.suffix ?? ""}${isUs ? "-us" : ""}`;
-    const hasOwnId = speed !== null || isUs;
-    if (hasOwnId && !routers.has(router)) out.skip(name, `${router} is not an id Fireworks' pages list`);
+  for (const cells of table.rows) {
+    const row = readRow(cells[at.model!]!);
     for (const column of tiers) {
-      const prices = readPrices(cellText(row[at[column]!]!), `${name} ${column}`);
+      const prices = readPrices(cellText(cells[at[column]!]!), `${row.name} ${column}`);
       if (prices === null) continue;
-      if (speed !== null && column !== "standard") {
-        out.skip(`${name} (${column})`, `a row cannot state ${speed.tier} and ${column} at once`);
-        continue;
-      }
-      const models = hasOwnId ? (routers.has(router) ? [router] : []) : [base];
-      // The US address bills a standard request for the base id at the US price; other tiers need the US id.
-      if (isUs && speed === null && column === "standard") models.push(base);
-      for (const model of models) {
-        KINDS_IN_CELL.forEach((kind, i) => out.add({ model, kind, tier: speed?.tier ?? column, region: isUs ? "us" : null }, [{ from: null, amount: prices[i]! }]));
-      }
+      const keys = keysOf(row, column, listed);
+      if (keys.length === 0) out.skip(`${row.name} (${column})`, `Fireworks' pages list no id that ends in ${row.slug}${row.suffix}`);
+      for (const key of keys) KINDS_IN_CELL.forEach((kind, i) => out.add({ ...key, kind }, [{ from: null, amount: prices[i]! }]));
     }
   }
   return out.result();
