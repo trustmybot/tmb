@@ -30,7 +30,7 @@ flowchart LR
 - **Edge case 1.** The remote is off or the project has none. The syncer has nothing to do, and sessions still message each other.
 - **Edge case 2.** The user changes an issue on the dashboard. No syncer is involved, and bro2bro routes the change as it routes one from GitHub.
 
-How the syncer runs is in [TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs).
+[When the syncer runs](#when-the-syncer-runs) is below. What it keeps, and how two sides' changes are merged, is in [TRAJECTORY.md](TRAJECTORY.md#the-record-is-local-first).
 
 ## 2. Only planner sessions have an address
 
@@ -186,6 +186,54 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 - **Example 2.** A message quotes a GitHub comment. The rules on who wrote that comment still hold after it is passed on.
 - **Edge case 1.** Another program on the computer calls the service. It answers only programs of the same user, and listens on this computer alone.
 - **Edge case 2.** The syncer sends local issues or comments to GitHub. A message is never one of them, whatever the [`sync`](CONFIG.md#sync) setting names.
+
+## When the syncer runs
+
+**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it. The user's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests and reads new comments every 2 minutes ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then. Apart from polls, a tool naming an issue the record lacks asks for that one issue ([ISSUES.md](ISSUES.md#how-a-tool-names-an-issue)).
+
+```mermaid
+flowchart LR
+    T["A session starts, the planner lists, reads or searches issues, or the dashboard reads a page's data"] --> C{"No other poll, past two minutes, past the remote's wait?"}
+    C -->|no| N["The record answers as it is"]
+    C -->|yes| R["Read what changed since the tags it kept"]
+    S["The user runs tmb sync"] --> H{"No other poll, past the remote's wait?"}
+    H -->|no| N
+    H -->|yes| R
+    R --> F["Each change becomes an event by tmb's syncer"]
+    R -->|fails| D["The reason is kept, and tmb doctor shows it"]
+```
+
+- **Example 1.** The planner lists the issues twice in a minute. The first list starts a read; the second answers from the record.
+- **Example 2.** Nothing changed on the remote. The remote answers "not modified" to the tags kept, and no event is written.
+- **Example 3.** Once a week a poll reads the issues, pull requests and milestones whole, to find what was deleted.
+- **Example 4.** The user opens the dashboard after a day away. Its first read of the issues starts a read of the remote and waits the same moment for it. While the page stays open, its own check for new data starts each read that is due, and the page shows the changes once they are in.
+- **Example 5.** The user runs `tmb sync` a minute after a session start polled. It reads the remote at once and prints one line per repo with what changed. Had another session held the claim, it would print until when, and leave the claim alone.
+- **Edge case 1.** The network is slow. The planner's read waits a moment at most, then answers from the record while the poll goes on.
+- **Edge case 2.** A new project's first import takes longer than that moment. The planner's list or search answers from the record and adds one line: a sync with the remote is still running, so ask again shortly. An empty list then does not read as "no issues".
+- **Edge case 3.** The remote is slow at a session start. The start waits a few seconds at most, then briefs from the record as it is. The read is given up with its claim, as nothing runs on after the start, so the planner's next read of the issues reads the remote at once.
+- **Edge case 4.** Two sessions start at once. One takes the short claim and the other reads nothing. A claim left by a session that died runs out by itself.
+- **Edge case 5.** A session starts inside another session's two minutes. Its first read is held; its next read after those two minutes polls, without waiting two minutes of its own.
+- **Edge case 6.** A first import's lists are read, but its batched ask is still running when the session start's few seconds run out. The lists are folded and kept before that ask, and the items it is for are kept as missed before it starts, so the start briefs from the folded record and the next poll asks for those items.
+- **Edge case 7.** The `gh` program is missing, or no one is signed in. Nothing fails: `tmb doctor` names the reason and its fix.
+- **Edge case 8.** The user turns sync off, by [`sync.enabled = false`](CONFIG.md#sync). The syncer reads nothing. In a workspace a repo's own value [wins](CONFIG.md#which-value-wins): with sync off for `web` alone, the other repos are read as before, and a poll starts while any repo syncs.
+- **Edge case 9.** A session start's poll cannot reach the remote, such as with no network. The brief from the record adds one line naming the reason and when the record was last synced. A poll that read, was held, met sync off or met an origin not on GitHub (`not_github`, nothing to sync) adds none.
+- **Edge case 10.** A poll records a merge into the base branch, and the syncer fetches that branch from origin so the code graph follows it. The fetch never holds a session start up: it runs beside the poll and is stopped after 15 seconds. A failed or stopped fetch is kept, with when it failed, for `tmb doctor` until a later fetch works. On a fork whose issues come from the upstream, the upstream's merges never moved origin's base branch, so no fetch runs.
+
+### The listener lives only while a session is open
+
+**While a session is open in the project, one listener waits for the remote's events on the open pull requests of tmb's own feature branches and tasks. Each event makes the syncer ask about that pull request at once. Polling still covers issues, and the listener also reads comments every 2 minutes.** GitHub's Event Streams (`gh event listen`, a preview) send events only for pull requests: a merge or a close, a review, a finished check suite. They send none for comments and do not replay missed events. So the listener makes tmb's own pull requests quicker, and reads the comment lists itself (below). The polls above stay the source for everything else. The session start's full pass catches whatever happened while no session was open.
+
+- **Its lifetime.** Only an open session's hook starts it, and only when none is running in the project yet. Each session hook renews its lease, and a renew from an open session also restarts a listener that has exited. The one exception is a listener whose stream failed, such as with no gh: then only a start hook tries again, so a missing gh does not start a process on every tool call. It exits when its lease runs out, when the project's last open session ends, or 24 hours after it started, when the remote's subscription expires. The host adapter names the hooks and the lease ([ADAPTERS.md](ADAPTERS.md#the-session-listener-follows-the-hosts-session)). The engine holds no default of its own.
+- **What it listens to.** One subscription for each open pull request of a feature branch or task in the record, for its merge or close, its reviews and its check suites. Other pull requests the record mirrors stay on polling, because an account may hold only a limited number of subscriptions. Every 60 seconds it reads the record again, so a pull request opened during the session gets its subscription within a minute.
+- **What an event does.** The listener runs the batched ask for that one pull request and folds the answer in as tmb's syncer, as a poll does. It skips the two-minute floor, because an event is new news, but obeys any wait the remote asked for. Once a subscription is listening, the listener asks about its pull request once, because events from before then are never sent.
+- **What it also reads.** While it runs, the listener also reads the new and edited issue and pull request comments every 2 minutes, from the two comment lists' kept places, and folds them as a poll does. It reads no other list on that tick. It takes the same claim on those lists as a poll, so a read another poll holds, or one that ran less than 2 minutes ago, is skipped quietly. A failed read goes to the listener's log and never ends the listener. The planner sees the comments in its next turn's outside changes.
+- **Where it is kept.** The `listener` row in the origin remote's `sync_state`: which process runs it, until when its lease holds, when it started, and why its stream last failed.
+
+- **Example 1.** The reviewer passes a feature branch, and the planner opens its pull request. Within a minute the listener reads the record again and subscribes to the new pull request. CI finishes, the event arrives, and the record shows the checks before the planner asks.
+- **Example 2.** The user merges the pull request in the browser. The event makes the syncer read it, and the feature branch is merged in the record within seconds instead of at the next poll.
+- **Edge case 1.** The account is not in the preview, the remote is GitHub Enterprise Server, or `gh` is missing. The listener keeps the reason in its row's `last_error` and exits. `tmb doctor` names the reason, and the syncer polls only, as before.
+- **Edge case 2.** The host is killed, so the session's end hook never runs. The lease runs out and the listener exits by itself. Nothing restarts it until a session's hook runs again.
+- **Edge case 3.** The user turns pull requests off in `sync`. No listener starts. In a workspace one starts while any repo has them on, and it follows the pull requests of those repos alone.
 
 ## What tmb leaves out
 

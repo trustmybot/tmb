@@ -129,7 +129,7 @@ The words for tmb's parts. tmb prefers the name a developer already knows. The p
 | [ADAPTERS](ADAPTERS.md) | Host adapter | The one part of tmb that knows a host: its file formats, its events and its limits. |
 | [TRAJECTORY](TRAJECTORY.md) | Record | The record of the work: what was asked, decided, done and judged, kept as events in one file per workspace. |
 | [TRAJECTORY](TRAJECTORY.md) | Run | One start of a worker or the reviewer, from the gate's allow to its end, finished or stopped. |
-| [TRAJECTORY](TRAJECTORY.md#when-the-syncer-runs) | Syncer | The part that reads the remote's issues, comments, milestones and pull requests into the record. |
+| [COMMUNICATION](COMMUNICATION.md#when-the-syncer-runs) | Syncer | The part that reads the remote's issues, comments, milestones and pull requests into the record. |
 | [COMMUNICATION](COMMUNICATION.md) | bro2bro | The part that decides which planner sessions hear of something and delivers it, messages between them included. Planned (trustmybot/tmb#1146). |
 | [ADAPTERS](ADAPTERS.md) | Brief | What the engine gives an agent to start from: a task's spec and worktree, or a feature branch's tasks and their commits. |
 | [code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) | Code graph | The index of a project's files, its symbols and the edges between them. |

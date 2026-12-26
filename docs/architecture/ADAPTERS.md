@@ -148,7 +148,7 @@ The tool server's front also writes the session into its own lease: at its start
 
 ## The session listener follows the host's session
 
-**The adapter decides how the syncer's listener lives and dies with the host's sessions. The engine only does what the hook's event says.** The listener waits for the remote's pull request events, and reads new issue and pull request comments every 2 minutes, while a session is open ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs), [PRINCIPLES.md](PRINCIPLES.md#9-gate-the-outcome-never-babysit)). The adapter names four things: the hooks that start it, the hooks that renew its lease, the hooks that stop it, and how long the lease lasts. `tmb hook` looks the hook's name up in the adapter's lists and passes on its lease. The engine keeps no hook list and no lease of its own.
+**The adapter decides how the syncer's listener lives and dies with the host's sessions. The engine only does what the hook's event says.** The listener waits for the remote's pull request events, and reads new issue and pull request comments every 2 minutes, while a session is open ([COMMUNICATION.md](COMMUNICATION.md#when-the-syncer-runs), [PRINCIPLES.md](PRINCIPLES.md#9-gate-the-outcome-never-babysit)). The adapter names four things: the hooks that start it, the hooks that renew its lease, the hooks that stop it, and how long the lease lasts. `tmb hook` looks the hook's name up in the adapter's lists and passes on its lease. The engine keeps no hook list and no lease of its own.
 
 | Host | Starts | Renews | Stops | Lease |
 |---|---|---|---|---|
