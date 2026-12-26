@@ -10,6 +10,7 @@ import { writeSettings } from "../../lib/config.ts";
 import { pathWithFakeClaude, userConfigFile } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { stdoutOf } from "../../lib/tmb-command.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -38,6 +39,8 @@ afterAll(() => {
 
 function run(args: string[], cwd: string, extraEnv: Record<string, string> = {}) {
   const result = spawnSync(process.execPath, [CLI, ...args], { cwd, env: { ...env, ...extraEnv }, encoding: "utf8", timeout: 30_000 });
+  // The graph is there for the test, and no build of init's outlives it.
+  if (args[0] === "init" && result.status === 0) buildGraphsAt(cwd, env);
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 

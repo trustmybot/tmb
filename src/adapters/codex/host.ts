@@ -197,12 +197,53 @@ export const ROLE_RUN = {
   approval: 'approval_policy="never"',
   interactiveApproval: 'approval_policy="on-request"',
   projectRoot: `project_root_markers=[${JSON.stringify(PROJECT_DIR_NAME)}]`,
+  /** Goes on with the thread whose id follows it; the flags of the first start come before it, and the prompt after the id. */
+  resume: "resume",
   prompt: "-",
   sandbox: "-s",
   writes: "workspace-write",
   reads: "read-only",
   readers: ["reviewer", "curator"],
 } as const;
+
+/**
+ * Codex's own subagents off for one run (measured on codex-cli 0.179.0). A fresh `codex exec` takes `execFlag`, which Codex
+ * refuses on `resume`, whose thread keeps the choice it started with. A user's `features.multi_agent_v2=true` outranks that
+ * choice, so every run also takes `override`. Interactive `codex` has no such flag and takes `interactiveOverride`.
+ */
+export const NO_SUBAGENTS = {
+  execFlag: "--no-subagents",
+  override: "features.multi_agent_v2=false",
+  interactiveOverride: "agents.enabled=false",
+} as const;
+const NO_WEB_SEARCH = 'web_search="disabled"';
+
+/** The user's own OpenAI API key: tmb's name for it, under which the started Codex reads it too, and the one OpenAI's own programs read. */
+export const API_KEY = {
+  variable: "TMB_OPENAI_API_KEY",
+  hostVariable: "TMB_OPENAI_API_KEY",
+  vendorVariable: "OPENAI_API_KEY",
+} as const;
+
+/** Codex `-c` overrides for a role the user's own OpenAI API key pays for. The key itself is in no argument: `env_key` names its variable. */
+export const API_RUN = {
+  /** Fixed prefix of the inline provider's id, with a random suffix for each start as LOCAL_RUN's has. */
+  providerPrefix: "tmb_openai",
+  providerName: "tmb openai",
+  baseUrl: "https://api.openai.com/v1",
+  wireApi: "responses",
+  /** The provider the record names for such a run, whose price list applies. */
+  recordedProvider: "openai",
+  vendor: "OpenAI",
+  /** The table and key of the variables Codex keeps from the commands it runs. */
+  environmentTable: "shell_environment_policy",
+  excludeKey: "exclude",
+  /** What the limit could not see is off: the dearer priority tier a user's `fast` asks for, web search, priced by the call, and subagents, whose use goes to other session files. */
+  onlyCountedUse: ['service_tier="default"', NO_WEB_SEARCH, NO_SUBAGENTS.override],
+} as const;
+
+/** How Codex words OpenAI's refusal of a key. */
+export const KEY_REFUSED = /\b401\b|invalid_api_key|incorrect api key/iu;
 
 /**
  * Codex `-c` overrides for a role running on a model a local server serves (trustmybot/tmb#1089).
@@ -224,9 +265,9 @@ export const LOCAL_RUN = {
   contextWindow: 64_000,
   /** Short-prompt overrides: no subagent or goal prompts and no web search tool. */
   shortPrompt: [
-    "features.multi_agent=false",
+    NO_SUBAGENTS.override,
     "features.goals=false",
-    'web_search="disabled"',
+    NO_WEB_SEARCH,
   ],
   /** The key under `mcp_servers.<server>` that narrows a server's tools for one run. */
   enabledToolsKey: "enabled_tools",

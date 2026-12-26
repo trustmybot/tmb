@@ -15,6 +15,7 @@ import { roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { humanTmb } from "../../lib/tmb-command.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -56,6 +57,8 @@ function human(args: string[], cwd: string): string {
 
 function tmb(args: string[], cwd: string): string {
   const result = spawnSync(process.execPath, [CLI, ...args], { cwd, env, encoding: "utf8", timeout: 30_000 });
+  // The graph is there for the test, and no build of init's outlives it.
+  if (args[0] === "init" && result.status === 0) buildGraphsAt(cwd, env);
   if (result.status !== 0) throw new Error(`tmb ${args.join(" ")} exited ${result.status}: ${result.stderr}`);
   return result.stdout;
 }

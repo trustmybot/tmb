@@ -59,11 +59,12 @@ async function copyInto(store: Store, { now = () => new Date(), splitsOf, ...rea
     return store.transaction((): PriceCopy => {
       // Read once for both, so a model used while the file was read is noted only with its rows looked up.
       // The models that made the copy due are looked for too, as a host's report may have changed them in the record since.
-      const { lookedFor: held, dueFor } = store.prices.copyState();
-      const read = [...store.prices.modelsByProvider(), ...dueFor];
+      const { lookedFor: held, dueFor, wanted = [] } = store.prices.copyState();
+      const read = [...store.prices.modelsByProvider(), ...dueFor, ...wanted];
       const added = store.prices.addPrices(answer.file, read);
       const lookedFor = withLookedFor(held, read);
-      store.prices.setCopyState({ readAt: at, triedAt: at, failure: splits.splitFailure ?? null, lookedFor, dueFor: [] });
+      const stillWanted = store.prices.stillWanted(wanted);
+      store.prices.setCopyState({ readAt: at, triedAt: at, failure: splits.splitFailure ?? null, lookedFor, dueFor: [], ...(stillWanted.length === 0 ? {} : { wanted: stillWanted }) });
       return { ok: true, added, ...splits };
     });
   } catch (error) {

@@ -14,8 +14,8 @@ export type PublishedPrices = { prices: PublishedPrice[]; days: ExchangeDay[] };
 
 /** How many price rows and exchange days a copy added. */
 export type PricesAdded = { rows: number; days: number };
-/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied, and only the search for older usage's split failed. `lookedFor` is every model whose prices a good copy looked for, and `dueFor` the used ones that made the copy last started due: a host's report may change a run's provider or rename its model before that copy ends. */
-export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null; lookedFor: LookedForModels[]; dueFor: UsedModels[] };
+/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied, and only the search for older usage's split failed. `lookedFor` is every model whose prices a good copy looked for, and `dueFor` the used ones that made the copy last started due: a host's report may change a run's provider or rename its model before that copy ends. `wanted` is the models a start needs prices of though nothing used them yet; each stays until its prices are held. */
+export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null; lookedFor: LookedForModels[]; dueFor: UsedModels[]; wanted?: UsedModels[] };
 /** The exact ids of the models one provider served, null for a provider not named: it decides whose rows price them. */
 export type UsedModels = { provider: string | null; models: string[] };
 /** The exact ids of the models a good copy looked for as one vendor served them, as `vendorOf` gives it: a host's word for a provider may change within one run, or be a new one at each. */
@@ -292,6 +292,24 @@ export class PriceRepository {
       if (newRows.length > 0) this.repriceUsesOf(newRows);
       for (const day of file.days) added.days += addDay.run(day.date, day.base, JSON.stringify(day.rates), day.fetchedAt).changes;
       return added;
+    });
+  }
+
+  /** Has each copy look for the prices of `model` as `provider` serves it until the record holds them, though nothing used it yet. */
+  want(provider: string, model: string): void {
+    this.log.write(() => {
+      const state = this.copyState();
+      const wanted = state.wanted ?? [];
+      if (wanted.some((each) => each.provider === provider && each.models.includes(model))) return;
+      this.setCopyState({ ...state, wanted: [...wanted, { provider, models: [model] }] });
+    });
+  }
+
+  /** The `wanted` models whose prices are still not held. */
+  stillWanted(wanted: readonly UsedModels[] = []): UsedModels[] {
+    return wanted.flatMap(({ provider, models }) => {
+      const missing = models.filter((model) => this.pricesOf([model], provider).length === 0);
+      return missing.length === 0 ? [] : [{ provider, models: missing }];
     });
   }
 
