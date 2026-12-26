@@ -75,6 +75,11 @@ type PricedCount = { currency: string; low: number; high: number; prices: number
 
 const TOKENS_PER_PRICE = 1_000_000;
 const DEFAULT_TIER = "standard";
+/**
+ * The tiers of a vendor whose default price depends on the time of day. Which hour is which is not worked out:
+ * DeepSeek's peak hours leave out Chinese public holidays, which tmb does not know.
+ */
+const TIME_OF_DAY_TIERS: readonly string[] = ["off_peak", "peak"];
 
 /** The row in force at a time for each condition a price depends on, a withdrawn one included. */
 function rowsInForce(rows: readonly PriceRow[], at: number): PriceRow[] {
@@ -104,11 +109,17 @@ function countsOf(part: UsagePart, rows: readonly PriceRow[]): Count[] {
   return counts.filter((count) => count.tokens > 0);
 }
 
+/** Whether a row's tier may price usage of a tier; a tier the host did not say is the default one. */
+function fitsTier(rowTier: string, usedTier: string | null): boolean {
+  const tier = usedTier ?? DEFAULT_TIER;
+  return rowTier === tier || (tier === DEFAULT_TIER && TIME_OF_DAY_TIERS.includes(rowTier));
+}
+
 /** Whether a row's conditions may hold for a part. Both prompt ranges leave out their lower bound and hold their upper one. */
 function fits(row: PriceRow, part: UsagePart): boolean {
   const over = Math.max(row.promptOver ?? -Infinity, part.promptOver ?? -Infinity);
   const upTo = Math.min(row.promptUpTo ?? Infinity, part.promptUpTo ?? Infinity);
-  return row.tier === (part.tier ?? DEFAULT_TIER) && row.region === part.region && over < upTo;
+  return fitsTier(row.tier, part.tier) && row.region === part.region && over < upTo;
 }
 
 /** A count at its cheapest and dearest fitting rows; null when none fits, or when they are in currencies that cannot be compared. */
@@ -139,10 +150,14 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const VENDOR_OF_PROVIDER: ReadonlyMap<string, string> = new Map([
   ["anthropic", "anthropic"],
   ["firstparty", "anthropic"],
-  ["openai", "openai"],
+  ["deepseek", "deepseek"],
   ["google", "google"],
   ["gemini", "google"],
+  ["minimax", "minimax"],
+  ["openai", "openai"],
   ["openrouter", "openrouter"],
+  ["xai", "xai"],
+  ["zai", "zai"],
 ]);
 
 /** A model's id as OpenRouter's and a host's spelling of it share it: each `.` as `-`. */

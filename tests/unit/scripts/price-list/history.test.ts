@@ -8,7 +8,7 @@ import { UnreadableCopy, fetchArchived } from "../../../../scripts/price-list/ar
 import { parseFile } from "../../../../scripts/price-list/file.ts";
 import { main, type Io } from "../../../../scripts/price-list/index.ts";
 import type { Row } from "../../../../scripts/price-list/types.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS } from "./fixtures.ts";
+import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, SAVED_PAGES } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -19,14 +19,6 @@ const DEPRECATIONS = "https://platform.claude.com/docs/en/about-claude/model-dep
 const OPENAI = "https://developers.openai.com/api/docs/pricing.md";
 const GOOGLE = "https://aistudio.google.com/docs/pricing.md";
 const GOOGLE_FORMER = "https://ai.google.dev/gemini-api/docs/pricing.md.txt";
-const CURRENT: Record<string, string> = {
-  [ANTHROPIC]: ANTHROPIC_PRICING,
-  [DEPRECATIONS]: ANTHROPIC_DEPRECATIONS,
-  [OPENAI]: OPENAI_PRICING,
-  [GOOGLE]: GOOGLE_PRICING,
-  [OPENROUTER]: OPENROUTER_MODELS,
-  "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml": ECB_FEED("2026-12-19"),
-};
 const FIRST_READ = "2026-12-21T17:17:00.000Z";
 const LATER = "2026-12-22T09:00:00.000Z";
 const HTML = "<!DOCTYPE html><title>Redirecting</title>";
@@ -47,7 +39,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function io(archive: Archive, time: string, current = CURRENT): Io {
+function io(archive: Archive, time: string, current = SAVED_PAGES): Io {
   asked = [];
   return {
     fetchText: async (url) => {
@@ -133,7 +125,7 @@ describe("--history-since", () => {
   test("a copy taken after the first read, a published start and a price that appeared after the first read add no row", async () => {
     await firstRead();
     const grown = OPENAI_PRICING.replace("| gpt-4.1 | $2.00 |", "| gpt-4.9 | $2.00 | $8.00 | $0.50 |\n| gpt-4.1 | $2.00 |");
-    await main([file], io({}, "2026-12-22T08:00:00.000Z", { ...CURRENT, [OPENAI]: grown }));
+    await main([file], io({}, "2026-12-22T08:00:00.000Z", { ...SAVED_PAGES, [OPENAI]: grown }));
     expect(inputOf(prices(), "gpt-4.9")).toHaveLength(1);
     const { added } = await backfill({ [OPENAI]: { "20261201000000": grown, "20261221180000": grown }, [GOOGLE]: { "20261201000000": GOOGLE_PRICING } });
     expect(inputOf(added, "gpt-4.9")).toEqual([]);
@@ -268,7 +260,7 @@ describe("--history-since", () => {
     });
 
     test("a copy in the page's template gives a start", async () => {
-      await main([file], io({}, FIRST_READ, { ...CURRENT, [GOOGLE]: GOOGLE_PRICING_TEMPLATE.replace("$2.00 through November 30, 2026.   \n  $4.00 starting December 1, 2026.", "$4.00") }));
+      await main([file], io({}, FIRST_READ, { ...SAVED_PAGES, [GOOGLE]: GOOGLE_PRICING_TEMPLATE.replace("$2.00 through November 30, 2026.   \n  $4.00 starting December 1, 2026.", "$4.00") }));
       const { added } = await backfill({ [GOOGLE]: { "20261027000000": GOOGLE_PRICING_TEMPLATE, "20261205000000": GOOGLE_PRICING_TEMPLATE } }, "2026-10-01");
       const argon = (tier: string) => added.filter((r) => r.model === "gemini-4-argon" && r.kind === "input" && r.tier === tier).map((r) => [r.amount, r.valid_from]);
       expect(argon("standard")).toEqual([[4, "2026-12-05T00:00:00.000Z"]]);

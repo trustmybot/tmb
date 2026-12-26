@@ -5,10 +5,12 @@ import { DEPRECATIONS_URL } from "./anthropic.ts";
 import { UnreadableCopy, isArchived, listCopies, type Copy } from "./archive.ts";
 import { FORMER_PRICING_URL as FORMER_GOOGLE_URL } from "./google.ts";
 import { listsThroughout, rowsByKey } from "./merge.ts";
-import { SOURCE_URL, readVendor, type Fetch } from "./sources.ts";
+import { readVendor, sourceUrl, type Fetch } from "./sources.ts";
 import { keyId, type ParsedVendor, type Row, type Vendor } from "./types.ts";
+import { VENDORS, VENDOR_SOURCES } from "./vendors.ts";
 
-export const HISTORY_VENDORS = ["anthropic", "openai", "google", "openrouter"] as const satisfies readonly Vendor[];
+/** The vendors whose archived pages are read. */
+export const HISTORY_VENDORS: readonly Vendor[] = VENDORS.filter((vendor) => VENDOR_SOURCES[vendor].archived);
 
 export type HistoryIo = { fetchText: Fetch; fetchArchived: Fetch; out: (line: string) => void };
 export type History = { rows: Row[]; /** Why older copies were not looked at, or null. */ stopped: string | null };
@@ -54,7 +56,7 @@ function copyReader(vendor: Vendor, idPages: readonly Copy[], io: HistoryIo): Re
     return (currentIds ??= await io.fetchText(DEPRECATIONS_URL));
   };
   return async (copy) => {
-    const pages = new Map([[SOURCE_URL[vendor], await textOf(copy)]]);
+    const pages = new Map([[sourceUrl(vendor), await textOf(copy)]]);
     if (vendor === "anthropic") pages.set(DEPRECATIONS_URL, await idsFor(copy));
     try {
       return await readVendor(vendor, async (url) => pages.get(url)!);
@@ -118,7 +120,7 @@ export async function historyRows(prices: readonly Row[], vendor: Vendor, since:
     (await listCopies(url, since, firstRead.slice(0, 10), io.fetchArchived, per)).filter((c) => c.time < firstRead);
   const candidates = candidatesOf(byKey, firstRead);
   const copies: Copy[] = [];
-  for (const url of [SOURCE_URL[vendor], ...(FORMER_URLS[vendor] ?? [])]) copies.push(...(await copiesOf(url)));
+  for (const url of [sourceUrl(vendor), ...(FORMER_URLS[vendor] ?? [])]) copies.push(...(await copiesOf(url)));
   const idPages = vendor === "anthropic" && copies.length > 0 ? await listCopies(DEPRECATIONS_URL, since, now.slice(0, 10), io.fetchArchived) : [];
   const walk = await walkBack({ vendor, candidates, firstRead, copies, read: copyReader(vendor, idPages, io), concerns: () => true, listsAll: true }, io);
   const stops = [walk.stopped];

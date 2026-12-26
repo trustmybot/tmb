@@ -50,11 +50,11 @@ A price row. The fields marked key identify the price:
 
 | Field | Key | Holds |
 |---|---|---|
-| `vendor` | yes | `anthropic`, `openai`, `google` or `openrouter`: who charges, not who made the model |
+| `vendor` | yes | One of the names in [section 5](#5-the-daily-job): who charges, not who made the model |
 | `model` | yes | The model's exact id at that vendor |
 | `kind` | yes | `input`, `output`, `cache_read` or `cache_write` |
 | `cache_ttl` | yes | A cache write's lifetime: `5m`, `30m`, `1h` or `12h`; `null` for the other kinds, or when the vendor states none |
-| `tier` | yes | The speed or service tier: `standard`, `fast`, `ultrafast`, `batch`, `flex`, `priority` or `contributor` |
+| `tier` | yes | The speed or service tier: `standard`, `fast`, `ultrafast`, `batch`, `flex`, `priority` or `contributor`. A vendor whose price depends on the time of day has `off_peak` and `peak` in place of `standard` |
 | `prompt_over`, `prompt_up_to` | yes | The prompt sizes it holds for, in tokens; `null` where there is no limit |
 | `region` | yes | `us` for US-only inference; `null` for the vendor's default |
 | `currency` | yes | The currency the vendor prices in |
@@ -70,13 +70,17 @@ A published date without a time starts at 00:00 UTC.
 
 **`.github/workflows/price-list.yml` runs `scripts/price-list/` once a day, after the European Central Bank publishes its rates.** Each source is read on its own, so one that fails does not hold back the others.
 
-| Source | Read from |
-|---|---|
-| Anthropic | [Pricing](https://platform.claude.com/docs/en/about-claude/pricing.md), and the exact ids from [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations.md) |
-| OpenAI | [Pricing](https://developers.openai.com/api/docs/pricing.md) |
-| Google | [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing.md) |
-| OpenRouter | [Models API](https://openrouter.ai/api/v1/models) |
-| Exchange rates | [The European Central Bank's reference rates](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) |
+| Source | Name | Read from |
+|---|---|---|
+| Anthropic | `anthropic` | [Pricing](https://platform.claude.com/docs/en/about-claude/pricing.md), and the exact ids from [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations.md) |
+| DeepSeek | `deepseek` | [Models & Pricing](https://api-docs.deepseek.com/quick_start/pricing.md) |
+| Google | `google` | [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing.md) |
+| MiniMax | `minimax` | [Pricing overview](https://platform.minimax.io/docs/pricing/overview.md) |
+| OpenAI | `openai` | [Pricing](https://developers.openai.com/api/docs/pricing.md) |
+| OpenRouter | `openrouter` | [Models API](https://openrouter.ai/api/v1/models) |
+| xAI | `xai` | [Pricing](https://docs.x.ai/developers/pricing.md) |
+| Z.ai | `zai` | [Pricing](https://docs.z.ai/guides/overview/pricing.md), and the exact ids from the [API reference](https://docs.z.ai/api-reference/llm/chat-completion.md) |
+| Exchange rates | `ecb` | [The European Central Bank's reference rates](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) |
 
 - **Example 1.** To try it: `bun scripts/price-list/index.ts <file>` reads every source and updates that file on your machine.
 - **Example 2.** `bun scripts/price-list/index.ts --check <file>` checks a file against the format.
@@ -84,7 +88,7 @@ A published date without a time starts at 00:00 UTC.
 
 ## 6. An earlier start, from archived pages
 
-**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the vendors' pages in [section 5](#5-the-daily-job) since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
+**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the pages of Anthropic, Google, OpenAI and OpenRouter in [section 5](#5-the-daily-job) since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
 
 From the newest copy back, it stops at the first one that shows another amount or lacks the price. The row starts at the oldest copy that agreed.
 
@@ -124,3 +128,18 @@ Google's page was at [another address](https://ai.google.dev/gemini-api/docs/pri
 - OpenRouter models priced by the time of day, or by which model it picks.
 - A price above an OpenRouter prompt limit, when OpenRouter does not state it there.
 - Google's cache writes on Gemini Helium: the price page does not say whether it counts as a Gemini 4 model.
+- The hours of DeepSeek's `peak` and `off_peak`: they leave out Chinese public holidays. [TRAJECTORY.md](../architecture/TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) says what a run's amount is then.
+- DeepSeek's old model names, when its page does not say in the known form which model's prices they have.
+- xAI's batch, priority and US prices, which its page gives as multipliers, and Grok 4.7 Fast, which its public API does not serve.
+- A Z.ai model whose name in lower case is not an id in the API reference.
+- Another maker's model that MiniMax resells: its page does not say the id its API takes.
+
+## 9. Add a vendor
+
+**A vendor is one line in `scripts/price-list/vendors.ts`: its name, its page or pages, and its reader.** The source names, the `source` of its rows and the reading follow from it.
+
+1. Write the reader in a file of its own in `scripts/price-list/`. It takes the texts of the pages and returns the prices. What it does not know, such as a new column or an id it cannot read, throws; what is not a price of text tokens is skipped with a reason.
+2. Add the line, in order of name. A vendor with a page per model writes its own `read`, which may ask for any number of pages. `archived: true` lets [section 6](#6-an-earlier-start-from-archived-pages) read the archived copies of its page.
+3. Add the name to the `accept` options of `.github/workflows/price-list.yml`. A test compares them with the source names.
+4. Add the hosts' word for the vendor to `VENDOR_OF_PROVIDER` in `src/engine/record/amounts.ts`, so runs it served are priced.
+5. Add a small excerpt of each page to the tests' `SAVED_PAGES`, and the vendor to the table in [section 5](#5-the-daily-job) and the one in [TRAJECTORY.md](../architecture/TRAJECTORY.md#whose-prices-make-an-amount).

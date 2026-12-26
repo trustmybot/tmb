@@ -15,6 +15,16 @@ export function plainCell(cell: string): string {
     .trim();
 }
 
+/** A cell as plainCell reads it, also without bold marks and the backslash before an escaped character. */
+export function cellText(cell: string): string {
+  return plainCell(cell).replace(/\*\*/g, "").replace(/\\([!-/:-@[-`{-~])/g, "$1").trim();
+}
+
+/** A line without the marks of the block quotes it is in. */
+export function unquoted(line: string): string {
+  return line.replace(/^(?: {0,3}> ?)+/, "");
+}
+
 function splitRow(line: string): string[] {
   const cells = line.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/);
   return cells.map((c) => c.replace(/\\\|/g, "|").trim());
@@ -32,6 +42,18 @@ export function readTable(lines: string[], i: number): RawTable | null {
     if (row.length !== headers.length) throw new Error(`a table row has ${row.length} cells under ${headers.length} headers: ${row.join(" | ").slice(0, 80)}`);
   }
   return { headers, rows, next };
+}
+
+/** The first table under the heading with this text; the heading or the table missing throws. */
+export function tableUnder(text: string, heading: string): RawTable {
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => /^#{1,6} /.test(l) && l.replace(/^#+\s*/, "").trim() === heading);
+  if (at < 0) throw new Error(`the heading "${heading}" is gone`);
+  for (let i = at + 1; i < lines.length && !/^#{1,6} /.test(lines[i]!); i++) {
+    const table = readTable(lines, i);
+    if (table) return table;
+  }
+  throw new Error(`no table under "${heading}"`);
 }
 
 /** Where each expected header (lower case) is; a header that is missing or not expected throws. */

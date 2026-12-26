@@ -419,3 +419,168 @@ export const OPENROUTER_MODELS = openRouterModels([
 
 export const ECB_FEED = (date: string, usd = "1.0500", jpy = "160.50"): string =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01"><Cube><Cube time='${date}'><Cube currency='USD' rate='${usd}'/><Cube currency='JPY' rate='${jpy}'/><Cube currency='GBP' rate='0.8400'/></Cube></Cube></gesmes:Envelope>`;
+
+export const DEEPSEEK_PRICING = `# Models & Pricing
+
+## Model Details
+
+| MODEL | MODEL | MODEL | deepseek-flash(1) | deepseek-v4-pro |
+| --- | --- | --- | --- | --- |
+| BASE URL (OpenAI Format) | BASE URL (OpenAI Format) | BASE URL (OpenAI Format) | <https://api.deepseek.com> | <https://api.deepseek.com> |
+| MODEL VERSION | MODEL VERSION | MODEL VERSION | DeepSeek-V4.1-Flash-1214 | DeepSeek-V4-Pro-0813 |
+| FEATURES | [Vision](https://x.test/vision.md) | [Vision](https://x.test/vision.md) | ✓ | Not supported |
+| PRICING(2) | 1M INPUT TOKENS / (CACHE HIT) | OFF-PEAK | $0.003 | $0.022 |
+| PRICING(2) | 1M INPUT TOKENS / (CACHE HIT) | PEAK | $0.006 | $0.044 |
+| PRICING(2) | 1M INPUT TOKENS / (CACHE MISS) | OFF-PEAK | $0.15 | $0.66 |
+| PRICING(2) | 1M INPUT TOKENS / (CACHE MISS) | PEAK | $0.3 | $1.32 |
+| PRICING(2) | 1M OUTPUT TOKENS | OFF-PEAK | $0.6 | $1.98 |
+| PRICING(2) | 1M OUTPUT TOKENS | PEAK | $1.2 | $3.96 |
+| Concurrency Limit(3) | Concurrency Limit(3) | Concurrency Limit(3) | 2500 | 500 |
+
+(1) Use \`deepseek-flash\` as the model name. The legacy names \`deepseek-v4-flash\` and \`deepseek-v4-flash-vision-exp\` are still accepted, but the corresponding models have been retired, their requests are served by the DeepSeek-V4.1-Flash-1214 model and billed at the Flash price.
+
+## Search & Fetch API Pricing
+
+| Item | Unit | Price |
+| --- | --- | --- |
+| Fetch API | Per 1,000 successful requests | $0.75 |
+`;
+
+export const XAI_PRICING = `# Pricing
+
+### Text API Pricing
+
+| Model | Context | Input / 1M tokens | Cached input / 1M tokens | Output / 1M tokens |
+| --- | --- | --- | --- | --- |
+| grok-4.7 (< 200k prompt tokens) | 500k | $2.00 | $0.50 | $6.00 |
+| grok-4.7 (≥ 200k prompt tokens) | 500k | $4.00 | $1.00 | $12.00 |
+| grok-4.20-0309-reasoning (< 200k prompt tokens) | 1M | $1.25 | $0.20 | $2.50 |
+| grok-4.20-0309-reasoning (≥ 200k prompt tokens) | 1M | $2.50 | $0.40 | $5.00 |
+
+### Image & Video Pricing
+
+| Model | Cost |
+| --- | --- |
+| grok-imagine-image | $0.02 / image |
+`;
+
+export const ZAI_PRICING = `# Pricing
+
+## Models
+
+### Latest Models
+
+| Model | Input | Cached Input | Cached Input Storage | Output |
+| :- | :- | :- | :- | :- |
+| GLM-5.4 | \\$1.4 | \\$0.26 | Limited-time Free | \\$4.4 |
+
+### Text Models
+
+| Model | Input | Cached Input | Cached Input Storage | Output |
+| :- | :- | :- | :- | :- |
+| GLM-5.3-FlashX-Legal | \\$0.37 | \\$0.075 | Limited-time Free | \\$1.25 |
+
+### Built-in Tools
+
+| Tool | Cost |
+| :- | :- |
+| Web Search | \\$0.01 / use |
+
+> [accordion] Other Pricing
+>
+> ### Text Models
+>
+> | Model | Input | Cached Input | Cached Input Storage | Output |
+> | :- | :- | :- | :- | :- |
+> | GLM-4-32B-0414-128K | \\$0.1 | - | - | \\$0.1 |
+> | GLM-4.7-Flash | Free | Free | Free | Free |
+>
+> ### Vision Models
+>
+> | Model | Input | Cached Input | Cached Input Storage | Output |
+> | :- | :- | :- | :- | :- |
+> | GLM-4.6V | \\$0.3 | \\$0.05 | Limited-time Free | \\$0.9 |
+> | GLM-OCR | \\$0.03 | \\\\ | \\\\ | \\$0.03 |
+>
+> ### Audio Models
+>
+> | Model | Price |
+> | :- | :- |
+> | GLM-ASR-2512 | \\$0.03 / MTok |
+`;
+
+/** The API reference with these ids as the values of a request's model. */
+export const zaiReference = (...ids: string[]): string => `            examples:
+              Basic Example:
+                value:
+                  model: glm-0
+      properties:
+        model:
+          type: string
+          description: >-
+            The model code to be called. GLM-5.4 is the latest.
+          default: glm-5.4
+          enum:
+${ids.map((id) => `            - ${id}\n`).join("")}        messages:
+          type: array
+          items:
+            properties:
+              role:
+                enum:
+                  - user
+`;
+export const ZAI_REFERENCE = zaiReference("glm-5.4", "glm-5.3-flashx-legal");
+
+export const MINIMAX_PRICING = `# Pricing Overview
+
+## LLM
+
+### Official Models
+
+| **Model** | **Input** \\$ / M tokens | **Output** \\$ / M tokens | **Prompt caching Read** \\$ / M tokens |
+| :- | :-: | :-: | :-: |
+| **MiniMax-M4** | \\$0.80 | \\$3.10 | \\$0.05 |
+| **MiniMax-M4** US Hosting (by partners) | \\$1.20 | \\$4.65 | \\$0.075 |
+
+### Third-Party Models
+
+| **Model** | **Input** \\$ / M tokens | **Output** \\$ / M tokens | **Prompt caching Read** \\$ / M tokens |
+| :- | :-: | :-: | :-: |
+| **DeepSeek-Flash** (Peak) | \\$0.30 | \\$1.20 | \\$0.006 |
+
+> [accordion] Legacy Models
+>
+> > [tab] Standard
+> >
+> > | **Model** | **Input** \\$ / M tokens | **Output** \\$ / M tokens | **Prompt caching Read** \\$ / M tokens |
+> > | :- | :-: | :-: | :-: |
+> > | **MiniMax-M3** ≤ 512k input tokens Permanent 50% off | ~~\\$0.60~~ \\$0.30 | ~~\\$2.40~~ \\$1.20 | ~~\\$0.12~~ \\$0.06 |
+> > | **MiniMax-M3** > 512k input tokens\\* Permanent 50% off | ~~\\$1.20~~ \\$0.60 | ~~\\$4.80~~ \\$2.40 | ~~\\$0.24~~ \\$0.12 |
+>
+> > [tab] Priority\\*
+> >
+> > | **Model** | **Input** \\$ / M tokens | **Output** \\$ / M tokens | **Prompt caching Read** \\$ / M tokens |
+> > | :- | :-: | :-: | :-: |
+> > | **MiniMax-M3** ≤ 512k input tokens Permanent 50% off | ~~\\$0.90~~ \\$0.45 | ~~\\$3.60~~ \\$1.80 | ~~\\$0.18~~ \\$0.09 |
+
+## Video
+
+| **Model / API** | **Input Price** per M tokens | **Output Price** per M tokens |
+| :- | -: | -: |
+| MiniMax-H3-Context-IR | \\$0.90 | \\$3.60 |
+`;
+
+/** Every page the daily read asks for, by address. */
+export const SAVED_PAGES: Record<string, string> = {
+  "https://platform.claude.com/docs/en/about-claude/pricing.md": ANTHROPIC_PRICING,
+  "https://platform.claude.com/docs/en/about-claude/model-deprecations.md": ANTHROPIC_DEPRECATIONS,
+  "https://api-docs.deepseek.com/quick_start/pricing.md": DEEPSEEK_PRICING,
+  "https://aistudio.google.com/docs/pricing.md": GOOGLE_PRICING,
+  "https://platform.minimax.io/docs/pricing/overview.md": MINIMAX_PRICING,
+  "https://developers.openai.com/api/docs/pricing.md": OPENAI_PRICING,
+  "https://openrouter.ai/api/v1/models": OPENROUTER_MODELS,
+  "https://docs.x.ai/developers/pricing.md": XAI_PRICING,
+  "https://docs.z.ai/guides/overview/pricing.md": ZAI_PRICING,
+  "https://docs.z.ai/api-reference/llm/chat-completion.md": ZAI_REFERENCE,
+  "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml": ECB_FEED("2026-12-19"),
+};

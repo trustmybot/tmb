@@ -922,7 +922,7 @@ stateDiagram-v2
 What holds for tmb's own figure, whichever its source:
 
 
-- **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply.
+- **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply. A vendor whose price depends on the time of day, such as DeepSeek, gives usage of the default tier its `off_peak` price as low and its `peak` price as high: tmb does not work the hour out. Usage of any other tier fits only rows of that tier.
 - **Written with the cost, computed again later.** The event that writes a run's or session's cost writes its amount. When a [price copy](#prices-are-copied-once-a-day) adds a row for a model, late or corrected, tmb computes the amounts that used it again, still at the prices of the time of use, and writes an event where one changed.
 - **Older usage gets its split from the host's transcript.** The [price copy](#prices-are-copied-once-a-day) looks for an ended run or session with totals only in the transcripts its host still keeps: today Claude Code's and Antigravity's. On Claude Code a run that names its session looks only in that session's transcripts. On Antigravity a subagent's conversation is kept beside its session's and does not name it, so a run looks in every conversation, and a session only in its own, in [the folders of agy and of the desktop app](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from). A conversation in both counts once. The parts and the amount are then written in one event, and the totals never change. With no fit the cost stays as it is and the amount says `not_split`.
   - **A whole transcript fits** when its totals are exactly the same for every model that used a token, and all its usage lies between the start and the end, give or take two minutes. It goes first.
@@ -950,9 +950,13 @@ What holds for tmb's own figure, whichever its source:
 | `provider` | The vendor whose rows price it |
 |---|---|
 | `anthropic`, `firstParty` | `anthropic` |
-| `openai` | `openai` |
+| `deepseek` | `deepseek` |
 | `google`, `gemini` | `google` |
+| `minimax` | `minimax` |
+| `openai` | `openai` |
 | `openrouter` | `openrouter` |
+| `xai` | `xai` |
+| `zai` | `zai` |
 | Any other word, such as a cloud or a name the user configured | None: `no_price` |
 | NULL | The one vendor with rows of the exact model id. With rows of two, `no_price`. With none, Google when the id ends in an effort, below |
 

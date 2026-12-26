@@ -6,8 +6,12 @@ import { decode, parseCell, parseGoogle } from "../../../../scripts/price-list/g
 import { perMillion } from "../../../../scripts/price-list/amounts.ts";
 import { parseOpenAI } from "../../../../scripts/price-list/openai.ts";
 import { parseOpenRouter } from "../../../../scripts/price-list/openrouter.ts";
+import { parseDeepSeek } from "../../../../scripts/price-list/deepseek.ts";
+import { parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
+import { parseXai } from "../../../../scripts/price-list/xai.ts";
+import { parseZai } from "../../../../scripts/price-list/zai.ts";
 import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, googleTemplateTab, openRouterModels } from "./fixtures.ts";
+import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, googleTemplateTab, openRouterModels, DEEPSEEK_PRICING, MINIMAX_PRICING, XAI_PRICING, ZAI_PRICING, ZAI_REFERENCE, zaiReference } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -387,5 +391,137 @@ describe("decoding a cell's HTML entities", () => {
     expect(decode("&lt;=200k &gt; &amp; &quot;text&quot; &#39;s")).toBe("<=200k > & \"text\" 's");
     expect(decode("")).toBe("");
     expect(decode("$1.25 & up")).toBe("$1.25 & up");
+  });
+});
+
+const modelsOf = (parsed: ParsedVendor): string[] => [...new Set(parsed.listed.map((l) => l.key.model))];
+
+describe("deepseek", () => {
+  const parsed = parseDeepSeek(DEEPSEEK_PRICING);
+
+  test("each price is a row for off-peak and one for peak, under the id without its footnote mark", () => {
+    expect(amount(parsed, { model: "deepseek-flash", kind: "input", tier: "off_peak" })).toBe(0.15);
+    expect(amount(parsed, { model: "deepseek-flash", kind: "input", tier: "peak" })).toBe(0.3);
+    expect(amount(parsed, { model: "deepseek-v4-pro", kind: "cache_read", tier: "off_peak" })).toBe(0.022);
+    expect(amount(parsed, { model: "deepseek-v4-pro", kind: "output", tier: "peak" })).toBe(3.96);
+    expect(new Set(parsed.listed.map((l) => l.key.tier))).toEqual(new Set(["off_peak", "peak"]));
+  });
+
+  test("the old names have the prices of the model the footnote says they are billed as", () => {
+    expect(modelsOf(parsed)).toEqual(["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4-pro"]);
+    expect(amount(parsed, { model: "deepseek-v4-flash", kind: "output", tier: "peak" })).toBe(1.2);
+    expect(parsed.listed).toHaveLength(4 * 6);
+  });
+
+  test("the old names are left out when the footnote is worded another way, or names a version or a price of no one model", () => {
+    for (const [from, to] of [["billed at the Flash price", "billed as before"], ["served by the DeepSeek-V4.1-Flash-1214 model", "served by the DeepSeek-V9 model"], ["the Flash price", "the Pro price"]] as const) {
+      const other = parseDeepSeek(DEEPSEEK_PRICING.replace(from, to));
+      expect(modelsOf(other)).toEqual(["deepseek-flash", "deepseek-v4-pro"]);
+      expect(other.skipped.map((s) => s.model)).toEqual(["legacy names"]);
+    }
+  });
+
+  test("a changed table throws", () => {
+    for (const [from, to, why] of [
+      ["## Model Details", "## Models", /"Model Details" is gone/],
+      ["| MODEL | MODEL | MODEL |", "| MODEL | MODEL | UNIT |", /unknown table shape/],
+      ["deepseek-v4-pro |", "DeepSeek V4 Pro |", /cannot read a model id/],
+      ["TOKENS | OFF-PEAK", "TOKENS | NIGHT", /unknown price "1M OUTPUT TOKENS \| NIGHT"/],
+      ["(CACHE HIT) | PEAK", "(CACHE WRITE) | PEAK", /unknown price/],
+      ["$0.022", "from $0.022", /cannot read a price/],
+    ] as const) expect(() => parseDeepSeek(DEEPSEEK_PRICING.replace(from, to))).toThrow(why);
+    expect(() => parseDeepSeek(DEEPSEEK_PRICING.replaceAll("PRICING(2)", "COST"))).toThrow(/no cache_read price for off_peak/);
+  });
+});
+
+describe("xai", () => {
+  const parsed = parseXai(XAI_PRICING);
+
+  test("a prompt of exactly 200k tokens has the higher price: up to 199,999 and over 199,999", () => {
+    expect(amount(parsed, { model: "grok-4.7", kind: "input", tier: "standard", prompt_up_to: 199_999 })).toBe(2);
+    expect(amount(parsed, { model: "grok-4.7", kind: "input", tier: "standard", prompt_over: 199_999 })).toBe(4);
+    expect(amount(parsed, { model: "grok-4.20-0309-reasoning", kind: "cache_read", tier: "standard", prompt_over: 199_999 })).toBe(0.4);
+    expect(modelsOf(parsed)).toEqual(["grok-4.7", "grok-4.20-0309-reasoning"]);
+    expect(parsed.listed).toHaveLength(12);
+  });
+
+  test("a model without a prompt size has no limit", () => {
+    const flat = parseXai(XAI_PRICING.replace(" (< 200k prompt tokens)", "").replace(/\| grok-4\.7 \(≥.*\n/, ""));
+    expect(amount(flat, { model: "grok-4.7", kind: "output", tier: "standard" })).toBe(6);
+  });
+
+  test("a changed table throws", () => {
+    for (const [from, to, why] of [
+      ["### Text API Pricing", "### Text", /"Text API Pricing" is gone/],
+      ["| Context |", "| Window |", /unknown table shape/],
+      ["(< 200k prompt tokens)", "(short prompts)", /cannot read a model id/],
+      ["$0.50", "half", /cannot read a price/],
+    ] as const) expect(() => parseXai(XAI_PRICING.replace(from, to))).toThrow(why);
+  });
+});
+
+describe("zai", () => {
+  test("a model has the lower-case id the API reference lists; others are skipped with a reason", () => {
+    const parsed = parseZai(ZAI_PRICING, ZAI_REFERENCE);
+    expect(modelsOf(parsed)).toEqual(["glm-5.4", "glm-5.3-flashx-legal"]);
+    expect(amount(parsed, { model: "glm-5.4", kind: "cache_read", tier: "standard" })).toBe(0.26);
+    expect(amount(parsed, { model: "glm-5.3-flashx-legal", kind: "output", tier: "standard" })).toBe(1.25);
+    expect(parsed.skipped).toContainEqual({ model: "GLM-4.6V", reason: "glm-4.6v is not an id in the API reference" });
+    expect(parsed.skipped).toContainEqual({ model: "Web Search", reason: "Built-in Tools are not priced per text token" });
+    expect(parsed.skipped.map((s) => s.model)).toContain("GLM-ASR-2512");
+  });
+
+  test("the text and vision tables of Other Pricing are read: Free is 0, a dash or a backslash is no price, storage is not read", () => {
+    const parsed = parseZai(ZAI_PRICING, zaiReference("glm-4-32b-0414-128k", "glm-4.7-flash", "glm-4.6v", "glm-ocr"));
+    const prices = (model: string) => parsed.listed.filter((l) => l.key.model === model).map((l) => [l.key.kind, l.steps[0]!.amount]);
+    expect(prices("glm-4-32b-0414-128k")).toEqual([["input", 0.1], ["output", 0.1]]);
+    expect(prices("glm-4.7-flash")).toEqual([["input", 0], ["cache_read", 0], ["output", 0]]);
+    expect(prices("glm-4.6v")).toEqual([["input", 0.3], ["cache_read", 0.05], ["output", 0.9]]);
+    expect(prices("glm-ocr")).toEqual([["input", 0.03], ["output", 0.03]]);
+  });
+
+  test("a changed page or reference throws", () => {
+    for (const [from, to, why] of [
+      ["### Latest Models", "### New Models", /unknown table under "New Models"/],
+      ["Cached Input Storage", "Storage", /unknown table shape/],
+      ["GLM-5.4", "GLM 5.4", /cannot read a model name/],
+      ["$1.4 ", "$1.4 / day ", /cannot read a price/],
+      ["> ### Vision Models", "> ### Audio Models", /no table under "Other Pricing: Vision Models"/],
+    ] as const) expect(() => parseZai(ZAI_PRICING.replace(from, to), ZAI_REFERENCE)).toThrow(why);
+    expect(() => parseZai(ZAI_PRICING, "<html>moved</html>")).toThrow(/lists no model ids/);
+  });
+});
+
+describe("minimax", () => {
+  const parsed = parseMiniMax(MINIMAX_PRICING);
+
+  test("official models are standard, and the ones hosted in the US are region us", () => {
+    expect(amount(parsed, { model: "MiniMax-M4", kind: "input", tier: "standard" })).toBe(0.8);
+    expect(amount(parsed, { model: "MiniMax-M4", kind: "cache_read", tier: "standard", region: "us" })).toBe(0.075);
+  });
+
+  test("older models have the price in force, not the struck-through one, per tier and prompt size", () => {
+    expect(amount(parsed, { model: "MiniMax-M3", kind: "input", tier: "standard", prompt_up_to: 512_000 })).toBe(0.3);
+    expect(amount(parsed, { model: "MiniMax-M3", kind: "output", tier: "standard", prompt_over: 512_000 })).toBe(2.4);
+    expect(amount(parsed, { model: "MiniMax-M3", kind: "cache_read", tier: "priority", prompt_up_to: 512_000 })).toBe(0.09);
+    expect(parsed.listed).toHaveLength(5 * 3);
+  });
+
+  test("a model of another maker is skipped with a reason, and the other sections are not read", () => {
+    expect(modelsOf(parsed)).toEqual(["MiniMax-M4", "MiniMax-M3"]);
+    expect(parsed.skipped).toEqual([{ model: "DeepSeek-Flash (Peak)", reason: "another maker's model, and the page does not say the id MiniMax's API takes for it" }]);
+  });
+
+  test("a changed page throws", () => {
+    for (const [from, to, why] of [
+      ["## LLM", "## Text", /"LLM" is gone/],
+      ["### Official Models", "### Our Models", /unknown table under "Our Models"/],
+      ["**Prompt caching Read**", "**Prompt caching Write**", /unknown table shape/],
+      ["US Hosting (by partners)", "EU Hosting", /cannot read a model id/],
+      ["Permanent 50% off", "50% off until May", /cannot read a model id/],
+      ["~~\\$0.60~~ \\$0.30", "~~\\$0.60~~", /cannot read a price/],
+      ["[tab] Priority", "[tab] Fast", /unknown table under "Legacy Models: Fast"/],
+    ] as const) expect(() => parseMiniMax(MINIMAX_PRICING.replace(from, to))).toThrow(why);
+    expect(() => parseMiniMax(MINIMAX_PRICING.replace(/> \[accordion\][\s\S]*?(?=## Video)/, ""))).toThrow(/no table under "Legacy Models: Standard"/);
   });
 });
