@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
-import { type ActivityProbe, endWakeFile, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, takeMessages, textSize, type TextUnit } from "../session/index.ts";
+import { type ActivityProbe, endWakeFile, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit, wokenTurnOn } from "../session/index.ts";
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
 import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse } from "../record/index.ts";
 import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, type TmbEvent } from "./decide.ts";
@@ -234,11 +234,11 @@ export function sessionWakeFile(session: MainSession): string | null {
   });
 }
 
-/** The untold messages between sessions of a woken planner's session, marked told with the read; never what changed outside its chat, as news wakes nobody. Empty with none, and for an ended session, whose resume tells them. Never throws. */
+/** What a woken planner's session was not told of, marked told with the read: its messages, and what changed outside its chat only when a comment that may wake it is among that, as no other news wakes a session. Empty with none, and for an ended session, whose resume tells them. Never throws. */
 export function sessionWake({ projectDir, host, hostSessionId }: MainSession, budget?: number, unit?: TextUnit): string {
   return onRecord(projectDir, "", (store) => {
     const held = host === undefined || hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
-    return held === null || held.endedAt !== null || !store.sessions.isPlannerSession(held.id) ? "" : takeMessages(store, held.id, budget, unit);
+    return held === null || held.endedAt !== null || !store.sessions.isPlannerSession(held.id) ? "" : wokenTurnOn(store, held.id, budget, unit);
   });
 }
 

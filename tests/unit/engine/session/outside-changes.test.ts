@@ -1739,6 +1739,28 @@ describe("cutting outside changes to a budget", () => {
     expect(all.split('"late-check"')).toHaveLength(2);
   });
 
+  test("the comments that may wake come first at every budget, which each text keeps, and every change is told once", () => {
+    writeSetting(store, HUMAN, "account", "zax");
+    writeSetting(store, HUMAN, "wake_from", ["octo"]);
+    const at = "2026-12-26T10:00:00Z";
+    const waking = ["W0", "W1"];
+    for (let budget = 1_700; budget < 4_500; budget += 150) {
+      const issue = store.createIssue(PLANNER, { title: "Synced" });
+      takeOutsideChanges(store);
+      const all = ["N0", "N1", "W0", "N2", "W1", "N3"];
+      for (const name of all) {
+        store.mirror.createMirrored(SYNCER, "comment", { issue_id: issue, kind: "comment", body: `${name} words`, ...(waking.includes(name) ? { mentioned: true } : {}), url: `https://github.com/o/r/issues/1#${budget}${name}`, remote: "github.com/o/r", remote_id: `${budget}${name}`, remote_author: "octo", author_association: "MEMBER", remote_created_at: at, remote_updated_at: at });
+      }
+      const told: string[] = [];
+      for (let turns = 0; turns < 10; turns += 1) {
+        const text = takeOutsideChanges(store, undefined, budget, "characters", true);
+        expect(text.length).toBeLessThanOrEqual(budget);
+        told.push(...[...text.matchAll(/([NW]\d) words/g)].map((found) => found[1]!));
+      }
+      expect({ budget, told }).toEqual({ budget, told: ["W0", "W1", "N0", "N1", "N2", "N3"] });
+    }
+  });
+
   test("seeded property test: every cut text stays within budget, tells every change once, and always ends", () => {
     // Deterministic Mulberry32 PRNG with a fixed seed.
     let state = 0x5eeda11;

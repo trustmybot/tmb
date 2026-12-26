@@ -29,8 +29,11 @@ import {
   PROJECT_DIR_NAME,
   readSettings,
   repoDirOf,
+  type SessionWakers,
   type Store,
   type SyncRow,
+  wakeForComments,
+  type WokenFor,
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
@@ -100,8 +103,10 @@ export type RunListenerOptions = {
   checkMs?: number;
   /** The listener's own id, as its row's claimed_by names it; this process's unless a test names one. */
   id?: string;
-  /** What tells which sessions are open, read only while `wake_from` may keep the listener; a recent event in the record when left out. */
+  /** What tells which sessions are open, read only while `wake_from` may keep the listener or a comment may wake a session; a recent event in the record when left out. */
   signs?: { activity?: ActivityProbe; connections?: ProjectConnections };
+  /** The commands that wake a host's idle session; without them only a session whose host watches a wake file is woken. */
+  wakers?: SessionWakers;
   /** Ends the listener when it aborts, as a termination signal does. */
   signal?: AbortSignal;
   /** Where the listener says what it did, one line at a time. */
@@ -381,7 +386,7 @@ function pullRequestsToFollow(store: Store, projectDir: string): Omit<Followed, 
  * started again; when none is left running, it exits. While `wake_from` names a login, sync reads
  * comments and a planner session is open, three of these do not end it, so a comment can wake an
  * idle session: it renews its own lease, at 24 hours it subscribes afresh, and with no child left
- * it reads the comments alone. Whenever it exits, it kills its children and clears its claim.
+ * it reads the comments alone. After each comment read and at each check it wakes the sessions such a comment is for. Whenever it exits, it kills its children and clears its claim.
  * Never throws.
  */
 export async function runListener(projectDir: string, options: RunListenerOptions = {}): Promise<{ end: ListenerEnd; why: string }> {
@@ -400,6 +405,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
   let readingComments = false;
   const children = new Map<string, Followed>();
   const failed = new Set<string>();
+  const woken: WokenFor = new Map();
   /** Why the last child ended, while none runs since and only the comment reads go on. */
   let streamless: string | null = null;
   const asking = new Set<Promise<void>>();
@@ -433,6 +439,16 @@ export async function runListener(projectDir: string, options: RunListenerOption
     } catch (error) {
       log(`open sessions not read: ${error instanceof Error ? error.message : String(error)}`);
       return false;
+    }
+  };
+
+  /** Wakes the sessions that comments by a login in `wake_from` are for. An error is logged by its name alone, so that no word of a comment reaches the log. */
+  const wakeSessions = (): void => {
+    if (ended) return;
+    try {
+      withProjectStore(projectDir, (store) => wakeForComments(store, projectDir, woken, signsOf(projectDir, options.signs ?? {}), options.wakers));
+    } catch (error) {
+      log(`sessions not woken: ${error instanceof Error ? error.name : "unknown error"}`);
     }
   };
 
@@ -580,6 +596,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
         commentsReadAt = clock().getTime();
         log(`comments not read: ${error instanceof Error ? error.message : String(error)}`);
       }
+      wakeSessions();
     })().finally(() => {
       readingComments = false;
       asking.delete(run);
@@ -612,7 +629,10 @@ export async function runListener(projectDir: string, options: RunListenerOption
       });
       if (verdict === null) end("no_record", "the project has no record");
       else if (verdict !== "running") end(verdict[0], verdict[1]);
-      else readCommentsIfDue();
+      else {
+        wakeSessions();
+        readCommentsIfDue();
+      }
     } catch (error) {
       // A newer build reshaped the record under this listener: stop as at an open that finds one, not a check that fails every minute.
       if (error instanceof NewerRecordError) end("no_record", error.message);

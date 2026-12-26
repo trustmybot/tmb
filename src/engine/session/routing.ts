@@ -4,16 +4,12 @@
 import type { DeliveryRule, NewDelivery, Session, SessionWork, Store, StoredEvent, WorkItem } from "../record/index.ts";
 import { DAY_MS } from "../platform/index.ts";
 import { hearsAtTurns, type LoginsByRepo, type Settings } from "../workspace/index.ts";
-import { oneWordName } from "./addresses.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
-import { BEFORE_ANY_EVENT, type Change, eventWriter, outsideNews } from "./outside-changes.ts";
+import { BEFORE_ANY_EVENT, type Change, eventWriter, fitsName, hasAddress, mayName, namesTyped, outsideNews } from "./outside-changes.ts";
 import { pendingNewsSince } from "./pending-news.ts";
 import { reviewWriterOf } from "./post-author.ts";
 import { lastActive } from "./stalled-runs.ts";
-
-/** `bro:` and the name after it: letters and digits of any script, with single marks, hyphens or underscores between them. */
-const ADDRESS = /(?<![\p{L}\p{N}_])bro:([\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-_]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*)/giu;
 
 /** The newest of these works; undefined for none. */
 const newestOf = (works: readonly SessionWork[]): SessionWork | undefined => works.reduce<SessionWork | undefined>((held, work) => (held === undefined || work.eventId > held.eventId ? work : held), undefined);
@@ -44,7 +40,7 @@ function itemOf(store: Store, event: StoredEvent, data: Record<string, unknown> 
 
 /** The rules over one set of news, with the sessions as they are now. */
 class Router {
-  private readonly open: readonly Session[];
+  readonly open: readonly Session[];
   private readonly closed: readonly Session[];
   private readonly lastEventAt: (session: Session) => string;
   private readonly countedLabels: ReturnType<typeof labelReader>;
@@ -53,7 +49,7 @@ class Router {
 
   constructor(
     private readonly store: Store,
-    asking: string,
+    asking: string | null,
     private readonly signs: SessionSigns,
     settings: Settings,
     private readonly logins: LoginsByRepo,
@@ -116,14 +112,11 @@ class Router {
 
   /** The sessions the change's own text names, when its writer may name one: for each name the open ones it fits, else the closed one that has it as its address. */
   private named({ event, data }: Change): { open: Session[]; closed: Session[] } {
-    const texts = [event.data.title, event.recordKind === "pull_request_review" ? data.body : event.data.body].filter((text) => typeof text === "string");
-    const typed = texts.flatMap((text) => [...text.normalize("NFC").matchAll(ADDRESS)].map((found) => found[1]!.toLowerCase()));
+    const typed = namesTyped([event.data.title, event.recordKind === "pull_request_review" ? data.body : event.data.body]);
     if (typed.length === 0 || !this.mayName(event, data)) return { open: [], closed: [] };
-    const hasAddress = ({ name }: Session, word: string): boolean => name !== null && name.normalize("NFC").toLowerCase() === word;
-    const fits = (session: Session, word: string): boolean => hasAddress(session, word) || (session.hostName !== null && oneWordName(session.hostName) === oneWordName(word));
-    const notOpen = typed.filter((word) => !this.open.some((session) => fits(session, word)));
+    const notOpen = typed.filter((word) => !this.open.some((session) => fitsName(session, word)));
     return {
-      open: this.open.filter((session) => typed.some((word) => fits(session, word))),
+      open: this.open.filter((session) => typed.some((word) => fitsName(session, word))),
       closed: this.closed.filter((session) => notOpen.some((word) => hasAddress(session, word))),
     };
   }
@@ -131,8 +124,7 @@ class Router {
   /** Whether the text is the user's, the project's account's or a member's: nobody else steers who is told. */
   private mayName(event: StoredEvent, data: Record<string, unknown>): boolean {
     if (event.actor.kind === "human") return true;
-    const writer = event.recordKind === "pull_request_review" ? reviewWriterOf(this.store, data, this.logins) : eventWriter(this.store, event, this.logins);
-    return writer !== null && writer.row <= 3;
+    return mayName(event.recordKind === "pull_request_review" ? reviewWriterOf(this.store, data, this.logins) : eventWriter(this.store, event, this.logins));
   }
 
   /** The open sessions that own a label one of the item's issues carries. */
@@ -164,7 +156,16 @@ export function routeOutsideChanges(store: Store, asking: string | null, signs: 
   offerOn(store, asking, signs);
 }
 
-function routeNew(store: Store, asking: string, signs: SessionSigns): void {
+/**
+ * Routes the news nobody routed yet while no session asks, so that a comment can wake an idle one. With no news, or with no planner
+ * session open, nothing is routed and the position stays, so the news waits for the next that asks; so does all in a record nothing was routed in yet.
+ */
+export function routeUnasked(store: Store, signs: SessionSigns): void {
+  const routed = store.routedThrough();
+  if (routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) > routed) routeNew(store, null, signs);
+}
+
+function routeNew(store: Store, asking: string | null, signs: SessionSigns): void {
   store.transaction(() => {
     const newest = store.newestEventId() ?? BEFORE_ANY_EVENT;
     // Read again inside the transaction: another session may have routed since.
@@ -172,9 +173,11 @@ function routeNew(store: Store, asking: string, signs: SessionSigns): void {
     const { events, old, settings, logins } = outsideNews(store, from ?? store.plannerToldThrough() ?? newest);
     const pending = pendingNewsSince(store, from ?? store.pendingToldThrough() ?? BEFORE_ANY_EVENT);
     const changes = [...events, ...pending.map((event) => ({ event, data: event.data, words: [] }))];
+    if (asking === null && changes.length + old.length === 0) return;
     if (changes.length + old.length > 0) {
       // Which sessions are open is read only here, as it is the slow part.
       const router = new Router(store, asking, signs, settings, logins);
+      if (router.open.length === 0) return;
       for (const change of changes) store.deliveries.add(change.event.id, router.pick(change));
       const counted = old.length === 0 ? [] : router.counted();
       for (const { event } of old) store.deliveries.add(event.id, counted);

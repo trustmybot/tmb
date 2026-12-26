@@ -281,7 +281,7 @@ export class HookTranslator {
   }
 
   /**
-   * The session's wake file changed: the messages it was not told of, on stderr with exit code 2, which
+   * The session's wake file changed: the messages and the waking comments it was not told of, on stderr with exit code 2, which
    * starts a turn in an idle session. Nothing with none untold, so no turn starts, nor when the file was
    * deleted, as a session's end does.
    */

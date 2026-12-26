@@ -75,7 +75,7 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 ### Waking a host's idle session
 
-**An adapter may start a turn in an open session of its host, named by the host's own id for it.** `session_message` asks for it when a message wakes that session, and the dashboard's server when the user sends a message to every session. Neither waits, and a failure of any kind starts none ([who is woken, and when](COMMUNICATION.md#7-a-message-is-saved-first-then-delivered)).
+**An adapter may start a turn in an open session of its host, named by the host's own id for it.** `session_message` asks for it when a message wakes that session, the dashboard's server when the user sends a message to every session, and the listener when [a comment wakes it](COMMUNICATION.md#a-comment-wakes-a-session). None waits, and a failure of any kind starts none ([who is woken, and when](COMMUNICATION.md#7-a-message-is-saved-first-then-delivered)).
 
 - **Codex.** `codex queue`, with one fixed line that holds nothing of the message.
 - **Claude Code.** It needs no command: it watches a file of the session's own, which its session start names.

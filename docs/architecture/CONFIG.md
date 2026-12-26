@@ -199,11 +199,12 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string[]: logins whose comments may wake a session, each a GitHub login of the form [`account`](#account) takes. A single login as a string is refused: write a list
 - **Default:** unset, read as nobody, as `[]` is
 - **Set by:** the user alone, by hand in `config.toml`. `settings_set` refuses it, so text an agent read cannot add a login through a tool; `settings_get` shows it. No onboarding card asks for it. No guard watches the file ([Example 6](#project-settings-live-in-a-config-file))
-- **Effect:** Whose comments on the remote may start a turn in an idle planner session (trustmybot/tmb#1198). A role on the repository, an owner's included, is not enough: only a listed login counts. Case is ignored. One value holds for the workspace, so a repo's policy does not take it. **Planned (trustmybot/tmb#1198):** the waking itself. Today tmb reads, checks and shows the list, and keeps [reading comments while a planner session is open](COMMUNICATION.md#the-listener-stays-while-a-comment-may-wake-a-session), and no comment wakes a session.
-- **Example.** `wake_from = ["ann"]`: once the waking lands, a comment by `ann` or `Ann` may wake an idle planner session, and one by `bob`, a maintainer of the repo, wakes none.
+- **Effect:** Whose comments on the remote may start a turn in an idle planner session (trustmybot/tmb#1198). A role on the repository, an owner's included, is not enough: only a listed login counts. Case is ignored. One value holds for the workspace, so a repo's policy does not take it. Which comments wake, and whom: [COMMUNICATION.md](COMMUNICATION.md#a-comment-wakes-a-session). While the list names a login, tmb keeps [reading comments as long as a planner session is open](COMMUNICATION.md#the-listener-stays-while-a-comment-may-wake-a-session)
+- **Example.** `wake_from = ["ann"]`: a new comment by `ann` or `Ann` that mentions the project's account or names a session wakes an idle planner session, and one by `bob`, a maintainer of the repo, wakes none.
 - **Edge case 1.** `wake_from = []`, or no such line: nothing on the remote wakes a session.
-- **Edge case 2, Planned (trustmybot/tmb#1198).** The project's own [`account`](#account) is in the list. It still wakes nobody.
+- **Edge case 2.** The project's own [`account`](#account) is in the list. It still wakes nobody.
 - **Edge case 3.** A wildcard such as `"*"`, a team such as `"octo/core"` or an empty string is no login. Every read of the file is refused, naming the key and its line, until the user fixes it.
+- **Edge case 4.** Someone else with write access to the repository edits a listed login's comment. GitHub does not say who edited it, so list a login only where you trust those who can edit its comments. What it wakes with is [data all the same](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it), never an approval.
 - **Older builds:** a tmb from before this key refuses a config file that holds it, as an unknown setting, so update every tmb on the project first.
 
 ### `attribution`

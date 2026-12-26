@@ -1,7 +1,7 @@
 // `tmb sync`: poll every repo's remote now, at the Human's request (trustmybot/tmb#70). The request
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
-import { activityProbeOf, HOST_ADAPTERS, splitReaderOf } from "../../adapters/index.ts";
+import { activityProbeOf, HOST_ADAPTERS, sessionWakersOf, splitReaderOf } from "../../adapters/index.ts";
 import { counted, openProjectStore, projectRootOf, type RemoteIssueWriter, runningName, withoutKeys } from "../../engine/index.ts";
 import { BACKFILL_KINDS, type BackfillOutcome, type LinkCount, copyPrices, type CopyPricesOptions, declineBackfill, listBackfills, remoteIssueWriter, runBackfill, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
 import { listed, ParsedCommand, parseWithJson, type Runtime, UsageError } from "../program/index.ts";
@@ -65,7 +65,8 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
                             when a session opens, never typed by the user: it waits for the
                             remote's events on the open pull requests of tmb's own work and
                             ends when its lease runs out, its claim is taken, or 24 hours pass.
-                            While wake_from names a login it stays as long as a session is open`;
+                            While wake_from names a login it stays as long as a session is
+                            open, and wakes the sessions such a login's comment is for`;
   }
 
   protected parse(args: readonly string[]): SyncAction {
@@ -163,7 +164,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
     void this.runtime.untilStopped().then(() => stop.abort());
     // What tells an idle session from a closed one, as the tool server is handed it.
     const signs = { activity: activityProbeOf(HOST_ADAPTERS), connections: (projectDir: string) => connectionsOf(this.runtime.updater())(projectDir) };
-    const ended = await runListener(projectRootOf(this.runtime.cwd()), { signs, ...this.options.listener, signal: stop.signal, log: (line) => this.runtime.out(withoutKeys(line)) });
+    const ended = await runListener(projectRootOf(this.runtime.cwd()), { signs, wakers: sessionWakersOf(HOST_ADAPTERS), ...this.options.listener, signal: stop.signal, log: (line) => this.runtime.out(withoutKeys(line)) });
     return ended.end === "no_record" ? 1 : 0;
   }
 }

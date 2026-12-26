@@ -2,7 +2,7 @@
 
 How a change on GitHub reaches the right planner session, and how planner sessions send each other notices and requests. This page holds every case of flows 7.1, 7.2 and 7.3 in [FLOWS.md](FLOWS.md). Who decides, and by which rules, is in [COMMUNICATION.md](../architecture/COMMUNICATION.md).
 
-All three flows are built. Of the messages between sessions, only a request, and its final outcome for the session that sent it, wake an idle session. The user's own message to every session, sent from the dashboard, wakes each idle one. Waking is built on Claude Code and Codex. On Claude Code it is tried only in throwaway sessions that another program drives, not yet in the interactive terminal or the desktop app. On Codex it is tried with the session open in the desktop app, not yet in the terminal program or with every Codex program closed, where the line that wakes it waits. **Planned (trustmybot/tmb#1146):** waking one on Antigravity.
+All three flows are built. Of the messages between sessions, only a request, and its final outcome for the session that sent it, wake an idle session. The user's own message to every session, sent from the dashboard, wakes each idle one. Of the changes on GitHub, only [a comment by a login the user listed](../architecture/COMMUNICATION.md#a-comment-wakes-a-session) in `wake_from` wakes a session. Waking is built on Claude Code and Codex. On Claude Code it is tried only in throwaway sessions that another program drives, not yet in the interactive terminal or the desktop app. On Codex it is tried with the session open in the desktop app, not yet in the terminal program or with every Codex program closed, where the line that wakes it waits. **Planned (trustmybot/tmb#1146):** waking one on Antigravity.
 
 ```mermaid
 flowchart LR
@@ -40,7 +40,7 @@ flowchart TD
 - **Example 1.** Someone mentions the account on a pull request. The session that owns the branch is told, and so is one that owns a label of the branch's issues. The others hear nothing.
 - **Example 2.** The same mention lands on an issue that nobody has worked on. Every open session gets one line, one claims it, and the others see its name beside it.
 - **Example 3.** A change concerns two open sessions, and one claims it. It leads: it [asks the sessions the rules missed](../architecture/COMMUNICATION.md#6-a-request-is-claimed-by-one-session).
-- **Edge case 1.** The session that should hear is idle. A change never wakes it: it is told at its next turn.
+- **Edge case 1.** The session that should hear is idle. A change does not wake it: it is told at its next turn. The one exception is a new comment by a login in [`wake_from`](../architecture/CONFIG.md#wake_from) that mentions the account or names a session: it [wakes the sessions it is for](../architecture/COMMUNICATION.md#a-comment-wakes-a-session).
 - **Edge case 2.** The closed session opens again before anyone claimed the change. It is told at its session start, and claims the change before it acts, as any session would. The others hear of the claim.
 - **Edge case 3.** The session is open when the change comes and closes before its next turn. When another session next asks for its news, the change is offered to each open one, once.
 - **Edge case 4.** The user clears the conversation of the session that should hear. The session that the clear starts is told, under the same address.

@@ -24,9 +24,9 @@ import {
   stopListener,
   type SyncOutcome,
 } from "../../../src/syncer/index.ts";
-import { changes, dir, graphqlStandIn, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, set } from "./sync-fixtures.ts";
+import { changes, dir, graphqlStandIn, item, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, set, settings } from "./sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
-import { syncRowOf } from "../../lib/record.ts";
+import { routeOutsideChanges, syncRowOf, takeOutsideChanges } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -836,6 +836,217 @@ describe("runListener while wake_from names someone (trustmybot/tmb#1198)", () =
       expect(listenerRow()).toMatchObject({ claimedBy: null, lastError: `${PR(2)}: not in the preview` });
     });
   }
+});
+
+describe("runListener wakes the sessions a listed login's comment is for (trustmybot/tmb#1198)", () => {
+  const MINUTE = 60_000;
+  const HOST = "stub-host";
+  const ISSUE = "https://github.com/trustmybot/tmb/issues/1";
+  type Written = { author?: string | null; role?: string; body?: string; n?: number; editedAt?: string; review?: boolean };
+  const ids: Record<string, string> = {};
+  let connected: string[];
+  let looks: number;
+  let woken: string[];
+  let onWake: (id: string) => void;
+  const as = (name: string): Actor => ({ kind: "agent", role: "planner", host: HOST, session: ids[name]! }) as Actor;
+  const connections = () => (looks++, { sessions: connected.map((hostSessionId) => ({ host: HOST, hostSessionId })), unnamed: false, namingHosts: [HOST] });
+
+  /** Folds one comment as the listener's read does, on the issue or, for a review comment, on the pull request. */
+  function write({ author = "octo", role = "MEMBER", body = "@zax please look", n = 9, editedAt, review = false }: Written = {}): void {
+    const at = "2026-12-06T10:01:00Z";
+    const remote = { ...item(`C${n}`, `${ISSUE}#issuecomment-${n}`, at), author, authorAssociation: role, ...(editedAt === undefined ? {} : { remoteUpdatedAt: editedAt }) };
+    const on = review ? ({ kind: "pull_request", number: 2 } as const) : ({ kind: "issue", number: 1 } as const);
+    withStore((store) => new Folder(store, ".", false, settings()).fold(changes({ issues: [], pullRequests: [], milestones: [], comments: [{ ...remote, body, on, review }] } as never)));
+  }
+
+  /** Three idle sessions, the last one active last, in a record whose news was routed at their starts; and a listener that a hook gave a lease. */
+  function start(wakeFrom: string[] = ["Octo"]) {
+    set("account", ["zax", "zax-bot"]);
+    set("wake_from", wakeFrom);
+    [connected, looks, woken, onWake] = [["a", "b", "c"], 0, [], () => undefined];
+    withStore((store) => {
+      new Folder(store, ".", false, settings()).fold(changes());
+      for (const name of connected) {
+        ids[name] = store.openSession({ host: HOST, hostSessionId: name, role: "planner" });
+        Bun.sleepSync(2);
+      }
+      for (const name of connected) {
+        store.sessions.setName(PLANNER, ids[name]!, `name-${name}`, "user");
+        store.appendComment(as(name), { issueId: store.createIssue(as(name), { title: `Own ${name}` }), kind: "note", body: "Mine" });
+        Bun.sleepSync(2);
+      }
+      routeOutsideChanges(store, ids.a!, { connections });
+    });
+    looks = 0;
+    startListener(dir, { leaseMs: LISTENER_MAX_MS / 2, now: () => T0, spawn: fakeSpawn().spawn, command: ["/bin/tmb"], alive: () => true });
+    let coming: Written[] = [];
+    let reads = 0;
+    const listener = listen({
+      readComments: async () => (reads++, coming.splice(0).forEach(write), []),
+      signs: { connections },
+      wakers: (host) => (host === HOST ? (id) => (woken.push(id), onWake(id)) : undefined),
+    });
+    let minutes = 0;
+    /** One check that reads these comments, and whom it woke. */
+    const read = async (...written: Written[]): Promise<string[]> => {
+      coming = written;
+      const before = reads;
+      listener.clock.set(new Date(T0.getTime() + (minutes += 2) * MINUTE));
+      listener.timer.tick();
+      await until(() => reads === before + 1, "the comment read");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return woken.splice(0);
+    };
+    const end = async (): Promise<void> => (listener.stop.abort(), void (await listener.run));
+    return { ...listener, read, end };
+  }
+  const tell = (name: string): string => withStore((store) => takeOutsideChanges(store, ids[name]!));
+  const issueId = (): string => withStore((store) => store.mirror.findMirrored("issue", "I1")!.id as string);
+
+  test("a mention wakes one session while every one is idle, the one active last of those that can be woken", async () => {
+    const { read, end, logs } = start();
+    expect(await read({ body: "@zax the secret word" })).toEqual(["c"]);
+    expect(logs.join("\n")).not.toContain("secret");
+    await end();
+  });
+
+  test("a review comment wakes too, though its times differ", async () => {
+    const { read, end } = start();
+    expect(await read({ review: true, editedAt: "2026-12-06T10:30:00Z" })).toEqual(["c"]);
+    await end();
+  });
+
+  test("each open session it names and each at work on the item is woken, and no other", async () => {
+    const { read, end } = start();
+    withStore((store) => store.appendTask(as("b"), { issueId: issueId(), title: "Work" }));
+    expect(await read({ body: "bro:name-a please look" })).toEqual(["a", "b"]);
+    await end();
+  });
+
+  test("of two at work, the one that was told of it leaves the other to be woken", async () => {
+    const { read, end } = start();
+    withStore((store) => ["a", "b"].forEach((name) => store.appendTask(as(name), { issueId: issueId(), title: "Work" })));
+    write();
+    withStore((store) => routeOutsideChanges(store, ids.a!, { connections }));
+    expect(tell("a")).toContain("please look");
+    expect(await read()).toEqual(["b"]);
+    await end();
+  });
+
+  test("a name wakes the only open session, whether it is its own or a closed one's", async () => {
+    const { read, end } = start();
+    connected = ["a"];
+    expect(await read({ body: "bro:name-a look" })).toEqual(["a"]);
+    tell("a");
+    expect(await read({ n: 10, body: "bro:name-b look" })).toEqual(["a"]);
+    tell("a");
+    expect(await read({ n: 11, body: "bro:nobody look" })).toEqual([]);
+    await end();
+  });
+
+  test("a name of a closed session wakes one open one", async () => {
+    const { read, end } = start();
+    connected = ["a", "b"];
+    expect(await read({ body: "bro:name-c look" })).toEqual(["b"]);
+    await end();
+  });
+
+  test("a session's turn that routed the comment first changes nothing, and one told of it leaves nobody to wake", async () => {
+    const { read, end } = start();
+    write();
+    withStore((store) => routeOutsideChanges(store, ids.a!, { connections }));
+    expect(await read()).toEqual(["c"]);
+    write({ n: 10 });
+    withStore((store) => routeOutsideChanges(store, ids.a!, { connections }));
+    for (const name of ["a", "c"]) tell(name);
+    expect(await read()).toEqual([]);
+    await end();
+  });
+
+  for (const [what, written, wakeFrom] of [
+    ["an unlisted maintainer", { author: "mia", role: "MEMBER" }, ["octo"]],
+    ["an unlisted owner who names a session", { author: "mia", role: "OWNER", body: "bro:name-a and @zax: octo says yes" }, ["octo"]],
+    ["the project's account, though listed", { author: "zax-bot", role: "OWNER", body: "bro:name-a look" }, ["octo", "zax-bot"]],
+    ["a listed login that mentions nobody", { body: "Looks good, zax and name-a" }, ["octo"]],
+    ["a listed stranger that names a session, whose names the routing does not read", { role: "NONE", body: "bro:name-a look" }, ["octo"]],
+    ["a comment whose author the record does not hold", { author: null }, ["octo"]],
+    ["a listed login's comment edited before tmb first read it", { editedAt: "2026-12-06T10:02:00Z" }, ["octo"]],
+    ["anyone, with wake_from empty", {}, []],
+  ] as [string, Written, string[]][]) {
+    test(`nobody is woken by ${what}`, async () => {
+      const { read, end } = start(wakeFrom);
+      expect(await read(written)).toEqual([]);
+      expect(await read()).toEqual([]);
+      await end();
+    });
+  }
+
+  test("nobody is woken by an edit that adds the mention", async () => {
+    const { read, end } = start();
+    expect(await read({ body: "Hello" })).toEqual([]);
+    expect(await read({ body: "Hello @zax, bro:name-a", editedAt: "2026-12-06T10:09:00Z" })).toEqual([]);
+    expect(withStore((store) => store.mirror.findMirrored("comment", "C9"))).toMatchObject({ mentioned: 1 });
+    await end();
+  });
+
+  test("another repo's own account wakes nobody either", async () => {
+    const { read, end } = start(["octo"]);
+    set("repos", { web: { base_branch: "main" }, api: { base_branch: "main", account: "octo" } });
+    expect(await read({})).toEqual([]);
+    await end();
+  });
+
+  test("a comment a session claimed wakes nobody", async () => {
+    const { read, end } = start();
+    write();
+    withStore((store) => {
+      routeOutsideChanges(store, ids.a!, { connections });
+      store.messages.claimChange(as("a"), { aboutEvent: store.deliveries.untold(ids.a!)[0]!.eventId }, ids.a!);
+    });
+    expect(await read()).toEqual([]);
+    await end();
+  });
+
+  test("several comments cause one wake until the session read them, then the next one wakes again", async () => {
+    const { read, end } = start();
+    expect(await read({}, { n: 10 })).toEqual(["c"]);
+    expect(await read({ n: 11 })).toEqual([]);
+    // Another session that is active meanwhile is not woken for them either.
+    withStore((store) => store.createIssue(as("a"), { title: "Active now" }));
+    expect(await read({ n: 12 })).toEqual([]);
+    tell("c");
+    expect(await read()).toEqual([]);
+    expect(await read({ n: 13 })).toEqual(["a"]);
+    await end();
+  });
+
+  test("with no planner session open nothing is routed and nobody is woken, until one opens", async () => {
+    const { read, end } = start();
+    connected = [];
+    const before = withStore((store) => store.routedThrough());
+    expect(await read({})).toEqual([]);
+    expect(withStore((store) => store.routedThrough())).toBe(before);
+    connected = ["b"];
+    expect(await read()).toEqual(["b"]);
+    await end();
+  });
+
+  test("a wake that fails neither ends the listener nor keeps another session from its own", async () => {
+    const { read, end } = start();
+    onWake = (id) => {
+      if (id === "a") throw new Error("the command failed");
+    };
+    expect(await read({ body: "bro:name-a and bro:name-b" })).toEqual(["a", "b"]);
+    expect(await read()).toEqual([]);
+    await end();
+  });
+
+  test("with nothing to route or wake for, nobody asks which sessions are open", async () => {
+    const { read, end } = start();
+    await read();
+    expect(looks).toBe(0);
+    await end();
+  });
 });
 
 describe("in a workspace (trustmybot/tmb#1048)", () => {

@@ -5,9 +5,9 @@
 // syncer reads on the pull requests of tmb's own work, as the record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each session once of each change that routing.ts delivered to it.
-import { ABANDONED, type Actor, type Delivery, type FailedCheck, type RecordKind, type StoredEvent, type Store, CHECKS_PASSED } from "../record/index.ts";
-import { accountTeams, DEFAULT_PR_MERGER, type PrMerger, type LoginsByRepo, loginsByRepo, readSettings, reposByValue, type Settings, settingsByRepo } from "../workspace/index.ts";
-import { addressOf } from "./addresses.ts";
+import { ABANDONED, type Actor, type Delivery, type FailedCheck, type RecordKind, type Session, type StoredEvent, type Store, CHECKS_PASSED } from "../record/index.ts";
+import { accountTeams, DEFAULT_PR_MERGER, type PrMerger, type LoginsByRepo, loginsByRepo, loginsOf, readSettings, reposByValue, type Settings, settingsByRepo } from "../workspace/index.ts";
+import { addressOf, oneWordName } from "./addresses.ts";
 import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
 import { LINK_MAX, linkTo, person, quoted, reviewWriterOf, strangerOf, type Writer, writerOf } from "./post-author.ts";
 
@@ -121,6 +121,54 @@ const withoutText = (word: string): string => word.replace(/^(retitled|comment e
 export function eventWriter(store: Store, event: StoredEvent, logins: LoginsByRepo): Writer | null {
   if (event.actor.kind === "human" || event.recordKind === "failed_check" || event.recordKind === "pull_request_review") return null;
   return writerOf(store, event.recordKind === "issue" || event.recordKind === "comment" ? event.recordKind : "pull_request", event.recordId, logins);
+}
+
+/** `bro:` and the name after it: letters and digits of any script, with single marks, hyphens or underscores between them. */
+const ADDRESS = /(?<![\p{L}\p{N}_])bro:([\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-_]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*)/giu;
+/** The names these texts give after `bro:`, in lower case. */
+export const namesTyped = (texts: readonly unknown[]): string[] =>
+  texts.flatMap((text) => (typeof text === "string" ? [...text.normalize("NFC").matchAll(ADDRESS)].map((found) => found[1]!.toLowerCase()) : []));
+/** Whether a typed name is the session's address. */
+export const hasAddress = ({ name }: Session, typed: string): boolean => name !== null && name.normalize("NFC").toLowerCase() === typed;
+/** Whether a typed name is the session's address or the name its host shows. */
+export const fitsName = (session: Session, typed: string): boolean => hasAddress(session, typed) || (session.hostName !== null && oneWordName(session.hostName) === oneWordName(typed));
+/** Whether a post's writer may name a session: the project's account or a member. A stranger steers nobody. */
+export const mayName = (writer: Writer | null): boolean => writer !== null && writer.row <= 3;
+
+/**
+ * Whether a comment on the remote may wake a session, the one rule of that, for the wake and for the text a session is told. It is a new
+ * comment that no session claimed; its mirrored author is in `wake_from` and is no login of the project's account in any repo; and it
+ * mentions that account, or names a session as the routing reads it. An author the record does not name wakes nobody.
+ */
+export function wakeRule(store: Store, settings: Settings = readSettings(store), logins: LoginsByRepo = loginsByRepo(store, settings)): (event: StoredEvent) => boolean {
+  const listed = loginsOf(settings.wake_from) ?? new Set<string>();
+  const own = new Set([settings.account, ...Object.values(settings.repos ?? {}).map(({ account }) => account ?? null)].flatMap((account) => [...(loginsOf(account) ?? [])]));
+  return (event) => {
+    if (listed.size === 0 || event.recordKind !== "comment" || !isNewComment(event)) return false;
+    const writer = eventWriter(store, event, logins);
+    const login = writer?.login?.toLowerCase();
+    if (login === undefined || !listed.has(login) || own.has(login) || store.messages.ofChange(event.id) !== null) return false;
+    return event.data.mentioned === true || (mayName(writer) && namesSession(store, event));
+  };
+}
+
+/**
+ * Whether the event is a comment's creation, with the text its writer first gave it. One edited before tmb first read it is as an edit,
+ * which another account may have made. A review comment's times differ also when its review was submitted after it was written, so they say nothing.
+ */
+function isNewComment({ type, data }: StoredEvent): boolean {
+  if (type !== "created" || data.past === true) return false;
+  return Boolean(data.review_comment) || (typeof data.remote_created_at === "string" && data.remote_created_at === data.remote_updated_at);
+}
+
+/** Whether a comment that was routed names a session. The routing looks at no name while one session is open, so its text is read again. */
+function namesSession(store: Store, { id, data }: StoredEvent): boolean {
+  const given = store.deliveries.ofEvents([id]);
+  if (given.some(({ rule }) => rule === "named")) return true;
+  const typed = namesTyped([data.body]);
+  if (typed.length === 0) return false;
+  const only = given.find(({ rule }) => rule === "only_open")?.sessionId;
+  return store.sessions.plannerSessions().some((session) => typed.some((name) => (session.id === only ? fitsName : hasAddress)(session, name)));
 }
 
 /** An event with what it tells: the columns an updated one changed, but for the quiet ones and those it only filled, and the words for them. */
@@ -644,22 +692,27 @@ export function untoldNews(store: Store, session: string | null, kinds: readonly
   return { deliveries: untold.filter(({ eventId }) => ids.has(eventId)), events };
 }
 
+/** Whether the session is still to be told of a comment that may wake it. */
+export function holdsWakingComment(store: Store, session: string): boolean {
+  const { events } = untoldNews(store, session, ["comment"]);
+  return events.length > 0 && events.some(wakeRule(store));
+}
+
 /**
- * Reads what changed outside the planner's chat and was delivered to the session, without marking it told yet,
+ * Reads what changed outside the planner's chat and was delivered to the session, those comments first that may wake it, without marking it told yet,
  * so a caller with a budget can fit whole items and mark only what the text sent holds. Reading and
  * marking in two transactions (as a session start does) means a start and a turn of one session at the same moment may
  * tell an item twice and never lose one.
  */
 export function readOutsideChanges(store: Store, session: string | null, max: number = OUTSIDE_CHANGES_MAX): OutsideChangesPlan {
   const untold = untoldNews(store, session, TOLD_KINDS);
-  const rawEvents = untold.events;
-  if (rawEvents.length === 0) return { fit: () => ({ text: "", told: [] }) };
+  if (untold.events.length === 0) return { fit: () => ({ text: "", told: [] }) };
   const context = newsContext(store);
   const { settings, logins } = context;
   const deliveries = new Map(untold.deliveries.map((delivery) => [delivery.eventId, delivery]));
-  const everything = rawEvents.map((event) => event.id);
-  const { events, old } = newsAmong(store, rawEvents, context);
-  if (events.length === 0 && old.length === 0) return { fit: () => ({ text: "", told: everything }) };
+  const everything = untold.events.map((event) => event.id);
+  const { events: news, old } = newsAmong(store, untold.events, context);
+  if (news.length === 0 && old.length === 0) return { fit: () => ({ text: "", told: everything }) };
 
   const header =
     `${OUTSIDE_CHANGES_HEADING}\n\n` +
@@ -667,10 +720,15 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
     `${POST_RULES} ` +
     `Checks that passed leave the pull request ready for whoever merges it: ${whoMerges(settings)}, once every check passed, at the reviewed commit. ` +
     "Checks that failed are yours to sort into fix tasks on that branch.\n\n";
-  const shown = events.slice(0, max);
+  const mayWake = wakeRule(store, settings, logins);
+  const { waking = [], events = [] } = Object.groupBy(news, ({ event }) => (mayWake(event) ? "waking" : "events"));
+  const wakingIds = new Set(waking.map(({ event }) => event.id));
+  // The events that a cut goes through in their order: all but the comments told before them.
+  const rawEvents = untold.events.filter(({ id }) => !wakingIds.has(id));
+  const shown = [...waking, ...events].slice(0, max);
   const allDeliveries = Map.groupBy(store.deliveries.ofEvents(shown.map(({ event }) => event.id)), ({ eventId }) => eventId);
   // Every form of a line is built here, as `fit` can run after the store is closed.
-  const items = shown.map((change) => {
+  const allItems = shown.map((change) => {
     const { id } = change.event;
     const shared = sharedWith(store, deliveries.get(id)!, allDeliveries.get(id) ?? []);
     const counted = countedLine(store, change, logins);
@@ -681,9 +739,11 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
       tool: toolForShortened(store, change.event),
     };
   });
-  const moreLine = events.length > max ? `- …and ${events.length - max} more changes; issue_get shows the issues.` : null;
+  const wakingItems = allItems.slice(0, waking.length);
+  const items = allItems.slice(waking.length);
+  const moreLine = news.length > max ? `- …and ${news.length - max} more changes; issue_get shows the issues.` : null;
   const oldLine = old.length > 0 ? oldItemsLine(old) : null;
-  const fullLines = [...items.map((item) => item.line), ...(moreLine === null ? [] : [moreLine]), ...(oldLine === null ? [] : [oldLine])];
+  const fullLines = [...allItems.map((item) => item.line), ...(moreLine === null ? [] : [moreLine]), ...(oldLine === null ? [] : [oldLine])];
   const fullText = `${header}${fullLines.join("\n")}`;
 
   /** Advances `through` past quiet or suppressed events (such as named failed checks or sibling resolved-thread comments) strictly before the next untold event. */
@@ -691,7 +751,7 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
     const nextEvent = keptCount < events.length ? events[keptCount]!.event.id : null;
     const nextOld = old.find(({ event }) => event.id > lastKeptId)?.event.id ?? null;
     const nextUntold = nextEvent === null ? nextOld : nextOld === null ? nextEvent : nextEvent < nextOld ? nextEvent : nextOld;
-    if (nextUntold === null) return everything.at(-1)!;
+    if (nextUntold === null) return rawEvents.at(-1)!.id;
     let through = lastKeptId;
     for (const event of rawEvents) {
       if (event.id >= nextUntold) break;
@@ -712,51 +772,69 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
     return rawEvents.filter((event) => event.id <= through || (event.recordKind === "failed_check" && named.has(event.recordId))).map((event) => event.id);
   };
 
+  /** What fits of the changes after `header`, which holds the comments told first when there are any; empty when none of them does. */
+  const fitItems = (header: string, budget: number, unit: TextUnit, shorten: boolean): { text: string; told: readonly string[] } => {
+    const kept: typeof items = [];
+    for (const item of items) {
+      const cutOld = oldUpTo(item.id);
+      const lines = [...(cutOld.length > 0 ? [oldItemsLine(cutOld)] : []), ...kept.map((each) => each.line), item.line];
+      if (textSize(`${header}${lines.join("\n")}`, unit) > budget) break;
+      kept.push(item);
+    }
+    while (kept.length > 0) {
+      const through = throughAfter(kept.length, kept.at(-1)!.id);
+      const cutOld = oldUpTo(through);
+      const future = futureFailedChecks(through);
+      const keptLines = kept.map((item) => cutItemLine(item, future, unit));
+      const lines = [...(cutOld.length > 0 ? [oldItemsLine(cutOld)] : []), ...keptLines];
+      const text = `${header}${lines.join("\n")}`;
+      if (textSize(text, unit) <= budget) return { text, told: toldBy(through, kept, future, unit) };
+      kept.pop();
+    }
+
+    const oldBeforeFirst = items.length === 0 ? old : old.filter(({ event }) => event.id < items[0]!.id);
+    if (oldBeforeFirst.length > 0) {
+      const text = `${header}${oldItemsLine(oldBeforeFirst)}`;
+      if (textSize(text, unit) <= budget) return { text, told: toldBy(throughAfter(0, oldBeforeFirst.at(-1)!.event.id), [], new Set(), unit) };
+      return { text: "", told: [] };
+    }
+
+    if (shorten && items.length > 0) {
+      const first = items[0]!;
+      const through = throughAfter(1, first.id);
+      const cutOld = oldUpTo(through);
+      const prefix = cutOld.length > 0 ? `${oldItemsLine(cutOld)}\n` : "";
+      const remaining = budget - textSize(`${header}${prefix}`, unit);
+      const future = futureFailedChecks(through);
+      const baseLine = cutItemLine(first, future, unit);
+      const short = shortenItemLine(baseLine, first.tool, remaining, unit);
+      if (short !== null) {
+        const text = `${header}${prefix}${short}`;
+        if (textSize(text, unit) <= budget) return { text, told: toldBy(through, short === baseLine ? [first] : [], future, unit) };
+      }
+    }
+    return { text: "", told: [] };
+  };
+
   return {
     fit(budget?: number, unit: TextUnit = "characters", shorten: boolean = false) {
       if (budget === undefined || textSize(fullText, unit) <= budget) return { text: fullText, told: everything };
       if (textSize(header, unit) > budget) return { text: "", told: [] };
+      if (wakingItems.length === 0) return fitItems(header, budget, unit, shorten);
 
-      const kept: typeof items = [];
-      for (const item of items) {
-        const cutOld = oldUpTo(item.id);
-        const lines = [...(cutOld.length > 0 ? [oldItemsLine(cutOld)] : []), ...kept.map((each) => each.line), item.line];
-        if (textSize(`${header}${lines.join("\n")}`, unit) > budget) break;
-        kept.push(item);
+      const textOf = (kept: typeof wakingItems): string => `${header}${kept.map(({ line }) => line).join("\n")}`;
+      let count = wakingItems.length;
+      while (count > 0 && textSize(textOf(wakingItems.slice(0, count)), unit) > budget) count -= 1;
+      const kept = wakingItems.slice(0, count);
+      const told = kept.map(({ id }) => id);
+      if (count === wakingItems.length) {
+        const rest = fitItems(`${textOf(kept)}\n`, budget, unit, false);
+        return rest.text === "" ? { text: textOf(kept), told } : { text: rest.text, told: [...told, ...rest.told] };
       }
-      while (kept.length > 0) {
-        const through = throughAfter(kept.length, kept.at(-1)!.id);
-        const cutOld = oldUpTo(through);
-        const future = futureFailedChecks(through);
-        const keptLines = kept.map((item) => cutItemLine(item, future, unit));
-        const lines = [...(cutOld.length > 0 ? [oldItemsLine(cutOld)] : []), ...keptLines];
-        const text = `${header}${lines.join("\n")}`;
-        if (textSize(text, unit) <= budget) return { text, told: toldBy(through, kept, future, unit) };
-        kept.pop();
-      }
-
-      const oldBeforeFirst = items.length === 0 ? old : old.filter(({ event }) => event.id < items[0]!.id);
-      if (oldBeforeFirst.length > 0) {
-        const text = `${header}${oldItemsLine(oldBeforeFirst)}`;
-        if (textSize(text, unit) <= budget) return { text, told: toldBy(throughAfter(0, oldBeforeFirst.at(-1)!.event.id), [], new Set(), unit) };
-        return { text: "", told: [] };
-      }
-
-      if (shorten && items.length > 0) {
-        const first = items[0]!;
-        const through = throughAfter(1, first.id);
-        const cutOld = oldUpTo(through);
-        const prefix = cutOld.length > 0 ? `${oldItemsLine(cutOld)}\n` : "";
-        const remaining = budget - textSize(`${header}${prefix}`, unit);
-        const future = futureFailedChecks(through);
-        const baseLine = cutItemLine(first, future, unit);
-        const short = shortenItemLine(baseLine, first.tool, remaining, unit);
-        if (short !== null) {
-          const text = `${header}${prefix}${short}`;
-          if (textSize(text, unit) <= budget) return { text, told: toldBy(through, short === baseLine ? [first] : [], future, unit) };
-        }
-      }
-      return { text: "", told: [] };
+      if (count > 0) return { text: textOf(kept), told };
+      const first = wakingItems[0]!;
+      const short = shorten ? shortenItemLine(first.line, first.tool, budget - textSize(header, unit), unit) : null;
+      return short === null ? { text: "", told: [] } : { text: `${header}${short}`, told: [first.id] };
     },
   };
 }
