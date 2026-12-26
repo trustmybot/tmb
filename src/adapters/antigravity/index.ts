@@ -20,6 +20,7 @@ import {
   HOST_COMMAND,
   HOST_ID,
   HOST_NAME,
+  MODEL_ALIASES,
   MODEL_FAMILY,
   LISTENER_LEASE_MS,
   MARKERS,
@@ -33,7 +34,7 @@ import { AntigravityRunReader } from "./run-stream.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
-registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, takesNoEffort: true });
+registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, takesNoEffort: true, isFullModelId: (model) => !MODEL_ALIASES.has(model) });
 registerCommandPair(HOST_ID, commandPair);
 
 /** tmb's mark on agy's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */

@@ -123,7 +123,7 @@ describe("tool server", () => {
     } finally {
       await planner.close();
     }
-    const client = await connect(project, host, { TMB_START_LINE: line, TMB_START_ID: `start-${role}`, TMB_START_MODEL: model });
+    const client = await connect(project, host, { TMB_START_LINE: line, TMB_START_ID: `start-${role}`, TMB_START_MODEL: model, TMB_START_LOCAL: "1" });
     try {
       const note = await callAnswer(client, "issue_note", { issue_id: issueId, kind: "note", body: "From local role", role });
       expect(note.author).toBe(`planner (${family})`);

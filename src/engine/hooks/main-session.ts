@@ -11,8 +11,8 @@ import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, 
 import { decideClaimed, decideOn, startLineInRecord, startLineRole } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
-/** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), and for a local server start the model and optional effort asked for. */
-export type RoleStart = { readonly line: string; readonly id: string; readonly requestedModel?: string; readonly effort?: string };
+/** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), the model and effort asked for this start alone, and `local` when a local server serves its model. */
+export type RoleStart = { readonly line: string; readonly id: string; readonly requestedModel?: string; readonly effort?: string; readonly local?: true };
 /**
  * The main session an event came from: its host, the host's own id for it, the folder it works in, and the start its environment names,
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
@@ -142,8 +142,9 @@ function judged(store: Store, session: MainSession, { prompt, requestedModel, ru
   const start = ownStart(store, session);
   const action = start?.line ?? prompt;
   if (host === undefined || hostSessionId === undefined || action === undefined) return { claimed: false };
-  // A local server start carries its asked model and effort (or none) in the environment, winning over the prompt, setting and role header.
-  const asked = start?.requestedModel !== undefined ? { requestedModel: start.requestedModel, effort: start.effort ?? null } : { requestedModel };
+  // A start that names a model or an effort for itself alone carries them in the environment, winning over the prompt, setting and role header.
+  const named = start?.requestedModel !== undefined || start?.effort !== undefined;
+  const asked = named ? { requestedModel: start.requestedModel ?? requestedModel, effort: start.effort ?? null } : { requestedModel };
   const answer = decideOn(store, { type: "main-agent-prompt", projectDir, host, hostSessionId, role: MAIN_AGENT, action, folder, ...asked, runner, cost, ...(start === null ? {} : { startId: start.id }) });
   return { claimed: answer.decision === "allow" && answer.claimed === true, reason: answer.reason };
 }
@@ -163,7 +164,7 @@ function openOwnSession(store: Store, session: MainSession): void {
   try {
     if (host === undefined || hostSessionId === undefined) return;
     store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), launchFolder: launchFolderOf(session), billing: billingOf(store, host), ...startedIn(store, session) });
-    if (session.localSession !== undefined || ownStart(store, session)?.requestedModel !== undefined) saveProvider(store, session, LOCAL_PROVIDER);
+    if (session.localSession !== undefined || ownStart(store, session)?.local === true) saveProvider(store, session, LOCAL_PROVIDER);
   } catch {
     // The claim below opens the row itself.
   }
@@ -227,7 +228,7 @@ export function recordTurnUsage(session: MainSession, cost: ModelUsage[] | null 
   const { projectDir, host, hostSessionId } = session;
   const recordedCost = localCostOf(cost, session.localSession);
   onRecord(projectDir, undefined, (store) => {
-    if (session.localSession !== undefined || ownStart(store, session)?.requestedModel !== undefined) saveProvider(store, session, LOCAL_PROVIDER);
+    if (session.localSession !== undefined || ownStart(store, session)?.local === true) saveProvider(store, session, LOCAL_PROVIDER);
     if (!idle) return saveTurnUsage(store, session, recordedCost);
     if (host !== undefined && hostSessionId !== undefined) store.endSessionTurn(host, hostSessionId, runOf(store, session) === null ? recordedCost : null);
   });
