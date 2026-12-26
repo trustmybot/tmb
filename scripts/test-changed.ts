@@ -1,4 +1,4 @@
-// The tests of the modules a change touches, for a pull request and for a lane:
+// The tests of the modules a change touches, for a review, a merge queue group and a lane:
 //
 //   bun run test:changed <base ref>
 //   bun run test:changed <base> <tip> [--deep] [--report <path>]
@@ -23,8 +23,9 @@
 // checkout of either commit reports the same tests. --report writes their JUnit XML report,
 // where a test file that did not load stands as a failing test, named the same way whatever bun's version.
 //
-// --deep, which takes both commits, adds all of tests/integration and tests/workflow, which start a
-// built tmb, so no import narrows them. All are in the one run and report.
+// --deep, which takes both commits, runs all of tests/integration and tests/workflow and nothing else.
+// They start a built tmb, so no import narrows them. A deep review runs the command without --deep
+// first, then this one, so the two share no test file.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -377,9 +378,9 @@ function importsNamed(file: string): string[] {
   });
 }
 
-/** The test files that `changes` reach, tests/lint's included and, when `deep`, those --deep adds, read from `tree`, a checkout of the tip. `--changed` compares with the checked-out files, so the narrowing is done here. */
-function testsReached(changes: Change[], tree: string, deep: boolean): string[] {
-  const always = ["tests/lint", ...(deep ? DEEP_LAYERS : [])].flatMap((folder) => testFiles(folder, tree));
+/** The test files that `changes` reach, tests/lint's included, read from `tree`, a checkout of the tip. `--changed` compares with the checked-out files, so the narrowing is done here. */
+function testsReached(changes: Change[], tree: string): string[] {
+  const always = testFiles("tests/lint", tree);
   const reason = reasonForAll(changes, tree);
   if (reason) {
     console.log(`test:changed: running all of ${UNIT}: ${reason}.`);
@@ -394,7 +395,7 @@ function testsReached(changes: Change[], tree: string, deep: boolean): string[] 
   return [...new Set([...always, ...near, ...all])];
 }
 
-/** The tests that the change from `base` to `tip` reaches, picked from the files of `tip` whatever is checked out. */
+/** The tests that the change from `base` to `tip` reaches or, when `deep`, those of the deep layers, picked from the files of `tip` whatever is checked out. */
 function testsBetween(base: string, tip: string, root: string, deep: boolean): string[] {
   // The real path, as imports resolve to it.
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-test-changed-tip-")));
@@ -404,7 +405,8 @@ function testsBetween(base: string, tip: string, root: string, deep: boolean): s
     const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, "index") };
     git(["read-tree", tip], root, env);
     git(["checkout-index", "--all", `--prefix=${tree}/`], root, env);
-    return testsReached(changesBetween([base, tip], root), tree, deep).sort();
+    const files = deep ? DEEP_LAYERS.flatMap((folder) => testFiles(folder, tree)) : testsReached(changesBetween([base, tip], root), tree);
+    return files.sort();
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -479,7 +481,7 @@ if (tip) {
   requireCommit(tip, "tip", root);
   const reached = testsBetween(git(["merge-base", base, tip], root).trim(), tip, root, deep);
   const there = reached.filter((file) => existsSync(path.join(root, file)));
-  console.log(`test:changed: the change from ${base} to ${tip} reaches ${reached.length} test files, and ${there.length} of them are in this checkout.`);
+  console.log(`test:changed: ${deep ? `${DEEP_LAYERS.join(" and ")} hold` : `the change from ${base} to ${tip} reaches`} ${reached.length} test files, and ${there.length} of them are in this checkout.`);
   const target = report && path.resolve(root, report);
   if (target) {
     mkdirSync(path.dirname(target), { recursive: true });
