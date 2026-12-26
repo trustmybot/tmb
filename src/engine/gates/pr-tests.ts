@@ -5,8 +5,9 @@
 // command as it ran and report (the tip's when nothing regressed), so a command that names neither commit runs once on
 // the base for every tip held on it; one that names `{tip}` runs there again for each tip. Calls that overlap share a run (suite-runs.ts).
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { FAILURE_NAME_CHARS_MAX } from "../record/index.ts";
 import type { TestSuite } from "../workspace/index.ts";
 import { runCheck } from "./checks.ts";
 import { markCompared, runOnce, uncomparedRun, writeWhole } from "./suite-runs.ts";
@@ -200,10 +201,13 @@ export async function runTestSuite(prTests: TestSuite, folder: string, timeoutMs
   }
 }
 
-/** The file that keeps the outcomes for one commit and suite, under `folder`, tmb's own folder. One command may write several reports. */
+/** Where the outcomes are kept, under `folder`, tmb's own folder. */
+const outcomesFolder = (folder: string): string => path.join(folder, "pr-tests");
+
+/** The file that keeps the outcomes for one commit and suite. One command may write several reports. */
 function outcomesFile(folder: string, base: string, { command, report }: TestSuite): string {
   const suiteHash = createHash("sha256").update(JSON.stringify([command, report])).digest("hex").slice(0, 16);
-  return path.join(folder, "pr-tests", `${base}-${suiteHash}.json`);
+  return path.join(outcomesFolder(folder), `${base}-${suiteHash}.json`);
 }
 
 /** The outcomes kept for the commit `base` and `suite`, its command as it ran, or null when none are kept or the file is unreadable. */
@@ -224,6 +228,43 @@ export function keptOutcomes(folder: string, base: string, suite: TestSuite): Te
 /** Keeps the outcomes for the commit `base` and `suite`, its command as it ran; written whole, through a temp file. */
 export function keepOutcomes(folder: string, base: string, suite: TestSuite, { outcomes, origins, exitedZero }: TestReport): void {
   writeWhole(outcomesFile(folder, base, suite), { base, command: suite.command, report: suite.report, outcomes, origins: origins ?? {}, exitedZero: exitedZero === true });
+}
+
+/** The outcomes of every result kept for `commit`, whatever suite gave it, one the project no longer sets included; empty when none is kept. */
+export function keptOutcomesAt(folder: string, commit: string): TestOutcomes[] {
+  const kept = outcomesFolder(folder);
+  if (!existsSync(kept)) return [];
+  return readdirSync(kept)
+    .filter((file) => file.startsWith(`${commit}-`) && file.endsWith(".json"))
+    .flatMap((file) => {
+      try {
+        const { outcomes } = JSON.parse(readFileSync(path.join(kept, file), "utf8")) as { outcomes?: unknown };
+        return typeof outcomes === "object" && outcomes !== null ? [outcomes as TestOutcomes] : [];
+      } catch {
+        return [];
+      }
+    });
+}
+
+/** How a test named elsewhere ended in kept results; `not_known` when tests of that name ended differently. */
+export type NamedOutcome = TestOutcome | "not_in_run" | "not_known";
+
+/**
+ * How each of `names` ended in `results`. A name may lack what a report puts in front of it, such as the test's file, so
+ * a test matches when its key is the name or ends with it after a " > ". A name as long as the record keeps may be cut, so it
+ * matches a longer one that goes on from there too.
+ */
+export function outcomesOfNames(results: readonly TestOutcomes[], names: readonly string[]): Map<string, NamedOutcome> {
+  // A log's names come on one line, each run of white space as one space.
+  const tests = results.flatMap((outcomes) => Object.entries(outcomes)).map(([key, outcome]) => [key.replace(/\s+/g, " ").trim(), outcome] as const);
+  return new Map(
+    names.map((name) => {
+      const mayBeCut = Array.from(name).length >= FAILURE_NAME_CHARS_MAX;
+      const isNamed = (key: string) => (mayBeCut ? key.startsWith(name) || key.includes(` > ${name}`) : key === name || key.endsWith(` > ${name}`));
+      const found = new Set(tests.filter(([key]) => isNamed(key)).map(([, outcome]) => outcome));
+      return [name, found.size > 1 ? "not_known" : ([...found][0] ?? "not_in_run")];
+    }),
+  );
 }
 
 /** The comparison's result: the regressed tests, or why tmb could not compare at which commit. */
