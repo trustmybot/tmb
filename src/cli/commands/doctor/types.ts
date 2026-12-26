@@ -9,12 +9,36 @@ export type { DoctorEnv };
 export type Status = "ok" | "warn" | "fail";
 export type Scope = "machine" | "project";
 
+/** What a fix came to: what it did, or why it left everything as it was. */
+export type FixOutcome = string | { kept: string };
+
 /**
- * How a finding is fixed. `say` is the command or the step, as the Human reads it. `apply`, when
- * set, is what `tmb doctor --fix` does after the Human's yes to `ask` (or without asking when
- * `confirm` is `false`, for fixes that delete nothing); it returns what it did.
+ * A fix `tmb doctor --fix` does itself. `say` is the command or the step, as the Human reads it.
+ * `apply` runs after the Human's yes to `ask`, or without asking when `confirm` is `false`, for
+ * fixes that delete nothing.
  */
-export type Fix = { say: string; ask?: string; confirm?: boolean; apply?: () => string | Promise<string> };
+export type DoableFix = {
+  say: string;
+  ask?: string;
+  confirm?: boolean;
+  apply: () => FixOutcome | Promise<FixOutcome>;
+  /** What it is about in a word, such as a build's version: with the check's name, the fix's name in a plan. */
+  about: string;
+  /** The same told apart from any other fix, for when two share `about`. */
+  aboutWhole?: string;
+  /** The fix as an option of a plan: a few words, then what applying it does. */
+  label: string;
+  detail: string;
+  /** The place it changes. */
+  where: string;
+  /** Everything it deletes or changes, so a plan made before that changed is stale. */
+  touches: readonly string[];
+  /** It moves or rewrites the project's record, which no process that holds the record open may do. */
+  rewritesRecord?: true;
+};
+/** A fix only told: the step someone else takes. */
+type ToldFix = { say: string } & { [key in Exclude<keyof DoableFix, "say">]?: undefined };
+export type Fix = DoableFix | ToldFix;
 
 export type Finding = {
   /** The check's name, the same for every finding it gives. */

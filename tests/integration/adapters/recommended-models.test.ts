@@ -17,6 +17,7 @@ import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import { onboardAnswer, onboardQuestions } from "../../../src/engine/tools/handlers/index.ts";
 import { type HostRoleModels, type Question, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { questionsAsGiven } from "../../lib/questions-as-given.ts";
 import { openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -212,7 +213,7 @@ describe("the worker's and the reviewer's model at onboarding", () => {
     test(`${id}: asks both, the default first, recommended and stored after init, and stores the answer under that host`, async () => {
       await init(IDS);
       const planner: Actor = { kind: "agent", role: "planner", host: id };
-      const on = { projectDir: project, modelAdvice: adapterById(id).recommendModels, host: id };
+      const on = { projectDir: project, modelAdvice: adapterById(id).recommendModels, host: id, questionUi: questionsAsGiven };
       const asked = async () => ((await onboardQuestions(store, planner, {}, on)).ask as Question[]).filter((question) => question.id.startsWith("role_model:"));
       const questions = await asked();
       expect(questions.map((question) => question.id)).toEqual(["role_model:worker", "role_model:reviewer"]);
@@ -234,7 +235,7 @@ describe("the worker's and the reviewer's model at onboarding", () => {
 
   test("a stored pair no longer offered is offered as the model set now", async () => {
     writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: { model: "claude-opus-5-5", effort: "medium" } } });
-    const [worker] = ((await onboardQuestions(store, PLANNER, {}, { projectDir: project, modelAdvice: adapter.recommendModels, host: adapter.id })).ask as Question[]).filter((question) => question.id === "role_model:worker");
+    const [worker] = ((await onboardQuestions(store, PLANNER, {}, { projectDir: project, modelAdvice: adapter.recommendModels, host: adapter.id, questionUi: questionsAsGiven })).ask as Question[]).filter((question) => question.id === "role_model:worker");
     expect(worker!.options.slice(0, 2)).toMatchObject([{ value: "claude-opus-5-6:medium", recommended: true }, { value: "claude-opus-5-5:medium", detail: "The model set now", stored: true }]);
   });
 });

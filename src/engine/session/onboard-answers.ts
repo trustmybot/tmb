@@ -28,6 +28,8 @@ export function checkOnboardAnswer(question: Question, given: unknown): Answer {
     if (kind === "base_branch") return validateSetting("base_branch", answer);
     if (kind === "checks") return validateSetting("checks", answer);
     if (kind === "shared_folders") return validateSetting("shared_folders", answer);
+    // A number of a text this session did not show, whose option is not known here: no model is named so.
+    if (kind === "role_model" && /^\d+$/.test(answer as string)) throw refusedAnswer(question);
     if (kind === "role_model") return answer === HOST_DEFAULT_MODEL ? HOST_DEFAULT_MODEL : roleModelText(parseRoleModel(answer as string));
   } catch (error) {
     if (error instanceof SettingError) throw kind === "account" ? refusedAnswer(question, NO_LOGIN) : refusedAnswer(question);

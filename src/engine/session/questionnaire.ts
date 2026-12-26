@@ -95,6 +95,11 @@ function optionOf({ options }: Question, text: string): QuestionOption | undefin
   );
 }
 
+/** Whether a text is an option's value or label. */
+export function namesOption(question: Question, text: string): boolean {
+  return optionOf(question, text) !== undefined;
+}
+
 /**
  * The refusal of an answer: `problem` with the question, then the answers it takes. It repeats nothing
  * given, on any card, as a key can be pasted into each (trustmybot/tmb#838).

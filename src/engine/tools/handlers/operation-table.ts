@@ -5,6 +5,7 @@ import { runningName } from "../../platform/index.ts";
 import { type Permission, requirePermission } from "../../gates/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
+import * as commandPlans from "./command-plans.ts";
 import * as codeSearch from "./code-search.ts";
 import * as docs from "./docs.ts";
 import * as feature from "./features.ts";
@@ -376,6 +377,24 @@ const DEFINITIONS = {
     inputSchema: onboard.onboardAnswerSchema,
     run: onboard.onboardAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },
+  },
+  command_plan: {
+    title: "Read a command's plan",
+    permission: "command.apply",
+    description:
+      "Read what a tmb command that asks would do now, and its questions laid out to show the user; changes nothing. Use it when the user asks to fix what tmb doctor found; then command_apply.",
+    inputSchema: commandPlans.commandPlanSchema,
+    run: commandPlans.commandPlanRead,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  command_apply: {
+    title: "Apply a command's plan",
+    permission: "command.apply",
+    description:
+      "Apply the user's answers to a command_plan: all, or none when one is wrong or the state moved, which gives the new plan. Use it once the user has answered. Only the user's answers, never yours.",
+    inputSchema: commandPlans.commandApplySchema,
+    run: commandPlans.commandApply,
+    annotations: { readOnlyHint: false, openWorldHint: true },
   },
   team_role_list: {
     title: "List the team's roles",

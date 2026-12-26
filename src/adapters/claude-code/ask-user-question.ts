@@ -59,16 +59,18 @@ function textOf(question: Question, part: number, parts: number): string {
 /** A question as card questions: one, or several when it has more options than a card question holds. */
 function partsOf(question: Question): Part[] {
   const { maxOptions, minOptions } = ASK_TOOL;
-  // A part of a split pick-one question, and a question with one option, carries the "none of these" option.
   const split = question.options.length > maxOptions;
-  const padded = (split && question.kind !== "pick_several") || question.options.length < minOptions;
+  const clearing = split && question.options.some((option) => option.clears);
+  // A part of a split pick-one question, or of one whose own "none" could be on one part only, and a question with one option, carries the "none of these" option.
+  const padded = clearing || (split && question.kind !== "pick_several") || question.options.length < minOptions;
   const size = padded ? maxOptions - 1 : maxOptions;
+  const offered = clearing ? question.options.filter((option) => !option.clears) : question.options;
   const groups: QuestionOption[][] = [];
-  for (let at = 0; at < question.options.length; at += size) groups.push(question.options.slice(at, at + size));
+  for (let at = 0; at < offered.length; at += size) groups.push(offered.slice(at, at + size));
   return groups.map((group, at) => {
     const labelled = group.map((option) => ({ label: labelOf(option), option }));
     const options = labelled.map(({ label, option }) => ({ label, description: option.detail }));
-    if (padded) options.push({ label: NOT_HERE, description: split ? "The answer is in another part of this question, or is not listed." : "Leave this as it is." });
+    if (padded) options.push({ label: NOT_HERE, description: clearing ? "Leave these as they are." : split ? "The answer is in another part of this question, or is not listed." : "Leave this as it is." });
     return {
       id: question.id,
       card: { question: textOf(question, at + 1, groups.length), header: header(question.topic, at + 1, groups.length), multiSelect: question.kind === "pick_several", options },
@@ -93,10 +95,19 @@ function picked(question: Question, part: Part, given: unknown): string[] {
   return texts.flatMap((text) => {
     if (typeof text !== "string") throw refusedAnswer(question);
     const known = (label: string) => part.labelled.some((each) => each.label.toLowerCase() === label.trim().toLowerCase()) || label.trim().toLowerCase() === NOT_HERE.toLowerCase();
-    // The tool joins the labels picked in a pick-several question with commas.
-    const labels = text.split(",");
-    return part.card.multiSelect && !known(text) && labels.every(known) ? labels : [text];
+    return part.card.multiSelect && !known(text) ? (joinedLabels(text, known) ?? [text]) : [text];
   });
+}
+
+/** The labels a text joins, as the tool joins those picked in a pick-several question with commas, though a label may hold a comma too; null when it is no such text. */
+function joinedLabels(text: string, known: (label: string) => boolean): string[] | null {
+  if (known(text)) return [text];
+  for (let comma = text.lastIndexOf(","); comma > 0; comma = text.lastIndexOf(",", comma - 1)) {
+    if (!known(text.slice(0, comma))) continue;
+    const rest = joinedLabels(text.slice(comma + 1), known);
+    if (rest !== null) return [text.slice(0, comma), ...rest];
+  }
+  return null;
 }
 
 /**
@@ -158,9 +169,14 @@ export const askUserQuestion: QuestionUi = {
       const key = exact.has(under) ? under : (idAsked(questionnaire, under) ?? under);
       const part = cardPartFor(parts, key);
       if (part !== undefined) {
-        const values = picked(questions.get(part.id)!, part, answer)
+        const question = questions.get(part.id)!;
+        const labels = picked(question, part, answer);
+        const values = labels
           .filter((label) => label.trim().toLowerCase() !== NOT_HERE.toLowerCase())
           .map((label) => valueOf(part, label));
+        if (key === part.card.question && values.length > 0 && values.length < labels.length && question.options.some((option) => option.clears)) {
+          throw new AnswerError(`${question.topic}: "${NOT_HERE}" is picked alone, not with another answer.`);
+        }
         lists.set(part.id, [...(lists.get(part.id) ?? []), ...values]);
         continue;
       }
@@ -173,7 +189,10 @@ export const askUserQuestion: QuestionUi = {
     for (const [id, values] of lists) {
       const question = questions.get(id)!;
       if (question.kind === "pick_several") {
+        // Every part answered with "none of these" is the question's own "none".
+        const none = question.options.find((option) => option.clears);
         if (values.length > 0) answers[id] = values;
+        else if (none !== undefined) answers[id] = [none.value];
       } else if (values.length > 1) {
         throw refusedAnswer(question, "the question takes one answer, and several were given to");
       } else if (values.length === 1) {

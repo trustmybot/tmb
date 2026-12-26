@@ -158,7 +158,7 @@ When a planner's session starts and the base branch or the checks is empty, the 
 | Tool | Does |
 |---|---|
 | `settings_questions` | The onboarding questions as one document: [the account](../flows/2_ONBOARD.md#the-account-is-proposed-from-ghs-login), [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-users-choice), [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question), [the issue lists](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), each role's model and [how each host is billed](../flows/2_ONBOARD.md#how-each-host-is-billed-is-asked-once), with tmb's recommendation for each but the billing and the account when several logins are known, and the values it recommends for the settings that get no card |
-| `settings_answer` | Stores your answers, all or none, and says when another question follows |
+| `settings_answer` | Stores your answers, all or none, and says when another question follows. An answer is an option's label, its value or its number |
 | `settings_get`, `settings_set` | Read the settings and what tmb found; set one, the planner's alone |
 
 With several sessions at work, you can give one an area in your own words, such as "you own Dashboard". The planner records it with `settings_set` as `session_areas`, a list of labels such as `["area/dashboard"]`; it replaces that session's list, and `[]` gives the areas up. That session's start then lists those areas' open issues first, and keeps them through a compaction, a resume and a restart. A session after `/clear` is new and owns none. It is refused for a label no list holds and no issue carries, and in an unattended run. `settings_get` shows `session_areas` when the session owns some.
@@ -210,7 +210,7 @@ When no one can answer during a run, such as in CI, a scheduled job or an agent 
 
 `tmb --help` lists the commands in four groups, one line each. `tmb help <command>` and `tmb <command> --help` give that command's detail, and the same works one level down, as in `tmb feature waive --help`. The commands only a host, git or tmb itself calls are left out; `tmb help --all` lists them last.
 
-Planned (trustmybot/tmb#594): a command that asks you questions, such as `tmb doctor --fix`, takes `--plan`. It runs nothing and prints, as JSON, what the command would do and the questions it needs answered, so the planner can ask you with cards. The format is in [COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md#the-plan-document).
+A command that asks you questions, today `tmb doctor --fix`, takes `--plan`. It changes nothing and prints, as JSON, what the command would do and the questions it needs answered. In a session the planner reads the same plan with `command_plan`, asks you with cards or numbered text, and applies your answers with `command_apply`. The format is in [COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md#the-plan-document).
 
 A command tmb does not know is answered with the closest one, a usage line and where to read more, never with the full help:
 
@@ -237,7 +237,9 @@ For more information, try 'tmb --help'.
 |---|---|
 | `tmb doctor` | Runs every check and prints what it finds. |
 | `tmb doctor --json` | Prints the same findings as data. |
-| `tmb doctor --fix` | Runs fixes that delete nothing without asking, then lists the remaining fixes it can do and asks once, `[y/N]`. Without a terminal it changes nothing and says so when any fix needs confirmation, while still running fixes that delete nothing when no other fix needs a yes. |
+| `tmb doctor --fix` | Runs fixes that delete nothing without asking, then lists the remaining fixes it can do and asks once, `[y/N]`. Without a terminal it changes nothing and says that the planner can ask when any fix needs confirmation, while still running fixes that delete nothing when no other fix needs a yes. |
+| `tmb doctor --fix --plan` | Changes nothing and prints, as JSON, the fixes that need no yes, the question on the others and a fingerprint. |
+| `tmb doctor --fix --apply <fix>` | Applies the fixes that need no yes and each one named, with no question; `--apply` repeats, once per fix, by its value in the plan. `--apply none` names none. With the plan's `--fingerprint <value>`, nothing is applied once the state moved. |
 
 | On this machine | Fix |
 |---|---|
@@ -493,6 +495,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `failed_check_` | `failed_check_list` |
 | `check_` | `check_dry_run` |
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
+| `command_` | `command_plan`, `command_apply` |
 | `rules_` | `rules_scan`, `rules_merge` |
 | `paper_` | `paper_scan`, `paper_evaluate` |
 | `team_` | `team_role_list`, `team_role_create`, `team_role_permission_set`, `team_role_delete` |

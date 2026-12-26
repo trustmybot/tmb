@@ -36,6 +36,8 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | tool:settings_set |  | branching_strategy_scan |
 | tool:settings_questions | onboarding questions | onboard_questions |
 | tool:settings_answer | answer a question | onboard_answer |
+| tool:command_plan | command's plan |  |
+| tool:command_apply | apply the plan |  |
 | tool:team_role_list | role list | role_list |
 | tool:team_role_permission_set |  | team_role_change |
 | tool:team_role_create | creates a role, created role, created agent | role_create |
@@ -189,6 +191,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | act:review.record | `review.record` |  |
 | act:checks.dry-run | `checks.dry-run` |  |
 | act:code_graph.write |  | graph.write |
+| act:command.apply | `command.apply` |  |
 | act:feedback.send | `feedback.send` |  |
 | act:skill.eval | `skill.eval` |  |
 | act:record.read | read the record |  |
