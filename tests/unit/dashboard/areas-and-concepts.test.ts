@@ -414,9 +414,9 @@ describe("an area in the graph", () => {
     seed();
     const html = areaPage("shop", "", { ...read().area("shop"), usedBy: [link(null, 1, 0), link("api", 812, 30)], uses: [link("core", 0, 1)] });
     const canvas = canvasOf(html);
-    expect(words(partNamed(canvas, "Used by"))).toContain("|Used by|· 1 area|Files in no area|1 call|api|Area · 812 calls, 30 imports|");
+    expect(words(partNamed(canvas, "Used by"))).toContain("|Used by|· 1 area|Files in no area|1 call|api|812 calls, 30 imports|");
     expect(hrefsIn(partNamed(canvas, "Used by"))).toEqual(["#/code?area=api"]);
-    expect(words(partNamed(canvas, "Uses"))).toContain("|Uses|· 1 area|core|Area · 1 import|");
+    expect(words(partNamed(canvas, "Uses"))).toContain("|Uses|· 1 area|core|1 import|");
     expect(words(canvas)).toContain("|Area|shop|What shop does.|3 files|2 concepts|");
     expect(Array.from(canvas.matchAll(/data-link="(\w+)"/g), (m) => m[1])).toEqual(["usedBy", "usedBy", "uses", "inside"]);
   });
@@ -432,8 +432,8 @@ describe("an area in the graph", () => {
     const html = areaPage("shop");
     expect(words(partNamed(html, "Inside shop"))).toContain("|Inside shop|· 1 smaller area, 1 folder, 1 file|");
     expect(boxesIn(html, "shop")).toEqual([
-      ["payments|Area · 1 file, 1 function", "#/code?area=shop&open=payments"],
-      ["pay|Folder · 1 file, 1 function", "#/code?area=shop&open=src/shop/pay/"],
+      ["payments|Area · 1 function, 1 file", "#/code?area=shop&open=payments"],
+      ["pay|Folder · 1 function, 1 file", "#/code?area=shop&open=src/shop/pay/"],
       ["cart.ts|File · 1 function", "#/code?area=shop&file=src/shop/cart.ts"],
     ]);
     expect(html).toContain("octicon-stack");
@@ -442,7 +442,7 @@ describe("an area in the graph", () => {
   test("an open box says so, closes by a second press, and has its column with files that keep the boxes in their address", () => {
     seed();
     const html = areaPage("shop", "&open=payments");
-    expect(boxesIn(html, "shop")[0]).toEqual(["payments|Area · 1 file, 1 function|Open", "#/code?area=shop"]);
+    expect(boxesIn(html, "shop")[0]).toEqual(["payments|Area · 1 function, 1 file|Open", "#/code?area=shop"]);
     expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
     expect(boxesIn(html, "payments")).toEqual([["card.ts|File · 1 function", "#/code?area=shop&open=payments&file=src/shop/pay/card.ts"]]);
     expect(words(panelOf(html))).toContain("|payments|");

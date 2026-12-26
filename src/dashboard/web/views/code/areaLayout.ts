@@ -3,8 +3,8 @@
 import { CHEAD, CPAD } from './graphStyle.ts';
 
 /** The width of the card and the two blocks, of a column, and the room at a block's sides its links run in. */
-export const BLOCK_W = 440;
-export const COLUMN_W = 288;
+export const BLOCK_W = 464;
+export const COLUMN_W = 312;
 export const RAIL = 20;
 export const CARD_H = 124;
 /** A box's height and the gap between two. */
@@ -26,8 +26,8 @@ export type AreaLayout = {
   usedByY: number;
   cardY: number;
   usesY: number;
-  /** Each column's place, and the point its line comes from. */
-  columns: { x: number; y: number; from: { x: number; y: number } }[];
+  /** Each column's place, the point its line comes from and the height at which it arrives. */
+  columns: { x: number; y: number; from: { x: number; y: number }; toY: number }[];
   width: number;
   height: number;
 };
@@ -42,7 +42,7 @@ export function areaLayout(usedBy: number, uses: number, columns: readonly { row
   const places = columns.map(({ rows, openAt }) => {
     const x = from.x + SPAN;
     const y = Math.max(PAD, from.y - listHeight(Math.min(rows, LEVEL_ROWS)) / 2);
-    const place = { x, y, from };
+    const place = { x, y, from, toY: Math.max(from.y, y + CHEAD / 2) };
     from = { x: x + COLUMN_W - CPAD, y: rowMiddle(y, openAt) };
     height = Math.max(height, y + listHeight(rows) + PAD);
     return place;

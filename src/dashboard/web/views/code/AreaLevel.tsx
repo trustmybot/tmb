@@ -30,7 +30,9 @@ export function AreaLevel({ data, at = currentAddress() }: { data: AreaData; at?
   const path: GraphPath = { ...AT_MAP, area: data.name, open: at.open };
   return (
     <section aria-label={`What is around and inside ${data.name}`} className={GRAPH_CARD}>
-      <GraphHeader>Up and down lead to other areas: those that use this one, and those it uses. Right leads inside it: open a box to go deeper, down to a file.</GraphHeader>
+      <GraphHeader>
+        Above and below are other areas: those that use this one, and those it uses. <span className="hidden sm:inline">To the right</span><span className="sm:hidden">Under them</span> is what is inside it: open a box to go deeper, down to a file.
+      </GraphHeader>
       <GraphAndPanel panelLabel="Area details" panel={<InsidePanel columns={columns} path={path} filter={at.filter} />}>
         <AreaStage key={data.name} data={data} columns={columns} path={path} />
       </GraphAndPanel>
@@ -44,6 +46,7 @@ function AreaStage({ data, columns, path }: { data: AreaData; columns: readonly 
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
   const arrow = useId().replace(/\W/g, '');
   const newest = useRef<HTMLElement>(null);
+  const isOpened = useRef(false);
 
   const keys = columns.map(({ open }) => JSON.stringify(open));
   const lists = columns.map((column, i) => {
@@ -56,7 +59,9 @@ function AreaStage({ data, columns, path }: { data: AreaData; columns: readonly 
 
   const last = `${keys.at(-1)}:${columns.at(-1)!.state}`;
   useEffect(() => {
-    if (columns.length > 1) newest.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // An address opened with boxes open shows the newest at once; one opened by a press is scrolled to as the page's motion has it.
+    if (columns.length > 1) newest.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: isOpened.current ? 'auto' : 'instant' });
+    isOpened.current = true;
   }, [last]);
 
   const isPointed = (side: Side, area: string | null) => pointed?.side === side && pointed.area === area;
@@ -74,7 +79,7 @@ function AreaStage({ data, columns, path }: { data: AreaData; columns: readonly 
         <ArrowMarkers id={arrow} />
         {linksOf('usedBy')}
         {linksOf('uses')}
-        {layout.columns.map(({ x, y, from }, i) => <path key={keys[i]} data-link="inside" d={curve(from.x, from.y, x, y + CHEAD / 2)} fill="none" strokeWidth="1.3" className={EDGE} />)}
+        {layout.columns.map(({ x, from, toY }, i) => <path key={keys[i]} data-link="inside" d={curve(from.x, from.y, x, toY)} fill="none" strokeWidth="1.3" className={EDGE} />)}
       </svg>
       <Neighbours side="usedBy" area={name} links={usedBy} x={layout.x} y={layout.usedByY} isPointed={isPointed} onPoint={setPointed} />
       <div data-focus className={`sm:h-(--h) ${FOCUS_CARD} ${PLACED}`} style={{ ...placed(layout.x, layout.cardY, BLOCK_W), '--h': `${CARD_H}px` } as CSSProperties}>
@@ -125,10 +130,10 @@ function AreaStage({ data, columns, path }: { data: AreaData; columns: readonly 
 
 function Heading({ icon: HeadingIcon, text, count }: { icon: Icon; text: string; count: string }) {
   return (
-    <h3 title={text} className={`m-0 flex items-center gap-1 text-[11px] font-normal ${MUTED}`} style={{ height: CHEAD }}>
+    <h3 title={count === '' ? text : `${text}: ${count}`} className={`m-0 flex items-center gap-1 text-[11px] font-normal ${MUTED}`} style={{ height: CHEAD }}>
       <HeadingIcon size={12} aria-hidden="true" className="shrink-0" />
-      <b className="min-w-0 truncate font-semibold text-fg">{text}</b>
-      {count !== '' && <span className="shrink-0 tabular-nums">· {count}</span>}
+      <b className="max-w-[70%] shrink-0 truncate font-semibold text-fg">{text}</b>
+      {count !== '' && <span className="min-w-0 truncate tabular-nums">· {count}</span>}
     </h3>
   );
 }
@@ -154,7 +159,7 @@ function Neighbours({ side, area: name, links, x, y, isPointed, onPoint }: { sid
       {links.length === 0 ? <p className={`m-0 text-xs ${FAINT}`}>{none}</p> : <ul className="m-0 grid list-none grid-cols-1 p-0 sm:grid-cols-2" style={{ gap: BOX_GAP }}>
         {links.map(({ area, calls, imports }) => {
           const counts = countsOf([[calls, 'call'], [imports, 'import']]);
-          const lines = <BoxLines icon={area === null ? CircleSlashIcon : StackIcon} name={area ?? 'Files in no area'} note={area === null ? counts : `Area · ${counts}`} />;
+          const lines = <BoxLines icon={area === null ? CircleSlashIcon : StackIcon} name={area ?? 'Files in no area'} note={counts} />;
           const point = () => onPoint({ side, area });
           return (
             <li key={area ?? ''} className="min-w-0" onMouseEnter={point} onMouseLeave={() => onPoint(null)} onFocus={point} onBlur={() => onPoint(null)}>
@@ -195,7 +200,8 @@ function InsideBoxLink({ box, isOpen, path, mark }: { box: InsideBox; isOpen: bo
   const { icon, openIcon, word } = KINDS[box.kind];
   const opens = openBoxOf(box);
   const href = pathHref(opens === null ? followed(path, { file: box.key.slice('file:'.length) }) : isOpen ? path : { ...path, open: [...path.open, opens] });
-  const counts = box.kind === 'file' ? plural(box.functions, 'function') : `${plural(box.files.length, 'file')}, ${plural(box.functions, 'function')}`;
+  const functions = plural(box.functions, 'function');
+  const counts = box.kind === 'file' ? functions : `${functions}, ${plural(box.files.length, 'file')}`;
   const chip = 'inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-fg';
   return (
     <a
