@@ -265,6 +265,21 @@ test.skipIf(!POSIX)("a host that runs no hook of tmb's leaves its answer, and sa
   expect(stderr).toContain("so nothing was recorded of it");
 });
 
+test.skipIf(!POSIX)("a start ends as soon as its host ended and closed its output, with no wait after the answer", async () => {
+  const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+  settings({ worker: "codex" });
+  const { id, program } = HOSTS[1]!;
+  const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [], exitCode: 0, told: path.join(project, "told.json") }, { ...process.env, HOME: project });
+  const child = Bun.spawn([process.execPath, CLI_ENTRY, "role", "start", "worker", `task_id=${task}`], { cwd: project, env: withParentClimb(env) as Record<string, string>, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const first = await child.stdout.getReader().read();
+  const answeredAt = performance.now();
+  expect(await child.exited).toBe(0);
+  const heldMs = performance.now() - answeredAt;
+  expect(new TextDecoder().decode(first.value)).toBe(ANSWER);
+  // The wait for a host whose output stays open is two seconds, and the command answers once its host's output is read.
+  expect(heldMs).toBeLessThan(1_500);
+});
+
 test("a host that is not installed is one error that names it and the reason, and opens no run", () => {
   const task = withStore((store) => appendOpenTask(store, project, PLANNER));
   settings({ worker: "antigravity" });

@@ -1,9 +1,9 @@
 // `tmb role start`: run a role on the host --host or role_hosts names, and keep in the record what that host reported of the
 // run (ADAPTERS.md, "A worker or reviewer on another host"). Its stdout is the host's final answer alone.
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { constants } from "node:os";
-import { createInterface } from "node:readline";
+import { createInterface, type Interface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { type ApiKeyRule, type ApiKeys, type HostAdapter, withoutApiKey } from "../../adapters/index.ts";
 import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
@@ -48,6 +48,24 @@ type PaidStart = { readonly key: string; readonly rule: ApiKeyRule };
 
 /** What follows a host's process while it runs: each line it writes on stdout, and a look every WATCH_EVERY_MS; each may end the host. */
 type RunFollower = { readonly line: (line: string, endHost: () => void) => void; readonly tick?: (endHost: () => void) => void };
+
+/** Tells `ended` once how `child` ended, also when it had ended before `spawn` returned: Bun then may set its exit code at once and never send `exit` (#1179). */
+function onceEnded(child: ChildProcess, ended: (code: number | null, signal: NodeJS.Signals | null) => void): void {
+  let told = false;
+  const tell = (code: number | null, signal: NodeJS.Signals | null) => {
+    if (told) return;
+    told = true;
+    ended(code, signal);
+  };
+  child.on("exit", tell);
+  // A program that could not start has no process id, and its `error` event says why.
+  if (child.pid !== undefined && (child.exitCode !== null || child.signalCode !== null)) tell(child.exitCode, child.signalCode);
+}
+
+/** Resolves once `lines` has read the last of `input`; at once for an input that was over before `lines` was made, which never closes it. */
+const readToEnd = async (lines: Interface, input: { readonly destroyed: boolean }): Promise<void> => {
+  if (!input.destroyed) await once(lines, "close");
+};
 
 export class RoleStarter {
   constructor(
@@ -321,7 +339,7 @@ export class RoleStarter {
         off("SIGINT", ignoreSigint);
         if (child.pid === undefined) resolve({ problem: "code" in error && error.code === "ENOENT" ? `${program} is not installed, or not on PATH` : messageOf(error) });
       });
-      child.on("exit", (code, signal) => {
+      onceEnded(child, (code, signal) => {
         off("SIGINT", ignoreSigint);
         resolve({ exitCode: code ?? 128 + (signal === null ? 0 : constants.signals[signal]) });
       });
@@ -355,18 +373,20 @@ export class RoleStarter {
     const watch = follow.tick === undefined ? undefined : setInterval(() => follow.tick!(endHost), WATCH_EVERY_MS);
     const errors = child.stderr === null ? null : createInterface({ input: child.stderr, crlfDelay: Infinity });
     errors?.on("line", (line) => this.output.err(shown(line)));
-    const drained = Promise.all([once(lines, "close"), errors === null ? null : once(errors, "close")]);
+    const drained = Promise.all([readToEnd(lines, child.stdout!), errors === null ? null : readToEnd(errors, child.stderr!)]);
     return new Promise((resolve) => {
       child.on("error", (error) => {
         if (child.pid !== undefined) return;
         clearInterval(watch);
         resolve({ problem: "code" in error && error.code === "ENOENT" ? `${program} is not installed, or not on PATH` : messageOf(error) });
       });
-      child.on("exit", async (code, signal) => {
+      onceEnded(child, async (code, signal) => {
         clearInterval(watch);
         const wallMs = Date.now() - startedAt;
         clearTimeout(killing);
-        await Promise.race([drained, Bun.sleep(DRAIN_MS)]);
+        let late: Timer | undefined;
+        await Promise.race([drained, new Promise<void>((over) => (late = setTimeout(over, DRAIN_MS)))]);
+        clearTimeout(late);
         lines.close();
         errors?.close();
         child.stdout!.destroy();
