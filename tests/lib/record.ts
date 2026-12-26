@@ -23,7 +23,7 @@ import {
 import { madeOnce } from "./made-once.ts";
 
 /** An agent's tool call, for a test that compares a command with its tool. */
-export { runTool } from "../../src/engine/index.ts";
+export { listRemoteEdits, readSettings, remoteEditsOfIssue, remoteEditsOfPullRequest, runTool } from "../../src/engine/index.ts";
 /** What a sync does with the Human's waiting changes once it read the issues, for a test that plays one step by step. */
 export { sendPendingChanges } from "../../src/engine/index.ts";
 /** tmb's own move of an issue's status, as when a task starts, for a test of what it does to a waiting change. */

@@ -541,7 +541,7 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 
 **The user is shown what waits in three places outside the issue itself.**
 
-- **`tmb sync pending`** lists every one of them across issues, and on a terminal asks the user about each ([README](../reference/README.md)). An answer is the issue_update described here, with the tokens of the values shown. With no terminal, or with `--json`, it changes nothing.
+- **`tmb sync pending`** lists every one of them across issues, and on a terminal asks the user about each ([README](../reference/README.md)). An answer is the issue_update described here, with the tokens of the values shown. With no terminal, or with `--json`, it changes nothing. It asks about [others' edits of the user's texts](#the-user-answers-somebody-elses-edit) first.
 - **The session start and the news before a turn.** Each session start says how many changes wait for the user's answer, how many wait for GitHub, and the command; a turn says it only once one began to wait that this session was not told of. A change an earlier build of tmb let give way to GitHub's newer one, as `superseded`, is named with its field and issue. Both reach the sessions [the rules](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears) pick by the change's issue, once each, as [deliveries](#deliveries); a change that is only on its way, or was settled otherwise, gets none. No build writes that state any more. The planner asks the user, and cannot answer itself.
 - **`tmb doctor`** warns of a change that waited more than a day, or whose issue is gone.
 
@@ -759,9 +759,13 @@ flowchart LR
     D["A text of the user's differs on the remote"] --> N["Noted as checking; the record keeps its text"]
     N --> A{"Who edited it since the record's text?"}
     A -->|"only the user"| T["taken: the row gets it, by an event with the editor and the time"]
-    A -->|"somebody else, or not certain"| O["open: noted with the editors"]
+    A -->|"somebody else, or not certain"| O["open: noted with the editors, and the user is asked"]
     A -->|"nobody: never edited"| G["gone"]
     A -->|"no answer"| N
+    O -->|"the user takes the remote's"| T
+    O -->|"the user keeps their own"| K["kept: due to be put back on the remote"]
+    K -->|"the remote shows the user's text"| G
+    K -->|"the remote shows yet another text"| N
 ```
 
 It holds for every way in: a poll, a listener's event, an item read late and GitHub's answer to a change tmb sent. The text of the user's own change is taken at once. One more GraphQL request asks for the versions, up to 100 items in each, and only in a poll that has such an edit. The states are in [ENUMS.md](../contributing/ENUMS.md#remote_editsstate--an-edit-on-the-remote-of-a-text-of-the-users), the rows in [`remote_edits`](#remote_edits).
@@ -773,8 +777,51 @@ It holds for every way in: a poll, a listener's event, an item read late and Git
 - **Example 5: GitHub does not answer.** The request for the versions fails. The record keeps its text, the row stays `checking`, and the next poll asks again.
 - **Edge case.** GitHub answers but does not say who, as when a version names no account, the versions left out hold the record's text, or an older server lacks the fields. Nobody else is proven and neither is the user: the row is `open`.
 - **Edge case.** The text changes on GitHub again. The one row takes the newer text with a new token and is asked about again; an `open` one stays open meanwhile. When GitHub shows the record's text again, the row is `gone`.
-- **Edge case.** The user changes a text in tmb that has such a row. Nothing is sent over the other's edit: the change [waits](#a-change-the-remote-did-not-take-yet-is-kept) while the row lives, and changes to other fields go out.
+- **Edge case.** The user changes a text in tmb that has such a row. Nothing is sent over the other's edit before the user answered it ([below](#an-edit-that-meets-a-change-of-the-users-own)), and changes to other fields go out.
 - **Edge case.** The text settles [the last outcome](ISSUES.md#closing-an-issue). Only a text the record took closes the issue.
+
+### The user answers somebody else's edit
+
+**Each `open` row is a question to the user: GitHub's text, or their own.** issue_get shows it in `remote_edits`, with both texts, who edited it and when, beside the rows that are answered and not on GitHub yet. `tmb sync pending` lists them across issues and asks on a terminal. The answer names the row, its token and whose text to keep, `remote` or `mine`, for many rows in one call of issue_answer_edits.
+
+- **`remote`.** The record takes GitHub's text with its attribution, by an event that names the editor, as it takes an edit of the user's own. The row is `taken`. A text that settles [the last outcome](ISSUES.md#closing-an-issue) closes the issue.
+- **`mine`.** The row is `kept`. Nobody is asked again until GitHub shows another text.
+- **Each answer is settled by itself.** One refused holds back none of the others, and the result says what came of each. An answer is refused with the row as it stands when its token is for an older text, while GitHub is still to be asked who edited the newer one, and when [a change of the user's own](#an-edit-that-meets-a-change-of-the-users-own) waits on the same text.
+- **Only the user answers.** The planner may pass on an answer the user gave in chat, with the user's words in `said`, which the event keeps. Any other agent is refused, and so is the planner without `said`.
+
+- **Example 1.** Ann retitled two of the user's issues. The user takes one title and keeps the other in one call: the first row is `taken`, the second `kept`.
+- **Example 2.** Ann edits the text again after it was shown to the user. The answer with the old token does nothing, and its result holds the newer text and its token.
+- **Edge case.** The user answers a `kept` row again. The answer counts anew: `remote` takes GitHub's text after all, and `mine` has a text that GitHub refused sent once more.
+
+### A text the user kept is put back on the remote
+
+**Where the repo's sync direction is `bidirectional`, the next poll puts a `kept` text back on GitHub, over the very text the user answered and no other.** It covers an issue's title and body, a comment on an issue or a pull request, a review comment, and a posted note or decision. The direction alone decides, not `sync.issues.push`: the user asked for this very text. After it took what is new and sent [the waiting changes](#a-change-the-remote-did-not-take-yet-is-kept), the poll reads the item right before the write:
+
+| GitHub holds | What tmb does |
+|---|---|
+| The record's text | Sends nothing. The row is `gone` |
+| The text the user answered, by its token | Sends the title or the body, with its attribution line. The row is `gone` once GitHub's answer shows the text |
+| Another text | Sends nothing. The text is noted like any new edit, and the user is asked anew |
+
+Where nothing is sent, the row stays `kept`, and its `why` says the reason, which every place that shows the row gives. No text goes out for a row the user did not answer.
+
+- **Example 1.** Ann rewrote the user's comment and the user kept their own. The next poll reads Ann's text, replaces it and ends the row.
+- **Example 2: the answer to the write is lost.** The row stays `kept`. The next poll reads the user's text on GitHub and ends the row, with no second write.
+- **Example 3: under `pull`.** GitHub goes on showing Ann's text and the record the user's. Once the direction is `bidirectional`, the next poll sends it.
+- **Example 4: GitHub refuses the write,** as the account may not edit there. It is not tried again until the user answers the row again or the direction was changed.
+- **Edge case.** No network, a rate limit or a 5xx: the next poll that may ask tries again.
+- **Edge case.** The user changes the title or body in tmb before the poll. That newer text replaces the one they answered, with no second question, and the row ends.
+
+### An edit that meets a change of the user's own
+
+**When a change of the user's own waits on a text that somebody else edited, the user is asked one question.** While GitHub is still to say who edited it, the change waits. Once the row is `open`, the change is in [`conflict`](#a-change-the-remote-did-not-take-yet-is-kept) with GitHub's text, its editors and time beside it, and it takes the answers of any conflict; `remote_edits` leaves the row out. The two texts are never [merged](#both-sides-changes-are-merged), since a merge would send Ann's words as the user's.
+
+- **Keeping their own** sends the change over the text shown, and the row is `gone`.
+- **Keeping GitHub's** drops the change and takes GitHub's text at once. The row is `taken`.
+
+- **Example.** Offline, the user retitles an issue in tmb, and Ann retitles it on GitHub. The next poll finds both: one conflict shows the user's title and Ann's, and names her. No title is sent before the answer.
+- **Edge case.** GitHub's text changes again while the user is asked. The conflict shows the newer text, and its editor once GitHub said who, and an answer to the older one replaces nothing.
+- **Edge case.** GitHub shows the text the change was made over again. Nothing is in the way any more, and the change is sent.
 
 ### Every kind of repo
 
@@ -1424,6 +1471,8 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `sure` | INTEGER | nullable | CHECK 0 or 1, and NULL with `editors`. 1 when `editors` are all there were |
 | `token` | TEXT | NOT NULL | Stands for `theirs`, for the user's answer; another text has another |
 | `state` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#remote_editsstate--an-edit-on-the-remote-of-a-text-of-the-users) |
+| `why` | TEXT | nullable | On a `kept` row, why the user's text was not put back on the remote; NULL before it was tried |
+| `refused` | INTEGER | nullable | CHECK 0 or 1. 1 when the remote refused the text for good, so that it is [not tried again](#a-text-the-user-kept-is-put-back-on-the-remote) until the user answers anew or the setting changes |
 | `remote_updated_at` | TEXT | nullable | The remote's update time of the item when it showed this text |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 

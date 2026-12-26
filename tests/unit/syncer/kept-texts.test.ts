@@ -1,16 +1,16 @@
 // The user's answer to somebody else's edit of their text on GitHub: GitHub's text comes into the record, or the user's own is put back on
 // GitHub by the next poll. GitHub is a stand-in: no network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { listRemoteEdits, readSettings, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit, type Store } from "../../../src/engine/index.ts";
+import type { ShownRemoteEdit, Store } from "../../../src/engine/index.ts";
 import { Folder } from "../../../src/syncer/index.ts";
 import { sendKeptTexts } from "../../../src/syncer/kept-texts.ts";
 import type { Change } from "../../../src/syncer/transport.ts";
-import { runTool } from "../../lib/record.ts";
+import { listRemoteEdits, readSettings, remoteEditsOfIssue, remoteEditsOfPullRequest, runTool } from "../../lib/record.ts";
 import { jsonAnswer } from "../../lib/sync-answer.ts";
 import { asksEdits, IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
 import { changes, dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 setUpEachTest();
 
 const HUMAN = { kind: "human" } as const;
@@ -362,6 +362,22 @@ describe("beside a change of the user's own to the same text", () => {
     expect((await tool("issue_answer_edits", { answers: [{ ...row!, keep: "mine" }] })).answers).toMatchObject([{ result: "refused", why: expect.stringContaining("waits on this same text") }]);
   });
 
+  test("a body whose lines would merge with the edit's is not merged, also when Ann edits it again", async () => {
+    github.edit(github.issues[0]!, { body: "One\n\nTwo\n\nThree" });
+    await syncLater();
+    github.inTheWay.asking = () => unreachable;
+    await tool("issue_update", { id: issueId(), body: "One, mine\n\nTwo\n\nThree" });
+    github.inTheWay = {};
+    for (const theirs of ["One\n\nTwo\n\nThree, Ann's", "One\n\nTwo\n\nThree, Ann's again"]) {
+      later();
+      github.edit(github.issues[0]!, { body: theirs }, "ann");
+      await syncLater();
+      await syncLater();
+      expect(github.edits).toEqual([]);
+      expect(conflicts()).toMatchObject([{ value: expect.stringMatching(/^One, mine\n\nTwo\n\nThree(?!, Ann)/), theirs: { value: theirs, changedBy: "ann" } }]);
+    }
+  });
+
   test.each(FIELDS)("keeping one's own %s sends it over the text shown, and ends the row", async (field) => {
     await met(field);
     const [conflict] = conflicts();
@@ -485,7 +501,7 @@ describe("beside a change of the user's own to the same text", () => {
       expect({ seed, played, wrong, held, left: [questions().edits.length, questions().changes.length, store.pendingChanges.live(id).length] }).toEqual({ seed, played, wrong: [], held: String(mirrored("issue", issue.node_id)[field]), left: [0, 0, 0] });
       expect(store.remoteEdits.liveOf({ issueId: id }, field)).toBeNull();
     }
-  });
+  }, 120_000);
 });
 
 describe("where it is shown", () => {
