@@ -282,6 +282,53 @@ describe("test:changed", () => {
     });
   });
 
+  describe("a changed file that is not code", () => {
+    // Tests of several modules that name docs/guide.md in each way, or only seem to.
+    function names(): void {
+      write("docs/guide.md", "guide\n");
+      write("tests/unit/b/guide.ts", `export const guide = "docs/guide.md";\n`);
+      stub("tests/unit/a/joined.test.ts", "joined", `import path from "node:path";`, `path.join(process.cwd(), "docs/guide.md");`);
+      stub("tests/unit/a/climbs.test.ts", "climbs", "", `new URL("../../../docs/guide.md", import.meta.url);`);
+      stub("tests/unit/b/template.test.ts", "template", "", "`${import.meta.dir}/../../../docs/guide.md`;");
+      stub("tests/unit/b/in-command.test.ts", "in-command", "", `String("cat docs/guide.md");`);
+      stub("tests/unit/dashboard/through.test.ts", "through", `import { guide } from "../b/guide.ts";`, "guide;");
+      stub("tests/unit/a/comment.test.ts", "comment", `// Reads "docs/guide.md".`, `/* "docs/guide.md" */`);
+      stub("tests/unit/a/others.test.ts", "others", "", `String(["old/docs/guide.md", "docs/guide.md.bak", "docs/guide.md/x", "docs/guideXmd", "my-docs/guide.md"]);`);
+      stub("tests/unit/a/parts.test.ts", "parts", `import path from "node:path";`, `path.join("docs", "guide.md");`);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-qm", "names");
+    }
+    const since = (change: () => void) =>
+      changed(() => {
+        names();
+        change();
+      }, "HEAD");
+    const NAMING = ["climbs", "in-command", "joined", "lint", "template", "through"];
+
+    test("runs the tests of any module that name its path in a string, themselves or through a file under tests/, and none that do in a comment", () => {
+      const run = since(() => write("docs/guide.md", "changed\n"));
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(NAMING);
+      expect(run.output).toContain("5 test files under tests/unit name a changed file that is not code");
+    });
+
+    test("runs them when it was deleted", () => {
+      const run = since(() => rmSync(path.join(repo, "docs/guide.md")));
+      expect(run.ran).toEqual(NAMING);
+    });
+
+    test("does not widen a change to a code file, which keeps to its module", () => {
+      const run = since(() => {
+        stub("tests/unit/b/names-code.test.ts", "names-code", "", `String("src/a/a.ts");`);
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "names code");
+        write("src/a/a.ts", "export const a = 2;\n");
+      });
+      expect(run.ran).not.toContain("names-code");
+      expect(run.ran).toContain("a");
+    });
+  });
+
   test("a moved source file runs all its module's tests and says why", () => {
     const run = changed(() => renameSync(path.join(repo, "src/a/other.ts"), path.join(repo, "src/a/moved.ts")));
     // The test still importing the old path runs, and fails.
@@ -314,7 +361,7 @@ describe("test:changed", () => {
 
   describe("given both commits", () => {
     /** Commits `change` on the base, then runs the script with both commits in a checkout of each. */
-    function compared(change: () => void, before: () => void = () => {}) {
+    function compared(change: () => void, before: () => void = () => {}, { flags = [], bun = [], onReport }: { flags?: string[]; bun?: string[]; onReport?: (xml: string) => void } = {}) {
       before();
       git(repo, "add", "-A");
       git(repo, "commit", "-q", "--allow-empty", "-m", "before");
@@ -325,8 +372,9 @@ describe("test:changed", () => {
       const to = git(repo, "rev-parse", "HEAD");
       const at = (commit: string) => {
         git(repo, "checkout", "-q", "--detach", commit);
-        const run = spawnSync(process.execPath, [SCRIPT, from, to, "--report", "out.xml"], { cwd: repo, encoding: "utf8", env: { ...process.env, TMB_TEST_PARALLEL: "2" } });
+        const run = spawnSync(process.execPath, [...bun, SCRIPT, from, to, ...flags, "--report", "out.xml"], { cwd: repo, encoding: "utf8", env: { ...process.env, TMB_TEST_PARALLEL: "2" } });
         const report = path.join(repo, "out.xml");
+        if (existsSync(report)) onReport?.(readFileSync(report, "utf8"));
         const outcomes = existsSync(report) ? parseJunit(readFileSync(report, "utf8")).outcomes : null;
         const tests = outcomes && Object.keys(outcomes).sort();
         const failed = Object.entries(outcomes ?? {}).flatMap(([key, outcome]) => (outcome === "failed" ? [key] : [])).sort();
@@ -396,6 +444,47 @@ describe("test:changed", () => {
       expect(base).toMatchObject({ code: 0, tests: [LINT, A].sort(), failed: [] });
     });
 
+    test("is named once, the same way, when bun's report already names it, and a file that loaded keeps bun's name", () => {
+      const tools = mkdtempSync(path.join(tmpdir(), "tmb-test-changed-bun-"));
+      try {
+        // Stands in for bun 1.5: runs the real one, then adds to its report what 1.5 writes for an error outside of any test.
+        const shim = path.join(tools, "bun.ts");
+        writeFileSync(
+          shim,
+          `#!${process.execPath}
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const { status } = spawnSync(${JSON.stringify(process.execPath)}, args, { stdio: "inherit" });
+const report = args.find((arg) => arg.startsWith("--reporter-outfile="))!.slice("--reporter-outfile=".length);
+const error = (file: string) => \`<testcase name="(unhandled error)" file="\${file}"><failure message="a &gt; b">at load</failure></testcase>\`;
+const suite = (file: string, cases: string) => \`<testsuite name="\${file}" file="\${file}">\${cases}</testsuite>\`;
+const late = "tests/unit/a/late&amp;new.test.ts";
+const added = suite(late, error(late) + error(late)) + suite("tests/unit/a/a.test.ts", error("tests/unit/a/a.test.ts"));
+writeFileSync(report, readFileSync(report, "utf8").replace("</testsuites>", added + "</testsuites>"));
+process.exit(status ?? 1);
+`,
+          { mode: 0o755 },
+        );
+        const preload = path.join(tools, "preload.ts");
+        writeFileSync(preload, `Object.defineProperty(process, "execPath", { value: ${JSON.stringify(shim)} });\n`);
+        let xml = "";
+        const { tip } = compared(
+          () => {
+            write("src/a/a.ts", "export const a = 2;\n");
+            write("tests/unit/a/late&new.test.ts", `throw new Error("late");\n`);
+          },
+          () => {},
+          { bun: ["--preload", preload], onReport: (text) => (xml ||= text) },
+        );
+        expect(tip.failed).toEqual(["tests/unit/a/a.test.ts > (unhandled error)", notLoaded("tests/unit/a/late&new.test.ts")]);
+        expect(tip.tests).toContain(A);
+        expect(xml.match(/<testcase [^>]*late&amp;new/g)).toHaveLength(1);
+      } finally {
+        rmSync(tools, { recursive: true, force: true });
+      }
+    });
+
     test("with every test file crashing on load, the report still names each", () => {
       const { tip } = compared(() => write("tests/lint/l.test.ts", `throw new Error("broken");\n`));
       expect(tip).toMatchObject({ code: 1, failed: [notLoaded("tests/lint/l.test.ts")] });
@@ -418,11 +507,53 @@ describe("test:changed", () => {
       expect(base.tests).toEqual(tip.tests);
     });
 
+    describe("--deep", () => {
+      const INTEGRATION = "tests/integration/i.test.ts > integration";
+      const WORKFLOW = "tests/workflow/w.test.ts > workflow";
+      const B_READS = "tests/unit/b/reads.test.ts > reads";
+      // Module a imports a prompt as text, and a test of module b reaches it through module b.
+      function readsPrompt(): void {
+        write("src/a/prompt.ts", `import text from "../../prompts/greet/hello.md" with { type: "text" };\nexport const prompt = text;\n`);
+        write("src/b/reads.ts", `export { prompt } from "../a/prompt.ts";\n`);
+        stub("tests/unit/b/reads.test.ts", "reads", `import { prompt } from "../../../src/b/reads.ts";`, "prompt;");
+      }
+      const editPrompt = () => write("prompts/greet/hello.md", "changed\n");
+
+      test("adds the tests of any module whose imports reach a changed text file, and all the integration and workflow tests", () => {
+        const { tip, base } = compared(editPrompt, readsPrompt, { flags: ["--deep"] });
+        expect(tip).toMatchObject({ code: 0, tests: [LINT, INTEGRATION, WORKFLOW, B_READS].sort() });
+        expect(base).toMatchObject({ code: 0, tests: tip.tests });
+      });
+
+      test("left out, none of them runs", () => {
+        const { tip, base } = compared(editPrompt, readsPrompt);
+        expect(tip).toMatchObject({ code: 0, tests: [LINT] });
+        expect(base.tests).toEqual(tip.tests);
+      });
+
+      test("adds the tests that still import a text file the change deleted", () => {
+        const { tip } = compared(() => rmSync(path.join(repo, "prompts/greet/hello.md")), readsPrompt, { flags: ["--deep"] });
+        expect(tip.failed).toEqual([notLoaded("tests/unit/b/reads.test.ts")]);
+      });
+
+      test("does not widen a change to a code file past its module", () => {
+        const { tip } = compared(() => write("src/a/a.ts", "export const a = 2;\n"), readsPrompt, { flags: ["--deep"] });
+        expect(tip.tests).toEqual([LINT, A, INTEGRATION, WORKFLOW].sort());
+      });
+
+      test("adds the integration and workflow tests to a change that runs every unit test", () => {
+        const { tip } = compared(() => write("package.json", "{}\n\n"), () => {}, { flags: ["--deep"] });
+        expect(tip.tests).toHaveLength(EVERY_UNIT.length + 2);
+        expect(tip.tests).toEqual(expect.arrayContaining([INTEGRATION, WORKFLOW]));
+      });
+    });
+
     test("a report takes both commits, and an unknown option or tip is an error", () => {
       const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: repo, encoding: "utf8" });
       for (const [args, says] of [
         [["base", "--report", "out.xml"], "--report takes both commits"],
         [["base", "main", "--report"], "--report"],
+        [["base", "--deep"], "--deep takes both commits, such as: bun run test:changed <base> <tip> --deep"],
         [["base", "main", "main"], "at most two commits"],
         [["base", "no-such-ref"], "the tip ref 'no-such-ref' does not resolve"],
         [["base", "--wrong"], "--wrong"],

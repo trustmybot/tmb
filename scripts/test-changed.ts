@@ -1,22 +1,28 @@
 // The tests of the modules a change touches, for a pull request and for a lane:
 //
 //   bun run test:changed <base ref>
-//   bun run test:changed <base> <tip> [--report <path>]
+//   bun run test:changed <base> <tip> [--deep] [--report <path>]
 //
 // Takes the files changed since the merge base with <base ref>, committed or not, and runs
 // tests/lint whole and the unit tests of each changed module. A module is a folder under src/,
 // tested by tests/unit/<module>; scripts/ and prompts/ pair with their tests/unit folder the same
 // way. Within those folders `bun test --changed` narrows by import graph, and the tests that import
 // nothing of their module, which start or read it by path, all run. A changed helper under
-// tests/lib also runs the unit tests of any module that use it. It never runs
-// tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's number of workers on a
-// busy machine.
+// tests/lib also runs the unit tests of any module that use it, and a changed file that is not
+// code (.ts or .tsx) runs those of any module that name its path in a string, themselves or
+// through other files under tests/. A path joined from several strings is not seen. Without --deep
+// it never runs tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's number of
+// workers on a busy machine.
 //
 // With both commits, for tmb's comparison of a branch's tip with its base (pr_tests), it picks the
 // tests that the change from the merge base to <tip> reaches from <tip>'s own files, whatever is checked
 // out, and runs those that exist in the checkout, all of them, whether one fails or not: so a
 // checkout of either commit reports the same tests. --report writes their JUnit XML report,
-// where a test file that did not load stands as a failing test.
+// where a test file that did not load stands as a failing test, named the same way whatever bun's version.
+//
+// --deep, which takes both commits, adds the unit tests of any module whose imports reach a changed
+// file that is not code, such as a prompt imported as text, and all of tests/integration and
+// tests/workflow, which start a built tmb, so no import narrows them. All are in the one run and report.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,11 +33,16 @@ import { JunitParseError, parseJunit } from "../src/engine/gates/pr-tests.ts";
 const UNIT = "tests/unit";
 /** Its tests build the paths they import as they run, so `--changed` cannot narrow them. */
 const DASHBOARD = `${UNIT}/dashboard`;
+/** Run whole, and only with --deep. */
+const DEEP_LAYERS = ["tests/integration", "tests/workflow"];
 const TEST_FILE = /\.test\.tsx?$/;
 /** Every unit test can depend on these: all of them run. */
 const REACHES_EVERY_TEST = /^(package\.json|bun\.lock|bunfig\.toml|(src\/.*\/)?tsconfig[^/]*\.json)$/;
 /** The shared test helpers, whose users the script finds itself. */
 const HELPERS = "tests/lib/";
+
+/** Any other file is text or data, which a test reads by path or imports as text. */
+const CODE = /\.tsx?$/;
 
 /** Run or read by path and never imported, so `--changed` cannot narrow by one. */
 const SHELL_SCRIPT = /\.(sh|ps1)$/;
@@ -121,17 +132,23 @@ function importsOf(file: string): string[] {
   }
 }
 
-/** The files `file` imports, and the helpers under tests/lib that a string in it names, to start or read by path. */
-function usesOf(file: string, root: string): string[] {
+/** The code of `file` without its comments, which name files without using them; empty when it is not a .ts or .tsx file. */
+function codeOf(file: string): string {
   const loader = /\.tsx?$/.exec(file)?.[0].slice(1) as "ts" | "tsx" | undefined;
-  if (!loader || !existsSync(file)) return [];
-  let code = readFileSync(file, "utf8");
+  if (!loader || !existsSync(file)) return "";
+  const text = readFileSync(file, "utf8");
   try {
-    // Drops the comments, which name helpers without using them.
-    code = transpilers[loader].transformSync(code);
+    return transpilers[loader].transformSync(text);
   } catch {
     // A file that does not parse: its comments count too, which only adds tests.
+    return text;
   }
+}
+
+/** The files `file` imports, and the helpers under tests/lib that a string in it names, to start or read by path. */
+function usesOf(file: string, root: string): string[] {
+  const code = codeOf(file);
+  if (!code) return [];
   const named = [...new Bun.Glob("**/*.{ts,tsx}").scanSync(path.join(root, HELPERS))].filter((helper) => {
     const name = path.basename(helper).replaceAll(".", "\\.");
     // The name starts a string, or follows lib/, ./, ../ or ${...}/. Another folder means another file.
@@ -180,6 +197,25 @@ function testsOfHelpers(changes: Change[], root: string): string[] {
   return users;
 }
 
+/** The unit test files that name a changed file that is not code by its path, themselves or through files under tests/, and a line that says how many. */
+function testsThatName(changes: Change[], root: string): string[] {
+  const files = changes.map(({ file }) => file).filter((file) => !CODE.test(file));
+  if (files.length === 0) return [];
+  const paths = files.map((file) => file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  // The path starts a string or a word in one, after any ../, or follows ${...}/. Another folder before or after it means another file.
+  const named = new RegExp(`(?:(?<=["'\`]/|\\}/)|(?<![\\w./-]))(?:\\.\\.?/)*(?:${paths})(?![\\w/-]|\\.\\w)`);
+  const read = new Map<string, { uses: string[]; names: boolean }>();
+  const reading = (file: string) => read.get(file) ?? read.set(file, { uses: usesOf(file, root), names: named.test(codeOf(file)) }).get(file)!;
+  const tests = path.join(root, "tests") + path.sep;
+  const users = testFiles(UNIT, root).filter((test) => {
+    const start = path.join(root, test);
+    if (reading(start).names) return true;
+    return reachedFrom(start, root, (file) => reading(file).uses).some((file) => file.startsWith(tests) && reading(file).names);
+  });
+  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code.`);
+  return users;
+}
+
 /**
  * The test files of `folder` that import no file of the module it tests, themselves or through
  * helpers under tests/. `bun test --changed` can never select them for a change to that module.
@@ -224,8 +260,8 @@ function select(changes: Change[], root: string): Selection {
   }
   const present = (target: string) => existsSync(path.join(root, target));
   const folders = [...narrowed].filter((folder) => !inside(folder, whole));
-  // A set: a test can be both a by-path test of its module and a user of a changed helper.
-  const byPath = [...new Set([...folders.flatMap((folder) => testsByPath(folder, root)), ...testsOfHelpers(changes, root)])];
+  // A set: a test can be a by-path test of its module, use a changed helper and name a changed file.
+  const byPath = [...new Set([...folders.flatMap((folder) => testsByPath(folder, root)), ...testsOfHelpers(changes, root), ...testsThatName(changes, root)])];
   for (const file of byPath) if (!inside(file, whole)) whole.add(file);
   return {
     // A folder with no test left would fail bun's run.
@@ -245,42 +281,44 @@ function reachesChange(test: string, changed: ReadonlySet<string>, imports: (fil
   return false;
 }
 
-/** The files `file` imports, leaving out each that is not there, as one a build makes: the others still count. */
-function importsThere(file: string): string[] {
+/** The files `file` imports. One that is not there, as one a build makes or one the change deleted, is named by its path: the others still count. */
+function importsNamed(file: string): string[] {
   let found: string[];
   try {
     found = relativeImports(file);
   } catch {
     return [];
   }
-  return found.flatMap((each) => {
+  return found.map((each) => {
     try {
-      return [Bun.resolveSync(each, path.dirname(file))];
+      return Bun.resolveSync(each, path.dirname(file));
     } catch {
-      return [];
+      return path.resolve(path.dirname(file), each);
     }
   });
 }
 
-/** The test files that `changes` reach, tests/lint's included, read from `tree`, a checkout of the tip. `--changed` compares with the checked-out files, so the narrowing is done here. */
-function testsReached(changes: Change[], tree: string): string[] {
-  const lint = testFiles("tests/lint", tree);
+/** The test files that `changes` reach, tests/lint's included and, when `deep`, those --deep adds, read from `tree`, a checkout of the tip. `--changed` compares with the checked-out files, so the narrowing is done here. */
+function testsReached(changes: Change[], tree: string, deep: boolean): string[] {
+  const always = ["tests/lint", ...(deep ? DEEP_LAYERS : [])].flatMap((folder) => testFiles(folder, tree));
   const reason = reasonForAll(changes, tree);
   if (reason) {
     console.log(`test:changed: running all of ${UNIT}: ${reason}.`);
-    return [...lint, ...testFiles(UNIT, tree)];
+    return [...always, ...testFiles(UNIT, tree)];
   }
   const { narrowed, byPath, whole } = select(changes, tree);
   const changed = new Set(changes.map(({ file }) => path.join(tree, file)));
   const read = new Map<string, string[]>();
-  const imports = (file: string) => read.get(file) ?? read.set(file, importsThere(file)).get(file)!;
+  const imports = (file: string) => read.get(file) ?? read.set(file, importsNamed(file)).get(file)!;
   const near = narrowed.flatMap((folder) => testFiles(folder, tree)).filter((test) => !byPath.includes(test) && reachesChange(path.join(tree, test), changed, imports));
   const all = whole.flatMap((target) => (TEST_FILE.test(target) ? [target] : testFiles(target, tree)));
-  return [...new Set([...lint, ...near, ...all])];
+  const text = new Set([...changed].filter((file) => !CODE.test(file)));
+  const importText = deep && text.size > 0 ? testFiles(UNIT, tree).filter((test) => reachesChange(path.join(tree, test), text, imports)) : [];
+  return [...new Set([...always, ...near, ...all, ...importText])];
 }
 
 /** The tests that the change from `base` to `tip` reaches, picked from the files of `tip` whatever is checked out. */
-function testsBetween(base: string, tip: string, root: string): string[] {
+function testsBetween(base: string, tip: string, root: string, deep: boolean): string[] {
   // The real path, as imports resolve to it.
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-test-changed-tip-")));
   try {
@@ -289,7 +327,7 @@ function testsBetween(base: string, tip: string, root: string): string[] {
     const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, "index") };
     git(["read-tree", tip], root, env);
     git(["checkout-index", "--all", `--prefix=${tree}/`], root, env);
-    return testsReached(changesBetween([base, tip], root), tree).sort();
+    return testsReached(changesBetween([base, tip], root), tree, deep).sort();
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -305,34 +343,43 @@ function bunTest(args: string[], root: string): number | null {
 
 const ROOT_END = "</testsuites>";
 
+/** The name bun 1.5 gives an error outside of any test, such as a file that crashes on load. */
+const UNHANDLED = "(unhandled error)";
+
 /**
- * Adds to the JUnit report at `target` a failing test for each of `files` with no result in it: bun leaves out a file that
- * crashes on load, and writes no report when every file does. Leaves a report that does not parse as it is.
+ * Puts in the JUnit report at `target` one failing test for each of `files` that did not load. Bun 1.4 leaves such a file
+ * out, and writes no report when every file is one; bun 1.5 reports only tests named UNHANDLED for it, which this one
+ * replaces. Leaves a report that does not parse as it is.
  */
 function reportNotLoaded(target: string, files: string[]): void {
   const xml = existsSync(target) ? readFileSync(target, "utf8") : `<testsuites>${ROOT_END}\n`;
-  let reported: Set<string | undefined>;
+  let loaded: Set<string | undefined>;
   try {
-    reported = new Set(Object.values(parseJunit(xml).origins).map(({ file }) => file));
+    // A file with a test of its own did load, so an error outside its tests keeps bun's name.
+    loaded = new Set(Object.entries(parseJunit(xml).origins).flatMap(([key, { file }]) => (key.endsWith(UNHANDLED) ? [] : [file])));
   } catch (error) {
     if (error instanceof JunitParseError) return;
     throw error;
   }
-  const missing = files.filter((file) => !reported.has(file));
+  const missing = files.filter((file) => !loaded.has(file));
   if (missing.length === 0) return;
-  console.log(`test:changed: no result from ${missing.join(", ")}, so the report holds each as a test that failed to load.`);
+  console.log(`test:changed: ${missing.join(", ")} did not load, which the report holds as a failing test for each.`);
   const suites = missing.map((file) => {
     const name = Bun.escapeHTML(file);
     return `<testsuite name="${name}" file="${name}"><testcase name="the test file did not load" file="${name}"><failure message="${name} did not load, so none of its tests has a result"/></testcase></testsuite>\n`;
   });
-  const end = xml.lastIndexOf(ROOT_END);
-  writeFileSync(target, xml.slice(0, end) + suites.join("") + xml.slice(end));
+  const kept = xml.replace(/<testcase(?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g, (testcase) => {
+    const [[key, { file }] = ["", {}]] = Object.entries(parseJunit(`<testsuites>${testcase}${ROOT_END}`).origins);
+    return key.endsWith(UNHANDLED) && file && missing.includes(file) ? "" : testcase;
+  });
+  const end = kept.lastIndexOf(ROOT_END);
+  writeFileSync(target, kept.slice(0, end) + suites.join("") + kept.slice(end));
 }
 
-function options(): { commits: string[]; report?: string } {
+function options(): { commits: string[]; report?: string; deep: boolean } {
   try {
-    const { values, positionals } = parseArgs({ args: process.argv.slice(2), options: { report: { type: "string" } }, allowPositionals: true });
-    return { commits: positionals, report: values.report };
+    const { values, positionals } = parseArgs({ args: process.argv.slice(2), options: { report: { type: "string" }, deep: { type: "boolean", default: false } }, allowPositionals: true });
+    return { commits: positionals, report: values.report, deep: values.deep };
   } catch (error) {
     return fail((error as Error).message);
   }
@@ -343,16 +390,17 @@ function requireCommit(ref: string, what: string, root: string): void {
   if (resolved.status !== 0) fail(`the ${what} ref '${ref}' does not resolve to a commit; fetch it, or name one that exists`);
 }
 
-const { commits, report } = options();
+const { commits, report, deep } = options();
 const [base, tip] = commits;
 if (!base) fail("name the base ref, such as: bun run test:changed origin/dev");
 if (commits.length > 2) fail("name at most two commits, the base and the tip");
 if (report !== undefined && (!tip || !report)) fail("--report takes both commits and a path, such as: bun run test:changed <base> <tip> --report .tmb-pr-tests.xml");
+if (deep && !tip) fail("--deep takes both commits, such as: bun run test:changed <base> <tip> --deep");
 const root = git(["rev-parse", "--show-toplevel"], process.cwd()).trim();
 requireCommit(base, "base", root);
 if (tip) {
   requireCommit(tip, "tip", root);
-  const reached = testsBetween(git(["merge-base", base, tip], root).trim(), tip, root);
+  const reached = testsBetween(git(["merge-base", base, tip], root).trim(), tip, root, deep);
   const there = reached.filter((file) => existsSync(path.join(root, file)));
   console.log(`test:changed: the change from ${base} to ${tip} reaches ${reached.length} test files, and ${there.length} of them are in this checkout.`);
   const target = report && path.resolve(root, report);
