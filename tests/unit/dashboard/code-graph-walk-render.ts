@@ -67,8 +67,12 @@ async function main(): Promise<void> {
   const dom = globalThis as unknown as Dom;
   dom.IS_REACT_ACT_ENVIRONMENT = true;
   const insideReads: string[] = [];
+  let started = 0;
+  let answered = 0;
   globalThis.fetch = (async (input: string) => {
+    started += 1;
     await new Promise((done) => setTimeout(done, 15));
+    answered += 1;
     const read = readOf(input);
     if (/^graph\/(area|concept)\?/.test(read)) insideReads.push(read.split("=")[1]!);
     return ANSWERS[read] === undefined ? Response.json({ error: "not_found", message: `no area "wbe" in the code graph; the closest is web`, areas: ["web"] }, { status: 404 }) : Response.json(ANSWERS[read]);
@@ -86,7 +90,15 @@ async function main(): Promise<void> {
   ]);
   let page: El;
   let unmount = () => {};
-  const settle = (ms = 80) => act(async () => void (await new Promise((done) => setTimeout(done, ms))));
+  const pause = (ms: number) => act(async () => void (await new Promise((done) => setTimeout(done, ms))));
+  /** Waits `ms`, or until a whole pause has passed in which no read was started, answered or awaited. */
+  const settle = async (ms?: number) => {
+    if (ms !== undefined) return pause(ms);
+    for (let before = -1; before !== started + answered || answered !== started; ) {
+      before = started + answered;
+      await pause(80);
+    }
+  };
   /** The page loaded afresh at the address it has: nothing of the one before is left but the address. */
   const load = async () => {
     await act(async () => unmount());
@@ -96,14 +108,18 @@ async function main(): Promise<void> {
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     const Routed = () => createElement(CodeView, { part: dom.location.hash.split("?")[0]!.split("/")[2] });
     const draw = () => root.render(createElement(QueryClientProvider, { client }, createElement(Routed)));
-    const redraw = () => void act(async () => draw());
-    addEventListener("hashchange", redraw);
-    unmount = () => (removeEventListener("hashchange", redraw), root.unmount());
+    addEventListener("hashchange", draw);
+    unmount = () => (removeEventListener("hashchange", draw), root.unmount());
     await act(async () => draw());
     await settle();
   };
   const goTo = async (hash: string, ms?: number) => {
-    await act(async () => void (dom.location.hash = hash));
+    await act(async () => {
+      const before = dom.location.hash;
+      const moved = new Promise((done) => addEventListener("hashchange", done, { once: true }));
+      dom.location.hash = hash;
+      if (dom.location.hash !== before) await moved;
+    });
     await settle(ms);
   };
   const texts = (selector: string) => Array.from(page.querySelectorAll(selector), (el) => el.textContent ?? "");
