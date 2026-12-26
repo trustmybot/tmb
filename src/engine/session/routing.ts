@@ -6,6 +6,7 @@ import type { LoginsByRepo, Settings } from "../workspace/index.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { type ConnectionReader, openRuns, sessionLiveness } from "./liveness.ts";
 import { BEFORE_ANY_EVENT, type Change, eventWriter, outsideNews } from "./outside-changes.ts";
+import { pendingNewsSince } from "./pending-news.ts";
 import { reviewWriterOf } from "./post-author.ts";
 import { type ActivitySource, lastActive } from "./stalled-runs.ts";
 
@@ -41,6 +42,8 @@ function itemOf(store: Store, event: StoredEvent, data: Record<string, unknown> 
       return ofPullRequest(event.recordId);
     case "pull_request_review":
       return ofPullRequest(data.pull_request_id);
+    case "pending_change":
+      return ofIssue(store.pendingChanges.get(event.recordId)?.issueId);
     case "failed_check":
       return ofPullRequest(store.getFailedCheck(event.recordId)?.pullRequestId);
     default:
@@ -166,28 +169,27 @@ function connectionsNow(read: ConnectionReader | undefined): ReturnType<Connecti
 }
 
 /**
- * Picks the sessions that hear of each change made outside every chat since the last routing, as the session `asking` asks for its news,
+ * Picks the sessions that hear of each change made outside every chat, and of each of the user's that GitHub did not take, since the last routing, as the session `asking` asks for its news,
  * and keeps their deliveries. One write transaction reads the changes and moves the position, so two sessions that ask at once route each
  * change once. Nothing for a session the record has no id of, or one that is no planner's: the changes wait for the next that asks. The
- * first time in a record nothing old is routed, and one an older tmb told from goes on where that one stopped.
+ * first time in a record nothing old is routed but what became of the user's changes, and one an older tmb told from goes on where that one stopped.
  */
 export function routeOutsideChanges(store: Store, asking: string | null, signs: SessionSigns = {}): void {
   if (asking === null) return;
   const routed = store.routedThrough();
-  if (routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed) return;
+  if (routed !== null && store.pendingRoutedThrough() !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed) return;
   if (!store.sessions.isPlannerSession(asking)) return;
   store.transaction(() => {
     const newest = store.newestEventId() ?? BEFORE_ANY_EVENT;
-    const through = store.routedThrough() ?? store.plannerToldThrough();
-    if (through !== null) {
-      const { events, old, settings, logins } = outsideNews(store, through);
-      if (events.length + old.length > 0) {
-        // Which sessions are open is read only here, as it is the slow part.
-        const router = new Router(store, asking, signs, settings, logins);
-        for (const change of events) store.deliveries.add(change.event.id, router.pick(change));
-        const counted = old.length === 0 ? [] : router.counted();
-        for (const { event } of old) store.deliveries.add(event.id, counted);
-      }
+    const { events, old, settings, logins } = outsideNews(store, store.routedThrough() ?? store.plannerToldThrough() ?? newest);
+    const pending = pendingNewsSince(store, store.pendingRoutedThrough() ?? store.pendingToldThrough() ?? BEFORE_ANY_EVENT);
+    const changes = [...events, ...pending.map((event) => ({ event, data: event.data, words: [] }))];
+    if (changes.length + old.length > 0) {
+      // Which sessions are open is read only here, as it is the slow part.
+      const router = new Router(store, asking, signs, settings, logins);
+      for (const change of changes) store.deliveries.add(change.event.id, router.pick(change));
+      const counted = old.length === 0 ? [] : router.counted();
+      for (const { event } of old) store.deliveries.add(event.id, counted);
     }
     store.setRoutedThrough(newest);
   });

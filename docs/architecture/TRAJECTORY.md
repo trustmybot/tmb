@@ -554,7 +554,7 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 **The user is shown what waits in three places outside the issue itself.**
 
 - **`tmb sync pending`** lists every one of them across issues, and on a terminal asks the user about each ([README](../reference/README.md)). An answer is the issue_update described here, with the tokens of the values shown. With no terminal, or with `--json`, it changes nothing.
-- **The session start and the news before a turn.** Each session start says how many changes wait for the user's answer, how many wait for GitHub, and the command; a turn says it only once one began to wait. A change an earlier build of tmb let give way to GitHub's newer one, as `superseded`, is named once, with its field and issue, whichever session comes first: the record keeps the newest event told. No build writes that state any more. The planner asks the user, and cannot answer itself.
+- **The session start and the news before a turn.** Each session start says how many changes wait for the user's answer, how many wait for GitHub, and the command; a turn says it only once one began to wait that this session was not told of. A change an earlier build of tmb let give way to GitHub's newer one, as `superseded`, is named with its field and issue. Both reach the sessions [the rules](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears) pick by the change's issue, once each, as [deliveries](#deliveries); a change that is only on its way, or was settled otherwise, gets none. No build writes that state any more. The planner asks the user, and cannot answer itself.
 - **`tmb doctor`** warns of a change that waited more than a day, or whose issue is gone.
 
 **On the dashboard, an edit, a close or a reopen that was kept answers 409**, not 200: the message says that the change is kept, not made, and why, and what else of the same call was done, and `pending` holds the kept rows.
@@ -1969,7 +1969,7 @@ One row per design document, so the planner finds the design whether it lives in
 
 #### `deliveries`
 
-**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. When a planner's session asks for its news, the changes made outside every chat since the last routing are routed: one write adds a row for each session a change concerns and moves the position in `meta` past them ([ENGINE.md](ENGINE.md#tmbs-own-events)). Nothing writes a message's rows yet (trustmybot/tmb#1146).
+**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. When a planner's session asks for its news, the changes made outside every chat since the last routing, and [those of the user's that GitHub did not take](#a-change-the-remote-did-not-take-yet-is-kept), are routed: one write adds a row for each session a change concerns and moves the positions in `meta` past them ([ENGINE.md](ENGINE.md#tmbs-own-events)). Nothing writes a message's rows yet (trustmybot/tmb#1146).
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -2011,8 +2011,8 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `key` | TEXT | PK |  |
 | `value` | TEXT | NOT NULL | CHECK `json_valid(value)` |
 
-- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest event up to which the changes made outside the planners' chats were routed to their sessions (`routed_through`, [ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, and the number of its last [search for splits](#an-amount-is-at-list-prices-not-the-bill). Writing one is not an event.
-- **Edge case.** A record from an older tmb has `planner_told_through`, the newest change that tmb told any planner of. The first routing starts there and removes it in the same write, so nothing is told twice and nothing untold is lost.
+- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest event up to which the changes made outside the planners' chats were routed to their sessions (`routed_through`, [ENGINE.md](ENGINE.md#tmbs-own-events)), the same for the user's changes that GitHub did not take (`pending_routed_through`), how the last [price copy](#prices-are-copied-once-a-day) went, and the number of its last [search for splits](#an-amount-is-at-list-prices-not-the-bill). Writing one is not an event.
+- **Edge case.** A record from an older tmb has `planner_told_through`, the newest change that tmb told any planner of. The first routing starts there and removes it in the same write, so nothing is told twice and nothing untold is lost. The user's changes that GitHub did not take have their own position because an earlier build could route the outside changes and not these. Their first routing starts where that build stopped telling them and removes its key too; where it never told any, all of them are routed.
 
 #### `prices`
 

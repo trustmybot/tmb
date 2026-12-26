@@ -364,7 +364,7 @@ test.each([
   }
   const [change] = store.pendingChanges.list(id);
   expect(change).toMatchObject({ state, why: expect.stringContaining(`holds ${says}`) });
-  const read = [await run("issue_get", PLANNER, { id }), await run("issue_list", PLANNER, {}), await run("issue_history", PLANNER, { id }), await run("issue_history", PLANNER, { id: change!.id }), takePendingNews(store, true), listPending(store, { withhold: true })];
+  const read = [await run("issue_get", PLANNER, { id }), await run("issue_list", PLANNER, {}), await run("issue_history", PLANNER, { id }), await run("issue_history", PLANNER, { id: change!.id }), takePendingNews(store, null, true), listPending(store, { withhold: true })];
   expect(JSON.stringify(read[3])).toContain(says);
   expect(JSON.stringify(read)).not.toContain(words);
 });

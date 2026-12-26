@@ -25,7 +25,7 @@ export function reviewsHere(projectDir: string, host: string | undefined): boole
 /**
  * What a planner's session is told before its next turn, on a record that is open already and stays open:
  * what became of the user's changes GitHub did not take at once, and what changed outside its chat and concerns it, since it was last told, or nothing.
- * `session` is its id in the record; null hears of no outside change. Empty on a host set up as the reviewer. With `budget`, cuts only between items so what does not fit stays untold for the turn after. Never throws.
+ * `session` is its id in the record; null hears of nothing, as nothing can be delivered to it. Empty on a host set up as the reviewer. With `budget`, cuts only between items so what does not fit stays untold for the turn after. Never throws.
  */
 export function plannerTurnOn(store: Store, { host, session, signs }: { host?: string; session: string | null; signs?: SessionSigns }, budget?: number, unit: TextUnit = "characters"): string {
   let reviews = false;
@@ -42,7 +42,7 @@ export function plannerTurnOn(store: Store, { host, session, signs }: { host?: s
   const parts: string[] = [];
   let remaining = budget;
   for (const take of [
-    (limit: number | undefined, shorten: boolean) => takePendingNews(store, false, limit, unit, shorten),
+    (limit: number | undefined, shorten: boolean) => takePendingNews(store, session, false, limit, unit, shorten),
     (limit: number | undefined, shorten: boolean) => takeOutsideChanges(store, session, OUTSIDE_CHANGES_MAX, limit, unit, shorten),
   ]) {
     const partBudget = remaining === undefined ? undefined : parts.length === 0 ? remaining : Math.max(0, remaining - 2);

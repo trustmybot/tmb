@@ -9,7 +9,7 @@ import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, f
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart, signsOf } from "./main-session.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, cutNote, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, markOutsideChangesTold, markPendingNewsTold, memoisedTipOf, missingRequiredSection, oneLineText, openWork, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapSection, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, skippedGatesEnded, sliceToSize, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, cutNote, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, markOutsideChangesTold, memoisedTipOf, missingRequiredSection, oneLineText, openWork, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapSection, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, skippedGatesEnded, sliceToSize, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
@@ -405,7 +405,7 @@ type RecordStates = {
   news?: {
     pending: PendingNewsPlan;
     outside: OutsideChangesPlan;
-    pendingFull: { text: string; through: string | null };
+    pendingFull: { text: string; told: readonly string[] };
     outsideFull: { text: string; told: readonly string[] };
     frozen: string;
     attribution: string;
@@ -463,7 +463,7 @@ class SessionStart {
     const explanation = feedback === undefined ? "" : explanationSection(feedback.stateDir);
     const candidates = record.states.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told]));
 
-    let pendingThrough: string | null = null;
+    let pendingTold: readonly string[] = [];
     let outsideTold: readonly string[] = [];
     let sent: string;
 
@@ -471,7 +471,7 @@ class SessionStart {
     if (wholeFit !== undefined || budget === undefined) {
       sent = wholeFit ?? "";
       if (record.news !== undefined) {
-        pendingThrough = record.news.pendingFull.through;
+        pendingTold = record.news.pendingFull.told;
         outsideTold = record.news.outsideFull.told;
       }
     } else {
@@ -495,7 +495,7 @@ class SessionStart {
             used += (parts.length === 0 ? 0 : 2) + textSize(fittedPending.text, unit);
             parts.push(fittedPending.text);
           }
-          if (fittedPending.through !== null) pendingThrough = fittedPending.through;
+          pendingTold = fittedPending.told;
         }
 
         const outsideRoom = roomForNext();
@@ -515,20 +515,19 @@ class SessionStart {
     }
 
     this.markToldNotice(told, sent);
-    this.markRecordTold(sent, pendingThrough, outsideTold);
+    this.markRecordTold(sent, [...pendingTold, ...outsideTold]);
     return sent;
   }
 
   /** Marks what is said of the remote, pending news and outside changes as told where the text sent holds them whole. Never throws. */
-  private markRecordTold(sent: string, pendingThrough: string | null, outsideTold: readonly string[]): void {
-    if (this.markRemoteNotes === null && pendingThrough === null && outsideTold.length === 0) return;
+  private markRecordTold(sent: string, newsTold: readonly string[]): void {
+    if (this.markRemoteNotes === null && newsTold.length === 0) return;
     const opened = openProjectStore(this.options.projectDir, { create: false });
     if (!opened.ok) return;
     try {
       opened.store.transaction(() => {
         this.markRemoteNotes?.(opened.store, sent);
-        markPendingNewsTold(opened.store, pendingThrough);
-        markOutsideChangesTold(opened.store, this.openedSession, outsideTold);
+        markOutsideChangesTold(opened.store, this.openedSession, newsTold);
       });
     } catch {
       // A session start must not fail; the lines are then told again next time.
@@ -588,7 +587,7 @@ class SessionStart {
       // Near the top, so a cut at the budget never reaches the lines the planner's role refers to.
       const attribution = attributionSection(opened.store, projectDir, texts);
       // Read without marking told yet: what does not fit whole spills to the next turn.
-      const pending = readPendingNews(opened.store, true);
+      const pending = readPendingNews(opened.store, session, true);
       const pendingFull = pending.fit();
       const head = [frozen, attribution, gaps, pendingFull.text].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
       // The same git readers as feature_list's order, so the start and `tmb feature order` agree on each tip.

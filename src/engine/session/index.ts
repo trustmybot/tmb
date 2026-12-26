@@ -14,7 +14,7 @@ export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFT
 export { markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, openRuns, type ProjectConnections, type RunSigns, runSigns, sessionLiveness, type SessionRun } from "./liveness.ts";
 export { oneWordName, routeOutsideChanges, type SessionSigns } from "./routing.ts";
-export { markPendingNewsTold, PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
+export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
 export { plannerTurnOn, reviewsHere } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";

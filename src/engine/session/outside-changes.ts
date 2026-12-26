@@ -572,13 +572,18 @@ export type OutsideChangesPlan = {
   fit(budget?: number, unit?: TextUnit, shorten?: boolean): { text: string; told: readonly string[] };
 };
 
-/** Marks the session as told of these events. */
+/** Marks the session as told of these events, of outside changes or of pending news. */
 export function markOutsideChangesTold(store: Store, session: string | null, told: readonly string[]): void {
   if (session !== null && told.length > 0) store.deliveries.markTold(session, told);
 }
 
-/** The news a session was not told of yet; none for a session the record has no id of. */
-const untoldNews = (store: Store, session: string | null): Delivery[] => (session === null ? [] : store.deliveries.untold(session).filter(({ messageId }) => messageId === null));
+/** The news of these record kinds that a session was not told of yet, by its deliveries and their events, oldest first; none for a session the record has no id of. */
+export function untoldNews(store: Store, session: string | null, kinds: readonly RecordKind[]): { deliveries: Delivery[]; events: StoredEvent[] } {
+  const untold = session === null ? [] : store.deliveries.untold(session).filter(({ messageId }) => messageId === null);
+  const events = untold.length === 0 ? [] : store.eventsById(untold.map(({ eventId }) => eventId)).filter(({ recordKind }) => kinds.includes(recordKind));
+  const ids = new Set(events.map(({ id }) => id));
+  return { deliveries: untold.filter(({ eventId }) => ids.has(eventId)), events };
+}
 
 /**
  * Reads what changed outside the planner's chat and was delivered to the session, without marking it told yet,
@@ -587,11 +592,12 @@ const untoldNews = (store: Store, session: string | null): Delivery[] => (sessio
  * tell an item twice and never lose one.
  */
 export function readOutsideChanges(store: Store, session: string | null, max: number = OUTSIDE_CHANGES_MAX): OutsideChangesPlan {
-  const deliveries = new Map(untoldNews(store, session).map((delivery) => [delivery.eventId, delivery]));
-  if (deliveries.size === 0) return { fit: () => ({ text: "", told: [] }) };
+  const untold = untoldNews(store, session, TOLD_KINDS);
+  const rawEvents = untold.events;
+  if (rawEvents.length === 0) return { fit: () => ({ text: "", told: [] }) };
   const context = newsContext(store);
   const { settings, logins } = context;
-  const rawEvents = store.eventsById([...deliveries.keys()]);
+  const deliveries = new Map(untold.deliveries.map((delivery) => [delivery.eventId, delivery]));
   const everything = rawEvents.map((event) => event.id);
   const { events, old } = newsAmong(store, rawEvents, context);
   if (events.length === 0 && old.length === 0) return { fit: () => ({ text: "", told: everything }) };
@@ -711,7 +717,7 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
  */
 export function takeOutsideChanges(store: Store, session: string | null, max: number = OUTSIDE_CHANGES_MAX, budget?: number, unit: TextUnit = "characters", shorten: boolean = true): string {
   // Most turns have nothing new, and take no write lock to find that out.
-  if (untoldNews(store, session).length === 0) return "";
+  if (untoldNews(store, session, TOLD_KINDS).events.length === 0) return "";
   return store.transaction(() => {
     const { text, told } = readOutsideChanges(store, session, max).fit(budget, unit, shorten);
     markOutsideChangesTold(store, session, told);

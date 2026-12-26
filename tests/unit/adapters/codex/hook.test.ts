@@ -346,10 +346,11 @@ describe("the session start", () => {
         const expectedLine = (issueId: string, index: number) => `- title of ${issueId} "Mirrored issue ${index} with a descriptive title", "https://github.com/o/r/issues/${index}"`;
 
         // Every edit marked as told after session start must appear whole in startText.
-        const toldAfterStart = withRecordAt(dir, (store) => store.pendingToldThrough());
+        const toldEvents = () => withRecordAt(dir, (store) => store.deliveries.ofEvents([...changeEventIds.values()]).flatMap(({ eventId, toldAt }) => (toldAt === null ? [] : [eventId])));
+        const toldAfterStart = toldEvents();
         for (const [index, issueId] of issueIds.entries()) {
           const eventId = changeEventIds.get(issueId)!;
-          if (toldAfterStart !== null && eventId <= toldAfterStart) {
+          if (toldAfterStart.includes(eventId)) {
             expect(startText).toContain(expectedLine(issueId, index + 1));
           }
         }
@@ -358,13 +359,13 @@ describe("the session start", () => {
         for (let step = 0; step < 20; step++) {
           const turnText = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
           expect(Buffer.byteLength(turnText, "utf8")).toBeLessThanOrEqual(HOOK_TEXT_CAP_BYTES);
-          const toldNow = withRecordAt(dir, (store) => store.pendingToldThrough());
+          const toldNow = toldEvents();
           if (turnText === "") break;
           texts.push(turnText);
           // Every edit newly marked as told must appear whole in one of the sent texts so far.
           for (const [index, issueId] of issueIds.entries()) {
             const eventId = changeEventIds.get(issueId)!;
-            if (toldNow !== null && eventId <= toldNow) {
+            if (toldNow.includes(eventId)) {
               expect(texts.some((text) => text.includes(expectedLine(issueId, index + 1)))).toBe(true);
             }
           }

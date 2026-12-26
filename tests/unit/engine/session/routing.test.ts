@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleEvent, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { oneWordName, routeOutsideChanges, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
+import { oneWordName, routeOutsideChanges, takeOutsideChanges, takePendingNews } from "../../../../src/engine/session/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -331,5 +331,77 @@ describe("who asks, and from where", () => {
     expect(handleEvent({ type: "planner-turn", ...event, hostSessionId: "a" }).context).toBe("");
     expect(handleEvent({ type: "planner-turn", ...event, hostSessionId: "b", runner: "worker" }).context).toBe("");
     expect(handleEvent({ type: "planner-turn", ...event, hostSessionId: "b" }).context).toContain("Look at this");
+  });
+});
+
+describe("the user's changes that GitHub did not take", () => {
+  /** A mirrored issue with a change of its title. */
+  const edit = (state: "waiting" | "sending" = "waiting"): { issueId: string; id: string } => {
+    const remoteId = `I${store.newestEventId()}`;
+    const issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "Export", state: "open", remote: REMOTE, remote_id: remoteId, remote_url: `https://${REMOTE}/issues/${remoteId}` });
+    const sendingUntil = state === "sending" ? new Date(Date.now() + 60_000).toISOString() : undefined;
+    return { issueId, id: store.pendingChanges.keep(HUMAN, { issueId, field: "title", value: "Mine", base: "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state, why: null, theirs: null, sendingUntil }).id };
+  };
+  const giveWay = (id: string): void => store.pendingChanges.update(SYNCER, id, { state: "superseded", why: "newer" });
+  const askPending = (id: string): string => {
+    routeOutsideChanges(store, id, { connections });
+    return takePendingNews(store, id, false);
+  };
+  /** The record as an older tmb left it, with these positions and no other. */
+  const setPositions = (positions: Record<string, string>): void =>
+    onDatabase((db) => {
+      db.run("DELETE FROM meta WHERE key LIKE '%_through'");
+      for (const [key, at] of Object.entries(positions)) db.query("INSERT INTO meta (key, value) VALUES (?, json_quote(?))").run(key, at);
+    });
+
+  test("one that began to wait and one that gave way are told once to the session the rules pick by its issue, and to no other", () => {
+    const { issueId, id } = edit("sending");
+    task(b, issueId);
+    expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
+    store.pendingChanges.update(HUMAN, id, { state: "waiting" });
+    expect(askPending(a)).toBe("");
+    expect(askPending(b)).toContain("Waiting for GitHub: 1.");
+    expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
+    giveWay(id);
+    expect(askPending(c)).toBe("");
+    // The other news of the session neither tells it nor marks it told.
+    takeOutsideChanges(store, b);
+    expect(lines(askPending(b))).toEqual([expect.stringContaining(`title of ${issueId}`)]);
+    expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
+    expect(store.deliveries.ofEvents(store.history(id).map((event) => event.id)).map(({ sessionId, rule }) => [sessionId, rule])).toEqual([[b, "doing"], [b, "doing"]]);
+  });
+
+  test("one that no rule gives to fewer sessions is told once to each open one; one GitHub took gets no delivery", () => {
+    const taken = edit("sending").id;
+    store.pendingChanges.update(HUMAN, taken, { state: "applied" });
+    const { issueId, id } = edit();
+    giveWay(id);
+    connected = ["a", "b"];
+    for (const each of [a, b]) expect(lines(askPending(each))).toEqual([expect.stringContaining(`title of ${issueId}`)]);
+    expect([a, b].map(askPending)).toEqual(["", ""]);
+    expect(store.deliveries.ofEvents(store.history(taken).map((event) => event.id))).toEqual([]);
+  });
+
+  test.each([
+    ["routed already", true],
+    ["not routed yet", false],
+  ])("a record upgraded with its outside changes %s tells what was untold and nothing twice", (_, wasRouted) => {
+    const [told, untold] = [edit(), edit()];
+    giveWay(told.id);
+    const at = store.newestEventId()!;
+    giveWay(untold.id);
+    setPositions({ pending_told_through: at, [wasRouted ? "routed_through" : "planner_told_through"]: store.newestEventId()! });
+    for (const each of [a, b, c]) expect(lines(askPending(each))).toEqual([expect.stringContaining(`title of ${untold.issueId}`)]);
+    expect(store.pendingToldThrough()).toBeNull();
+    expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
+  });
+
+  test("a record routed by an earlier tmb that told none of them yet tells them all, once", () => {
+    const { issueId, id } = edit();
+    giveWay(id);
+    setPositions({ routed_through: store.newestEventId()! });
+    for (const each of [a, b, c]) expect(lines(askPending(each))).toEqual([expect.stringContaining(`title of ${issueId}`)]);
+    edit("sending");
+    expect([a, b, c].map(askPending)).toEqual(["", "", ""]);
   });
 });
