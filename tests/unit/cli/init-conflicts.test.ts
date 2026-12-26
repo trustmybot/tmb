@@ -126,7 +126,7 @@ describe("a host set up earlier whose agent files init rewrites for its default 
     const adapters = [withDefaults("a"), withDefaults("b")];
     await init({ adapters });
     writeFileSync(LOG(), readFileSync(LOG(), "utf8").replace(" [host: a]", ""));
-    writeSettings(project, { role_models: { b: { worker: { model: "session" }, reviewer: { model: "session" } } } });
+    writeSettings(project, { role_models: { b: { worker: { model: "session" }, reviewer: { model: "session" }, curator: { model: "session" } } } });
     edited = { a: [WORKER] };
     rolesWritten = [];
     setUpWith.length = 0;

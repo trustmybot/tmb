@@ -200,7 +200,7 @@ Every failure and its path, in the order a task meets them:
 |---|---|
 | A worker start names no task in progress | The start is denied, with what would be allowed; the gate decision is recorded |
 | The host fails to make the worker | The run ends as stopped, in the record |
-| Worker runs out of turns | The brief lists the commits since the base, so the next run resumes. **Planned (trustmybot/tmb#438):** it commits its work so far in its worktree and hands back, and its run ends `max_turns`. This waits on a Claude Code signal: a subagent that hits its turn limit gets no SubagentStop and no stop reason; until then the next start on the task, or its close, ends the run |
+| Worker runs out of turns | The brief lists the commits since the base, so the next run resumes. A run that `tmb role start` ran on Claude Code ends `max_turns` ([ADAPTERS.md](../architecture/ADAPTERS.md#a-worker-or-reviewer-on-another-host)). For a subagent, **Planned (trustmybot/tmb#438):** it commits its work so far in its worktree and hands back, and its run ends `max_turns`. This waits on a Claude Code signal: a subagent that hits its turn limit gets no SubagentStop and no stop reason; until then the next start on the task, or its close, ends the run |
 | Broken environment or contradictory spec | The worker stops and marks the task failed with `task_close`, naming the cause and what failed; no check runs and the worktree stays. The planner abandons it with `task_abandon`, or reopens it, with a new spec when the spec was wrong ([Reopening a task](#reopening-a-task)) |
 | A criterion that is not actionable, or that the worker cannot finish | The worker marks it not done with `task_close`, before any code when it is not actionable. The task stays in progress with the marks, and the refusal names the item and its reason. The planner changes or removes the criterion, or writes how to do it into the spec, by reopening the task ([The checklist at the close](#the-checklist-at-the-close)) |
 | A check fails at close | The close is refused and names the check, and the failing check run is recorded. The task stays in progress; the worker fixes and closes again |
@@ -298,7 +298,7 @@ A record from before schema version 31 named these states `open`, `closed`, `rea
 
 **A freeze stops the work until the user lifts it** (trustmybot/tmb#64). The user types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. Reads stay allowed.
 
-- **Refused while frozen:** every agent start whose role the host names (a worker's, a reviewer's, a created role's), at the gate as a recorded gate decision, and `task_start` and `task_close`, before they change anything. Each refusal names who froze, when and why, and says the user lifts it with `tmb unfreeze`.
+- **Refused while frozen:** every agent start whose role the host names (a worker's, a reviewer's, the curator's, a created role's), at the gate as a recorded gate decision, and `task_start` and `task_close`, before they change anything. Each refusal names who froze, when and why, and says the user lifts it with `tmb unfreeze`.
 - **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, abandoning a task or a feature (`feature_abandon`), a `task_close` that marks a task failed, and `feature_start`. The syncer keeps polling.
 - **One freeze is in force at a time**, and the session start names it.
 - **Edge case.** A `task_close` already running when the freeze lands is not interrupted.

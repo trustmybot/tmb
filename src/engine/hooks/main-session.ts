@@ -7,7 +7,7 @@ import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/ind
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
 import { type ActivityProbe, endWakeFile, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, takeMessages, textSize, type TextUnit } from "../session/index.ts";
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
-import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse } from "../record/index.ts";
+import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse, WORKER } from "../record/index.ts";
 import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, type TmbEvent } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
@@ -108,9 +108,9 @@ function roleOfRun(store: Store, run: Run): { prompt: string; skills?: readonly 
   return SUBAGENT_ROLES.find((each) => each.name === run.role);
 }
 
-/** The start line of a claimed run: its task's or its feature branch's for a shipped role, its own name's for a created one. */
+/** The start line of a claimed run: its task's or its feature branch's for the worker and the reviewer, its own name's for any other role. */
 function startLineOfRun(store: Store, run: Run): string {
-  if (!SUBAGENT_ROLES.some((each) => each.name === run.role)) return agentStartLine(run.role);
+  if (run.role !== WORKER && run.role !== REVIEWER) return agentStartLine(run.role);
   return run.taskId !== null ? taskStartLine(run.taskId) : reviewLine(store.getFeature(run.featureId!)!.name);
 }
 

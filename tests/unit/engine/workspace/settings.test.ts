@@ -422,7 +422,7 @@ describe("role_hosts", () => {
 
   test("takes a role the project created, and refuses the planner and a role that does not exist", () => {
     setUp();
-    expect(() => writeSetting(store, HUMAN, "role_hosts", { planner: "host-b" })).toThrow("a host is set for the worker, the reviewer or a role the project created, not planner");
+    expect(() => writeSetting(store, HUMAN, "role_hosts", { planner: "host-b" })).toThrow("a host is set for the worker, the reviewer, the curator or a role the project created, not planner");
     expect(() => writeSetting(store, HUMAN, "role_hosts", { designer: "host-b" })).toThrow(/not designer/);
     store.createRole(HUMAN, { name: "designer", purpose: "Designs.", prompt: "Design." });
     expect(writeSetting(store, HUMAN, "role_hosts", { designer: "host-b" })).toBe(true);

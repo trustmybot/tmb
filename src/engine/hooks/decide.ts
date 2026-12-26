@@ -9,8 +9,8 @@ import { adoptWorktree, agentNameInPrompt, agentStartLine, featureNameInPrompt, 
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { billingOf, hostRole } from "../workspace/index.ts";
-import { claimedRunOf, commandPairOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
-import { type Actor, type Billing, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
+import { claimedRunOf, commandPairOf, FINISHED, namesakeRefusal, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun, subagentRolesOf } from "../team/index.ts";
+import { type Actor, type Billing, CURATOR, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, PLANNER_ROLE, ROLES, UNNAMED_AGENT, type RoleName, type OpenResult, type Question, type Run, type RunUsage, type StartOptions, type StopCause, stopDetailOf, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
 import { waitsForReview } from "./spawn-candidates.ts";
 import { openTaskHolding } from "./task-folder.ts";
 
@@ -240,12 +240,12 @@ const REVIEWABLE_TASK_STATES: readonly string[] = [IN_PROGRESS, "in_review"];
  * feature branch open.
  */
 function keepsRuns(store: Store, role: string): boolean {
-  return role === WORKER || role === REVIEWER || isCreatedRole(store, role);
+  return role === WORKER || role === REVIEWER || startsByName(store, role);
 }
 
-/** True for a role the project created and has not deleted (trustmybot/tmb#437); a shipped role is never one. */
-function isCreatedRole(store: Store, role: string): boolean {
-  return !(ROLES as readonly string[]).includes(role) && store.listRoles().some((created) => created.name === role);
+/** True for a role whose start line names it alone, and whose start is ungated: the curator, or one the project created and has not deleted (trustmybot/tmb#437). */
+function startsByName(store: Store, role: string): boolean {
+  return role === CURATOR || store.listRoles().some((created) => created.name === role);
 }
 
 function reopenableRun(store: Store, event: TmbEvent): Run | null {
@@ -279,7 +279,7 @@ function bindableRun(store: Store, event: TmbEvent, session: string | null): Run
 
 /**
  * The start line a main agent's prompt opens with, and the role it starts; null when its first line is none.
- * A created role's carries the prompt's task_id= line too, which its run may name.
+ * The curator's or a created role's carries the prompt's task_id= line too, which its run may name.
  */
 function startLineOf(store: Store, prompt: string): { role: RoleName; line: string } | null {
   const first = prompt.trimStart().split(/\r?\n/u, 1)[0]!;
@@ -288,7 +288,7 @@ function startLineOf(store: Store, prompt: string): { role: RoleName; line: stri
   const agent = agentNameInPrompt(first);
   if (agent !== null) {
     const named = taskIdInPrompt(prompt);
-    return isCreatedRole(store, agent) ? { role: agent, line: `${agentStartLine(agent)}${named === null ? "" : `\n${taskStartLine(named)}`}` } : null;
+    return startsByName(store, agent) ? { role: agent, line: `${agentStartLine(agent)}${named === null ? "" : `\n${taskStartLine(named)}`}` } : null;
   }
   const feature = first.startsWith(reviewLine("")) ? featureNameInPrompt(first) : null;
   return feature === null ? null : { role: REVIEWER, line: reviewLine(feature) };
@@ -299,7 +299,7 @@ export function startLineRole(store: Store, line: string): RoleName | null {
   return startLineOf(store, line)?.role ?? null;
 }
 
-/** Whether a start line names work this record holds: a task, a feature branch, or a role the project created. */
+/** Whether a start line names work this record holds: a task, a feature branch, the curator, or a role the project created. */
 export function startLineInRecord(store: Store, line: string): boolean {
   const start = startLineOf(store, line);
   if (start === null) return false;
@@ -375,7 +375,7 @@ class EventRules {
       const answer = this.workerInFolder();
       return reopened === null ? answer : { ...answer, reason: `${reopened.reason}; ${answer.reason ?? NO_RULE_DENIES}` };
     }
-    if (isCreatedRole(this.store, event.role)) {
+    if (startsByName(this.store, event.role)) {
       if (event.type === "before-agent-start") return this.createdStart(event.role);
       if (event.type === "after-agent-stop") return this.runStop(event.role);
       if (event.type === "agent-start-failed") return this.startFailed(event.role);
@@ -410,6 +410,8 @@ class EventRules {
    * prompt's task_id= line when that task is open.
    */
   private createdStart(role: RoleName): Decision {
+    const namesake = namesakeRefusal(this.store, role);
+    if (namesake !== null) return { decision: "deny", reason: namesake };
     const frozen = this.frozen(`a ${role}'s start`);
     if (frozen !== null) return frozen;
     const openTask = this.createdRunTask(this.event.action);

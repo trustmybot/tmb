@@ -89,6 +89,21 @@ function runStarted(store: Store, host: string, startId: string, hostSessionId: 
   return store.runOfStart(startId) ?? (hostSessionId === null || resumes ? null : claimedRunOf(store, host, hostSessionId));
 }
 
+/** The id of the run the start `startId` was claimed for; null while no session has claimed it. Never throws, as the host runs on. */
+export function runIdOfStart(projectDir: string, startId: string): string | null {
+  try {
+    const opened = openProjectStore(projectDir, { create: false });
+    if (!opened.ok) return null;
+    try {
+      return opened.store.runOfStart(startId)?.id ?? null;
+    } finally {
+      opened.store.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Names on the run the start `startId` was claimed for the processes that run it, which end it when they are gone
  * (endLostStart). Returns false while no session has claimed it, and true when there is nothing to name: the host goes on with no
