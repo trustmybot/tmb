@@ -21,6 +21,7 @@ import { REPO_ROOT } from "../../lib/paths.ts";
 import { usingStore } from "../../lib/record.ts";
 import { humanTmb } from "../../lib/tmb-command.ts";
 import { gateDecisionsOf } from "../../lib/record-rows.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -141,6 +142,8 @@ for (const harness of HARNESSES) {
 
   function setUp(project: string, role = "planner"): string {
     const init = tmb(["init", "--host", adapter.id, "--role", role], project);
+    // No build of init's outlives the test.
+    buildGraphsAt(project, env);
     writeSettings(project, { base_branch: "main", checks: ["true"] });
     return init;
   }

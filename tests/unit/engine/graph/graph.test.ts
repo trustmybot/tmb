@@ -15,6 +15,7 @@ import { writeSetting } from "../../../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING, PROJECT_MAP_MAX_DIRS } from "../../../../src/engine/session/project-map.ts";
 import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { git } from "../../../lib/git.ts";
 import { conceptGaps, conceptList, conceptNames, graphFind, graphMap, graphScope, graphSymbol } from "../tools/code-graph-calls.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -91,7 +92,10 @@ const nameBefore16 = (lookup: string): string => lookup.replace(/^code_/, "");
 
 const lookups = (db: Database): string[] => (db.query("SELECT lookup FROM misses ORDER BY id").all() as { lookup: string }[]).map((row) => row.lookup);
 
-beforeEach(() => {
+/** Takes away the graph each test starts with. */
+const withoutGraph = () => rmSync(path.dirname(graphDbPath(project)), { recursive: true });
+
+beforeEach(async () => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-")));
   gitRepo(project, FILES, "main", OWN_IDENTITY);
   const opened = openCopiedProjectStore(project);
@@ -99,6 +103,7 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["true"]);
+  await buildFirstGraph(project, store);
 });
 
 afterEach(() => {
@@ -108,6 +113,7 @@ afterEach(() => {
 
 describe("indexing", () => {
   test("a second index reuses every parse; a rebuild reparses", async () => {
+    withoutGraph();
     const first = await indexProject(project, store, { rebuild: false });
     const again = await indexProject(project, store, { rebuild: false });
     expect(again.parsed).toBe(0);
@@ -148,6 +154,7 @@ describe("session start", () => {
   });
 
   test("says nothing of the graph before it is indexed", () => {
+    withoutGraph();
     expect(sessionStartContext(project, false)).not.toContain(PROJECT_MAP_HEADING);
   });
 });
@@ -155,7 +162,7 @@ describe("session start", () => {
 describe("freshness", () => {
   test("a read brings the graph forward after the base branch moves, with no explicit index", async () => {
     const before = await graphFind(store, PLANNER, { query: "applyDiscount" }, context());
-    expect(before.freshness.broughtForwardFrom).toBe("none");
+    expect(before.freshness.broughtForwardFrom).toBeNull();
     const moved = commit(project, { "src/pricing/tax.ts": "export function addTax(total: number) { return total * 1.2; }\n" });
     const after = await graphFind(store, PLANNER, { query: "addTax" }, context());
     expect(after.freshness.commit).toBe(moved);
@@ -607,6 +614,7 @@ describe("a graph an older tmb wrote is upgraded", () => {
   });
 
   test("a graph that predates the strategy of each layer records it as built by name-based resolution, and is rebuilt", () => {
+    withoutGraph();
     const file = graphDbPath(project, null);
     mkdirSync(path.dirname(file), { recursive: true });
     const old = new Database(file, { create: true });
