@@ -202,6 +202,18 @@ describe("a question that waits", () => {
     expect(needsAttention(store, 5)).toBe("");
   });
 
+  test("past the most a session start lists is counted, beside the work left out", () => {
+    for (let n = 0; n < 3; n++) waiting();
+    const lines = (max: number) => needsAttention(store, max).split("\n").filter((line) => line.startsWith("- "));
+    expect(lines(3)).toHaveLength(3);
+    expect(lines(2)).toHaveLength(3);
+    expect(lines(2).at(-1)).toBe("- …and 1 more question; run_list shows each with its run.");
+    expect(lines(1).at(-1)).toBe("- …and 2 more questions; run_list shows each with its run.");
+    const broken = openTask();
+    store.updateTask(PLANNER, broken.id, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "the worktree broke" } });
+    expect(lines(2).slice(-2)).toEqual(["- …and 1 more question; run_list shows each with its run.", "- …and 1 more; each stays until its cause is resolved."]);
+  });
+
   test("whose answer never reached its conversation shows in the brief of the run that took the work over", () => {
     const { task, id } = waiting();
     answers(id);

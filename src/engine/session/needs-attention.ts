@@ -94,13 +94,14 @@ export function pendingExceptions(store: Store, tips: FeatureTips = memoisedTipO
 }
 
 /**
- * The planner's "Needs attention" section, at most `max` lines: one per exception, but one in all for outcomes_missing,
+ * The planner's "Needs attention" section, at most `max` lines and a count of what they leave out: one per question that waits and per exception, but one in all for outcomes_missing,
  * so old issues that list no outcomes cost one line; empty when there is none.
  */
 export function needsAttention(store: Store, max: number, tips: FeatureTips = memoisedTipOf(store)): string {
-  const waiting = waitingQuestions(store).slice(0, max);
+  const questions = waitingQuestions(store);
+  const waiting = questions.slice(0, max);
   const pending = pendingExceptions(store, tips);
-  if (pending.length + waiting.length === 0) return "";
+  if (pending.length + questions.length === 0) return "";
   const logins = loginsByRepo(store);
   // The entries keep every title, as the dashboard shows them to the Human; here a stranger's is left out.
   const named = (entry: PendingException): string => `${entry.workId} ${titleOf(store, { id: entry.workId, title: entry.workName }, logins)}`;
@@ -108,6 +109,8 @@ export function needsAttention(store: Store, max: number, tips: FeatureTips = me
   // outcomes_missing is the last cause, so its line closes the list.
   const shared = pending.filter((each) => each.cause === "outcomes_missing");
   const room = max - waiting.length;
+  const unlisted = questions.length - waiting.length;
+  if (unlisted > 0) waiting.push(`- …and ${unlisted} more question${unlisted === 1 ? "" : "s"}; run_list shows each with its run.`);
   const lines = single.slice(0, room).map((entry) => `- ${named(entry)}: ${described(entry.cause)} at ${entry.revision.slice(0, 12)}; ${entry.resolvedBy}`);
   let listed = lines.length;
   if (shared.length > 0 && lines.length < room) {
