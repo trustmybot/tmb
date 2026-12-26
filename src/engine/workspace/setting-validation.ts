@@ -209,7 +209,7 @@ export function roleHostRefusal(role: string, host: string, setUp: readonly stri
 export function roleHostsRefusal(store: Store, hosts: RoleHosts, setUp: readonly string[]): string | null {
   const created = new Set(store.listRoles().map((role) => role.name));
   const others = Object.keys(hosts).filter((role) => !takesRoleModel(role, created));
-  if (others.length > 0) return `a host is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${createdRolesNote(created)}`;
+  if (others.length > 0) return `a host is set for the worker, the reviewer, the curator or a role the project created, not ${others.join(", ")}${createdRolesNote(created)}`;
   for (const [role, host] of Object.entries(hosts)) {
     const refusal = roleHostRefusal(role, host, setUp);
     if (refusal !== null) return refusal;
@@ -341,7 +341,7 @@ function roleModels(value: unknown): HostRoleModels {
   return hosts;
 }
 
-/** Whether a role runs as a subagent, so takes a model of its own: the worker, the reviewer and the roles the project created. */
+/** Whether a role runs as a subagent, so takes a model of its own: the worker, the reviewer, the curator and the roles the project created. */
 function takesRoleModel(role: string, created: ReadonlySet<string>): boolean {
   return (isShippedRole(role) && role !== HUMAN_ROLE && role !== "planner") || created.has(role);
 }
@@ -367,14 +367,14 @@ export function withoutStalePairs(store: Store, before: HostRoleModels | null, m
 }
 
 /**
- * Why a role in `models` takes no model of its own, or null when each may: the worker, the reviewer
- * and the roles the project created run as subagents; the planner and the Human do not.
+ * Why a role in `models` takes no model of its own, or null when each may: the worker, the reviewer,
+ * the curator and the roles the project created run as subagents; the planner and the Human do not.
  */
 export function roleModelsRefusal(store: Store, models: HostRoleModels): string | null {
   const created = new Set(store.listRoles().map((role) => role.name));
   const others = [...new Set(Object.values(models).flatMap((pairs) => Object.keys(pairs)).filter((role) => !takesRoleModel(role, created)))];
   if (others.length === 0) return null;
-  return `a model is set for the worker, the reviewer or a role the project created, not ${others.join(", ")}${createdRolesNote(created)}`;
+  return `a model is set for the worker, the reviewer, the curator or a role the project created, not ${others.join(", ")}${createdRolesNote(created)}`;
 }
 
 /** Names joined with commas and the last one with `conjunction`, as "a, b and c". */

@@ -4,7 +4,7 @@
 import { PERMISSIONS, type Permission, agentGrantRefusal, consultantRefusal, DEFAULT_ROLES, defaultPermissions, effectivePermissions, isPermission, isRoleName, isShippedRole, roleChangeRefusal } from "../../gates/index.ts";
 import { readSettings, writeSetting } from "../../workspace/index.ts";
 import { type Actor, isConsultant, MAIN_AGENT, type ProjectRole, type RoleChange, type Store, UNNAMED_AGENT } from "../../record/index.ts";
-import { detachRoleFromProjectSkills } from "../../team/index.ts";
+import { detachRoleFromProjectSkills, namesakeRefusal, roleChangesInForce } from "../../team/index.ts";
 import type { OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { AGENT_INSTRUCTIONS, agentStartLine, hostStartOf, type StartOn } from "./start-on.ts";
@@ -32,13 +32,9 @@ function isKnownRole(store: Store, role: string): boolean {
   return isShippedRole(role) || createdRole(store, role) !== null;
 }
 
-/**
- * The grants and revokes in force: those of the roles tmb ships and of the roles the project
- * created. Any other role holds only what every role may do.
- */
+/** The grants and revokes in force. A role neither shipped nor created holds only what every role may do. */
 export function changesInForce(store: Store): RoleChange[] {
-  const known = new Set([...Object.keys(DEFAULT_ROLES), ...store.listRoles().map((role) => role.name)]);
-  return store.listRoleChanges().filter((change) => known.has(change.role));
+  return roleChangesInForce(store);
 }
 
 export const roleListSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
@@ -71,6 +67,8 @@ function viewOf(store: Store, role: string, changes: readonly RoleChange[]): Rol
 function refuseChange(store: Store, actor: Actor, role: string, permission: string, change: "grant" | "revoke", changes: readonly RoleChange[]): void {
   const refusal = roleChangeRefusal(role, permission, change);
   if (refusal !== null) throw new HandlerError("refused", refusal);
+  const namesake = namesakeRefusal(store, role);
+  if (namesake !== null) throw new HandlerError("refused", namesake);
   if (!isKnownRole(store, role)) throw new HandlerError("refused", `there is no role ${role}; create it first with team_role_create`);
   const agent = change === "grant" ? agentGrantRefusal(actor, role, permission as Permission, changes) : null;
   if (agent !== null) throw new HandlerError("refused", agent);
@@ -81,7 +79,7 @@ function refuseChange(store: Store, actor: Actor, role: string, permission: stri
 export const roleChangeSchema: InputSchema = {
   type: "object",
   properties: {
-    for_role: { type: "string", description: "worker or a role the project created." },
+    for_role: { type: "string", description: "worker, or another role tmb ships or the project created." },
     permission: { type: "string", description: "The permission, as task.abandon." },
     change: { type: "string", enum: ["grant", "revoke"], description: "grant or revoke it." },
   },
@@ -162,12 +160,17 @@ export type RoleDeleteResult = { id: string; name: string; revoked: Permission[]
 /** Deletes a role the project created, and revokes every permission it was granted, so a role made later under its name starts with none. */
 export function roleDelete(store: Store, actor: Actor, input: unknown, _context?: OperationContext): RoleDeleteResult {
   const { name } = validateInput<{ name: string }>("team_role_delete", roleDeleteSchema, input);
-  if (isShippedRole(name)) throw new HandlerError("refused", `${name} is a role tmb ships, so it is not deleted`);
+  const namesake = store.namesakes().find((role) => role.name === name) ?? null;
+  if (isShippedRole(name) && namesake === null) throw new HandlerError("refused", `${name} is a role tmb ships, so it is not deleted`);
   return store.transaction(() => {
-    const role = createdRole(store, name);
+    const role = namesake ?? createdRole(store, name);
     if (role === null) throw new HandlerError("not_found", `there is no role ${name} the project created`);
-    const granted = [...effectivePermissions(name, changesInForce(store))].filter((permission) => !defaultPermissions(name).has(permission));
+    const defaults = defaultPermissions(name);
+    const held = effectivePermissions(name, store.listRoleChanges());
+    const granted = [...held].filter((permission) => !defaults.has(permission));
     for (const permission of granted) store.recordRoleChange(actor, { role: name, permission, change: "revoke" });
+    // tmb's own role of the name comes into force now, with its defaults whole.
+    for (const permission of namesake === null ? [] : [...defaults].filter((each) => !held.has(each))) store.recordRoleChange(actor, { role: name, permission, change: "grant" });
     store.deleteRole(actor, role.id);
     // The agent's row is kept as removed, because its runs still name it.
     const agent = store.findExtension("agent", name, null);

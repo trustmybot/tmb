@@ -5,9 +5,13 @@ import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { recommendedFirst } from "./onboard-options.ts";
 import { type FoundLocalServer, isSessionModel, type ModelAdvice, SESSION_MODEL, sameLocalServer, sameRoleModel, SUBAGENT_ROLES, withoutBilling } from "../team/index.ts";
 import { hostNameOf, hostTakesServer, LOCAL_MODEL_FORM, type RoleModel, roleModelText, type RoleModels } from "../workspace/index.ts";
+import { REVIEWER, WORKER } from "../record/index.ts";
 
 /** The card's topic for each subagent role tmb ships; a role not here is named alone. */
-const ROLE_TOPIC: Readonly<Record<string, string>> = { worker: "Worker model", reviewer: "Review model" };
+const ROLE_TOPIC: Readonly<Record<string, string>> = { worker: "Worker model", reviewer: "Review model", curator: "Curate model" };
+
+/** The roles whose question offers the local models found: each such list is long, and with a third one a host's answer no longer fits. Any other role takes one typed, or with settings_set. */
+const LOCAL_OFFER_ROLES: readonly string[] = [WORKER, REVIEWER];
 
 /** The answer that a role has no model of its own on a host without hosted model advice: it removes the role's stored pair. */
 export const HOST_DEFAULT_MODEL = "host-default";
@@ -185,5 +189,6 @@ export function roleModelQuestions(
   const local = prepareLocalModels(takesServer ? (options.localModels ?? []) : []);
   const answering = takesServer && options.answering === true;
   const unbilled = (pair: RoleModel | undefined) => (pair === undefined ? undefined : withoutBilling(pair));
-  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, unbilled(stored?.[role.name]), options.host, local, answering)).filter((question): question is Question => question !== null);
+  const none = prepareLocalModels([]);
+  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, unbilled(stored?.[role.name]), options.host, LOCAL_OFFER_ROLES.includes(role.name) ? local : none, answering)).filter((question): question is Question => question !== null);
 }

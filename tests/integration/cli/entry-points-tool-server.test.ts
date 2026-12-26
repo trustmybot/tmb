@@ -65,7 +65,7 @@ describe("tool server", () => {
       expect(refused.content[0]?.text).toContain("the boss may not record an issue (issue.create)");
       const human = await call(client, "issue_list", { role: "human" });
       expect(human.isError).toBe(true);
-      expect(human.content[0]?.text).toContain("role must be planner, worker, reviewer or a role the project created");
+      expect(human.content[0]?.text).toContain("role must be planner, worker, reviewer, curator or a role the project created");
       const invalid = await call(client, "issue_list", { state: "done" });
       expect(invalid.isError).toBe(true);
       expect(invalid.content[0]?.text).toContain("state must be one of open, closed, all");

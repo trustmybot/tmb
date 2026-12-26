@@ -91,7 +91,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
 | A project skill's files change only with the user's approval (`tmb skill install` and `remove`); a created agent's only through the planner's recorded call | 1 |
-| A tool call's `role` is one of the three roles, and defaults to the role the host was set up in | 1 |
+| A tool call's `role` is one of the four agent roles or one the project created, and defaults to the role the host was set up in | 1 |
 | Feature branch, task start and abandon, settings and areas are the planner's tools by default: the user shares the feature branch and settings ones, and only a grant gives the others to another role | 1 |
 | The planner opens a pull request only once a pass or the user's waiver covers the tip | 6 |
 | Sync: the remote's issues, comments, milestones and pull requests read in before the planner's issue reads; a change to a mirrored issue written to the remote before it is recorded | 1 |
@@ -112,7 +112,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Writes only under its task's worktree | 3 (Claude Code); the close reports what changed in the main folder |
 | Lint and other project checks | 1 (close), not on each edit |
 | Planner-only tools refused | 1 |
-| Tool calls name the caller's role | 1 (a name outside the three roles is refused); passing its own role is 6 only |
+| Tool calls name the caller's role | 1 (`human` or a malformed role name is refused); passing its own role is 6 only |
 | Never records its own verdict | 1 |
 | Close runs the project's and the task's checks on the committed work; refuses on any failure | 1 (close) |
 | Close refuses a commit that writes a doc line with an automated check finding of the rules scan | 1 (close) |
@@ -133,6 +133,15 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Cannot edit code (read-only review) | 3 (Claude Code) |
 | Diff-level judgment: whether a behaviour change the probes show is a bug | 6 only |
 | Special-casing judged against the spec's rule, including existing test lines changed alongside code, which the reviewer lists with git | 6 only |
+
+### Curator
+
+| Interaction | Layer |
+|---|---|
+| Writes and removes areas and concepts; every other write is refused | 1 |
+| Starts no role | 1 (`tmb role start` in its session is refused) |
+| Cannot edit code | 3 |
+| Keeps to the entries its instructions name | 6 only |
 
 ### Consultants
 

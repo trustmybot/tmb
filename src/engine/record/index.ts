@@ -148,7 +148,7 @@ export { DELIVERY_RULES, type DeliveryRule, MESSAGE_KINDS, MESSAGE_STATES, type 
 export { LIVE_PENDING_CHANGE_STATES, PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts";
 export type { PullRequestReview } from "./pull-request-reviews.ts";
 export type { FirstRelease, ReleaseLists, RemoteRelease, RemoteTag } from "./releases.ts";
-export { HUMAN, PLANNER_ROLE, REVIEWER, SYNCER, WORKER } from "./actor.ts";
+export { CURATOR, HUMAN, PLANNER_ROLE, REVIEWER, SYNCER, WORKER } from "./actor.ts";
 export { CHECKS_PASSED } from "./failed-check-work.ts";
 export { IN_REVIEW, ISSUE_STATES, OPEN_FEATURE_STATES } from "./values.ts";
 export { SYNTHETIC_MODEL } from "./usage.ts";

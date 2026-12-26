@@ -170,7 +170,7 @@ export const EDIT_TOOLS: readonly string[] = CAPABILITY_TOOLS["edit-files"];
 /** agy's tool that defines a new agent at run time, which tmb's gate denies: tmb's subagents are the project's roles. */
 export const DEFINE_AGENT_TOOL = "define_subagent";
 export const DEFINE_AGENT_DENY_REASON =
-  "tmb's subagents are the project's roles in .agents/agents (worker, reviewer); start one with invoke_subagent and its brief's start line instead of defining a new agent.";
+  "tmb's subagents are the project's roles in .agents/agents (worker, reviewer, curator); start one with invoke_subagent and its brief's start line instead of defining a new agent.";
 
 /** tmb's key among the named hook sets of .agents/hooks.json. */
 export const HOOK_SET_KEY = "tmb";

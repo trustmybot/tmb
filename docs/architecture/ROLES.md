@@ -7,8 +7,10 @@ flowchart LR
     H["User<br/>goal, waiver, merge"] --> P["Planner (bro)<br/>issue, spec, design fit, pull request"]
     P -- "starts, with a task" --> W["Worker<br/>code in the task's worktree"]
     P -- "starts, with a branch" --> R["Reviewer<br/>verdict, no edits"]
+    P -- "starts, with names" --> C["Curator<br/>areas and concepts, no edits"]
     W -- "close: checks" --> E[Engine]
     R -- verdict --> E
+    C -- "areas, concepts" --> E
     P -- tools --> E
     E --> G["git, checks, pull requests"]
 ```
@@ -19,10 +21,11 @@ flowchart LR
 | Planner, addressed as bro | The host's main agent | The spec and design fit | Holds the full picture: the system design and alignment with the user. It does everything except coding, is the only agent that talks to the user, and owns the plan, the spec and the design call. |
 | Worker | A subagent the host starts | Functionality | Codes. A contradiction it meets between the spec, a doc or a decision and the code goes in one short note in its report; it does no wider search. |
 | Reviewer | A subagent the host starts | The diff | An independent third party before the pull request, with no edit tools. The gates accept only its verdict, the planner's ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review), or the user's waiver. It reuses the evidence in its brief and probes what that leaves open; a contradiction it meets is a note, not a finding. |
+| Curator | An agent a host starts | The named areas and concepts | Keeps what a search finds true to the code. It may write the code graph's knowledge and nothing else, so it can be started without a task, a branch or a review to hold it. |
 
-A worker, a reviewer or an agent the project created may instead be another host's main agent, started by the planner ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)).
+A worker, a reviewer, the curator or an agent the project created may instead be another host's main agent, started by the planner ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)).
 
-## Why three roles
+## Why the roles are split
 
 **Two things decide the split: what a role can be trusted to do without approving its own work, and which role keeps working when something unexpected happens.**
 
@@ -32,13 +35,15 @@ The worker is split from the planner for three reasons:
 - **Example 2: no self-homework.** The engine runs the spec's checks on the worker's commit at close. The agent that writes the code does not sign it off.
 - **Example 3: subagents are fragile.** A worker runs with a fresh context, and its run can end at any point. The plan, the spec and the pull request stay with the planner, the most resilient layer.
 
+The curator is split from the planner because reading the code behind each entry would fill the planner's context too, and from the worker because its work belongs to no task.
+
 Each layer owns one level of quality, and no layer repeats another's check. [3_TASKS.md](../flows/3_TASKS.md#quality-layers) shows how the layers hand off.
 
 ## Which agents a project has
 
-**Every tmb project has the worker and the reviewer, and the host starts them.**
+**Every tmb project has the worker, the reviewer and the curator, and a host runs them.**
 
-- **Example 1.** Init writes the worker and the reviewer into the project in the host's own format.
+- **Example 1.** Init writes the worker, the reviewer and the curator into the project in the host's own format.
 - **Example 2.** The planner starts a worker. tmb starts no agent on its own, runs no model and never reads a login ([ADAPTERS.md](ADAPTERS.md)).
 - **Example 3.** A role's file is its identity. The start prompt is the task context. A skill adds a procedure the role loads when needed ([4_EXTENDING.md](../flows/4_EXTENDING.md#tmbs-own-skills)).
 - **Edge case.** A role file tmb did not write sits in the project. Init replaces and removes only role files it wrote ([ENGINE.md](ENGINE.md#what-tmb-writes-and-where)).
@@ -55,7 +60,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Judges, re-checks nothing** | After the review passes it judges whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no worker's check again and reviews no diff again; its own check is the product check below. The one verdict it records is its ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review), on what the reviewers found and answered. |
 | **Sees to the pull request** | Reads the verdict from the record, never from reply text, and gets the pull request open only once a pass or a waiver covers the work. |
 | **Writes only docs tasks** | A change to docs or prompts that changes no behaviour is a docs task. The planner writes it itself, in that task's worktree. The close refuses one that touches a file that is not a docs type ([3_TASKS.md](../flows/3_TASKS.md#docs-task)). |
-| **Keeps the code graph's knowledge** | Records and removes concepts, the flows and rules the code carries out, and writes, redraws and removes the project's areas without asking the user. By default only the planner writes or removes an area; a role granted `code_graph.write` may too. |
+| **Keeps the code graph's knowledge** | Records and removes concepts, the flows and rules the code carries out, and writes, redraws and removes the project's areas without asking the user. By default only the planner and the [curator](#curator) write or remove an area; a role granted `code_graph.write` may too. |
 | **Owns product acceptance** | For each outcome an issue requires, once the task items that serve it are ticked, records an observable example, the evidence that shows it and its status: met, unmet, untested, blocked or removed by the user. It runs the product check after a waived review too, at the first stable slice and before it reports a goal met; an intermediate pull request claims no goal met. An unmet outcome goes to the user, and its fix is a new task. On uncertain work, the first task tests the riskiest assumption. At a significant delivery it reports to the user unasked: outcomes met and open, the review and an explicit recommendation. |
 | **Picks the review** | Picks a standard or a deep review while planning, before a task starts, with its reason, and may change it as the work turns out; the user's ask wins. A deep review always runs the tmb-system-review skill, Focused (a self-assessment) or Independent (a fresh context), without asking; a Full one runs only when the user asks. A [panel review](../flows/3_WORKFLOW.md#panel-review) needs the user's yes each time. It reuses a review whose evidence and assumptions still hold and reassesses only what a change touches. Workers and the reviewer never pick. |
 | **Talks to the user** | Only the planner asks the user questions and reports to them. It raises main-folder changes as a report and never puts a file back itself. |
@@ -99,6 +104,20 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 - **Edge case 1.** A reviewer's verdict needs a reviewer run the host started, or one the reviewer host's session opened: at its start, and again on `feature_brief` after a verdict. The planner's ruling on a panel review needs none.
 - **Edge case 2.** A verdict on a tip that has moved is not taken.
 
+## Curator
+
+**The curator writes again or removes the areas and concepts its instructions name, from the code as it is now. It does nothing else.**
+
+| The curator | Rule |
+|---|---|
+| **Is started by its name** | `tmb role start curator agent=curator <instructions>` runs it in the project folder, on the host `role_hosts` or `--host` names ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). Its instructions are the repo and the names of the areas and concepts to renew. Its start is not gated, and its run is recorded. |
+| **Renews the named entries alone** | It does Step 6 of the [tmb-code-graph-knowledge](../../prompts/skills/tmb-code-graph-knowledge/SKILL.md) skill for them: writes each again from the current code, or removes it when the code no longer does it. It leaves every other entry alone, and writes no first areas or concepts. Its prompt sets this limit; tmb does not check the names. |
+| **Holds one permission of its own** | `code_graph.write` ([PERMISSIONS.md](PERMISSIONS.md)). Starting or closing a task, changing a setting or an issue and recording a verdict are refused. So is `tmb role start` in its session: it starts no role, itself included. |
+| **Never edits files** | It has no edit tool, like the reviewer. |
+| **Reports each entry** | What it renewed, what it removed and what it left, each with why. |
+
+- **Edge case.** A project created its own role `curator` before tmb shipped this one. tmb's agent file takes its place, the old role's grants give the curator nothing, and a start is refused with one line that says to delete the old role with `team_role_delete`, and to create it again under another name when it is still needed. After the delete, tmb's curator starts.
+
 ## Each role hands the next a ready environment
 
 **The planner hands the worker a worktree ready to develop in, and the worker hands the reviewer one ready to review. No role fixes its own starting environment.** A worktree is made ready by linking the main folder's dependency folders, not by an install per task ([CONFIG.md](CONFIG.md#shared-folders-are-linked-not-installed)).
@@ -114,7 +133,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 
 ```mermaid
 flowchart TD
-    A["Roles: written once, host-neutral<br/>worker: read, edit, run commands<br/>reviewer: read, run commands"] --> B["Host adapter, at init"]
+    A["Roles: written once, host-neutral<br/>worker: read, edit, run commands<br/>reviewer, curator: read, run commands"] --> B["Host adapter, at init"]
     B --> C["Role files in the host's own format<br/>with the tools each role must never use taken away"]
     C --> D["The host enforces the tool list itself"]
     B --> E["Event wiring: agent start and stop, session start"]
@@ -125,7 +144,7 @@ flowchart TD
 
 **A role file takes away only what the role must never use.**
 
-- **Example 1.** The reviewer is given no tool that edits a file.
+- **Example 1.** The reviewer and the curator are given no tool that edits a file.
 - **Example 2.** The worker loses nothing. Every other tool, a project's own included, stays.
 - **Example 3.** A model per role is written into the role file by the adapter ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)).
 - **Edge case 1.** The reviewer writes a file from its shell. tmb watches no file write. The check at the verdict (trustmybot/tmb#303, under [Reviewer](#reviewer)) covers it: the edited file leaves the folder dirty, and a commit moves its HEAD off the tip, so the verdict is refused either way.
@@ -192,7 +211,7 @@ Two sessions may both be planners.
 
 - **Example 1.** The planner creates `designer` to draw a screen. Init and every later setup keep its file, and the planner starts it like a worker.
 - **Example 2.** A designer agent calls tmb's tools with its role. The calls are checked against the permissions the designer holds, and its work passes the same gates.
-- **Edge case.** The name is one of tmb's own, such as planner, bro, worker or reviewer. The create is refused: it would shadow the workflow's backbone.
+- **Edge case.** The name is one of tmb's own, such as planner, bro, worker, reviewer or curator. The create is refused: it would shadow the workflow's backbone.
 - **On another host or a local model.** When `role_hosts` names another host for it, or its pair in `role_models` names a `server` (on the planner's own host as well), `team_role_list` carries `startOn` with the command that starts it, and its run is recorded the same way ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host), [A role on a local model](ADAPTERS.md#a-role-on-a-local-model)).
 - **Runs.** A created agent's start is not gated; its runs are recorded like a worker's, each naming its role and the agent extension that ran it. Its skills are the project skills attached to it, recorded with each skill's row and listed in its agent file.
 

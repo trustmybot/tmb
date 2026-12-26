@@ -453,6 +453,7 @@ export class Store {
   createRole(actor: Actor, role: NewProjectRole): string { return this.projectRoles.createRole(actor, role); }
   deleteRole(actor: Actor, id: string): void { this.projectRoles.deleteRole(actor, id); }
   listRoles(): ProjectRole[] { return this.projectRoles.listRoles(); }
+  namesakes(): ProjectRole[] { return this.projectRoles.namesakes(); }
   recordFreeze(actor: Actor, freeze: { reason: string; sessionId?: string | null }): string { return this.audit.recordFreeze(actor, freeze); }
   liftFreeze(actor: Actor, id: string, at: string): void { this.audit.liftFreeze(actor, id, at); }
   activeFreeze(): ActiveFreeze | null { return this.audit.activeFreeze(); }

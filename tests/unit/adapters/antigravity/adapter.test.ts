@@ -371,6 +371,7 @@ describe("role files", () => {
 
     expect(adapter.setup(dir, COMMAND)).toContain(".agents/agents/worker.md is not tmb's, so it was kept as it is and the worker role was not written.");
     expect(adapter.teamFiles.agentFiles(dir).map(({ name, tmb }) => ({ name, tmb }))).toEqual([
+      { name: "curator", tmb: true },
       { name: "reviewer", tmb: true },
       { name: "worker", tmb: false },
     ]);

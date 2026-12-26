@@ -195,7 +195,7 @@ const RULE_FIELDS = ["roles"] as const;
 
 /**
  * A rule file: its body, and the roles its optional header names in `roles:`, comma-separated among
- * planner, worker and reviewer. With no header the rule applies to every role. Throws naming the file
+ * planner, worker, reviewer and curator. With no header the rule applies to every role. Throws naming the file
  * on an empty body, a header without roles, or a role tmb does not have.
  */
 export function parseRuleFile(file: string, text: string): { roles?: readonly RuleRole[]; body: string } {

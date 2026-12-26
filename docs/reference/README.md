@@ -110,7 +110,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
 
 - **It detects supported hosts.** With none installed, init stops before making changes. See the [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) for each host.
 - **In a linked git worktree outside its project's folder there is nothing to set up.** It says that the folder is a linked worktree whose project it already uses, naming the main checkout, changes nothing and exits 0. Every other command there already acts on that project. In a repo whose project sits in a subfolder, this holds in that subfolder of the worktree and below it.
-- **It configures all installed supported hosts by default** and records each role in `host_roles`, and a default model for the worker and the reviewer in `role_models` where a host has none ([CONFIG.md](../architecture/CONFIG.md#the-default-models)). Existing settings are kept.
+- **It configures all installed supported hosts by default** and records each role in `host_roles`, and a default model for the worker, the reviewer and the curator in `role_models` where a host has none ([CONFIG.md](../architecture/CONFIG.md#the-default-models)). Existing settings are kept.
 - **It takes three flags:**
 
   | Flag | Does |

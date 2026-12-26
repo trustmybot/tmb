@@ -191,7 +191,7 @@ export function detachRoleFromProjectSkills(store: Store, role: string, actor: A
 
 /**
  * The roles a skill may be attached to, each once, in the order given: one tmb ships (planner,
- * worker, reviewer) or one the project created that is active. Refuses none, and any other name.
+ * worker, reviewer, curator) or one the project created that is active. Refuses none, and any other name.
  */
 export function attachableRoles(store: Store, roles: readonly string[]): string[] {
   if (roles.length === 0) throw new ValueError("a project skill is attached to one role or more, so none is left unused; name each with --role <role>");

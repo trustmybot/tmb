@@ -16,7 +16,7 @@ export class InitCommand extends PrepareCommand {
                             graph. --add-push-gate adds tmb's one line first in a pre-push hook
                             that is another tool's; without it that hook is left alone and the
                             push gate is off there. Asks nothing: it stores a default model for
-                            each host's worker and reviewer that has none, and leaves the other
+                            each host's worker, reviewer and curator that has none, and leaves the other
                             settings empty for the planner to fill at its first session.
                             Run it once per host to use two hosts on one record. Exits 1 while
                             a tmb file you edited is kept as yours: .tmb/init-conflicts.log

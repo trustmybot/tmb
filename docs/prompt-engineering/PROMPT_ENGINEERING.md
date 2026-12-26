@@ -158,7 +158,7 @@ roles: worker, reviewer
 ---
 ```
 
-names the roles it reaches, among `planner`, `worker` and `reviewer`, and each other role's prompt leaves it out. A header naming another role fails when the prompts load. Write only what the model cannot learn by reading the project, and write it so it can be checked: "Cite the file and line a claim rests on", not "Be careful". A rule that grows steps is a skill. A line two of three roles need is a rule that names those two roles. A rule that must hold with no exception is also enforced in code. All rule files together stay under 200 lines.
+names the roles it reaches, among `planner`, `worker`, `reviewer` and `curator`, and each other role's prompt leaves it out. A header naming another role fails when the prompts load. Write only what the model cannot learn by reading the project, and write it so it can be checked: "Cite the file and line a claim rests on", not "Be careful". A rule that grows steps is a skill. A line two of three roles need is a rule that names those two roles. A rule that must hold with no exception is also enforced in code. All rule files together stay under 200 lines.
 
 ### 7. Word every line
 

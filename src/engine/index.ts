@@ -187,7 +187,7 @@ export { DAY_MS, MINUTE_MS } from "./platform/index.ts";
 export { GH_TIMEOUT_MS } from "./platform/index.ts";
 export { cleanMessageOf, isObject, messageOf, stackOf, withoutKeys } from "./platform/index.ts";
 export { isLocked, isProcessRunning, type ProcessMark, processMarkOf, takeLock } from "./platform/index.ts";
-export { HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./record/index.ts";
+export { CURATOR, HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./record/index.ts";
 export { costUnderModel, LOCAL_PROVIDER, runLastEventAt } from "./record/index.ts";
 export { ABANDONED, IN_PROGRESS, IN_REVIEW, PANEL_REPORT } from "./record/index.ts";
 export { TRIAGE_LABEL } from "./workspace/index.ts";

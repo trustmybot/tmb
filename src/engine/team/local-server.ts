@@ -85,10 +85,11 @@ export const LOCAL_ROLE_TOOLS: Readonly<Record<string, readonly string[]>> = {
   ],
   worker: ["task_brief", "task_history", "task_close", "code_graph_find", "code_graph_symbol"],
   reviewer: ["feature_brief", "task_history", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
+  curator: ["code_graph_area_list", "code_graph_area_set", "code_graph_area_remove", "code_graph_concept_list", "code_graph_concept_set", "code_graph_concept_remove", "code_graph_find", "code_graph_symbol"],
 };
 
 /** The tools beside LOCAL_ROLE_TOOLS on a host whose roles can ask the planner midway. */
-const LOCAL_QUESTION_TOOLS: Readonly<Record<string, readonly string[]>> = { planner: ["question_answer"], worker: ["question_ask"], reviewer: ["question_ask"] };
+const LOCAL_QUESTION_TOOLS: Readonly<Record<string, readonly string[]>> = { planner: ["question_answer"], worker: ["question_ask"], reviewer: ["question_ask"], curator: [] };
 
 /** The tools a shipped role needs on a local model, `asks` on a host whose roles can ask the planner midway; undefined for a created role, which keeps every tool its permissions allow. */
 export function localRoleTools(roleName: string, asks: boolean): readonly string[] | undefined {
@@ -106,7 +107,7 @@ export function localRoleInstruction(roleName: string, toolName: (tool: string) 
   const sentences: string[] = [];
   if (roleName !== "planner") {
     const work = roleName === "worker" ? "task" : roleName === "reviewer" ? "review" : "work";
-    sentences.push(`Do the whole ${work} now, without asking anything${asks ? ` except with ${toolName("question_ask")}` : ""}.`);
+    sentences.push(`Do the whole ${work} now, without asking anything${asks && LOCAL_QUESTION_TOOLS[roleName]?.length !== 0 ? ` except with ${toolName("question_ask")}` : ""}.`);
   }
   if (tools !== undefined) {
     sentences.push(`tmb's tools are named ${tools.map(toolName).join(", ")}.`);
@@ -121,6 +122,8 @@ export function localRoleInstruction(roleName: string, toolName: (tool: string) 
     sentences.push("You are done only when task_close says the task is closed.");
   } else if (roleName === "reviewer") {
     sentences.push("You are done only when feature_review has recorded your verdict.");
+  } else if (roleName === "curator") {
+    sentences.push("You are done only when each entry your prompt names is written again, removed or named as left.");
   }
   sentences.push("Leave out each optional input of a tool that you do not need.");
   return sentences.join(" ");

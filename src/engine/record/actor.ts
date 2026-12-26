@@ -4,17 +4,19 @@
 import { isId } from "../platform/index.ts";
 
 /** The agent roles tmb ships. A project may create more, each a row in the record. */
-export const ROLES = ["planner", "worker", "reviewer"] as const;
+export const ROLES = ["planner", "worker", "reviewer", "curator"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const PLANNER_ROLE = "planner" satisfies Role;
 export const WORKER = "worker" satisfies Role;
 export const REVIEWER = "reviewer" satisfies Role;
+/** Keeps the code graph's areas and concepts true to the code. */
+export const CURATOR = "curator" satisfies Role;
 
 /** How an agent's role is named: lowercase letters, digits and -, starting with a letter. */
 const AGENT_ROLE = /^[a-z][a-z0-9-]*$/;
 
-/** A role's name: one tmb ships (the Human, planner, worker, reviewer) or one a project adds. */
+/** A role's name: one tmb ships (the Human, planner, worker, reviewer, curator) or one a project adds. */
 export type RoleName = string;
 
 /** The Human: the caller the command line records. */
@@ -31,7 +33,7 @@ export function isRoleName(name: string): boolean {
   return ROLE_NAME.test(name);
 }
 
-/** True for a role tmb ships: the Human, planner, worker or reviewer. */
+/** True for a role tmb ships: the Human, planner, worker, reviewer or curator. */
 export function isShippedRole(role: RoleName): boolean {
   return (SHIPPED_ROLES as readonly string[]).includes(role);
 }

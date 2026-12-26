@@ -172,7 +172,7 @@ The tool server's front also writes the session into its own lease: at its start
 
 ## The planner starts every subagent
 
-**The planner, the host's main agent, starts and manages every subagent: tmb's worker and reviewer, and any agent the project adds.** tmb does not start the host's models, apart from `skill_eval`'s run of the host's eval command, and never reads, stores or passes on a login.
+**The planner, the host's main agent, starts and manages every subagent: tmb's worker, reviewer and curator, and any agent the project adds.** tmb does not start the host's models, apart from `skill_eval`'s run of the host's eval command, and never reads, stores or passes on a login.
 
 | Step | Who |
 |---|---|
@@ -205,7 +205,7 @@ The rule of [the section above](#the-planner-starts-every-subagent) stays: the p
 | Name the host that runs each role, once: the `role_hosts` setting, such as `worker = "codex"`, or `--host <id>` on `tmb role start` for one start alone. Unset, each role is the planner's own subagent unless its pair in `role_models` names a server or the API's billing, when `tmb role start` runs it ([A role on a local model](#a-role-on-a-local-model), [A role on the user's own API key](#a-role-on-the-users-own-api-key)) | The user; the planner sets `role_hosts` or passes `--host` only when the user asks |
 | Prepare the task's branch, worktree and brief. When the role's host is not the planner's, the brief carries the tmb command to run instead of the subagent start | Engine |
 | Run that command in the folder the brief names, in the background, and wait for it to exit: the task's worktree for a worker, the review folder for a reviewer | Planner |
-| Start the host's own run of one prompt in that folder, with its stdin its prompt or nothing and the start line in its environment: `task_id=<id>` for a worker, `feature=<name>` for a reviewer, `agent=<role>` for a created role | `tmb role start`, with the command the host's adapter builds |
+| Start the host's own run of one prompt in that folder, with its stdin its prompt or nothing and the start line in its environment: `task_id=<id>` for a worker, `feature=<name>` for a reviewer, `agent=<role>` for the curator or a created role | `tmb role start`, with the command the host's adapter builds |
 | Claim the task at the session's start, from that line | The started host's session start hook |
 | Check the claim and open the run | Engine, asked by that host's adapter |
 | Do the work and close the task, or record the verdict, through tmb's tools | That main agent |
@@ -470,19 +470,19 @@ No role prompt or skill words a question of its own, so the card and the termina
 
 ## Each role runs on its own model
 
-**The host runs the models. Each subagent role's header names its default model and effort, the project's own pair for a role wins, `tmb init` sets one for the worker and the reviewer, the adapter writes the result into the host's role definitions, and the planner may name another for one start.**
+**The host runs the models. Each subagent role's header names its default model and effort, the project's own pair for a role wins, `tmb init` sets one for the worker, the reviewer and the curator, the adapter writes the result into the host's role definitions, and the planner may name another for one start.**
 
 | Step | Who |
 |---|---|
 | Name a default model and effort in each subagent role's header ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#3-write-a-role)) | tmb |
 | Name the host's models and efforts, and the pair it recommends for each role | Adapter |
-| Store the first pair the adapter recommends for the worker and the reviewer where the host has none ([the default models](CONFIG.md#the-default-models)) | `tmb init` |
+| Store the first pair the adapter recommends for the worker, the reviewer and the curator where the host has none ([the default models](CONFIG.md#the-default-models)) | `tmb init` |
 | Choose another pair for the worker and for the reviewer, at onboarding or later ([2_ONBOARD.md](../flows/2_ONBOARD.md)) | User |
 | Write each role's pair into its definition: the project's for this host when set, else the header's, with the header's other fields the host reads. A host reads its own table of `role_models` alone, with full model IDs ([CONFIG.md](CONFIG.md#role_models)) | Adapter |
 | For a role with no pair, write the host's counterpart of a header's model the host does not know: Codex runs `opus` as `gpt-6.2-sol`, at the header's effort, and Antigravity runs it as `gemini-4-neon` at the header's effort in tmb's own command, and as `pro` in a subagent, whose agent file can name no other. A model with no counterpart leaves the role on the session's model | Adapter |
 | Start one subagent on another pair when the task calls for it, the way the adapter says the host takes it | Planner |
 
-- **Example 1.** Init in Claude Code stores Opus at medium effort for the worker and for the reviewer, and onboarding recommends it. The user keeps both. Every worker and reviewer then runs on them, whatever model the planner's session uses.
+- **Example 1.** Init in Claude Code stores Opus at medium effort for the worker, the reviewer and the curator, and onboarding recommends it. The user keeps them. Every worker, reviewer and curator then runs on them, whatever model the planner's session uses.
 - **Example 2.** A feature branch holds only docs tasks. The planner starts the reviewer on a cheaper model for that review. The reviewer's stored pair does not change.
 - **Example 3.** A task is hard. The planner starts its worker at a higher effort.
 - **Edge case 1.** The user picks "same as this session". The project stores that choice, and the adapter writes the role to run on the session's model and effort, whatever its header names. In Claude Code the role's model is `inherit`, with no effort. In Antigravity it is `inherit` too: agy's agent file takes `inherit`, `flash` or `pro` and no effort, and agy lists no agent whose file names an id. So a role on an id gets the word of its family, at that word's own effort, one on a `gemini-4-neon` id, the default included, gets `pro`, as `opus` does, while tmb's own command names the exact id, and one on an id of another family, or on a model with no counterpart, gets `inherit`. In Codex the agent file names no model and no effort.

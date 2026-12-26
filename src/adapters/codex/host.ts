@@ -201,7 +201,7 @@ export const ROLE_RUN = {
   sandbox: "-s",
   writes: "workspace-write",
   reads: "read-only",
-  reader: "reviewer",
+  readers: ["reviewer", "curator"],
 } as const;
 
 /**

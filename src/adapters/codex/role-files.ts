@@ -169,7 +169,7 @@ export function roleCommand(role: RoleRun, prompt: string, folder: string, proje
   const { model, effort } = local
     ? { model: role.model, effort: role.effort?.trim() || undefined }
     : commandPair(role);
-  const reads = role.name === ROLE_RUN.reader;
+  const reads = (ROLE_RUN.readers as readonly string[]).includes(role.name);
   const userConfig = new UserWideWiring().config;
   const roots = reads ? null : commitRootsOverride(folder, userConfig.settings());
   const projectRoot = projectRootOverride(folder, projectDir);

@@ -118,7 +118,7 @@ describe("tmb init on a fresh project", () => {
     expect(settings.enabledMcpjsonServers).toBeUndefined();
     expect(tmbHooksByEvent(settings)).toEqual(wiredByEvent());
 
-    expect(readdirSync(path.join(project, ".claude", "agents")).sort()).toEqual(["reviewer.md", "worker.md"]);
+    expect(readdirSync(path.join(project, ".claude", "agents")).sort()).toEqual(["curator.md", "reviewer.md", "worker.md"]);
     // Nothing of tmb's shows in the repo: git status is empty and no .gitignore was written.
     expect(statusLines(project)).toEqual([]);
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
