@@ -42,22 +42,22 @@ describe("a body", () => {
   test("with one line changed differently is in conflict in that block, a neighbour's tick included, and nowhere else", () => {
     const theirs = LIST.replace("one", "one of theirs").replace("[ ] two", "[x] two").replace("End", "Their end");
     const mine = LIST.replace("one", "one of mine");
-    expect(body(LIST, mine, theirs)).toEqual({ value: mine.replace("End", "Their end"), isConflict: true, withTheirBlocks: theirs });
+    expect(body(LIST, mine, theirs)).toEqual({ value: mine.replace("End", "Their end"), isConflict: true });
   });
 
   test("with neighbouring lines reworded, one on each side, is in conflict", () => {
     const [mine, theirs] = [LIST.replace("one", "one of mine"), LIST.replace("two", "two of theirs")];
-    expect(body(LIST, mine, theirs)).toEqual({ value: mine, isConflict: true, withTheirBlocks: theirs });
+    expect(body(LIST, mine, theirs)).toEqual({ value: mine, isConflict: true });
   });
 
   test("with a line inserted and another deleted in one block is in conflict, and no line is paired with another by its place", () => {
     const [base, mine, theirs] = [lines("a", "b", "MINE", "d"), lines("a", "MINE", "theirs", "d"), lines("a", "b", "c", "d")];
-    expect(body(base, mine, theirs)).toEqual({ value: mine, isConflict: true, withTheirBlocks: theirs });
+    expect(body(base, mine, theirs)).toEqual({ value: mine, isConflict: true });
   });
 
   test("with another number of lines in the block both changed is in conflict there alone", () => {
     const theirs = LIST.replace("Intro", "Their intro").replace("- [ ] three", "- [ ] three, theirs");
-    expect(body(LIST, LIST.replace("- [ ] three", "- [ ] three\n- [ ] four"), theirs)).toEqual({ value: LIST.replace("Intro", "Their intro").replace("- [ ] three", "- [ ] three\n- [ ] four"), isConflict: true, withTheirBlocks: theirs });
+    expect(body(LIST, LIST.replace("- [ ] three", "- [ ] three\n- [ ] four"), theirs)).toEqual({ value: LIST.replace("Intro", "Their intro").replace("- [ ] three", "- [ ] three\n- [ ] four"), isConflict: true });
   });
 
   test.each([
@@ -74,7 +74,7 @@ describe("a body", () => {
   });
 
   test("from none, written on both sides, is in conflict with the user's text kept", () => {
-    expect(body("", "Mine", "Theirs")).toEqual({ value: "Mine", isConflict: true, withTheirBlocks: "Theirs" });
+    expect(body("", "Mine", "Theirs")).toEqual({ value: "Mine", isConflict: true });
   });
 
   test("keeps the white space its first line begins with", () => {
@@ -84,7 +84,7 @@ describe("a body", () => {
   test("that holds conflict markers of its own is not misread", () => {
     const marked = lines("Start", "<<<<<<< mine", "one", "||||||| base", "=======", "two", ">>>>>>> theirs", "==========", "a", "b", "End");
     expect(body(marked, marked.replace("Start", "My start"), marked.replace("End", "Their end"))).toEqual({ value: marked.replace("Start", "My start").replace("End", "Their end"), isConflict: false });
-    expect(body(marked, marked.replace("one", "mine"), marked.replace("one", "theirs").replace("End", "Their end"))).toEqual({ value: marked.replace("one", "mine").replace("End", "Their end"), isConflict: true, withTheirBlocks: marked.replace("one", "theirs").replace("End", "Their end") });
+    expect(body(marked, marked.replace("one", "mine"), marked.replace("one", "theirs").replace("End", "Their end"))).toEqual({ value: marked.replace("one", "mine").replace("End", "Their end"), isConflict: true });
   });
 
   test("keeps the attribution line the user typed, which is no part of what is merged", () => {

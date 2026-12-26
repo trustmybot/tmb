@@ -9,11 +9,8 @@ export const MERGED_FIELDS = ["labels", "assignees", "body"] as const;
 export type MergedField = (typeof MERGED_FIELDS)[number];
 export const isMergedField = (field: string): field is MergedField => (MERGED_FIELDS as readonly string[]).includes(field);
 
-/**
- * A merged value. In conflict it holds the user's text in each block of a body both sides changed differently, and the remote's changes
- * everywhere else; `withTheirBlocks` is then the same value with the remote's text in each such block.
- */
-export type Merged = { value: FieldValue; isConflict: boolean; withTheirBlocks?: FieldValue };
+/** A merged value. In conflict it holds the user's text in each block of a body both sides changed differently, and the remote's changes everywhere else. */
+export type Merged = { value: FieldValue; isConflict: boolean };
 
 const isNames = (value: FieldValue | undefined): value is readonly string[] => Array.isArray(value);
 
@@ -51,9 +48,7 @@ function mergeBody(base: string, mine: string, theirs: string, merge: typeof mer
   const [from, ours, held] = [isLineText ? base : bare(base), own?.text ?? mine, theirs].map(normalBody) as [string, string, string];
   if (from === held || ours === held) return { value: mine, isConflict: false };
   const merged = ours === from ? { value: held, isConflict: false } : mergeLines(from, ours, held, merge);
-  if (merged === null || own === null) return merged;
-  const { value, withTheirBlocks } = merged;
-  return { ...merged, value: writeAttribution(value, own), ...(withTheirBlocks === undefined ? {} : { withTheirBlocks: writeAttribution(withTheirBlocks, own) }) };
+  return merged === null || own === null ? merged : { ...merged, value: writeAttribution(merged.value, own) };
 }
 
 type Block = { mine: string[]; base: string[]; theirs: string[] };
@@ -61,7 +56,7 @@ type Block = { mine: string[]; base: string[]; theirs: string[] };
 /** The fewest characters git writes a conflict's marker with. */
 const MARKER_MIN = 7;
 
-function mergeLines(base: string, mine: string, theirs: string, merge: typeof mergeFile): (Merged & { value: string; withTheirBlocks?: string }) | null {
+function mergeLines(base: string, mine: string, theirs: string, merge: typeof mergeFile): (Merged & { value: string }) | null {
   const files = { base, mine, theirs };
   for (const side of ["base", "mine", "theirs"] as const) if (files[side] !== "") files[side] += "\n";
   // Longer than any run in the texts, so no line of theirs reads as a marker.
@@ -71,26 +66,24 @@ function mergeLines(base: string, mine: string, theirs: string, merge: typeof me
   if (merged === null) return null;
   const marks = { mine: `${"<".repeat(size)} mine`, base: `${"|".repeat(size)} base`, theirs: "=".repeat(size), end: `${">".repeat(size)} theirs` };
   const lines: string[] = [];
-  const withTheirBlocks: string[] = [];
   let block: Block | null = null;
   let side: keyof Block = "mine";
   let [blocks, isConflict] = [0, false];
   for (const line of merged.text.split("\n")) {
     if (line === marks.mine) [block, side] = [{ mine: [], base: [], theirs: [] }, "mine"];
-    else if (block === null) [lines, withTheirBlocks].forEach((each) => each.push(line));
+    else if (block === null) lines.push(line);
     else if (line === marks.base) side = "base";
     else if (line === marks.theirs) side = "theirs";
     else if (line === marks.end) {
       const ticked = mergeTicks(block);
       lines.push(...(ticked ?? block.mine));
-      withTheirBlocks.push(...(ticked ?? block.theirs));
       isConflict ||= ticked === null;
       [block, blocks] = [null, blocks + 1];
     } else block[side].push(line);
   }
   // A program that is not git, or an answer cut short, is no merge.
   if (block !== null || (blocks === 0) !== merged.isClean) return null;
-  return { value: normalBody(lines.join("\n")), isConflict, ...(isConflict ? { withTheirBlocks: normalBody(withTheirBlocks.join("\n")) } : {}) };
+  return { value: normalBody(lines.join("\n")), isConflict };
 }
 
 /** Git reports edits of neighbouring lines as one conflict. Where each side only ticked or unticked items there, both sides' ticks stand; else null. */

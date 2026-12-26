@@ -2432,24 +2432,20 @@ describe("both sides' changes to a list or a body", () => {
     expect(remote.sent).toHaveLength(1);
   });
 
-  /** Each edit in turn while the one before it is lost, asked about, answered with its token, and followed by a last one as the answer is sent. */
-  test.each<[string, Record<string, unknown>, Record<string, unknown>, Record<string, unknown>, Record<string, unknown>, Record<string, unknown>]>([
-    ["label", { labels: ["a", "theme/tech-debt", ADDED] }, { labels: names("a", "theme/tech-debt", ADDED, "x") }, { labels: ["a", "theme/tech-debt", ADDED_LATER] }, { labels: ["a", "theme/tech-debt"] }, { labels: ["a", "theme/tech-debt", "x"] }],
-    ["line", { body: MINE }, { body: BOTH }, { body: CHECKLIST.replace("Intro", "My intro") }, { body: CHECKLIST }, { body: THEIRS }],
-  ])("a %s of a lost send that the newest edit, made while an answer is being sent, lacks stays off, and what GitHub got since stays", async (_part, lost, theirs, second, last, end) => {
+  test("a label of a lost send that the newest edit, made while an answer is being sent, lacks stays off, and what GitHub got since stays", async () => {
     const remote = await ready();
-    const [field] = Object.keys(lost) as ["labels" | "body"];
     remote.inTheWay.writing = dies;
-    await edit(remote.writer, lost);
+    await edit(remote.writer, { labels: ["a", "theme/tech-debt", ADDED] });
     remote.inTheWay.writing = undefined;
-    remote.change(theirs, later(5));
-    const { conflicts } = await refusal(edit(remote.writer, second));
+    remote.change({ labels: names("a", "theme/tech-debt", ADDED, "x") }, later(5));
+    const { conflicts } = await refusal(edit(remote.writer, { labels: ["a", "theme/tech-debt", ADDED_LATER] }));
     remote.inTheWay.writing = async () => {
       remote.inTheWay.writing = undefined;
-      expect(await edit(remote.writer, last)).toMatchObject({ pending: [{ field, state: "waiting" }] });
+      expect(await edit(remote.writer, { labels: ["a", "theme/tech-debt"] })).toMatchObject({ pending: [{ field: "labels", state: "waiting" }] });
     };
-    await edit(remote.writer, { [field]: conflicts[0].mine, replace_remote: { [field]: conflicts[0].token } });
+    await edit(remote.writer, { labels: conflicts[0].mine, replace_remote: { labels: conflicts[0].token } });
     await poll(remote);
+    const end = { labels: ["a", "theme/tech-debt", "x"] };
     expect(remote.sent).toHaveLength(3);
     expect(remote.sent[2]).toEqual(end);
     expect(held()).toMatchObject(end);
@@ -2517,7 +2513,7 @@ describe("both sides' changes to a list or a body", () => {
     expect([...held().labels].sort()).toEqual(["a", ADDED, "theme/tech-debt"].sort());
   });
 
-  test("lines of a lost send that somebody changed with others around them are asked about, with the user's newest text there", async () => {
+  test("lines of a lost send that somebody changed with others around them are asked about, with the user's newest text as they typed it", async () => {
     const remote = await ready();
     remote.inTheWay.writing = dies;
     await edit(remote.writer, { body: CHECKLIST.replace("- [ ] one\n", "") });
@@ -2525,7 +2521,7 @@ describe("both sides' changes to a list or a body", () => {
     const theirs = CHECKLIST.replace("- [ ] one\n- [ ] two", "- [ ] two of theirs\n- [ ] three").replace("End", "Their end");
     remote.change({ body: theirs }, later(5));
     const { conflicts } = await refusal(edit(remote.writer, { body: CHECKLIST.replace("Intro", "My intro") }));
-    expect(conflicts).toMatchObject([{ mine: CHECKLIST.replace("Intro", "My intro").replace("End", "Their end"), theirs }]);
+    expect(conflicts).toMatchObject([{ mine: CHECKLIST.replace("Intro", "My intro"), theirs }]);
   });
 
   describe.each<[string, string]>([
@@ -2541,7 +2537,7 @@ describe("both sides' changes to a list or a body", () => {
         ["made again at once with a further line", "at once", further(first)],
         ["made again offline with a further line, then synced", "offline", further(first)],
         ["replaced at once by a further line alone", "at once", further(CHECKLIST)],
-      ])("and %s asks the user, with their newest text there and GitHub's edits elsewhere", async (_how, when, second) => {
+      ])("and %s asks the user, with their newest text as they typed it", async (_how, when, mine) => {
         const remote = await ready();
         if (hasLanded) remote.inTheWay.writing = dies;
         else remote.inTheWay.write = () => offline;
@@ -2549,9 +2545,8 @@ describe("both sides' changes to a list or a body", () => {
         remote.inTheWay.writing = remote.inTheWay.write = undefined;
         remote.change({ body: theirs }, later(5));
         const sent = remote.sent.length;
-        const mine = second.replace("End", "Their end");
-        if (when === "at once") expect((await refusal(edit(remote.writer, { body: second }))).conflicts).toMatchObject([{ mine, theirs }]);
-        else await edit(down, { body: second });
+        if (when === "at once") expect((await refusal(edit(remote.writer, { body: mine }))).conflicts).toMatchObject([{ mine, theirs }]);
+        else await edit(down, { body: mine });
         await poll(remote);
         await poll(remote);
         expect(only()).toMatchObject({ value: mine, state: "conflict", theirs: { value: theirs } });
@@ -2578,7 +2573,7 @@ describe("both sides' changes to a list or a body", () => {
         expect(remote.issue().body).toBe(now);
         const taken = changes().at(-1)!;
         if (now === CHECKLIST) expect(taken).toMatchObject({ value: CHECKLIST, state: "applied" });
-        else expect(taken).toMatchObject({ value: CHECKLIST.replace("End", "Their end"), state: "conflict", theirs: { value: theirs } });
+        else expect(taken).toMatchObject({ value: CHECKLIST, state: "conflict", theirs: { value: theirs } });
       });
     });
   });
@@ -2630,6 +2625,120 @@ describe("both sides' changes to a list or a body", () => {
     await poll(remote);
     expect(remote.issue().body).toBe(answered);
     expect(changes().at(-1)).toMatchObject({ value: newest, state: "conflict", theirs: { value: answered } });
+  });
+
+  const paragraphs = (...all: string[]): string => all.join("\n\n");
+  const TASKS = "- [ ] one\n- [ ] two";
+  const NOTED = paragraphs("Intro", "Old note", "Steps", "More", "End");
+  const SECTIONS = paragraphs("## Tasks", "- [ ] one", "## Notes", "- [ ] two", "## Later", "End");
+
+  /** The body, the user's delete of a paragraph, whose send gets no answer, whether it landed, and what GitHub holds after somebody else's edit. */
+  const DELETED: [string, string, string, boolean, string][] = [
+    ["adds an item above it", paragraphs("Tasks", TASKS, "Old note", "End"), paragraphs("Tasks", TASKS, "End"), false, paragraphs("Tasks", `${TASKS}\n- [ ] three`, "Old note", "End")],
+    ["deletes the paragraph above it", NOTED, NOTED.replace("Old note\n\n", ""), false, NOTED.replace("Intro\n\n", "")],
+    ["deletes the section above it", SECTIONS, paragraphs("## Tasks", "- [ ] one", "## Later", "End"), false, paragraphs("## Notes", "- [ ] two", "## Later", "End")],
+    ["puts it back without the one above", NOTED, NOTED.replace("Old note\n\n", ""), true, NOTED.replace("Intro\n\n", "")],
+  ];
+
+  describe.each(DELETED)("a paragraph deleted by a lost send, where somebody %s", (_how, before, deleted, hasLanded, theirs) => {
+    test.each([["at once"], ["offline, then synced"]])("and deleted again %s, is asked about with nothing sent, and gone once the user keeps theirs", async (when) => {
+      const remote = await ready();
+      remote.change({ body: before }, later(-60));
+      await poll(remote);
+      if (hasLanded) remote.inTheWay.writing = dies;
+      else remote.inTheWay.write = () => offline;
+      await edit(remote.writer, { body: deleted });
+      remote.inTheWay.writing = remote.inTheWay.write = undefined;
+      remote.change({ body: theirs }, later(5));
+      const sent = remote.sent.length;
+      if (when === "at once") expect((await refusal(edit(remote.writer, { body: deleted }))).conflicts).toMatchObject([{ mine: deleted, theirs }]);
+      else await edit(down, { body: deleted });
+      await poll(remote);
+      await poll(remote);
+      expect(only()).toMatchObject({ value: deleted, state: "conflict", theirs: { value: theirs } });
+      expect(remote.sent).toHaveLength(sent);
+      await edit(remote.writer, { body: deleted, replace_remote: { body: (await shown())[0].token } });
+      expect(remote.issue().body).toBe(deleted);
+    });
+  });
+
+  test.each([
+    ["set back", NOTED],
+    ["set back with another edit", NOTED.replace("More", "More of mine")],
+  ])("a paragraph deleted by a lost send and %s while the answer about it is being sent is asked about, with no line twice", async (_how, newest) => {
+    const remote = await ready();
+    remote.change({ body: NOTED }, later(-60));
+    await poll(remote);
+    const deleted = NOTED.replace("Old note\n\n", "");
+    remote.inTheWay.write = () => offline;
+    await edit(remote.writer, { body: deleted });
+    remote.inTheWay.write = undefined;
+    remote.change({ body: NOTED.replace("Intro\n\n", "") }, later(5));
+    const { conflicts } = await refusal(edit(remote.writer, { body: deleted.replace("End", "End, mine") }));
+    remote.inTheWay.write = async () => {
+      remote.inTheWay.write = undefined;
+      expect(await edit(remote.writer, { body: newest })).toMatchObject({ pending: [{ state: "waiting" }] });
+      return undefined;
+    };
+    await edit(remote.writer, { body: conflicts[0].mine, replace_remote: { body: conflicts[0].token } });
+    const answered = remote.issue().body;
+    await poll(remote);
+    await poll(remote);
+    expect(remote.sent).toEqual([{ body: answered }]);
+    expect(changes().at(-1)).toMatchObject({ value: newest, state: "conflict", theirs: { value: answered } });
+  });
+
+  describe.each([
+    ["landed", true],
+    ["never landed", false],
+  ])("over a lost delete of a paragraph that %s, with nothing else changed on GitHub,", (_fate, hasLanded) => {
+    const deleted = NOTED.replace("Old note\n\n", "");
+    const lost = async () => {
+      const remote = await ready();
+      remote.change({ body: NOTED }, later(-60));
+      await poll(remote);
+      return remote;
+    };
+
+    test.each([
+      ["the same delete", deleted],
+      ["the delete with a further edit", deleted.replace("Intro", "My intro")],
+      ["an edit without the delete", NOTED.replace("Intro", "My intro")],
+    ])("%s made next is what the user asked for, and is made with one answer at most", async (_what, second) => {
+      const remote = await lost();
+      if (hasLanded) remote.inTheWay.writing = dies;
+      else remote.inTheWay.write = () => offline;
+      await edit(remote.writer, { body: deleted });
+      remote.inTheWay.writing = remote.inTheWay.write = undefined;
+      const isHeld = remote.issue().body === second;
+      if (isHeld) await edit(remote.writer, { body: second });
+      else {
+        const { conflicts } = await refusal(edit(remote.writer, { body: second }));
+        expect(conflicts).toMatchObject([{ mine: second }]);
+        await edit(remote.writer, { body: second, replace_remote: { body: conflicts[0].token } });
+      }
+      expect(remote.issue().body).toBe(second);
+      expect(changes().at(-1)).toMatchObject({ value: second, state: "applied" });
+    });
+
+    test("an edit made while an answer is being sent is sent with nothing asked", async () => {
+      const remote = await lost();
+      if (hasLanded) remote.inTheWay.writing = dies;
+      else remote.inTheWay.write = () => offline;
+      await edit(remote.writer, { body: deleted });
+      remote.inTheWay.writing = remote.inTheWay.write = undefined;
+      const { conflicts } = await refusal(edit(remote.writer, { body: deleted.replace("End", "End, mine") }));
+      const newest = NOTED.replace("More", "More of mine");
+      remote.inTheWay.write = async () => {
+        remote.inTheWay.write = undefined;
+        await edit(remote.writer, { body: newest });
+        return undefined;
+      };
+      await edit(remote.writer, { body: conflicts[0].mine, replace_remote: { body: conflicts[0].token } });
+      await poll(remote);
+      expect(remote.issue().body).toBe(newest);
+      expect(changes().at(-1)).toMatchObject({ value: newest, state: "applied" });
+    });
   });
 
   test("an answer that keeps a label only GitHub had, and which is outside the project's list, is sent", async () => {

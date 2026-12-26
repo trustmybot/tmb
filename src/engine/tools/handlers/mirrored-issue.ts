@@ -112,24 +112,25 @@ export const sentUntil = (store: Store, { issueId, field, state, sendingUntil }:
 /**
  * A change merged with the value the remote holds; null where it cannot be. The one rule for the base: a change is merged from the value it was
  * made over (`replacedBy`), and what the user's own older sends made of the remote's value since is no change of somebody else's, so it is
- * taken out of `held` first, the newest send first: `from` is what is left. Where the value is not guarded, no such send is in doubt. Only sends
- * older than `before` count. Where taking one out is in conflict, the text it replaced stands there, and the user is asked.
+ * taken out of `held` first, the newest send first. Names are told apart one by one. A text is only where it is exactly what such a send asked
+ * for or replaced: any other is not merged, and the user is asked about their own text as a whole. `from` is the base of what the merge gives.
+ * Where the value is not guarded, no such send is in doubt. Only sends older than `before` count.
  */
 export function mergeOnto(store: Store, change: PendingChange, held: FieldValue, { isGuarded, before = change.id }: { isGuarded: boolean; before?: string }): (Merged & { from: FieldValue }) | null {
   const { field, value } = change;
-  if (!isMergedField(field)) return null;
   const base = replacedBy(change);
+  if (!isMergedField(field) || base === undefined) return null;
   let theirs = held;
-  let isInDoubt = false;
   for (const older of isGuarded ? unseenSends(store, change, before) : []) {
     const replaced = replacedBy(older);
+    const isExact = replaced !== undefined && [older.value, replaced].some((each) => isSameMerged(field, each, theirs));
+    if (field === "body" && !isExact) return { value, isConflict: !isSameMerged(field, value, held), from: base };
     const without = replaced === undefined ? null : mergeValue(field, older.value, theirs, replaced);
     if (without === null) return null;
-    isInDoubt ||= without.isConflict;
-    theirs = without.withTheirBlocks ?? without.value;
+    theirs = without.value;
   }
   const merged = mergeValue(field, base, value, theirs);
-  return merged && { ...merged, isConflict: merged.isConflict || isInDoubt, from: theirs };
+  return merged && { ...merged, from: theirs };
 }
 
 /** The user's older sends of the value that the remote may hold and the value `change` was made over does not show, the newest first. */
