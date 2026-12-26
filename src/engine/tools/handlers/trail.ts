@@ -1,6 +1,6 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, AmountLine, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckWork, MissingAmount, ModelUsage, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
+import type { Actor, AmountLine, AnsweredBy, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckWork, MissingAmount, ModelUsage, Question, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
@@ -302,7 +302,7 @@ export type CheckCommandView = {
  * One step of a task's trail. `what` says which: its start; a change (with the unfinished items of
  * the checklist, when a close was refused for them), a close (its state then,
  * with the commit) or an abandon (with the reason); the backup push after a close; a check run, which
- * is a close attempt; an agent run on it; a review verdict or a waiver of its commit; a denial by
+ * is a close attempt; an agent run on it; a question such a run asked, with its answer once it has one; a review verdict or a waiver of its commit; a denial by
  * the gate that names it; a task started to replace it.
  */
 export type TrailEntry =
@@ -321,6 +321,7 @@ export type TrailEntry =
       commands: CheckCommandView[];
     }
   | { what: "run"; at: string; by: Actor; id: string; role: string; endedAt: string | null; outcome: string | null }
+  | { what: "question"; at: string; by: Actor; id: string; run: string; question: string; options?: string[]; recommended?: string; answer: string | null; answeredBy: AnsweredBy | null; answeredAt: string | null }
   | { what: "review"; at: string; by: Actor; id: string; verdict: string; commit: string | null; findings: unknown[] }
   | { what: "waiver"; at: string; by: Actor; id: string; commit: string; reason: string }
   | { what: "gate_denial"; at: string; by: Actor; id: string; event: string; reason: string }
@@ -397,6 +398,10 @@ function checkRunEntry(check: CheckRun): TrailEntry {
   };
 }
 
+function questionEntry({ id, runId, question, options, recommended, askedAt, answer, answeredBy, answeredAt }: Question, by: Actor): TrailEntry {
+  return { what: "question", at: askedAt, by, id, run: runId, question, ...(options === null ? {} : { options }), ...(recommended === null ? {} : { recommended }), answer, answeredBy, answeredAt };
+}
+
 /** The task's failed checks in a few fields each, with how to read the rest; null when it has none. */
 function taskFailedChecks(store: Store, task: Task): TaskFailedChecks | null {
   const { startedToFix, mayHaveCaused } = failedChecksOfTask(store, task);
@@ -417,10 +422,16 @@ export function taskHistory(store: Store, actor: Actor, input: unknown): TaskHis
   const { id } = validateInput<{ id: string }>("task_history", taskHistorySchema, input);
   const task = requireTask(store, id);
   const hidden = runsHiddenFrom(store, actor);
+  const runs = store.listTaskRuns(id).filter((run) => !hidden.includes(run.id));
+  const askers = new Map(runs.map((run) => [run.id, run.createdBy]));
   const trail: TrailEntry[] = [
     ...store.history(id).map(eventEntry),
     ...store.listCheckRuns(id).map(checkRunEntry),
-    ...store.listTaskRuns(id).filter((run) => !hidden.includes(run.id)).map((run): TrailEntry => ({ what: "run", at: run.startedAt, by: run.createdBy, id: run.id, role: run.role, endedAt: run.endedAt, outcome: run.outcome })),
+    ...runs.map((run): TrailEntry => ({ what: "run", at: run.startedAt, by: run.createdBy, id: run.id, role: run.role, endedAt: run.endedAt, outcome: run.outcome })),
+    ...store.questions.ofTask(id).flatMap((question): TrailEntry[] => {
+      const by = askers.get(question.runId);
+      return by === undefined ? [] : [questionEntry(question, by)];
+    }),
     ...store.listTaskReviews(id).map((review): TrailEntry => ({ what: "review", at: review.createdAt, by: review.createdBy, id: review.id, verdict: review.verdict, commit: review.commitSha, findings: review.findings })),
     ...store
       .listWaivers()

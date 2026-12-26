@@ -82,6 +82,12 @@ export class QuestionRepository {
     return row === null ? null : toQuestion(row);
   }
 
+  /** Every question the runs on a task asked, answered or not, oldest first. */
+  ofTask(taskId: string): Question[] {
+    const rows = this.log.db.query("SELECT questions.* FROM questions JOIN runs ON runs.id = questions.run_id WHERE runs.task_id = ? ORDER BY questions.id").all(taskId) as QuestionRow[];
+    return rows.map(toQuestion);
+  }
+
   /** Every question that still waits, for its answer or for its run to be continued with it, newest first. */
   waiting(): Question[] {
     const rows = this.log.db.query("SELECT * FROM questions ORDER BY id DESC").all() as QuestionRow[];

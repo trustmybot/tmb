@@ -81,6 +81,17 @@ export function briefQuestion(store: Store, target: { taskId: string } | { featu
   return shown === null ? {} : { question: questionView(store, shown, tmbCommand) };
 }
 
+/** The answered questions of a task's runs, oldest first, as the review brief shows them on the task's group; `means` says what an answer is. */
+export type TaskAnswers = { means: string; answered: { question: string; answer: string; answeredBy: AnsweredBy }[] };
+
+const ANSWERS_MEAN = "Each answer is part of what the task was asked to do, as its spec is: one by user is the user's own decision, one by planner the planner's.";
+
+/** A task's answered questions, as the `questions` field of its group; none when no question of it was answered. */
+export function answersOf(store: Store, taskId: string): { questions?: TaskAnswers } {
+  const answered = store.questions.ofTask(taskId).flatMap(({ question, answer, answeredBy }) => (answer === null || answeredBy === null ? [] : [{ question, answer, answeredBy }]));
+  return answered.length === 0 ? {} : { questions: { means: ANSWERS_MEAN, answered } };
+}
+
 // --- question_ask -------------------------------------------------------------------------
 
 export const questionAskSchema: InputSchema = {

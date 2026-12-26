@@ -8,8 +8,12 @@ import { recordHostRun, registerResume, registerRoleCommand, type RoleStart, wri
 import { mainAgentTurn, ownSessionStart } from "../../../../../src/engine/hooks/main-session.ts";
 import { startableSpawns } from "../../../../../src/engine/hooks/spawn-candidates.ts";
 import type { Actor, StartOptions } from "../../../../../src/engine/record/index.ts";
-import { continueStartPlan, OPERATIONS, type QuestionAnswerResult, questionAnswer, questionAsk, runList, taskBrief, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
-import { context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { continueStartPlan, OPERATIONS, type QuestionAnswerResult, questionAnswer, questionAsk, runList, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
+import { taskHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
+import { capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
+import { allDone } from "../../../../lib/checklist.ts";
+import { commitWork, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 useTaskProject();
@@ -212,6 +216,69 @@ describe("a question that waits", () => {
     started({ featureId }, { role: "reviewer", host: PLAIN, session: "s2" });
     expect(store.questions.over(store.questions.get(id)!)).toBeNull();
     expect(store.questions.shownOn({ featureId }, PLAIN)).toBeNull();
+  });
+});
+
+describe("a question once its role went on", () => {
+  type Asked = { question: string; answer?: string; by?: "user" | "planner" };
+  /** Runs on the task, one after another, that each asked one question and ended. */
+  function askedInTurn(taskId: string, asked: Asked[]): void {
+    asked.forEach(({ question, answer, by = "planner" }, index) => {
+      const { actor, run } = started({ taskId }, { session: `${taskId}-${index}` });
+      const { id } = asks(actor, { question });
+      ends(actor, run);
+      if (answer !== undefined) answers(id, { answer, answered_by: by });
+    });
+  }
+  async function landed(file: string, asked: Asked[]): Promise<string> {
+    const task = openTask();
+    askedInTurn(task.id, asked);
+    commitWork(task.worktree, file);
+    await taskClose(store, WORKER, allDone(store, task.id), context());
+    return task.id;
+  }
+  const reviewed = async () => (await OPERATIONS.feature_brief.run(store, REVIEWER, { feature: FEATURE }, ctx())) as FeatureBrief;
+
+  test("shows in the reviewer's brief on its task when it was answered, oldest first, with whose answer it is", async () => {
+    const withAnswers = await landed("src/a/one.ts", [{ question: "Which wording?", answer: "Say 'Saved'.", by: "user" }, { question: "Never answered?" }, { question: "Which file?", answer: "one.ts" }]);
+    const unanswered = await landed("src/a/two.ts", [{ question: "Still open?" }]);
+    const none = await landed("src/a/three.ts", []);
+    const { groups } = await reviewed();
+    expect(groups.map((group) => group.task)).toEqual([withAnswers, unanswered, none]);
+    expect(groups[0]!.questions).toEqual({
+      means: "Each answer is part of what the task was asked to do, as its spec is: one by user is the user's own decision, one by planner the planner's.",
+      answered: [
+        { question: "Which wording?", answer: "Say 'Saved'.", answeredBy: "user" },
+        { question: "Which file?", answer: "one.ts", answeredBy: "planner" },
+      ],
+    });
+    for (const group of groups.slice(1)) expect(group).not.toHaveProperty("questions");
+  });
+
+  test("is in the task's history, answered or not, with when it was asked and answered, for every role", () => {
+    const { id: taskId } = openTask();
+    askedInTurn(taskId, [{ question: "Which wording?", answer: "Say 'Saved'.", by: "user" }, { question: "Never answered?" }]);
+    for (const actor of [PLANNER, WORKER, REVIEWER]) {
+      const { trail } = taskHistory(store, actor, { id: taskId });
+      const runs = trail.filter((entry) => entry.what === "run");
+      const shown = trail.filter((entry) => entry.what === "question");
+      const common = { at: expect.any(String), by: expect.objectContaining({ role: "worker" }), options: ["A", "B"], recommended: "B" };
+      expect(shown).toMatchObject([
+        { ...common, run: runs[0]!.id, question: "Which wording?", answer: "Say 'Saved'.", answeredBy: "user", answeredAt: expect.any(String) },
+        { ...common, run: runs[1]!.id, question: "Never answered?", answer: null, answeredBy: null, answeredAt: null },
+      ]);
+    }
+  });
+
+  test("with a text over the answer cap leaves both answers within it, each saying what was cut", async () => {
+    const id = await landed("src/a/one.ts", [{ question: "Which wording?", answer: "Say this. ".repeat(3_000), by: "user" }]);
+    for (const [whole, field] of [[await reviewed(), "groups"], [taskHistory(store, REVIEWER, { id }), "trail"]] as const) {
+      const text = JSON.stringify(whole);
+      expect(text.length).toBeGreaterThan(TOOL_ANSWER_CAP);
+      const capped = capAnswer(text, ["id"]);
+      expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+      expect((JSON.parse(capped) as { answer_cut: string }).answer_cut).toContain(field);
+    }
   });
 });
 

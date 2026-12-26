@@ -17,6 +17,7 @@ import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
 import { type BaseMerge, type BriefCheck, type FeatureBrief, type FeatureReviewRange, type ReviewGroup, summaryOf } from "./review-inputs.ts";
+import { answersOf } from "./questions.ts";
 import { rulesRecordOf, toolCatalogOf } from "./rules-record.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 
@@ -55,7 +56,7 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
   for (const [sha, ...parents] of lines) {
     const task = tasks.get(sha!);
     if (task !== undefined) {
-      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha!, ...docOf(store, task) });
+      groups.push({ task: task.id, title: task.title, kind: task.kind, from, to: sha!, ...docOf(store, task), ...answersOf(store, task.id) });
       from = sha!;
     } else if (parents.length > 1) {
       // A merge of the base branch: what came in with it is the base's, not the next task's.
