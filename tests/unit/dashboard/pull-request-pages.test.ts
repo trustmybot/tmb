@@ -357,13 +357,13 @@ describe("a pull request's issues and tasks", () => {
     expect(withShare({ elsewhere: [], in_no_pull_request: 0 })).not.toContain("data-ships-elsewhere");
   });
 
-  test("a row's title and facts wrap and are never cut, and the facts stand under the title when the row is too narrow for both", () => {
+  test("a row's title takes up to two lines and its facts wrap and are never cut, under the title when the row is too narrow for both", () => {
     const row = /<summary[^>]*>.*?<\/summary>/s.exec(container(page(ids.branch), "Tasks"))![0];
     const classesOf = (pattern: RegExp) => pattern.exec(row)![1]!.split(" ");
     expect(classesOf(/<span data-task-line="true" class="([^"]*)"/)).toEqual(expect.arrayContaining(["flex", "flex-wrap", "min-w-0", "flex-1"]));
     expect(classesOf(/<span data-title-line="true" class="([^"]*)"/)).toEqual(expect.arrayContaining(["min-w-0", "grow", "basis-1/2"]));
-    const everyClass = [...row.matchAll(/class="([^"]*)"/g)].flatMap(([, names]) => names!.split(" "));
-    for (const cutting of ["truncate", "overflow-hidden", "line-clamp-1"]) expect(everyClass).not.toContain(cutting);
+    expect(classesOf(/<a href="#\/tasks\/[^"]*" title="[^"]*" class="([^"]*)"/)).toContain("line-clamp-2");
+    expect(row.slice(row.indexOf("data-task-facts"))).not.toMatch(/truncate|overflow-hidden|line-clamp/);
     const [task] = queries.pullRequestDetail(ids.branch)!.tasks;
     const partlyPriced = { totals: [{ currency: "USD", low: 3.71, high: 3.71 }], partial: false, runs: 5, priced: 2, estimates: 1 };
     const priced = renderToStaticMarkup(createElement(TaskRow, { task: { ...task!, amount: partlyPriced }, work: null }));

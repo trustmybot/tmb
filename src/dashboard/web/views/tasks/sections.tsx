@@ -83,20 +83,20 @@ function specFields(spec: Record<string, unknown>): { term: string; detail: Reac
   return fields;
 }
 
-/** The spec's one line while folded: how many criteria are done of how many, how many files and checks, and the review picked, each left out when the spec lacks it. */
-export function specFacts(spec: Record<string, unknown>): (string | null)[] {
+/** How many criteria are done of how many; only how many while no close has marked any, when none is known to be undone. */
+function criteriaText(criteria: readonly string[], marks: ReturnType<typeof marksOf>): string | null {
+  if (criteria.length === 0) return null;
+  const noun = criteria.length === 1 ? 'criterion' : 'criteria';
+  if (marks === null) return `${criteria.length} ${noun}`;
+  return `${criteria.filter((_, i) => marks.find((mark) => mark.item === i + 1)?.done).length} of ${criteria.length} ${noun} done`;
+}
+
+/** The spec's one line while folded: its criteria, how many files and checks, and the review picked, each left out when the spec lacks it. */
+function specFacts(spec: Record<string, unknown>): (string | null)[] {
   const listed = (key: string): string[] => (isTextList(spec[key]) ? spec[key] : []);
   const counted = (key: string, noun: string) => (listed(key).length === 0 ? null : `${listed(key).length} ${noun}${listed(key).length === 1 ? '' : 's'}`);
-  const criteria = listed('criteria');
-  const marks = marksOf(spec['checklist']) ?? [];
-  const done = criteria.filter((_, i) => marks.find((mark) => mark.item === i + 1)?.done).length;
   const { value: review } = (spec['review'] ?? {}) as { value?: unknown };
-  return [
-    criteria.length === 0 ? null : `${done} of ${criteria.length} ${criteria.length === 1 ? 'criterion' : 'criteria'} done`,
-    counted('files', 'file'),
-    counted('checks', 'check'),
-    typeof review === 'string' ? `${review} review` : null,
-  ];
+  return [criteriaText(listed('criteria'), marksOf(spec['checklist'])), counted('files', 'file'), counted('checks', 'check'), typeof review === 'string' ? `${review} review` : null];
 }
 
 function FoldedSpec({ line, children }: { line: string; children: ReactNode }) {

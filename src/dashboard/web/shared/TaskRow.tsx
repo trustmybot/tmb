@@ -21,7 +21,7 @@ function TaskHead({ task, wraps = false }: { task: LinkedTask; wraps?: boolean }
   const name = taskName(task);
   return (
     <>
-      <a href={hrefFor('task', task.id)} title={name} className={`${ENTITY_LINK} min-w-0 ${wraps ? 'break-words' : 'truncate'} font-semibold`} onClick={(e) => e.stopPropagation()}>
+      <a href={hrefFor('task', task.id)} title={name} className={`${ENTITY_LINK} min-w-0 ${wraps ? 'line-clamp-2 break-words' : 'truncate'} font-semibold`} onClick={(e) => e.stopPropagation()}>
         {name}
       </a>
       {task.state ? <Badge value={task.state} /> : null}

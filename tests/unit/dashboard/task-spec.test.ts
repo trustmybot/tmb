@@ -98,8 +98,8 @@ describe("a task's folded spec", () => {
     expect(shown.indexOf("Add a toggle.")).toBeGreaterThan(shown.indexOf("</summary>"));
   });
 
-  test("leaves out what the spec lacks, and gives its first line when it has none of them", async () => {
-    expect(line(await html({ criteria: ["one"] }))).toBe("0 of 1 criterion done");
+  test("leaves out what the spec lacks, the marks no close has made included, and gives its first line when it has none of them", async () => {
+    expect(line(await html({ criteria: ["one"] }))).toBe("1 criterion");
     expect(line(await html({ intent: "**Add** a toggle.\n\nMore." }))).toBe("Add a toggle.");
     expect(line(await html(MARKDOWN))).toBe("Add a ThemeToggle button to the header.");
   });
