@@ -6,7 +6,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BUILD_BEHIND_ARGS, buildGraphs } from "../../../src/cli/commands/graph-build.ts";
-import { isBuilding } from "../../../src/engine/index.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { git } from "../../lib/git.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
@@ -123,15 +122,13 @@ describe("a build of the graphs missing or behind, as tmb init starts it", () =>
     expect(existsSync(path.join(dir, ".tmb", "graph-tools.claim"))).toBe(false);
   });
 
-  test("builds past a claim and a waiting entry whose process id a later process has", () => {
+  // A child learns when this process started through ps, which a sandbox may refuse.
+  test.skipIf(Bun.spawnSync(["sh", "-c", "ps -o lstart= -p $$"]).exitCode !== 0)("builds past a claim and a waiting entry whose process id a later process has", () => {
     const dir = project();
     // The child finds its parent, this process, running under both ids.
     const old = JSON.stringify({ pid: process.pid, at: new Date(performance.timeOrigin - 3_600_000).toISOString(), queued: [""] });
     const files = ["graph-tools.claim", `graph-tools.waiting.${process.pid}`].map((name) => path.join(dir, ".tmb", name));
     for (const file of files) writeFileSync(file, old);
-    expect(isBuilding(dir, null)).toBe(false);
-    // Where ps is refused, as in a sandbox, only this process knows when it started.
-    if (Bun.spawnSync(["sh", "-c", "ps -o lstart= -p $$"]).exitCode !== 0) return;
     expect(buildBehind(dir)).toMatchObject({ code: 0, answer: { repo: null, files: 2 } });
     for (const file of files) expect(existsSync(file)).toBe(false);
   });

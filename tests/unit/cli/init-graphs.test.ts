@@ -9,14 +9,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { startAlone } from "../../../src/cli/updates/index.ts";
-import { handleEvent } from "../../../src/engine/index.ts";
 import { type BackgroundBuilds, watchBackgroundBuilds } from "../../lib/background-build.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { fakeClaudeFolder } from "../../lib/fake-host.ts";
 import { git } from "../../lib/git.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { commitFiles } from "../../lib/project.ts";
-import { existingRecord } from "../../lib/record.ts";
+import { existingRecord, handleEvent } from "../../lib/record.ts";
 import { HOST } from "../../lib/workspace.ts";
 
 setDefaultTimeout(30_000);

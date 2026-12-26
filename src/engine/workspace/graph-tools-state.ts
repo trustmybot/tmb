@@ -1,7 +1,8 @@
 // What the background builds of the code graph keep in the project's data folder: the claim of the one
-// process that builds now, an entry for each process that waits for it, and the builds that did not get a repo its tools or its first graph. The
-// install of language tools (graph-tools.ts) and every build a command makes (claimed-build.ts) write
-// them; what speaks of a missing tool (tool-gaps.ts) or a missing graph (missing-graph.ts) reads them.
+// process that builds now, an entry for each process that waits for it, and the builds that did not get a
+// repo its tools or its first graph. The install of language tools (graph-tools.ts) and every build a
+// command makes (claimed-build.ts) write them; what speaks of a missing tool (tool-gaps.ts) or a missing
+// graph (missing-graph.ts) reads them.
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isProcessGone, isProcessRunning, PROJECT_DIR_NAME } from "../platform/index.ts";
