@@ -61,14 +61,23 @@ export type ThreadMessage = {
 };
 
 /** GET /api/messages/:id. */
-export type MessageThreadDetail = { thread: MessageThread; messages: ThreadMessage[] };
+export type MessageThreadDetail = {
+  thread: MessageThread;
+  messages: ThreadMessage[];
+  /** Of a message of the user's, the newest active one the user sent after it. */
+  newer_active: { id: string; text: string } | null;
+};
+
+/** How many threads the search leaves hold these values, for the menus to count; `sessions` has the value the session filter takes for each session in them. */
+export type OfferedThreads = Pick<MessageThread, "kind" | "state"> & { sessions: string[]; count: number };
 
 /**
- * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `from_user` every message of the user's
- * that the filters keep, the active ones first, then the newest. `total` counts both, and `offered` has the values of each that the search
- * and the issue leave, for the menus to count.
+ * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `total` counts these and the user's
+ * messages before the search and the menus' filters. The first page alone has `from_user`, every message of the user's that the filters keep,
+ * the active ones first, then the newest, and what the menus offer: `offered`, and in `sessions` each session it names. With an issue,
+ * whose page has none of these, they are empty, and only the threads about it are read and counted.
  */
-export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: Array<Pick<MessageThread, "kind" | "state" | "to" | "sessions">> };
+export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: OfferedThreads[]; sessions: MessageSession[] };
 
 export type MessageFilters = { session: string[]; kind: string[]; state: string[]; issue: string[]; search: string };
 
@@ -184,12 +193,19 @@ class ThreadReader {
     return { ...thread, readers: { read: read.length, of: read.length + unread.length } };
   }
 
+  private newerActive(message: Message): MessageThreadDetail["newer_active"] {
+    if (message.fromSession !== null) return null;
+    const newer = this.store.messages.activeNotices().findLast(({ id, fromSession }) => fromSession === null && id > message.id);
+    return newer === undefined ? null : { id: newer.id, text: newer.body! };
+  }
+
   detail(messages: readonly Message[]): MessageThreadDetail {
     const acts = messages.map((message) => ({ message, sent: this.store.history(message.id)[0]!.id, steps: this.steps(message) }));
     // A change's request is claimed by the event that sends it, so its message and that event share a place, the message first.
     const recorded = [...new Set(acts.flatMap(({ sent, steps }) => [sent, ...steps.map(({ event }) => event)]))].sort();
     return {
       thread: this.thread(messages).thread,
+      newer_active: this.newerActive(messages[0]!),
       messages: acts.map(({ message, sent, steps }) => {
         const readers = readersOf(this.store, message.id);
         const [read, unread] = [readers.read, readers.unread].map((ids) => ids.filter((id) => id !== message.fromSession));
@@ -214,24 +230,61 @@ class ThreadReader {
 
 const isIn = (chosen: readonly string[], values: readonly string[]): boolean => chosen.length === 0 || values.some((value) => chosen.includes(value));
 
+/** The value the claimed change's record holds in `column` once its events are folded, null when it holds none. */
+const newestOfClaimed = (column: string): string =>
+  `(SELECT json_extract(given.data, '$.${column}') FROM events given WHERE given.record_id = claimed.record_id AND json_type(given.data, '$.${column}') IS NOT NULL ORDER BY given.id DESC LIMIT 1)`;
+
+/** The threads about one of the issues in the JSON list, by the rule of ThreadReader.thread: the issue the first message names, else the one the change it claims was made to. */
+const ABOUT_ISSUES = `WHERE thread_id IN (
+  SELECT first.id FROM messages first LEFT JOIN events claimed ON claimed.id = first.about_event
+   WHERE first.id = first.thread_id AND coalesce(first.issue_id, CASE
+     WHEN claimed.record_kind = 'pull_request' OR ${newestOfClaimed("pull_request_id")} IS NOT NULL THEN NULL
+     WHEN claimed.record_kind = 'issue' THEN claimed.record_id
+     ELSE ${newestOfClaimed("issue_id")} END) IN (SELECT value FROM json_each(?)))`;
+
+/** Every thread's id, or those of the threads about `issues` when it names any, the one with the newest message or change first. */
+function threadIds(db: Database, issues: readonly string[]): string[] {
+  const [about, values] = issues.length === 0 ? ["", []] : [ABOUT_ISSUES, [JSON.stringify(issues)]];
+  const rows = db.query(`SELECT thread_id AS id FROM messages ${about} GROUP BY thread_id ORDER BY max(updated_at) DESC, thread_id DESC`).all(...values) as { id: string }[];
+  return rows.map(({ id }) => id);
+}
+
+const sessionsOf = ({ sessions, to }: MessageThread): MessageSession[] => [...sessions, ...(to === null ? [] : [to])];
+
+/** What the menus offer of these threads, in the order the threads first hold it. */
+function offeredOf(threads: readonly MessageThread[]): Pick<MessageThreads, "offered" | "sessions"> {
+  const groups = new Map<string, OfferedThreads>();
+  const named = new Map<string, MessageSession>();
+  for (const thread of threads) {
+    const { kind, state } = thread;
+    const held = new Map(sessionsOf(thread).map((session) => [filterValue(session), session]));
+    for (const [value, session] of held) named.set(value, session);
+    const sessions = [...held.keys()];
+    const key = JSON.stringify([kind, state, sessions.toSorted()]);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, { kind, state, sessions, count: 1 });
+    else group.count += 1;
+  }
+  return { offered: [...groups.values()], sessions: [...named.values()] };
+}
+
 /** The page of threads from row `offset` on, the one with the newest message or change first. A session finds the threads it wrote in, claimed or was sent. */
 export function messageThreads(db: Database, store: Store, signs: SessionSigns, filters: MessageFilters, offset: number): MessageThreads {
-  const ids = db.query("SELECT thread_id AS id FROM messages GROUP BY thread_id ORDER BY max(updated_at) DESC, thread_id DESC").all() as { id: string }[];
-  const threads = ids.map(({ id }) => store.messages.thread(id));
+  const threads = threadIds(db, filters.issue).map((id) => store.messages.thread(id));
   const reader = new ThreadReader(db, store, signs, threads);
   const found = threads
     .map((messages) => reader.thread(messages))
-    .filter(({ thread, searched }) => searched.includes(filters.search) && isIn(filters.issue, thread.issue === null ? [] : [thread.issue.id]))
+    .filter(({ searched }) => searched.includes(filters.search))
     .map(({ thread }) => thread);
-  const kept = found.filter(({ kind, state, sessions, to }) => isIn(filters.kind, [kind]) && isIn(filters.state, [state]) && isIn(filters.session, [...sessions, ...(to === null ? [] : [to])].map(filterValue)));
+  const kept = found.filter((thread) => isIn(filters.kind, [thread.kind]) && isIn(filters.state, [thread.state]) && isIn(filters.session, sessionsOf(thread).map(filterValue)));
   const { user = [], sessions: between = [] } = Object.groupBy(kept, ({ sender }) => (sender.is_user ? "user" : "sessions"));
+  const page = { rows: between.slice(offset, offset + PAGE_SIZE), matching: between.length, total: threads.length };
+  if (offset > 0 || filters.issue.length > 0) return { ...page, from_user: [], offered: [], sessions: [] };
   const isActive = ({ state }: MessageThread): number => (state === "active" ? 1 : 0);
   return {
-    rows: between.slice(offset, offset + PAGE_SIZE),
+    ...page,
     from_user: user.sort((a, b) => isActive(b) - isActive(a) || (a.id < b.id ? 1 : -1)).map((thread) => reader.userThread(thread)),
-    matching: between.length,
-    total: threads.length,
-    offered: found.map(({ kind, state, to, sessions }) => ({ kind, state, to, sessions })),
+    ...offeredOf(found),
   };
 }
 
