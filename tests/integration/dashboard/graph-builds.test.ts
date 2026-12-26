@@ -1,4 +1,4 @@
-// The Human builds code graphs from the dashboard (the Code Graph page's buttons): the dashboard,
+// The user builds code graphs from the dashboard (the Code Graph page's buttons): the dashboard,
 // started from another folder than the project's, runs the build as a child process in the project
 // folder, keeps answering while it runs, and the graph reads answer once it ends. A page opened on a
 // repo with no graph starts its build and shows the graph when the build ends.

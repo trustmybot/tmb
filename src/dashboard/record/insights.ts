@@ -340,7 +340,7 @@ export const SUMMARY_MEASURES: readonly SummaryMeasure[] = [
   { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "pull request", many: "pull requests", few: TOO_FEW } },
   { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: TOO_FEW }, inAmount: { name: "Amount per closed issue", basis: { one: "closed issue with priced runs", many: "closed issues with priced runs", few: TOO_FEW } } },
   { key: "outputTokensPerRun", name: "Median output tokens per run", unit: "tokens", better: "none", basis: MEASURED_RUNS, inAmount: { name: "Median amount per run", basis: PRICED_RUNS } },
-  { key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: TOO_FEW } },
+  { key: "waitingOnHuman", name: "Waiting on the user", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: TOO_FEW } },
 ];
 
 /** The word a change is called by. */

@@ -4,9 +4,9 @@ import { AlertIcon, CheckIcon } from '@primer/octicons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { conflictsIn, isEditChanged, isStale, type IssueDetail, keptIn, type PendingValue, useIssueWrite } from '../../api/index.ts';
 import { Dialog } from '../../shared/index.ts';
-import { Button, Flash, Label, RelativeTime } from '../../ui/index.ts';
+import { Button, CopyButton, Flash, Label, RelativeTime } from '../../ui/index.ts';
 import { fieldName, itemsOf, valueWords } from './changeWords.ts';
-import { answer, type Asked, askAgain, askedNow, type Question } from './conflicts.ts';
+import { agentQuestion, answer, type Asked, askAgain, askedNow, type Question } from './conflicts.ts';
 import { diffLines, type DiffLine } from './lineDiff.ts';
 
 type Side = 'mine' | 'theirs';
@@ -141,6 +141,20 @@ function QuestionBlock({ question, busy, onKeep }: { question: Question; busy: b
   );
 }
 
+function AskTheAgent({ question, isOneField }: { question: string; isOneField: boolean }) {
+  return (
+    <div className="mb-4 text-sm">
+      <p className="mb-1.5">{isOneField ? 'Pick one value, or ask the agent:' : 'Pick one value for each, or ask the agent:'}</p>
+      <div className="flex items-start gap-2 rounded-control border border-(--tmb-line) bg-(--tmb-field) py-1.5 pr-1.5 pl-3">
+        <p data-agent-question className="min-w-0 flex-1 py-1 wrap-anywhere">
+          {question}
+        </p>
+        <CopyButton value={question} label="Copy the question" />
+      </div>
+    </div>
+  );
+}
+
 interface ConflictDialogProps {
   id: string;
   /** The issue as the page last read it: a question whose change no longer waits in a newer read was settled elsewhere, and is not asked. */
@@ -217,6 +231,7 @@ export function ConflictDialog({ id, detail, asked: first, onClose, returnFocus 
     >
       <div ref={content}>
         <p className="mb-4 text-sm text-fg-muted">GitHub holds another value than the one you asked for. Closing this dialog sends nothing: your edit stays waiting on the issue.</p>
+        <AskTheAgent question={agentQuestion(detail.issue, questions)} isOneField={questions.length === 1} />
         <p role="status" className="sr-only">
           {busy ? 'Sending your choice' : news}
         </p>

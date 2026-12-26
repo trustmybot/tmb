@@ -1,4 +1,4 @@
-// Icons from Lucide (lucide.dev, ISC licence) for tmb's built-in agent roles and from Tabler for the Human, all the Human's picks.
+// Icons from Lucide (lucide.dev, ISC licence) for tmb's built-in agent roles and from Tabler for the user, all the user's picks.
 import type { ComponentType, SVGProps } from 'react';
 import { CodeXml, Cpu, SearchCode } from 'lucide-react';
 import { UserHexagonIcon } from './UserHexagonIcon.tsx';

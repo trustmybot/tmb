@@ -1,4 +1,4 @@
-// The Human makes, edits, closes and reopens a milestone on the Milestones card of the Manage drawer, over a workspace of two
+// The user makes, edits, closes and reopens a milestone on the Milestones card of the Manage drawer, over a workspace of two
 // repos, and is told when it changed elsewhere or the record refuses the change. Issue sync is off
 // before the server starts.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";

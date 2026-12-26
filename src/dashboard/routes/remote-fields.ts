@@ -1,4 +1,4 @@
-// Which of an issue's sidebar fields the Human changes on the remote instead of here: the engine's
+// Which of an issue's sidebar fields the user changes on the remote instead of here: the engine's
 // own rule, asked by handing its issue_update a change to each field and keeping what it refuses.
 import { type Actor, HandlerError, NoRemoteWriterError, type OperationContext, OPERATIONS } from "../../engine/index.ts";
 import type { RecordQueries } from "../record/index.ts";

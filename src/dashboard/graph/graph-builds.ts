@@ -166,7 +166,7 @@ export class GraphBuilds {
   /**
    * The build a page's read of `repo` waits for, its graph missing or not current at `target`: the one
    * queued or running, or one it starts. Null when the last build of that commit left it so, which only
-   * the Human's request tries again; a graph gone since that build left one is built again.
+   * the user's request tries again; a graph gone since that build left one is built again.
    */
   forRead(repo: Repo, target: string, hasGraph: boolean): ActiveBuild | null {
     const key = repoKey(repo);

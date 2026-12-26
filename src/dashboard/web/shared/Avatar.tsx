@@ -1,4 +1,4 @@
-// A role's or a person's mark on a glass chip: tmb's logo mark, the Human's or a built-in role's icon,
+// A role's or a person's mark on a glass chip: tmb's logo mark, the user's or a built-in role's icon,
 // else the name's first two letters. It is decorative, as the name always stands in words beside it.
 // An icon or letters take the text colour, as colour is the status tones' alone; the logo keeps its own.
 import { TmbMark } from '../ui/index.ts';
