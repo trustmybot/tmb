@@ -51,15 +51,15 @@ A person working with agents needs a memory that a remote has no place for: whic
 
 | | Local | Local with a remote |
 |---|---|---|
-| Issues | Made in the record | Mirrored from the remote, beside the local ones |
-| Comments, milestones, pull requests | Notes and decisions, in the record | Mirrored from the remote |
+| Issues | Made in the record | Mirrored from the remote, beside the local ones; a local one is posted there [when a setting says so](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) |
+| Comments, milestones, pull requests | Notes and decisions, in the record | Mirrored from the remote; a note or decision is posted there [when a setting says so](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) |
 | Tasks, runs, check runs, reviews, gate decisions | In the record | In the record only, never on the remote |
 | Which side is the truth | The record | The remote for what it holds, the record for the rest |
-| What tmb sends to the remote | Nothing | A branch pushed as a backup, a review mark on a commit, and a change to a mirrored issue's title, body, milestone or state |
+| What tmb sends to the remote | Nothing | A branch pushed as a backup, a review mark on a commit, a change to a mirrored issue's title, body, milestone or state, and what [`sync.issues.push`](CONFIG.md#sync) names |
 
-- **A poll only reads.** It never writes to the remote, and it never changes a local issue.
-- **A row with no remote id is local, and stays local.** To put a local issue on GitHub, an agent or the user creates it there with any GitHub tool, and the syncer brings it into the record as a mirrored issue of its own; the local one is not tied to it. An issue an older tmb published keeps its remote, remote id and address, and is followed like any mirrored one.
-- **Teammates see only what is on the remote.** A note or a decision stays in the record. To say it on GitHub, comment there, and the syncer brings the comment into the record. A note or a decision an older tmb published as a comment keeps its kind and its remote id, and the record's text stands: the syncer finds the comment by its id and folds in no edit made on the remote.
+- **By default a poll changes nothing on the remote but what waits.** It sends the user's own [changes that wait](#a-change-the-remote-did-not-take-yet-is-kept), and changes no local issue. Only `sync.issues.push` lets it [post a local one](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind).
+- **A row with no remote id is local, and stays local unless [`sync.issues.push` names its kind](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind).** Without that, an agent or the user puts a local issue on GitHub by creating it there with any GitHub tool, and the syncer brings it into the record as a mirrored issue of its own; the local one is not tied to it. An issue an older tmb published keeps its remote, remote id and address, and is followed like any mirrored one.
+- **Teammates see only what is on the remote.** A note or a decision stays in the record unless the same setting names it. To say it on GitHub otherwise, comment there, and the syncer brings the comment into the record. A note or a decision posted as a comment, by this tmb or an older one, keeps its kind and its remote id, and the record's text stands: the syncer finds the comment by its id and folds in no edit made on the remote.
 
 ### A list of issues is one page of the open ones
 
@@ -446,7 +446,7 @@ flowchart LR
 
 - **Example 1.** The user closes a mirrored issue on the dashboard. It is closed on the remote, then in the record by an event that names the user. The next poll finds the record already says what the remote says and writes no event.
 - **Example 2.** The planner retitles a mirrored issue. The call is refused and nothing is written; a title changed on the remote comes in with the next sync.
-- **Example 3.** The user closes a local issue. It is recorded only; nothing is sent.
+- **Example 3.** The user closes a local issue. It is recorded only; nothing is sent, also when the issue [waited to be posted](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind).
 - **Edge case 1.** The account has no write access, or the issue is gone. The close is refused and says which, and the issue stays open in the record. When the network is down, `gh` is missing or not signed in, or the remote's rate limit is reached, the issue stays open too, but the close is kept and answered as `pending`.
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
 - **Edge case 3.** Sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first. Under `sync.enabled = false` a change to its labels, type, assignees or priority is refused, naming that key, and the issue's repo when the repo sets it.
@@ -543,7 +543,7 @@ flowchart LR
 - **Example, one's own kept.** The user repeats that change with the token of "Export as CSV", and GitHub's title becomes "CSV export". Had `ann` changed the title again in between, the user would be shown her newer title instead.
 - **What can still be lost.** GitHub offers no conditional write for an issue, so a change made there in the moment between tmb's read and its write is replaced unseen. tmb's own close of a done issue has the same moment: it sends nothing for an issue GitHub shows closed, so the reason the user closed it with stays, but a close as not planned that lands after that read is followed by tmb's, which sends the state and no reason. No request of tmb's comes between the two.
 
-- **Not sent.** A note or a decision stays local on every issue. To comment on a mirrored issue, comment on the remote; the syncer brings the comment into the record.
+- **A comment.** A note or a decision stays local on every issue, unless [`sync.issues.push` names its kind](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind). To comment on a mirrored issue otherwise, comment on the remote; the syncer brings the comment into the record.
 
 #### The priority is a write of its own
 
@@ -733,6 +733,28 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 - **Edge case.** GitHub lists only issues that changed. A guard whose change was taken back stays until the issue is read again, so a later edit of that value may be asked about once more than needed.
 - **tmb's own moves** of an issue's status, and its closes, are no edit of the user's and set no guard. A waiting change [replaces the value they set](#a-change-the-remote-did-not-take-yet-is-kept).
 
+### A local issue, note or decision is posted when a setting names its kind
+
+**While `sync.issues.push` names `issues`, `notes` or `decisions`, each one the user or an agent writes in tmb is posted on GitHub by the next sync, once, under the user's own account.** The setting is empty by default, so nothing written in tmb leaves the machine unasked ([CONFIG.md](CONFIG.md#sync) says what each value posts). A public repo shows a post to anyone at once, an agent's words included.
+
+- **It is queued with the write.** The same transaction writes the issue or note and its row in [`pending_posts`](#pending_posts), so no ended process loses it, and the answer of `issue_create`, `issue_update` or `issue_note` says that it goes up at the next sync. Nothing looks through the record for more, so what was written before the setting named its kind stays local. The exception is an older open issue that is edited since: it goes up as it then stands, without its older notes.
+- **A sync posts after it read.** Only a poll that read the remote's lists whole, and is not asked to wait, posts: the issues first, oldest first, then the notes and decisions of issues that are on GitHub. The settings are asked again for each one, so one queued before a kind was taken out of the setting waits, and says why.
+- **A local issue becomes the mirrored one.** It keeps its record id, its tasks, notes and links, and gets the remote's id and address. From then on it follows the [rules of a mirrored issue](#a-change-to-a-mirrored-issue-goes-to-the-remote-first), so an agent changes it on GitHub. Its links stay in the record alone.
+- **What GitHub did not take waits.** A priority, a milestone GitHub does not have, a label it left out, and an edit made while the issue was being posted are kept as [pending changes](#a-change-the-remote-did-not-take-yet-is-kept).
+- **A note or a decision becomes a comment.** Its text in the record stands: an edit of the comment on GitHub is not folded in, since others who may edit there could change what a decision of the user says.
+
+- **Example, an issue.** Under `push = ["issues", "decisions"]` the planner files an issue, a note and a decision on it, and starts a task. The next sync opens the issue on GitHub and posts the decision under it. The note stays in tmb, and the task is still on the same issue.
+- **Example, a note.** Under `push = ["notes"]` an agent writes a note on a mirrored issue. It is a comment there after the next sync. A note on a local issue stays local, as nothing puts that issue on GitHub.
+- **Edge case, closed first.** A local issue closed before it is posted is not posted, nor are the notes and decisions that waited with it. Opening it again queues the issue, not those.
+- **Edge case, a bare record id.** A text with one is [not sent](ISSUES.md#how-a-tool-names-an-issue). It is `refused` with the reason, as is one GitHub refuses, and an edit of the issue queues it again. A note cannot be edited, so it is written again without the id.
+- **Edge case, a repo gains a remote.** Its older local issues stay local until one is edited.
+
+**A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. The next whole read that began after the send looks for an issue, or a comment on that issue, by the user's account, made since the send began, with the same text. Found, it takes the local row, so the record holds one and not two. Only when that read holds none is it sent again.
+
+- **Example.** GitHub opens the issue and the connection is lost. The next sync reads the new issue, knows its text and ties the local issue to it.
+- **Limit.** A second one can appear in two cases: somebody changes the text on GitHub, or deletes the post, before that next read; or GitHub's list does not show the post yet when it is read. Nothing GitHub offers tells tmb that a request is a repeat.
+- **Limit.** With no `account` set, the text and the time alone tell a lost post.
+
 ### Every kind of repo
 
 **The record keeps what happened, a setting keeps the choice, and the remote's own id ties a row to its item on the remote.**
@@ -757,7 +779,7 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 | A second clone of the same repo on one machine | A second project with its own record. A task's worktree is not a clone: it shares its project's record | |
 | The same repo on a second machine | The record is per machine and out of git. Mirrored issues come back with the first full pass. Local issues, tasks and runs stay on the first machine | |
 
-- **Edge case 3.** A repo gains a remote later. Its local issues stay local; one that belongs on the remote is created there.
+- **Edge case 3.** A repo gains a remote later. Its local issues stay local; one that belongs on the remote is created there, or [posted by an edit](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) under `sync.issues.push`.
 - **Edge case 4.** A repo loses its remote, or the user loses access. The mirrored rows are kept and marked gone from the remote; nothing is deleted.
 
 ## 1. Outcomes are recorded at gates
@@ -802,16 +824,16 @@ flowchart TD
 **Work worth keeping is an issue with its tasks. Ad hoc work in the chat leaves no record.** A task always belongs to one issue; there is no task without one.
 
 - **Example 1, synced.** A teammate assigns the user an issue on the remote. The syncer brings it into the record, the planner cuts tasks under it, and its state and comments follow the remote.
-- **Example 2, local only.** The user tries an exploratory fix. The planner opens an issue in the record only, and cuts tasks under it. Nothing reaches the remote.
+- **Example 2, local only.** The user tries an exploratory fix. The planner opens an issue in the record only, and cuts tasks under it. Nothing reaches the remote, as `sync.issues.push` does not name `issues`.
 - **Example 3, no record.** The user asks the planner for a throwaway review page and updates to it. That is conversation: no issue, no task, no run.
-- **Edge case 1.** The exploratory fix proves worth sharing. The planner creates it on the remote, and the syncer brings it into the record as a mirrored issue, which is synced. The local issue and its tasks stay as they are.
+- **Edge case 1.** The exploratory fix proves worth sharing. With `issues` in `sync.issues.push`, an edit of the issue [posts it](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), and it keeps its tasks. Otherwise the planner creates it on the remote, and the syncer brings it into the record as a mirrored issue, which is synced. The local issue and its tasks stay as they are.
 - **Edge case 2.** The planner is unsure whether a request is worth a record. It asks the user; it never opens an issue to cover a chat.
 - **Edge case 3.** Ad hoc work still costs tokens. The session's own cost counts them; no task does.
 
 | Work | In the record | On the remote |
 |---|---|---|
 | A remote issue | Issue and tasks | Read into the record. A change to its title, body, milestone, state or status is written to the remote first; one to its labels, type, assignees or priority too under `sync.issues.direction = "bidirectional"` with `sync.issues.push = ["fields"]` |
-| A local issue | Issue and tasks | Nothing |
+| A local issue | Issue and tasks | Nothing, or the issue once [posted](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) under `sync.issues.push` |
 | Ad hoc work in the chat | Nothing | Nothing |
 
 ## 2. A start and an end are two events
