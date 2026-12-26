@@ -1,15 +1,17 @@
 // The setup the feature-branch-*.test.ts files share: a real git repository in a scratch folder, with a project
 // record and an issue, and the helpers that start, commit and read tasks on it.
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureStart, issueCreate, reviewRecord, taskClose, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
-import { writeSetting } from "../../../../../src/engine/index.ts";
+import { openProjectStore, projectDbPath, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { madeOnce } from "../../../../lib/made-once.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
-import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { openCopiedProjectStore, openedStore } from "../../../../lib/record.ts";
 import { allDone, reviewTicks } from "../../../../lib/checklist.ts";
 
 export { refusal, asyncRefusal } from "../../../../lib/refusal.ts";
@@ -25,24 +27,27 @@ export let project: string;
 export let store: Store;
 export let issueId: string;
 
+/** Makes a new scratch folder with a project, its record and an issue, the ones the exports then name. */
+export function openFeatureProject(): void {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-feature-")));
+  project = path.join(scratch, "project");
+  gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
+  store = openedStore(openCopiedProjectStore(project));
+  writeSetting(store, HUMAN, "base_branch", "main");
+  writeSetting(store, HUMAN, "checks", ["true"]);
+  issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
+}
+
+/** Closes the record and removes the scratch folder. */
+export function closeFeatureProject(): void {
+  store.close();
+  rmSync(scratch, { recursive: true, force: true });
+}
+
 /** Gives each test of the calling file a fresh project; bun runs every file in one process, so each file calls this once. */
 export function useFeatureProject(): void {
-  beforeEach(() => {
-    scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-feature-")));
-    project = path.join(scratch, "project");
-    gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
-    const opened = openCopiedProjectStore(project);
-    if (!opened.ok) throw opened.error;
-    store = opened.store;
-    writeSetting(store, HUMAN, "base_branch", "main");
-    writeSetting(store, HUMAN, "checks", ["true"]);
-    issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
-  });
-
-  afterEach(() => {
-    store.close();
-    rmSync(scratch, { recursive: true, force: true });
-  });
+  beforeEach(openFeatureProject);
+  afterEach(closeFeatureProject);
 }
 
 /** The context the operation table gives a handler: the project, with tmb's tool catalog for the close's doc review. */
@@ -78,13 +83,101 @@ export function mergeInto(dir: string, holder: string, branch: string, base = "m
   return tipNow;
 }
 
+/** Every file and link under the project but the record's database, with what decides a setup: its path, whether it runs, and its bytes. */
+function projectFiles(): string[] {
+  const db = path.basename(projectDbPath(project));
+  return readdirSync(project, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory() && !entry.name.startsWith(db))
+    .map((entry) => {
+      const file = path.join(entry.parentPath, entry.name);
+      const held = entry.isSymbolicLink() ? `-> ${readlinkSync(file)}` : `${statSync(file).mode & 0o111} ${readFileSync(file, "latin1")}`;
+      return `${path.relative(project, file)} ${held}`;
+    })
+    .sort();
+}
+
+type Table = { name: string; rows: Record<string, unknown>[] };
+
+/** Every table of the record with its rows. */
+function recordTables(): Table[] {
+  const db = new Database(projectDbPath(project), { readonly: true });
+  try {
+    const tables = db.query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all();
+    return tables.map(({ name }) => ({ name, rows: db.query<Record<string, unknown>, []>(`SELECT * FROM "${name}"`).all() }));
+  } finally {
+    db.close();
+  }
+}
+
+/** The columns that name the scratch folder, such as a task's worktree. */
+function columnsNamingScratch(): { table: string; column: string }[] {
+  return recordTables().flatMap(({ name, rows }) => {
+    const columns = new Set(rows.flatMap((row) => Object.keys(row).filter((column) => String(row[column]).includes(scratch))));
+    return [...columns].map((column) => ({ table: name, column }));
+  });
+}
+
+/** Puts this test's scratch folder where the copied record's `columns` name `from`; the record's triggers refuse a change of an event, so they are off meanwhile. */
+function nameThisScratch(columns: { table: string; column: string }[], from: string): void {
+  const db = new Database(projectDbPath(project));
+  try {
+    db.transaction(() => {
+      const triggers = db.query<{ name: string; sql: string }, []>("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger'").all();
+      for (const { name } of triggers) db.run(`DROP TRIGGER "${name}"`);
+      for (const { table, column } of columns) db.run(`UPDATE "${table}" SET "${column}" = replace("${column}", ?, ?) WHERE instr("${column}", ?)`, [from, scratch, from]);
+      for (const { sql } of triggers) db.run(sql);
+    })();
+  } finally {
+    db.close();
+  }
+}
+
+/** The rows with each id as the count of ids before it and no times: two tests that did the same differ in these alone. */
+function withoutIdsAndTimes(rows: string): string {
+  const ids = new Map<string, number>();
+  return rows
+    .replace(/\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b/g, (id) => `id ${ids.get(id) ?? ids.set(id, ids.size).get(id)}`)
+    .replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "a time");
+}
+
+/**
+ * The project as `setup` leaves it, and what `setup` returned: made once per test process for the same
+ * `name`, `args` and state of the project before, then copied over this test's project, so `store` and
+ * `issueId` are the copy's. `args` holds everything else that decides what `setup` does, as JSON shows it.
+ * A project that names its scratch folder, or has files beside it there (a remote, a checkout), cannot
+ * be copied to another folder, so `setup` then runs on it as it is.
+ */
+export async function preparedProject<T>(name: string, args: unknown[], setup: () => Promise<T>): Promise<T> {
+  const before = JSON.stringify([projectFiles(), recordTables()]);
+  if (readdirSync(scratch).length > 1 || before.includes(scratch)) return await setup();
+  const { folder, value } = madeOnce(JSON.stringify([name, args, withoutIdsAndTimes(before)]), async (kept) => {
+    const result = await setup();
+    // Closed, the record's database file is the whole record.
+    store.close();
+    const naming = [...projectFiles(), JSON.stringify(result) ?? ""].find((held) => held.includes(scratch));
+    if (naming !== undefined) throw new Error(`the setup "${name}" leaves the path of its scratch folder outside the record, where no copy of it puts its own: ${naming.slice(0, 200)}`);
+    cpSync(project, kept, { recursive: true });
+    return { result, issueId, scratch, columns: columnsNamingScratch() };
+  });
+  const made = await value;
+  store.close();
+  rmSync(project, { recursive: true, force: true });
+  cpSync(folder, project, { recursive: true });
+  nameThisScratch(made.columns, made.scratch);
+  store = openedStore(openProjectStore(project, { create: false }));
+  issueId = made.issueId;
+  return structuredClone(made.result);
+}
+
 /** A feature branch with one task folded into it; returns its id and tip. */
-export async function featureWithWork(): Promise<{ featureId: string; tip: string }> {
-  featureStart(store, HUMAN, { name: FEATURE }, context());
-  const started = startTask(["a.txt"], { feature: FEATURE });
-  commitFile(started.worktree, "a.txt");
-  await taskClose(store, WORKER, allDone(store, started.id), context());
-  return { featureId: store.findFeature(FEATURE)!.id, tip: tip() };
+export function featureWithWork(): Promise<{ featureId: string; tip: string }> {
+  return preparedProject("feature with work", [], async () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const started = startTask(["a.txt"], { feature: FEATURE });
+    commitFile(started.worktree, "a.txt");
+    await taskClose(store, WORKER, allDone(store, started.id), context());
+    return { featureId: store.findFeature(FEATURE)!.id, tip: tip() };
+  });
 }
 
 /** The reviewer's pass of FEATURE at `commit`, from a reviewer run this host started. */

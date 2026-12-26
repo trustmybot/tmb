@@ -1,0 +1,107 @@
+// preparedProject, the feature-branch fixtures' own helper: a project a setup left is made once for the same start and
+// copied, a start that differs in any way gets its own, and a copy shares nothing with the next.
+import { Database } from "bun:sqlite";
+import { expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { projectDbPath, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
+import { git } from "../../../../lib/git.ts";
+import { closeFeatureProject, commitFile, FEATURE, featureWithWork, HUMAN, openFeatureProject, preparedProject, project, scratch, startTask, store, tip, useFeatureProject } from "./feature-branch-fixtures.ts";
+
+setDefaultTimeout(30_000);
+
+useFeatureProject();
+
+/** Replaces the test's project with a new one, as the next test gets it. */
+function nextProject(): void {
+  closeFeatureProject();
+  openFeatureProject();
+}
+
+/** Runs a setup under `name` in the project after `before`, and says whether it was played or a copy was given. */
+async function played(name: string, args: unknown[] = [], before: () => void = () => {}): Promise<boolean> {
+  nextProject();
+  before();
+  let ran = false;
+  await preparedProject(name, args, async () => {
+    ran = true;
+    writeFileSync(path.join(project, "made.txt"), "made\n");
+  });
+  expect(existsSync(path.join(project, "made.txt"))).toBe(true);
+  return ran;
+}
+
+test("the same start is played once, though each project has its own folder, ids and times", async () => {
+  expect(await played("same")).toBe(true);
+  expect(await played("same")).toBe(false);
+});
+
+const starts: { what: string; args?: unknown[]; before?: () => void }[] = [
+  { what: "an argument", args: ["other"] },
+  { what: "a setting", before: () => writeSetting(store, HUMAN, "checks", ["false"]) },
+  { what: "a commit", before: () => void commitFile(project, "b.txt") },
+  { what: "a file not committed", before: () => writeFileSync(path.join(project, "b.txt"), "b\n") },
+  { what: "git's config", before: () => void git(project, "config", "core.abbrev", "12") },
+];
+for (const { what, args, before } of starts) {
+  test(`${what} changed before the setup gives its own state`, async () => {
+    await played(what);
+    expect(await played(what, args, before)).toBe(true);
+    expect(await played(what)).toBe(false);
+  });
+}
+
+test("a changed setting is still there after the setup, and not in the next test's copy", async () => {
+  writeSetting(store, HUMAN, "checks", ["true", "true"]);
+  await featureWithWork();
+  expect(readSettings(store).checks).toEqual(["true", "true"]);
+  nextProject();
+  await featureWithWork();
+  expect(readSettings(store).checks).toEqual(["true"]);
+});
+
+test("a project with a remote beside it, or one that names its scratch folder, is always played on as it is", async () => {
+  const remote = () => mkdirSync(path.join(scratch, "origin.git"));
+  const named = () => writeSetting(store, HUMAN, "pr_tests", { command: `touch ${scratch}/ran`, report: "out.xml" });
+  for (const before of [remote, named]) {
+    expect(await played("not copied", [], before)).toBe(true);
+    expect(await played("not copied", [], before)).toBe(true);
+  }
+});
+
+test("a change to one copy, in its files, its branches or its record, does not reach the next", async () => {
+  const first = await featureWithWork();
+  const made = tip();
+  startTask(["b.txt"], { feature: FEATURE });
+  commitFile(project, "base.txt");
+  git(project, "update-ref", `refs/heads/${FEATURE}`, "main");
+  first.tip = "changed";
+  nextProject();
+  const next = await featureWithWork();
+  expect(next).toEqual({ featureId: store.findFeature(FEATURE)!.id, tip: made });
+  expect(tip()).toBe(made);
+  expect(existsSync(path.join(project, "base.txt"))).toBe(false);
+  expect(store.listTasks()).toHaveLength(1);
+});
+
+test("a copy names its own folder where the record holds a path, and its events still refuse a change", async () => {
+  await featureWithWork();
+  const madeIn = scratch;
+  nextProject();
+  await featureWithWork();
+  expect(scratch).not.toBe(madeIn);
+  const db = new Database(projectDbPath(project));
+  try {
+    const events = JSON.stringify(db.query("SELECT * FROM events").all());
+    expect(events).toContain(path.join(project, ".tmb", "worktrees"));
+    expect(events).not.toContain(madeIn);
+    expect(() => db.run("UPDATE events SET data = '{}'")).toThrow("append-only");
+  } finally {
+    db.close();
+  }
+});
+
+test("a setup that leaves its scratch folder's path in a file is refused", async () => {
+  const leaves = preparedProject("leaves a path", [], async () => writeFileSync(path.join(project, "log.txt"), scratch));
+  await expect(leaves).rejects.toThrow('the setup "leaves a path" leaves the path of its scratch folder outside the record');
+});

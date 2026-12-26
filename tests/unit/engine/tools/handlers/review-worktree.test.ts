@@ -7,20 +7,12 @@ import path from "node:path";
 import { featureBrief, featureDrop, featureStart, refreshPullRequestStates, reviewWorktreePath, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { asyncRefusal, commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, startTask, store, tip, useFeatureProject, WORKER, passFeature as pass } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, PLANNER, project, refusal, REVIEWER, startTask, store, tip, useFeatureProject, WORKER, passFeature as pass } from "./feature-branch-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
 useFeatureProject();
-
-/** A feature branch with one task folded into it. */
-async function featureWithWork(): Promise<void> {
-  featureStart(store, HUMAN, { name: FEATURE }, context());
-  const started = startTask(["a.txt"], { feature: FEATURE });
-  commitFile(started.worktree, "a.txt");
-  await taskClose(store, WORKER, allDone(store, started.id), context());
-}
 
 function brief() {
   return featureBrief(store, REVIEWER, { feature: FEATURE }, context());

@@ -5,10 +5,10 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { writeSetting } from "../../../../../src/engine/index.ts";
-import { featureBrief, featureStart, reviewRecord, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureBrief, reviewRecord, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
-import { asyncRefusal, commitFile, context, FEATURE, HUMAN, PLANNER, project, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, featureWithWork, HUMAN, PLANNER, project, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -29,8 +29,7 @@ async function land(file: string, fields: Record<string, unknown> = {}): Promise
 
 /** A feature branch with one task landed and a reviewer run open; returns its checklist. */
 async function underReview(): Promise<string[]> {
-  featureStart(store, HUMAN, { name: FEATURE }, context());
-  await land("a.txt");
+  await featureWithWork();
   store.appendRun(REVIEWER, { role: "reviewer" });
   return checklist();
 }

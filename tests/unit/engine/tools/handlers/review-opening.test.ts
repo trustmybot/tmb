@@ -11,7 +11,7 @@ import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/re
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
 import { git } from "../../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
-import { asyncRefusal, commitFile, context, FEATURE, HUMAN, mergeInto, PLANNER, project, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, HUMAN, mergeInto, PLANNER, preparedProject, project, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -44,12 +44,14 @@ const command = () => `cp results.xml out.xml; echo run >> '${logged()}'`;
 
 /** A feature branch whose suite gives `base` on the base and `atTip`, a report's text or its outcomes, on the tip. */
 async function branch(base: Outcomes, atTip: Outcomes | string, setPrTests = true): Promise<void> {
-  commitFile(project, "suite.test.ts");
-  commitFile(project, "results.xml", report(base));
-  featureStart(store, HUMAN, { name: FEATURE }, context());
-  const task = startTask(["results.xml"], { feature: FEATURE });
-  commitFile(task.worktree, "results.xml", typeof atTip === "string" ? atTip : `${report(atTip)}\n`);
-  await taskClose(store, WORKER, allDone(store, task.id), context());
+  await preparedProject("review-opening's branch", [base, atTip], async () => {
+    commitFile(project, "suite.test.ts");
+    commitFile(project, "results.xml", report(base));
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const task = startTask(["results.xml"], { feature: FEATURE });
+    commitFile(task.worktree, "results.xml", typeof atTip === "string" ? atTip : `${report(atTip)}\n`);
+    await taskClose(store, WORKER, allDone(store, task.id), context());
+  });
   if (setPrTests) writeSetting(store, HUMAN, "pr_tests", { command: command(), report: "out.xml" });
 }
 const clean = () => branch({ greets: "passed", waves: "failed" }, { greets: "passed", waves: "failed" });
