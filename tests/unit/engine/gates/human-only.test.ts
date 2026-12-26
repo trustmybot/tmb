@@ -18,7 +18,8 @@ describe("humanOnlyStep", () => {
     expect(humanOnlyStep(["role", "revoke", "planner", "feature.waive"])?.command).toBe("tmb role revoke");
     expect(humanOnlyStep(["skill", "install", "tidy-css", "--role", "worker"])).toMatchObject({ permission: "extension.install", command: "tmb skill install" });
     expect(humanOnlyStep(["skill", "remove", "tidy-css"])).toMatchObject({ permission: "extension.remove", command: "tmb skill remove" });
-    for (const args of [["skill", "list"], ["skill"], ["update"], ["role", "list"], ["onboard", "--review-mode", "agile"], ["onboard", "--review-mode=truest"], ["task", "close", "T-1"], ["feature", "pr", "feat/a"], ["init"], []]) {
+    expect(humanOnlyStep(["session", "rename", "alpha", "beta"])).toMatchObject({ permission: "session.rename", command: "tmb session rename" });
+    for (const args of [["session", "list"], ["skill", "list"], ["skill"], ["update"], ["role", "list"], ["onboard", "--review-mode", "agile"], ["onboard", "--review-mode=truest"], ["task", "close", "T-1"], ["feature", "pr", "feat/a"], ["init"], []]) {
       expect(humanOnlyStep(args)).toBeNull();
     }
   });

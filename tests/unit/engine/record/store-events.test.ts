@@ -103,6 +103,7 @@ describe("events", () => {
     s.passedChecks.recordPassedChecks(synced, pullRequestId, [{ remoteId: "CR2", name: "test", workflow: "CI", headCommit: "abc1234", conclusion: "success", suiteAttempt: 2, startedAt: null, endedAt: "2026-11-18T01:00:00Z", url: null }]);
     const waiting = s.pendingChanges.keep(HUMAN, { issueId: mirrored, field: "title", value: "Mine", base: "From the remote", baseUpdatedAt: remote.remote_updated_at, askedAt: "2026-11-18T00:00:04.000Z", state: "waiting", why: "no network", theirs: null });
     s.pendingChanges.update(synced, waiting.id, { state: "superseded", why: null, theirs: { value: "Theirs", changedAt: "2026-11-18T00:00:05Z", changedBy: "ann", token: null } });
+    s.messages.create(PLANNER, { kind: "notice", fromSession: session, body: "Hold merges" });
     s.linkIssues(issueId, "blocked_by", other, PLANNER);
     s.linkIssues(issueId, "parent", mirrored, PLANNER);
     s.unlinkIssues(issueId, "parent", mirrored, HUMAN);

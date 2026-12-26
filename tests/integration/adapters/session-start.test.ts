@@ -83,7 +83,7 @@ describe("tmb hook session-start", () => {
     const context = output.hookSpecificOutput.additionalContext;
     expect(context).toMatch(/^# You are bro\b/m);
     const workFlow = plannerSection("How work flows");
-    expect(workFlow).toContain("The project's design docs say what the system should be, and code follows them.");
+    expect(workFlow).toContain("The project's design docs say what the system should be");
     expect(context).toContain(workFlow);
   });
 

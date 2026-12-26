@@ -25,10 +25,12 @@ flowchart LR
 | `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | |
 | `permissions.manage` | Grant or revoke a role's permissions | ✓ | ✓ | | |
 | `extension.install`, `extension.remove` | Install a project skill or a published skill from git and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-users-approval)). Planned for the registry, tool servers and host plugins (trustmybot/tmb#112) | ✓ | | | |
+| `session.rename` | Give a planner session another address, with `tmb session rename` after a typed yes | ✓ | | | |
 | `feature.waive` | Waive a review, with `tmb feature waive` after a typed yes; an agent's `feature_waive` is refused, and no role is granted it | ✓ | | | |
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.abandon`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `command.apply` | Read the plan of a command that asks, such as `tmb doctor --fix`, with `command_plan`, and apply the user's answers with `command_apply` ([COMMAND_PLAN.md](COMMAND_PLAN.md)) | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
+| `session.message` | Send, claim, answer, hand over, end and list the messages between planner sessions with `session_message`. Only a planner's own session may: a worker's or a reviewer's has no address ([COMMUNICATION.md](COMMUNICATION.md)) | | ✓ | | |
 | `task.start`, `task.abandon`, `code_graph.write` | Start, reopen or abandon a task, the code graph's knowledge | | ✓ | | |
 | `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |
 | `review.record` | Record a review verdict | | ✓ only its ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review) | | ✓ |
@@ -83,7 +85,7 @@ flowchart LR
 
 | Limit | Why |
 |---|---|
-| The user's fixed steps, remove, purge, uninstall, freeze, installing or removing an extension, and waiving a review, are never granted | Remove, purge, uninstall, freeze and the extension steps are command-line steps with no tool: remove and purge end tmb's work in a project; uninstall removes the program from the machine, with the Codex entry all projects share when it runs that program, and leaves tmb's files in each project and its record alone; a freeze stops the agents' work; and an extension changes what the agents can run, so it waits on the user's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-users-approval)). A waiver has a tool, but only the command line runs it, as the user (§3) |
+| The user's fixed steps, remove, purge, uninstall, freeze, installing or removing an extension, renaming a session, and waiving a review, are never granted | Remove, purge, uninstall, freeze and the extension steps are command-line steps with no tool: remove and purge end tmb's work in a project; uninstall removes the program from the machine, with the Codex entry all projects share when it runs that program, and leaves tmb's files in each project and its record alone; a freeze stops the agents' work; and an extension changes what the agents can run, so it waits on the user's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-users-approval)). A waiver has a tool, but only the command line runs it, as the user (§3) |
 | The roles tmb ships are never deleted | The workflow is built on them |
 | The planner does not grant permissions to its own role, nor one it does not hold, nor `review.record` | An agent would widen its own reach; the user grants those with `tmb role grant` |
 

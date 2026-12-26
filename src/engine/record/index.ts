@@ -6,7 +6,7 @@ export { MODEL_GROUPS, UNKNOWN_GROUP, vendorAndFamilyOf } from "./model-names.ts
 export { NewerRecordError } from "./newer-record.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
-export { type FeatureDependency, featureDependencies, type FeaturePrerequisites, featurePrerequisites, OPEN_FEATURE_STATES, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
+export { type FeatureDependency, featureDependencies, type FeaturePrerequisites, featurePrerequisites, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
 export { type BranchReviewTasks, type CandidateTask, type FailedCheckPage, type FailedCheckWork, failedChecksOfTask, pageFailedCheckWork, tasksOfBranchReviews } from "./failed-check-work.ts";
 export { type BaseHeldBy, type IntegrationEntry, type IntegrationGroup, baseReason, integrationOrder, panelOpenAt, rulingOf, type TipOf } from "./integration-order.ts";
 export {
@@ -133,12 +133,16 @@ export type { PullRequestLinkSource } from "./values.ts";
 export type { NewPassedCheck } from "./passed-checks.ts";
 export { changeField, changeLabel, type FieldValue, isLive, isReplaced, isSending, isUnderWay, mayBecome, mayHaveLanded, type NewPendingChange, type PendingChange, type PendingChangeUpdate, REPLACED, SENDING_MS, type StateWithStatus } from "./pending-changes.ts";
 export type { RemoteGuard } from "./remote-guards.ts";
+export type { Delivery, NewDelivery } from "./deliveries.ts";
+export type { SessionWork, WorkItem } from "./session-work.ts";
+export type { Message, MessageChanges, NewMessage, RequestClaim } from "./messages.ts";
+export { DELIVERY_RULES, type DeliveryRule, MESSAGE_KINDS, MESSAGE_STATES, type MessageKind, type MessageState, SESSION_NAME_SOURCES, type SessionNameSource } from "./values.ts";
 export { LIVE_PENDING_CHANGE_STATES, PENDING_CHANGE_STATES, type PendingChangeState } from "./values.ts";
 export type { PullRequestReview } from "./pull-request-reviews.ts";
 export type { FirstRelease, ReleaseLists, RemoteRelease, RemoteTag } from "./releases.ts";
 export { HUMAN, PLANNER_ROLE, REVIEWER, SYNCER, WORKER } from "./actor.ts";
 export { CHECKS_PASSED } from "./failed-check-work.ts";
-export { IN_REVIEW, ISSUE_STATES } from "./values.ts";
+export { IN_REVIEW, ISSUE_STATES, OPEN_FEATURE_STATES } from "./values.ts";
 export { SYNTHETIC_MODEL } from "./usage.ts";
 export { BUSY_TIMEOUT_MS } from "./open.ts";
-export { costUnderModel, LOCAL_PROVIDER } from "./runs.ts";
+export { costUnderModel, LOCAL_PROVIDER, runLastEventAt } from "./runs.ts";

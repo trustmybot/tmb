@@ -127,6 +127,9 @@ export type MeasureGaps = { ended: number; runs: number; noStop: number; noUsage
  * The run list's stale filter holds them all; a session start and tmb doctor start from the same rule.
  */
 const UNENDED = "runs.ended_at IS NULL";
+/** The SQL expression for when the record last gained anything on the run under `alias`: its start, an event of it or a decision of a gate on it. */
+export const runLastEventAt = (alias: string): string =>
+  `max(${alias}.started_at, COALESCE((SELECT max(at) FROM events WHERE record_id = ${alias}.id), ''), COALESCE((SELECT max(created_at) FROM gate_decisions WHERE run_id = ${alias}.id), ''))`;
 export type NewRun = {
   id?: string;
   taskId?: string | null;
@@ -708,6 +711,11 @@ export class RunRepository {
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */
   unendedRuns(): Run[] {
     return (this.log.db.query(`SELECT * FROM runs WHERE ${UNENDED} ORDER BY id`).all() as RunRow[]).map(toRun);
+  }
+
+  /** When the record last gained anything on the run. */
+  lastEventAt(id: string): string {
+    return (this.log.db.query(`SELECT ${runLastEventAt("runs")} AS at FROM runs WHERE id = ?`).get(id) as { at: string }).at;
   }
 
   /** When an open run last began: its reopening, when its host resumed the subagent whose stop had ended it, else its start. */

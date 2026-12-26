@@ -177,6 +177,17 @@ export class EventLog {
     return this.toNamedEvents(rows);
   }
 
+  /** The events with these ids, oldest first, each with the account named for it since. */
+  eventsById(ids: readonly string[]): StoredEvent[] {
+    const rows = this.db
+      .query(
+        `SELECT * FROM events WHERE id IN (SELECT value FROM json_each(?1))
+         UNION ALL SELECT * FROM events WHERE type = 'accounts_named' AND record_id IN (SELECT record_id FROM events WHERE id IN (SELECT value FROM json_each(?1))) ORDER BY id`,
+      )
+      .all(JSON.stringify(ids)) as EventRow[];
+    return this.toNamedEvents(rows);
+  }
+
   /** The newest event's id; null for an empty record. */
   newestEventId(): string | null {
     return (this.db.query("SELECT max(id) AS id FROM events").get() as { id: string | null }).id;

@@ -156,9 +156,9 @@ export function startLineOfSpawnName(taskName: string): string | null {
 
 /** How a spawn names its task for tmb, shared by the planner's note and a denied start's reason. */
 const SPAWN_TASK_NAME =
-  "set `task_name` to `task_<task id in lowercase>` for a worker, and `feature_<feature id in lowercase>` for a reviewer, " +
-  "because Codex encrypts the `message` before tmb's hook sees it, so tmb reads the task from `task_name`; " +
-  "the brief from task_start and feature_brief carry the exact name as `spawnName`";
+  "set `task_name` to `task_<task id in lowercase>` for a worker or `feature_<feature id in lowercase>` for a reviewer, " +
+  "the `spawnName` that task_start and feature_brief give, " +
+  "because Codex encrypts the `message` before tmb's hook sees it";
 
 /** The agent Codex starts when a spawn names no `agent_type` (codex-rs/core/src/agent/role.rs, `DEFAULT_ROLE_NAME`, tag rust-v0.179.0). */
 export const DEFAULT_SUBAGENT = "default";
@@ -170,10 +170,10 @@ export const DEFAULT_SUBAGENT = "default";
  */
 export const EDIT_TOOL = "apply_patch";
 
-/** The planner's line on starting a subagent in Codex, for its session start. */
+/** The planner's line on starting a subagent in Codex, for its session start; short, as each byte here is one the stalled runs lose. */
 export const START_SUBAGENT_NOTE =
-  "To start a subagent in Codex, call the spawn_agent tool with `agent_type` set to the role's name, such as `worker` or `reviewer`; " +
-  `${SPAWN_TASK_NAME}; and put the brief's \`task_id=<id>\` or \`feature=<name>\` line at the head of \`message\` for the subagent itself. ` +
+  "To start a subagent in Codex, call the spawn_agent tool with `agent_type` set to the role's name; " +
+  `${SPAWN_TASK_NAME}; and put the brief's \`task_id=<id>\` or \`feature=<name>\` line at the head of \`message\` for the subagent. ` +
   "Then wait for it with the wait_agent tool.";
 
 /** The line a denied spawn's reason ends with, so the planner can start the subagent again. */
