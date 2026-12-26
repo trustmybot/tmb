@@ -19,6 +19,7 @@ import { sessionReadingOf, watchThread } from "./rollout.ts";
 import { sandboxChange } from "./sandbox.ts";
 import { questionForms } from "./question-form.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
+import { wakeSession } from "./wake.ts";
 
 // A role's model on this host is one Codex knows, unless a local server serves it: a pair naming another without a server is refused where it is read or written.
 registerHostModels(HOST_ID, { knownModels: CODEX_MODELS, takesServer: true, takesApiKey: true });
@@ -107,6 +108,10 @@ export class CodexAdapter implements HostAdapter {
     readSession: this.readSession,
   };
   readonly runReader = (continues?: boolean) => new CodexRunReader(continues);
+
+  wakeSession(hostSessionId: string): void {
+    wakeSession(hostSessionId);
+  }
 
   /** Runs `codex --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

@@ -357,6 +357,11 @@ export interface HostAdapter {
    * Never throws: a failure gives none. Absent when the host has no way to list them.
    */
   sessionNames?(): ReadonlyMap<string, string>;
+  /**
+   * Starts a turn in the open session with the host's own id given, by a command of the host's that tmb does not wait for.
+   * Never throws: a failure starts none. Absent when the host has no such command.
+   */
+  wakeSession?(hostSessionId: string): void;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;
   /**
