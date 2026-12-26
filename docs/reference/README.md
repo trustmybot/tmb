@@ -549,6 +549,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `run_` | `run_list` |
 | `question_` | `question_ask`, for a role that needs an answer midway, and `question_answer`, for the planner, which gives the command that continues the role |
 | `failed_check_` | `failed_check_list` |
+| `failed_review_` | `failed_review_list` |
 | `check_` | `check_dry_run` |
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
 | `command_` | `command_plan`, `command_apply` |
@@ -568,6 +569,17 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 - `task_start` refuses a doc that is retired or not in the record.
 
 **`failed_check_list` says what became of each failed check.** Each failure of a pull request comes with `failures`, the names of its failed tests or of a code scan's alerts (null: not read yet; empty: none, or no longer readable), how it ended (`fixed`, `rerun`, `merged_red`, `closed` or `open`), the first later pass and the last one before it, the tasks it may come from, and `repeats`: the other pull requests of the repo on which the same check failed on one of the same names, given in `sharedFailures`, also when it was fixed there; where either names none, those on which it was merged red or is still red. TRAJECTORY.md holds the rules for [the names](../architecture/TRAJECTORY.md#what-failed-inside-a-failed-check) and [the rest](../architecture/TRAJECTORY.md#how-a-failed-check-ended).
+
+**`failed_review_list` lists the failed reviews of all feature branches, newest first.** Each comes with its time, branch, repo and commit, its blocking findings, how many `notes` did not block, and its `round`: which failed review of that branch it is, from 1, as a later round's findings are often on a fix. `feature` narrows the list to one branch. `total` counts the failed reviews and `findings` their blocking findings, over the whole period and not only the page. Edge cases:
+- A blocking finding over 400 characters is cut and ends in `…`.
+- A reviewer's report in a panel is no verdict, so it is left out. A review that a rebase carried counts once, as the one it came from.
+- A reviewer on a branch with a panel does not see that branch's verdicts by others, and its totals leave them out.
+- A review of a single task, which only old records hold, names no feature branch and is left out.
+
+**`failed_check_list` and `failed_review_list` take a period, `since` and `until`.** It goes by when the check ended or the review was given. `since` is in the period and `until` is not, so one period's `until` is the next one's `since`. Each is an ISO date, which means its start in UTC, or a date and time, in UTC unless it names an offset. Edge cases:
+- Either may be left out, and the period is then open on that side.
+- With either given, a check that never ended is left out.
+- A value that is no date, or a `since` that is not before `until`, is refused with what to pass instead.
 
 **The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also sets its [status](../architecture/ISSUES.md#an-issues-status), adds and removes links between issues, and its `repo` takes only the repo the issue already names, since every issue names one from when it is made; on a mirrored issue the priority is GitHub's issue field `Priority`, and an agent changes its links only ([why](../architecture/ISSUES.md#an-agent-writes-nothing-to-the-remote)); `issue_list` lists newest first or by priority, and its `repo`, `milestone` and `status` narrow the list to one repo's issues, one milestone's and one status's, as `repo` narrows `task_list` and `feature_list`. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied). `issue_form_list` lists the project's GitHub issue forms with their fields, read from the base branch with git, and `issue_create` fills one in from its `form` and `fields`, in the repo `repo` names in a workspace of several repos, so the planner drafts an issue by the same fields a person's web form asks ([One board, two authors](../architecture/ISSUES.md#one-board-two-authors)). For the user alone, `issue_update` also takes `replace_remote` and `take_remote`, the two answers to a change that is [in conflict with GitHub's](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept), and `base`, the older body, labels or assignees that an edit was made from, so that [what changed since is merged in](../architecture/TRAJECTORY.md#both-sides-changes-are-merged).
 

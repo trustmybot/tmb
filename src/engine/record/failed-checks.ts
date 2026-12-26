@@ -57,8 +57,8 @@ export function endingOf(check: PassesAround & { headCommit: string }, pullReque
   return pullRequestState === "merged" ? "merged_red" : "closed";
 }
 
-/** Which failed checks a page holds: one by its id, some by theirs, those of some pull requests, or all. */
-export type FailedCheckFilter = { id?: string; ids?: readonly string[]; pullRequestIds?: readonly string[]; limit: number; offset: number };
+/** Which failed checks a page holds: one by its id, some by theirs, those of some pull requests, those that ended from `since` on and before `until`, ISO times, or all. */
+export type FailedCheckFilter = { id?: string; ids?: readonly string[]; pullRequestIds?: readonly string[]; since?: string; until?: string; limit: number; offset: number };
 
 type FailedCheckRow = {
   id: string;
@@ -264,9 +264,11 @@ export class FailedCheckRepository {
   }
 
   /** One page of the failed checks the filter matches, the newest failure first, and how many it matches in all. */
-  pageFailedChecks({ id, ids, pullRequestIds, limit, offset }: FailedCheckFilter): { checks: FailedCheck[]; total: number } {
-    const matching = "FROM failed_checks WHERE ($id IS NULL OR id = $id) AND ($ids IS NULL OR id IN (SELECT value FROM json_each($ids))) AND ($pullRequests IS NULL OR pull_request_id IN (SELECT value FROM json_each($pullRequests)))";
-    const filter = { $id: id ?? null, $ids: ids === undefined ? null : JSON.stringify(ids), $pullRequests: pullRequestIds === undefined ? null : JSON.stringify(pullRequestIds) };
+  pageFailedChecks({ id, ids, pullRequestIds, since, until, limit, offset }: FailedCheckFilter): { checks: FailedCheck[]; total: number } {
+    // A check with no end is in no period: its comparison is NULL.
+    const matching = `FROM failed_checks WHERE ($id IS NULL OR id = $id) AND ($ids IS NULL OR id IN (SELECT value FROM json_each($ids))) AND ($pullRequests IS NULL OR pull_request_id IN (SELECT value FROM json_each($pullRequests)))
+      AND ($since IS NULL OR julianday(ended_at) >= julianday($since)) AND ($until IS NULL OR julianday(ended_at) < julianday($until))`;
+    const filter = { $id: id ?? null, $ids: ids === undefined ? null : JSON.stringify(ids), $pullRequests: pullRequestIds === undefined ? null : JSON.stringify(pullRequestIds), $since: since ?? null, $until: until ?? null };
     // By time and not by id: the past is read newest pull request first, so an older failure can be recorded later.
     const rows = this.log.db
       .query(`SELECT * ${matching} ORDER BY julianday(coalesce(ended_at, created_at)) DESC, id DESC LIMIT $limit OFFSET $offset`)

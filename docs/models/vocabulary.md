@@ -30,6 +30,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | tool:task_list | list the tasks, task list |  |
 | tool:run_list |  |  |
 | tool:failed_check_list | list the failed checks |  |
+| tool:failed_review_list | list the failed reviews |  |
 | tool:task_history | a task's whole trail |  |
 | tool:check_dry_run | dry-run the checks, dry run of the checks |  |
 | tool:settings_get | read the settings |  |

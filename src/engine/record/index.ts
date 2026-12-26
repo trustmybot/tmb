@@ -86,6 +86,7 @@ export {
   type NewComment,
   type NewIssue,
   type NewReview,
+  type FailedReview,
   type Review,
   type ModelUsage,
   type NewRun,

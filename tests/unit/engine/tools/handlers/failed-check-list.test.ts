@@ -450,3 +450,20 @@ describe("the list", () => {
     for (const input of [{ pull_request: "9" }, { pull_request: url(9) }, { id: "01KA0000000000000000000000" }, { pull_request: "one" }]) expect(() => list(input)).toThrow(HandlerError);
   });
 });
+
+describe("the period a check ended in", () => {
+  test("holds its start and not its end, in any offset, and leaves out a check that never ended; it narrows escaped_review and the total too", () => {
+    const { feature, pullRequest } = branch();
+    store.appendReview(REVIEWER, { featureId: feature, commitSha: "aaa", verdict: "pass" });
+    for (const [name, at] of [["before", "2098-12-31T23:59:59Z"], ["start", "2099-01-01T00:00:00Z"], ["last", "2099-01-01T23:59:59.999Z"], ["end", "2099-01-02T00:00:00Z"], ["never", null]] as const) fail(pullRequest, name, name === "start" ? "bbb" : "aaa", at, name);
+    const names = (input: Record<string, unknown>) => list(input).failedChecks.map((each) => each.name);
+    const day = { since: "2099-01-01", until: "2099-01-02" };
+    expect(names(day)).toEqual(["last", "start"]);
+    expect(names({ since: "2099-01-01T02:00:00+02:00", until: "2099-01-01T23:59:59.999" })).toEqual(["start"]);
+    expect(names({ since: "2099-01-02" })).toEqual(["end"]);
+    expect(names({ until: "2099-01-01" })).toEqual(["before"]);
+    expect(names({})).toContain("never");
+    expect(list({ ...day, limit: 1 })).toMatchObject({ total: 2, nextOffset: 1 });
+    expect(names({ ...day, escaped_review: true })).toEqual(["last"]);
+  });
+});

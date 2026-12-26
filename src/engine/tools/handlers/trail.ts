@@ -8,6 +8,7 @@ import { HandlerError } from "../errors.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireShownTo, runsHiddenFrom } from "./panel-review.ts";
+import { periodFields, type PeriodInput, periodOf } from "./period.ts";
 import { questionText, type QuestionText, questionView, type QuestionView, shownTexts } from "./questions.ts";
 import { requireTask } from "./task-brief.ts";
 import { marksOf, storedSpec } from "./task-checklist.ts";
@@ -172,6 +173,7 @@ export const failedCheckListSchema: InputSchema = {
     pull_request: { type: "string", description: "Only this pull request's: its number, or its address.", pattern: "^(#?[0-9]+|https?://\\S+)$" },
     id: { type: "string", description: "Only this failed check.", pattern: RECORD_ID },
     escaped_review: { type: "boolean", description: "true: only those whose commit the branch's latest review of it before the failure had passed, with or without a task in fixedBy." },
+    ...periodFields("those that ended"),
     limit: { type: "integer", description: `At most this many; ${FAILED_CHECKS_PAGE} when left out.`, minimum: 1, maximum: FAILED_CHECKS_PAGE_MAX },
     offset: { type: "integer", description: "How many to skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
   },
@@ -265,9 +267,9 @@ function pullRequestsNamed(store: Store, named: string): string[] {
 }
 
 export function failedCheckList(store: Store, _actor: Actor, input: unknown): FailedCheckList {
-  const { pull_request, id, escaped_review, limit = FAILED_CHECKS_PAGE, offset = 0 } = validateInput<{ pull_request?: string; id?: string; escaped_review?: boolean; limit?: number; offset?: number }>("failed_check_list", failedCheckListSchema, input);
+  const { pull_request, id, escaped_review, since, until, limit = FAILED_CHECKS_PAGE, offset = 0 } = validateInput<PeriodInput & { pull_request?: string; id?: string; escaped_review?: boolean; limit?: number; offset?: number }>("failed_check_list", failedCheckListSchema, input);
   if (id !== undefined && store.getFailedCheck(id) === null) throw new HandlerError("not_found", `no failed check ${id} in the record; failed_check_list with no id lists them`);
-  const page = pageFailedCheckWork(store, { id, escapedReview: escaped_review, pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
+  const page = pageFailedCheckWork(store, { id, escapedReview: escaped_review, ...periodOf({ since, until }), pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
   const logins = loginsByRepo(store);
   const loginsOfPull = (id: string) => logins(store.mirror.rowOf("pull_request", id)?.repo_id);
   const withholder = new TextWithholder(store);
