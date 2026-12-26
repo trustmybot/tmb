@@ -3,6 +3,7 @@
 // it prints, line by line as it comes, is the update's state. One curator runs in a project at a time, so
 // one update does too: a request for the repo it is of joins it, and one for another repo is refused. The
 // state lives in this process only.
+import { stripVTControlCharacters } from "node:util";
 import { HandlerError, type IndexLine, type IndexOutcome, resolveRepo, type Store } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 import { graphRepos, lastLines, nameOf, ownCommand, repoKey } from "./graph-builds.ts";
@@ -158,7 +159,7 @@ export class GraphUpdates {
       } else if (line.event === "run") update.runId = line.runId;
       else if (line.event === "outcome") {
         const { event: _, ...told } = line;
-        outcome = told;
+        outcome = { ...told, reason: told.reason === null ? null : stripVTControlCharacters(told.reason) };
       }
     };
     const end = (without: () => UpdateOutcome): void => {

@@ -14,7 +14,7 @@ export type Shown = {
   refused: string | null;
   end: { text: string; state: string; hasIcon: boolean; names: string | null } | null;
 };
-type Moment = "current" | "stale" | "building" | "writing" | "reloaded" | "onArea" | "stopping" | "ended" | "named" | "dismissed" | "endedBefore" | "refused" | "busy" | "area";
+type Moment = "current" | "stale" | "building" | "writing" | "reloaded" | "inRepo" | "onArea" | "stopping" | "ended" | "named" | "dismissed" | "endedBefore" | "refused" | "busy" | "area";
 export type UpdateReport = Record<Moment, Shown> & { posts: { path: string; body: unknown; token: string | null }[]; mapReads: { whileRunning: number; onceEnded: number } };
 
 type El = { textContent: string | null; disabled: boolean; hidden: boolean; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void; click(): void };
@@ -121,6 +121,9 @@ async function main(): Promise<void> {
   report.onArea = state();
   await load();
   report.reloaded = state();
+  await load("#/code?repo=shop-api&account=octocat");
+  report.inRepo = state();
+  await load();
   await press("[data-update] button");
   report.stopping = state();
   const whileRunning = mapReads;

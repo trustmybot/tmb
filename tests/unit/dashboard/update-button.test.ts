@@ -1,7 +1,11 @@
 // The Code Graph's Update button: when it shows, the update it starts with one press, what stands in its place
 // while the update runs, and the line that says how it ended.
+import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import { RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { parseRunFilters, parseRunSort } from "../../../src/dashboard/record/run-filters.ts";
+import { openRecord } from "../../lib/record.ts";
 import type { UpdateReport } from "./update-button-render.ts";
 
 setDefaultTimeout(30_000);
@@ -40,6 +44,23 @@ describe("the Update button", () => {
   test("while the update runs, its place says Updating with an icon, the step in words and Stop", () => {
     expect(report.building).toMatchObject({ buttons: ["Stop", "Search"], updating: { text: "Updating", hasIcon: true, href: null }, tip: "Building the code graph", end: null });
     expect(report.writing).toMatchObject({ updating: { text: "Updating", href: "#/runs?q=RUN1" }, tip: "An agent is updating 1 area and 20 concepts" });
+  });
+
+  test("with a repo chosen, its link opens Runs with the run found, though a curator's run is in no repo", async () => {
+    const { href } = report.inRepo.updating!;
+    expect(href).toBe("#/runs?account=octocat&q=RUN1");
+    const record = openRecord({ repos: { "shop-api": { base_branch: "main" } } });
+    try {
+      const runId = record.store.appendRun({ kind: "agent", role: "curator", host: "claude-code" }, { role: "curator", startedAt: "2026-01-01T10:00:00.000Z" });
+      const db = new Database(record.path, { readonly: true });
+      const params = new URLSearchParams(href!.split("?")[1]!.replace("RUN1", runId));
+      const read = (repo?: string) => new RecordQueries(db).runList({ filters: parseRunFilters(params), sort: parseRunSort(params), offset: 0 }, repo).rows.map(({ row }) => row.id);
+      expect(read(params.get("repo") ?? undefined)).toEqual([runId]);
+      expect(read("shop-api")).toEqual([]);
+      db.close();
+    } finally {
+      record.close();
+    }
   });
 
   test("a page opened while it runs shows the same, also with nothing stale and on another level", () => {

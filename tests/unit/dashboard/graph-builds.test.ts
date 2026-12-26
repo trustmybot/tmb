@@ -143,6 +143,14 @@ describe("POST /api/graph/build", () => {
     expect(await outcomeOf("")).toEqual({ ok: false, reason: "the build gave no result for the project's repo" });
   });
 
+  test.each([
+    ["its last lines", { exitCode: 1, stdout: "", stderr: "\x1b[31merror: no parser\x1b[0m\n  at load\n\x1b[0m\n" }, "error: no parser\n  at load"],
+    ["its error", { exitCode: 1, stdout: JSON.stringify({ repo: null, error: "\x1b[31mno parser\x1b[0m\nat load" }), stderr: "" }, "no parser\nat load"],
+    ["why it was skipped", { exitCode: 0, stdout: JSON.stringify({ repo: null, skipped: "\x1b[33mno commit\x1b[0m" }), stderr: "" }, "not built: no commit"],
+  ])("a failure's reason from %s holds no terminal escape sequence", async (_, result, reason) => {
+    expect(await childIndexer(scratch, async () => result, () => SELF)(null, false)).toEqual({ ok: false, reason });
+  });
+
   test("a build that cannot start fails with why", async () => {
     const { post, buildsNow } = dashboard(() => Promise.reject(new Error("no such file /bin/tmb")));
     await post({ repo: "shop" });

@@ -132,6 +132,17 @@ describe("an update's state", () => {
     expect((await of("shop")).outcome).toMatchObject({ state: "failed", failedStep: null, reason: "the command ended with exit code 9 and gave no reason" });
   });
 
+  test("a failure's reason holds no terminal escape sequence, from stderr or from the outcome, and keeps its line breaks", async () => {
+    const { calls, start, of } = dashboard(workspace);
+    await start({ repo: "shop" });
+    await calls[0]!.end(1, "\x1b[31merror: no code-graph\x1b[0m\n\x1b[2m  at load\x1b[22m\n\x1b[0m\n");
+    expect((await of("shop")).outcome.reason).toBe("error: no code-graph\n  at load");
+    await start({ repo: "shop" });
+    calls[1]!.say({ event: "outcome", ...OUTCOME, state: "failed", reason: "\x1b[31mthe host\x1b[0m\nexited" });
+    await calls[1]!.end(1);
+    expect((await of("shop")).outcome.reason).toBe("the host\nexited");
+  });
+
   test("a command that cannot run is a failure that says why, and the next one may start", async () => {
     const { calls, start, of } = dashboard(workspace);
     await start({ repo: "shop" });

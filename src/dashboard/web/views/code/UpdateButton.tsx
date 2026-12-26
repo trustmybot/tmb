@@ -3,7 +3,7 @@
 import { AlertIcon, CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, HourglassIcon, type Icon, SquareFillIcon, XCircleIcon, XIcon } from '@primer/octicons-react';
 import { type ReactNode, useId, useState } from 'react';
 import { type GraphUpdate, type UpdateOutcome, useGraphUpdateStart, useGraphUpdateStop } from '../../api/index.ts';
-import { Badge, pageHref } from '../../shared/index.ts';
+import { Badge, freshHref, REPO_PARAM } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
 import { BORDER2, POPOVER } from './graphStyle.ts';
 import { endWords, namesBehind, outputOf, type Stale, staleWords, stepWords } from './updateWords.ts';
@@ -47,6 +47,9 @@ function StartButton({ words, repo }: { words: string; repo: string | null }) {
   );
 }
 
+/** Runs with the run found, for every repo: a curator's run has no task and no feature branch, so it is in none. */
+const runHref = (runId: string) => freshHref('runs', { [REPO_PARAM]: null, q: runId });
+
 function Updating({ update: { step, runId, stopping }, repo }: { update: RunningUpdate; repo: string | null }) {
   const tipId = useId();
   const stop = useGraphUpdateStop();
@@ -56,7 +59,7 @@ function Updating({ update: { step, runId, stopping }, repo }: { update: Running
       {runId === null ? (
         <span tabIndex={0} aria-describedby={tipId} className={UPDATING}>{badge}</span>
       ) : (
-        <a href={pageHref('runs', { q: runId })} aria-describedby={tipId} className={UPDATING}>{badge}</a>
+        <a href={runHref(runId)} aria-describedby={tipId} className={UPDATING}>{badge}</a>
       )}
       <Tip id={tipId}>{stepWords(step)}</Tip>
       <Button className="h-(--tmb-ctl-h)" leadingVisual={SquareFillIcon} disabled={stopping || stop.isPending} onClick={() => stop.mutate(repo)}>
