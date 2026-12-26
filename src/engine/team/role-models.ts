@@ -37,9 +37,17 @@ export type ModelChoice = RoleModel & {
 export type ModelAdvice = {
   /** The pairs the host offers for a role, the recommended one first; none for a role it offers nothing for. */
   choices(role: string): readonly ModelChoice[];
-  /** One line on how a start on this host names another model or effort for that one subagent. */
-  readonly startOn: string;
+  /** One line on how a start on this host names another model or effort for that one subagent; absent when no way is known. */
+  readonly startOn?: string;
 };
+
+/** The host's default pair for a role, the first one it recommends; undefined when it recommends none. */
+export function defaultRoleModel(advice: ModelAdvice | undefined, role: string): RoleModel | undefined {
+  const choice = advice?.choices(role)[0];
+  if (choice === undefined) return undefined;
+  const { model, effort, server } = choice;
+  return { model, ...(effort === undefined ? {} : { effort }), ...(server === undefined ? {} : { server }) };
+}
 
 /** What a host's run of a role is built from: the role's name, its model and effort on that host, the local server's base address when a local server serves it, and its capabilities and permissions when known. */
 export type RoleRun = {

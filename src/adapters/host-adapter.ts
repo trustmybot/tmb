@@ -160,7 +160,8 @@ export interface HostAdapter {
   readonly askHuman?: AskHuman;
   /**
    * "Recommend models": the host's model-and-effort pairs for each role, the recommended one first,
-   * and how one start names another. Absent when the host runs no role on a model of its own.
+   * which init writes for a role with none, and how one start names another where the host has a way.
+   * Absent when the host runs no role on a model of its own.
    */
   readonly recommendModels?: ModelAdvice;
   /**

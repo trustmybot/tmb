@@ -1,13 +1,14 @@
 // trustmybot/tmb#461: tmb init keeps a file of tmb's the Human edited, writes everything else, logs the
 // file in .tmb/init-conflicts.log with how to settle it, and exits 1; with no conflict it deletes the log.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter, HostFileConflict } from "../../../src/adapters/index.ts";
 import { InitCommand } from "../../../src/cli/commands/init.ts";
 import type { SetupFlags, SetupOptions } from "../../../src/cli/commands/setup.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { FeedbackEnv } from "../../../src/engine/index.ts";
+import { writeSettings } from "../../lib/config.ts";
 import { fakeHost, init, output, project, settings, setUpEachTest, setUpWith } from "./setup-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -95,6 +96,60 @@ describe("init's exit status", () => {
     kept = [];
     expect(await initCommand(host, ["--host", "a"])).toBe(0);
     expect(existsSync(LOG())).toBe(false);
+  });
+});
+
+describe("a host set up earlier whose agent files init rewrites for its default models", () => {
+  const OTHERS: HostFileConflict = { file: "b/worker.md", shipped: true };
+  let edited: Record<string, HostFileConflict[]>;
+  let rolesWritten: string[];
+  let writeFails: boolean;
+
+  /** Each line of the log as its file and host. */
+  const logged = () => readFileSync(LOG(), "utf8").trimEnd().split("\n").map((line) => line.replace(/^(.+?): .* \[host: (.+)\]$/, "$1 $2"));
+
+  const withDefaults = (id: string): HostAdapter => ({
+    ...fakeHost(id, true),
+    recommendModels: { choices: () => [{ model: `${id}-model`, label: id, detail: id }] },
+    writeRoles: () => {
+      if (writeFails) throw new Error("the disk is full");
+      rolesWritten.push(id);
+      return [];
+    },
+    conflicts: () => edited[id] ?? [],
+  });
+
+  test("logs an edited file once, also when a refresh logged it with no host, and keeps the entries of a host it did not write", async () => {
+    edited = { a: [WORKER], b: [OTHERS] };
+    rolesWritten = [];
+    writeFails = false;
+    const adapters = [withDefaults("a"), withDefaults("b")];
+    await init({ adapters });
+    writeFileSync(LOG(), readFileSync(LOG(), "utf8").replace(" [host: a]", ""));
+    writeSettings(project, { role_models: { b: { worker: { model: "session" }, reviewer: { model: "session" } } } });
+    edited = { a: [WORKER] };
+    rolesWritten = [];
+    setUpWith.length = 0;
+
+    const outcome = await init({ adapters });
+    expect(setUpWith).toEqual([]);
+    expect(rolesWritten).toEqual(["a"]);
+    expect(outcome.conflicts).toEqual([OTHERS, WORKER]);
+    expect(logged()).toEqual(["b/worker.md b", ".claude/agents/worker.md a"]);
+  });
+
+  test("keeps the earlier entries of a host whose files could not be written", async () => {
+    edited = { a: [WORKER] };
+    rolesWritten = [];
+    writeFails = false;
+    const adapters = [withDefaults("a")];
+    await init({ adapters });
+    writeSettings(project, { role_models: null });
+    edited = {};
+    writeFails = true;
+
+    expect((await init({ adapters })).conflicts).toEqual([WORKER]);
+    expect(logged()).toEqual([".claude/agents/worker.md a"]);
   });
 });
 

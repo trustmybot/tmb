@@ -13,12 +13,15 @@ import { effortOfModel } from "./transcript.ts";
 /** tmb's mark on agy's agent files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const AGENT_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
 
-/** The model the role's agent file names: its alias, its counterpart's, or the one of its id's family, as the file takes no id; else the session's, `inherit`. */
+/** The model the role's agent file names: its alias, its counterpart's, or the one of its id's family, a counterpart's family included, as the file takes no id; else the session's, `inherit`. */
 export function agentModel({ model }: RoleRun): string {
   if (model === undefined) return INHERIT_MODEL;
   if (MODEL_ALIASES.has(model)) return model;
-  const ofFamily = MODEL_IDS.includes(model) ? [...MODEL_ALIASES].find(([, { family }]) => model.startsWith(`${family}-`))?.[0] : undefined;
-  return MODEL_COUNTERPARTS.get(model)?.alias ?? ofFamily ?? INHERIT_MODEL;
+  const counterpart = MODEL_COUNTERPARTS.get(model);
+  if (counterpart !== undefined) return counterpart.alias;
+  if (!MODEL_IDS.includes(model)) return INHERIT_MODEL;
+  const families = [...[...MODEL_ALIASES].map(([alias, { family }]) => ({ family, alias })), ...MODEL_COUNTERPARTS.values()];
+  return families.find(({ family }) => model.startsWith(`${family}-`))?.alias ?? INHERIT_MODEL;
 }
 
 /** The id the role's command names: the role's own, or the family of its alias or counterpart at the role's effort where agy lists that, else at that one's own; undefined for the session's model. */
