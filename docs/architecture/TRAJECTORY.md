@@ -464,7 +464,7 @@ flowchart LR
 
 #### Both sides' changes are merged
 
-**Different changes on both sides all stand, and only the same change on both asks the user.** Right before the comparison, tmb merges the user's edit with GitHub's value in a [three-way merge](https://git-scm.com/docs/git-merge-file), as Git does. Its three values are the base the edit was made over, the edit, and what GitHub holds now. The merged value is then the one asked for, and GitHub's its base, in the pending change too. This holds for an edit made at once, one a later sync sends, and one that waits for the user's answer while GitHub's value changes again.
+**Changes on both sides that do not touch each other all stand. The user is asked where both sides changed one value differently, or touching lines and not by ticks alone, and where a send got no answer and GitHub does not hold what they ask for.** Right before the comparison, tmb merges the user's edit with GitHub's value in a [three-way merge](https://git-scm.com/docs/git-merge-file), as Git does. Its three values are the base the edit was made over, the edit, and what GitHub holds now. The merged value is then the one asked for, and GitHub's its base, in the pending change too. This holds for an edit made at once, one a later sync sends, and one that waits for the user's answer while GitHub's value changes again.
 
 | The field | What is merged | A conflict |
 |---|---|---|
@@ -481,7 +481,7 @@ flowchart LR
 - **Example, the same line.** Both reword the first line, and `ann` also adds a last one. The user is asked, and theirs holds their first line and her last one.
 - **Example, a title.** `ann` retitles an issue "Export as CSV" and the user "CSV export". The user is asked. Had both written "CSV export", nothing would be asked or sent.
 - **Example, offline.** The user adds a label and retitles the issue at 10:00 with no network, and `ann` retitles it at 11:00. The next sync sends the label, and asks about the title.
-- **What is not merged** is asked about whole: a list or a body whose base the record never read, and a body where git does not run. A value that is [guarded](#the-guard-of-a-value) is merged, and asked about all the same unless GitHub holds it as asked.
+- **What is not merged** is asked about whole: a list or a body whose base the record never read, a body where git does not run, and a body that may hold an older edit of the user's whose send got no answer. That last one is still merged where GitHub holds exactly what that edit asked for, or exactly what it replaced; else theirs is their newest text alone, so keeping it also drops what somebody changed elsewhere in the body, and the question shows both texts. A value that is [guarded](#the-guard-of-a-value) is merged, and asked about all the same unless GitHub holds it as asked.
 
 **An edit is merged from the value it was made over, and the user's own lost sends are no change of somebody else's.** This one rule gives the base for an edit, a sync's send, an answer, and an edit made while another is being sent.
 
@@ -491,13 +491,12 @@ flowchart LR
 | Has a token | The value of GitHub's which that token was shown for, found in the history of the issue's changes, also once GitHub's value or the change that waits has moved on |
 | Was made while another edit of the value was being sent, which landed | The same, merged with what that send found on GitHub; it then replaces what that send left |
 
-- **What is taken out of GitHub's value first.** While the value is [guarded](#the-guard-of-a-value), it may hold older edits of the user's whose sends got no answer. Those that the edit's base does not show are taken out, the newest first, so what the user no longer asks for does not come back as GitHub's. Whatever else is on GitHub stays.
+- **What is taken out of GitHub's value first.** While the value is [guarded](#the-guard-of-a-value), it may hold older edits of the user's whose sends got no answer. Those that the edit's base does not show are taken out, the newest first, so what the user no longer asks for does not come back as GitHub's. Of a list only their names are, and whatever else is on GitHub stays; a body is [merged only where it is exact, or asked about whole](#both-sides-changes-are-merged).
 - **Only a lost send leaves a doubt.** Once a conflict was shown and no send is in doubt, an edit whose merge is what GitHub holds is made, with nothing to ask.
 - **Example, a lost send.** Over `a`, the user adds `b`, GitHub takes it and the answer is lost; `ann` adds `x`. The user sets `a, c`, is asked, and keeps theirs, `a, x, c`. While that is being sent they set `a`. The next sync sends `a, x`.
 - **Example, an older token.** Both reword the first line and the user is asked. `ann` adds a last line, and a sync reads it. The user answers from a dialog opened before, with the token it showed. They are asked again, and theirs holds their first line and her last one.
 - **A token no conflict showed** names no base, so an edit of a list or a body with one is refused, nothing is sent, and the change that waits stays as it was.
-- **Limit.** A name or a line somebody sets to the value of the user's own older edit, whose send got no answer, cannot be told from that edit and may be replaced.
-- **Limit.** Where somebody changed lines in or beside such an older edit, and the edits there are not ticks alone, tmb does not tell the two apart in that block. It takes the text the older edit replaced as GitHub's there, and merges the newest edit onto it. The user is asked, unless GitHub holds the outcome: theirs holds their newest text for that whole block, and GitHub's edits everywhere else.
+- **Limit.** A name somebody sets, or a whole body, that is just what the user's own older edit asked for, whose send got no answer, cannot be told from that edit and may be replaced.
 - **Limit.** Of two overlapping calls, the older may record the value it read before the newer one's write, until the next sync. An edit made over that value does not take off what the newer one added.
 
 **The comparison, the answers and what they leave open:**
