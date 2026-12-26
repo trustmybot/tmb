@@ -11,8 +11,9 @@
 // tests/lib also runs the unit tests of any module that use it, and a changed file that is not
 // code (.ts or .tsx) runs those of any module that name its path in a string, themselves or
 // through other files under tests/. The path can be joined from several strings, and one middle
-// segment can be a variable. A test that reads such a file only through the engine, and never names
-// its path, is not selected, and a file at the repo's top, whose path is a bare name, selects none.
+// segment can be a variable. When a file under src/ imports the changed file, the exported values built
+// from it count as its names too. A test that sees its words only in the output of a function is not
+// selected, and the path of a file at the repo's top, a bare name, selects none.
 // Without --deep it never runs tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's
 // number of workers on a busy machine.
 //
@@ -223,24 +224,74 @@ function namePattern(files: string[]): RegExp {
   return new RegExp(`${whole}|${joined}`);
 }
 
+interface Constant {
+  name: string;
+  exported: boolean;
+  /** Every word of its initializer. */
+  words: string[];
+}
+
+/** An initializer that is a function, whose parameters can hold one level of parentheses. */
+const FUNCTION = /^(?:async\s*)?(?:function\b|[\w$]+\s*=>|\((?:[^()]|\([^()]*\))*\)\s*=>)/;
+
+/** The top-level constants of `code` that are not functions. The transpiler starts each top-level statement, and nothing nested, at a line's start. */
+function constantsOf(code: string): Constant[] {
+  return code.split(/^(?=(?:export|import|const|let|var|function|async|class)\b)/m).flatMap((statement) => {
+    const [head, exported, name] = /^(export )?const ([\w$]+) = /.exec(statement) ?? [];
+    const value = statement.slice(head?.length);
+    return name && !FUNCTION.test(value) ? [{ name, exported: exported !== undefined, words: value.match(/[\w$]+/g) ?? [] }] : [];
+  });
+}
+
 /**
- * The unit test files that name a changed file that is not code by its path, themselves or through files under tests/, and
- * a line that says how many. A file at the repo's top counts for none: tests write files of such a bare name, as README.md,
- * in projects of their own.
+ * The exported names that carry the text of one of `files`: all that a file under src/ which imports it exports, and each
+ * exported constant under src/ built from one of those, through any number of constants. A function that uses one is not
+ * followed, as that would reach most of the engine.
+ */
+function valuesBuiltFrom(files: string[], root: string): Set<string> {
+  const targets = new Set(files.map((file) => path.join(root, file)));
+  const sources = existsSync(path.join(root, "src")) ? [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync(root)].map((file) => path.join(root, file)) : [];
+  const values = new Set<string>();
+  for (const source of sources.filter((file) => importsNamed(file).some((used) => targets.has(used)))) {
+    // A default export has no name of its own.
+    for (const name of transpilers.tsx.scan(codeOf(source)).exports) if (name !== "default") values.add(name);
+  }
+  if (values.size === 0) return values;
+  // One that is not exported counts in its own file only.
+  const modules = sources.map((file) => ({ constants: constantsOf(codeOf(file)), own: new Set<string>() }));
+  for (let before = -1, size = 0; size !== before; ) {
+    before = size;
+    for (const { constants, own } of modules) {
+      for (const { name, exported, words } of constants) {
+        if (words.some((word) => values.has(word) || own.has(word))) (exported ? values : own).add(name);
+      }
+    }
+    size = modules.reduce((total, { own }) => total + own.size, values.size);
+  }
+  return values;
+}
+
+/**
+ * The unit test files that name a changed file that is not code by its path, or an exported value built from it, themselves
+ * or through files under tests/, and a line that says how many. The path of a file at the repo's top counts for none: tests
+ * write files of such a bare name, as README.md, in projects of their own.
  */
 function testsThatName(changes: Change[], root: string): string[] {
-  const files = changes.map(({ file }) => file).filter((file) => file.includes("/") && !CODE.test(file));
-  if (files.length === 0) return [];
-  const named = namePattern(files);
+  const files = changes.map(({ file }) => file).filter((file) => !CODE.test(file));
+  const inFolders = files.filter((file) => file.includes("/"));
+  const values = valuesBuiltFrom(files, root);
+  if (inFolders.length === 0 && values.size === 0) return [];
+  const named = inFolders.length > 0 ? namePattern(inFolders) : undefined;
+  const names = (code: string) => named?.test(code) || (code.match(/[\w$]+/g) ?? []).some((word) => values.has(word));
   const read = new Map<string, { uses: string[]; names: boolean }>();
-  const reading = (file: string) => read.get(file) ?? read.set(file, { uses: usesOf(file, root), names: named.test(codeOf(file)) }).get(file)!;
+  const reading = (file: string) => read.get(file) ?? read.set(file, { uses: usesOf(file, root), names: names(codeOf(file)) }).get(file)!;
   const tests = path.join(root, "tests") + path.sep;
   const users = testFiles(UNIT, root).filter((test) => {
     const start = path.join(root, test);
     if (reading(start).names) return true;
     return reachedFrom(start, root, (file) => reading(file).uses).some((file) => file.startsWith(tests) && reading(file).names);
   });
-  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code.`);
+  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code, or a value built from it.`);
   return users;
 }
 

@@ -95,7 +95,7 @@ One more folder runs beside the layers:
 | A file under `src/dashboard` | All of `tests/unit/dashboard`, whose tests build their import paths as they run |
 | A file of a module deleted or moved | All of that module's unit tests, with a line that says why |
 | A unit test file | That file |
-| A file that is not code, in any folder | Also the unit tests of any module that name its path from the repo's top in a string, themselves or through other files under `tests/`. A leading `../` counts, and so does a path joined from several strings, with at most one middle segment a variable: `path.join(REPO_ROOT, "prompts", "roles", host, "ROLE.md")`. A comment does not. A line counts them |
+| A file that is not code, in any folder | Also the unit tests of any module that name its path from the repo's top in a string, themselves or through other files under `tests/`. A leading `../` counts, and so does a path joined from several strings, with at most one middle segment a variable: `path.join(REPO_ROOT, "prompts", "roles", host, "ROLE.md")`. A comment does not. When a file under `src/` imports the changed file, the names of the values built from it count too: every export of that file, and each exported constant under `src/` built from one of those, through any number of constants. A line counts them |
 | A helper or fixture under `tests/unit` | The tests beside it |
 | A helper under `tests/lib` | The unit tests of any module that use it: they import it or name its file in a string, themselves or through other files under `tests/`. A line names it and counts them |
 | A file under `tests/lib` that `bunfig.toml`'s preload uses, one deleted or moved, or one that is not `.ts` or `.tsx` | All of `tests/unit`, with a line that says why |
@@ -104,7 +104,8 @@ One more folder runs beside the layers:
 - **Example.** A change in `src/engine` runs engine unit tests only, though the CLI imports the engine.
 - **Edge case.** A test that imports one file of its module and starts or reads another by path is not selected by a change to that other file.
 - **Edge case.** A docs page that no unit test names changes. The pull request runs the lint tests and no unit test.
-- **Edge case.** A test that reads a prompt only through the engine, and never names its path, is not selected by a change to that prompt's text.
+- **Example.** A skill's text changes. A test that names `SKILLS`, which the engine builds from the skill files, is selected, though it never names the skill's path.
+- **Edge case.** A test that sees a prompt's words only in the output of a function is not selected by a change to that prompt's text, since functions that use the values are not followed.
 - **Edge case.** A file at the repo's top, such as `README.md`, selects no test by its name, since many unit tests write a file of that name in a project of their own. A unit test that reads the repo's own is not selected by a change to it, unless the table names the file, as it does `package.json`.
 
 ## Rules for every test

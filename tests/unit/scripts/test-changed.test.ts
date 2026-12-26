@@ -363,6 +363,59 @@ describe("test:changed", () => {
       expect(both.ran).toEqual(NAMING);
     });
 
+    describe("that a file under src/ imports", () => {
+      // hello.md, then GREETING and GREETER in module a, a constant of its own and WELCOME in module b, two constants away.
+      function built(): void {
+        write("src/a/greet.ts", `import hello from "../../prompts/greet/hello.md" with { type: "text" };\nexport const GREETING = hello.trim();\nexport function greet() { return hello; }\n`);
+        write(
+          "src/b/welcome.ts",
+          `import { GREETING } from "../a/greet.ts";
+const PARTS: string[] = [
+  GREETING,
+];
+export const WELCOME = PARTS.join(" ");
+export const LATE = () => WELCOME;
+export const LATER = async (to = String(1), { by } = { by: 1 }) => [WELCOME, to, by];
+export function speak() {
+  const SPOKEN = WELCOME;
+  return SPOKEN;
+}
+export const PLAIN = "plain"; // Not WELCOME.
+`,
+        );
+        write("tests/unit/dashboard/welcomes.ts", `export { WELCOME as welcome } from "../../../src/b/welcome.ts";\n`);
+        const uses = (test: string, name: string, module = "b/welcome") => stub(`tests/unit/b/${test}.test.ts`, test, `import { ${name} } from "../../../src/${module}.ts";`, `${name};`);
+        uses("first", "GREETING", "a/greet");
+        uses("export-of-importer", "greet", "a/greet");
+        uses("two-away", "WELCOME");
+        uses("only-imports", "PLAIN");
+        uses("arrow", "LATE");
+        uses("arrow-with-defaults", "LATER");
+        uses("function", "speak");
+        stub("tests/unit/dashboard/by-helper.test.ts", "by-helper", `import { welcome } from "./welcomes.ts";`, "welcome;");
+        stub("tests/unit/a/own-names.test.ts", "own-names", "", `const PARTS = 1, SPOKEN = 2; PARTS + SPOKEN; /* WELCOME */`);
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "built from a prompt");
+      }
+      const after = (change: () => void) =>
+        changed(() => {
+          built();
+          change();
+        }, "HEAD");
+
+      test("runs the tests that name a value built from it, two constants away too, and not one that only imports the same module or names a function", () => {
+        const run = after(() => write("prompts/greet/hello.md", "changed\n"));
+        expect(run.code).toBe(0);
+        expect(run.ran).toEqual(["by-helper", "export-of-importer", "first", "lint", "two-away"]);
+        expect(run.output).toContain("4 test files under tests/unit name a changed file that is not code, or a value built from it");
+      });
+
+      test("selects none of them when another text file changes", () => {
+        const run = after(() => write("prompts/greet/other.md", "changed\n"));
+        expect(run.ran).toEqual(["lint"]);
+      });
+    });
+
     test("does not widen a change to a code file, which keeps to its module", () => {
       const run = since(() => {
         stub("tests/unit/b/names-code.test.ts", "names-code", "", `String("src/a/a.ts");`);
@@ -556,25 +609,27 @@ process.exit(status ?? 1);
     describe("--deep", () => {
       const INTEGRATION = "tests/integration/i.test.ts > integration";
       const WORKFLOW = "tests/workflow/w.test.ts > workflow";
-      // Module a imports a prompt as text. A test of module b reaches it through module b, and another joins its path.
+      // Module a imports a prompt as text. One test of module b names a function that uses it, another its value, and a third joins its path.
       function readsPrompt(): void {
         write("src/a/prompt.ts", `import text from "../../prompts/greet/hello.md" with { type: "text" };\nexport const prompt = text;\n`);
-        write("src/b/reads.ts", `export { prompt } from "../a/prompt.ts";\n`);
+        write("src/b/reads.ts", `import { prompt } from "../a/prompt.ts";\nexport { prompt };\nexport function speak() { return prompt; }\n`);
         stub("tests/unit/b/reads.test.ts", "reads", `import { prompt } from "../../../src/b/reads.ts";`, "prompt;");
+        stub("tests/unit/b/speaks.test.ts", "speaks", `import { speak } from "../../../src/b/reads.ts";`, "speak();");
         stub("tests/unit/b/joins.test.ts", "joins", "", `String(["prompts", "greet", "hello.md"]);`);
       }
       const B_JOINS = "tests/unit/b/joins.test.ts > joins";
+      const B_READS = "tests/unit/b/reads.test.ts > reads";
       const editPrompt = () => write("prompts/greet/hello.md", "changed\n");
 
-      test("adds all the integration and workflow tests, and no unit test that only reaches a changed text file through imports", () => {
+      test("adds all the integration and workflow tests, and no unit test that sees a changed text file only through a function", () => {
         const { tip, base } = compared(editPrompt, readsPrompt, { flags: ["--deep"] });
-        expect(tip).toMatchObject({ code: 0, tests: [LINT, INTEGRATION, WORKFLOW, B_JOINS].sort() });
+        expect(tip).toMatchObject({ code: 0, tests: [LINT, INTEGRATION, WORKFLOW, B_JOINS, B_READS].sort() });
         expect(base).toMatchObject({ code: 0, tests: tip.tests });
       });
 
       test("left out, none of them runs", () => {
         const { tip, base } = compared(editPrompt, readsPrompt);
-        expect(tip).toMatchObject({ code: 0, tests: [LINT, B_JOINS].sort() });
+        expect(tip).toMatchObject({ code: 0, tests: [LINT, B_JOINS, B_READS].sort() });
         expect(base.tests).toEqual(tip.tests);
       });
 
