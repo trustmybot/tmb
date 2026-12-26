@@ -12,8 +12,13 @@ export const BOX_H = 42;
 export const BOX_GAP = 4;
 /** The height of the heading over a column's concepts of one kind. */
 export const GROUP_HEAD_H = 22;
-/** The height of the search at a column's head, of the link there, and the room kept for the line under its boxes. */
-export const SEARCH_H = 40;
+/** The room over and under the search at a column's head, and its own height in rem, that of `--tmb-ctl-h` in skin.css. */
+export const SEARCH_ABOVE = 6;
+export const SEARCH_BELOW = 12;
+export const SEARCH_REM = 2.25;
+/** The height the search takes with its room, on a page whose rem, which grows with the window, is so many px. */
+export const searchHeight = (rem: number) => SEARCH_ABOVE + SEARCH_REM * rem + SEARCH_BELOW;
+/** The height of the link at a column's head, and the room kept for the line under its boxes. */
 export const CONNECTIONS_H = 26;
 export const FOOT_H = 44;
 const PAD = 12;

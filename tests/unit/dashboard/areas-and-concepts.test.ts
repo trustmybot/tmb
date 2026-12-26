@@ -518,6 +518,19 @@ describe("an area in the graph", () => {
     expect(words(panelOf(html))).toContain("|What shop does.|");
   });
 
+  test("keeps 6 px over a column's search and 12 px under it, and the line from its open concept leaves from the middle of the box", () => {
+    seed();
+    for (let i = 0; i < 9; i++) concept(`Step ${i}`, "flow", [["src/shop/cart.ts", "Cart.total"]]);
+    const html = areaPage("shop", "&open=concept:Step+0");
+    const column = partNamed(html, "Inside shop");
+    expect(column).toMatch(/<div data-search-room="true" style="padding:6px 0 12px"><div role="search"/);
+    const top = Number(/--y:([\d.]+)px/.exec(column)![1]);
+    const lineY = Number(Array.from(html.matchAll(/data-link="inside" d="M[\d.]+,([\d.]+)/g)).at(-1)![1]);
+    const [title, search, smallerArea, flowsHeading, halfABox] = [22, 6 + 36 + 12, 42 + 4, 22 + 4, 42 / 2];
+    expect(boxesIn(html, "Inside shop")[1]![0]).toContain("Step 0|Open");
+    expect(lineY - top).toBe(title + search + smallerArea + flowsHeading + halfABox);
+  });
+
   test("an address that names an open folder shows the area with what still fits", () => {
     seed();
     const graphOf = (more: string) => canvasOf(areaPage("shop", more));

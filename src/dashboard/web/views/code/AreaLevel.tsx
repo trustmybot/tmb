@@ -4,8 +4,8 @@ import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, CircleSla
 import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useApis } from '../../api/index.ts';
 import { Badge, REPO_PARAM, useHashParam } from '../../shared/index.ts';
-import { ExpandingSearch } from '../../ui/index.ts';
-import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, type ColumnSize, CONNECTIONS_H, GROUP_HEAD_H, neighbourLink, RAIL, SEARCH_H } from './areaLayout.ts';
+import { ExpandingSearch, useRem } from '../../ui/index.ts';
+import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, type ColumnSize, CONNECTIONS_H, GROUP_HEAD_H, neighbourLink, RAIL, SEARCH_ABOVE, SEARCH_BELOW, searchHeight } from './areaLayout.ts';
 import { ConnectionsLink, InsidePanel } from './AreaPanel.tsx';
 import { ArrowMarkers } from './edges.tsx';
 import { TOP } from './folders.ts';
@@ -59,23 +59,24 @@ function useColumnChoices(stage: string) {
 
 const NO_GROUPS = { openAt: -1, headings: 0, headingsToOpen: 0 };
 
-function sizeOf(column: InsideColumn, choice: ColumnChoice): ColumnSize {
+function sizeOf(column: InsideColumn, choice: ColumnChoice, rem: number): ColumnSize {
   if (column.state === 'concept') return { rows: column.data.steps.length, atMost: column.data.steps.length, ...NO_GROUPS, head: CONNECTIONS_H };
   if (column.state !== 'area') return { rows: 1, atMost: 1, ...NO_GROUPS, head: 0 };
   const { rows, groups, left, hasFilter } = listed(column, choice);
   const isOpen = (box: InsideBox) => boxKey(box) === column.openKey;
-  return { rows: rows.length + (left > 0 ? 1 : 0), atMost: column.boxes.length, openAt: rows.findIndex(isOpen), head: hasFilter ? SEARCH_H : 0, headings: groups.length, headingsToOpen: groups.findIndex(({ boxes }) => boxes.some(isOpen)) + 1 };
+  return { rows: rows.length + (left > 0 ? 1 : 0), atMost: column.boxes.length, openAt: rows.findIndex(isOpen), head: hasFilter ? searchHeight(rem) : 0, headings: groups.length, headingsToOpen: groups.findIndex(({ boxes }) => boxes.some(isOpen)) + 1 };
 }
 
 function AreaStage({ stage, data, columns, path }: { stage: string; data: AreaData; columns: readonly InsideColumn[]; path: GraphPath }) {
   const { name, purpose, usedBy, uses } = data;
   const [pointed, setPointed] = useState<Pointed | null>(null);
   const { choiceOf, choose } = useColumnChoices(stage);
+  const rem = useRem();
   const arrow = useId().replace(/\W/g, '');
   const newest = useRef<HTMLElement>(null);
 
   const keys = columns.map(({ open }) => JSON.stringify(open));
-  const layout = areaLayout(usedBy.length, uses.length, columns.map((column, i) => sizeOf(column, choiceOf(keys[i]!))));
+  const layout = areaLayout(usedBy.length, uses.length, columns.map((column, i) => sizeOf(column, choiceOf(keys[i]!), rem)));
 
   const last = `${keys.at(-1)}:${columns.at(-1)!.state}`;
   useLayoutEffect(() => {
@@ -171,7 +172,7 @@ function AreaBoxes({ column, choice, onChoose, linked, path }: { column: AreaCol
   return (
     <>
       {hasFilter && (
-        <div style={{ height: SEARCH_H }}>
+        <div data-search-room style={{ padding: `${SEARCH_ABOVE}px 0 ${SEARCH_BELOW}px` }}>
           <ExpandingSearch label={`Search what is inside ${name}`} placeholder="Search by name or text" value={choice.typed} onValueChange={(typed) => onChoose({ typed, shown: SHOWN_FIRST })} openWidth="100%" />
           <span role="status" className="sr-only">{isSearched ? `${matches} of ${boxes.length} match` : ''}</span>
         </div>

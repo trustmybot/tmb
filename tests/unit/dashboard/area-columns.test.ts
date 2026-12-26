@@ -1,7 +1,9 @@
 // The columns inside an area: what each holds and in which order, that every concept is reached by opening
 // boxes alone, what a filter leaves, and where the columns, the area's card and its neighbours stand.
 import { describe, expect, test } from "bun:test";
-import { areaLayout, BOX_GAP, GROUP_HEAD_H, neighbourLink } from "../../../src/dashboard/web/views/code/areaLayout.ts";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { areaLayout, BOX_GAP, GROUP_HEAD_H, neighbourLink, SEARCH_REM, searchHeight } from "../../../src/dashboard/web/views/code/areaLayout.ts";
 import type { OpenBox } from "../../../src/dashboard/web/views/code/address.ts";
 import { type AreaColumn, commonFolder, FIRST_CHOICE, type InsideBox, insideColumns, type InsideRead, listed } from "../../../src/dashboard/web/views/code/inside.ts";
 import type { AreaData, ConceptData, ConceptKind } from "../../../src/dashboard/web/views/code/types.ts";
@@ -163,6 +165,12 @@ describe("where the parts stand", () => {
     expect(filtered[0]!.y).toBe(whole[0]!.y);
     const [withHead, without] = [column(9, 3, 44, 40), column(9, 3, 44)].map((first) => areaLayout(1, 1, [first, column(2)]).columns[1]!.from.y);
     expect(withHead! - without!).toBe(40);
+  });
+
+  test("the search takes its own height, which grows with the page's rem as the other searches do, with 6 px over it and 12 px under it", () => {
+    const skin = readFileSync(path.join(import.meta.dir, "../../../src/dashboard/web/theme/skin.css"), "utf8");
+    expect(skin).toContain(`--tmb-ctl-h: ${SEARCH_REM}rem;`);
+    expect([15, 16, 19].map(searchHeight)).toEqual([51.75, 54, 60.75]);
   });
 
   test("a line leaves from the open box under the headings over it, and the stage holds every heading", () => {
