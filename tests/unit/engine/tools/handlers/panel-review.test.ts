@@ -89,12 +89,31 @@ describe("opening a panel", () => {
     expect(feature().panel).toBeNull();
   });
 
-  test("is the planner's alone, approval goes only with it, and an ended branch takes none", async () => {
+  test("is the planner's alone, and an ended branch takes none", async () => {
     await featureWithWork();
     expect(refusal(() => featureBrief(store, reviewer(A), ASK, context())).message).toContain("only the planner opens one");
-    expect(refusal(() => planner({ feature: FEATURE, review: "deep", approval: YES })).message).toContain('goes with review "panel"');
     featureDrop(store, PLANNER, { feature: FEATURE, reason: "not needed" }, context());
     expect(refusal(() => planner(ASK)).message).toContain("it takes no review");
+  });
+
+  test("ignores approval with a standard, a deep or no review, blank included, and records none", async () => {
+    await featureWithWork();
+    for (const review of ["standard", "deep", undefined]) {
+      const ask = review === undefined ? { feature: FEATURE } : { feature: FEATURE, review };
+      const without = planner(ask);
+      for (const approval of ["none", YES, "", " "]) {
+        expect(planner({ ...ask, approval })).toEqual(without);
+        expect(feature().panel).toBeNull();
+      }
+    }
+  });
+
+  test("refuses a panel with no approval, or a blank one, opening none and asking the user first", async () => {
+    await featureWithWork();
+    for (const ask of [{ feature: FEATURE, review: "panel" }, { ...ASK, approval: "" }, { ...ASK, approval: " " }]) {
+      expect(refusal(() => planner(ask)).message).toContain("ask the user first");
+      expect(feature().panel).toBeNull();
+    }
   });
 
   test("holds at its tip alone: a second ask keeps it, and a new tip needs a new yes", async () => {

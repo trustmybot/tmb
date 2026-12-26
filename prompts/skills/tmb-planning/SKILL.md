@@ -110,9 +110,9 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 #### Step 7: Start the task
 Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
-Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
-Leave `repo` out, and always name the feature branch in `feature`: one left out may land on another. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
-A code task: its worktree links the main folder's dependency folders, so keep those installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. A docs task: write it yourself with the tmb-docs skill.
+Wait for: the task id, its worktree, and the open tasks that share a file with this one: git settles overlaps at the merge.
+Leave `repo` out, and always name `feature`: without it a task may land on another. An open pull request on the branch grows with the reviewed tip: say so; never ask whether to stack.
+A code task: its worktree links the main folder's dependencies, so keep them installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. If the user names a model for any start on another host, add `--model` with its full id (an alias may mean an older one); tell them if another ran. A docs task: write it yourself (tmb-docs).
 
 ### Phase 2: While the task runs
 

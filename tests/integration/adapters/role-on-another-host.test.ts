@@ -2,7 +2,7 @@
 // asked by a planner on one host, and the tmb command it answers with, which runs what the other host's real adapter builds.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
-import { subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
+import { readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import { hostStartPlan, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { context, HUMAN, project, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
 
@@ -11,6 +11,28 @@ setDefaultTimeout(30_000);
 useTaskProject();
 
 const MODELS: Record<string, string> = { "claude-code": "claude-sonnet-5-5", codex: "gpt-6-luna", antigravity: "flash" };
+
+/** Each host's own words for a pair named for one start, in place of the stored model at high effort. */
+const NAMED: Record<string, { model: string; effort: string; words: string }> = {
+  "claude-code": { model: "claude-opus-5-5", effort: "low", words: "--model claude-opus-5-5 --effort low" },
+  codex: { model: "gpt-6.2-sol", effort: "low", words: "-m gpt-6.2-sol -c model_reasoning_effort=low" },
+  antigravity: { model: "gemini-helium-low", effort: "low", words: "--model gemini-helium-low --effort low" },
+};
+
+test.each(HOST_ADAPTERS.map(({ id }) => id))("%s is given the model and the effort named for one start, and role_models' pair again on the next", (host) => {
+  writeSetting(store, HUMAN, "host_roles", { [host]: "planner" });
+  const stored = { [host]: { worker: { model: MODELS[host]!, effort: "high" } } };
+  writeSetting(store, HUMAN, "role_models", stored);
+  const { id } = taskStart(store, { kind: "agent", role: "planner", host }, spec(), context());
+  const request = { role: "worker", prompt: `task_id=${id}`, host };
+  const { words, ...pair } = NAMED[host]!;
+  const before = hostStartPlan(store, project, request);
+  const named = hostStartPlan(store, project, { ...request, ...pair });
+  expect(named.argv.join(" ")).toContain(words);
+  expect(named.asked).toEqual(pair);
+  expect(readSettings(store).role_models).toEqual(stored);
+  expect(hostStartPlan(store, project, request)).toEqual(before);
+});
 
 for (const planner of HOST_ADAPTERS) {
   for (const other of HOST_ADAPTERS.filter(({ id }) => id !== planner.id)) {

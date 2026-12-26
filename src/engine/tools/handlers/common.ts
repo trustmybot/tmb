@@ -4,7 +4,7 @@ import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
 import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
-import type { LocalSession, ModelAdvice } from "../../team/index.ts";
+import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
 import { ABANDONED, type Actor, APPROVED, CLOSED, CLOSED_ISSUE_STATUSES, DONE, type FieldValue, IN_PROGRESS, IN_REVIEW, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, REVIEW_STRATEGIES, type ReviewStrategy, type Role, type StateWithStatus, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -41,6 +41,8 @@ export type OperationContext = {
   remoteLists?: RemoteListsReader;
   /** The most one settings_questions waits for those reads; LISTS_READ_TIMEOUT_MS unless a test shortens it. */
   remoteListsTimeoutMs?: number;
+  /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
+  localModels?: LocalModelsFinder;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   host?: string;
@@ -76,13 +78,18 @@ export type SkillEvalState =
   | { state: "done"; cases: SkillEvalCase[]; withSkill: number; withoutSkill: number; delta: number; reportPath: string }
   | { state: "failed"; error: string };
 
+/** The overall scores of a skill's newest finished run, when it started, and the hash of the files it ran on; null when that run kept none. */
+export type SkillEvalScores = { startedAt: string; withSkill: number; withoutSkill: number; sha256: string | null };
+
 /**
  * The host's way to evaluate a skill: `start` begins a run and returns at once with its id, which
- * the engine keeps opaque; `read` says where that run stands. A run takes minutes.
+ * the engine keeps opaque; `read` says where that run stands. A run takes minutes. `lastScores` finds
+ * the newest run of the skill `name` that ended with scores; absent when the host keeps no runs.
  */
 export type SkillEvaluator = {
   start(request: SkillEvalStart): { runId: string } | Promise<{ runId: string }>;
   read(runId: string): SkillEvalState | Promise<SkillEvalState>;
+  lastScores?(projectDir: string, name: string): SkillEvalScores | null;
 };
 
 /** The fields of a mirrored issue a change writes to its remote. */

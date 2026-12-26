@@ -4,6 +4,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { missingSkillsLine } from "../../../src/cli/commands/hook.ts";
+import { addTestCase, writeSkillFolder } from "../../lib/skill-folder.ts";
+import { runSkill } from "../../lib/skill-command.ts";
 import { testHost } from "./doctor-host.ts";
 import { env, host, HUMAN, of, PLANNER, project, record, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
@@ -38,6 +40,12 @@ describe("tmb doctor's extensions check", () => {
     const [found] = extensions();
     expect(found!.status).toBe("ok");
     expect(found!.details).toBeUndefined();
+  });
+
+  test("is ok with a draft in tmb's own folder, which no host reads", () => {
+    writeSkillFolder(path.join(project, ".tmb", "skills", "tidy-css"));
+    writeFileSync(path.join(project, ".tmb", "skills", "tidy-css.origin.json"), "{}");
+    expect(extensions()[0]!.status).toBe("ok");
   });
 
   test("names an untracked project skill folder and an agent file tmb did not write, each with what settles it", () => {
@@ -91,7 +99,31 @@ describe("tmb doctor's extensions check", () => {
     expect(found!.status).toBe("warn");
     expect(found!.details).toHaveLength(1);
     expect(found!.details![0]).toContain("tidy-css is installed but");
+    expect(found!.details![0]).toContain("`tmb skill restore`");
     expect(found!.details![0]).toContain("`tmb skill remove tidy-css`");
+  });
+
+  test("names a copy whose files differ from the approved hash with skill install", async () => {
+    const file = writeSkill("tidy-css");
+    addTestCase(path.dirname(file));
+    expect((await runSkill(project, ["install", "tidy-css", "--role", "worker"], [{ ...host, writeRoles: () => [] }])).code).toBe(0);
+    expect(extensions()[0]!.status).toBe("ok");
+    writeFileSync(file, "---\nname: tidy-css\ndescription: Edited.\n---\n");
+    const [found] = extensions();
+    expect(found!.status).toBe("warn");
+    expect(found!.details).toHaveLength(1);
+    expect(found!.details![0]).toContain("differs from the approved files");
+    expect(found!.details![0]).toContain("skill install tidy-css --role <role>` again to approve the edit");
+  });
+
+  test("a published copy whose files differ is settled by approving the edit, a restore or a new draft", () => {
+    const commit = "a".repeat(40);
+    writeSkill("tidy-css");
+    withStore(project, (store) => store.recordExtensionInstall({ kind: "skill", name: "tidy-css", source: `https://example.com/r.git#css@${commit}`, attachments: [{ roles: ["worker"], commit, sha256: "b".repeat(64) }] }, HUMAN));
+    const [detail] = extensions()[0]!.details!;
+    expect(detail).toContain("`tmb skill restore`");
+    expect(detail).toContain("skill install tidy-css --role <role>` again to approve the edit");
+    expect(detail).toContain(`skill draft --from https://example.com/r.git --path css --commit ${commit}`);
   });
 
   test("names every broken extension row with its detail", () => {
@@ -113,6 +145,7 @@ describe("tmb doctor's extensions check", () => {
     expect(line).toContain("skill pdf-forms is recorded as broken");
     expect(line).toContain(`the published skill from file:///repo#skills/pdf-forms@${sha}`);
     expect(line).toContain("run `tmb skill remove pdf-forms`, then `tmb skill vet --from file:///repo --path skills/pdf-forms --ref " + sha + "`");
+    expect(line).toContain("and the draft command it prints");
     expect(line).not.toContain("skill install pdf-forms --role");
   });
 
@@ -159,6 +192,18 @@ describe("at a session start", () => {
     installSkill("tidy-css");
     const before = withStore(project, (store) => store.newestEventId());
     expect(missingSkillsLine(project, host)).toBeNull();
+    expect(withStore(project, (store) => store.newestEventId())).toBe(before);
+  });
+
+  test("when a second host is added and lacks the skill, marks nothing broken and names skill restore", () => {
+    installSkill("tidy-css");
+    record.set("host_roles", { "claude-code": "planner", codex: "planner" });
+    const codex = testHost("codex", "Codex");
+    const before = withStore(project, (store) => store.newestEventId());
+    const line = missingSkillsLine(project, codex, [host, codex]);
+    expect(line).toContain("tidy-css");
+    expect(line).toContain("skill restore");
+    expect(withStore(project, (store) => store.findExtension("skill", "tidy-css", "project")!.state)).toBe("installed");
     expect(withStore(project, (store) => store.newestEventId())).toBe(before);
   });
 });

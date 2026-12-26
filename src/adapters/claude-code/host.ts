@@ -78,7 +78,7 @@ export const ASK_TOOL = {
   minOptions: 2,
   maxOptions: 4,
   headerLength: 12,
-  /** An option's label is a few words; a longer one is cut. */
+  /** An option's label is a few words; tmb cuts a longer one, unless its option must be shown whole. The tool itself sets no limit. */
   labelLength: 60,
   sessionVariable: "CLAUDECODE",
 } as const;
@@ -102,6 +102,9 @@ export const MODELS = {
   /** The agent file's model that runs the subagent on the main conversation's model. */
   inherit: "inherit",
 } as const;
+
+/** What opens a full model id Claude Code reports a run's model as; an alias, or a cloud provider's own name for a model, opens with something else. */
+export const FULL_MODEL_ID_PREFIX = "claude-";
 
 /**
  * `claude -p`, one prompt run to its end (`claude --help`, 2.1.353). No one answers a permission question
