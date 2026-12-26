@@ -58,6 +58,7 @@ export const taskStartSchema: InputSchema = {
       description: "In a workspace; the feature branch's.",
       pattern: NOT_BLANK,
     },
+    title: { type: "string", description: "A verb and one change, about 50 characters, 72 at most; left out, intent's first line.", pattern: NOT_BLANK },
     intent: { type: "string", description: "What and why, in full.", pattern: NOT_BLANK },
     files: {
       type: "array",
@@ -80,7 +81,7 @@ export const taskStartSchema: InputSchema = {
     },
     reopen: {
       type: "string",
-      description: "A task in review, failed or in progress to reopen; spec fields replace its own. Needs note; no issue_id, kind, feature, repo, replaces, doc.",
+      description: "A task in review, failed or in progress to reopen; title and spec fields replace its own. Needs note; no issue_id, kind, feature, repo, replaces, doc.",
       pattern: RECORD_ID,
     },
     note: { type: "string", description: "Why.", pattern: NOT_BLANK },
