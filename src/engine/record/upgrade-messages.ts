@@ -53,9 +53,10 @@ CREATE TABLE deliveries (
 CREATE INDEX idx_deliveries_untold ON deliveries(session_id) WHERE told_at IS NULL;
 CREATE INDEX idx_deliveries_event ON deliveries(event_id, told_at);
 CREATE INDEX idx_deliveries_message ON deliveries(message_id);
+CREATE INDEX idx_events_actor_session ON events(actor_session, at);
 `;
 
-/** Adds the four nullable columns to `sessions`, and the `messages` and `deliveries` tables, empty. */
+/** Adds the four nullable columns to `sessions`, the `messages` and `deliveries` tables, empty, and the index that finds when a session last wrote. */
 export function upgradeMessages(db: Database): void {
   db.run(MESSAGES_SQL);
 }

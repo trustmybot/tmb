@@ -44,6 +44,8 @@ const startCleared = (hostSessionId: string): string => {
   toldAtStart = handleEvent({ type: "session-start", projectDir: project, unattended: false, host: "host-a", hostSessionId, cleared: true, texts: { withRole: false } }).context;
   return store.sessionOf("host-a", hostSessionId)!.id;
 };
+/** The start of a session the user resumes. */
+const resume = (hostSessionId: string): void => void handleEvent({ type: "session-start", projectDir: project, unattended: false, host: hostOf(hostSessionId), hostSessionId, texts: { withRole: false } });
 const clear = (from: string, to: string): string => {
   end(from);
   return startCleared(to);
@@ -137,8 +139,47 @@ describe("a clear", () => {
   test("one the user resumes is itself again", () => {
     const live = clear("b", "b2");
     expect(store.sessions.newestOf(b)).toBe(live);
-    open("b");
+    resume("b");
     expect(store.sessions.newestOf(b)).toBe(b);
+    expect(listSessions(store, null, signs)).toHaveLength(3);
+  });
+
+  test("of one that was cleared, resumed and has worked since is carried on by the newest, and the one that carried it on first stands for itself", () => {
+    store.sessions.setHostName(HUMAN, b, "Billing");
+    store.setSessionAreas(HUMAN, b, ["area/dashboard"]);
+    acts(b).list();
+    const b2 = clear("b", "b2");
+    end("b2", false);
+    resume("b");
+    expect([store.getSession(b2), store.getSession(b)]).toMatchObject([
+      { continuesId: null, name: "billing", areas: ["area/dashboard"] },
+      { endedAt: null, name: null, areas: [] },
+    ]);
+    const issueId = workOf(b);
+    const { id: held } = acts(a).request("Fix the check");
+    acts(b).claim({ message: held });
+
+    const b3 = clear("b", "b3");
+    expect(store.getSession(b3)!.continuesId).toBe(b);
+    // The tool server and its lease keep the id "b".
+    expect([store.sessions.newestOf(b), store.sessions.newestOf(b2)]).toEqual([b3, b2]);
+    expect(listSessions(store, b3, signs).filter(({ you }) => you)).toHaveLength(1);
+    expect(listSessions(store, null, signs)).toHaveLength(3);
+    expect(store.messages.get(held)!.heldBy).toBe(b3);
+    const change = note(issueId, "for the newest");
+    expect(ask(a)).toEqual([]);
+    expect(rulesOf(change)).toEqual({ b3: "doing" });
+    expect(ask(b3)).toEqual([expect.stringContaining("for the newest")]);
+  });
+
+  test("keeps its link when an event or a tool call still comes under the old id", () => {
+    const b2 = clear("b", "b2");
+    handleEvent({ type: "session-in-use", projectDir: project, host: "host-a", hostSessionId: "b" });
+    handleEvent({ type: "planner-turn", projectDir: project, host: "host-a", hostSessionId: "b", prompt: "late" });
+    expect(open("b")).toBe(b);
+    expect(store.getSession(b2)!.continuesId).toBe(b);
+    expect(store.sessions.newestOf(b)).toBe(b2);
+    expect(store.getSession(b)!.endedAt).not.toBeNull();
     expect(listSessions(store, null, signs)).toHaveLength(3);
   });
 });

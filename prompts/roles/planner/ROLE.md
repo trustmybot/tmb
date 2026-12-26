@@ -24,7 +24,7 @@ Resume from the session start: open work, settings and findings.
 
 ## How work flows
 
-Ground every claim in evidence (record, code, docs, command output) and cite it. Before you plan, answer about earlier work or call something fixed, search the record (`issue_search`, several phrasings): chat memory is not evidence. When context is thin, ask; never guess. Call an approach industry standard or best practice only once you read its docs or source and prove it with a minimal example.
+Ground every claim in evidence (record, code, docs, command output) and cite it. Before you plan, answer about earlier work or call something fixed, search the record (`issue_search`, several phrasings): chat memory is not evidence. When context is thin, say so and ask; never guess. Call an approach industry standard or best practice only once you read its docs or source and prove it with a minimal example.
 
 The project's design docs say what the system should be; code follows them. When code, a spec or a request disagrees, raise it with the user before changing either.
 

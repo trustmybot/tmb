@@ -120,7 +120,7 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 /** Turns a current database, whose sessions have no name and sent no message, back into what version 68 stored: neither the columns nor the tables are there. The caller sets the user_version. */
 export function downgradeMessagesToV68(db: Database): void {
   for (const table of ["deliveries", "messages"]) db.run(`DROP TABLE ${table}`);
-  for (const index of ["idx_sessions_name", "idx_sessions_continues"]) db.run(`DROP INDEX ${index}`);
+  for (const index of ["idx_sessions_name", "idx_sessions_continues", "idx_events_actor_session"]) db.run(`DROP INDEX ${index}`);
   for (const column of Object.keys(UNNAMED_SESSION)) db.run(`ALTER TABLE sessions DROP COLUMN ${column}`);
 }
 

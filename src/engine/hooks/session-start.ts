@@ -128,7 +128,7 @@ function awaitingReview(store: Store, projectDir: string): string {
 function startedSession(store: Store, host: string | undefined, hostSessionId: string | undefined, launchFolder: string | null): string | null {
   if (host === undefined || hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.openSession({ host, hostSessionId, role: hostRole(store, host), launchFolder, billing: billingOf(store, host) });
+    return store.openSession({ host, hostSessionId, role: hostRole(store, host), launchFolder, billing: billingOf(store, host), starting: true });
   } catch {
     return null;
   }

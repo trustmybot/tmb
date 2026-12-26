@@ -1706,7 +1706,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `name` | TEXT | nullable | tmb's own address for the session, which it shows and routes by ([COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name)). UNIQUE where it is set, among open and closed sessions, ignoring the case of ASCII letters. It moves to another session by two events, the first of which clears it here. NULL on a row from before version 69 and on a worker's or a reviewer's session. Made once, when the session is first listed, named or sends a message, from the host's name or its id, and changed by the user alone |
 | `name_source` | TEXT | nullable | Where the `name` came from: [ENUMS.md](../contributing/ENUMS.md#sessionsname_source--where-a-sessions-name-came-from). NULL when `name` is |
 | `host_name` | TEXT | nullable | The name as the host last gave it. A rename on the host changes this column and never `name`. Several sessions may have the same one |
-| `continues_id` | TEXT | nullable | FK → `sessions.id`. The planner session it took over from after a clear, which ended within the minute before this one started. Set once: another value later is refused. UNIQUE where it is set, so one session is continued by one other |
+| `continues_id` | TEXT | nullable | FK → `sessions.id`. The planner session it took over from after a clear, which ended within the minute before this one started. Another value is refused while it is set. It is NULL again once the user resumes that session. UNIQUE where it is set, so one session is continued by one other |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
@@ -1714,7 +1714,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 - **Edge case.** `launch_folder` is NULL on a session from before version 63, when the host gave no folder, or one that is not absolute, no longer exists or lies outside the project root, such as a linked worktree elsewhere. So no home folder path enters the record. Folders are compared by their real paths, as macOS gives `/tmp` and `/private/tmp` for one folder.
 - **Edge case.** A row that a tool call or a later event opened keeps `launch_folder` NULL, since the session may have moved by then. A resume or a compaction in another folder leaves the value; a session tmb first sees on a resume holds the folder it was resumed in.
 - **Edge case.** A planner starts another planner. The second row names the first in `parent_id` when its host says so.
-- **Edge case.** A Claude Code `/clear` gives the session a new id, so it is a new row. The event that ends the old one holds `end_reason` `clear`. In one write the new row takes the old one's `name`, `host_name`, `areas` and untold deliveries, and points at it with `continues_id`. What others wrote with the old id, such as a message's `held_by`, stays as it is and is read as the new session.
+- **Edge case.** A Claude Code `/clear` gives the session a new id, so it is a new row. The event that ends the old one holds `end_reason` `clear`. In one write the new row takes the old one's `name`, `host_name`, `areas` and untold deliveries, and points at it with `continues_id`. What others wrote with the old id, such as a message's `held_by`, stays as it is and is read as the new session. When the user resumes the old one, `continues_id` of the new row goes back to NULL, and each id is read as its own session again.
 - **Edge case.** A session has the `name` `billing`, and its host then calls it "Session 4". `name` stays `billing`, and `host_name` is "Session 4". No other session can take the name `Billing`, also once this one is closed.
 - **No parallel sessions table.** A parallel session is a session; what it holds is the tasks and runs that name it.
 
@@ -2112,6 +2112,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | Index | Table | Columns | Unique |
 |---|---|---|---|
 | `idx_events_record` | `events` | `record_id, id` | no |
+| `idx_events_actor_session` | `events` | `actor_session, at` | no |
 | `idx_issues_state` | `issues` | `state, id` | no |
 | `idx_issues_repo` | `issues` | `repo_id, id` | no |
 | `idx_issue_links_target` | `issue_links` | `target_id, id` | no |

@@ -14,8 +14,9 @@ import type { Billing, SessionNameSource } from "./values.ts";
  * A session to open: the host, the host's own id for it, the role its main agent takes, the session that
  * started it, the task or the feature branch in whose task or review worktree it started, if any, the
  * folder it was launched in, relative to the project root, and how its host is billed, each when that is known.
+ * `starting` is true only when the host says that the session starts or is resumed now, not for a later event or tool call of it.
  */
-export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string; launchFolder?: string | null; billing?: Billing | null };
+export type NewSession = { host: string; hostSessionId: string; role: string; parentId?: string | null; startedInTask?: string; startedInReview?: string; launchFolder?: string | null; billing?: Billing | null; starting?: boolean };
 
 /** The key of a session's created event that names the task in whose worktree it started (trustmybot/tmb#802). */
 const STARTED_IN_TASK = "started_in_task";
@@ -182,9 +183,9 @@ function legacyCodexBaseline(previous: ModelUsage[] | null, measured: ModelUsage
   }).filter((usage) => TOKEN_COUNTS.some((key) => usage[key] > 0));
 }
 
-/** The session that carries on the one with this id now: the newest of those that took over from it, one after another, each after a clear; itself when none did, or once it was resumed. */
+/** The session that carries on the one with this id now: the newest of those that took over from it, one after another, each after a clear; itself when none did. */
 export function newestInChain(log: EventLog, id: string): string {
-  const next = log.db.query("SELECT next.id FROM sessions ended JOIN sessions next ON next.continues_id = ended.id WHERE ended.id = ? AND ended.ended_at IS NOT NULL").get(id) as { id: string } | null;
+  const next = log.db.query("SELECT id FROM sessions WHERE continues_id = ?").get(id) as { id: string } | null;
   return next === null ? id : newestInChain(log, next.id);
 }
 
@@ -194,6 +195,8 @@ export class SessionRepository {
   /**
    * The session's id: its row is made on first sight, started now by this tmb, and an ended one is
    * made active again by clearing its end, its launch folder kept. Opening an active session writes nothing.
+   * One that another carries on after a clear is made active, and ends that link, only by its own start, as
+   * its user resumed it; its host may still send events and tool calls under its id for the other.
    */
   openSession(session: NewSession): string {
     const host = nonBlank("host", session.host);
@@ -201,6 +204,9 @@ export class SessionRepository {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
       if (held !== null) {
+        const next = this.log.db.query("SELECT id FROM sessions WHERE continues_id = ?").get(held.id) as { id: string } | null;
+        if (next !== null && session.starting !== true) return held.id;
+        if (next !== null) this.log.update(sessionActor(held), "session", next.id, { continues_id: null });
         if (held.endedAt !== null) this.log.update(sessionActor(held), "session", held.id, { ended_at: null });
         return held.id;
       }
@@ -219,8 +225,9 @@ export class SessionRepository {
   /**
    * Record a cumulative reading with its amount, and optionally end the session under the same write lock;
    * with "again", an ended session's end moves to now, and with "clear" its event says that a clear ended it.
+   * With "after", the reading of a session whose end was recorded first is added, and its end stays as it is.
    */
-  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" = false): boolean {
+  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" | "after" = false): boolean {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
       if (held === null || (!end && held.endedAt !== null)) return false;
@@ -230,7 +237,7 @@ export class SessionRepository {
       const merged = legacyCandidate && baseline === null
         ? { cost: held.cost!, delta: [] }
         : reconcileUsage(baseline ?? held.cost, cost);
-      const ending = end === "again" || (end && held.endedAt === null);
+      const ending = end === "again" || ((end === true || end === "clear") && held.endedAt === null);
       if (!ending && merged.delta.length === 0 && baseline === null) return false;
       this.log.update(sessionActor(held), "session", held.id, {
         ...(ending ? { ended_at: nowIso(), ...(end === "clear" ? { [END_REASON]: end } : {}) } : {}),
@@ -329,7 +336,7 @@ export class SessionRepository {
     });
   }
 
-  /** Records the session this one took over from, once: another one later is refused, and the same one again writes nothing. */
+  /** Records the session this one took over from: another one while that link holds is refused, and the same one again writes nothing. */
   setContinues(actor: Actor, id: string, continuesId: string): void {
     this.log.transaction(() => {
       const held = this.getSession(id);
@@ -373,6 +380,11 @@ export class SessionRepository {
   /** Every planner's session, open or closed, oldest first: none that started in a task's or a review's worktree. */
   plannerSessions(): Session[] {
     return (this.log.db.query(`SELECT * FROM sessions WHERE ${IS_PLANNERS} ORDER BY id`).all() as SessionRow[]).map(toSession);
+  }
+
+  /** Every session that has a name, whatever its role now, oldest first. */
+  namedSessions(): Session[] {
+    return (this.log.db.query("SELECT * FROM sessions WHERE name IS NOT NULL ORDER BY id").all() as SessionRow[]).map(toSession);
   }
 
   /** Whether the session is a planner's, as `plannerSessions` counts them. */

@@ -267,12 +267,13 @@ export class HookTranslator {
   /**
    * Claude Code takes no answer to a session's end; the session's row ends with the main agent's own
    * tokens, read from the input's transcript_path (trustmybot/tmb#254), and a reviewer host's run
-   * without a verdict ends with it. Claude Code keeps each subagent's transcript apart, so these
+   * without a verdict ends with it. The transcript is read after the end is recorded, as Claude Code gives
+   * all session end hooks together about 1.5 seconds. Claude Code keeps each subagent's transcript apart, so these
    * tokens are not its runs'.
    */
   private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, cleared: input.reason === "clear", ...this.mainReading(input) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, cleared: input.reason === "clear", read: () => this.mainReading(input) });
     return "";
   }
 

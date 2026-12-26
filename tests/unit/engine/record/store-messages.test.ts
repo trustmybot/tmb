@@ -3,6 +3,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type DeliveryRule, type Message, type MessageState, openStore, SCHEMA_VERSION, type SessionNameSource, SHAPE_WRITER_KEY, type Store, ValueError } from "../../../../src/engine/record/index.ts";
+import type { EventLog } from "../../../../src/engine/record/event-log.ts";
+import { SessionRepository } from "../../../../src/engine/record/sessions.ts";
 import { dbPath, downgradeMessagesToV68, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, UNNAMED_SESSION, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -57,6 +59,18 @@ test("a v68 record upgraded keeps every row and both told-through keys, and has 
   expect([store.plannerToldThrough(), store.pendingToldThrough()]).toEqual([told, told]);
   expect(deliveries()).toEqual([]);
   expectRebuildEqual(store);
+});
+
+test("when sessions were last active is read from an index, and no events table is scanned", () => {
+  const { s, a, b } = setUp();
+  let asked = "";
+  peek((db) => {
+    const log = { db: { query: (sql: string) => db.query((asked = sql)) } } as unknown as EventLog;
+    expect(new SessionRepository(log, s.prices).lastEventsAt([a, b])).toEqual(s.sessions.lastEventsAt([a, b]));
+    const plan = (db.query(`EXPLAIN QUERY PLAN ${asked}`).all(JSON.stringify([a, b])) as { detail: string }[]).map(({ detail }) => detail);
+    expect(plan).toContainEqual(expect.stringMatching(/^SEARCH events USING COVERING INDEX idx_events_actor_session /));
+    expect(plan.filter((detail) => detail.startsWith("SCAN events"))).toEqual([]);
+  });
 });
 
 test("a rebuild gives the same sessions and messages, and leaves every delivery as it was", () => {

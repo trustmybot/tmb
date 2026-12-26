@@ -3,7 +3,10 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { adapter, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
+import { HookTranslator } from "../../../../src/adapters/claude-code/hook.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
+import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
+import { providerOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { ATTENDED, breakRecord, createRecord, project, useTempProject } from "./hook-fixture.ts";
 import { openRecord } from "../../../lib/record.ts";
 
@@ -263,6 +266,33 @@ test("a clear, as Claude Code's session end and start name it, carries the plann
   try {
     const [one, two, three] = ["one", "two", "three"].map((id) => store.sessionOf("claude-code", id)!);
     expect([one!.continuesId, two!.continuesId, three!.continuesId]).toEqual([null, one!.id, null]);
+  } finally {
+    store.close();
+  }
+});
+
+test.each([false, true])("a session's end and its reason are in the record before its transcript is read, and the usage is added after; resumed meanwhile: %p", (resumed) => {
+  createRecord();
+  const input = { cwd: project, session_id: "long", transcript_path: path.join(project, "long.jsonl") };
+  writeFileSync(input.transcript_path, JSON.stringify({ type: "assistant", message: { id: "msg", model: "m", usage: { input_tokens: 100, output_tokens: 5 } } }));
+  adapter.answerHook("session-start", JSON.stringify({ ...input, source: "startup" }), ATTENDED);
+  const { store } = openRecord({}, project);
+  const session = () => store.sessionOf("claude-code", input.session_id)!;
+  const atRead: unknown[] = [];
+  const hooks = new HookTranslator(
+    new SettingsFile(),
+    sessionTranscriptFile,
+    (file) => {
+      atRead.push([session().endedAt, session().cost, store.sessions.endedByClear().map(({ id }) => id)]);
+      if (resumed) adapter.answerHook("session-start", JSON.stringify({ ...input, source: "resume" }), ATTENDED);
+      return subagentTranscriptFile(file);
+    },
+    providerOfTranscriptFile,
+  );
+  try {
+    hooks.answer("session-end", JSON.stringify({ ...input, reason: "clear" }), ATTENDED);
+    expect(atRead).toEqual([[expect.any(String), null, [session().id]]]);
+    expect(session()).toMatchObject({ endedAt: resumed ? null : expect.any(String), cost: [{ model: "m", inputTokens: 100, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 }] });
   } finally {
     store.close();
   }

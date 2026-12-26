@@ -104,7 +104,7 @@ export function renameSession(store: Store, address: string, wanted: string): st
     const sessions = store.sessions.plannerSessions();
     const session = sessions.find(({ name }) => name !== null && oneWordName(name) === oneWordName(address));
     if (session === undefined) throw new HandlerError("not_found", `no session has the address ${JSON.stringify(address)}; \`${runningName()} session list\` lists the open ones`);
-    const other = sessions.find(({ id, name }) => id !== session.id && name !== null && oneWordName(name) === next);
+    const other = store.sessions.namedSessions().find(({ id, name }) => id !== session.id && name !== null && oneWordName(name) === next);
     if (other !== undefined) throw new HandlerError("refused", `${next} is the address of another session${other.hostName === null ? "" : `, shown as ${JSON.stringify(other.hostName)}`} on ${other.host}, started ${other.startedAt}; pick another address, or rename that one first`);
     store.sessions.setName(HUMAN, session.id, next, "user");
     return next;

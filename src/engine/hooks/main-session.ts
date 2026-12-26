@@ -163,7 +163,7 @@ function openOwnSession(store: Store, session: MainSession): void {
   const { host, hostSessionId } = session;
   try {
     if (host === undefined || hostSessionId === undefined) return;
-    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), launchFolder: launchFolderOf(session), billing: billingOf(store, host), ...startedIn(store, session) });
+    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), launchFolder: launchFolderOf(session), billing: billingOf(store, host), starting: true, ...startedIn(store, session) });
     if (session.localSession !== undefined || ownStart(store, session)?.local === true) saveProvider(store, session, LOCAL_PROVIDER);
   } catch {
     // The claim below opens the row itself.
@@ -294,26 +294,28 @@ export function mainAgentStop(session: MainSession, read: () => SessionReading):
 
 /**
  * A session's end: its `sessions` row ends, with its own tokens unless it claimed a run, which then ends
- * with them. A reviewer host's session that ends before its verdict ends its run with none, under that
+ * with them. The end is recorded before `read` reads them, as a host may stop its hook during a long
+ * read. A reviewer host's session that ends before its verdict ends its run with none, under that
  * session; one that claimed a run has no such run, and one that started in a task's or a review's worktree only the
- * one its own feature_brief opened. `cleared` says that a clear ended it. Never throws.
+ * one its own feature_brief opened. `cleared` says that a clear ended it. Never throws, unless `read` does.
  */
-export function mainSessionEnd(session: MainSession & { host: string }, reading: SessionReading, cleared = false): void {
+export function mainSessionEnd(session: MainSession & { host: string }, read: () => SessionReading, cleared = false): void {
   const { projectDir, host, hostSessionId } = session;
+  onRecord(projectDir, undefined, (store) => {
+    // The session stays without an end when this fails, which a later start or resume of it clears.
+    if (hostSessionId !== undefined) store.endSession(host, hostSessionId, null, cleared);
+  });
+  onRecord(projectDir, undefined, (store) => {
+    if (runOf(store, session) !== null || !isReviewerHost(store, host)) return;
+    const held = hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
+    const own = held === null || startedIn(store, session) === null ? undefined : store.unboundOpenRun(REVIEWER, host, held.id);
+    // When this fails, the run stays open, and an open run is a finding.
+    if (own !== null) endHostReviewerRun(store, host, NO_VERDICT, own?.id, held?.id);
+  });
+  const reading = read();
   mainAgentStop(session, () => reading);
   onRecord(projectDir, undefined, (store) => {
-    const held = hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
-    const claimed = runOf(store, session) !== null;
-    try {
-      if (!claimed && isReviewerHost(store, host)) {
-        const own = held === null || startedIn(store, session) === null ? undefined : store.unboundOpenRun(REVIEWER, host, held.id);
-        if (own !== null) endHostReviewerRun(store, host, NO_VERDICT, own?.id, held?.id);
-      }
-    } catch {
-      // A session's end must never fail the host; the run stays open, and an open run is a finding.
-    }
     saveProvider(store, session, localProviderOf(reading.provider, session.localSession));
-    // The session stays without an end when this fails, which a later start or resume of it clears.
-    if (hostSessionId !== undefined) store.endSession(host, hostSessionId, claimed ? null : localCostOf(reading.cost, session.localSession), cleared);
+    if (hostSessionId !== undefined && runOf(store, session) === null) store.sessions.recordUsage(host, hostSessionId, localCostOf(reading.cost, session.localSession), "after");
   });
 }

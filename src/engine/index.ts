@@ -23,7 +23,8 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
  * the session start by a host that has no event for it: a session's first prompt that opens with a start line
  * makes it a worker's or a reviewer's (trustmybot/tmb#802). `start` is the role tmb itself started the host for, whose
  * line wins over the prompt's. `main-agent-stop` is the end of the main agent's
- * turn, which ends that run; `read` is called only when there is one. `cleared` says that the user cleared the conversation,
+ * turn, which ends that run; `read` is called only when there is one. A session end's `read` is
+ * called once that end is recorded, in place of the tokens given with the event. `cleared` says that the user cleared the conversation,
  * which ended the one session and started the other in its place.
  */
 export type EngineEvent =
@@ -33,7 +34,7 @@ export type EngineEvent =
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: () => SessionReading }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean; localSession?: LocalSession }
   | { type: "session-in-use"; projectDir: string; host: string; hostSessionId?: string }
-  | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string; localSession?: LocalSession; cleared?: boolean } & Partial<SessionReading>);
+  | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string; localSession?: LocalSession; cleared?: boolean; read?: () => SessionReading } & Partial<SessionReading>);
 
 export type EngineAnswer = { context: string };
 
@@ -55,7 +56,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
       sessionInUse(event);
       return { context: "" };
     case "session-end":
-      mainSessionEnd(event, { ...event, cost: event.cost ?? null }, event.cleared);
+      mainSessionEnd(event, event.read ?? (() => ({ ...event, cost: event.cost ?? null })), event.cleared);
       return { context: "" };
   }
 }

@@ -69,9 +69,11 @@ flowchart LR
 - **Edge case 1.** The user renames the session `tmb` to "Communication" in the host. `bro:tmb` and `bro:communication` both reach it.
 - **Edge case 2.** The user wants an address that another session has. tmb refuses, and names that session.
 - **Edge case 3.** The user clears a conversation, and the host goes on under a new session id. The new session carries the old one on: in one write it takes over the address, the shown name, the labels, what was still to be told and the claims, and the old one's work counts as its own. The old one is closed. It carries on the one planner session of its host in the project that a clear ended in the last minute.
-- **Edge case 4.** Two sessions of one host are cleared in the same minute. Nothing says which new one belongs to which, so neither carries one on: each gets an address of its own, both old ones are closed, and what waited for them can be claimed.
-- **Edge case 5.** After a clear the tool server keeps the id it was started with. That id stands for the newest session in the chain, after several clears too, so what the session does with a tool is recorded as its own. An old session that the user resumes is itself again, without its address and labels.
-- **Edge case 6.** A host first shows a name it made up, and a title later. The address is made when it is first needed, so it rarely keeps the made-up one. If it does, the title still reaches the session.
+- **Edge case 4.** Two sessions of one host are cleared in the same minute. Nothing says which new one belongs to which, so neither carries one on: each gets an address of its own, and both old ones are closed. It costs them the old addresses, shown names, labels, claims and work: news of that work waits for the closed session, and each open one gets a line saying so, so one of them can claim it. The tool servers keep the old ids, which then stand for the closed sessions, so what the new ones do with a tool is recorded as the old ones' until the host starts its tool server again.
+- **Edge case 5.** After a clear the tool server keeps the id it was started with. That id stands for the newest session in the chain, after several clears too, so what the session does with a tool is recorded as its own.
+- **Edge case 6.** The user resumes a session that was cleared. That ends the link of the one that carried it on. The resumed session is itself again and gets a new address; the other keeps the address and the labels it took over and stands for itself. The next clear of the resumed session links the new one to it. Only a session start of that id ends the link: an event or a tool call that still comes under the old id after a clear does not.
+- **Edge case 7.** The user resumes a cleared session while the one that carried it on still runs. tmb cannot tell the two apart by their tool calls, since the host gives both tool servers the same id: what the other does with a tool is recorded as the resumed one's. Close one of them first.
+- **Edge case 8.** A host first shows a name it made up, and a title later. The address is made when it is first needed, so it rarely keeps the made-up one. If it does, the title still reaches the session.
 
 | Host | The name | What a cleared conversation continues |
 |---|---|---|
@@ -123,6 +125,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Edge case 1.** The sender's session ended and the notice is still active. Any planner session may lift it when the user says so.
 - **Edge case 2.** A session is idle. The notice does not wake it. It reads the notice before it does anything else.
 - **Edge case 3.** A session was closed when the notice was sent, and is resumed while it holds. It gets the notice at its next turn: at every turn tmb looks for active notices, and for requests to everyone that nobody claimed, that the session was not told of.
+- **Edge case 4.** The user clears a session that was told of the notice. The new session is told once more, because its conversation is empty.
 
 ## 6. A request is claimed by one session
 

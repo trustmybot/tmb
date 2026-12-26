@@ -307,6 +307,9 @@ describe("addresses", () => {
     expect(renameSession(store, "alpha", "Release Desk")).toBe("release-desk");
     expect(store.getSession(a)).toMatchObject({ name: "release-desk", nameSource: "user" });
     expect(() => renameSession(store, "beta", "release-desk")).toThrow('another session, shown as "Alpha"');
+    store.sessions.setName(PLANNER, c, "check-runner", "tmb");
+    store.sessions.setRole(PLANNER, c, "worker");
+    expect(() => renameSession(store, "beta", "Check Runner")).toThrow("check-runner is the address of another session");
     expect(() => renameSession(store, "nobody", "x")).toThrow("no session has the address");
     expect(() => renameSession(store, "beta", "!!")).toThrow("one word");
     const next = session("next");
