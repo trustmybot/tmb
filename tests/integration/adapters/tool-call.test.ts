@@ -47,7 +47,7 @@ afterEach(() => {
 function toolSession(host: string, kind: Kind = "planner", namesInToolCall = false): ToolSession {
   const none = undefined;
   const start = kind === "worker" ? { id: "start-1", model: LOCAL.model } : none;
-  const session = new ToolSession(project, host, false, none, none, none, none, none, none, codex.recommendModels, none, null, none, none, readSessionId, none, none, none, none, none, none, kind === "planner" ? LOCAL : none, none, start, none, none, none, none, codex.askInForms, namesInToolCall);
+  const session = new ToolSession(project, host, false, none, none, none, none, none, none, codex.recommendModels, none, null, none, none, readSessionId, none, none, none, none, none, none, kind === "planner" ? LOCAL : none, none, start, none, none, none, none, none, codex.askInForms, namesInToolCall);
   sessions.push(session);
   return session;
 }

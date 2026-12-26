@@ -33,7 +33,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 
 - **Example 1: every rule is in the engine.** Each rule is written once, against tmb's own events. A host hook and git's hook only raise an event.
 - **Example 2: hooks are for gates.** tmb gates the outcome and does not watch each step an agent takes. A host hook is wired only where a gate needs one, and git's own hook is used wherever git has one.
-- **Example 3: tmb leaves the rest to the host.** tmb decides no start of an agent, runs no model, and starts and schedules no session. It only carries messages between planner sessions, on any host, that a person or the host started: notices, requests and claims, told at a session's start and before its next turn ([COMMUNICATION.md](COMMUNICATION.md)). It runs a host's own command in three cases, all under the user's login: `skill_eval`, the host's eval command; the host's list of its open sessions, for [the names they show](#the-names-a-hosts-sessions-show); and `tmb role start`, one run of a role on another host, when the planner runs it ([A worker or reviewer on another host](#a-worker-or-reviewer-on-another-host)). The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
+- **Example 3: tmb leaves the rest to the host.** tmb decides no start of an agent, runs no model, and starts and schedules no session. It only carries messages between planner sessions, on any host, that a person or the host started: notices, requests and claims, told at a session's start and before its next turn ([COMMUNICATION.md](COMMUNICATION.md)). It runs a host's own command in four cases, all under the user's login but for a role [on the user's own API key](#a-role-on-the-users-own-api-key): `skill_eval`, the host's eval command; the host's list of its open sessions, for [the names they show](#the-names-a-hosts-sessions-show); the host's command that [wakes an idle session](#waking-a-hosts-idle-session); and `tmb role start`, one run of a role on another host, when the planner runs it ([A worker or reviewer on another host](#a-worker-or-reviewer-on-another-host)). The host does that better. tmb ships what the host lacks: one record, one code graph, and one workflow with the gate that enforces it.
 - **Edge case.** An adapter grows a rule of its own. That is a defect.
 
 ## What an adapter provides
@@ -72,6 +72,14 @@ The roles, skills and rules themselves are written once, in no host's format ([t
 
 - **Claude Code.** `claude agents --json`, with a limit of 3 seconds. The input of its session start and prompt hooks may carry the session's title too, which costs no command.
 - **Codex and Antigravity.** Neither gives names yet, so their sessions are `codex`, `codex-2` and so on until the user renames one with `tmb session rename`.
+
+### Waking a host's idle session
+
+**An adapter may start a turn in an open session of its host, named by the host's own id for it.** `session_message` asks for it when a message wakes that session, and the dashboard's server when the user sends a message to every session. Neither waits, and a failure of any kind starts none ([who is woken, and when](COMMUNICATION.md#7-a-message-is-saved-first-then-delivered)).
+
+- **Codex.** `codex queue`, with one fixed line that holds nothing of the message.
+- **Claude Code.** It needs no command: it watches a file of the session's own, which its session start names.
+- **Antigravity.** None yet.
 
 ## Where Claude Code finds the tool server
 

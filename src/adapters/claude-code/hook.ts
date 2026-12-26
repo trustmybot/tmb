@@ -1,6 +1,6 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
-import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
-import type { HookRun } from "../host-adapter.ts";
+import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, sessionWakeFile, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
+import type { HookReply, HookRun } from "../host-adapter.ts";
 import { calledTool, isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
@@ -77,9 +77,10 @@ export function withinHookCap(text: string): string {
   return `${text.slice(0, HOOK_TEXT_CAP - note.length).trimEnd()}${note}`;
 }
 
-/** Claude Code's answer adding one text to the session at `hookEventName`, within its cap; empty when there is no text. */
-function addedText(context: string, hookEventName = "SessionStart"): string {
-  return context === "" ? "" : JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: withinHookCap(context) } });
+/** Claude Code's answer adding one text to the session at `hookEventName`, within its cap, and naming a file for it to watch; empty when there is neither. */
+function addedText(context: string, hookEventName = "SessionStart", watched: string | null = null): string {
+  if (context === "" && watched === null) return "";
+  return JSON.stringify({ hookSpecificOutput: { hookEventName, ...(context === "" ? {} : { additionalContext: withinHookCap(context) }), ...(watched === null ? {} : { watchPaths: [watched] }) } });
 }
 
 /** The engine's deny as Claude Code's PreToolUse deny; an allow says nothing. */
@@ -97,7 +98,7 @@ export type StopTranscriptReader = (transcriptFile: string | undefined, since?: 
 
 /** Translates each Claude Code hook tmb wires; one instance per adapter. */
 export class HookTranslator {
-  private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string>> = {
+  private readonly answers: Readonly<Record<HookName, (input: JsonObject, run: HookRun) => string | HookReply>> = {
     "session-start-role": (input, run) => this.sessionStartRole(input, run),
     "session-start": (input, run) => this.sessionStart(input, run),
     "pre-tool-use": (input, run) => this.preToolUse(input, run),
@@ -106,6 +107,7 @@ export class HookTranslator {
     "user-prompt-submit": (input, run) => this.userPromptSubmit(input, run),
     stop: (input) => this.stop(input),
     "session-end": (input, run) => this.sessionEnd(input, run),
+    wake: (input) => this.wake(input),
   };
 
   constructor(
@@ -125,7 +127,8 @@ export class HookTranslator {
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model") };
     const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession, cleared: input.source === "clear" });
-    return addedText(answer.context);
+    const watched = sessionWakeFile({ projectDir, host: HOST_ID, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start });
+    return addedText(answer.context, "SessionStart", watched);
   }
 
   /** The role, its own text. Claude Code runs it beside the state's hook, so it only reads. */
@@ -277,6 +280,17 @@ export class HookTranslator {
     return "";
   }
 
+  /**
+   * The session's wake file changed: the messages it was not told of, on stderr with exit code 2, which
+   * starts a turn in an idle session. Nothing with none untold, so no turn starts, nor when the file was
+   * deleted, as a session's end does.
+   */
+  private wake(input: JsonObject): string | HookReply {
+    if (hostAgentIdOf(input) !== undefined || input.event === "unlink") return "";
+    const { context } = handleEvent({ type: "session-wake", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), budget: HOOK_TEXT_CAP, budgetUnit: "characters" });
+    return context === "" ? "" : { stdout: "", stderr: context, exitCode: 2 };
+  }
+
   /** The project a hook's input names; null when the input is no JSON. */
   projectOf(stdinText: string): string | null {
     try {
@@ -300,9 +314,9 @@ export class HookTranslator {
   /**
    * Turns Claude Code's hook input into the engine's event and the engine's answer into
    * Claude Code's hook output; `run` is what the command line read about the run. Returns the
-   * stdout text, empty when there is nothing to say, or throws on bad input.
+   * stdout text, empty when there is nothing to say, or the wake hook's reply; throws on bad input.
    */
-  answer(event: string, stdinText: string, run: HookRun): string {
+  answer(event: string, stdinText: string, run: HookRun): string | HookReply {
     const answer = Object.hasOwn(this.answers, event) ? this.answers[event as HookName] : undefined;
     if (!answer) throw new Error(`unknown hook event '${event}'`);
     const input: unknown = stdinText.trim() === "" ? {} : JSON.parse(stdinText);

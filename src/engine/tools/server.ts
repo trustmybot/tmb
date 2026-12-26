@@ -3,7 +3,7 @@
 import { type CallToolResult, CLIENT_CAPABILITIES_META_KEY, type ClientCapabilities, inputRequired, type InputRequiredResult, inputResponse, isInputRequiredResult, PROTOCOL_VERSION_META_KEY, ProtocolError, ProtocolErrorCode, Server, type ServerContext, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { ActivityProbe, CommandPlans, FormUi, ProjectConnections, QuestionUi, SessionNames } from "../session/index.ts";
+import type { ActivityProbe, CommandPlans, FormUi, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
 import { type LocalModelsFinder, type LocalSession, localRoleTools, type ModelAdvice, resumeOf, TOOL_CALL } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
@@ -214,6 +214,8 @@ export class ToolSession {
     private readonly sessionNames?: SessionNames,
     /** The plans of the commands that ask: the command line hands it doctor's. */
     private readonly commandPlans?: CommandPlans,
+    /** The commands that wake a host's idle session: the command line hands it the adapters'. */
+    private readonly sessionWakers?: SessionWakers,
     /** The host's forms, for a client that shows them: the command line hands it the adapter's. */
     private readonly formUi?: FormUi,
     /** Whether tool_call's description names the tools it reaches, for a host whose planner instruction has no room for them. */
@@ -329,6 +331,7 @@ export class ToolSession {
         activity: this.activity,
         connections: this.connections,
         sessionNames: this.sessionNames,
+        sessionWakers: this.sessionWakers,
         onPostQueued: () => void this.recordRead(),
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
@@ -586,6 +589,8 @@ export async function serveTools(options: {
   connections?: ProjectConnections;
   /** The names a host's sessions show, which the adapters read; none when not given. */
   sessionNames?: SessionNames;
+  /** The commands that wake a host's idle session, which the adapters give; none when not given. */
+  sessionWakers?: SessionWakers;
   /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
   onTmbFiles?: TmbFilesListener;
   /** Whether a local planner's tool_call names the tools it reaches in its description, as its host's instruction has no room for them. */
@@ -620,6 +625,7 @@ export async function serveTools(options: {
     options.connections,
     options.sessionNames,
     options.commandPlans,
+    options.sessionWakers,
     options.formUi,
     options.namesInToolCall,
   );
