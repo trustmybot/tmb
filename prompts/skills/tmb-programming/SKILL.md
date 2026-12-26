@@ -28,7 +28,7 @@ Beside the task's own checklist, copy this list into your working notes and tick
 #### Step 1: Read the brief
 Call MCP tool: `task_brief`
 Parameters: id (the `task_id=` line at the head of your prompt)
-Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: the code items first, then the tests to write, each part ending with its scope. Each gets a mark in Step 8. The planner set both scopes with the full context: keep to them, and never widen one yourself. Verify first that each is actionable: one that is unclear, or that no test could prove, you mark not done with why at Step 8 before you write any code, then report it.
+Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: the code items first, then the tests to write, each part ending with its scope. Each gets a mark in Step 8. The planner set both scopes with the full context: keep to them, and never widen one yourself. Verify first that each is actionable: one that is unclear, or that nothing could show is done, you mark not done with why at Step 8 before you write any code, then report it.
 
 #### Step 2: Find what already does part of the work
 Call MCP tool: `code_graph_find`
@@ -60,12 +60,12 @@ Before each commit, check the change against each row; a row it breaks is a chan
 ### Phase 3: After you code, before you close
 
 #### Step 5: Write the unit tests
-Write and change the tests the checklist names, and no others; a brief that names none leaves you one unit test or more for each success criterion, in the module it changes. Keep what a test needs beside it: a shared test helper changes only when the test scope names it, as a change to it reaches the tests of all its users. When a criterion's test passes, tick the criterion and keep the test's name as its proof. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path. Where a rule takes many inputs or orders, write a property-based test with the project's own library for it.
-When an existing test fails, decide which side is wrong before you touch either: a test asserting behaviour the spec changed is stale, so update it in this task; a test asserting behaviour the spec kept means your code is wrong.
+Write and change the tests the checklist names, and no others; where it says "Tests: none", none. Only a checklist with no tests part at all, as an older brief's, leaves them to you: one unit test or more for each success criterion, in the module it changes. Keep what a test needs beside it: a shared test helper changes only when the test scope names it, as a change to it reaches the tests of all its users. When a criterion's test passes, tick the criterion and keep the test's name as its proof. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path. Where a rule takes many inputs or orders, write a property-based test with the project's own library for it.
+When an existing test fails, decide which side is wrong before you touch either: a test asserting behaviour the spec changed is stale, so update it in this task when it is in the test scope, else raise it at Step 8; a test asserting behaviour the spec kept means your code is wrong.
 
 #### Step 6: Run the checks
 Run `<each check command from the brief>` in the brief's project folder, one by one, then Run `<the project's test command> <each test file the checklist names>`. Run no test outside the test scope.
-A pass exits 0. Fix every failure before you close. A failure from the environment, not the code (a dependency that does not resolve, a sandbox refusal), is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
+A pass exits 0. Fix every failure before you close; one whose fix lies outside your scopes you raise at Step 8. A failure from the environment, not the code (a dependency that does not resolve, a sandbox refusal), is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
 
 #### Step 7: Commit and check the callers
 Run `git -C <worktree> add -A` then `git -C <worktree> commit -m "<what changed>"`, the message in the project's own convention as `git log` shows it.
@@ -87,7 +87,7 @@ Wait for: its callers at every depth, nearest first, and the tests that cover th
 Call MCP tool: `task_close`
 Parameters: id (from Step 1), checklist (one entry per criterion: item, its number; done, true or false; note, one line: the test or output that proves it, or why it could not be finished)
 Wait for: the checks to pass and the task to land: fast-forward merged into the feature branch
-A refusal is yours: read it (see Troubleshooting), fix, commit and close again. Before you tick a scope item, compare `git diff --name-only <the brief's base commit>` with it. When the work needs a file or a test outside a scope, do not touch it: commit what is within, mark that scope's item not done, and name in the note what is needed and why. An item marked not done keeps the task in progress with your marks: report it to the planner, who answers or changes the spec, instead of closing again. Then report what changed, any file the close names outside the spec and why, and what you did not verify.
+A refusal is yours: read it (see Troubleshooting), fix, commit and close again. Before you tick a scope item, compare `git diff --name-only --relative <the brief's base commit>`, run in the project folder, with it. When the work needs a file or a test outside a scope, do not touch it: commit what is within, mark that scope's item not done, and name in the note what is needed and why. An item marked not done keeps the task in progress with your marks: report it to the planner, who answers or changes the spec, instead of closing again. Then report what changed, any file the close names outside the spec and why, and what you did not verify.
 
 ## Examples
 
@@ -96,8 +96,8 @@ User says: "Orders over $50 ship free" (the spec); the criterion is "an order ov
 Actions:
 1. `task_brief`, then `code_graph_find` "shipping cost" finds the shipping rule and its test file; `code_graph_duplicates` shows no second threshold helper.
 2. Change the threshold logic.
-3. Unit tests beside the existing ones: $50.01 ships free, $50.00 and $49.99 do not.
-4. Run the checks, commit, `code_graph_diff` shows the invoice calls the changed rule, whose behaviour changed, so `code_graph_symbol` on it; the invoice's test still passes, `task_close`.
+3. The unit tests the checklist names, beside the existing ones: $50.01 ships free, $50.00 and $49.99 do not.
+4. Run the checks, commit, `code_graph_diff` shows the invoice calls the changed rule, whose behaviour changed, so `code_graph_symbol` on it; the invoice's test, which the test scope names for that reason, still passes, `task_close`.
 Result: a comparison against the configured threshold, three tests that pin the boundary, and a close whose checklist names them as the criterion's proof.
 
 Example 2: a bug fix
@@ -109,7 +109,7 @@ Result: the failing-first test is the proof of the fix; no new export framework.
 
 Error: `` `<command>` exited <code>, so task <id> stays in progress. `` followed by the end of its output
 Cause: a test, the typecheck or the lint fails on the committed work.
-Solution: the refusal gives each check's command, exit code and output tail; `task_history` with your task id shows every close attempt. Fix the code or the stale test (Step 5), commit, close again. When the same approach has failed three times, stop and report what you tried.
+Solution: the refusal gives each check's command, exit code and output tail; `task_history` with your task id shows every close attempt. Fix the code or the stale test (Step 5), commit, close again; a fix outside your scopes you raise instead (Step 8). When the same approach has failed three times, stop and report what you tried.
 
 Error: `git could not rebase the task onto <branch> at <tip>: …`
 Cause: the feature branch changed the same lines since your task started; the rebase is undone.
@@ -117,4 +117,4 @@ Solution: settle the named files in your worktree, keeping both changes' intent,
 
 Error: a test fails and the code looks right
 Cause: the test may be stale, or the spec may be wrong.
-Solution: when the spec changed that behaviour, update the test in this task. When it did not, leave both and report which side you think is wrong, with the evidence.
+Solution: when the spec changed that behaviour, update the test when it is in the test scope, else raise it (Step 8). When it did not, leave both and report which side you think is wrong, with the evidence.
