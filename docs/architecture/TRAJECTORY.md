@@ -1562,7 +1562,7 @@ One row per pull request, made by the syncer (trustmybot/tmb#405), which links i
 | `lock_reason` | TEXT | nullable | As [`issues.lock_reason`](#issues) |
 | `commit_count`, `additions`, `deletions`, `changed_files` | INTEGER | nullable | How many commits it holds, how many lines it adds and removes, and how many files it changes. From the [batched ask](#the-remote-columns), as are the columns from `mergeable` to `commits_cut` below: NULL until it next asks for the pull request or a [backfill](#a-backfill-runs-only-on-the-users-yes) reads it, or when the remote does not give the field |
 | `mergeable`, `merge_state` | TEXT | nullable | Whether it can merge, and how it stands, in the remote's words in lowercase ([ENUMS.md](../contributing/ENUMS.md#canonical-enum-tables)). A snapshot of the last ask, not kept fresh between asks: GitHub works them out late and says `unknown` until then |
-| `in_merge_queue` | INTEGER | nullable | 1 while it waits in the merge queue, else 0 |
+| `in_merge_queue` | INTEGER | nullable | 1 while it waits in the merge queue, else 0, also once it ended. The queue is read only of an open one, so one that had ended before its first read keeps NULL |
 | `merge_queue_position` | INTEGER | nullable | Its place in the merge queue. NULL when it is in none |
 | `reactions` | TEXT | nullable | CHECK valid JSON when set. As [`issues.reactions`](#issues) |
 | `reviews_cut` | INTEGER | nullable | 1 when it has more reviews than the 50 newest, which are all one ask reads; else 0 |
