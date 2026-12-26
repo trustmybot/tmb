@@ -23,6 +23,12 @@ export function mergeValue(field: string, base: FieldValue | undefined, mine: Fi
   return isMergedField(field) && isNames(base) && isNames(mine) && isNames(theirs) ? { value: mergeNames(base, mine, theirs), isConflict: false } : null;
 }
 
+/** A merged value as the record would take it: `held`, the value there, where the merge changes nothing of it. */
+export function unlessHeld(field: MergedField, merged: Merged, held: FieldValue): Merged {
+  const isHeld = field === "body" ? normalBody(String(merged.value)) === normalBody(String(held)) : isSameMerged(field, merged.value, held);
+  return isHeld ? { value: held, isConflict: false } : merged;
+}
+
 /** Whether two values of a merged field say the same on the remote. */
 export function isSameMerged(field: MergedField, one: FieldValue, other: FieldValue): boolean {
   if (field === "body") return normalBody(bare(String(one))) === normalBody(bare(String(other)));

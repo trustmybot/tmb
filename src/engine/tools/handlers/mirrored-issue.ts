@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { type Actor, attributionColumns, attributionOf, type FieldValue, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, SYNCER, writeAttribution } from "../../record/index.ts";
 import { attributionOn, loginsOf, settingsByRepo } from "../../workspace/index.ts";
-import { isMergedField, isSameMerged, type Merged, type MergedField, mergeValue } from "./value-merge.ts";
+import { isMergedField, isSameMerged, type Merged, type MergedField, mergeValue, unlessHeld } from "./value-merge.ts";
 import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, wantedState, type WrittenValue } from "./common.ts";
 
 export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
@@ -104,6 +104,20 @@ export function followOwnWrite(store: Store, actor: Actor, issueId: string, { is
 
 /** The value a change replaces: with a token, the one the Human answered, else its base. */
 export const replacedBy = ({ base, theirs }: Pick<PendingChange, "base" | "theirs">): FieldValue | undefined => (theirs !== null && theirs.token !== null ? theirs.value : base);
+
+/**
+ * An edit typed over `given` as one made over `held`, the value the record has now. Where `given` is a change of the user's own that still
+ * waits, the edit is made over that change, which the record does not have yet, so it is put on `held` first. One in conflict, or a body git
+ * cannot merge, keeps the text as typed for `mine`, and `over` is the value it is then to replace.
+ */
+export function mergeTyped(store: Store, issueId: string, field: MergedField, { given, mine, held }: { given: FieldValue; mine: FieldValue; held: FieldValue }): Merged & { over: FieldValue } {
+  if (isSameMerged(field, given, held)) return { value: mine, isConflict: false, over: given };
+  const waiting = store.pendingChanges.live(issueId).findLast((change) => change.field === field && isSameMerged(field, change.value, given));
+  const under = waiting && replacedBy(waiting);
+  const shown = under === undefined ? { value: held, isConflict: false } : mergeValue(field, under, given, held);
+  const merged = shown === null || shown.isConflict ? null : mergeValue(field, given, mine, shown.value);
+  return { ...unlessHeld(field, merged ?? { value: mine, isConflict: true }, held), over: under ?? given };
+}
 
 /** The mark of a change that no run is sending any more. One whose run was killed before it sent anything has none: a send guards the value with the same mark. */
 export const sentUntil = (store: Store, { issueId, field, state, sendingUntil }: PendingChange): string | null =>

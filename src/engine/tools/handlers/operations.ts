@@ -3,6 +3,7 @@
 // whichever way a request came in.
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { Database } from "bun:sqlite";
 import { type FormAnswers, FormAnswerError, formIssueBody } from "../../feedback/index.ts";
 import { graphDbPath, listAreas, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
@@ -81,7 +82,8 @@ import { issueFormAtBase } from "./issue-forms.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { type EntryContext, readEntry, UNSIGNED_BODY, unsignedDecision } from "./decided-by.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
-import { notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
+import { mergeTyped, notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
+import { MERGED_FIELDS } from "./value-merge.ts";
 import { asSent, changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, labelsInPlay, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
@@ -124,6 +126,20 @@ function conflictRefusal(id: string, remote: string, conflicts: readonly FieldCo
     ].join("\n"),
     conflicts,
     pending,
+  );
+}
+
+/** The refusal of an edit of a local issue that changes what somebody else changed too since the value it was typed over. */
+function localConflictRefusal(id: string, conflicts: readonly FieldConflict[]): ConflictError {
+  const lines = conflicts.map(({ field, mine, theirs, changedAt }) => `- ${field}: yours is ${shownValue(mine)}; the issue's is ${shownValue(theirs)}, changed at ${changedAt}.`);
+  return new ConflictError(
+    [
+      `issue ${id} was not changed: it was changed since the value your edit was made from, in the same place, so nothing was written.`,
+      ...lines,
+      "To keep the issue's, change nothing. To keep yours, make the change again with the text shown as yours and base set to the issue's.",
+    ].join("\n"),
+    conflicts,
+    [],
   );
 }
 const ISSUE_ORDERS = ["id", "priority"] as const;
@@ -175,6 +191,8 @@ const LINKS_ITEM = {
 } as const;
 
 export type IssueLinkInput = { kind: IssueLinkKind; target: string; stage?: IssueLinkStage };
+/** The value that the new one of each field was edited from. */
+type EditBase = { body?: string; labels?: string[]; assignees?: string[] };
 export type IssueUpdateRequest = {
   id: string;
   state?: IssueState;
@@ -190,6 +208,7 @@ export type IssueUpdateRequest = {
   link?: IssueLinkInput[];
   unlink?: IssueLinkInput[];
   replace_remote?: Record<string, unknown>;
+  base?: EditBase;
   take_remote?: RemoteIssueField[];
 };
 
@@ -264,6 +283,17 @@ export const issueGetSchema: InputSchema = {
   additionalProperties: false,
 };
 
+const editBaseSchema: InputSchema = {
+  type: "object",
+  properties: {
+    body: { type: "string", description: "The body edited from." },
+    labels: { type: "array", description: "The labels edited from.", items: { type: "string" } },
+    assignees: { type: "array", description: "The assignees edited from.", items: { type: "string" } },
+  },
+  required: [],
+  additionalProperties: false,
+};
+
 export const issueUpdateSchema: InputSchema = {
   type: "object",
   properties: {
@@ -281,6 +311,7 @@ export const issueUpdateSchema: InputSchema = {
     link: { type: "array", description: "To add.", items: LINKS_ITEM },
     unlink: { type: "array", description: "To remove.", items: UNLINKS_ITEM },
     replace_remote: { type: "object", description: "The user's only, for a mirrored issue: each field in conflict, with the token its refusal gave.", additionalProperties: { type: "string" } },
+    base: { type: "object", description: "The user's only: for each of body, labels and assignees set here, the value it was edited from. What changed since is merged in.", additionalProperties: { type: ["string", "array"] } },
     take_remote: { type: "array", description: "The user's only, for a mirrored issue: the fields whose pending change is dropped, so GitHub's value stays.", items: { type: "string", enum: SENT_FIELDS }, minItems: 1 },
   },
   required: ["id"],
@@ -675,20 +706,23 @@ export class IssueService {
       throw new HandlerError("invalid_input", `issue_update needs at least one of ${UPDATABLE.join(", ")}`);
     }
     const resolveLinks = (links: IssueLinkInput[] | undefined) => links?.map((link) => ({ ...link, target: resolveIssueRef(this.store, link.target) }));
+    this.checkBase(named);
     const request: IssueUpdateRequest = { ...named, id: resolveIssueRef(this.store, named.id), link: resolveLinks(named.link), unlink: resolveLinks(named.unlink) };
-    const current = this.requireIssue(request.id);
+    // Read as one, so the value an edit is merged with is the one its row says it replaces.
+    const { current, row } = this.store.transaction(() => ({ current: this.requireIssue(request.id), row: this.store.mirror.rowOf("issue", request.id) }));
     /** When the Human asked for all this call names: read once, so that what is kept of it is known as one act. */
     const askedAt = new Date().toISOString();
     if (request.repo !== undefined) this.refuseOtherRepo(current, request.repo);
-    const row = this.store.mirror.rowOf("issue", request.id);
     const mirrored = row !== null && row.remote_id !== null ? row : null;
     // A mirrored issue's line is read as it is sent and answered (mirrored-issue.ts).
     const entry = mirrored === null && request.body !== undefined ? readEntry(this.store, this.actor, "issue's body", request.body, this.entryContext) : null;
+    if (entry !== null) request.body = entry.text;
+    const over = this.mergeEdits(request, current, mirrored);
     let list: LabelList | undefined;
     const listInForce = () => (list ??= this.labelList({ id: current.repoId }));
     const wanted: IssueChanges = {
       title: request.title,
-      body: entry?.text ?? request.body,
+      body: request.body,
       milestone: request.milestone === undefined ? undefined : noneIfBlank(request.milestone),
       priority: request.priority === undefined ? undefined : noneIfBlank(request.priority),
       type: request.type === undefined ? undefined : noneIfBlank(request.type),
@@ -764,12 +798,16 @@ export class IssueService {
       for (const link of unlinks) this.store.unlinkIssues(current.id, link.kind, link.target, this.actor);
     };
     if (mirrored === null) {
-      recordWrite(() =>
+      const isMoved = recordWrite(() =>
         this.store.transaction(() => {
+          const now = this.requireIssue(current.id);
+          if (MERGED_FIELDS.some((field) => request.base?.[field] !== undefined && !isDeepStrictEqual(now[field], current[field]))) return true;
           if (Object.keys(changes).length > 0) this.store.updateIssue(this.actor, current.id, changes);
           writeLinks();
+          return false;
         }),
       );
+      if (isMoved) return this.applyUpdate(input);
       await this.closeIfSettled(current, request, changes);
       return { issue: this.requireIssue(current.id), changed, unsigned };
     }
@@ -807,7 +845,7 @@ export class IssueService {
       const status = changes.state === undefined && changes.status === undefined ? undefined : request.status;
       let answered: Awaited<ReturnType<typeof this.updateMirrored>>;
       try {
-        answered = await this.updateMirrored(mirrored, changes, status, linksChanged, request.replace_remote, { changes: takenBack, back }, request, askedAt);
+        answered = await this.updateMirrored(mirrored, changes, status, linksChanged, { tokens: request.replace_remote, over }, { changes: takenBack, back }, request, askedAt);
       } finally {
         // The remote may have taken the body and not another field of the call, which then is refused.
         await this.closeIfSettled(current, request, changes);
@@ -837,6 +875,38 @@ export class IssueService {
       }),
     );
     return { issue: this.requireIssue(current.id), changed, dropped };
+  }
+
+  /** Refuses a `base` that is not the user's, or that names a field this call does not edit from it. */
+  private checkBase({ base, replace_remote: tokens, ...request }: IssueUpdateRequest): void {
+    if (base === undefined) return;
+    if (this.actor.kind === "agent") throw new HandlerError("refused", "only the user's edit names the value it was made from, so base is not an agent's to pass; nothing was written.");
+    validateInput<EditBase>("issue_update's base", editBaseSchema, base);
+    const given = MERGED_FIELDS.filter((field) => base[field] !== undefined);
+    const unedited = given.filter((field) => request[field] === undefined);
+    if (unedited.length > 0) throw new HandlerError("invalid_input", `base names the value a new ${unedited.join(", ")} was edited from, so pass the new value in the same call. Nothing was written.`);
+    const answered = given.filter((field) => tokens?.[field] !== undefined);
+    if (answered.length > 0) throw new HandlerError("invalid_input", `the token in replace_remote already says which ${answered.join(", ")} the change replaces, so pass no base for it. Nothing was written.`);
+  }
+
+  /**
+   * Makes each edit of `request` that names its `base` one over the value the record holds, merged with what changed since. An edit in
+   * conflict refuses a local issue's call; a mirrored issue's stays as typed, and the answer holds the value it is made over.
+   */
+  private mergeEdits(request: IssueUpdateRequest, current: Issue, mirrored: MirroredRow | null): EditBase {
+    const over: EditBase = {};
+    const conflicts: FieldConflict[] = [];
+    for (const field of MERGED_FIELDS) {
+      const given = request.base?.[field];
+      if (given === undefined) continue;
+      const held = current[field];
+      const { value, isConflict, over: replaced } = mergeTyped(this.store, current.id, field, { given, mine: request[field]!, held });
+      if (!isConflict) Object.assign(request, { [field]: value });
+      else if (mirrored !== null) Object.assign(over, { [field]: replaced });
+      else conflicts.push({ field, mine: value, theirs: held, changedAt: this.store.history(current.id).findLast(({ data }) => field in data)?.at ?? current.updatedAt, changedBy: null });
+    }
+    if (conflicts.length > 0) throw localConflictRefusal(current.id, conflicts);
+    return over;
   }
 
   /** Whether a priority the issue shows already is not the one GitHub had at the last read: one set in tmb before the issue was mirrored never went there. False where tmb writes no fields to it. */
@@ -1033,7 +1103,7 @@ export class IssueService {
    * the remote did not take is refused and leaves the record as it was. `linksPending` says the
    * caller writes links after this, so a refusal raised once the remote took the write can say they were not written.
    * The writer compares each edited field with what the record holds of it, so a value on the remote the record has not
-   * read is replaced only when `replaceRemote` holds its token; else the change is refused whole as a conflict, and kept until the
+   * read is replaced only when `given.tokens` holds its token; else the change is refused whole as a conflict, and kept until the
    * Human answers. A change the remote could not take now is kept too (pending-changes.ts), and the answer holds each field that waits so:
    * all of them, or the priority alone, whose write is its own and comes last. `earlier` holds
    * the pending changes the same call takes back, and as `back` the values it sets back while a change of them is on its way: settled, and kept, before the remote is asked, so no other process sends one meanwhile, and
@@ -1045,7 +1115,7 @@ export class IssueService {
     changes: IssueChanges,
     wantedStatus: IssueStatus | undefined,
     linksPending: boolean,
-    replaceRemote: Record<string, unknown> | undefined,
+    given: { tokens: Record<string, unknown> | undefined; over: EditBase },
     earlier: { changes: readonly PendingChange[]; back: RemoteIssueEdit },
     named: Pick<IssueUpdateRequest, "state" | "status">,
     askedAt: string,
@@ -1079,7 +1149,7 @@ export class IssueService {
     const begun = this.store.transaction(() => {
       dropped = [takeBack(this.store, this.actor, earlier.changes)].filter((said) => said !== null);
       setBack(this.store, this.actor, row, earlier.back, askedAt);
-      return humanEdit(this.store, this.actor, row, typed, replaceRemote, askedAt, wantedState(named));
+      return humanEdit(this.store, this.actor, row, typed, given.tokens, askedAt, wantedState(named), given.over);
     });
     const answer = await this.remoteIssues!(begun.target, changes.body === undefined ? typed : { ...typed, body: sentBody(this.store, row, changes.body) }, checkEdit(begun));
     const asked = asSent(begun);

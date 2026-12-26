@@ -6,8 +6,9 @@ export { HandlerError, type HandlerErrorCode } from "../platform/index.ts";
 /**
  * One field of a change that would replace a value on the remote the person was not shown: the value asked for, the remote's, each a state
  * with its status under the field `state`, when it was set and by which login, null when the remote names none, and the token that replaces that value.
+ * A local issue's has no login and no token: `theirs` is then what the record holds, and is passed as the `base` of the edit that replaces it.
  */
-export type FieldConflict = { field: string; mine: FieldValue; theirs: FieldValue; changedAt: string; changedBy: string | null; token: string };
+export type FieldConflict = { field: string; mine: FieldValue; theirs: FieldValue; changedAt: string; changedBy: string | null; token?: string };
 
 /** A change that waits for the remote or for the Human, as an answer gives it: a milestone by its title, a state with its status under the field `state`, and `token` to replace `theirs` with. */
 export type ShownPendingChange = {

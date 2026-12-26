@@ -335,14 +335,15 @@ export function nameShownState(store: Store, actor: Actor, row: MirroredRow, nam
 /**
  * An edit made now, in the record before GitHub is asked. `given` holds the tokens of the values it replaces, by field, the state's under
  * `state` or `status`; a change made with one keeps the value it stands for as the one to replace (`answeredValue`). `named` is the
- * state with its status the call names, also where the issue shows it already, which is no edit (`nameShownState`).
+ * state with its status the call names, also where the issue shows it already, which is no edit (`nameShownState`). `over` holds the older
+ * value of each field whose edit is in conflict with the record's, so the comparison with GitHub finds that conflict too.
  */
-export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, given: Readonly<Record<string, unknown>> | undefined, askedAt: string, named?: StateWithStatus): HumanEdit {
+export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, given: Readonly<Record<string, unknown>> | undefined, askedAt: string, named?: StateWithStatus, over: RemoteIssueBase = {}): HumanEdit {
   return store.transaction(() => {
     const shown = given && Object.fromEntries(Object.entries(given).map(([field, token]) => [changeField(field), token]));
     const values = valuesOf(edit);
     const earlier = new Map(store.pendingChanges.outstanding(row.id).map(({ field, theirs }) => [field, theirs]));
-    const base = recordBase(store, row, values.keys());
+    const base = { ...recordBase(store, row, values.keys()), ...(readAt(row) === null ? {} : over) };
     // The guards that are over go before the edit leaves a live change behind.
     store.remoteGuards.endRead(row.id);
     const changes = [...values].map(([field, value]) => {
