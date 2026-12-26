@@ -490,6 +490,7 @@ describe("with gh signed in as a login the account setting does not name", () =>
     await syncLater();
     expect(users()).toBe(0);
     push("issues", "notes");
+    for (const id of ids) await edit(id, { body: "Asked for again" });
     await tool("issue_note", { issue_id: ids[0]!, kind: "note", body: "A thought" });
     await syncLater();
     expect([github.issues.length, github.comments.length, users()]).toEqual([2, 1, 1]);
