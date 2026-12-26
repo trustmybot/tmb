@@ -1,6 +1,6 @@
 // A run of `tmb role start` that the user's own API key pays for (ADAPTERS.md, "A role on the user's own API key"): the
 // proof that the key pays, and, for a host that has no limit for money, the prices its limit needs and the watch that keeps it.
-import type { ApiKeyRule, HostRunReader, PaidUse, SpendingWatch } from "../../adapters/index.ts";
+import type { ApiKeyRule, HostRunReader, PaidUse, SessionLook, SpendingWatch } from "../../adapters/index.ts";
 import { type HostRunReading, openProjectStore, type PriceRow, pricesModel, runningName, spentOf } from "../../engine/index.ts";
 import { copyPrices, type CopyPricesOptions } from "../../syncer/index.ts";
 
@@ -9,7 +9,7 @@ export type PaidStop = { readonly cause: "failed" | "max_budget"; readonly detai
 
 /** How often a run's spending is read while it goes on. */
 export const WATCH_EVERY_MS = 1_000;
-/** How long a session may go on with no file that says who serves it: until there is one, its limit sees nothing. */
+/** How long a run may go on while tmb can read no session of it that says who serves it: its limit then sees nothing. */
 const UNSEEN_MAX_MS = 60_000;
 
 const COPY_TRIES = 3;
@@ -76,6 +76,7 @@ type PaidRunParts = {
   readonly reader: HostRunReader;
   /** When the run began, for one that goes on with an earlier one's session. */
   readonly since?: string;
+  /** A clock in milliseconds that never goes back. */
   readonly now?: () => number;
 };
 
@@ -83,13 +84,16 @@ type PaidRunParts = {
 export class PaidRun {
   private stop: PaidStop | undefined;
   private use: PaidUse = { provider: null, cost: null };
-  private readUse: (() => PaidUse | null) | undefined;
+  private readUse: (() => SessionLook) | undefined;
   private prices: PriceRow[] = [];
-  private unseenSince: number | undefined;
+  /** Whether the last look could read a session that names who serves it. */
+  private isSeen = false;
+  /** When it last could, or the run's first tick. */
+  private seenAt: number | undefined;
   private readonly now: () => number;
 
   constructor(private readonly parts: PaidRunParts) {
-    this.now = parts.now ?? Date.now;
+    this.now = parts.now ?? (() => performance.now());
   }
 
   /** After each line of the host's output: the sign-in it named. */
@@ -102,14 +106,13 @@ export class PaidRun {
 
   /** Every WATCH_EVERY_MS: who serves the session, and what the run has used of its limit. */
   onTick(): PaidStop | undefined {
-    const { rule, host, maxUsd } = this.parts;
+    const { rule, maxUsd } = this.parts;
     if (rule.spending === undefined || this.stop !== undefined) return this.stop;
     const isNew = this.readSession();
-    if (this.use.provider === null) {
-      if (this.readUse === undefined) return undefined;
-      this.unseenSince ??= this.now();
-      return this.now() - this.unseenSince < UNSEEN_MAX_MS ? undefined : (this.stop = failed(`${host} keeps no session file that names who serves the run, so nothing could keep its limit and tmb ended it`));
-    }
+    const now = this.now();
+    this.seenAt ??= now;
+    if (!this.isSeen) return now - this.seenAt < UNSEEN_MAX_MS ? undefined : (this.stop = failed(`${this.whyUnseen()}, so nothing could keep its limit and tmb ended it`));
+    this.seenAt = now;
     if (!isNew) return undefined;
     this.stop = this.otherProvider();
     if (this.stop !== undefined) return this.stop;
@@ -123,28 +126,44 @@ export class PaidRun {
     const { rule, host, reader } = this.parts;
     if (this.stop?.cause === "failed") return this.stop;
     if (rule.spending !== undefined) this.readSession();
+    if (exitCode !== 0 && this.stop !== undefined) return this.atLimit(this.stop);
     const other = this.otherProvider();
     if (other !== undefined) return other;
-    if (report.error !== null && rule.refusesKey?.(report.error)) return failed(`${rule.spending?.vendor ?? host} refused the key in ${rule.variable}, so the run ended, and no other sign-in paid for it; set a key that works and start again`);
-    if (exitCode === 0) {
-      if (rule.source !== undefined && reader.apiKeySource?.() === undefined) return failed(`${host} did not say how it signed in, so nothing shows that it used the key in ${rule.variable}`);
-      if (rule.spending !== undefined && this.use.provider === null) return failed(`${host} left no session file that names who served the run, so nothing shows that it used the key in ${rule.variable}`);
-      return undefined;
+    if (rule.spending !== undefined && !this.isSeen) {
+      const unproven = this.use.provider === null ? `, and nothing shows that it used the key in ${rule.variable}` : "";
+      return failed(`${this.whyUnseen()}, so tmb could not see what it used${unproven}${report.error === null ? "" : `; ${host} reported: ${report.error}`}`);
     }
-    if (this.stop === undefined || rule.spending === undefined) return undefined;
-    const spent = this.spent(rule.spending);
-    return "usd" in spent ? this.overLimit(spent.usd) : this.stop;
+    if (report.error !== null && rule.refusesKey?.(report.error)) return failed(`${rule.spending?.vendor ?? host} refused the key in ${rule.variable}, so the run ended, and no other sign-in paid for it; set a key that works and start again`);
+    if (exitCode === 0 && rule.source !== undefined && reader.apiKeySource?.() === undefined) return failed(`${host} did not say how it signed in, so nothing shows that it used the key in ${rule.variable}`);
+    return undefined;
   }
 
-  /** Reads the session where it changed; false when it did not, or the host named none yet. */
+  /** Why the run was ended at its limit, `stop`, with what it had used by its end where the session still shows it. */
+  private atLimit(stop: PaidStop): PaidStop {
+    const { spending } = this.parts.rule;
+    if (spending === undefined || !this.isSeen) return stop;
+    const spent = this.spent(spending);
+    return "usd" in spent ? this.overLimit(spent.usd) : stop;
+  }
+
+  /** Why tmb cannot see the run's use, to go before what follows from it. */
+  private whyUnseen(): string {
+    const { host } = this.parts;
+    if (this.readUse === undefined) return `${host} named no session of the run`;
+    if (this.use.provider === null) return `${host} left no session file that names who served the run`;
+    return `the session file ${host} kept of the run is gone or cannot be read`;
+  }
+
+  /** Looks at the session; false when it is as the last look left it, cannot be read, or the host named none yet. */
   private readSession(): boolean {
     const { rule, reader, since } = this.parts;
     const id = reader.hostSessionId?.() ?? null;
     if (this.readUse === undefined && id !== null) this.readUse = rule.spending?.watch(id, since);
-    const use = this.readUse?.() ?? null;
-    if (use === null) return false;
-    this.use = use;
-    return true;
+    const look = this.readUse?.() ?? null;
+    const isNew = look !== null && look !== "unchanged";
+    if (isNew) this.use = look;
+    this.isSeen = look !== null && this.use.provider !== null;
+    return isNew;
   }
 
   private otherProvider(): PaidStop | undefined {

@@ -41,7 +41,7 @@ const newThread = () => (thread = `0198c0de-0000-7000-8000-${String((threads += 
 
 type Response = { input: number; model?: string; waitMs?: number };
 /** What the stand-in does: the responses it uses tokens for, one after another, then its last events and its end. */
-type Behaviour = { responses?: Response[]; provider?: string; keepsNoFile?: true; hangs?: true; say?: object[]; stderr?: string; exitCode?: number; calls?: { name: string; args: Record<string, unknown> }[] };
+type Behaviour = { responses?: Response[]; provider?: string; keepsNoFile?: true; losesFile?: true; hangs?: true; say?: object[]; stderr?: string; exitCode?: number; calls?: { name: string; args: Record<string, unknown> }[] };
 type Seen = { args: string[]; env: Record<string, string> };
 
 const seenFile = () => path.join(project, "seen.json");
@@ -55,10 +55,10 @@ function standIn(behaviour: Behaviour): string {
     bin,
     "codex.ts",
     `import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { askToolServer } from ${JSON.stringify(path.join(REPO_ROOT, "tests/lib/tool-server.ts"))};
-const { responses = [], provider, keepsNoFile, hangs, say = [], stderr = "", exitCode = 0, calls = [] } = ${JSON.stringify(behaviour)};
+const { responses = [], provider, keepsNoFile, losesFile, hangs, say = [], stderr = "", exitCode = 0, calls = [] } = ${JSON.stringify(behaviour)};
 process.on("SIGTERM", () => process.exit(1));
 const args = process.argv.slice(2);
 const cwd = process.cwd();
@@ -89,6 +89,7 @@ for (const { input: more, model = asked, waitMs = 0 } of responses) {
   write("event_msg", { type: "token_count", info: { total_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: 0 }, last_token_usage: { input_tokens: more } } });
   await Bun.sleep(waitMs);
 }
+if (losesFile) rmSync(file);
 if (hangs) await Bun.sleep(50_000);
 for (const line of say) out(line);
 if (exitCode === 0) {
@@ -229,6 +230,17 @@ describe.skipIf(process.platform === "win32")("a role on Codex on the user's own
     const unseen = await start(worker(), { keepsNoFile: true });
     expect(unseen).toMatchObject({ status: 1, stdout: "" });
     expect(only(unseen.stderr)).toContain("Codex left no session file that names who served the run");
+  });
+
+  test("whose session file is gone at its end is recorded as failed at any exit code, with what Codex reported", async () => {
+    const why = "the session file Codex kept of the run is gone or cannot be read, so tmb could not see what it used";
+    const well = await start(worker(), { responses: [{ input: 10, waitMs: 1_500 }], losesFile: true });
+    expect(well).toEqual({ status: 1, stdout: "", stderr: `tmb role start: ${why}\n` });
+    expect(lastRun()).toMatchObject({ outcome: "stopped", stopCause: "failed", stopDetail: why });
+
+    const badly = await start(worker(), { responses: [{ input: 10, waitMs: 1_500 }], losesFile: true, say: [{ type: "turn.failed", error: { message: "stream disconnected" } }], exitCode: 1 });
+    expect(badly).toEqual({ status: 1, stdout: "", stderr: `tmb role start: ${why}; Codex reported: stream disconnected\n` });
+    expect(lastRun()).toMatchObject({ stopCause: "failed", stopDetail: `${why}; Codex reported: stream disconnected` });
   });
 
   test("that reaches its limit is ended and recorded as max_budget with the amount it reached", async () => {

@@ -1,10 +1,10 @@
 // What a Codex rollout file holds that tmb records: the model and effort of the last turn_context, the provider,
 // the session's token total from the last token_count with a total, and the model's tool calls. A rollout
 // is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import type { ModelUsage, SessionReading } from "../../engine/index.ts";
 import { isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
-import type { PaidUse } from "../host-adapter.ts";
+import type { SessionLook } from "../host-adapter.ts";
 import { rolloutOf } from "./activity.ts";
 import { API_RUN } from "./host.ts";
 
@@ -177,27 +177,36 @@ export function readRollout(file: string | undefined | null, since?: string): Ro
   }
 }
 
-/** What changes with each write of `file`; null when it cannot be read. */
-function versionOf(file: string): string | null {
+/** What is at `file` when it is another version than `seen`, a version changing with each write; null when it cannot be read. */
+function newerThan(seen: string | undefined, file: string): { version: string; rollout: string } | "unchanged" | null {
+  let opened: number | undefined;
   try {
-    const { size, mtimeMs } = statSync(file);
-    return `${size} ${mtimeMs}`;
+    // Opened at each look, as a file that lost its read permission still has the same size and time.
+    opened = openSync(file, "r");
+    const { size, mtimeMs } = fstatSync(opened);
+    const version = `${size} ${mtimeMs}`;
+    return version === seen ? "unchanged" : { version, rollout: readFileSync(opened, "utf8") };
   } catch {
     return null;
+  } finally {
+    if (opened !== undefined) closeSync(opened);
   }
 }
 
-/** Watches the rollout of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on, or null while the file is not there or is as the last call left it. */
-export function watchThread(threadId: string, since?: string): () => PaidUse | null {
+/** Watches the rollout of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on. A rollout that is gone is looked up again, as Codex may have moved it. */
+export function watchThread(threadId: string, since?: string): () => SessionLook {
   let file: string | null = null;
   let seen: string | undefined;
+  const look = () => (file === null ? null : newerThan(seen, file));
   return () => {
-    file ??= rolloutOf(threadId);
-    const version = file === null ? null : versionOf(file);
-    if (version === null) return null;
-    if (version === seen) return null;
-    seen = version;
-    const { providerId, usage } = readRollout(file, since);
+    let found = look();
+    if (found === null) {
+      file = rolloutOf(threadId);
+      found = look();
+    }
+    if (found === null || found === "unchanged") return found;
+    seen = found.version;
+    const { providerId, usage } = readingOfRollout(found.rollout, since);
     return { provider: providerId, cost: usage };
   };
 }

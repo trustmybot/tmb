@@ -38,6 +38,19 @@ describe("withoutApiKey", () => {
     ["another masked sk-0th***9999", `another masked ${hidden}`],
   ])("hides the key, a piece of it and another key's form: %p", (text, shown) => expect(withoutApiKey(text, KEY)).toBe(shown));
 
+  const CLAUDE_KEY = `sk-ant-api03-${"MadeUp0nly4Tests".repeat(4)}WxYz`;
+  test.each([
+    [KEY, "branch task-proj-list, task-proj-..., disk-proj-**bold** and the sk-proj- prefix"],
+    [KEY, "my-sk-learn-Fork-2026-plan and fix_sk-proj-listing-page"],
+    [CLAUDE_KEY, "the sk-ant-api03- prefix, then sk-ant-api03-... and task-ant-api03-list"],
+  ])("shows ordinary text that holds only the public prefix of %p as written", (key, text) => expect(withoutApiKey(text, key)).toBe(text));
+
+  test.each([KEY, CLAUDE_KEY])("hides a whole, masked or partial %p with the prefix beside it", (key) => {
+    const prefix = key.slice(0, key.indexOf("MadeUp"));
+    const forms = [key, `${prefix}***WxYz`, `${prefix}Mad...WxYz`, `${prefix}Mad...`, key.slice(0, prefix.length + 8), key.slice(3, prefix.length + 12), key.slice(prefix.length + 5, prefix.length + 13)];
+    for (const form of forms) expect(withoutApiKey(`a "${form}" b`, key)).toBe(`a "${hidden}" b`);
+  });
+
   test("hides a key of no known form by its value alone, masked too", () => {
     expect(withoutApiKey(`${MADE_UP} and made-up-****only`, MADE_UP)).toBe(`${hidden} and ${hidden}`);
   });

@@ -1,10 +1,11 @@
 // The reader of a Codex rollout: model, effort, token total and tool calls, from fixture files in a temp folder.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readRollout, totalBefore } from "../../../../src/adapters/codex/rollout.ts";
+import { readRollout, totalBefore, watchThread } from "../../../../src/adapters/codex/rollout.ts";
 import type { UsagePart } from "../../../../src/engine/index.ts";
+import { isolateCodexHome } from "../../../lib/codex-home.ts";
 
 setDefaultTimeout(30_000);
 
@@ -195,5 +196,63 @@ describe("the part of a resumed thread's rollout from a time on", () => {
     expect(totalBefore(rollout(FIRST[0]!, totals("11:00:04", 30, 2)), SINCE)).toEqual({});
     expect(totalBefore(path.join(folder, "absent.jsonl"), SINCE)).toBeNull();
     expect(totalBefore(null, SINCE)).toBeNull();
+  });
+});
+
+describe("watchThread", () => {
+  isolateCodexHome();
+  const THREAD = "0198c0de-0000-7000-8000-000000000001";
+  const fileOn = (day: string) => path.join(process.env.CODEX_HOME!, "sessions", "2026", "12", day, `rollout-2026-12-26T10-00-00-${THREAD}.jsonl`);
+  const write = (file: string, provider = "p") => {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `${JSON.stringify({ type: "session_meta", payload: { id: THREAD, model_provider: provider } })}\n`);
+  };
+  /** A watch whose every look lists the sessions folder anew, as a listing is kept until the running code yields. */
+  function watched() {
+    const look = watchThread(THREAD);
+    return async () => {
+      await Bun.sleep(0);
+      return look();
+    };
+  }
+
+  test("gives nothing before the file is there, then its provider once, then unchanged until the next write", async () => {
+    const look = watched();
+    expect(await look()).toBeNull();
+    write(fileOn("26"));
+    expect(await look()).toEqual({ provider: "p", cost: null });
+    expect(await look()).toBe("unchanged");
+    expect(await look()).toBe("unchanged");
+    write(fileOn("26"), "another");
+    expect(await look()).toEqual({ provider: "another", cost: null });
+  });
+
+  test.each([
+    ["deleted", (file: string) => rmSync(file), true],
+    ["replaced by a folder", (file: string) => (rmSync(file), mkdirSync(file)), true],
+    ["made unreadable", (file: string) => chmodSync(file, 0o000), process.platform !== "win32" && process.getuid?.() !== 0],
+  ] as const)("tells a file that is %s from an unchanged one, and reads it when it is back", async (_how, lose, runs) => {
+    if (!runs) return;
+    const file = fileOn("26");
+    write(file);
+    const look = watched();
+    await look();
+    lose(file);
+    expect(await look()).toBeNull();
+    expect(await look()).toBeNull();
+    rmSync(file, { recursive: true, force: true });
+    write(file, "back");
+    expect(await look()).toEqual({ provider: "back", cost: null });
+  });
+
+  test("follows a file that moved", async () => {
+    write(fileOn("26"));
+    const look = watched();
+    await look();
+    mkdirSync(path.dirname(fileOn("27")), { recursive: true });
+    renameSync(fileOn("26"), fileOn("27"));
+    expect(await look()).toBe("unchanged");
+    write(fileOn("27"), "another");
+    expect(await look()).toEqual({ provider: "another", cost: null });
   });
 });

@@ -51,14 +51,17 @@ export type HostRunReader = {
 /** What a paid run's own session shows so far: the host's id of the provider that serves it, null when it names none, and the run's use. */
 export type PaidUse = { readonly provider: string | null; readonly cost: ModelUsage[] | null };
 
+/** What one look at a paid run's session gives: its use, that nothing changed since the last look, or null when it cannot be read. */
+export type SessionLook = PaidUse | "unchanged" | null;
+
 /** How tmb keeps the limit of a paid run on a host that has none for money, and learns who pays there: from the host's file of the session, while the run goes on. */
 export type SpendingWatch = {
   /** The provider the record names for such a run, at whose list prices its use is counted. */
   readonly provider: string;
   /** That provider's name, for a message. */
   readonly vendor: string;
-  /** Watches the session `hostSessionId`, counting its use from `since` on when it is given: each call reads it, or gives null when nothing changed since the last. Never throws. */
-  readonly watch: (hostSessionId: string, since?: string) => () => PaidUse | null;
+  /** Watches the session `hostSessionId`, counting its use from `since` on when it is given: each call looks at it once. Never throws. */
+  readonly watch: (hostSessionId: string, since?: string) => () => SessionLook;
 };
 
 /**

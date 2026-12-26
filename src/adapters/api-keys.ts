@@ -26,13 +26,19 @@ export function takeApiKeys(env: NodeJS.ProcessEnv, adapters: readonly HostAdapt
 
 /** What stands in a paid run's output for the key it was given, or a piece of it. */
 const HIDDEN_KEY = "<API key>";
-/** The shortest piece of a key that is taken out where no mask stands beside it. */
+/** The kinds of OpenAI key that a key's prefix names. */
+const OPENAI_KINDS = ["proj", "svcacct", "admin", "None"];
+/** What a vendor's keys open with, the longest first: public, so it is no piece of a key by itself. */
+const PUBLIC_PREFIXES = ["sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-", ...OPENAI_KINDS.map((kind) => `sk-${kind}-`), "sk-"];
+/** The shortest piece of a key's secret part that is taken out where no mask stands beside it. */
 const PIECE = 8;
 /** The shortest piece that shows a mask beside it to be the key's. */
 const MASKED_PIECE = 3;
 const MASK = /(?:\*|•|…|\\u2026|\\u2022){3,}|…|\\u2026|\.{3,}/gu;
-/** An OpenAI key, whole or masked. After an escape such as \n, whose letter is no part of the key. A name such as sk-learn-utils has no digit and no capital. */
-const KEY_SHAPE = /(?:(?<![A-Za-z0-9])|(?<=\\[bfnrt]))sk-(?:[\w-]{0,300}(?:\*{3,}|•+|…|\\u2026)[\w*•…-]*|(?:proj|svcacct|admin|None)-[\w-]{8,}|(?=[\w-]{0,300}[0-9A-Z])[\w-]{16,})/gu;
+/** An OpenAI key, whole or masked, at the start of a word or after an escape such as \n, whose letter is no part of the key. A name such as sk-learn-utils has no digit and no capital. */
+const KEY_SHAPE = new RegExp(String.raw`(?:(?<![\w-])|(?<=\\[bfnrt]))sk-(?:[\w-]{0,300}(?:\*{3,}|•+|…|\\u2026)[\w*•…-]*|(?:${OPENAI_KINDS.join("|")})-[\w-]{8,}|(?=[\w-]{0,300}[0-9A-Z])[\w-]{16,})`, "gu");
+
+const publicPrefixOf = (key: string): string => PUBLIC_PREFIXES.find((prefix) => key.startsWith(prefix)) ?? "";
 
 /** The length of the longest start of `key` that ends `before`. */
 function startShown(before: string, key: string): number {
@@ -46,32 +52,42 @@ function endShown(after: string, key: string): number {
   return 0;
 }
 
+/** The length of the longest end of `prefix` that ends `before`. */
+function prefixShown(before: string, prefix: string): number {
+  for (let length = prefix.length; length > 0; length -= 1) if (before.endsWith(prefix.slice(-length))) return length;
+  return 0;
+}
+
 /** `text` with each masked form of `key`, its first or last characters beside a mask, hidden. */
 function withoutMasked(text: string, key: string): string {
+  const publicLength = publicPrefixOf(key).length;
   let out = "";
   let done = 0;
   for (const { index, 0: mask } of text.matchAll(MASK)) {
     const end = index + mask.length;
     const start = startShown(text.slice(Math.max(done, index - key.length), index), key);
     const rest = endShown(text.slice(end, end + key.length), key);
-    if (Math.max(start, rest) < MASKED_PIECE) continue;
+    if (Math.max(start - publicLength, rest) < MASKED_PIECE) continue;
     out += text.slice(done, index - start) + HIDDEN_KEY;
     done = end + rest;
   }
   return out + text.slice(done);
 }
 
-/** `text` with every piece of `key` of PIECE characters or more hidden. */
+/** `text` with every piece of `key`'s secret part of PIECE characters or more hidden, and the public prefix where it stands before one. */
 function withoutPieces(text: string, key: string): string {
+  const prefix = publicPrefixOf(key);
+  const secret = key.slice(prefix.length);
   const pieces = new Set<string>();
-  for (let at = 0; at + PIECE <= key.length; at += 1) pieces.add(key.slice(at, at + PIECE));
+  for (let at = 0; at + PIECE <= secret.length; at += 1) pieces.add(secret.slice(at, at + PIECE));
   let out = "";
   let done = 0;
   for (let at = 0; at + PIECE <= text.length; at += 1) {
     if (!pieces.has(text.slice(at, at + PIECE))) continue;
     let end = at + PIECE;
     while (end < text.length && pieces.has(text.slice(end - PIECE + 1, end + 1))) end += 1;
-    out += text.slice(done, at) + HIDDEN_KEY;
+    const shown = text.startsWith(secret.slice(0, PIECE), at) ? prefixShown(text.slice(done, at), prefix) : 0;
+    out += text.slice(done, at - shown) + HIDDEN_KEY;
     done = end;
     at = end - 1;
   }
