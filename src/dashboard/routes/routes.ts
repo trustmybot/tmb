@@ -4,7 +4,7 @@
 import { hostname } from "node:os";
 import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { endUserNotice, MESSAGE_TEXT_MAX, sendUserNotice } from "../../engine/index.ts";
+import { endUserNotice, MESSAGE_TEXT_MAX, sendUserNotice, wakeAllFor } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
@@ -182,7 +182,7 @@ export class DashboardRoutes {
       // The user's notice to every planner session, and its end.
       "/api/broadcasts": {
         GET: this.read(() => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
-        POST: this.write((_, body) => sendUserNotice(this.store, this.actor, this.sessionSigns(), body.text, body.replaces), { create: true }),
+        POST: this.write((_, body) => this.sendNotice(body), { create: true }),
       },
       "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
@@ -292,6 +292,14 @@ export class DashboardRoutes {
   private sessionSigns(): SessionSigns {
     const { projectDir, activity } = this.context;
     return { ...(activity && { activity: { projectDir, probe: activity } }), ...(this.connections && { connections: this.connections }) };
+  }
+
+  /** Saves the user's notice, then wakes the idle sessions for it: once it is in the record, so that a woken session's hook finds it. */
+  private sendNotice({ text, replaces }: Json) {
+    const signs = this.sessionSigns();
+    const sent = sendUserNotice(this.store, this.actor, signs, text, replaces);
+    wakeAllFor(this.store, this.context.projectDir, sent.id, signs, this.context.sessionWakers);
+    return sent;
   }
 
   /** The runs a read keeps, from `role`, `vendor`, `family`, `model`, `effort` and `intent`, each repeated, `~none` for runs that name none. */

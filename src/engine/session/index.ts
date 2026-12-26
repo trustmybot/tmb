@@ -24,6 +24,7 @@ export { endUserNotice, sendUserNotice, type UserNotice } from "./user-notices.t
 export { isHolderGone, type MessageStep, messageSteps, readersOf } from "./message-reads.ts";
 export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages } from "./message-news.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
+export { endWakeFile, type Hearing, hearingOf, openWakeFile, type SessionWaker, type SessionWakers, WAKE_FILE, wakeAllFor, wakeFor } from "./wake.ts";
 export { plannerTurnOn, reviewsHere } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";

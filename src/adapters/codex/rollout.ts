@@ -3,7 +3,7 @@
 // is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
 import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import type { ModelUsage, SessionReading } from "../../engine/index.ts";
-import { isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
+import { calledTool, isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 import type { SessionLook } from "../host-adapter.ts";
 import { rolloutOf } from "./activity.ts";
 import { API_RUN } from "./host.ts";
@@ -84,6 +84,16 @@ function totalOf({ type, payload }: RolloutLine): { info: JsonObject; total: Jso
 const CALL_ITEMS: readonly unknown[] = ["function_call", "custom_tool_call"];
 const OUTPUT_ITEMS: readonly unknown[] = ["function_call_output", "custom_tool_call_output"];
 
+/** What the model gave a function call, which Codex writes as JSON text; empty when it is no object. */
+function argumentsOf(payload: JsonObject): JsonObject {
+  try {
+    const given: unknown = JSON.parse(text(payload.arguments) ?? "{}");
+    return isObject(given) ? given : {};
+  } catch {
+    return {};
+  }
+}
+
 /** The tool calls in `lines`, each once by its call_id, a namespaced tool named as Codex's hooks name it: the namespace, then the name. */
 function toolsOf(lines: readonly RolloutLine[]): ToolCounts {
   const calls = new Map<string, ToolCall>();
@@ -92,7 +102,7 @@ function toolsOf(lines: readonly RolloutLine[]): ToolCounts {
     if (type !== "response_item" || id === null) continue;
     const name = text(payload.name);
     const called = calls.get(id);
-    if (CALL_ITEMS.includes(payload.type) && name !== null) calls.set(id, { ...called, name: `${text(payload.namespace) ?? ""}${name}` });
+    if (CALL_ITEMS.includes(payload.type) && name !== null) calls.set(id, { ...called, name: calledTool(`${text(payload.namespace) ?? ""}${name}`, argumentsOf(payload)).tool });
     else if (OUTPUT_ITEMS.includes(payload.type) && called !== undefined) calls.set(id, { ...called, result: payload.output });
   }
   return toolCountsOf([...calls.values()]);
@@ -177,15 +187,21 @@ export function readRollout(file: string | undefined | null, since?: string): Ro
   }
 }
 
-/** What is at `file` when it is another version than `seen`, a version changing with each write; null when it cannot be read. */
-function newerThan(seen: string | undefined, file: string): { version: string; rollout: string } | "unchanged" | null {
+/** A read of a rollout: `identity` says which file it is, wherever a rename puts it, and `version` changes with each write. */
+type Seen = { identity: string; version: string };
+
+/** What is at `file` when it is another version than `seen`; null when it cannot be read or is another file than the one seen. */
+function newerThan(seen: Seen | undefined, file: string): (Seen & { rollout: string }) | "unchanged" | null {
   let opened: number | undefined;
   try {
     // Opened at each look, as a file that lost its read permission still has the same size and time.
     opened = openSync(file, "r");
-    const { size, mtimeMs } = fstatSync(opened);
-    const version = `${size} ${mtimeMs}`;
-    return version === seen ? "unchanged" : { version, rollout: readFileSync(opened, "utf8") };
+    // As bigint, since an inode number on Windows can be larger than a number holds exactly.
+    const { dev, ino, size, mtimeNs } = fstatSync(opened, { bigint: true });
+    const identity = `${dev} ${ino}`;
+    if (seen !== undefined && identity !== seen.identity) return null;
+    const version = `${size} ${mtimeNs}`;
+    return version === seen?.version ? "unchanged" : { identity, version, rollout: readFileSync(opened, "utf8") };
   } catch {
     return null;
   } finally {
@@ -193,10 +209,10 @@ function newerThan(seen: string | undefined, file: string): { version: string; r
   }
 }
 
-/** Watches the rollout of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on. A rollout that is gone is looked up again, as Codex may have moved it. */
+/** Watches the rollout of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on. A rollout that is gone is looked up again, as Codex may have moved it. Another file in its place counts as gone, as Codex goes on writing to the one it holds open. */
 export function watchThread(threadId: string, since?: string): () => SessionLook {
   let file: string | null = null;
-  let seen: string | undefined;
+  let seen: Seen | undefined;
   const look = () => (file === null ? null : newerThan(seen, file));
   return () => {
     let found = look();
@@ -205,7 +221,7 @@ export function watchThread(threadId: string, since?: string): () => SessionLook
       found = look();
     }
     if (found === null || found === "unchanged") return found;
-    seen = found.version;
+    seen = { identity: found.identity, version: found.version };
     const { providerId, usage } = readingOfRollout(found.rollout, since);
     return { provider: providerId, cost: usage };
   };

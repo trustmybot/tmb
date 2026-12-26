@@ -198,6 +198,11 @@ export interface HostAdapter {
    * caller's conflict log; none when there are none. Absent when the host writes no file it keeps. Reads only.
    */
   conflicts?(projectDir: string): HostFileConflict[];
+  /**
+   * Whether `file`, a path as `conflicts` gives it, is where this host keeps an agent or skill file of tmb's,
+   * also when it is missing or this version no longer ships it. Absent when `conflicts` is. Reads only.
+   */
+  managesFile?(projectDir: string, file: string): boolean;
   /** The host's question UI; absent when it has none, and a questionnaire then goes out as tmb words it. */
   readonly askHuman?: AskHuman;
   /** The forms tmb's tool server asks in, for a host whose client shows them by MCP elicitation; absent when it does not. */
@@ -265,6 +270,8 @@ export interface HostAdapter {
    * in `projectDir`. Absent when the host does not support starting an interactive local planner yet.
    */
   interactiveCommand?(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand;
+  /** True when the instruction this host gives a local planner has no room for the names tool_call reaches, so the tool's description holds them. */
+  readonly namesInToolCall?: boolean;
   /**
    * "Continue a role": how this host goes on with a session of `roleCommand` that ended to wait for an answer. Absent when
    * the host does not support it yet; a role there cannot ask the planner midway. `readSession` reads the host's own files of
@@ -350,6 +357,11 @@ export interface HostAdapter {
    * Never throws: a failure gives none. Absent when the host has no way to list them.
    */
   sessionNames?(): ReadonlyMap<string, string>;
+  /**
+   * Starts a turn in the open session with the host's own id given, by a command of the host's that tmb does not wait for.
+   * Never throws: a failure starts none. Absent when the host has no such command.
+   */
+  wakeSession?(hostSessionId: string): void;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;
   /**

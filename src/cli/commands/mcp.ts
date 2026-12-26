@@ -3,7 +3,7 @@
 // has the installed build look for updates while the session is open, and may apply one at its end.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS, roleFilesFailures, sessionNamesOf, writeRoleFiles } from "../../adapters/index.ts";
+import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS, roleFilesFailures, sessionNamesOf, sessionWakersOf, writeRoleFiles } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueReader, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { bringGraphTools, codeGraphInUse, findLocalModels, type GraphToolsOptions, hasProject, loadedCodeGraph, localSessionOf, openProjectStore, projectRootOf, recordProgramMove, roleStartOf, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type Store, withoutHandOverVariables } from "../../engine/index.ts";
 import { type CodeGraphPorts, codeGraphState } from "../code-graph-command/index.ts";
@@ -213,7 +213,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     // Read afresh at each call, with doctor's own environment for the project this server serves.
     const commandPlans = { "doctor --fix": () => plannedDoctor(this.runtime.doctorEnvironment(projectDir), { inSession: true }) };
     // A check that starts tmb must not find the host's variables naming the real project.
-    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, localModels: (roleModels) => findLocalModels({ roleModels }), questionUi: adapter?.askHuman, formUi: adapter?.askInForms, commandPlans, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), localSession: localSessionOf(this.runtime.env), localRoleStart, hostFamily: adapter?.modelFamily, activity: activityProbeOf(HOST_ADAPTERS), connections: connectionsOf(this.runtime.updater()), sessionNames: sessionNamesOf(HOST_ADAPTERS), onTmbFiles });
+    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, localModels: (roleModels) => findLocalModels({ roleModels }), questionUi: adapter?.askHuman, formUi: adapter?.askInForms, commandPlans, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), localSession: localSessionOf(this.runtime.env), localRoleStart, hostFamily: adapter?.modelFamily, activity: activityProbeOf(HOST_ADAPTERS), connections: connectionsOf(this.runtime.updater()), sessionNames: sessionNamesOf(HOST_ADAPTERS), sessionWakers: sessionWakersOf(HOST_ADAPTERS), onTmbFiles, namesInToolCall: adapter?.namesInToolCall });
     onEnd();
     ended.abort();
     // A download or a build still running would keep the process alive, however long it takes.

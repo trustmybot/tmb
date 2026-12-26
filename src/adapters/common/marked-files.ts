@@ -96,6 +96,16 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
     return this.ownedFiles(projectDir, () => true);
   }
 
+  /** Whether the file, given from the project folder and there or not, is where an item's file goes, whether or not this version ships that item. */
+  manages(projectDir: string, file: string): boolean {
+    const itemName = "item";
+    const dir = this.dir(projectDir);
+    const afterName = path.relative(dir, this.filePath(projectDir, itemName)).slice(itemName.length);
+    const inDir = path.relative(dir, path.join(projectDir, file));
+    const name = inDir.slice(0, -afterName.length);
+    return inDir.endsWith(afterName) && name !== "" && !name.includes(path.sep);
+  }
+
   /** Deletes every file tmb marked as its own, or those of them `only` keeps; returns their paths. */
   remove(projectDir: string, only: (file: string) => boolean = () => true): string[] {
     const removed = this.ownedFiles(projectDir, only);
