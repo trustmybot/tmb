@@ -295,6 +295,12 @@ export class SessionRepository {
     });
   }
 
+  /** Every name a session has or had, in lower case: one that was used stays that session's in what people wrote. */
+  namesEverUsed(): Set<string> {
+    const rows = this.log.db.query("SELECT DISTINCT json_extract(data, '$.name') AS name FROM events WHERE record_kind = 'session' AND json_extract(data, '$.name') IS NOT NULL").all() as { name: string }[];
+    return new Set(rows.map(({ name }) => name.normalize("NFC").toLowerCase()));
+  }
+
   /** Keeps the name the host gives the session now, which other sessions may have too; its `name` stays. Writes nothing when it has it. */
   setHostName(actor: Actor, id: string, hostName: string): void {
     this.log.transaction(() => {

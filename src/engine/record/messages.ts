@@ -74,6 +74,9 @@ const toMessage = (row: MessageRow): Message => ({
   updatedAt: row.updated_at,
 });
 
+/** The key of a message's updated event that says why its sender, holder or addressee ended it. */
+const WHY = "why";
+
 const FIRST_STATE = { notice: "active", request: "submitted", answer: null } as const;
 
 export class MessageRepository {
@@ -128,6 +131,16 @@ export class MessageRepository {
     return this.list("kind = 'request' AND state = 'submitted' AND to_session IS NULL");
   }
 
+  /** The requests that did not end, claimed or not, oldest first. */
+  openRequests(): Message[] {
+    return this.list("kind = 'request' AND state IN ('submitted', 'working')");
+  }
+
+  /** The request that stands for an outside change: one still open, or whose work was done; null when the change can be claimed. */
+  ofChange(aboutEvent: string): Message | null {
+    return this.list("about_event = ? AND state NOT IN ('canceled', 'rejected', 'failed')", aboutEvent)[0] ?? null;
+  }
+
   /** The requests a session claimed and did not end yet, oldest first. */
   held(): Message[] {
     return this.list("kind = 'request' AND state = 'working'");
@@ -137,15 +150,15 @@ export class MessageRepository {
     return (this.log.db.query(`SELECT * FROM messages WHERE ${where} ORDER BY id`).all(...values) as MessageRow[]).map(toMessage);
   }
 
-  /** Changes a message; writes nothing when nothing differs. */
-  update(actor: Actor, id: string, changes: MessageChanges): void {
+  /** Changes a message, with `why` in the event alone; writes nothing when nothing differs. */
+  update(actor: Actor, id: string, changes: MessageChanges, why?: string): void {
     this.log.transaction(() => {
       const held = this.get(id);
       if (held === null) throw new Error(`no message ${id}`);
       const columns = { state: "state", heldBy: "held_by", toSession: "to_session" } as const;
       const fields = Object.keys(columns) as (keyof typeof columns)[];
       const data = Object.fromEntries(fields.filter((field) => changes[field] !== undefined && changes[field] !== held[field]).map((field) => [columns[field], changes[field]]));
-      if (Object.keys(data).length > 0) this.log.update(actor, "message", id, data);
+      if (Object.keys(data).length > 0) this.log.update(actor, "message", id, why === undefined ? data : { ...data, [WHY]: why });
     });
   }
 
@@ -166,8 +179,8 @@ export class MessageRepository {
   /** Claims the outside change of the event for `session`: a request about it that did not end without the work, or else a new one. */
   claimChange(actor: Actor, change: { aboutEvent: string; issueId?: string }, session: string): RequestClaim {
     return this.log.transaction(() => {
-      const row = this.log.db.query("SELECT id FROM messages WHERE about_event = ? AND state NOT IN ('canceled', 'rejected', 'failed')").get(change.aboutEvent) as { id: string } | null;
-      if (row !== null) return this.claim(actor, row.id, session);
+      const held = this.ofChange(change.aboutEvent);
+      if (held !== null) return this.claim(actor, held.id, session);
       return { claimed: true, request: this.add(actor, { kind: "request", fromSession: session, ...change }, "working", session) };
     });
   }

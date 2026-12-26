@@ -1,10 +1,12 @@
-// Whether a host is set up as the reviewer, and what a planner's session is told before its next turn:
+// Whether a host is set up as the reviewer, and what a planner's session is told before its next turn: the other sessions' messages,
 // the user's changes that wait for GitHub, and what changed outside its chat, since it was last told.
 import { isReviewerHost } from "../team/index.ts";
 import { textSize, type TextUnit } from "./fit.ts";
+import { takeMessages } from "./message-news.ts";
+import type { SessionSigns } from "./open-sessions.ts";
 import { OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
 import { takePendingNews } from "./pending-news.ts";
-import { routeOutsideChanges, type SessionSigns } from "./routing.ts";
+import { routeOutsideChanges } from "./routing.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
 
@@ -24,7 +26,7 @@ export function reviewsHere(projectDir: string, host: string | undefined): boole
 
 /**
  * What a planner's session is told before its next turn, on a record that is open already and stays open:
- * what became of the user's changes GitHub did not take at once, and what changed outside its chat and concerns it, since it was last told, or nothing.
+ * the messages of other planner sessions, what became of the user's changes GitHub did not take at once, and what changed outside its chat and concerns it, since it was last told, or nothing.
  * `session` is its id in the record; null hears of nothing, as nothing can be delivered to it. Empty on a host set up as the reviewer. With `budget`, cuts only between items so what does not fit stays untold for the turn after. Never throws.
  */
 export function plannerTurnOn(store: Store, { host, session, signs }: { host?: string; session: string | null; signs?: SessionSigns }, budget?: number, unit: TextUnit = "characters"): string {
@@ -42,6 +44,7 @@ export function plannerTurnOn(store: Store, { host, session, signs }: { host?: s
   const parts: string[] = [];
   let remaining = budget;
   for (const take of [
+    (limit: number | undefined, shorten: boolean) => takeMessages(store, session, limit, unit, shorten),
     (limit: number | undefined, shorten: boolean) => takePendingNews(store, session, false, limit, unit, shorten),
     (limit: number | undefined, shorten: boolean) => takeOutsideChanges(store, session, OUTSIDE_CHANGES_MAX, limit, unit, shorten),
   ]) {

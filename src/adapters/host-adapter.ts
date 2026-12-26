@@ -286,6 +286,11 @@ export interface HostAdapter {
   readonly sessionListener?: SessionListenerHooks;
   /** The title the Human gave the session, from a session start's input, when the host passes it; null otherwise. Never throws. */
   sessionTitle?(stdinText: string): string | null;
+  /**
+   * The names the host's open sessions show, by the host's own id for each; asked only when a session's name is needed.
+   * Never throws: a failure gives none. Absent when the host has no way to list them.
+   */
+  sessionNames?(): ReadonlyMap<string, string>;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;
   /**

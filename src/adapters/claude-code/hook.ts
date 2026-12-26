@@ -124,7 +124,7 @@ export class HookTranslator {
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, budgetUnit: "characters" as const, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS, hostFamily: MODEL_FAMILY, model: stringField(input, "model") };
-    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, connections: run.connections, texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession });
+    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), texts, hostSessionId: hostSessionIdOf(input), folder: stringField(input, "cwd"), start: run.start, localSession: run.localSession });
     return addedText(answer.context);
   }
 
@@ -248,7 +248,7 @@ export class HookTranslator {
     const session = hostSessionIdOf(input);
     const { usage: cost, provider } = this.readSession(session === undefined ? undefined : stringField(input, "transcript_path"));
     const turn = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost, provider, folder: stringField(input, "cwd"), prompt: stringField(input, "prompt"), runner: stringField(input, "agent_type"), start: run.start, localSession: run.localSession };
-    return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
+    return addedText(handleEvent({ type: "planner-turn", ...turn, activity: run.activity, connections: run.connections, sessionTitle: stringField(input, "session_title"), updateNotice: run.updateNotice, budget: HOOK_TEXT_CAP, budgetUnit: "characters" }).context, "UserPromptSubmit");
   }
 
   /** The main session's own transcript: its tokens, effort, provider and tool calls. */

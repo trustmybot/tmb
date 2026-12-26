@@ -1674,7 +1674,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `areas` | TEXT | nullable | A JSON list of the labels of the areas the session owns, replaced by `settings_set`'s `session_areas` on the user's word, as an updated event. NULL or empty when it owns none. The session start of a session that owns some lists their open issues first |
 | `billing` | TEXT | nullable | How the host was billed when the session started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |
 | `provider` | TEXT | nullable | As [`runs.provider`](#runs), for the session's own model |
-| `name` | TEXT | nullable | tmb's own address for the session, which it shows and routes by ([COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name)). UNIQUE where it is set, among open and closed sessions, ignoring the case of ASCII letters. It moves to another session by two events, the first of which clears it here. NULL on a row from before version 69 and on a worker's or a reviewer's session. Nothing writes this column or the next three yet (trustmybot/tmb#1146) |
+| `name` | TEXT | nullable | tmb's own address for the session, which it shows and routes by ([COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name)). UNIQUE where it is set, among open and closed sessions, ignoring the case of ASCII letters. It moves to another session by two events, the first of which clears it here. NULL on a row from before version 69 and on a worker's or a reviewer's session. Made once, when the session is first listed, named or sends a message, from the host's name or its id, and changed by the user alone |
 | `name_source` | TEXT | nullable | Where the `name` came from: [ENUMS.md](../contributing/ENUMS.md#sessionsname_source--where-a-sessions-name-came-from). NULL when `name` is |
 | `host_name` | TEXT | nullable | The name as the host last gave it. A rename on the host changes this column and never `name`. Several sessions may have the same one |
 | `continues_id` | TEXT | nullable | FK → `sessions.id`. The session it took over from after a clear. Set once: another value later is refused. UNIQUE where it is set, so one session is continued by one other |
@@ -1901,7 +1901,7 @@ One row per design document, so the planner finds the design whether it lives in
 
 #### `messages`
 
-**One row per message between planner sessions: a notice, a request or an answer** ([COMMUNICATION.md](COMMUNICATION.md)). What it says, who sent it and its thread never change; an updated event may set only `state`, `held_by` and `to_session`. Record kind `message`. Nothing writes the table yet (trustmybot/tmb#1146).
+**One row per message between planner sessions: a notice, a request or an answer** ([COMMUNICATION.md](COMMUNICATION.md)). What it says, who sent it and its thread never change; an updated event may set only `state`, `held_by` and `to_session`. One that ends a message may also carry `why`, the reason, which stays in the event and has no column. Record kind `message`. The planner's tool `session_message` writes it.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -1919,11 +1919,11 @@ One row per design document, so the planner finds the design whether it lives in
 
 - **Example.** Two sessions claim one request at the same moment. Each claim reads the row and writes it under one write lock, so the second finds it `working` and is told who holds it.
 - **Example.** A session claims a comment on the remote that every session was told of. That makes a request with the comment's event in `about_event`, `working` and held by that session.
-- **Edge case.** The session gives the comment up, and its request ends `canceled`. The next claim makes a new request about the same event.
+- **Edge case.** The session gives the comment up, and its request ends `failed`. The next claim makes a new request about the same event.
 
 #### `deliveries`
 
-**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. When a planner's session asks for its news, the changes made outside every chat since the last routing, and [those of the user's that GitHub did not take](#a-change-the-remote-did-not-take-yet-is-kept), are routed: one write adds a row for each session a change concerns and moves the positions in `meta` past them ([ENGINE.md](ENGINE.md#tmbs-own-events)). Nothing writes a message's rows yet (trustmybot/tmb#1146).
+**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. When a planner's session asks for its news, the changes made outside every chat since the last routing, and [those of the user's that GitHub did not take](#a-change-the-remote-did-not-take-yet-is-kept), are routed: one write adds a row for each session a change concerns and moves the positions in `meta` past them ([ENGINE.md](ENGINE.md#tmbs-own-events)). A message's rows are written with the event they tell of, in one write. A session that opened since gets a row for each active notice and each unclaimed request to every session when it asks.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|

@@ -3,26 +3,16 @@
 // docs/architecture/COMMUNICATION.md, section 4. outside-changes.ts says what is news, and tells a session what was delivered to it.
 import type { DeliveryRule, NewDelivery, Session, SessionWork, Store, StoredEvent, WorkItem } from "../record/index.ts";
 import type { LoginsByRepo, Settings } from "../workspace/index.ts";
+import { oneWordName } from "./addresses.ts";
 import { inAreas, labelReader } from "./areas.ts";
-import { type ConnectionReader, openRuns, sessionLiveness } from "./liveness.ts";
+import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 import { BEFORE_ANY_EVENT, type Change, eventWriter, outsideNews } from "./outside-changes.ts";
 import { pendingNewsSince } from "./pending-news.ts";
 import { reviewWriterOf } from "./post-author.ts";
-import { type ActivitySource, lastActive } from "./stalled-runs.ts";
-
-/** What tells which sessions are open; with none of it, a recent event in the record does. */
-export type SessionSigns = { activity?: ActivitySource; connections?: ConnectionReader };
+import { lastActive } from "./stalled-runs.ts";
 
 /** `bro:` and the name after it: letters and digits of any script, with single marks, hyphens or underscores between them. */
 const ADDRESS = /(?<![\p{L}\p{N}_])bro:([\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-_]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*)/giu;
-
-/** A name in its one-word form, as an address holds it: lower case, each run of characters other than letters and digits as one hyphen, and none at either end. */
-export const oneWordName = (name: string): string =>
-  name
-    .normalize("NFC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-|-$/g, "");
 
 /** The newest of these works; undefined for none. */
 const newestOf = (works: readonly SessionWork[]): SessionWork | undefined => works.reduce<SessionWork | undefined>((held, work) => (held === undefined || work.eventId > held.eventId ? work : held), undefined);
@@ -55,7 +45,7 @@ function itemOf(store: Store, event: StoredEvent, data: Record<string, unknown> 
 class Router {
   private readonly open: readonly Session[];
   private readonly closed: readonly Session[];
-  private readonly lastEvents: ReadonlyMap<string, string>;
+  private readonly lastEventAt: (session: Session) => string;
   private readonly countedLabels: ReturnType<typeof labelReader>;
   /** The item each claimed request is about, with its holder. */
   private readonly held: readonly (SessionWork & { item: WorkItem })[];
@@ -67,23 +57,13 @@ class Router {
     settings: Settings,
     private readonly logins: LoginsByRepo,
   ) {
-    const sessions = store.sessions.plannerSessions();
-    const now = new Date();
-    this.lastEvents = store.sessions.lastEventsAt(sessions.map(({ id }) => id));
-    const liveBy = sessionLiveness(store, openRuns(store, now, signs.activity), now, signs.activity, connectionsNow(signs.connections));
-    const isOpen = (session: Session): boolean => session.id === asking || liveBy({ id: session.id, host: session.host, last_event_at: this.lastEventAt(session) }) !== null;
-    const { open = [], closed = [] } = Object.groupBy(sessions, (session) => (isOpen(session) ? "open" : "closed"));
-    [this.open, this.closed] = [open, closed];
+    ({ open: this.open, closed: this.closed, lastEventAt: this.lastEventAt } = plannerSessionsNow(store, asking, signs));
     this.countedLabels = labelReader(store, settings);
     this.held = store.messages.held().flatMap(({ id, heldBy, issueId, aboutEvent }) => {
       const about = aboutEvent === null ? undefined : store.eventsById([aboutEvent])[0];
       const items = [issueId === null ? null : { issueIds: [issueId], pullRequestId: null }, about === undefined ? null : itemOf(store, about, { ...store.history(about.recordId)[0]?.data, ...about.data })];
       return items.flatMap((item) => (item === null ? [] : [{ sessionId: heldBy!, eventId: id, item }]));
     });
-  }
-
-  private lastEventAt(session: Session): string {
-    return this.lastEvents.get(session.id) ?? session.startedAt;
   }
 
   /** Old items a whole read brought in, which the open session active last counts. */
@@ -156,15 +136,6 @@ class Router {
       return typeof repoId === "string" ? [{ repoId, labels: this.countedLabels(repoId, this.store.getIssue(id)!.labels) }] : [];
     });
     return owners.filter(({ areas }) => issues.some(({ repoId, labels }) => inAreas(labels, this.countedLabels(repoId, areas))));
-  }
-}
-
-/** The connections as they are now; null when they cannot be read, so recent activity tells which session is open. */
-function connectionsNow(read: ConnectionReader | undefined): ReturnType<ConnectionReader> {
-  try {
-    return read?.() ?? null;
-  } catch {
-    return null;
   }
 }
 

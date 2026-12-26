@@ -174,7 +174,7 @@ A parallel session is one session with the work it took. The host starts session
 
 - Starting a session, a worker or a reviewer, and running several at once.
 - Each session's end-of-turn report.
-- Messages between sessions of one host. tmb carries them between hosts: Planned (trustmybot/tmb#1146), in [COMMUNICATION.md](COMMUNICATION.md).
+- Messages between sessions of one host. tmb carries its own between planner sessions, on one host or several ([COMMUNICATION.md](COMMUNICATION.md)).
 - The list of running sessions.
 - Permission prompts shown to the user.
 

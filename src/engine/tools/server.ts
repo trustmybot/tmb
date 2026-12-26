@@ -3,7 +3,7 @@
 import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { ActivityProbe, QuestionUi } from "../session/index.ts";
+import type { ActivityProbe, ProjectConnections, QuestionUi, SessionNames } from "../session/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
@@ -204,6 +204,10 @@ export class ToolSession {
     private readonly localRoleStart?: LocalRoleStart,
     /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
     private readonly localModels?: LocalModelsFinder,
+    /** The sessions whose tool servers run: the command line hands it the leases' reader. */
+    private readonly connections?: ProjectConnections,
+    /** The names a host's sessions show: the command line hands it the adapters'. */
+    private readonly sessionNames?: SessionNames,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -296,6 +300,8 @@ export class ToolSession {
         localSession: this.localSession,
         localRoleStart: this.localRoleStart,
         activity: this.activity,
+        connections: this.connections,
+        sessionNames: this.sessionNames,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
@@ -473,6 +479,10 @@ export async function serveTools(options: {
   hostFamily?: string;
   /** When a host's agent last did something, which the adapters read; no host can tell when not given. */
   activity?: ActivityProbe;
+  /** The sessions whose tool servers run; recent activity alone tells which are open when not given. */
+  connections?: ProjectConnections;
+  /** The names a host's sessions show, which the adapters read; none when not given. */
+  sessionNames?: SessionNames;
   /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
   onTmbFiles?: TmbFilesListener;
 }): Promise<void> {
@@ -502,6 +512,8 @@ export async function serveTools(options: {
     options.hostFamily,
     options.localRoleStart,
     options.localModels,
+    options.connections,
+    options.sessionNames,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

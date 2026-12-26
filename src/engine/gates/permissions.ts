@@ -24,6 +24,8 @@ export const PERMISSIONS = {
   "issue.create": "record an issue",
   "issue.update": "change an issue",
   "issue.note": "add a note to an issue",
+  "session.message": "send, claim, answer and end messages between planner sessions",
+  "session.rename": "give a planner session another address",
   "doc.manage": "add, update or retire a design doc",
   "feature.start": "start a feature branch",
   "feature.abandon": "abandon a feature branch",
@@ -48,7 +50,7 @@ export const EVERY_ROLE: readonly Permission[] = ["record.read", "code_graph.rea
 /**
  * The command-line steps with no tool: the Human's alone, and no role may be granted one.
  */
-export const FIXED_HUMAN_PERMISSIONS: readonly Permission[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "extension.install", "extension.remove"];
+export const FIXED_HUMAN_PERMISSIONS: readonly Permission[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "extension.install", "extension.remove", "session.rename"];
 
 /**
  * The waiver: the Human's alone, by the command line after a typed yes, and no role is granted one.
@@ -99,7 +101,7 @@ export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = 
   // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
   // It evaluates the skills it writes; the evaluation runs on the host, not under the Human's hand.
   // It records a verdict only as its ruling on a panel review: feature_review refuses any other.
-  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "review.record", "checks.dry-run", "skill.eval"],
+  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "review.record", "checks.dry-run", "skill.eval", "session.message"],
   worker: ["task.close"],
   reviewer: ["review.record"],
 } satisfies Record<ShippedRole, readonly Permission[]>;
