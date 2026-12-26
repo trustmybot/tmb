@@ -109,8 +109,8 @@ Each finding names the file and line, the scenario (the input or state, and what
 
 | Class | When |
 |---|---|
-| Blocking | This diff introduced it, it breaks behaviour, your probe or scenario shows it, and the spec did not ask for it. Also block a contradiction, gap or drift introduced in a doc, prompt or skill under Step 8 |
-| Not blocking | Worth fixing, but the change is correct without it |
+| Blocking | This diff introduced it, your probe or scenario shows it in a use the change supports, and the spec did not ask for it or leave it out: a wrong, lost, missing or cut-off result, one so slow that it breaks a stated limit or a user would notice, or a stated rule broken. Rare or easy to fix does not make it a note. Also block a contradiction, gap or drift introduced in a doc, prompt or skill under Step 8 |
+| Not blocking | Nothing goes wrong in a use the change supports, but it could be better; or you could not show that it goes wrong |
 | Already there | The defect is on the base, not from this diff |
 
 Style, naming, placement and design fit are the planner's call, not findings. A doubt you could not turn into a scenario is a note, never a blocker. In a standard review, note when the change calls for a deep one: it changes a workflow or a core design, or its tasks rest on an assumption nobody tested. When several findings share one cause, say so on each, so they can be fixed together.
