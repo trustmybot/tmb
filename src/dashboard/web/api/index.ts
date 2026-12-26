@@ -7,7 +7,7 @@ export { type IssueForm, type IssueFormField, type IssueLinkKind, type IssueOpti
 export { changedElsewhere, type IssueChoices, type IssueWrite, useIssueChoices } from './client.ts';
 export { type ChoiceFieldName, valuesOf } from './issueWrites.ts';
 export { conflictsIn, type FieldConflict, keptIn, type PendingChange, type PendingValue } from './client.ts';
-export { isEditChanged, isStale, type Milestone, type MilestoneChange, type MilestoneDetail, useMilestoneCreate, useMilestoneWrite } from './client.ts';
+export { isEditChanged, isRefusal, isStale, type Milestone, type MilestoneChange, type MilestoneDetail, useMilestoneCreate, useMilestoneWrite } from './client.ts';
 export { type IssueCount, type LabelList, type ListSource, type ProjectLabels, type ProjectTypes, useLabelsSave, useTypesSave } from './client.ts';
 export { readTheme, saveTheme } from './client.ts';
 export { type Identity } from './client.ts';

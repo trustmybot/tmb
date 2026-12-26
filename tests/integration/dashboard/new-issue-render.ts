@@ -3,14 +3,15 @@
 //
 // Usage: bun new-issue-render.ts <base url> <hash> '<actions as JSON>'
 // An action clicks the control of that name (its label, or its text), picks a menu's entry, types into the field of that
-// caption, ticks a box, waits for a text, edits a milestone or an issue as another open page would, holds the page's own changes on their way
+// caption, ticks a box, waits for a text, edits a milestone or an issue as another open page would, has the test edit the record by a
+// request to its url, holds the page's own changes on their way
 // to the server and lets the oldest one through, waits until it has sent so many, or holds or refuses its reads of one path from the
 // first on; each is followed by a view of the page.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { contentOf } from "./manage-card.ts";
 
-export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string> } | { holdWrites: true } | { release: "oldest" } | { waitForWrites: number } | { holdReads: string } | { releaseReads: true } | { refuseReads: string; why: string };
+export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string | string[]> } | { recordEditedElsewhere: string } | { holdWrites: true } | { release: "oldest" } | { waitForWrites: number } | { holdReads: string } | { releaseReads: true } | { refuseReads: string; why: string };
 /** `writes` are the changes the page has sent so far, those held included; `running` how many of them have no answer yet; `warnsOnLeave` whether closing the page would ask first. */
 export type NewIssueView = { writes: { path: string; body: Record<string, unknown> }[]; running: number; warnsOnLeave: boolean; hash: string; text: string; alerts: string[]; statuses: string[]; buttons: string[]; milestones: Record<string, string>; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string>; links: Record<string, string> };
 
@@ -89,10 +90,15 @@ async function main(): Promise<void> {
       at.dispatchEvent(new Event("input", { bubbles: true }));
     } else if ("tick" in action) {
       (await until(`the box ${action.tick}`, () => all("label").find((l) => text(l).startsWith(action.tick))?.querySelector("input[type=checkbox]"))).click();
-    } else if ("milestoneEditedElsewhere" in action || "issueEditedElsewhere" in action) {
+    } else if ("milestoneEditedElsewhere" in action || "issueEditedElsewhere" in action || "recordEditedElsewhere" in action) {
       // The page's poll for a changed record never answers again, so the page is stale at the next action every time.
       const pageFetch = globalThis.fetch;
       globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => (String(input).endsWith("/api/version") ? new Promise<Response>(() => {}) : pageFetch(input, init))) as typeof fetch;
+      if ("recordEditedElsewhere" in action) {
+        const edited = await serverFetch(action.recordEditedElsewhere);
+        if (!edited.ok) throw new Error(`the test's edit answered ${edited.status}`);
+        return;
+      }
       const [at, kind] = "issueEditedElsewhere" in action ? ([`/api/issues/${action.issueEditedElsewhere}`, "issue"] as const) : ([`/api/milestones/${action.milestoneEditedElsewhere}`, "milestone"] as const);
       const [{ token }, held] = (await Promise.all(["/api/token", at].map(async (url) => (await serverFetch(url)).json()))) as [{ token: string }, Record<typeof kind, { updated_at: string }>];
       const res = await serverFetch(`${at}/edit`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: held[kind].updated_at, ...action.fields }) });

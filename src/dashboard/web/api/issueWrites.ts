@@ -12,6 +12,10 @@ export type ChoiceFieldName = 'assignees' | 'labels' | 'type' | 'priority' | 'mi
 export type IssueFieldName = ChoiceFieldName | 'title' | 'body' | 'state';
 
 const LISTS: readonly string[] = ['assignees', 'labels'] satisfies IssueFieldName[];
+
+/** Whether a field holds a list, whose additions and removals stand beside those made elsewhere. */
+export const isListField = (field: IssueFieldName): boolean => LISTS.includes(field);
+
 const FIELD_OF: Readonly<Record<string, IssueFieldName>> = { title: 'title', body: 'body', milestone: 'milestone', labels: 'labels', assignees: 'assignees', type: 'type', priority: 'priority', state: 'state', status: 'state' };
 
 /** The fields of the issue whose value `change` sets. */
@@ -33,12 +37,16 @@ export interface FieldChoice {
 /** A choice as it was made. */
 export interface Choice {
   values: string[];
-  /** What the field's menu showed as chosen then: the difference is what the person changed. */
+  /** What the field's menu showed as chosen then. */
   shown: readonly string[];
+  /** The field's value before the person's picks that no send has saved yet: the difference is what is still theirs to send. */
+  base: readonly string[];
   /** The issue as the page showed it then. */
   over: Values;
   /** The field holds a list, of which the person added and removed some. */
   isList: boolean;
+  /** Whether the menu goes on showing a list that was not saved for this reason, to be put right one value at a time. */
+  staysInMenu: (error: Error) => boolean;
   send: (choice: Choice) => Promise<unknown>;
 }
 
@@ -52,7 +60,7 @@ interface Landing {
 interface FieldState {
   running: Choice | null;
   waiting: Choice | null;
-  outcome: FieldOutcome | null;
+  outcome: { choice: Choice; error: Error | null } | null;
 }
 
 const IDLE: FieldState = { running: null, waiting: null, outcome: null };
@@ -67,13 +75,22 @@ export function valuesOf(issue: Values, field: IssueFieldName): string[] {
 
 export const sameValues = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value) => b.includes(value));
 
-/** What a choice sends over `held`, the field's value now: a list keeps what the person did not touch, such as a mark the server added. */
-export function valuesToSend({ values, shown, over, isList }: Choice, field: ChoiceFieldName, held: readonly string[]): string[] {
+/**
+ * What a choice sends over `held`, the field's value now: a list keeps what the person did not touch, such as a mark the server added.
+ * What they changed since `shown` counts beside what they changed since `base`, as a send that failed may have been saved after all.
+ */
+export function valuesToSend({ values, shown, base, isList }: Choice, held: readonly string[]): string[] {
   if (!isList) return values;
-  const saved = valuesOf(over, field);
-  const untouched = held.filter((value) => values.includes(value) || !shown.includes(value));
-  const added = values.filter((value) => !held.includes(value) && !(saved.includes(value) && shown.includes(value)));
+  const untouched = held.filter((value) => values.includes(value) || !(base.includes(value) || shown.includes(value)));
+  const added = values.filter((value) => !held.includes(value) && !(base.includes(value) && shown.includes(value)));
   return [...untouched, ...added];
+}
+
+/** The base of a pick made over `pick`, which no send has saved: what `pick` and those before it added and removed is still the person's to send. */
+function baseAfter({ values, shown, base }: Choice): string[] {
+  const neverAdded = values.filter((value) => base.includes(value) && shown.includes(value));
+  const removed = [...new Set([...base, ...shown])].filter((value) => !values.includes(value));
+  return [...neverAdded, ...removed];
 }
 
 const spelling = (values: readonly string[]) => values.map((value) => value.replace(/\r\n?/g, '\n').trim().toLowerCase());
@@ -82,7 +99,7 @@ const spelling = (values: readonly string[]) => values.map((value) => value.repl
 function valueLeft(field: IssueFieldName, change: Values, after: Values): string[] {
   const held = valuesOf(after, field);
   const sent = valuesOf(change, field);
-  return field === 'state' || LISTS.includes(field) || sameValues(spelling(sent), spelling(held)) ? held : sent;
+  return field === 'state' || isListField(field) || sameValues(spelling(sent), spelling(held)) ? held : sent;
 }
 
 /** The fields a write of `change` moves: those it sets, and on a local issue the labels with a type or a priority, as the server puts the triage mark right with them. */
@@ -115,11 +132,21 @@ export class IssueWrites {
   }
 
   /** Takes a field's choice: the newest of those that wait replaces the others and keeps their place, and one that leaves nothing to change is not sent. */
-  choose(field: ChoiceFieldName, { values, over, isList, send }: Omit<Choice, 'shown'>): void {
+  choose(field: ChoiceFieldName, { values, over, isList, staysInMenu, send }: Omit<Choice, 'shown' | 'base'>): void {
     const { running, waiting } = this.state(field);
     const saved = valuesOf(over, field);
     const isNoChange = sameValues(values, running?.values ?? saved);
-    this.set(field, { running, waiting: isNoChange ? null : { values, shown: waiting?.shown ?? running?.values ?? saved, over: waiting?.over ?? over, isList, send }, outcome: null });
+    const unsaved = running ?? this.refusedInMenu(field);
+    const next: Choice = {
+      values,
+      shown: waiting?.shown ?? this.chosen(field, over),
+      base: waiting?.base ?? (unsaved ? baseAfter(unsaved) : saved),
+      over: waiting?.over ?? over,
+      isList,
+      staysInMenu,
+      send,
+    };
+    this.set(field, { running, waiting: isNoChange ? null : next, outcome: null });
     if (!isNoChange && waiting === null) void this.inLine(() => this.sendChoice(field));
   }
 
@@ -157,7 +184,12 @@ export class IssueWrites {
 
   choice(field: ChoiceFieldName): FieldChoice {
     const { running, waiting, outcome } = this.state(field);
-    return { wanted: (waiting ?? running)?.values ?? null, outcome };
+    return { wanted: (waiting ?? running)?.values ?? null, outcome: outcome && { values: outcome.choice.values, error: outcome.error } };
+  }
+
+  /** What the field's menu shows as chosen over `issue`, as the page read it last. */
+  chosen(field: ChoiceFieldName, issue: Values): string[] {
+    return this.choice(field).wanted ?? this.refusedInMenu(field)?.values ?? valuesOf(issue, field);
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -178,7 +210,13 @@ export class IssueWrites {
     } catch (thrown) {
       error = thrown instanceof Error ? thrown : new Error(String(thrown));
     }
-    this.set(field, { running: null, waiting: this.state(field).waiting, outcome: { values: choice.values, error } });
+    const { waiting } = this.state(field);
+    this.set(field, { running: null, waiting: waiting && error === null ? { ...waiting, base: choice.values } : waiting, outcome: { choice, error } });
+  }
+
+  private refusedInMenu(field: ChoiceFieldName): Choice | null {
+    const { outcome } = this.state(field);
+    return outcome?.error && outcome.choice.isList && outcome.choice.staysInMenu(outcome.error) ? outcome.choice : null;
   }
 
   private inLine<T>(write: () => Promise<T>): Promise<T> {
