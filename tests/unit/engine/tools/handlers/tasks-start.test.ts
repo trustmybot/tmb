@@ -40,6 +40,34 @@ setDefaultTimeout(30_000);
 
 useTaskProject();
 
+describe("task_start: the title", () => {
+  test("a title given is what the list and the brief show, and the spec keeps its intent and holds no title", () => {
+    const started = taskStart(store, PLANNER, spec({ title: "  Add the export \nmore" }), context());
+
+    expect(taskList(store, PLANNER, {}).map((task) => task.title)).toEqual(["Add the export"]);
+    expect(started.brief.title).toBe("Add the export");
+    expect(started.brief.spec).toEqual({ intent: "Add the feature\n\nIn detail.", files: ["src/a"], checks: [], criteria: ["SC1: it works"] });
+  });
+
+  test("with no title, the intent's first line is the title", () => {
+    expect(taskStart(store, PLANNER, spec(), context()).brief.title).toBe("Add the feature");
+  });
+
+  test("a title of 300 characters is accepted and cut as a long first line is", () => {
+    const long = "x".repeat(300);
+    const given = taskStart(store, PLANNER, spec({ title: long }), context()).brief.title;
+    const derived = taskStart(store, PLANNER, spec({ intent: long, files: ["src/b"] }), context()).brief.title;
+
+    expect(given).toMatch(/^x+…$/);
+    expect(given).toBe(derived);
+  });
+
+  test("a blank title is refused, and nothing is written", () => {
+    expect(refusal(() => taskStart(store, PLANNER, spec({ title: "  " }), context())).code).toBe("invalid_input");
+    expectNothingWritten();
+  });
+});
+
 describe("task_start", () => {
   test("links the shared folders from the main folder into the worktree, hidden from git status (trustmybot/tmb#286)", () => {
     // A trailing-slash ignore rule matches a folder, not a link named like one.
