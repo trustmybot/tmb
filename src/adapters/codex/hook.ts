@@ -56,6 +56,17 @@ function hostAgentIdOf(input: JsonObject): string | undefined {
   return stringField(input, "agent_id");
 }
 
+/**
+ * Whether the hook is of a session the Codex app started for itself: a main session of which Codex says
+ * it keeps no transcript (`transcript_path` null; codex-rs/core/src/session/mod.rs, `hook_transcript_path`,
+ * at rust-v0.180.0). A role's session, a local model's and an unattended run have none for another reason,
+ * and an older Codex sends no such field.
+ */
+function isAppsOwnSession(input: JsonObject, run: HookRun): boolean {
+  const main = hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
+  return main && input.transcript_path === null && run.start === undefined && run.localSession === undefined && !run.unattended;
+}
+
 /** An event of the agent the hook came from, or of `role` for a start; a subagent's own hook names it, so its stop and resumed calls find the same run. */
 function eventOf(input: JsonObject, type: TmbEventType, action: string, role: string = roleOf(input)): TmbEvent {
   const hostSessionId = hostSessionIdOf(input);
@@ -318,12 +329,14 @@ export class CodexHookTranslator {
 
   /**
    * Turns Codex's hook input into the engine's event and the engine's answer into Codex's: the stdout
-   * text, empty when there is nothing to say, or a deny reply. Throws on an unknown hook or bad input.
+   * text, empty when there is nothing to say, or a deny reply. A session the app started for itself is no
+   * planner's: it gets nothing and raises no event. Throws on an unknown hook or bad input.
    */
   answer(event: string, stdinText: string, run: HookRun): string | HookReply {
     const answer = Object.hasOwn(this.answers, event) ? this.answers[event as HookName] : undefined;
     if (!answer) throw new Error(`unknown hook event '${event}'`);
-    return answer(parsed(stdinText), run);
+    const input = parsed(stdinText);
+    return isAppsOwnSession(input, run) ? "" : answer(input, run);
   }
 }
 

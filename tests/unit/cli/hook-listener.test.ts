@@ -319,7 +319,7 @@ describe("the adapter alone names the listener's hooks", () => {
 describe("the hook all projects share (--shared)", () => {
   test("says nothing and records nothing where the project's own files wire tmb's hooks; the project's own hook answers", async () => {
     wireCodexInProject(project, ["/opt/tmb/bin/tmb"]);
-    const input = { session_id: "c1", transcript_path: null, hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" };
+    const input = { session_id: "c1", transcript_path: "/none/rollout.jsonl", hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" };
     const fake = standIns();
     expect(await hook("session-start", input, fake.seams, undefined, ["--host", "codex", "--shared"])).toEqual({ code: 0, out: "", err: "" });
     expect(fake.spawned).toHaveLength(0);
@@ -328,7 +328,7 @@ describe("the hook all projects share (--shared)", () => {
   });
 
   test("answers and records the session where the project's own files wire none", async () => {
-    const input = { session_id: "c1", transcript_path: null, hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" };
+    const input = { session_id: "c1", transcript_path: "/none/rollout.jsonl", hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" };
     const { code, out, err } = await hook("session-start", input, standIns().seams, undefined, ["--host", "codex", "--shared"]);
     expect({ code, err }).toEqual({ code: 0, err: "" });
     expect(out).toContain("bro");
@@ -341,7 +341,7 @@ describe("the hook all projects share (--shared)", () => {
     mkdirSync(worktree, { recursive: true });
     const planner = { kind: "agent", role: "planner", host: "codex" } as const;
     const task = withStore((store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
-    const input = { session_id: "c1", turn_id: "t1", transcript_path: null, hook_event_name: "PreToolUse", model: "gpt-6-luna", permission_mode: "default", tool_name: "collaborationspawn_agent", tool_use_id: "u1", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" } };
+    const input = { session_id: "c1", turn_id: "t1", transcript_path: "/none/rollout.jsonl", hook_event_name: "PreToolUse", model: "gpt-6-luna", permission_mode: "default", tool_name: "collaborationspawn_agent", tool_use_id: "u1", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" } };
     for (const hostArgs of [["--host", "codex", "--shared"], ["--host", "codex"]]) {
       expect(await hook("pre-tool-use", input, standIns().seams, undefined, hostArgs)).toEqual({ code: 0, out: "", err: "" });
     }
@@ -370,7 +370,7 @@ describe("the hook all projects share, for a role tmb started on Codex in a work
     for (const name of Object.keys(started)) delete process.env[name];
   });
 
-  const startOf = (session: string) => ({ session_id: session, cwd: worktree, transcript_path: null, hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" });
+  const startOf = (session: string) => ({ session_id: session, cwd: worktree, transcript_path: "/none/rollout.jsonl", hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" });
   const SILENT = { code: 0, out: "", err: "" };
 
   test("stays silent in the session tmb started, before and after its own hook claims the run, and answers a plain Codex started inside it", async () => {
@@ -401,7 +401,7 @@ describe("the hook all projects share, for a role tmb started on Codex in a work
 
 describe("Codex's hooks drive the listener and answer in Codex's terms", () => {
   const CODEX = ["--host", "codex"];
-  const codexInput = (event: string, fields: Record<string, unknown>) => ({ session_id: "c1", transcript_path: null, hook_event_name: event, model: "gpt-6-luna", permission_mode: "default", ...fields });
+  const codexInput = (event: string, fields: Record<string, unknown>) => ({ session_id: "c1", transcript_path: "/none/rollout.jsonl", hook_event_name: event, model: "gpt-6-luna", permission_mode: "default", ...fields });
 
   test("a session start starts the listener and prints the session start text as plain text", async () => {
     const fake = standIns();
@@ -424,7 +424,7 @@ describe("Codex's hooks drive the listener and answer in Codex's terms", () => {
     await hook("user-prompt-submit", codexInput("UserPromptSubmit", { turn_id: "t2", prompt: "go on" }), fake.seams, undefined, CODEX);
     expect(listenerRow()!.claimUntil).toBe(new Date(T0.getTime() + 30 * 60_000).toISOString());
 
-    await hook("session-end", { session_id: "c1", transcript_path: null, hook_event_name: "SessionEnd", permission_mode: "default", reason: "other" }, fake.seams, undefined, CODEX);
+    await hook("session-end", { session_id: "c1", transcript_path: "/none/rollout.jsonl", hook_event_name: "SessionEnd", permission_mode: "default", reason: "other" }, fake.seams, undefined, CODEX);
     expect(fake.killed).toEqual([4000]);
   });
 
