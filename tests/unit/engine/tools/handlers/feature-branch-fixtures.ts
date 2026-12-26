@@ -85,7 +85,7 @@ export function mergeInto(dir: string, holder: string, branch: string, base = "m
 
 type ProjectFile = { file: string; link: boolean; runs: boolean; text: string };
 
-/** Every file and link under the project but the record's database, by its path there: `text` is the file's bytes, one character each, or where the link points. */
+/** Every file, link and empty folder under the project but the record's database, by its path there, a folder's ending in `/`: `text` is the file's bytes, one character each, or where the link points. */
 function projectFiles(folder = project): ProjectFile[] {
   const db = path.basename(projectDbPath(project));
   // Not readdirSync's own `recursive`: bun's follows a link to a folder.
@@ -94,7 +94,10 @@ function projectFiles(folder = project): ProjectFile[] {
     .sort((a, b) => (a.name < b.name ? -1 : 1))
     .flatMap((entry) => {
       const at = path.join(folder, entry.name);
-      if (entry.isDirectory()) return projectFiles(at);
+      if (entry.isDirectory()) {
+        const inside = projectFiles(at);
+        return inside.length > 0 ? inside : [{ file: `${path.relative(project, at)}/`, link: false, runs: false, text: "" }];
+      }
       const link = entry.isSymbolicLink();
       return [{ file: path.relative(project, at), link, runs: !link && (statSync(at).mode & 0o111) !== 0, text: link ? readlinkSync(at) : readFileSync(at, "latin1") }];
     });
@@ -150,18 +153,26 @@ function withoutIdsAndTimes(rows: string): string {
     .replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, "a time");
 }
 
+/** What the scratch folder holds beside the project, such as a remote or a checkout. */
+function besideProject(): string[] {
+  return readdirSync(scratch).filter((name) => name !== path.basename(project));
+}
+
 /**
  * The project as `setup` leaves it, and what `setup` returned: made once per test process for the same
  * `name`, `args` and state of the project before, then copied over this test's project, so `store` and
  * `issueId` are the copy's. `args` holds everything else that decides what `setup` does, as JSON shows it.
  * A project that names its scratch folder, or has files beside it there (a remote, a checkout), gets
- * no copy: `setup` runs on it as it is.
+ * no copy: `setup` runs on it as it is. An id made before the setup does not hold in the copy, which has
+ * the ids of the project it was made from: take ids from what `setup` returns, or read them from the record after it.
  */
 export async function preparedProject<T>(name: string, args: unknown[], setup: () => Promise<T>): Promise<T> {
   const before = JSON.stringify([projectFiles(), recordTables()]);
-  if (readdirSync(scratch).length > 1 || before.includes(scratch)) return await setup();
+  if (besideProject().length > 0 || before.includes(scratch)) return await setup();
   const { folder, value } = madeOnce(JSON.stringify([name, args, withoutIdsAndTimes(before)]), async (kept) => {
     const result = await setup();
+    const beside = besideProject();
+    if (beside.length > 0) throw new Error(`the setup "${name}" leaves ${beside.join(", ")} beside the project, which a copy would lose`);
     // Closed, the record's database file is the whole record.
     store.close();
     const naming = projectFiles().filter(({ text }) => text.includes(scratch));

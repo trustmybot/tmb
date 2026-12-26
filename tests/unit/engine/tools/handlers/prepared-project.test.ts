@@ -41,6 +41,7 @@ const starts: { what: string; args?: unknown[]; before?: () => void }[] = [
   { what: "a setting", before: () => writeSetting(store, HUMAN, "checks", ["false"]) },
   { what: "a commit", before: () => void commitFile(project, "b.txt") },
   { what: "a file not committed", before: () => writeFileSync(path.join(project, "b.txt"), "b\n") },
+  { what: "an empty folder", before: () => void mkdirSync(path.join(project, "empty")) },
   { what: "git's config", before: () => void git(project, "config", "core.abbrev", "12") },
 ];
 for (const { what, args, before } of starts) {
@@ -50,6 +51,15 @@ for (const { what, args, before } of starts) {
     expect(await played(what)).toBe(false);
   });
 }
+
+test("an empty folder made before the setup is still there after it, in a copy too", async () => {
+  const before = () => void mkdirSync(path.join(project, "outer", "empty"), { recursive: true });
+  await played("keeps an empty folder");
+  for (const ran of [true, false]) {
+    expect(await played("keeps an empty folder", [], before)).toBe(ran);
+    expect(existsSync(path.join(project, "outer", "empty"))).toBe(true);
+  }
+});
 
 test("a changed setting is still there after the setup, and not in the next test's copy", async () => {
   writeSetting(store, HUMAN, "checks", ["true", "true"]);
@@ -122,3 +132,8 @@ for (const { what, setup } of leftovers) {
     await expect(preparedProject<unknown>(what, [], setup)).rejects.toThrow("which a copy would keep");
   });
 }
+
+test("a setup that writes a file beside the project is refused, with the file's name", async () => {
+  const setup = async () => writeFileSync(path.join(scratch, "report.xml"), "");
+  await expect(preparedProject("writes beside the project", [], setup)).rejects.toThrow("leaves report.xml beside the project, which a copy would lose");
+});
