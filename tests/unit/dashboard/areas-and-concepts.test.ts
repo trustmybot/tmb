@@ -447,8 +447,8 @@ describe("the legend of the icons", () => {
     twoLanguages();
     expect(entriesOf(conceptPage("Cart"))).toEqual(["Area", "Concept", "Rule", "Class", "Function", "Attribute", "File"]);
     expect(entriesOf(conceptPage("Seeds"))).toEqual(["Area", "Concept", "Flow", "Trigger", "Attribute, Property", "File", "Folder"]);
-    expect(entriesOf(areaPage("shop"))).toEqual(["Area", "Concept", "Flow", "Rule"]);
-    expect(entriesOf(areaPage("shop", "&open=concept:Cart"))).toEqual(["Area", "Concept", "Flow", "Rule", "Class", "Attribute", "File"]);
+    expect(entriesOf(areaPage("shop"))).toEqual(["Area", "Concept", "Files in no area", "Flow", "Rule"]);
+    expect(entriesOf(areaPage("shop", "&open=concept:Cart"))).toEqual(["Area", "Concept", "Files in no area", "Flow", "Rule", "Class", "Attribute", "File"]);
   });
 
   test("holds every icon the boxes of a concept and its steps draw, and no other", () => {
@@ -458,6 +458,20 @@ describe("the legend of the icons", () => {
       const boxes = iconsIn(canvasOf(html).split("</header>")[1]!);
       expect(iconsIn(legendOf(html))).toEqual(new Set([...boxes, "stack"]));
     }
+  });
+
+  test("names the box of the files in no area, with its icon, only while one stands beside the area", () => {
+    seed();
+    const none = [{ area: null, calls: 1, imports: 0, files: [] }];
+    const shop = { ...read().area("shop"), usedBy: [], uses: [] };
+    for (const beside of [{ usedBy: none }, { uses: none }, { usedBy: none, uses: none }]) {
+      const html = areaPage("shop", "", { ...shop, ...beside });
+      expect(entriesOf(html)).toEqual(["Area", "Concept", "Files in no area", "Rule"]);
+      expect(iconsIn(legendOf(html))).toContain("circle-slash");
+    }
+    const without = areaPage("shop", "", { ...shop, uses: [{ ...none[0], area: "api" }] });
+    expect(entriesOf(without)).toEqual(["Area", "Concept", "Rule"]);
+    expect(iconsIn(legendOf(without))).not.toContain("circle-slash");
   });
 
   test("tells what an area and a concept are as the description of their words, which take focus, and nothing in the line", () => {

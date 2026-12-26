@@ -189,11 +189,11 @@ describe("a repo's page with no graph to show", () => {
   });
 
   test("the only repo's build is found with no repo named, by the name a workspace of one repo gives it", async () => {
-    const { buildOf } = await import(path.join(CODE, "GraphBuild.tsx"));
+    const { ofRepo } = await import(path.join(CODE, "GraphBuild.tsx"));
     const shop = { repo: "shop", state: "idle" };
-    expect(buildOf([shop], null)).toBe(shop);
-    expect(buildOf([shop, { repo: "api", state: "idle" }], null)).toBeUndefined();
-    expect(buildOf(undefined, null)).toBeUndefined();
+    expect(ofRepo([shop], null)).toBe(shop);
+    expect(ofRepo([shop, { repo: "api", state: "idle" }], null)).toBeUndefined();
+    expect(ofRepo(undefined, null)).toBeUndefined();
   });
 
   test("the problem is read from the failed answer's error code; any other failure is none", async () => {

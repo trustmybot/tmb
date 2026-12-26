@@ -1,6 +1,6 @@
 // The area level of the Code Graph, each direction with one meaning: the areas that use it stand above its
 // card and those it uses below, and to the right, column by column, its concepts and their functions.
-import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, CircleSlashIcon, type Icon, LinkIcon } from '@primer/octicons-react';
+import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, type Icon, LinkIcon } from '@primer/octicons-react';
 import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { useApis } from '../../api/index.ts';
 import { REPO_PARAM, useHashParam } from '../../shared/index.ts';
@@ -12,7 +12,7 @@ import { TOP } from './folders.ts';
 import { ACCENT_BORDER, CHEAD, CPAD, curve, EDGE, EDGE_DIMMED, EDGE_HI, FAINT, FOCUS_CARD, GRAPH_CARD, GROUP_BOX, MUTED, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
 import { holdersOf } from './holders.ts';
 import { type AreaColumn, boxKey, type ColumnChoice, commonFolder, type ConceptGroup, FIRST_CHOICE, type InsideBox, type InsideColumn, insideColumns, listed, SHOWN_FIRST } from './inside.ts';
-import { AREA_KIND, CONCEPT_KINDS, type Kind, SearchedWords } from './knowledge.tsx';
+import { AREA_KIND, CONCEPT_KINDS, type Kind, NO_AREA_KIND, SearchedWords } from './knowledge.tsx';
 import { FocusTitle, GraphAndPanel, GraphHeader } from './LevelGraph.tsx';
 import { areaRead, AT_MAP, conceptRead, currentAddress, type GraphAddress, type GraphPath, LINK, pathHref, placeHref, plural } from './navigation.tsx';
 import { stepBoxKinds, StepBoxes } from './StepBoxes.tsx';
@@ -36,7 +36,7 @@ export function AreaLevel({ data, at = currentAddress() }: { data: AreaData; at?
   const choices = useColumnChoices(stage);
   return (
     <section aria-label={`What is around and inside ${data.name}`} className={GRAPH_CARD}>
-      <GraphHeader drawn={columns.flatMap((column) => kindsIn(column, choices.choiceOf(columnKey(column))))} />
+      <GraphHeader drawn={[...neighbourKinds(data), ...columns.flatMap((column) => kindsIn(column, choices.choiceOf(columnKey(column))))]} />
       <GraphAndPanel panelLabel="Area details" panel={<InsidePanel columns={columns} path={path} />}>
         <AreaStage key={stage} choices={choices} data={data} columns={columns} path={path} />
       </GraphAndPanel>
@@ -59,6 +59,9 @@ function useColumnChoices(stage: string) {
 }
 
 const columnKey = ({ open }: InsideColumn) => JSON.stringify(open);
+
+/** The kinds the boxes above and below the area's card draw beside the areas, for the legend. */
+const neighbourKinds = ({ usedBy, uses }: AreaData): Kind[] => ([...usedBy, ...uses].some(({ area }) => area === null) ? [NO_AREA_KIND] : []);
 
 /** The kinds a column's boxes draw beside the areas, for the legend. */
 function kindsIn(column: InsideColumn, choice: ColumnChoice): Kind[] {
@@ -257,12 +260,12 @@ function Neighbours({ side, area: name, links, x, y, isPointed, onPoint }: { sid
       {links.length === 0 ? <p className={`m-0 text-xs ${FAINT}`}>{none}</p> : <ul className="m-0 grid list-none grid-cols-1 p-0 sm:grid-cols-2" style={{ gap: BOX_GAP }}>
         {links.map(({ area, calls, imports }) => {
           const counts = countsOf([[calls, 'call'], [imports, 'import']]);
-          const lines = <BoxLines icon={area === null ? CircleSlashIcon : AREA_KIND.icon} name={area ?? 'Files in no area'} note={counts} />;
+          const lines = <BoxLines icon={(area === null ? NO_AREA_KIND : AREA_KIND).icon} name={area ?? NO_AREA_KIND.word} note={counts} />;
           const point = () => onPoint({ side, area });
           return (
             <li key={area ?? ''} className="min-w-0" onMouseEnter={point} onMouseLeave={() => onPoint(null)} onFocus={point} onBlur={() => onPoint(null)}>
               {area === null ? (
-                <div title={`Files in no area: ${counts}`} className={NODE_BOX_STILL} style={{ height: BOX_H }}>{lines}</div>
+                <div title={`${NO_AREA_KIND.word}: ${counts}`} className={NODE_BOX_STILL} style={{ height: BOX_H }}>{lines}</div>
               ) : (
                 <a href={pathHref({ ...AT_MAP, area })} title={`${side === 'uses' ? `${name} uses ${area}` : `${area} uses ${name}`}: ${counts}`} className={`${NODE_BOX} ${isPointed(side, area) ? ACCENT_BORDER : ''}`} style={{ height: BOX_H }}>{lines}</a>
               )}
