@@ -42,10 +42,11 @@ export class CommandLine {
       return 0;
     }
     if (command.asksHelp(rest)) return table.help.writeCommandHelp(name, rest[0]?.startsWith("-") ? undefined : rest[0]);
-    if (!(await this.gate.allows(argv))) return REFUSED_EXIT;
+    const answer = await this.gate.ask(argv);
+    if (!answer.allowed) return REFUSED_EXIT;
     this.warnOtherProgram(name);
     try {
-      return await command.run(rest);
+      return await command.run(rest, answer.approved);
     } catch (error) {
       if (!(error instanceof UsageError) && !isParseArgsError(error)) throw error;
       writeUsageError(command, error, runtime.output);

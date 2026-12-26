@@ -9,6 +9,7 @@ import { projectSkillsOf } from "./project-skills.ts";
 import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
 import { CAPABILITIES, type Capability, type RoleFile } from "./prompt-types.ts";
 import { isSessionModel, SESSION_MODEL } from "./role-models.ts";
+import { FORMER_SKILLS } from "./skills.ts";
 
 export { CAPABILITIES, type Capability };
 
@@ -65,16 +66,36 @@ function shippedRole(file: RoleFile, extra: { ownWorktree?: boolean } = {}): Sub
 /** The planner is the host's main agent, not a subagent, so it is not listed here. */
 export const SUBAGENT_ROLES: readonly SubagentRole[] = [shippedRole(WORKER_FILE, { ownWorktree: true }), shippedRole(REVIEWER_FILE)];
 
+/** Each former tool name, with the name the tool has now. Re-exported by src/engine/tools/former-names.ts. */
+export const FORMER_TOOLS: Readonly<Record<string, string>> = { team_role_change: "team_role_permission_set" };
+
+const FORMER_NAMES: Readonly<Record<string, string>> = { ...FORMER_SKILLS, ...FORMER_TOOLS };
+const FORMER_NAME_PATTERN = Object.keys(FORMER_NAMES).length === 0
+  ? null
+  : new RegExp(
+      `(?<![A-Za-z0-9_-])(?:${Object.keys(FORMER_NAMES)
+        .sort((a, b) => b.length - a.length)
+        .map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+        .join("|")})(?![A-Za-z0-9_-])`,
+      "gu",
+    );
+
+/** Replaces each former skill or tool name in `text` with the name it has now, matched as a whole name alone. */
+function currentNamesIn(text: string): string {
+  return FORMER_NAME_PATTERN === null ? text : text.replace(FORMER_NAME_PATTERN, (name) => FORMER_NAMES[name]!);
+}
+
 /**
- * A role the project created, as its agent file is written: the prompt the planner wrote, then the
- * one line every tmb role carries, so its tool calls name it, then the rules that apply to every role. It keeps every host tool: a role file
- * takes away only what the role must never use.
+ * A role the project created, as its agent file is written: the prompt the planner wrote (with any
+ * former skill or tool name updated to the name now), then the one line every tmb role carries, so
+ * its tool calls name it, then the rules that apply to every role. It keeps every host tool: a role
+ * file takes away only what the role must never use.
  */
 export function createdSubagentRole(role: ProjectRole): SubagentRole {
   return {
     name: role.name,
     description: role.purpose,
-    prompt: withRules(`${role.prompt.trimEnd()}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n`, role.name),
+    prompt: withRules(`${currentNamesIn(role.prompt.trimEnd())}\n\nPass \`role: "${role.name}"\` on every call to tmb's tools.\n`, role.name),
     capabilities: CAPABILITIES,
   };
 }

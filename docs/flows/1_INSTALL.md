@@ -56,7 +56,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 
 ## The code-graph command
 
-**tmb downloads code-graph, which it cannot run without, and puts its `code-graph` command beside itself.** The agents' tools and the command run the same copy, from the program's state folder. The link `code-graph` beside the program leads to it; on Windows it is a small `code-graph.cmd`. A copy comes from [code-graph's releases](https://github.com/trustmybot/code-graph/releases), is checked against their checksums, and is used only after it built and answered from a small graph of its own.
+**tmb downloads code-graph, which it cannot run without, and puts its `code-graph` command beside itself.** The agents' tools and the command run the same copy, from the program's state folder. The link `code-graph` beside the program leads to it; on Windows it is a small `code-graph.cmd`. A copy comes from [code-graph's releases](https://github.com/trustmybot/code-graph/releases), is checked against their checksums, and is used only after it passed the check below.
 
 | When | What happens |
 |---|---|
@@ -79,6 +79,9 @@ An unattended first contact stores the base branch, the checks and the shared fo
   - **A newer schema.** The older one cannot read the file, so lookups are refused and the file is left as it is. For a version chosen by name, the line says so and that a later one is needed: `tmb code-graph install` returns to the newest, or name a release after the one in use. Else it says to run `tmb code-graph install`, or to name the version that wrote the graph.
   - **Edge case.** Two tmb programs work in one project, one gone back to an older code-graph and one on a newer code-graph. They share the graph file, so each may rebuild it after the other. So may a session that stays on the newer one, as with `TMB_NO_UPDATE=1`, until you restart it.
 - **When a program looks for a newer one.** At `tmb update`, and with each look for a newer tmb by an open session.
+- **What the check covers.** The copy must load, offer each function tmb calls, and build the graph of a small repo made for the check. tmb then asks that graph the questions its tools and dashboard ask, and each answer must hold the fields tmb reads. An area must also keep the functions it is given by name. The check does not compare the values with expected ones. An empty answer is refused too, but where a newer code-graph may rightly have none, as for a language that needs no tool of its own any more. The user's git settings, such as ignore rules, line endings, signing and hooks, do not change the small repo. It runs when tmb brings a copy, and when a new tmb first meets the one in use.
+  - **Example.** A newer code-graph renames the field `symbols` of its areas. Its refusal names the function and the field: `its listAreas answers lack symbols, which tmb reads`.
+  - **Edge case.** An older code-graph answers a field by a former name that tmb still reads, as `placements` for `symbols`. It passes.
 - **A newer one that fails the check** is refused: the program keeps the copy that worked and says so. The same tmb version never downloads or tries the refused one again; another tmb version checks it anew.
 - **One copy is left.** An older copy is deleted when no running session has it loaded and another took its place over an hour ago, which leaves time to a command still running on it. This happens whenever the program looks for a newer one. A copy that cannot be deleted, as one Windows holds open, stays until the next time.
 - **Example.** `tmb` and `tmb-dev` are both installed, and `tmb-dev` uses the newer code-graph. The link leads to `tmb-dev`'s copy, and an update of `tmb` leaves it there until `tmb` uses a newer one.

@@ -1,10 +1,11 @@
 // The names tmb's own tools and inputs had before, so a session open during an update, which still
 // lists them, calls the renamed ones. The tool server reads a call through this table before anything
 // else judges it, the permission check included. tools/list never shows an old name.
+import { FORMER_TOOLS } from "../team/index.ts";
 import { HandlerError } from "./errors.ts";
 
 /** Each former tool name, with the name the tool has now. */
-export const FORMER_TOOLS: Readonly<Record<string, string>> = { team_role_change: "team_role_permission_set" };
+export { FORMER_TOOLS };
 
 /** By the tool's name now, each former input name with the name the input has now. */
 export const FORMER_INPUTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {

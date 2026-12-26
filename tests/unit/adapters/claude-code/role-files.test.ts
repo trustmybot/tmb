@@ -10,6 +10,7 @@ import { isTmbFile, roleCommand, roleFileLimits, roleFileText, tmbToolNames, typ
 import { isKeptGap } from "../../../../src/adapters/index.ts";
 import type { SubagentRole } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
+import { openRecord } from "../../../lib/record.ts";
 import { withoutChecksum } from "./checksum-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -499,6 +500,26 @@ describe("adapter setup and remove with roles", () => {
     expect(adapter.wiringGaps!(project, BINARY)).toContain(`${path.join(".claude", "agents", "worker.md")} is not this version's worker role`);
     adapter.setup(project, BINARY);
     expect(readFileSync(roleFiles.filePath(project, "worker"), "utf8")).toMatch(/^isolation: "worktree"$/m);
+  });
+
+  test("setup writes a created role with former skill and tool names updated, leaving the stored prompt unchanged", () => {
+    const prompt = "Load tmb-codebase-upkeep, call team_role_change, and ignore my-tmb-codebase-upkeep or team_role_change_log.";
+    const opened = openRecord({}, project);
+    try {
+      opened.store.createRole({ kind: "human" }, { name: "janitor", purpose: "Tidies code.", prompt });
+    } finally {
+      opened.store.close();
+    }
+    adapter.setup(project, BINARY);
+    const written = readFileSync(roleFiles.filePath(project, "janitor"), "utf8");
+    expect(written).toContain("Load tmb-code-cleanup, call team_role_permission_set, and ignore my-tmb-codebase-upkeep or team_role_change_log.");
+
+    const reread = openRecord({}, project);
+    try {
+      expect(reread.store.listRoles().find((entry) => entry.name === "janitor")!.prompt).toBe(prompt);
+    } finally {
+      reread.store.close();
+    }
   });
 });
 

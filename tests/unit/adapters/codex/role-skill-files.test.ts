@@ -147,6 +147,26 @@ describe("role files", () => {
     adapter.remove(dir);
     expect(readFileSync(agentFile("worker"), "utf8")).toContain("mine");
   });
+
+  test("setup writes a created role with former skill and tool names updated, leaving the stored prompt unchanged", () => {
+    const prompt = "Load tmb-codebase-upkeep, call team_role_change, and ignore my-tmb-codebase-upkeep or team_role_change_log.";
+    const opened = openRecord({}, dir);
+    try {
+      opened.store.createRole({ kind: "human" }, { name: "janitor", purpose: "Tidies code.", prompt });
+    } finally {
+      opened.store.close();
+    }
+    adapter.setup(dir, COMMAND);
+    const instructions = parsedAgent("janitor").developer_instructions as string;
+    expect(instructions).toContain("Load tmb-code-cleanup, call team_role_permission_set, and ignore my-tmb-codebase-upkeep or team_role_change_log.");
+
+    const reread = openRecord({}, dir);
+    try {
+      expect(reread.store.listRoles().find((entry) => entry.name === "janitor")!.prompt).toBe(prompt);
+    } finally {
+      reread.store.close();
+    }
+  });
 });
 
 describe("skill files", () => {

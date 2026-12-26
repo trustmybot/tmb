@@ -450,10 +450,21 @@ worker = { model = "qwen3:8b", server = "http://127.0.0.1:11434" }
 
 ### `pr_tests`
 
-- **Type:** object: `{"command": string, "report": string}`: the command that runs the full test suite, and the path of the JUnit XML report it writes
+- **Type:** object: `{"command"?: string, "report"?: string, "deep"?: {"command": string, "report": string}, "panel"?: {"command": string, "report": string}}`: the command that runs the tests of every review, and the path of the JUnit XML report it writes; in `deep`, the command that runs the tests a deep review adds; in `panel`, the command that runs the tests a panel adds. `command` and `report` go together, and may be left out when `deep` or `panel` is there
 - **Default:** unset: no tests run
 - **Set by:** the planner via `settings_set` on the user's word
-- **Effect:** The project's full test suite, which tmb runs on the feature tip and on the base commit the tip holds before it records a pass or a waiver of that tip ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)). `command` writes a JUnit XML report at `report`, a path relative to the checkout, such as `bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml` with `.tmb-pr-tests.xml`. Each run of `command`, at the tip and at the base alike, gets 30 minutes, apart from the 10 a close check gets; a run past that is stopped and, with no report, refuses the pass or waiver. A test that fails on the tip and passed on the base, or is new, refuses it; one failing on both does not. Outcomes are kept under `.tmb/pr-tests/` per commit and command: the base's always, the tip's when nothing regressed. In a workspace, a repo's own `pr_tests` in `repos` wins for that repo's feature branches; a repo with none uses this one.
+- **Effect:** The tests of a review, which tmb runs once on the feature tip and on the base commit the tip holds when the planner opens it, before any reviewer starts ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#feature-branch-review)). A standard review runs `command`; a deep one runs that and `deep`; a panel runs those and `panel` ([Tests by review strategy](../flows/3_WORKFLOW.md#tests-by-review-strategy)). A pass reuses those results and runs a suite with none kept; a waiver does the same for `command` alone. Unset, the brief says that none ran; with a part unset, it names that strategy in `tests.noTestsSet`. `command` writes a JUnit XML report at `report`, a path relative to the checkout, such as `bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml` with `.tmb-pr-tests.xml`. Each run of `command`, at the tip and at the base alike, gets 30 minutes, apart from the 10 a close check gets; a run past that is stopped and, with no report, refuses the opening, pass or waiver. A test that fails on the tip and passed on the base, or is new, refuses it; one failing on both does not. `{base}` and `{tip}` in a command become the two commits compared, in the run at either, so a command can pick the tests the change reaches, such as `make test-changed FROM={base} TO={tip}`; the shell's own `${base}` stays. Outcomes are kept under `.tmb/pr-tests/` per commit, command as it ran and `report`, so one command may write a report for each part, and one that names the commits is kept for that pair: the base's always, the tip's when nothing regressed. A small file beside them names the process that runs a suite now, so [an overlapping call waits for that run](../flows/3_WORKFLOW.md#feature-branch-review), and another holds what the last run gave. `settings_set` replaces the setting whole, so a call passes each part that stays. In a workspace, a repo's own `pr_tests` in `repos` wins whole for that repo's feature branches; a repo with none uses this one.
+- **Example:** a deep review adds the tests the change reaches, and a panel the full suite:
+
+```toml
+[repo_defaults]
+# the command that runs the tests a deep review adds
+pr_tests.deep.command = "make test-changed FROM={base} TO={tip}"
+pr_tests.deep.report = "deep.xml" # the path of the JUnit XML report it writes
+# the command that runs the tests a panel adds
+pr_tests.panel.command = "make test"
+pr_tests.panel.report = "all.xml" # the path of the JUnit XML report it writes
+```
 
 ### `labels`
 
@@ -533,7 +544,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `shared_folders` | string[] | The folders the repo's task worktrees link from its main folder. |
 | `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
 | `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. A repo that names none follows the workspace's. |
-| `pr_tests` | `{"command": string, "report": string}` | The full test suite run for the repo's feature branches when a pass or a waiver is recorded, checked as the workspace key `pr_tests` is. It wins over the workspace's; a repo that names none follows the workspace's. Set only on the user's word. |
+| `pr_tests` | `{"command"?: string, "report"?: string, "deep"?: {…}, "panel"?: {…}}` | The tests run for the repo's feature branches when a review opens, and when a pass or a waiver is recorded with no result kept, checked as the workspace key `pr_tests` is. It wins over the workspace's, whole; a repo that names none follows the workspace's. Set only on the user's word. |
 | `labels` | object, as the workspace key `labels` | The repo's own label list, which replaces the default whole; a repo that names none uses the default. One that breaks the rules reads as tmb's default list, and `tmb doctor` names it. |
 | `types` | object, as the workspace key `types` | The repo's own issue types, replacing the default whole. |
 | `fields` | object, as the workspace key `fields` | The repo's own issue fields, replacing the default whole. |
@@ -641,7 +652,8 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 
 | Variable | Effect |
 |---|---|
-| `TMB_START_LINE`, `TMB_START_ID` | Set by `tmb role start` on the host it starts, never by hand: the start line of the role the session is for, and an id of that one start ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). |
+| `TMB_START_LINE`, `TMB_START_ID`, `TMB_START_PROJECT` | Set by `tmb role start` on the host it starts, never by hand: the start line of the role the session is for, an id of that one start, and the project folder it was started from ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). |
+| `TMB_START_MODEL`, `TMB_START_EFFORT`, `TMB_START_LOCAL=1` | Set beside them, never by hand: the model and the effort the start runs on, when it names a model of its own or runs on a local one, and the mark of a start on a local model. Only `1` counts. |
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
 | `TMB_NO_UPDATE=1` | Turns self-update, whatever the update mode, and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
 | `TMB_NO_FEEDBACK=1` | Turns the feedback program off, whatever the setting says. |

@@ -110,9 +110,9 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 #### Step 7: Start the task
 Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
-Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
-Leave `repo` out, and always name the feature branch in `feature`: one left out may land on another. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
-A code task: its worktree links the main folder's dependency folders, so keep those installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. A docs task: write it yourself with the tmb-docs skill.
+Wait for: the task id, its worktree, and the open tasks that share a file with this one: git settles overlaps at the merge.
+Leave `repo` out, and always name `feature`: without it a task may land on another. An open pull request on the branch grows with the reviewed tip: say so; never ask whether to stack.
+A code task: its worktree links the main folder's dependencies, so keep them installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. If the user names a model for any start on another host, add `--model` with its full id (an alias may mean an older one); tell them if another ran. A docs task: write it yourself (tmb-docs).
 
 ### Phase 2: While the task runs
 
@@ -141,9 +141,9 @@ The review takes only a tip that a task's close or a merge of the base made: any
 
 #### Step 12: Review the branch
 Call MCP tool: `feature_brief`
-Parameters: feature, and review for a changed pick
-Wait for: the `feature=<name>` line and `review`, the strictest review picked for its tasks
-Start the reviewer with that line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. Name a changed pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the user's waiver.
+Parameters: feature, review (your pick)
+Wait for: its tests, then the `feature=<name>` line (`references/review-strategy.md`, "Open the review")
+Start the reviewer with that line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. Name a raised pick in a subagent's prompt. In a deep review, check the rules the change touches with the tmb-doc-review skill before you start it. A fail: the tmb-recovery skill. The reviewer judges the branch when the topic is done, never mid-way, and again at each new tip after a fail or a base merge. `feature_review` is refused while a task is open, so an early pull request with a task still open needs the user's waiver.
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
 In a deep review, run the system review now (tmb-system-review).
 A panel review takes the user's yes and your ruling: `references/review-strategy.md`, "Run a panel".

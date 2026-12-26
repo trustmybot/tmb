@@ -10,18 +10,21 @@ const ID_VARIABLE = "TMB_START_ID";
 const PROJECT_VARIABLE = "TMB_START_PROJECT";
 const MODEL_VARIABLE = "TMB_START_MODEL";
 const EFFORT_VARIABLE = "TMB_START_EFFORT";
+const LOCAL_VARIABLE = "TMB_START_LOCAL";
+const IS_LOCAL = "1";
 
 /** The environment variable names a role start carries to the started host, its hooks and its tool server. */
-export const ROLE_START_VARIABLES: readonly string[] = [LINE_VARIABLE, ID_VARIABLE, PROJECT_VARIABLE, MODEL_VARIABLE, EFFORT_VARIABLE];
+export const ROLE_START_VARIABLES: readonly string[] = [LINE_VARIABLE, ID_VARIABLE, PROJECT_VARIABLE, MODEL_VARIABLE, EFFORT_VARIABLE, LOCAL_VARIABLE];
 
-/** The variables tmb starts a host with, which the host's hooks inherit: the start (with its asked model and effort for a local server start), and the project folder tmb resolved for it when given. */
-export function roleStartEnvironment({ line, id, requestedModel, effort }: RoleStart, projectDir?: string): Record<string, string> {
+/** The variables tmb starts a host with, which the host's hooks inherit: the start (with the model and effort asked for it alone, and whether a local server serves it), and the project folder tmb resolved for it when given. */
+export function roleStartEnvironment({ line, id, requestedModel, effort, local }: RoleStart, projectDir?: string): Record<string, string> {
   return {
     [LINE_VARIABLE]: line,
     [ID_VARIABLE]: id,
     ...(projectDir === undefined ? {} : { [PROJECT_VARIABLE]: projectDir }),
     ...(requestedModel === undefined ? {} : { [MODEL_VARIABLE]: requestedModel }),
     ...(effort === undefined ? {} : { [EFFORT_VARIABLE]: effort }),
+    ...(local === true ? { [LOCAL_VARIABLE]: IS_LOCAL } : {}),
   };
 }
 
@@ -34,13 +37,18 @@ export function roleStartOf(env: NodeJS.ProcessEnv): RoleStart | undefined {
     id,
     ...(model === undefined || model === "" ? {} : { requestedModel: model }),
     ...(effort === undefined || effort === "" ? {} : { effort }),
+    ...(inLocalRoleStart(env) ? { local: true as const } : {}),
   };
 }
 
-/** Whether a process's environment is a local role start's: it holds the variable carrying a local start's model. */
+/** Whether a process's environment is a local role start's: it holds the variable that says so. */
 export function inLocalRoleStart(env: NodeJS.ProcessEnv): boolean {
-  const model = env[MODEL_VARIABLE];
-  return model !== undefined && model !== "";
+  return env[LOCAL_VARIABLE] === IS_LOCAL;
+}
+
+/** The environment without the start it names, so a start made inside a started role's session passes none of that one's on. */
+export function withoutRoleStartVariables(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !ROLE_START_VARIABLES.includes(key)));
 }
 
 /** The project folder tmb resolved for the start a process's environment names; undefined when it names no start, or a start with no folder. */

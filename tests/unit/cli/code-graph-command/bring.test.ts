@@ -3,13 +3,16 @@
 // a test says that it runs.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type CodeGraphPorts, codeGraphStanding, type Install, newerCodeGraph, recentFailure } from "../../../../src/cli/code-graph-command/bring.ts";
+import { type CodeGraphPorts, codeGraphStanding, type Install, newerCodeGraph, recentFailure, standingLines } from "../../../../src/cli/code-graph-command/bring.ts";
 import { checkInOwnProcess } from "../../../../src/cli/code-graph-command/check.ts";
 import { codeGraphState, installCodeGraph, placeCodeGraph } from "../../../../src/cli/code-graph-command/command.ts";
+import { codeGraphCommandCheck } from "../../../../src/cli/commands/doctor/code-graph-command-check.ts";
+import type { DoctorEnv } from "../../../../src/cli/commands/doctor/types.ts";
 import { codeGraphInUse, CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion, layOutCodeGraphOffering, layOutInstalledCodeGraph, madeUpCodeGraph } from "../../../lib/code-graph-release.ts";
+import { FORMER_FIELD_NAMES } from "../../../lib/former-field-names.ts";
 import { NO_CODE_GRAPH_RELEASES } from "../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
@@ -383,11 +386,65 @@ describe("the check, in a process of its own", () => {
     expect(await checkInOwnProcess(TMB, dir)).toBeNull();
   });
 
+  describe("whatever the user's git settings are", () => {
+    const SET = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_TEMPLATE_DIR", "GIT_DEFAULT_HASH", "GIT_AUTHOR_NAME", "XDG_CONFIG_HOME"];
+    const before = Object.fromEntries(SET.map((name) => [name, process.env[name]]));
+    afterEach(() => {
+      for (const name of SET) {
+        if (before[name] === undefined) delete process.env[name];
+        else process.env[name] = before[name];
+      }
+    });
+
+    /** A file under `root`; a hook of git's when `mode` lets it run. */
+    function file(name: string, text: string, mode = 0o644): string {
+      const at = path.join(root, name);
+      mkdirSync(path.dirname(at), { recursive: true });
+      writeFileSync(at, text);
+      chmodSync(at, mode);
+      return at;
+    }
+    const FAILS = "#!/bin/sh\necho refused by the hook >&2\nexit 1\n";
+    const IGNORES = "*.sql\n*.ts\n*.f90\ndb/\nsrc/\n";
+
+    test.each<[string, () => void]>([
+      ["ignore rules, line endings, signing, a failing hook and no name", () => {
+        const hooks = path.dirname(file("hooks/pre-commit", FAILS, 0o755));
+        const settings = [
+          "[user]\n\tuseConfigOnly = true",
+          `[core]\n\texcludesFile = ${JSON.stringify(file("ignored", IGNORES))}\n\tautocrlf = true\n\tsafecrlf = true\n\thooksPath = ${JSON.stringify(hooks)}`,
+          "[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = no-such-gpg",
+          "[init]\n\tdefaultObjectFormat = sha256",
+        ];
+        process.env.GIT_CONFIG_GLOBAL = file("gitconfig", `${settings.join("\n")}\n`);
+      }],
+      ["ignore rules and attributes at git's default places", () => {
+        file("xdg/git/ignore", IGNORES);
+        file("xdg/git/attributes", "*.ts working-tree-encoding=no-such-encoding\n");
+        process.env.XDG_CONFIG_HOME = path.join(root, "xdg");
+      }],
+      ["a template with a failing hook, ignore rules and settings", () => {
+        file("template/hooks/pre-commit", FAILS, 0o755);
+        file("template/info/exclude", IGNORES);
+        file("template/config", "[commit]\n\tgpgSign = true\n");
+        process.env.GIT_TEMPLATE_DIR = path.join(root, "template");
+      }],
+      ["variables that set ignore rules, another hash and an empty name", () => {
+        Object.assign(process.env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.excludesFile", GIT_CONFIG_VALUE_0: file("ignored", IGNORES), GIT_DEFAULT_HASH: "sha256", GIT_AUTHOR_NAME: "" });
+      }],
+    ])("%s", async (_, set) => {
+      const dir = path.join(root, "copy");
+      layOutInstalledCodeGraph(dir);
+      set();
+      expect(await checkInOwnProcess(TMB, dir)).toBeNull();
+    });
+  });
+
   test.each<[string, () => string, RegExp]>([
     ["does not load", () => offering(`throw new Error("no addon for this machine");`), /no addon for this machine/],
     ["lacks a name tmb uses", () => offering("", "lookupSymbol"), /^it lacks lookupSymbol, which tmb uses$/],
     ["lacks a name of its MCP layer", () => offering("", "GraphSession"), /^it lacks GraphSession, which tmb uses$/],
-    ["builds no graph", () => offering(""), /the graph it built of a small repo lacks/],
+    ["answers nothing", () => offering(""), /^its machinePlaces answers lack searchPath, stateDir, which tmb reads$/],
     ["ends the process", () => offering("process.kill(process.pid, 'SIGKILL');"), /./],
     ["is empty", () => path.join(root, "nothing"), /nothing/],
   ])("refuses one that %s", async (_, make, reason) => {
@@ -428,6 +485,32 @@ test("tmb place-code-graph downloads the real code-graph, checks it and links it
   }
   expect(await place("--newest")).toEqual({ status: 0, stdout: `tmb-dev uses code-graph ${version}.\n`, stderr: "" });
   expect(releases.downloaded).toEqual([version]);
+});
+
+test("a release whose answers lack a field tmb reads is refused by an install by name and by an update, and doctor says so, each naming the function and the field", async () => {
+  const [works, renamed] = ["0.1.1", "0.1.2"];
+  const real = installedCodeGraph();
+  const dist = {
+    "dist/real.js": real.main["dist/index.js"]!,
+    "dist/index.js": `export * from "./real.js";\nimport { listAreas as real } from "./real.js";\nexport const listAreas = (db) => real(db).map(({ symbols, ${FORMER_FIELD_NAMES.symbols}: _, ...area }) => ({ ...area, members: symbols }));\n`,
+  };
+  releases.versions = [works];
+  releases.files.set(works, real);
+  releases.files.set(renamed, { ...real, main: { ...real.main, ...dist } });
+  const checked: CodeGraphPorts = { env: { HOME: root, ...releases.env() }, command: TMB };
+  await placeCodeGraph(install(), checked);
+  releases.versions = [works, renamed];
+  const reason = `code-graph ${renamed} does not work with tmb-dev 1.0.0: its listAreas answers lack symbols, which tmb reads`;
+
+  await expect(installCodeGraph(install(), checked, renamed)).rejects.toThrow(reason);
+  expect(inUse()).toBe(works);
+  await placeCodeGraph(install(), checked, { newest: true });
+  expect(inUse()).toBe(works);
+  const refusedLine = reason.replace(renamed, `${renamed} is newer, but`);
+  expect(standingLines(install(), checked)).toEqual([`tmb-dev uses code-graph ${works}.`, refusedLine]);
+  const { version, target, stateDir } = install();
+  const doctor = { program: { name: "tmb-dev", channel: "dev" }, version, installed: target, stateDir, codeGraph: checked, path: path.join(root, "bin"), platform: process.platform, isRunning: () => false } as unknown as DoctorEnv;
+  expect(codeGraphCommandCheck(doctor)).toMatchObject({ status: "warn", details: [refusedLine] });
 });
 
 describe("one chosen by name", () => {

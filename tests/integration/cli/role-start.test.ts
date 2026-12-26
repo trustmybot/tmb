@@ -289,8 +289,7 @@ test("a start the record refuses says why, and a call with a word missing is a u
   expect(extra.stderr).toContain('the worker starts with its start line alone, as its brief holds its work, got "and more" after it');
   expect(roleStart(["reviewer", "feature=x", "--review", "light"], process.env).stderr).toContain("--review takes standard or deep");
   expect(roleStart(["worker", "task_id=01MAB0000000000000000000AB", "--server", "http://127.0.0.1:11434"], process.env)).toMatchObject({ status: 2, stderr: expect.stringContaining("--server <url> and --model <name> must be given together") });
-  expect(roleStart(["worker", "task_id=01MAB0000000000000000000AB", "--model", "qwen3:8b"], process.env)).toMatchObject({ status: 2, stderr: expect.stringContaining("--server <url> and --model <name> must be given together") });
-  expect(roleStart(["worker", "task_id=01MAB0000000000000000000AB", "--effort", "low"], process.env)).toMatchObject({ status: 2, stderr: expect.stringContaining("--effort needs --server <url> and --model <name>") });
+  expect(roleStart(["worker", "task_id=01MAB0000000000000000000AB", "--server", "http://127.0.0.1:11434", "--effort", "low"], process.env)).toMatchObject({ status: 2, stderr: expect.stringContaining("--effort needs --server <url> and --model <name>") });
 });
 
 describe.skipIf(!POSIX)("a host named with --host for one start", () => {
@@ -382,6 +381,119 @@ describe.skipIf(!POSIX)("a host named with --host for one start", () => {
     expect(stderr).toContain('--host: the role worker\'s host must be a host set up in the project, claude-code or codex or antigravity, got "cursor"');
     expect(existsSync(told)).toBe(false);
     expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+  });
+});
+
+describe.skipIf(!POSIX)("a hosted model named for one start", () => {
+  const [claude, codex, antigravity] = HOSTS as [Host, Host, Host];
+  const STORED = { "claude-code": { worker: { model: "opus", effort: "high" } }, codex: { worker: { model: "gpt-6-luna", effort: "high" } }, antigravity: { worker: { model: "pro", effort: "medium" } } };
+  const setUp = () => {
+    writeSettings(project, { host_roles: Object.fromEntries(HOSTS.map(({ id }) => [id, "planner"])), role_models: STORED });
+    return withStore((store) => appendOpenTask(store, project, PLANNER));
+  };
+  const workerOn = (host: Host, task: string, flags: string[], over: Partial<Replay> = {}) => onHost(host, ["worker", `task_id=${task}`, "--host", host.id, ...flags], over);
+  const NAMED: [Host, string, string, string[], string[]][] = [
+    [claude, "claude-haiku-5-5", "low", ["--model", "claude-haiku-5-5", "--effort", "low"], ["--model", "opus", "--effort", "high"]],
+    [codex, "gpt-6.2-sol", "low", ["-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=low"], ["-m", "gpt-6-luna", "-c", "model_reasoning_effort=high"]],
+    [antigravity, "gemini-4-hydrogen-low", "low", ["--model", "gemini-4-hydrogen-low", "--effort", "low"], ["--model", "gemini-helium-medium", "--effort", "medium"]],
+  ];
+
+  for (const [host, model, effort, passed, stored] of NAMED) {
+    test(`runs on it on ${host.id}, is recorded with it as no local start, and leaves the next start on role_models`, () => {
+      const task = setUp();
+      const config = path.join(project, ".tmb", "config.toml");
+      const before = readFileSync(config, "utf8");
+      const { status, stdout, stderr, seen } = workerOn(host, task, ["--model", model, "--effort", effort]);
+      expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+      expect(seen.args.join("\n")).toContain(passed.join("\n"));
+      expect(readFileSync(config, "utf8")).toBe(before);
+      withStore((store) => {
+        const [run] = store.listTaskRuns(task);
+        expect(run).toMatchObject({ requestedModel: model, effort, model: host.model, host: host.id });
+        expect(run!.provider).not.toBe("local");
+        expect(store.sessionOf(host.id, hostRunSession(host.id))!.provider).not.toBe("local");
+        expect(hostReportOf(store, run!.id)).toMatchObject({ tokens: [{ model: host.model }] });
+      });
+      expect(workerOn(host, task, []).seen.args.join("\n")).toContain(stored.join("\n"));
+    });
+  }
+
+  test("--model alone runs at the role's stored effort", () => {
+    const task = setUp();
+    expect(workerOn(claude, task, ["--model", "claude-haiku-5-5"]).seen.args.join(" ")).toContain("--model claude-haiku-5-5 --effort high");
+    expect(withStore((store) => store.listTaskRuns(task))[0]).toMatchObject({ requestedModel: "claude-haiku-5-5", effort: "high" });
+  });
+
+  test("--effort alone runs on the role's stored model", () => {
+    const task = setUp();
+    expect(workerOn(claude, task, ["--effort", "max"]).seen.args.join(" ")).toContain("--model opus --effort max");
+    expect(withStore((store) => store.listTaskRuns(task))[0]).toMatchObject({ requestedModel: "opus", effort: "max" });
+  });
+
+  test("a start made inside a started role's session passes none of that start's model on, and is not refused as a local one", () => {
+    const task = setUp();
+    const outer = roleStartEnvironment({ line: "task_id=01MAB0000000000000000000AB", id: "outer", requestedModel: "claude-opus-5-5", effort: "max" }, project);
+    const told = path.join(project, "told.json");
+    const env = withReplayingHost(project, claude.program, { host: claude.id, output: readFileSync(hostRunFile(claude.id), "utf8"), hooks: [claude.start, claude.stop], exitCode: 0, told }, { ...process.env, ...outer });
+    expect(roleStart(["worker", `task_id=${task}`, "--host", claude.id], env)).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+    expect(withStore((store) => store.listTaskRuns(task))[0]).toMatchObject({ requestedModel: "opus", effort: "high" });
+  });
+
+  test("a pair the host is known not to take is refused before the host starts, with no run", () => {
+    const task = setUp();
+    const told = path.join(project, "told.json");
+    const refused = (host: Host, ...flags: string[]) => {
+      const env = withReplayingHost(project, host.program, { host: host.id, output: "", hooks: [], exitCode: 0, told }, process.env);
+      const { status, stdout, stderr } = roleStart(["worker", `task_id=${task}`, "--host", host.id, ...flags], env);
+      expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
+      return stderr;
+    };
+    expect(refused(codex, "--model", "gpt-none")).toContain('Codex (codex) does not know the model "gpt-none"; it knows gpt-6.2-sol, gpt-6-luna');
+    expect(refused(antigravity, "--model", "gemini-4-neon-low", "--effort", "high")).toContain('does not run "gemini-4-neon-low" at the effort "high"; it would run at "low"');
+    expect(refused(claude, "--effort", "turbo")).toContain('does not take the effort "turbo"; it takes low, medium, high, xhigh, max');
+    expect(existsSync(told)).toBe(false);
+    expect(withStore((store) => store.listTaskRuns(task))).toEqual([]);
+  });
+
+  test("a model the host itself refuses ends the run with the host's reason, which the command prints", () => {
+    const task = setUp();
+    const reason = "There's an issue with the selected model (claude-none-1).";
+    const output = `${JSON.stringify({ type: "result", subtype: "success", is_error: true, api_error_status: 404, result: reason, session_id: hostRunSession("claude-code") })}\n`;
+    const { status, stderr } = workerOn(claude, task, ["--model", "claude-none-1"], { output, exitCode: 1 });
+    expect(status).toBe(1);
+    expect(stderr).toBe(`tmb role start: Claude Code reported: API error 404: ${reason}\n`);
+    expect(withStore((store) => store.listTaskRuns(task))[0]).toMatchObject({ requestedModel: "claude-none-1", outcome: "stopped", stopCause: "failed", endedAt: expect.any(String) });
+  });
+
+  test("a full id the host answers with another model for is told on stderr, naming both; an alias and a dated form are not", () => {
+    const run = (model: string, output?: string) => workerOn(claude, setUp(), ["--model", model], output === undefined ? {} : { output }).stderr;
+    expect(run("claude-opus-5-5")).toBe("tmb role start: this start named the model claude-opus-5-5, and Claude Code reports that it ran on claude-haiku-5-5\n");
+    expect(run("opus")).toBe("");
+    const dated = readFileSync(hostRunFile("claude-code"), "utf8").replaceAll("claude-haiku-5-5", "claude-haiku-5-5-20261001");
+    expect(run("claude-haiku-5-5", dated)).toBe("");
+  });
+
+  test("on Codex, whose output names no model, the model its session's rollout names is compared", () => {
+    const home = path.join(project, "codex-home");
+    const day = path.join(home, "sessions", "2026", "12", "24");
+    mkdirSync(day, { recursive: true });
+    const at = "2026-12-24T02:34:10.000Z";
+    const usage = { input_tokens: 10, cached_input_tokens: 0, output_tokens: 5, reasoning_output_tokens: 0, total_tokens: 15 };
+    const rollout = [
+      { timestamp: at, type: "session_meta", payload: { id: hostRunSession("codex"), model_provider: "openai" } },
+      { timestamp: at, type: "turn_context", payload: { model: "gpt-6-luna", effort: "low" } },
+      { timestamp: at, type: "event_msg", payload: { type: "token_count", info: { total_token_usage: usage, last_token_usage: usage } } },
+    ];
+    writeFileSync(path.join(day, `rollout-2026-12-24T02-34-10-${hostRunSession("codex")}.jsonl`), rollout.map((line) => JSON.stringify(line)).join("\n"));
+    const saved = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = home;
+    try {
+      expect(workerOn(codex, setUp(), ["--model", "gpt-6.2-sol"]).stderr).toContain("this start named the model gpt-6.2-sol, and Codex reports that it ran on gpt-6-luna");
+      expect(workerOn(codex, setUp(), ["--model", "gpt-6-luna"]).stderr).toBe("");
+    } finally {
+      if (saved === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = saved;
+    }
   });
 });
 
@@ -643,7 +755,7 @@ describe("a role on a local model server through RoleStarter", () => {
       }),
     ]);
     expect(JSON.parse(readFileSync(seenFile, "utf8"))).toEqual({
-      start: { line: `task_id=${task}`, id: expect.any(String), requestedModel: "qwen3:8b", effort: "low" },
+      start: { line: `task_id=${task}`, id: expect.any(String), requestedModel: "qwen3:8b", effort: "low", local: true },
       added: serverUrl(),
       overridden: "from-command",
       removed: false,
@@ -666,9 +778,9 @@ describe("a role on a local model server through RoleStarter", () => {
       return appendOpenTask(store, project, PLANNER);
     });
     const worktree = path.join(project, ".tmb", "worktrees", "a");
-    const env = roleStartEnvironment({ line: `task_id=${task}`, id: "start-local-2", requestedModel: "qwen3:latest" }, project);
+    const env = roleStartEnvironment({ line: `task_id=${task}`, id: "start-local-2", requestedModel: "qwen3:latest", local: true }, project);
     const start = roleStartOf(env)!;
-    expect(start).toEqual({ line: `task_id=${task}`, id: "start-local-2", requestedModel: "qwen3:latest" });
+    expect(start).toEqual({ line: `task_id=${task}`, id: "start-local-2", requestedModel: "qwen3:latest", local: true });
 
     handleEvent({ type: "session-start", projectDir: project, unattended: false, host: LOCAL_HOST, hostSessionId, folder: worktree, start, prompt: start.line, requestedModel: "claude-sonnet-5-5" });
     handleEvent({
@@ -903,7 +1015,7 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
     settings({ worker: host.id });
     const told = path.join(project, "told.json");
     const baseEnv = withReplayingHost(project, host.program, { host: host.id, output: readFileSync(hostRunFile(host.id), "utf8"), hooks: [host.start, host.stop], exitCode: 0, told }, process.env);
-    const localEnv = { ...baseEnv, ...roleStartEnvironment({ line: `task_id=${task}`, id: "outer-local-start", requestedModel: "gpt-oss:20b", effort: "medium" }, project) };
+    const localEnv = { ...baseEnv, ...roleStartEnvironment({ line: `task_id=${task}`, id: "outer-local-start", requestedModel: "gpt-oss:20b", effort: "medium", local: true }, project) };
 
     const refused = roleStart(["worker", `task_id=${task}`], localEnv);
     expect({ status: refused.status, stdout: refused.stdout }).toEqual({ status: 1, stdout: "" });
@@ -927,7 +1039,7 @@ process.stdout.write(readFileSync(${JSON.stringify(outputFile)}, "utf8"));
         { out: (line) => out.push(line), err: (line) => err.push(line) },
         [],
         {
-          env: roleStartEnvironment({ line: "task_id=01MAB0000000000000000000AB", id: "local-1", requestedModel: "gpt-oss:20b" }),
+          env: roleStartEnvironment({ line: "task_id=01MAB0000000000000000000AB", id: "local-1", requestedModel: "gpt-oss:20b", local: true }),
           stdin: {},
           readStdin: async () => "",
           once: () => {},
@@ -1339,7 +1451,7 @@ process.exit(37);
 
     const insideLocal = await runPlanner(
       ["--host", "claude-code", "--server", serverUrl(), "--model", "qwen3:8b"],
-      roleStartEnvironment({ line: "task_id=01MAB0000000000000000000AB", id: "local-outer", requestedModel: "qwen3:8b" }),
+      roleStartEnvironment({ line: "task_id=01MAB0000000000000000000AB", id: "local-outer", requestedModel: "qwen3:8b", local: true }),
     );
     expect(insideLocal.status).toBe(1);
     expect(insideLocal.lineCount).toBe(1);
