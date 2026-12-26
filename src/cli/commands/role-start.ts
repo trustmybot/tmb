@@ -6,7 +6,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import type { ApiKeyRule, ApiKeys, HostAdapter } from "../../adapters/index.ts";
-import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, projectRootOf, recordHostRun, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
+import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, HandlerError, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, projectRootOf, recordHostRun, requireStartsRoles, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import type { Output } from "../program/index.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -59,6 +59,8 @@ export class RoleStarter {
       return NOT_STARTED;
     }
     const projectDir = projectRootOf(cwd);
+    const from = this.startedFrom(projectDir);
+    if (from === null) return NOT_STARTED;
     const localSession = localSessionOf(this.ports.env);
     const plan = this.planOf(projectDir, request, localSession);
     if (plan === null) return NOT_STARTED;
@@ -83,7 +85,6 @@ export class RoleStarter {
     }
     if (request.role === REVIEWER && !("resume" in request) && !this.beginReview(projectDir, request, localSession)) return NOT_STARTED;
     const reader = adapter.runReader(plan.resumes !== undefined);
-    const parent = this.startingSession(projectDir);
     const pair = plan.local ?? plan.asked;
     const start: RoleStart = {
       line: plan.line,
@@ -94,7 +95,7 @@ export class RoleStarter {
       ...(plan.api === undefined ? {} : { billing: API_BILLING }),
       options: plan.options,
       ...(plan.resumes === undefined ? {} : { resumes: plan.resumes }),
-      ...(parent === null ? {} : { parent }),
+      ...from,
     };
     if (plan.warning !== undefined) this.error(plan.warning);
     let refusal: string | undefined;
@@ -188,14 +189,23 @@ export class RoleStarter {
     return this.onRecord(projectDir, (store) => beginHostStart(store, projectDir, request, localSession)) !== null;
   }
 
-  /** The record's id of the host session this command runs in; null on a terminal, or in a session the project's record does not hold. */
-  private startingSession(projectDir: string): string | null {
+  /**
+   * The record's id of the host session this command runs in, as `parent`; none on a terminal, or in a session the project's
+   * record does not hold. Null, with a line that says why, when that session's role starts no other, or the record does not open.
+   */
+  private startedFrom(projectDir: string): Pick<RoleStart, "parent"> | null {
     const named = this.adapters.flatMap((adapter) => {
       const id = adapter.toolServerSessionId?.(this.ports.env) ?? null;
       return id === null ? [] : [{ host: adapter.id, id }];
     });
-    if (named.length === 0) return null;
-    return this.onRecord(projectDir, (store) => named.map(({ host, id }) => store.sessionOf(host, id)).find((session) => session !== null)?.id ?? null);
+    const start = roleStartOf(this.ports.env);
+    return this.onRecord(projectDir, (store) => {
+      const session = named.map(({ host, id }) => store.sessionOf(host, id)).find((each) => each !== null);
+      // A host that names no session to its commands still hands them the variables tmb started it with.
+      const within = session ?? (start === undefined ? null : store.runOfStart(start.id));
+      if (within !== null) requireStartsRoles(store, within.role, within.host ?? "");
+      return session === undefined ? {} : { parent: session.id };
+    });
   }
 
   /** What `use` reads of the project's record; null, with a line that says why, when the record does not open or the start is refused. */

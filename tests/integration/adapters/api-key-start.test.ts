@@ -164,6 +164,35 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(parentOf("claude-code", "from-elsewhere")).toBeNull();
   }, 60_000);
 
+  test("is started by a planner's session or a terminal alone: one in a worker's, a reviewer's or a created role's session is refused in one line, starts no host and records nothing", () => {
+    const task = openTask();
+    settings();
+    withStore((store) => {
+      store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
+      for (const role of ["planner", "worker", "reviewer", "designer"]) store.openSession({ host: "claude-code", hostSessionId: `${role}-session`, role });
+      const session = store.openSession({ host: "codex", hostSessionId: "codex-worker", role: "worker" });
+      const worker = { kind: "agent", role: "worker", host: "codex", session } as const;
+      store.bindRunAgent(worker, store.appendRun(worker, { role: "worker", taskId: task }), "codex-worker", "start-of-codex");
+    });
+    const events = () => withStore((store) => store["log"].db.query("SELECT count(*) AS n FROM events").get());
+    const before = events();
+    const command = ["worker", `task_id=${task}`, "--host", "claude-code"];
+    // Codex names no session to its commands, which inherit the start's own variables.
+    const inside = [...["worker", "reviewer", "designer"].map((role) => [role, { CLAUDE_CODE_SESSION_ID: `${role}-session` }] as const), ["worker", { TMB_START_LINE: `task_id=${task}`, TMB_START_ID: "start-of-codex" }] as const];
+    for (const [role, env] of inside) {
+      const ended = start(command, { session: "never", lines: [] }, env);
+      expect(ended).toMatchObject({ status: 1, stdout: "" });
+      expect(ended.stderr.trim().split("\n")).toHaveLength(1);
+      expect(ended.stderr).toContain(`this command runs in a ${role}'s session`);
+      expect(ended.stderr).toContain("task.start");
+    }
+    expect(existsSync(seenFile())).toBe(false);
+    expect(events()).toEqual(before);
+
+    expect(start(command, { session: "from-planner", lines: runLines("none") }, { CLAUDE_CODE_SESSION_ID: "planner-session" }).status).toBe(0);
+    expect(start(command, { session: "typed", lines: runLines("none") }).status).toBe(0);
+  }, 60_000);
+
   test("on a host set up as the reviewer, records its claimed run and session as api too", () => {
     withStore((store) => store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." }));
     settings({ host_roles: { "claude-code": "reviewer", codex: "planner" } });

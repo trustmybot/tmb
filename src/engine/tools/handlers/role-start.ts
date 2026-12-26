@@ -1,9 +1,9 @@
 // What `tmb role start` runs: the role's own host, the prompt it opens with and the folder of its work, read from
 // the record when it starts and not taken from whoever typed it (ADAPTERS.md, "A worker or reviewer on another host").
 import { existsSync } from "node:fs";
-import { effectivePermissions } from "../../gates/index.ts";
+import { effectivePermissions, mayTake } from "../../gates/index.ts";
 import { commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, subagentRolesOf } from "../../team/index.ts";
-import { IN_PROGRESS, PLANNER_ROLE, REVIEWER, type StartOptions, type Store, WORKER } from "../../record/index.ts";
+import { IN_PROGRESS, isConsultant, PLANNER_ROLE, REVIEWER, type RoleName, type StartOptions, type Store, WORKER } from "../../record/index.ts";
 import { API_BILLING, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, knownModelsOf, readSettings, type RoleModel, SettingError, validateServerUrl } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { PANEL_REVIEW, type ReviewStrategy } from "./common.ts";
@@ -29,6 +29,12 @@ export type HostStartPlan = HostCommand & { host: string; folder: string; local?
 export type HostStart = HostStartPlan & { line: string; options: StartOptions; resumes?: string };
 
 const refused = (why: string): HandlerError => new HandlerError("refused", why);
+
+/** Refuses a start made inside a session of `role` on `host` when that role does not start tasks: a role never starts its own reviewer. */
+export function requireStartsRoles(store: Store, role: RoleName, host: string): void {
+  if (mayTake({ kind: "agent", role, host }, "task.start", changesInForce(store)) && !isConsultant(store, role)) return;
+  throw refused(`this command runs in a ${role}'s session, and starting a role takes the permission task.start, which the ${role} does not hold: the planner starts roles, so end with what you need started in your report`);
+}
 
 /** The refusal of a prompt whose first line is not the role's start line: what it is, and the forms one takes. */
 function notStartLine(role: string, prompt: string): HandlerError {
