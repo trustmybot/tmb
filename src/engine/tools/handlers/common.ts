@@ -2,7 +2,7 @@
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
-import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames } from "../../session/index.ts";
+import type { ActivityProbe, CommandPlans, ProjectConnections, Questionnaire, QuestionUi, SessionNames } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
@@ -18,12 +18,39 @@ export type LocalRoleStart = { readonly id: string; readonly model: string };
  */
 export type ShownQuestions = Map<string, { asText: boolean; numbered: Map<string, readonly string[]> }>;
 
+/**
+ * A tool's answer that asks the user something, before it is known how the questions reach them. It is
+ * plain JSON, so a form's answers can complete it in a later call.
+ */
+export type Asking = {
+  questionnaire: Questionnaire;
+  /** The answer, with `ask` and the step's field in their places, still empty. */
+  answer: Record<string, unknown>;
+  /** What the planner does next, under `field`: with the host's question UI, or with the numbered text. */
+  step: { field: string; ui: string; text: string };
+  /**
+   * For a form, which shows before the planner can say anything: what the user must read whole `before` the
+   * questions, and what the planner does next once they are `answered`. Null where no form may ask, as
+   * the user must read the whole of a text of any length first.
+   */
+  form: { before: string; answered: string } | null;
+  /** Where the answer stands inside another: under `field`, beside the rest. */
+  within?: { field: string; beside: Record<string, unknown> };
+};
+
+/** Questions a form may ask. */
+export type FormAsking = Asking & { form: NonNullable<Asking["form"]> };
+
+/** Asks in the host's forms and returns the tool's completed answer; the tool server gives it. */
+export type AskInForms = (asking: FormAsking) => Promise<unknown>;
+
 /** Where an operation runs: the project's folder, and how long each check may take. */
 /** `unattended` is true when no one can answer in the run the call comes from. */
 /** `feedback` is the feedback program's environment, given by the entry point that runs the planner's tools. */
 /** `remoteIssues` writes a change to a mirrored issue on its remote; given by the entry point, which wires the syncer. */
 /** `readRemoteIssue` brings one issue the record lacks in from its remote; given by the entry point, which wires the syncer. */
 /** `questionUi` is the host's own way to ask the Human, given by the entry point from the host's adapter; without it a questionnaire goes out as tmb words it. */
+/** `askInForms` asks in the host's forms, given by the tool server when the adapter has them, the connected client shows them and someone can answer; without it `questionUi` or the text is used. */
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the entry point from the host's adapter; without it no role's model is asked. */
 /** `host` is the id of the host the call comes from: onboarding records the models it offered under it. */
 /** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
@@ -52,6 +79,7 @@ export type OperationContext = {
   /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
   localModels?: LocalModelsFinder;
   questionUi?: QuestionUi;
+  askInForms?: AskInForms;
   /** What the numbers in an answer stand for, kept for the session; without it, no number is read. */
   shownQuestions?: ShownQuestions;
   /** The plans of the commands that ask, given by the entry point; without it the command_ tools refuse. */
