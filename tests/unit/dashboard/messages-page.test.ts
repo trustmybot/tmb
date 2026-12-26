@@ -109,11 +109,11 @@ describe("an open thread", () => {
     const time = String.raw`[^|]*\d\d:\d\d[^|]*`;
     const lines = entries(html).map((entry) => words(entry));
     expect(lines).toHaveLength(5);
-    expect(lines[0]).toMatch(new RegExp(`^COcommunication Claude Code, ${time}The test job fails on dev\\.\\s*.*can fix it\\?Read by .*dashboard`, "s"));
-    expect(lines[1]).toMatch(/^code-graph claimed this, /);
-    expect(lines[2]).toMatch(/^code-graph handed this to dashboard, /);
+    expect(lines[0]).toMatch(new RegExp(`^COClaude Code · communication ${time}The test job fails on dev\\.\\s*.*can fix it\\?Read by .*dashboard`, "s"));
+    expect(lines[1]).toMatch(/^code graph claimed this, /);
+    expect(lines[2]).toMatch(/^code graph handed this to dashboard, /);
     expect(lines.slice(3).join("\n")).toMatch(/dashboard marked this done, /);
-    expect(lines.slice(3).join("\n")).toMatch(/^DAdashboard Claude Code, .*Fixed: two test files had no timeout\.Not read by communication$/m);
+    expect(lines.slice(3).join("\n")).toMatch(/^DAClaude Code · dashboard .*Fixed: two test files had no timeout\.Not read by communication$/m);
     expect(shown(thread(html))).toContain("Request from communication to everyone, about issue |Lint tests fail");
     expect(thread(html)).toContain(`href="#/issues/${issue}"`);
     expect(thread(html)).toMatch(/data-thread-state="Done"><svg/);
@@ -135,11 +135,12 @@ describe("an open thread", () => {
     expect(words(thread(page(id)))).toMatch(/dashboard gave this up, .*: No Windows machine here/);
   });
 
-  test("names a claimed change by its issue, linked, and what changed", () => {
+  test("says who made a claimed change and what they did, with the issue linked", () => {
     const issue = record.issue("Export is slow");
     const { id } = record.as("dashboard").claim({ change: record.comment({ issue_id: issue }, "Please look") });
     const [first] = entries(page(id));
-    expect(first).toMatch(new RegExp(`<a href="#/issues/${issue}"[^>]*>Export is slow</a>: comment added`));
+    expect(first).toMatch(new RegExp(`octocat commented on <a href="#/issues/${issue}"[^>]*>Export is slow</a></p>`));
+    expect(words(page(id))).not.toMatch(/OWNER|on the remote|comment added/);
     expect(words(thread(page(id)))).toContain("Request from dashboard about a change on GitHub");
   });
 
@@ -154,9 +155,52 @@ describe("an open thread", () => {
   });
 });
 
+describe("a session's name", () => {
+  const OPUS = { model: "claude-opus-5-6", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" };
+  const SONNET = { ...OPUS, model: "claude-sonnet-5-5" };
+
+  test("stands with its model at the head of a message, and alone in the small lines", () => {
+    record.open("d1", "Release Notes");
+    record.used("d1", OPUS);
+    const { id } = record.as("d1").request("Who can review this?");
+    record.as("code graph").claim({ message: id });
+    const html = page(id);
+    expect(words(entries(html)[0]!)).toMatch(/^RNOpus 5\.6 · Release Notes \S/);
+    expect(words(items(html)[0]!)).toContain("Request from Release Notes to everyone");
+  });
+
+  test("has its model beside it where two sessions share it, and its address where the models are the same", () => {
+    for (const session of ["one", "two"]) record.open(session, "Planner");
+    record.used("one", OPUS);
+    record.used("two", SONNET);
+    const { id } = record.as("one").request("Who can review this?");
+    record.as("two").claim({ message: id });
+    const apart = page(id);
+    expect(words(items(apart)[0]!)).toContain("Claimed by Planner (Sonnet 5.5)");
+    expect(words(items(apart)[0]!)).toContain("Request from Planner (Opus 5.6) to everyone, with Planner (Sonnet 5.5)");
+    expect(words(entries(apart)[1]!)).toStartWith("Planner (Sonnet 5.5) claimed this");
+    record.used("two", { ...OPUS, from: "2026-12-01T02:00:00.000Z", to: "2026-12-01T03:00:00.000Z" });
+    const alike = page(id);
+    expect(words(entries(alike)[0]!)).toMatch(/^PLOpus 5\.6 · Planner \(planner\) /);
+    expect(words(items(alike)[0]!)).toContain("Claimed by Planner (Opus 5.6, planner-2)");
+  });
+
+  test("is its address in the same form when its host shows none, and the filter keeps the address as its value", () => {
+    record.open("bare", null);
+    record.as("bare").notice("Hold merges into dev");
+    record.as("code graph").notice("Later");
+    expect(words(items(page())[1]!)).toContain("Notice from Claude Code to everyone");
+    const filtered = page(undefined, "session=code-graph");
+    expect(items(filtered)).toHaveLength(1);
+    expect(words(filtered)).toContain("Session: code graph");
+    expect(words(page(undefined, "session=nobody-here"))).toContain("Session: Nobody Here");
+  });
+});
+
 describe("words", () => {
   test("a sender's two letters are its first two words' initials, else its first two letters", () => {
-    const letters = (address: string | null, host = "claude-code") => lettersOf({ address, host });
+    const letters = (address: string | null, host = "claude-code", name: string | null = null) => lettersOf({ address, host, name, model: null, told_by: "name" });
+    expect(letters("dashboard-2", "codex", "Paper Review")).toBe("PR");
     expect([letters("code-graph"), letters("communication"), letters("x"), letters(null, "codex"), letters(null)]).toEqual(["CG", "CO", "X", "CO", "CC"]);
   });
 

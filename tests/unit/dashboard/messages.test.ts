@@ -1,6 +1,9 @@
 // The Messages page's reads: the threads between planner sessions with their filters, and one thread in order with what happened to
 // each message, read from a record the engine's own acts wrote.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { changeFacts } from "../../lib/record.ts";
+import { changeSentence } from "../../../src/dashboard/record/change-sentences.ts";
+import { modelWords } from "../../../src/dashboard/record/message-sessions.ts";
 import type { MessageEvent, MessageThread } from "../../../src/dashboard/record/index.ts";
 import { MessagesRecord } from "./messages-record.ts";
 
@@ -101,7 +104,7 @@ describe("a thread", () => {
     const { id } = record.as("alpha").notice("Hold merges");
     record.open("nameless", null, "codex");
     record.tell("nameless");
-    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex" }]);
+    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex", name: null, model: null, told_by: "name" }]);
   });
 
   test("the record does not hold is null, and an answer's id names no thread", () => {
@@ -114,16 +117,15 @@ describe("a thread", () => {
 });
 
 describe("a claimed outside change", () => {
-  test("is named by the item's title and what changed, linked to the item, with no record id", () => {
+  test("is a sentence that ends in the item's title, linked to the item, with no record id", () => {
     const issue = record.issue('Export: the "fast" path');
     const id = record.as("beta").claim({ change: record.comment({ issue_id: issue }, "Please look at this") }).id;
     const { thread, messages } = record.detail(id)!;
     expect(thread).toMatchObject({ kind: "request", state: "working", holder: { address: "beta" }, issue: { id: issue, title: 'Export: the "fast" path' } });
     expect(messages[0]!.changed).toEqual({ kind: "issue", id: issue, title: 'Export: the "fast" path' });
-    expect(messages[0]!.text).toContain("Please look at this");
-    expect(thread.title).toBe(`Export: the "fast" path: ${messages[0]!.text}`);
+    expect(messages[0]!.text).toBe("octocat commented on");
+    expect(thread.title).toBe('octocat commented on Export: the "fast" path');
     for (const text of [thread.title, messages[0]!.text]) expect(text).not.toMatch(RECORD_ID);
-    expect(messages[0]!.text).not.toMatch(/syncer|\d{4}-\d\d-\d\dT/);
     expect(messages[0]!.events.map(told)[0]).toEqual(["claimed", "beta", null, null]);
   });
 
@@ -132,10 +134,40 @@ describe("a claimed outside change", () => {
     const { id } = record.as("beta").claim({ change: record.comment({ pull_request_id: pull }, "Looks good") });
     const { thread, messages } = record.detail(id)!;
     expect(messages[0]!.changed).toEqual({ kind: "pull_request", id: pull, title: "Add the export" });
-    expect(thread.title).toStartWith("Add the export: ");
-    expect(thread.title).not.toMatch(/github\.com|feature branch/);
-    expect(thread.title).not.toMatch(RECORD_ID);
+    expect(thread.title).toBe("octocat commented on Add the export");
     expect(thread.issue).toBeNull();
+  });
+
+  test("of a retitle, a failed check, finished checks or a review says who did what", () => {
+    const pull = () => record.ownPullRequest("Add prices", 8);
+    const issue = record.mirroredIssue("Prices", 3);
+    const claimed = (change: string) => record.thread(record.as("beta").claim({ change }).id).title;
+    expect(claimed(record.change("issue", issue, { title: "Add prices for the new models" }, "ZaxShen"))).toBe("ZaxShen changed the title of Add prices for the new models");
+    const own = pull();
+    expect(claimed(record.failCheck(own, "lint"))).toBe("The check lint failed on Add prices");
+    expect(claimed(record.change("pull_request", own, { checks: "failure" }))).toBe("Checks failed on Add prices");
+    expect(claimed(record.review(own, "changes_requested", "sam"))).toBe("sam requested changes on Add prices");
+  });
+
+  test.each<[string, "issue" | "pull_request", Record<string, unknown>, string | undefined, string]>([
+    ["a close beside a retitle", "issue", { state: "closed", title: "New" }, "ann", "ann closed and changed the title of"],
+    ["several fields", "issue", { title: "New", labels: ["bug"], assignees: ["ann"] }, "ann", "ann changed the title, labels and assignees of"],
+    ["a change by nobody named", "issue", { state: "closed" }, undefined, "Someone closed"],
+    ["an issue gone from GitHub", "issue", { remote_gone_at: "2026-12-20T10:00:00Z" }, undefined, "GitHub no longer has"],
+    ["passed checks", "pull_request", { checks: "success" }, undefined, "Checks passed on"],
+    ["checks beside a retitle", "pull_request", { checks: "success", title: "New" }, "ann", "Checks passed, and ann changed the title of"],
+  ])("%s reads as one sentence", (_, kind, data, login, sentence) => {
+    const id = kind === "issue" ? record.mirroredIssue("Old", 4) : record.ownPullRequest("Old", 9);
+    if (kind === "pull_request") record.change(kind, id, { locked: false });
+    const event = record.change(kind, id, data, login);
+    expect(changeSentence(changeFacts(record.store, [event]).get(event)!)).toBe(sentence);
+  });
+
+  test("a dismissed review names its writer, who need not have dismissed it", () => {
+    const pull = record.ownPullRequest("Add prices", 8);
+    record.review(pull, "approved", "sam");
+    const event = record.review(pull, "dismissed", "sam");
+    expect(changeSentence(changeFacts(record.store, [event]).get(event)!)).toBe("sam's review was dismissed on");
   });
 
   test("handed over by a session that had not claimed it says to whom", () => {
@@ -145,6 +177,58 @@ describe("a claimed outside change", () => {
     const { thread, messages } = record.detail(id)!;
     expect(messages[0]!.events.map(told)[0]).toEqual(["handed_over", "alpha", "gamma", null]);
     expect(thread.to?.address ?? thread.holder?.address).toBe("gamma");
+  });
+});
+
+describe("a session", () => {
+  const SENT = "2026-12-20T10:15:00.000Z";
+  const at = (time: string) => `2026-12-20T${time}:00.000Z`;
+  const sent = (session: string) => {
+    let id = "";
+    record.store.backdated(SENT, () => void (id = record.as(session).notice(`From ${session}`).id));
+    return record.detail(id)!;
+  };
+
+  test("writes under the model it used by the time of the message, and is named by the one it used last", () => {
+    record.used("alpha", { model: "claude-sonnet-5-5", from: at("09:00"), to: at("10:10") }, { model: "claude-opus-5-6", from: at("10:20"), to: at("11:00") });
+    const { thread, messages } = sent("alpha");
+    expect(messages[0]!.sender).toMatchObject({ name: "alpha", model: "Sonnet 5.5", told_by: "name" });
+    expect(thread.sender.model).toBe("Opus 5.6");
+  });
+
+  test("whose usage cannot tell the model of a message is under the one it used last", () => {
+    record.used("alpha", { model: "claude-sonnet-5-5", from: at("09:00"), to: at("10:30") }, { model: "claude-opus-5-6", from: at("10:05"), to: at("11:00") });
+    expect(sent("alpha").messages[0]!.sender.model).toBe("Opus 5.6");
+  });
+
+  test("shares its name with another: its model tells it, and its address too where the models are the same", () => {
+    record.open("one", "Dashboard");
+    record.open("two", "dashboard");
+    record.used("one", { model: "claude-opus-5-6", from: at("09:00"), to: at("10:00") });
+    record.used("two", { model: "claude-sonnet-5-5", from: at("09:00"), to: at("10:00") });
+    expect(sent("one").thread.sender).toMatchObject({ name: "Dashboard", address: "dashboard", told_by: "model" });
+    expect(sent("one").messages[0]!.sender.told_by).toBe("model");
+    record.used("two", { model: "claude-opus-5-6", from: at("10:01"), to: at("10:02") });
+    expect(sent("two").thread.sender).toMatchObject({ address: "dashboard-2", model: "Opus 5.6", told_by: "address" });
+    expect(sent("two").messages[0]!.sender.told_by).toBe("address");
+    expect(sent("alpha").thread.sender.told_by).toBe("name");
+  });
+
+  test("that a clear carried on shares its name with no one", () => {
+    record.clear("beta", "beta again");
+    expect(sent("beta again").thread.sender).toMatchObject({ address: "beta", name: "beta", told_by: "name" });
+  });
+
+  test.each([
+    ["claude-opus-5-6", "Opus 5.6"],
+    ["claude-sonnet-5-20260114", "Sonnet 5"],
+    ["opus", "Opus"],
+    ["gpt-5.6-codex", "GPT 5.6 Codex"],
+    ["o3-pro", "o3 Pro"],
+    ["anthropic/claude-haiku-5-5", "Haiku 5.5"],
+    ["qwen3-coder:30b", "qwen3-coder:30b"],
+  ])("writes the model %s as %s", (model, shown) => {
+    expect(modelWords(model)).toBe(shown);
   });
 });
 

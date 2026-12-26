@@ -14,7 +14,7 @@ export { hasWithheldTitle, type PostRow, postRow, quoted, reviewWriterOf, strang
 export { accountBelongs } from "./account-role.ts";
 export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, STALL_JUDGMENTS, STALLED_RUNS_MAX, type StalledRun, stalledAmong, stalledRunLine, stalledRuns, stalledRunsPart, type StallJudgment } from "./stalled-runs.ts";
-export { changeLines, markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
+export { type ChangeFacts, changeFacts, markOutsideChangesTold, OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, type OutsideChangesPlan, readOutsideChanges, takeOutsideChanges } from "./outside-changes.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, openRuns, type ProjectConnections, type RunSigns, runSigns, sessionLiveness, type SessionRun } from "./liveness.ts";
 export { routeOutsideChanges } from "./routing.ts";
 export { plannerSessionsNow, type SessionSigns, signsOf } from "./open-sessions.ts";

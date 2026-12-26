@@ -1,16 +1,16 @@
 // The reads behind the Messages page: the threads of the messages between planner sessions, and one thread as a conversation. Who read a
-// message, what was done to it and whether its holder is gone are the engine's own reads; a change is told by its title, never by its id.
+// message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
-import { changeLines, isHolderGone, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type SessionSigns, type Store } from "../../engine/index.ts";
+import { type ChangeFacts, changeFacts, isHolderGone, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type SessionSigns, type Store } from "../../engine/index.ts";
+import { changeSentence } from "./change-sentences.ts";
+import { type MessageSession, MessageSessions } from "./message-sessions.ts";
 
-/** A session as the page names it: by its address, or by its host while it has none. */
-export type MessageSession = { address: string | null; host: string };
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: "issue" | "pull_request"; id: string; title: string };
 
 export type MessageThread = {
   id: string;
-  /** The first line of its first message, as Markdown, or the change it claims. */
+  /** The first line of its first message, as Markdown, or the change it claims as a sentence. */
   title: string;
   kind: "notice" | "request";
   state: MessageState;
@@ -36,9 +36,10 @@ export type MessageEvent = { place: number; kind: MessageEventKind; at: string; 
 export type ThreadMessage = {
   id: string;
   place: number;
+  /** With the model it used by then, where the record tells. */
   sender: MessageSession;
   at: string;
-  /** Its Markdown; for a claimed change, what changed, as plain text. */
+  /** Its Markdown; for a claimed change, who did what as plain text, which the title of what it was done to ends. */
   text: string;
   /** What a request that claims an outside change is about; null for a message with a text of its own. */
   changed: ChangedItem | null;
@@ -75,34 +76,12 @@ function eventKind({ state, heldBy, by }: MessageStep): MessageEventKind {
   return heldBy === by ? "taken_over" : "handed_over";
 }
 
-const ID = "[0-7][0-9A-HJKMNP-TV-Z]{25}";
-const ITEM_NAMED = [
-  // The title is a JSON string, so one that holds a colon is read whole.
-  new RegExp(String.raw`^${ID}(?: "(?:[^"\\]|\\.)*")?: `),
-  /^pull request (?:#\d+ )?\S* \((?:no feature branch is open for it|feature branch [^:]*)\): /,
-];
-/** What a line adds for an agent alone: ids, links, the tool to call next, the syncer's part and the time, which the page shows itself. */
-const FOR_AGENTS = [
-  new RegExp(String.raw` \((?:comment|review) ${ID}; pull request ${ID}\)$`),
-  /; failed_check_list with pull_request .*$/,
-  / at \d{4}-\d\d-\d\dT[\d:.]+Z(?:, submitted at \S+)?$/,
-  /, read by tmb's syncer$/,
-  /, through tmb's syncer/g,
-  /, (?:"https?:\/\/[^"]*"|no link)/g,
-];
-
-/** What changed, from the engine's line of a change: without the item it names first, which the page links by its title, and without any id. */
-function whatChanged(line: string): string {
-  const told = [...ITEM_NAMED, ...FOR_AGENTS].reduce((text, part) => text.replace(part, ""), line);
-  return told.replace(new RegExp(String.raw`\bfailed check ${ID} `, "g"), "failed check ");
-}
-
 const firstLineOf = (text: string): string => text.split("\n").map((line) => line.trim()).find((line) => line !== "") ?? "";
 
 /** One read of the threads: each session and each change is looked up once. */
 class ThreadReader {
-  private readonly named = new Map<string, MessageSession>();
-  private readonly lines: ReadonlyMap<string, string>;
+  private readonly sessions: MessageSessions;
+  private readonly changes: ReadonlyMap<string, ChangeFacts>;
   private readonly open: ReadonlySet<string>;
 
   constructor(
@@ -111,18 +90,13 @@ class ThreadReader {
     signs: SessionSigns,
     threads: readonly (readonly Message[])[],
   ) {
-    this.lines = changeLines(store, threads.flat().flatMap(({ aboutEvent }) => aboutEvent ?? []));
+    this.sessions = new MessageSessions(store);
+    this.changes = changeFacts(store, threads.flat().flatMap(({ aboutEvent }) => aboutEvent ?? []));
     this.open = new Set(threads.flat().some(({ state }) => state === "working") ? plannerSessionsNow(store, null, signs).open.map(({ id }) => id) : []);
   }
 
   private session(id: string): MessageSession {
-    const now = this.store.sessions.newestOf(id);
-    const known = this.named.get(now);
-    if (known !== undefined) return known;
-    const { name, host } = this.store.getSession(now)!;
-    const session = { address: name, host };
-    this.named.set(now, session);
-    return session;
+    return this.sessions.now(id);
   }
 
   private issue(id: string): { id: string; title: string } | null {
@@ -130,9 +104,7 @@ class ThreadReader {
   }
 
   /** The issue or the pull request the event changed, itself or through a comment, a check or a review on it. */
-  private changedItem(eventId: string): ChangedItem | null {
-    const [event] = this.store.eventsById([eventId]);
-    if (event === undefined) return null;
+  private changedItem({ event }: ChangeFacts): ChangedItem | null {
     const row: Record<string, unknown> = Object.assign({}, ...this.store.history(event.recordId).map(({ data }) => data));
     const pullRequestId = event.recordKind === "pull_request" ? event.recordId : row.pull_request_id;
     if (typeof pullRequestId === "string") {
@@ -144,8 +116,9 @@ class ThreadReader {
   }
 
   private change(eventId: string): { changed: ChangedItem | null; text: string } {
-    const line = this.lines.get(eventId);
-    return { changed: this.changedItem(eventId), text: line === undefined ? LOST_CHANGE : whatChanged(line) };
+    const facts = this.changes.get(eventId);
+    const changed = facts === undefined ? null : this.changedItem(facts);
+    return { changed, text: facts === undefined || changed === null ? LOST_CHANGE : changeSentence(facts) };
   }
 
   /** What was done to the message after it was sent. A change is claimed or handed over by the very act that makes its request. */
@@ -159,7 +132,7 @@ class ThreadReader {
   thread(messages: readonly Message[]): { thread: MessageThread; searched: string } {
     const first = messages[0]!;
     const change = first.aboutEvent === null ? null : this.change(first.aboutEvent);
-    const title = change === null ? firstLineOf(first.body!) : change.changed === null ? change.text : `${change.changed.title}: ${change.text}`;
+    const title = change === null ? firstLineOf(first.body!) : change.changed === null ? change.text : `${change.text} ${change.changed.title}`;
     const holders = this.steps(first).flatMap(({ heldBy }) => (heldBy === undefined ? [] : [this.store.sessions.newestOf(heldBy)]));
     const members = new Set([...messages.map(({ fromSession }) => fromSession), ...holders]);
     const issue = first.issueId === null ? (change?.changed?.kind === "issue" ? change.changed : null) : this.issue(first.issueId);
@@ -192,7 +165,7 @@ class ThreadReader {
         return {
           id: message.id,
           place: recorded.indexOf(sent),
-          sender: this.session(message.fromSession),
+          sender: this.sessions.writerAt(message.fromSession, message.createdAt),
           at: message.createdAt,
           ...(message.aboutEvent === null ? { text: message.body!, changed: null } : this.change(message.aboutEvent)),
           read_by: read!,

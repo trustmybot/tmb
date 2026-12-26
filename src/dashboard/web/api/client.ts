@@ -385,14 +385,17 @@ export interface FailedRemoteCheck {
   fixed_by: LinkedTask[];
 }
 
-/** A session as the page names it: by its address, or by its host while it has none. */
-export type MessageSession = { address: string | null; host: string };
+/**
+ * A session as the page names it: by the name its host shows, else by its address, else by its host. `model` is in words, null when not known.
+ * `told_by` is what tells it from the project's other sessions: its name, or beside it its model, or its address too.
+ */
+export type MessageSession = { address: string | null; host: string; name: string | null; model: string | null; told_by: 'name' | 'model' | 'address' };
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: 'issue' | 'pull_request'; id: string; title: string };
 
 export type MessageThread = {
   id: string;
-  /** The first line of its first message, as Markdown, or the change it claims. */
+  /** The first line of its first message, as Markdown, or the change it claims as a sentence. */
   title: string;
   kind: 'notice' | 'request';
   state: 'active' | 'lifted' | 'submitted' | 'working' | 'completed' | 'canceled' | 'failed' | 'rejected';
@@ -418,9 +421,10 @@ export type MessageEvent = { place: number; kind: MessageEventKind; at: string; 
 export type ThreadMessage = {
   id: string;
   place: number;
+  /** With the model it used by then, where the record tells. */
   sender: MessageSession;
   at: string;
-  /** Its Markdown; for a claimed change, what changed, as plain text. */
+  /** Its Markdown; for a claimed change, who did what as plain text, which the title of what it was done to ends. */
   text: string;
   /** What a request that claims an outside change is about; null for a message with a text of its own. */
   changed: ChangedItem | null;

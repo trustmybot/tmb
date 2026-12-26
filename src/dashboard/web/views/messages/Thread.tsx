@@ -1,8 +1,8 @@
 import { ArrowRightIcon, CheckCircleIcon, CircleIcon, type Icon } from '@primer/octicons-react';
 import type { MessageEvent, MessageSession, MessageThreadDetail, ThreadMessage } from '../../api/index.ts';
-import { ENTITY_LINK, hostWords, hrefFor } from '../../shared/index.ts';
+import { ENTITY_LINK, hrefFor } from '../../shared/index.ts';
 import { Markdown } from '../../ui/index.ts';
-import { lettersOf, MessageTime, sessionList, sessionName, stateLook, threadParties, ThreadState, threadTitle } from './looks.tsx';
+import { lettersOf, MessageTime, sessionList, sessionName, stateLook, threadParties, ThreadState, threadTitle, writerName } from './looks.tsx';
 
 const LINK = `${ENTITY_LINK} underline`;
 
@@ -51,9 +51,8 @@ function Message({ message }: { message: ThreadMessage }) {
       </span>
       <div className="min-w-0 flex-1 space-y-1">
         <p className="break-words">
-          <strong className="font-semibold text-fg">{sessionName(sender)}</strong>{' '}
+          <strong className="font-semibold text-fg">{writerName(sender)}</strong>{' '}
           <span className="text-xs text-fg-muted">
-            {sender.address !== null && `${hostWords(sender.host)}, `}
             <MessageTime at={message.at} />
           </span>
         </p>
@@ -61,10 +60,10 @@ function Message({ message }: { message: ThreadMessage }) {
           <Markdown>{message.text}</Markdown>
         ) : (
           <p className="text-sm break-words">
+            {`${message.text} `}
             <a href={hrefFor(changed.kind, changed.id)} className={LINK}>
               {changed.title}
             </a>
-            {`: ${message.text}`}
           </p>
         )}
         <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-fg-muted empty:hidden">

@@ -20,15 +20,35 @@ export const KIND_NAME: Record<MessageThread['kind'], string> = { notice: 'Notic
 export const stateLook = (state: MessageThread['state']) => STATUS[STATE_STATUS[state]]!;
 export const stateName = (state: MessageThread['state']): string => capitalized(stateLook(state).word);
 
-export const sessionName = ({ address, host }: MessageSession): string => address ?? hostWords(host);
+/** An address in the form of a shown name: "Code Graph" for `code-graph`. */
+export const addressWords = (address: string): string => address.split('-').map(capitalized).join(' ');
+
+const shownName = ({ name, address, host }: MessageSession): string => name ?? (address === null ? hostWords(host) : addressWords(address));
+const modelOrHost = ({ model, host }: MessageSession): string => model ?? hostWords(host);
+
+const named = (name: string, beside: readonly string[]): string => {
+  const told = beside.filter((word) => word !== name);
+  return told.length === 0 ? name : `${name} (${told.join(', ')})`;
+};
+
+/** A session in a small line: its name, and in parentheses what tells it from another session of that name. */
+export const sessionName = (session: MessageSession): string =>
+  named(shownName(session), session.told_by === 'name' ? [] : [modelOrHost(session), ...(session.told_by === 'address' && session.address !== null ? [session.address] : [])]);
+
+/** A session at the head of its message: "Opus 5.6 · Dashboard". */
+export function writerName(session: MessageSession): string {
+  const [name, model] = [shownName(session), modelOrHost(session)];
+  const told = named(name, session.told_by === 'address' && session.address !== null ? [session.address] : []);
+  return model === name ? told : `${model} · ${told}`;
+}
 
 /** The first letters of a name's first two words, else its first two letters. */
 export function lettersOf(session: MessageSession): string {
-  const [first = '', second] = sessionName(session).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const [first = '', second] = shownName(session).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   return (second === undefined ? first.slice(0, 2) : `${first[0]}${second[0]}`).toUpperCase();
 }
 
-/** The sessions by name in one line; those of one host that have no address of their own are counted. */
+/** The sessions by name in one line; those that nothing tells apart, as they have no address yet, are counted. */
 export function sessionList(sessions: readonly MessageSession[]): string {
   const counts = new Map<string, number>();
   for (const name of sessions.map(sessionName)) counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -40,7 +60,7 @@ export const threadTitle = ({ title, about_change }: MessageThread): string => (
 
 const isSame = (a: MessageSession, b: MessageSession) => a.address === b.address && a.host === b.host;
 
-/** "Request from alpha to everyone": a claimed change was sent to no one, so its request says what it is about. */
+/** "Request from Alpha to everyone": a claimed change was sent to no one, so its request says what it is about. */
 export function threadParties({ kind, sender, to, about_change }: MessageThread): string {
   const receivers = to !== null ? ` to ${sessionName(to)}` : about_change ? ' about a change on GitHub' : ' to everyone';
   return `${KIND_NAME[kind]} from ${sessionName(sender)}${receivers}`;

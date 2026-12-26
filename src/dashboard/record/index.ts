@@ -4,6 +4,7 @@ export { type FailedRemoteCheck, type LinkedTask } from "./failed-checks.ts";
 export type { Intent } from "./intents.ts";
 export type { ConnectionReader, Connections, LiveSignal } from "../../engine/index.ts";
 export type { LiveRun, LiveSession, LiveTask, LiveWork } from "./live-work.ts";
+export type { MessageSession } from "./message-sessions.ts";
 export { type MessageEvent, type MessageFilters, type MessageThread, type MessageThreadDetail, type MessageThreads, parseMessageFilters, type ThreadMessage } from "./messages.ts";
 export { PullRequestRefresher } from "./pull-requests.ts";
 export {
