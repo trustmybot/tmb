@@ -129,6 +129,11 @@ export type FeatureBrief = {
   base: string | null;
   holdsBase: boolean;
   /**
+   * On a branch that takes a review and whose tip lacks the base's: whether a review of the tip holds all the same,
+   * as with a merge queue on the base, or the base must be merged in first, and why. Absent otherwise.
+   */
+  lacksBase?: { reviewHolds: boolean; why: string };
+  /**
    * The branch's review strategy: the stricter of `opened`, the ordinary review the planner last opened, absent before
    * the first, and the strictest picked for any task of the branch that is not abandoned; standard when there is
    * none. With each pick and its reason.

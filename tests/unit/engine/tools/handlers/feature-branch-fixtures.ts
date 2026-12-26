@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureStart, issueCreate, reviewRecord, taskClose, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
+import type { GithubGuardReader } from "../../../../../src/engine/platform/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
@@ -45,8 +46,11 @@ export function useFeatureProject(): void {
   });
 }
 
+/** The user's `gh` as a test has it: none, so no test starts the real one. */
+const NO_GH: GithubGuardReader = () => ({ ok: false, why: "no gh in a test", notFound: false });
+
 /** The context the operation table gives a handler: the project, with tmb's tool catalog for the close's doc review. */
-export const context = () => ({ projectDir: project, toolCatalog: toolCatalog() });
+export const context = () => ({ projectDir: project, toolCatalog: toolCatalog(), githubApi: NO_GH });
 
 export function branches(): string[] {
   return git(project, "branch", "--format=%(refname:short)").split("\n").sort();

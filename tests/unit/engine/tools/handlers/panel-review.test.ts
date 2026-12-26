@@ -9,7 +9,7 @@ import { type Actor, PANEL_REPORT } from "../../../../../src/engine/record/index
 import { beginHostStart, coveredCommits, endedReviewWorktrees, featureBrief, featureDrop, featureWaive, history, hostStartPlan, reviewRecord, reviewWorktreePath, reviewWorktreesOf, runList, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
 import { featureBriefSchema, type PanelRole, type PanelStatus } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { requireTipHoldsBase } from "../../../../../src/engine/tools/handlers/review-brief.ts";
+import { ReviewBaseRule } from "../../../../../src/engine/tools/handlers/review-base.ts";
 import { featureBriefOnGraph } from "../../../../../src/engine/tools/handlers/reviews.ts";
 import { git } from "../../../../lib/git.ts";
 import { allDone, doneMarks } from "../../../../lib/checklist.ts";
@@ -836,7 +836,7 @@ describe("a panel, its base and the branch's open tasks", () => {
     const brief = planner();
     expect(brief.base).toBeNull();
     expect("baseMoved" in brief.panel!).toBe(false);
-    for (const given of [{}, { blocking: ["it is wrong"] }]) expect(await ruleRefused(given)).toBe(refusal(() => requireTipHoldsBase(store, project, feature(), tip(), "")).message);
+    for (const given of [{}, { blocking: ["it is wrong"] }]) expect(await ruleRefused(given)).toBe(refusal(() => new ReviewBaseRule(store).require(project, feature(), tip(), "")).message);
     expect(await ruleRefused()).toContain("main");
     expect(store.listFeatureReviews(feature().id)).toEqual([]);
     git(project, "branch", "-m", "trunk", "main");
