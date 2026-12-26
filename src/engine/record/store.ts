@@ -23,6 +23,7 @@ import {
   type SettingChange,
   SettingChangeRepository,
 } from "./audit.ts";
+import { DeliveryRepository } from "./deliveries.ts";
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
@@ -48,6 +49,7 @@ import {
   type SearchHit,
 } from "./issues.ts";
 import { LabelRepository } from "./labels.ts";
+import { MessageRepository } from "./messages.ts";
 import { MilestoneRepository } from "./milestones.ts";
 import { MirrorRepository } from "./mirror.ts";
 import { PriceRepository } from "./prices.ts";
@@ -136,6 +138,10 @@ export class Store {
   readonly remoteGuards: RemoteGuardRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
+  /** The messages between planner sessions (trustmybot/tmb#1146). */
+  readonly messages: MessageRepository;
+  /** What each planner session is to be told of, and whether it was. */
+  readonly deliveries: DeliveryRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
   readonly docs: DocRepository;
   /** The agents, skills, tool servers and host plugins a project added to its team (trustmybot/tmb#468). */
@@ -169,6 +175,8 @@ export class Store {
     this.pendingChanges = new PendingChangeRepository(this.log);
     this.remoteGuards = new RemoteGuardRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
+    this.messages = new MessageRepository(this.log);
+    this.deliveries = new DeliveryRepository(this.log);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);
   }

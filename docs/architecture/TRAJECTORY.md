@@ -1044,16 +1044,16 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 68` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 69` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`.
 - **Search** — `search`, one full-text index.
-- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
@@ -1071,14 +1071,14 @@ Every table, and every change to one, meets these requirements.
 
 - **The work's history.** The record exists to keep the history of the work. Every table either records a step in it (a fact) or describes something that takes part in it (a dimension). Anything else does not belong in it: a setting's value is in the config, and a choice is never a column.
 - **Consistency.** A projection table is plural and its record kind is the singular: `tasks` → `task`, `check_runs` → `check_run`. Every projection row carries its id, `created_by` (the JSON actor of its first event) and `created_at` (that event's time). Ids are ULIDs, never autoincrement.
-- **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK.
+- **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK, but for the states of [`messages`](#messages): which ones a message may have depends on its kind.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
 - **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `accounts`, `pending_changes`, `remote_guards`, `remotes`, `sync_state`) stay empty without one.
 
 ### Diagram
 
-A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run.
+A solid line is a required link and a dashed line an optional one, as mermaid draws them. Every foreign key refuses the delete of a row that another row points at (`ON DELETE NO ACTION`), and the record opens with `foreign_keys = ON`. The links to `remotes` are checked when their transaction ends rather than at each statement: a rebuild replays an event from before version 20 that named the remote by its text, then the upgrade's event that points it at its row. The links to `sessions` are checked the same way: a rebuild replays a freeze from before version 23 that named a session by a text no row matches, then the upgrade's event that clears it. So are a review's link to its task and a gate decision's links to its session and its run. So is every link of `messages` and `deliveries`: a rebuild empties `sessions` and `messages` while `deliveries` keeps its rows.
 
 ```mermaid
 erDiagram
@@ -1127,6 +1127,15 @@ erDiagram
     features |o--o{ pull_requests : "carried by"
     tasks |o--o{ pull_requests : "carried by"
     sessions |o--o{ sessions : "started"
+    sessions |o--o| sessions : "continued by"
+    sessions ||--o{ messages : "sent"
+    sessions |o--o{ messages : "addressed in"
+    sessions |o--o{ messages : "holds"
+    messages ||--o{ messages : "starts the thread of"
+    issues |o--o{ messages : "discussed in"
+    sessions ||--o{ deliveries : "told by"
+    events ||--o{ deliveries : "delivered as"
+    messages |o--o{ deliveries : "delivered as"
     sessions |o--o{ runs : "started"
     sessions |o--o{ tasks : "started"
     sessions |o--o{ gate_decisions : "asked in"
@@ -1151,7 +1160,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `message`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created`, `updated` or `accounts_named` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -1672,6 +1681,10 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `areas` | TEXT | nullable | A JSON list of the labels of the areas the session owns, replaced by `settings_set`'s `session_areas` on the user's word, as an updated event. NULL or empty when it owns none. The session start of a session that owns some lists their open issues first |
 | `billing` | TEXT | nullable | How the host was billed when the session started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |
 | `provider` | TEXT | nullable | As [`runs.provider`](#runs), for the session's own model |
+| `name` | TEXT | nullable | tmb's own address for the session, which it shows and routes by ([COMMUNICATION.md](COMMUNICATION.md#3-every-session-has-a-name)). UNIQUE where it is set, among open and closed sessions, ignoring the case of ASCII letters. It moves to another session by two events, the first of which clears it here. NULL on a row from before version 69 and on a worker's or a reviewer's session. Nothing writes this column or the next three yet (trustmybot/tmb#1146) |
+| `name_source` | TEXT | nullable | Where the `name` came from: [ENUMS.md](../contributing/ENUMS.md#sessionsname_source--where-a-sessions-name-came-from). NULL when `name` is |
+| `host_name` | TEXT | nullable | The name as the host last gave it. A rename on the host changes this column and never `name`. Several sessions may have the same one |
+| `continues_id` | TEXT | nullable | FK → `sessions.id`. The session it took over from after a clear. Set once: another value later is refused. UNIQUE where it is set, so one session is continued by one other |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
@@ -1680,6 +1693,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 - **Edge case.** A row that a tool call or a later event opened keeps `launch_folder` NULL, since the session may have moved by then. A resume or a compaction in another folder leaves the value; a session tmb first sees on a resume holds the folder it was resumed in.
 - **Edge case.** A planner starts another planner. The second row names the first in `parent_id` when its host says so.
 - **Edge case.** A Claude Code `/clear` gives the session a new id, so it is a new row with no link to the one before.
+- **Edge case.** A session has the `name` `billing`, and its host then calls it "Session 4". `name` stays `billing`, and `host_name` is "Session 4". No other session can take the name `Billing`, also once this one is closed.
 - **No parallel sessions table.** A parallel session is a session; what it holds is the tasks and runs that name it.
 
 #### `runs`
@@ -1892,6 +1906,44 @@ One row per design document, so the planner finds the design whether it lives in
 - **The planner records and updates it;** the user may. An updated event may change `location`, `body`, `title`, `purpose` and `state`.
 - **A task's spec names a row** as the design it implements ([`3_TASKS.md`](../flows/3_TASKS.md)).
 
+#### `messages`
+
+**One row per message between planner sessions: a notice, a request or an answer** ([COMMUNICATION.md](COMMUNICATION.md)). What it says, who sent it and its thread never change; an updated event may set only `state`, `held_by` and `to_session`. Record kind `message`. Nothing writes the table yet (trustmybot/tmb#1146).
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `thread_id` | TEXT | NOT NULL | FK → `messages.id`. The first message of its thread, itself for that one |
+| `kind` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#messageskind--what-a-message-between-sessions-is) |
+| `from_session` | TEXT | NOT NULL | FK → `sessions.id`. The session that sent it |
+| `to_session` | TEXT | nullable | FK → `sessions.id`. NULL for every planner session. CHECK: set on an answer |
+| `body` | TEXT | nullable | Its text. CHECK: exactly one of `body` and `about_event` is set |
+| `about_event` | TEXT | nullable | The `events.id` of the outside change a request is about, with no foreign key. CHECK: only on a request. UNIQUE where it is set and `state` is none of `canceled`, `rejected` and `failed`, so a change is claimed once, and again when its request ended that way |
+| `issue_id` | TEXT | nullable | FK → `issues.id` |
+| `state` | TEXT | nullable | [ENUMS.md](../contributing/ENUMS.md#messagesstate--how-a-notice-or-a-request-stands). CHECK: one of its kind's, and NULL on an answer |
+| `held_by` | TEXT | nullable | FK → `sessions.id`. The session that claimed it. CHECK: only on a request, and set when `state` is `working` |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
+
+- **Example.** Two sessions claim one request at the same moment. Each claim reads the row and writes it under one write lock, so the second finds it `working` and is told who holds it.
+- **Example.** A session claims a comment on the remote that every session was told of. That makes a request with the comment's event in `about_event`, `working` and held by that session.
+- **Edge case.** The session gives the comment up, and its request ends `canceled`. The next claim makes a new request about the same event.
+
+#### `deliveries`
+
+**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. Nothing writes the table yet (trustmybot/tmb#1146).
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `session_id` | TEXT | NOT NULL | FK → `sessions.id` |
+| `event_id` | TEXT | NOT NULL | FK → `events.id`. The change, or the event of the message |
+| `message_id` | TEXT | nullable | FK → `messages.id`. NULL on news. CHECK: exactly one of `rule` and `message_id` is set |
+| `rule` | TEXT | nullable | Why the news goes to this session: [ENUMS.md](../contributing/ENUMS.md#deliveriesrule--why-news-was-delivered-to-a-session). NULL on a message's row |
+| `created_at` | TEXT | NOT NULL |  |
+| `told_at` | TEXT | nullable | When the session was told. NULL until then |
+
+- **Example.** A notice goes to three sessions, and later its sender lifts it. Each session has two rows, one for the event that made the notice and one for the event that lifted it.
+- **Edge case.** A delivery the session was not told of yet can be taken back, and its row goes. One it was told of stays.
+
 #### `sync_state`
 
 One row per remote repository and list. It is not folded from events: a poll that finds nothing writes no event. A lost row costs one full pass.
@@ -2041,6 +2093,10 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_issue_links_target` | `issue_links` | `target_id, id` | no |
 | `idx_pending_changes_live` | `pending_changes` | `issue_id, field` | no |
 | `idx_pending_changes_issue` | `pending_changes` | `issue_id, id` | no |
+| `idx_sessions_name` | `sessions` | `name` | yes |
+| `idx_sessions_continues` | `sessions` | `continues_id` | yes |
+| `idx_messages_about_event` | `messages` | `about_event` | yes |
+| `idx_deliveries_untold` | `deliveries` | `session_id` | no |
 | `idx_comments_issue` | `comments` | `issue_id, kind, id` | no |
 | `idx_comments_pull_request` | `comments` | `pull_request_id, kind, id` | no |
 | `idx_features_state` | `features` | `state, id` | no |

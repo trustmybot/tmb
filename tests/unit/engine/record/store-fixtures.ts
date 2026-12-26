@@ -117,8 +117,19 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
+/** Turns a current database, whose sessions have no name and sent no message, back into what version 68 stored: neither the columns nor the tables are there. The caller sets the user_version. */
+export function downgradeMessagesToV68(db: Database): void {
+  for (const table of ["deliveries", "messages"]) db.run(`DROP TABLE ${table}`);
+  for (const index of ["idx_sessions_name", "idx_sessions_continues"]) db.run(`DROP INDEX ${index}`);
+  for (const column of Object.keys(UNNAMED_SESSION)) db.run(`ALTER TABLE sessions DROP COLUMN ${column}`);
+}
+
+/** The columns version 69 adds to a session, as it leaves an older row. */
+export const UNNAMED_SESSION = { name: null, name_source: null, host_name: null, continues_id: null };
+
 /** Turns a current database, on whose feature branches no review was opened, back into what version 67 stored: none has the column. The caller sets the user_version. */
 export function downgradeOpenedReviewToV67(db: Database): void {
+  downgradeMessagesToV68(db);
   db.run("ALTER TABLE features DROP COLUMN opened_review");
 }
 
@@ -175,8 +186,8 @@ const V52_COLUMNS = {
 };
 const V52_FROM_EVENTS = ["title", "base_branch", "head_branch"];
 
-/** What the upgrades to versions 54, 56, 57, 58 and 67 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account and no change that waits. */
-export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [] };
+/** What the upgrades to versions 54, 56, 57, 58, 67 and 69 add to a record of a version before that names no login: no commit of a pull request read, none linked to a task, no release, no passed check, no account, no change that waits and no message. */
+export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], releases: [], passed_checks: [], accounts: [], pending_changes: [], messages: [] };
 
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };

@@ -1,0 +1,66 @@
+// What each planner session is to be told of (trustmybot/tmb#1146): one row per session and event, for the news by the rule that chose
+// the session, for a message by the message. Like sync_state it is not folded from events, as being told is no change to the work: a
+// rebuild leaves the rows as they are. Who is to be told is decided elsewhere; this file only keeps the rows.
+import type { EventLog } from "./event-log.ts";
+import { assertOneOf, DELIVERY_RULES, type DeliveryRule } from "./values.ts";
+
+export type Delivery = {
+  sessionId: string;
+  eventId: string;
+  /** The message its event is about; null on news. */
+  messageId: string | null;
+  /** The rule that chose the session for the news; null on a message. */
+  rule: DeliveryRule | null;
+  createdAt: string;
+  /** When the session was told; null until then. */
+  toldAt: string | null;
+};
+
+/** The session an event is delivered to, and why: the rule that chose it, or the message the event is about. */
+export type NewDelivery = { sessionId: string } & ({ rule: DeliveryRule; messageId?: undefined } | { messageId: string; rule?: undefined });
+
+type DeliveryRow = { session_id: string; event_id: string; message_id: string | null; rule: DeliveryRule | null; created_at: string; told_at: string | null };
+
+const toDelivery = (row: DeliveryRow): Delivery => ({
+  sessionId: row.session_id,
+  eventId: row.event_id,
+  messageId: row.message_id,
+  rule: row.rule,
+  createdAt: row.created_at,
+  toldAt: row.told_at,
+});
+
+export class DeliveryRepository {
+  constructor(private readonly log: EventLog) {}
+
+  /** Adds the event's deliveries, all or none; a session that has one of the event keeps it as it is. */
+  add(eventId: string, deliveries: readonly NewDelivery[]): void {
+    for (const { rule } of deliveries) if (rule !== undefined) assertOneOf("a delivery's rule", DELIVERY_RULES, rule);
+    this.log.write(() => {
+      const insert = this.log.db.query("INSERT INTO deliveries (session_id, event_id, message_id, rule, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (session_id, event_id) DO NOTHING");
+      for (const { sessionId, messageId, rule } of deliveries) insert.run(sessionId, eventId, messageId ?? null, rule ?? null, this.log.now());
+    });
+  }
+
+  /** What the session was not told of yet, in the order of the events. */
+  untold(sessionId: string): Delivery[] {
+    return (this.log.db.query("SELECT * FROM deliveries WHERE session_id = ? AND told_at IS NULL ORDER BY event_id").all(sessionId) as DeliveryRow[]).map(toDelivery);
+  }
+
+  /** Marks the session as told of these events now; one it was told of before keeps its time. */
+  markTold(sessionId: string, eventIds: readonly string[]): void {
+    this.log.write(() =>
+      this.log.db.query("UPDATE deliveries SET told_at = ? WHERE session_id = ? AND told_at IS NULL AND event_id IN (SELECT value FROM json_each(?))").run(this.log.now(), sessionId, JSON.stringify(eventIds)),
+    );
+  }
+
+  /** The deliveries of the message that sessions were told of, in the order of the events. */
+  toldOf(messageId: string): Delivery[] {
+    return (this.log.db.query("SELECT * FROM deliveries WHERE message_id = ? AND told_at IS NOT NULL ORDER BY event_id, session_id").all(messageId) as DeliveryRow[]).map(toDelivery);
+  }
+
+  /** Takes back a delivery the session was not told of yet; false when there is none. */
+  removeUntold(sessionId: string, eventId: string): boolean {
+    return this.log.write(() => this.log.db.query("DELETE FROM deliveries WHERE session_id = ? AND event_id = ? AND told_at IS NULL").run(sessionId, eventId).changes > 0);
+  }
+}

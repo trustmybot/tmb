@@ -8,7 +8,7 @@ import type { PriceRepository } from "./prices.ts";
 import { CLAIMED_RUN_IDS } from "./runs.ts";
 import { type ModelUsage, runCostOf } from "./usage.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
-import type { Billing } from "./values.ts";
+import type { Billing, SessionNameSource } from "./values.ts";
 
 /**
  * A session to open: the host, the host's own id for it, the role its main agent takes, the session that
@@ -47,6 +47,13 @@ export type Session = {
   billing: Billing | null;
   /** The provider that serves its main agent's model, in its host's own word; null when the host names none (trustmybot/tmb#838). */
   provider: string | null;
+  /** The name tmb shows and routes by; null on an older row and on a worker's or a reviewer's session. */
+  name: string | null;
+  nameSource: SessionNameSource | null;
+  /** The name as the host last gave it, whatever `name` is. */
+  hostName: string | null;
+  /** The session it took over from after a clear. */
+  continuesId: string | null;
   createdBy: Actor;
   createdAt: string;
   updatedAt: string;
@@ -67,6 +74,10 @@ type SessionRow = {
   launch_folder: string | null;
   billing: Billing | null;
   provider: string | null;
+  name: string | null;
+  name_source: SessionNameSource | null;
+  host_name: string | null;
+  continues_id: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -90,6 +101,10 @@ function toSession(row: SessionRow): Session {
     launchFolder: row.launch_folder,
     billing: row.billing,
     provider: row.provider,
+    name: row.name,
+    nameSource: row.name_source,
+    hostName: row.host_name,
+    continuesId: row.continues_id,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -263,6 +278,49 @@ export class SessionRepository {
       if (JSON.stringify(held.areas) === JSON.stringify(areas)) return false;
       this.log.update(actor, "session", id, { areas });
       return true;
+    });
+  }
+
+  /** Names the session, `source` saying where the name came from; refused when another session, open or closed, has the name in any case. Writes nothing when nothing differs. */
+  setName(actor: Actor, id: string, name: string, source: SessionNameSource): void {
+    this.log.transaction(() => {
+      const held = this.getSession(id);
+      if (held === null) throw new Error(`no session ${id}`);
+      if (held.name === name && held.nameSource === source) return;
+      const other = this.log.db.query("SELECT id, name FROM sessions WHERE name = ? COLLATE NOCASE AND id != ?").get(nonBlank("name", name), id) as { id: string; name: string } | null;
+      if (other !== null) throw new Error(`session ${other.id} has the name ${JSON.stringify(other.name)} already, so session ${id} cannot take ${JSON.stringify(name)}`);
+      this.log.update(actor, "session", id, { name, name_source: source });
+    });
+  }
+
+  /** Keeps the name the host gives the session now, which other sessions may have too; its `name` stays. Writes nothing when it has it. */
+  setHostName(actor: Actor, id: string, hostName: string): void {
+    this.log.transaction(() => {
+      const held = this.getSession(id);
+      if (held === null) throw new Error(`no session ${id}`);
+      if (held.hostName !== hostName) this.log.update(actor, "session", id, { host_name: nonBlank("host name", hostName) });
+    });
+  }
+
+  /** Moves the name of one session, with where it came from, to another, in place of any name that one has. */
+  moveName(actor: Actor, fromId: string, toId: string): void {
+    this.log.transaction(() => {
+      const from = this.getSession(fromId);
+      if (from === null || from.name === null) throw new Error(`session ${fromId} has no name to move`);
+      // The name is free before it is taken, so a rebuild in the order of the events never holds it twice.
+      this.log.update(actor, "session", fromId, { name: null, name_source: null });
+      this.log.update(actor, "session", toId, { name: from.name, name_source: from.nameSource });
+    });
+  }
+
+  /** Records the session this one took over from, once: another one later is refused, and the same one again writes nothing. */
+  setContinues(actor: Actor, id: string, continuesId: string): void {
+    this.log.transaction(() => {
+      const held = this.getSession(id);
+      if (held === null) throw new Error(`no session ${id}`);
+      if (held.continuesId === continuesId) return;
+      if (held.continuesId !== null) throw new Error(`session ${id} continues session ${held.continuesId} already, so it cannot continue ${continuesId}`);
+      this.log.update(actor, "session", id, { continues_id: continuesId });
     });
   }
 
