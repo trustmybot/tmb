@@ -39,12 +39,13 @@ How the syncer runs is in [TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs).
 - **Example.** A Claude Code planner starts a worker on Codex with [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host). The worker reads its task from the record and closes it. No message is sent, because starting an agent is not a conversation.
 - **Edge case 1.** Another planner has something to say about that worker's task. It tells the planner that owns the task.
 - **Edge case 2.** Sessions of two projects are open on one computer. Each hears only of its own project.
+- **Edge case 3.** Someone opens a session by hand in a task's or a review's worktree. It has no address either, whatever role the record gives it.
 
 **A session is open while its host is connected to tmb, or while it was active a short time ago.** A recorded end alone does not say it: a host that was killed never records one, and one host records an end after every turn.
 
 - **Example.** A computer restarts with three sessions open. None of them recorded an end, and none counts as open.
 - **Edge case 1.** A session sits idle for an hour, still connected. It is open.
-- **Edge case 2.** A host gives tmb no id for a session, as some do before its first tool call. Such a session can neither send nor claim, since nobody could say who did.
+- **Edge case 2.** A host gives tmb no id for a session, as some do before its first tool call. Such a session can neither send nor claim, since nobody could say who did, and its turns route no news, since no delivery could name it.
 
 ## 3. Every session has a name
 
@@ -52,10 +53,15 @@ How the syncer runs is in [TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs).
 
 - **Example 1.** The user called a session "Billing" in the host. A message to "Billing" reaches it.
 - **Example 2.** The host gives no name. tmb names the session, and the session start says the name.
-- **Edge case 1.** Two open sessions have one name. tmb adds a number to the later one.
+- **Edge case 1.** Two open sessions have one name. tmb adds a number to the later one, also when it was closed and opens again. It remembers the name the host gave, so its own number never looks like a rename.
 - **Edge case 2.** The user renames a session. Its earlier messages stay its own: they are tied to the session, not to the name.
 - **Edge case 3.** The user clears a conversation, and the host goes on under a new session id. Where the host says which session it continues, the new one takes over the name, the labels, the unread messages and the claims. Where it does not, the old session counts as closed, and what waited for it can be claimed.
-- **Unconfirmed.** Which hosts let a program read the name, and which say what a cleared conversation continues.
+
+| Host | The name | What a cleared conversation continues |
+|---|---|---|
+| Claude Code | Its command `claude agents --json` lists each open session with its id, its name and whether it is at work | Not said: its session start says only that the conversation was cleared |
+| Codex | **Unconfirmed** | **Unconfirmed** |
+| Antigravity | Its hooks give no name, so tmb names the session | **Unconfirmed** |
 
 ## 4. The first rule that matches picks who hears
 
@@ -65,7 +71,7 @@ How the syncer runs is in [TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs).
 |---|---|---|
 | 1 | One planner session is open: it hears everything | Nothing |
 | 2 | The text names a session as `bro:Name`, and its writer is the user, the project's account or a member of the project | The session's name |
-| 3 | A session is doing that work now: a task or a feature branch it started, or that branch's pull request | The record |
+| 3 | A session is doing that work now: a task or a feature branch it started, that branch's pull request, or a claim it still holds on that item | The record |
 | 4 | A session worked on it before: it started a task on that issue, its parent or a sub-issue, or wrote a note or a decision there. The latest one wins | The record |
 | 5 | The issue carries a label that the user gave to a session | The project's own labels, whatever they are called. Optional |
 | 6 | None of these, or several sessions fit equally: each of them gets one line, and the first to claim it acts | Nothing |
@@ -98,6 +104,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Example 2.** A session opens while the hold is active. It gets the notice at its session start.
 - **Edge case 1.** The sender's session ended and the notice is still active. Any planner session may lift it when the user says so.
 - **Edge case 2.** A session is idle. The notice does not wake it. It reads the notice before it does anything else.
+- **Edge case 3.** A session was closed when the notice was sent, and is resumed while it holds. It gets the notice at its next turn: at every turn tmb looks for active notices, and for requests to everyone that nobody claimed, that the session was not told of.
 
 ## 6. A request is claimed by one session
 
@@ -109,6 +116,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Edge case 1.** Two sessions claim at the same moment. The record accepts one.
 - **Edge case 2.** The session that claimed it is no longer open. The claim stays under its name, and the others see that its holder is gone. One of them may take it over, and the record keeps the takeover. Being quiet is not being gone: a claim never ends by itself.
 - **Edge case 3.** The named session declines. The sender is told, with the reason.
+- **Edge case 4.** What was claimed is a change on GitHub. The request points to the change and copies none of its text, so the rules on who wrote it still hold, and an edit there shows. If the request is withdrawn, declined or fails, the change can be claimed again.
 
 Messages about one subject form a thread.
 
@@ -125,17 +133,19 @@ A session gets its messages at two moments:
 
 | Host | At work or at its next turn | Waking an idle session |
 |---|---|---|
-| Claude Code | The prompt hook tmb already uses | **Unconfirmed:** its own local messaging between sessions |
-| Codex | The prompt hook tmb already uses | **Unconfirmed:** its command that queues a message to a thread |
-| Antigravity | **Unconfirmed:** the hook it runs before each model call. It raises no prompt event, and the first turn after the app opens may have no tmb tools | No supported way is known: the message waits |
+| Claude Code | The prompt hook tmb already uses. The session's own inbox also takes a message between two tool calls: tried | The same inbox, which its docs open to scripts and hooks: they say an idle session starts a turn. **Not tried idle** |
+| Codex | The prompt hook tmb already uses | `codex queue`: tried, and answered in about a second while the host's local server had the session loaded. With no server running, the message is kept and wakes nothing |
+| Antigravity's app | **Not tried:** the hook it runs before each model call. It raises no prompt event, and the first turn after the app opens may have no tmb tools | **Not tried:** a program that a plugin runs beside the app may send a message to a conversation, by its docs. The plugin is the user's to install and turn on |
+| Antigravity's command line | **Not tried:** the same hook | No supported way is known: the message waits |
 
 - **Example.** A request to a named session wakes it. A request to everyone wakes none while any open session is at work; when all are idle, it wakes the one that was active last.
 - **Edge case 1.** The host cannot wake a session. The message waits for its next turn, and the sender can see that it is still unread.
 - **Edge case 2.** A message does not fit in the host's text budget. It stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
 - **Edge case 3.** The service is not running. Nothing is lost: hooks read the messages from the record, and only waking has to wait.
+- **Edge case 4.** Claude Code runs a session that skips permission prompts. By its docs it holds a message from outside until its user approves it. tmb names no permission mode to get past that.
 - **Never by typing.** tmb does not type into a host's terminal, because it would mix with what the user types there.
 
-A trial on the three hosts settles every line marked unconfirmed, before any of this is built.
+Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0. Antigravity 1.6.4 was only read about. A line marked not tried or unconfirmed is tried before waking is built on that host.
 
 ## 8. Sessions speak A2A, and the record keeps the messages
 
@@ -165,6 +175,6 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 ## What tmb leaves out
 
-- **Messages between computers.** Each computer has its own record. Message and thread ids are unique across computers, and a sender names its computer, so this can change later.
+- **Messages between computers.** Each computer has its own record. Message and thread ids are unique across computers, and a sender names its computer, so this can change later. The computer's id is kept with the service, not in the record, because a copied project folder would carry it to another computer.
 - **Starting or scheduling sessions.** The host starts them, and bro2bro reaches those that exist ([ROLES.md](ROLES.md#parallel-sessions)).
 - **GitHub as a way to talk.** A post there is public. tmb posts for the people who read the project, never to reach another session.
