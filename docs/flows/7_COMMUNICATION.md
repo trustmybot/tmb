@@ -2,7 +2,7 @@
 
 How a change on GitHub reaches the right planner session, and how planner sessions send each other notices and requests. This page holds every case of flows 7.1, 7.2 and 7.3 in [FLOWS.md](FLOWS.md). Who decides, and by which rules, is in [COMMUNICATION.md](../architecture/COMMUNICATION.md).
 
-**Planned (trustmybot/tmb#1146).**
+All three flows are built. **Planned (trustmybot/tmb#1146):** waking an idle session, which only a request may do.
 
 ```mermaid
 flowchart LR
@@ -37,7 +37,7 @@ flowchart TD
 - **Example 1.** Someone mentions the account on a pull request. The session that owns the branch is told, and the others hear nothing.
 - **Example 2.** The same mention lands on an issue that nobody has worked on. Every open session gets one line, one claims it, and the others see its name beside it.
 - **Edge case 1.** The session that should hear is idle. A change never wakes it: it is told at its next turn.
-- **Edge case 2.** The closed session opens again before anyone claimed the change. It is told at its session start, and the others are told no more of it.
+- **Edge case 2.** The closed session opens again before anyone claimed the change. It is told at its session start, and claims the change before it acts, as any session would. The others hear of the claim.
 - **Edge case 3.** The session hands the change to a name that no session has. The handover is refused and names the open sessions.
 - **Edge case 4.** Two computers sync one GitHub account. Each picks a session of its own, so both may act. Give each computer an [account](../architecture/CONFIG.md#account) of its own.
 
@@ -72,6 +72,7 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> Open: saved in the record
+    Open --> Open: the named session hands it over
     Open --> Claimed: the first claim wins
     Claimed --> Claimed: handed over by name
     Claimed --> Claimed: taken over, once its holder is gone
@@ -86,10 +87,10 @@ stateDiagram-v2
     Withdrawn --> [*]
 ```
 
-- **Example 1.** A planner on Claude Code asks the session "Schema" on Codex for a review. The request wakes that session where the host allows it. It claims the request and answers.
+- **Example 1.** A planner on Claude Code asks the session "Schema" on Codex for a review. That session reads it at its next turn, claims it and answers.
 - **Example 2.** A request to everyone. Two sessions claim it at once, one wins, and the other is told who has it.
 - **Example 3.** The session that claimed a request was closed halfway. Another session sees that its holder is gone, takes the claim over and reads the thread before it goes on.
-- **Edge case 1.** The host cannot wake the named session. The request waits for its next turn, and the sender sees that it is unread and may ask someone else.
+- **Edge case 1.** The named session is idle. The request waits for its next turn, and the sender sees that it is unread and may ask someone else.
 - **Edge case 2.** The named session is closed. The sender is told at once, and the request waits as a change does in flow 7.1.
 - **Edge case 3.** The request asks for something only the user may approve. The receiver asks the user: the sender's word is [no approval](../architecture/COMMUNICATION.md#9-a-message-gives-no-permission).
 - **Edge case 4.** The sender ended before the answer came. The answer waits in the thread for the user or a later session to read.

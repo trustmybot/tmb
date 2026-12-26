@@ -26,7 +26,7 @@ flowchart LR
 | 3. Agent task handling | [3_WORKFLOW.md](3_WORKFLOW.md) | The feature branch: its review and its pull request |
 | 3. Agent task handling | [3_GIT.md](3_GIT.md) | Where the work sits in git at each step, and in which repo |
 | 4. Extending the team | [4_EXTENDING.md](4_EXTENDING.md) | Agents, skills and published extensions a project adds |
-| 7. Communication | [7_COMMUNICATION.md](7_COMMUNICATION.md) | How a change reaches the right planner session, notices and requests between sessions. Planned (trustmybot/tmb#1146) |
+| 7. Communication | [7_COMMUNICATION.md](7_COMMUNICATION.md) | How a change reaches the right planner session, notices and requests between sessions. In part Planned (trustmybot/tmb#1146) |
 
 - **Edge case.** A page with no number is not a flow page. Two things that are not flows ([FLOWS.md](FLOWS.md) decides which are) have their steps in an architecture page, because a part owns them more than a sequence does: parallel sessions in [ROLES.md](../architecture/ROLES.md#parallel-sessions) and the unattended run in [ENGINE.md](../architecture/ENGINE.md#unattended-mode).
 

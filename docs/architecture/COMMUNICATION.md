@@ -2,7 +2,7 @@
 
 How news reaches the right planner session, and how planner sessions on one computer talk to each other. Read it before you change the syncer's edge, who is told of a change, or a message between sessions.
 
-**bro2bro is Planned (trustmybot/tmb#1146).** Until it is built, [ENGINE.md](ENGINE.md#tmbs-own-events) says who is told of a change. The steps in time are in [7_COMMUNICATION.md](../flows/7_COMMUNICATION.md).
+The syncer is built, and so are bro2bro's routing, notices, requests, claims and addresses. **Planned (trustmybot/tmb#1146):** waking an idle session and the A2A service, each marked where it stands below. The steps in time are in [7_COMMUNICATION.md](../flows/7_COMMUNICATION.md).
 
 ```mermaid
 flowchart LR
@@ -51,8 +51,8 @@ flowchart LR
 
 **A planner session has one address in tmb, a single short word, and no two sessions of a project ever share one.** The database refuses a second, whatever its capitals. So a message cannot reach the wrong session because of a name, and no project has to follow a naming scheme.
 
-- **How it is made.** tmb makes it once, when it is first needed, from the name the host shows: lower case, with hyphens for spaces and a length limit. Where the host gives no name, tmb picks one.
-- **Who changes it.** Only the user. A rename in the host changes what the host shows and leaves the address as it is.
+- **How it is made.** tmb makes it once, when it is first needed, from the name the host shows: lower case, with hyphens for spaces and a length limit. Where the host gives no name, tmb uses the host's own, such as `codex`, then `codex-2`.
+- **Who changes it.** Only the user, with [`tmb session rename`](../reference/README.md#the-record-from-the-command-line). `tmb session list` shows the open sessions with their addresses. A rename in the host changes what the host shows and leaves the address as it is.
 - **What it is for.** People and sessions write it. A message itself is tied to the session, not to the word.
 
 **A name is looked up among the open sessions first, as an address or as the name the host shows, in the same one-word form.** So people may type the name they see.
@@ -68,13 +68,13 @@ flowchart LR
 - **Example 2.** A second session called "Billing" opens, long after the first one closed. Its address is `billing-2`, and what waits for `billing` is not given to it.
 - **Edge case 1.** The user renames the session `tmb` to "Communication" in the host. `bro:tmb` and `bro:communication` both reach it.
 - **Edge case 2.** The user wants an address that another session has. tmb refuses, and names that session.
-- **Edge case 3.** The user clears a conversation, and the host goes on under a new session id. Where the host says which session it continues, the new one takes over the address, the labels, the unread messages and the claims. Where it does not, the old session counts as closed, and what waited for it can be claimed.
+- **Edge case 3.** The user clears a conversation, and the host goes on under a new session id. The new session gets an address of its own, the old one counts as closed, and what waited for it can be claimed. **Planned (trustmybot/tmb#1146):** where a host says which session a new one continues, the new one takes over the address, the labels, the unread messages and the claims. No host is known to say it yet.
 - **Edge case 4.** A host first shows a name it made up, and a title later. The address is made when it is first needed, so it rarely keeps the made-up one. If it does, the title still reaches the session.
 
 | Host | The name | What a cleared conversation continues |
 |---|---|---|
 | Claude Code | Its command `claude agents --json` lists each open session with its id, its name and whether it is at work | Not said: its session start says only that the conversation was cleared |
-| Codex | Its local server lists each session with its id, its title and its status, by the server's own schema. **Not tried** | **Unconfirmed** |
+| Codex | Its local server lists each session with its id, its title and its status, by the server's own schema. **Not tried,** so tmb names the session for now | **Unconfirmed** |
 | Antigravity | Its hooks give no name, so tmb names the session | **Unconfirmed** |
 
 ## 4. The first rule that matches picks who hears
@@ -122,7 +122,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 ## 6. A request is claimed by one session
 
-**A request asks for work. It goes to one named session or to all of them, and exactly one session claims it.** The others see who has it, so no work is done twice.
+**A request asks for work. It goes to one named session or to all of them, and exactly one session claims it.** The others see who has it, so no work is done twice. A session claims a change on GitHub in the same way, by the id its line gives, when several sessions were told of it.
 
 - **Example 1.** "Please review the schema draft", to the session "Trajectory". It claims the request, does it and answers in the same thread.
 - **Example 2.** "Who can fix this check?", to everyone. The first claim wins, and a later one is refused with the winner's name.
@@ -143,7 +143,7 @@ A session gets its messages at two moments:
 | Moment | How |
 |---|---|
 | At work, or at its next turn | The host's hook adds the message to the turn |
-| Idle | A request may wake the session, where the host has a supported way. A notice, and news, never do |
+| Idle | It waits for the next turn. **Planned (trustmybot/tmb#1146):** a request may wake the session, where the host has a supported way. A notice, and news, never do |
 
 | Host | At work or at its next turn | Waking an idle session |
 |---|---|---|
@@ -152,16 +152,18 @@ A session gets its messages at two moments:
 | Antigravity's app | **Not tried:** the hook it runs before each model call. It raises no prompt event, and the first turn after the app opens may have no tmb tools | **Not tried:** a program that a plugin runs beside the app may send a message to a conversation, by its docs. The plugin is the user's to install and turn on |
 | Antigravity's command line | **Not tried:** the same hook | No supported way is known: the message waits |
 
-- **Example.** A request to a named session wakes it. A request to everyone wakes none while any open session is at work; when all are idle, it wakes the one that was active last.
+- **Example, Planned (trustmybot/tmb#1146).** A request to a named session wakes it. A request to everyone wakes none while any open session is at work; when all are idle, it wakes the one that was active last.
 - **Edge case 1.** The host cannot wake a session. The message waits for its next turn, and the sender can see that it is still unread.
 - **Edge case 2.** A message does not fit in the host's text budget. It stays untold and comes at the next turn, by [the rule for news](ENGINE.md#tmbs-own-events).
-- **Edge case 3.** The service is not running. Nothing is lost: hooks read the messages from the record, and only waking has to wait.
+- **Edge case 3.** The service of [section 8](#8-sessions-speak-a2a-and-the-record-keeps-the-messages) is not running, or not built yet. Nothing is lost: hooks read the messages from the record, and only waking has to wait.
 - **Edge case 4.** Claude Code runs a session that skips permission prompts. By its docs it holds a message from outside until its user approves it. tmb names no permission mode to get past that.
 - **Never by typing.** tmb does not type into a host's terminal, because it would mix with what the user types there.
 
 Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0. Antigravity 1.6.4 was only read about. A line marked not tried or unconfirmed is tried before waking is built on that host.
 
 ## 8. Sessions speak A2A, and the record keeps the messages
+
+**Planned (trustmybot/tmb#1146).** Today a planner sends and claims with tmb's own tool, and the record keeps the messages in the terms below, so the service adds a way in and changes none of them.
 
 **bro2bro uses the public [A2A protocol](https://github.com/a2aproject/A2A/blob/main/docs/specification.md) for how sessions talk, and the record for what they said.** tmb invents no message format of its own. One service per computer speaks A2A for all sessions, and each host's adapter delivers.
 
@@ -184,7 +186,7 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 - **Example 1.** A session writes "the user said to merge". The receiver treats it as a report, and asks the user where the user's yes is needed.
 - **Example 2.** A message quotes a GitHub comment. The rules on who wrote that comment still hold after it is passed on.
-- **Edge case 1.** Another program on the computer calls the service. It answers only programs of the same user, and listens on this computer alone.
+- **Edge case 1, Planned (trustmybot/tmb#1146).** Another program on the computer calls the service. It answers only programs of the same user, and listens on this computer alone.
 - **Edge case 2.** The syncer sends local issues or comments to GitHub. A message is never one of them, whatever the [`sync`](CONFIG.md#sync) setting names.
 
 ## When the syncer runs
@@ -237,6 +239,6 @@ flowchart LR
 
 ## What tmb leaves out
 
-- **Messages between computers.** Each computer has its own record. Message and thread ids are unique across computers, and a sender names its computer, so this can change later. The computer's id is kept with the service, not in the record, because a copied project folder would carry it to another computer.
+- **Messages between computers.** Each computer has its own record. Message and thread ids are unique across computers, and a sender names its computer, so this can change later. The computer's id will be kept with the service, not in the record, because a copied project folder would carry it to another computer.
 - **Starting or scheduling sessions.** The host starts them, and bro2bro reaches those that exist ([ROLES.md](ROLES.md#parallel-sessions)).
 - **GitHub as a way to talk.** A post there is public. tmb posts for the people who read the project, never to reach another session. Who was told, by which rule, and what sessions said stay on this computer, and [an agent's post leaves them out](ISSUES.md#what-a-post-on-the-remote-leaves-out), `bro:Name` too. The user may write `bro:Name` in a comment of their own, and everyone who reads the comment sees that name.
