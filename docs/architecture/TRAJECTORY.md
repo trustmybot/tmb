@@ -254,18 +254,23 @@ flowchart LR
 
 ### Prices are copied once a day
 
-**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. A model whose host spells its id in another way than the price list brings the rows of [the id that fits it](#whose-prices-make-an-amount). Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
+**tmb copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record once a day, and early when a model was used for the first time, in a process of its own that nothing waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. A model whose host spells its id in another way than the price list brings the rows of [the id that fits it](#whose-prices-make-an-amount). Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
 
 - **What it does first.** It [looks for the split](#an-amount-is-at-list-prices-not-the-bill) of older usage stored as totals only, so that the prices of those models are copied too.
-- **When it starts.** After the session start has given its answer, when a model was used with its usage split or some older usage still waits for that search, the last good read is over 24 hours old and the last try over 1 hour old. The try is noted first, so sessions that start together start one copy.
+- **When it starts.** A copy may start after the answer to a session start or to a host event that ends a run or a session, and after `tmb role start` has stored its host's report. The try is noted first, with the models that made it due, so those that come together start one copy. It is due in either case:
+  - **Daily.** A model was used with its usage split or some older usage still waits for that search, the last good read is over 24 hours old and the last try over 1 hour old.
+  - **Early.** A model was used with its usage split that no good copy yet looked for at [the vendor its provider stands for](#whose-prices-make-an-amount). A provider that is no vendor of the price list, such as a local model's, makes no copy due. A model looked for with no provider named is not new once its vendor is named, but at OpenRouter, which spells ids its own way. After a try that failed or has not ended, it waits until that try is over 1 hour old.
 - **What stops it.** `TMB_NO_UPDATE=1` ([CONFIG.md](CONFIG.md#environment-variables)), or a tmb run from source. Turning sync off does not: the copy reads no issue and sends nothing about the user.
 - **By hand.** `tmb sync prices` copies at once, whatever the time of the last copy and whatever the switch says.
-- **Where it is kept.** The tables [`prices`](#prices) and [`exchange_rates`](#exchange_rates), and in [`meta`](#meta) when the file was last read and last tried, and what failed in the last try.
+- **Where it is kept.** The tables [`prices`](#prices) and [`exchange_rates`](#exchange_rates), and in [`meta`](#meta) when the file was last read and last tried, what failed in the last try, which models good copies looked for, by vendor, and which made the last started copy due.
 
 - **Example 1.** A vendor lowers a price. The next copy adds one row, and the row before it stays.
-- **Example 2.** A run uses a model for the first time. The next copy adds that model's whole price history.
+- **Example 2.** A run uses a model for the first time, minutes after a copy. When the run ends, a copy starts and adds that model's whole price history, and the run gets its amount at the prices in force when it ran.
 - **Edge case 1.** The file cannot be read, such as with no network. No price changes, and the reason is noted. Once the last good read is over 7 days old, or when none ever worked, `tmb doctor` says the prices are old and why.
 - **Edge case 2.** The search for the split fails. The prices are copied all the same and the next copy is due a day later, which searches again. The reason is noted with the good read, and `tmb sync prices` adds it to its line and exits 0. When the file cannot be read either, that reason is the one noted.
+- **Edge case 3.** A used model has no published price. It causes one early copy at its vendor, which notes that it looked for it, and is looked for again with each daily copy. So does a local model whose host names a vendor, or no provider, at the run's stop.
+- **Edge case 4.** A model is used for the first time while a copy runs, too late for that copy to look for it. The next session start or end of a run or a session starts a copy for it.
+- **Edge case 5.** A run's stop makes a copy due, and its host's report then changes the run's provider or renames its model before the copy ends. A good copy looks for the models that made it due as well as those the record holds by then, and notes both, so the next such run starts none. A failed copy notes neither.
 
 ### How much of the remote comes in
 

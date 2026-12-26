@@ -287,6 +287,8 @@ export interface HostAdapter {
   sessionId?(stdinText: string): string | null;
   /** How the session listener follows this host's sessions; absent when the host runs no listener, and the syncer then polls only. */
   readonly sessionListener?: SessionListenerHooks;
+  /** The `tmb hook` names of this host that end a run or a session with its usage recorded, after which the prices of a model used for the first time are copied. Absent when the host raises none. */
+  readonly endHooks?: readonly string[];
   /** The title the Human gave the session, from a session start's input, when the host passes it; null otherwise. Never throws. */
   sessionTitle?(stdinText: string): string | null;
   /**

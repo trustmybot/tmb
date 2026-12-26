@@ -20,7 +20,7 @@ export class CommandTable implements CommandList {
       new PurgeCommand(runtime),
       new FreezeCommand(runtime),
       new UnfreezeCommand(runtime),
-      new RoleCommand(runtime, HOST_ADAPTERS, runtime.ports),
+      new RoleCommand(runtime, HOST_ADAPTERS, runtime.ports, runtime),
       new SkillCommand(runtime),
       // Work
       new IssueCommand(runtime),
