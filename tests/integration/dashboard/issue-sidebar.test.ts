@@ -1,6 +1,6 @@
 // An issue page's sidebar: it shows the issue's assignees, labels, type, priority, relationships,
-// pull requests and participants from the record, and the Human changes them through the engine's
-// issue_update as the Human, with a refusal shown in words. Issue sync is off before the server starts.
+// pull requests and participants from the record, and the user changes them through the engine's
+// issue_update as the user, with a refusal shown in words. Issue sync is off before the server starts.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,7 +131,7 @@ describe("what the sidebar shows", () => {
     expect(sections["Type"]).toContain("feature");
     expect(sections["Priority"]).toContain("High");
     expect(sections["Milestone"]).toContain(SEED.milestone);
-    expect(sections["Participants"]).toBe("Participantsplannerhuman");
+    expect(sections["Participants"]).toBe("ParticipantsplannerUser");
   });
 
   test("each relationship as a link with its state, sub-issues closed of total in words, and no removed link", async () => {
@@ -198,7 +198,7 @@ describe("a mirrored issue", () => {
   });
 });
 
-describe("what the Human changes there", () => {
+describe("what the user changes there", () => {
   test("labels, type, priority and milestone save as they are chosen, and the page shows each with no reload", async () => {
     const id = made["Unlinked again"]!;
     const views = await page(id, [
@@ -247,7 +247,7 @@ describe("what the Human changes there", () => {
     expect((await detail(id)).issue["priority"]).toBe("low");
   });
 
-  test("assignees, labels, type and priority, each recorded as the Human's", async () => {
+  test("assignees, labels, type and priority, each recorded as the user's", async () => {
     const id = made["Plain"]!;
     const views = await page(id, [
       { menu: "Assignees", pick: "ZAzax" },
@@ -311,7 +311,7 @@ describe("what the Human changes there", () => {
     expect(refused.body.message).toContain("Change them on the remote");
   });
 
-  test("a link found by title is added and removed, as the Human", async () => {
+  test("a link found by title is added and removed, as the user", async () => {
     const id = made["Plain"]!;
     const views = await page(id, [
       { click: "Add a relationship" },

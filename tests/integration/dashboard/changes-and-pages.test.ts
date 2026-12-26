@@ -1,4 +1,4 @@
-// The dashboard, run as `tmb dashboard` over a prepared record: the Human's changes through the
+// The dashboard, run as `tmb dashboard` over a prepared record: the user's changes through the
 // engine's operations and the refusals that guard them, then every page rendered against the
 // running server. The pages run after the changes in one file because they show what the
 // changes wrote, such as the issue's new title.
@@ -18,7 +18,7 @@ setDefaultTimeout(30_000);
 beforeAll(startServer, 60_000);
 afterAll(stopServer);
 
-describe("the Human's changes", () => {
+describe("the user's changes", () => {
   test("refuses a request to another host name", async () => {
     const res = await realFetch(new URL("api/issues", base), { headers: { host: "evil.example:80" } });
     expect(res.status).toBe(403);
@@ -59,7 +59,7 @@ describe("the Human's changes", () => {
     for (const answer of answers) expect([...answer.headers.keys()].filter((name) => name.startsWith("access-control-"))).toEqual([]);
   });
 
-  test("records a note and a decision as the Human", async () => {
+  test("records a note and a decision as the user", async () => {
     const t = await token();
     expect((await post(`issues/${ids.issueId}/comment`, { body: "A note from the page." }, { "x-tmb-token": t })).status).toBe(200);
     expect((await post(`issues/${ids.issueId}/comment`, { body: "Ship it behind a flag.", kind: "decision" }, { "x-tmb-token": t })).status).toBe(200);

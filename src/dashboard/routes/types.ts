@@ -1,4 +1,4 @@
-// The Types page's read and write: the project's issue types in force, and the Human's edit of them,
+// The Types page's read and write: the project's issue types in force, and the user's edit of them,
 // written through the engine's own setting write, which checks them and keeps their history.
 import { type Actor, FROM_REMOTE, listsInForce, readSettings, type Store, typesOf, unsetSetting, workingRepos, writeSetting } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";

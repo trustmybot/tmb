@@ -183,11 +183,11 @@ The engine checks it.
 |---|---|
 | `sending` | On its way in the user's call that asks for it. Once its `sending_until` ran out that run was killed, and the change waits |
 | `waiting` | The remote was not reached or could not answer, or a setting holds the change back. The next sync tries again; one whose send got no answer it sends no second time |
-| `conflict` | The remote holds another value, or refused this one on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the user settles it |
+| `conflict` | The user and the remote [changed the same](../architecture/TRAJECTORY.md#both-sides-changes-are-merged), or the remote refused the change on a later try. Once [the value is guarded](../architecture/TRAJECTORY.md#the-guard-of-a-value), any other value there is a conflict. Only the user settles it |
 | `applied` | The remote took it, or already held the value; or it is the state the issue showed already, named [while tmb may still close the issue](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept) |
 | `applied_in_part` | The remote took only a part of it, in the call that asked for it: the state without its status, or some names of a list |
 | `refused` | The remote took none of it, or did not say, in the call that asked for it, and trying again would not change that |
-| `superseded` | The remote's own change is the newer one, so its value stands |
+| `superseded` | Written by earlier builds only: the remote's own change was the newer one, so its value stood |
 | `discarded` | The user kept the remote's value, took the change back or asked for another value later |
 
 Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay. [How a change comes to each](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept).

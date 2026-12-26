@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { IssueDetail } from '../../api/index.ts';
-import { Badge } from '../../shared/index.ts';
+import { authorName, Badge } from '../../shared/index.ts';
 import { Button, Label, RelativeTime } from '../../ui/index.ts';
 import { Composer } from './Composer.tsx';
 import { ConflictDialog } from './ConflictDialog.tsx';
@@ -42,7 +42,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
             <Badge value={issue['status'] || (open ? 'open' : 'closed')} size="medium">{issue['status'] ? undefined : open ? 'Open' : 'Closed'}</Badge>
             {issue['locked'] === 1 && <Badge value="locked" size="medium">{issue['lock_reason'] ? `Locked: ${String(issue['lock_reason'])}` : 'Locked'}</Badge>}
             <span>
-              opened <RelativeTime value={openedAt(issue)} /> by {String(issue['author'] ?? '—')} · {count} {count === 1 ? 'entry' : 'entries'}
+              opened <RelativeTime value={openedAt(issue)} /> by {authorName(String(issue['author'] ?? '—'))} · {count} {count === 1 ? 'entry' : 'entries'}
             </span>
             <MirroredFrom row={issue} />
             <Button size="small" className="ml-auto" data-edit-issue="" onClick={() => setEditing(true)}>Edit</Button>

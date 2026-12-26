@@ -37,7 +37,7 @@ function Medians({ medians }: { medians: LeadTimeModel['medians'] }) {
   );
 }
 
-/** What waits on the Human by kind, each item linking to its page with how long it has waited. */
+/** What waits on the user by kind, each item linking to its page with how long it has waited. */
 export function WaitingList({ model }: { model: WaitingModel }) {
   return (
     <div className="space-y-3 text-xs" data-waiting="">
@@ -87,7 +87,7 @@ export function LeadTimeCard({ scope }: { scope: InsightScope }) {
 export function WaitingCard({ scope }: { scope: InsightScope }) {
   const q = useFlow(scope);
   return (
-    <InsightCard title="Waiting on the Human" subtitle="What waits now, whatever the period, oldest first" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.waiting} model={waitingOnHuman}>
+    <InsightCard title="Waiting on the user" subtitle="What waits now, whatever the period, oldest first" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.waiting} model={waitingOnHuman}>
       {(m) => <WaitingList model={m} />}
     </InsightCard>
   );

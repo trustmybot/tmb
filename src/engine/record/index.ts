@@ -123,7 +123,7 @@ export { hasTokens, mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
 export { type Amount, type AmountLine, amountOf, amountSourceOf, type ListPriceSource, type MissingAmount, type PriceRow, storedAmountOf } from "./amounts.ts";
 export { vendorReportedCostOf } from "./host-report.ts";
 export { isAfterMerge, issueWorkDone, reopenedBy, tasksMergedAt } from "./issue-work.ts";
-export { type OutcomeState, outcomeState, type RequiredOutcomes, requiredOutcomes } from "./required-outcomes.ts";
+export { type OutcomeState, outcomeState, type RequiredOutcomes, requiredOutcomes, unticked } from "./required-outcomes.ts";
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";
 export { type PostRow, postRow, TEXT_WITHHELD } from "./post-row.ts";
 export { type PullRequest, pullRequestRefOf, type UngatedPullRequest } from "./pull-requests.ts";

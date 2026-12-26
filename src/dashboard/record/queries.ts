@@ -183,7 +183,7 @@ export const LIST_LIMIT_MAX = 1000;
 const LIST_LIMIT_DEFAULT = 300;
 
 /**
- * The Human, the agent's role, or tmb; the host and source stay in `created_by`. A row the syncer
+ * The user, the agent's role, or tmb; the host and source stay in `created_by`. A row the syncer
  * mirrored names the remote account that wrote it, not tmb.
  */
 export function authorOf(actor: Actor): string {
@@ -719,14 +719,14 @@ type PullRequestLead = PullRequestLeadTime & { day: string };
 export type Median = { medianMs: number | null; measured: number; interval: Interval | null };
 /** The period's pull requests, longest lead time first; `notMeasured` have no lead time, `mergeNotRecorded` were merged at a time the record does not hold, and `notInPullRequest` tasks started in the period are in none yet. */
 export type LeadTimes = { notInPullRequest: number; pullRequests: Listed<PullRequestLeadTime>; count: number; lead: Median; merge: Median; notMeasured: number; mergeNotRecorded: number };
-/** What waits on the Human and since when; `atLeast` when the record learned of the wait after it began. */
+/** What waits on the user and since when; `atLeast` when the record learned of the wait after it began. */
 export type WaitingItem = { kind: "work" | "task" | "issue" | "pull_request"; id: string; name: string; since: string; waitedMs: number; atLeast: boolean };
 export type WaitingGroup<T = WaitingItem> = Listed<T> & { count: number };
 /** An open pull request; `reviewed` when its head commit passed review, which its wait then counts from. */
 export type WaitingPullRequest = WaitingItem & { url: string; reviewed: boolean };
 /** Work that passed review and is in no pull request yet, by the issues its tasks serve. */
 export type WaitingWork = WaitingItem & Pick<WorkDelivery, "issues">;
-/** What waits on the Human now, oldest first, every open pull request listed; `notMeasured` pieces of work and issues have a commit or a mark time the record or git does not hold. */
+/** What waits on the user now, oldest first, every open pull request listed; `notMeasured` pieces of work and issues have a commit or a mark time the record or git does not hold. */
 export type WaitingOnHuman = { pullRequests: WaitingGroup<WaitingPullRequest>; tasks: WaitingGroup; work: WaitingGroup<WaitingWork>; issues: WaitingGroup; notMeasured: number };
 /** Issues opened and closed over the period; `notMeasured` closed issues have no recorded closing, and are in no count. */
 type ClosedIssue = { id: string; day: string; runs: number; notMeasured: number; outputTokens: number; amounts: HeldAmount[] };
@@ -739,7 +739,7 @@ export type MilestoneBacklog = { id: string | null; title: string | null; repo: 
 export type IssueTokens = Omit<Spread, "buckets"> & { buckets: Array<HistogramBucket & { amount: UsageAmount }>; withoutRuns: number; runsNotMeasured: number; amount: IssueAmounts };
 /** The amount of the priced runs of each closed issue; `notMeasured` issues have runs and none priced, and `runsNotPriced` runs are missing from the issues counted. A bucket's `outputTokens` are those its issues' runs wrote. */
 export type IssueAmounts = WithTally<Omit<Spread, "buckets"> & { buckets: Array<HistogramBucket & { outputTokens: number; amount: UsageAmount }>; runsNotPriced: number }>;
-/** GET /api/insights/flow: how work moves from its first task to a closed issue, and what waits on the Human now. */
+/** GET /api/insights/flow: how work moves from its first task to a closed issue, and what waits on the user now. */
 /** The issues in the record now: the open ones by status, null for none, each at its slot in the order work moves, or, from a record that holds no statuses, every issue as open or closed. */
 export type StatusToday = { held: true; statuses: Array<{ status: string | null; slot: number; count: number }> } | { held: false; open: number; closed: number };
 
@@ -909,7 +909,7 @@ function listedCheckOf(check: Row, intents: WorkIntents): ListedRun {
     intents: intents.of({ issue: check.issue_id }),
     durationMs: durationMs(check.started_at, check.ended_at),
     ...NO_USAGE,
-    texts: [`check:${String(check.id)}`, check.task_title, role, host, check.commit_sha],
+    texts: [`check:${String(check.id)}`, check.task_title, role, actor?.kind === "human" ? "user" : null, host, check.commit_sha],
   };
 }
 
@@ -1072,13 +1072,13 @@ type BranchWork = { id: string; feature: string; covers: (task: Row) => boolean 
 /** What a Needs attention entry is about; a page tells work on a feature branch by its delivery. */
 export type AttentionWorkKind = "task" | "feature" | "issue";
 
-/** The label of an issue where the planner decided on the Human's behalf and the Human has not reviewed it; an integration test holds it to the engine's default label list. */
+/** The label of an issue where the planner decided on the user's behalf and the user has not reviewed it; an integration test holds it to the engine's default label list. */
 export const NEEDS_HUMAN_LABEL = "decision/needs-human";
 
 /** Why an open issue with NEEDS_HUMAN_LABEL is in Needs attention; no exception of the engine's. */
 export const DECISION_WAITS = "decision_waits";
 
-/** One entry of the Overview's Needs attention: an exception the engine's derivation holds, or an open issue whose decision waits for the Human. */
+/** One entry of the Overview's Needs attention: an exception the engine's derivation holds, or an open issue whose decision waits for the user. */
 export type AttentionEntry = {
   work_id: string;
   work_name: string;
@@ -1209,7 +1209,7 @@ export class RecordQueries {
     return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r, { labels: [], assignees: [] })).map(this.withPendingChange()).map(this.withIntents((issue) => ({ issue: issue.id })));
   }
 
-  /** Gives an issue's row its `pending_change`: `conflict` when one of its changes waits for the Human, else `waiting` when one waits for GitHub, else null. One read, however many rows. */
+  /** Gives an issue's row its `pending_change`: `conflict` when one of its changes waits for the user, else `waiting` when one waits for GitHub, else null. One read, however many rows. */
   private withPendingChange(): (row: Row) => Row {
     const states = new Map<string, string>();
     for (const { issueId, state } of this.store.pendingChanges.outstanding(null)) {
@@ -2413,7 +2413,7 @@ export class RecordQueries {
     return { refusals: listed(refusals, NEWEST_REFUSALS), refused: refusals.length, decisions: answered.length, notMeasured: decisions.length - answered.length, withoutRepo };
   }
 
-  /** How work flows: lead time and the backlog over the period, tokens per closed issue, and what waits on the Human now, with each feature branch's tip read from git in the project at `projectDir`. */
+  /** How work flows: lead time and the backlog over the period, tokens per closed issue, and what waits on the user now, with each feature branch's tip read from git in the project at `projectDir`. */
   insightFlow(projectDir: string, scope: InsightScope, milestone?: string): InsightFlow {
     const window = this.insightWindow(scope);
     const timelines = this.issueTimelines(window, scope.repo);
@@ -2579,7 +2579,7 @@ export class RecordQueries {
   }
 
   /**
-   * What waits on the Human now, whatever the period and the filters but the intent: every open pull request, tasks
+   * What waits on the user now, whatever the period and the filters but the intent: every open pull request, tasks
    * in review, work whose branch tip passed review while a task of it is in no pull request, and open issues marked for triage.
    * A branch still at the commit it was cut from holds no work to wait on.
    */
@@ -3171,7 +3171,7 @@ export class RecordQueries {
   /**
    * The Summary tab's headline measures over the period, each also over the periods `compared` names when given,
    * with its change from the baseline. Only the two token measures count runs, so only they take the
-   * filters; every one takes the intent. What waits on the Human is known only as of now, so it has no series and no baseline.
+   * filters; every one takes the intent. What waits on the user is known only as of now, so it has no series and no baseline.
    */
   insightSummary(projectDir: string, scope: InsightScope, compared?: ComparedWith): InsightSummary {
     const window = this.insightWindow(scope);
@@ -3350,7 +3350,7 @@ export class RecordQueries {
     return this.allIn(repo, "SELECT g.* FROM gate_decisions g", GATE_IN_REPO, [], "ORDER BY g.id DESC LIMIT ?", limit).map((r) => shape(r));
   }
 
-  /** The Overview's Needs attention: the engine's exceptions, then the open issues whose decision waits for the Human. */
+  /** The Overview's Needs attention: the engine's exceptions, then the open issues whose decision waits for the user. */
   needsAttention(projectDir: string, repo?: string): AttentionEntry[] {
     return [...this.pendingExceptions(projectDir, repo), ...this.waitingDecisions(repo)];
   }
@@ -3373,7 +3373,7 @@ export class RecordQueries {
       delivery: null,
       cause: DECISION_WAITS,
       revision: NEEDS_HUMAN_LABEL,
-      resolved_by: "the Human's decision",
+      resolved_by: "the user's decision",
       at: (issue.updated_at as string | null) ?? null,
     }));
   }

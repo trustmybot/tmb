@@ -62,6 +62,8 @@ const edit = (fields: { title?: string; body?: string }): ConflictStep[] => [
 ];
 const keep = (side: "mine" | "theirs", field: string): ConflictStep => ({ press: `[data-conflict=${field}] [data-keep=${side}]` });
 const retitledOnGitHub = (title: string) => remote.change({ title }, "RenamedTitleEvent");
+/** Guards the labels as a conflict shown before does: a list merges, so it is asked about only then. */
+const guardLabels = () => onRecord((store) => store.remoteGuards.set(issueId, "labels", { setAt: "2026-11-26T00:00:00Z", sent: false, read: false }));
 const changesLeft = () => onRecord((store) => store.pendingChanges.outstanding(issueId));
 /** The stand-in's writer, which first tells `before` which call this is, counted from 1. */
 const counting = (before: (call: number) => void): RemoteIssueWriter => {
@@ -160,6 +162,19 @@ describe("a conflict", () => {
     expect(Object.keys(views[6]!.waiting)).toEqual(["body"]);
   });
 
+  test("says to pick a value or ask the agent, with a question that names the fields still open and is copied as shown", async () => {
+    remote.change({ title: "Theirs", body: "Their body" }, "RenamedTitleEvent");
+    const copy: ConflictStep = { press: `${DIALOG} button[aria-label="Copy the question"]` };
+    const { views, copied } = await onPage([...edit({ title: "Mine", body: "My body" }), { shows: DIALOG }, copy, keep("theirs", "title"), { gone: "[data-conflict=title]" }, copy, { key: "Escape" }]);
+    const both = '@bro What is the conflict on the title and the body of "Mirrored" (o/r#1)?';
+    const one = '@bro What is the conflict on the body of "Mirrored" (o/r#1)?';
+    expect(views[4]!.dialog).toMatchObject({ agentQuestion: both, help: expect.stringContaining("Pick one value for each, or ask the agent:") });
+    expect(views[4]!.focus).toBe("Keep GitHub's: Title");
+    expect(views[7]!.dialog).toMatchObject({ agentQuestion: one, help: expect.stringContaining("Pick one value, or ask the agent:") });
+    expect(copied).toEqual([both, one]);
+    expect(views.at(-1)!.dialog).toBeNull();
+  });
+
   test("a body shows both texts with the lines only one has marked by a sign and in words, and names nobody GitHub does not name", async () => {
     remote.change({ body: "One\nTwo of theirs\nThree" });
     const { last } = await onPage([...edit({ body: "One\nTwo of mine\nThree" }), { shows: DIALOG }]);
@@ -170,17 +185,19 @@ describe("a conflict", () => {
   });
 
   test("labels chosen in the sidebar open it, saying what each side added, and the field says its edit is not made", async () => {
+    guardLabels();
     remote.change({ labels: [{ name: "theirs" }] }, "LabeledEvent");
     const { last } = await onPage([{ press: "[data-choice-menu=Labels] button" }, { press: "[data-choice-menu=Labels] [role=menuitemcheckbox]" }, { shows: DIALOG }]);
-    const [mine] = changesLeft().map(({ value }) => (value as string[])[0]!);
-    expect(last.dialog!.fields["labels"]!.mine).toBe(`Your value${mine}Added: ${mine}Keep mine`);
-    expect(last.dialog!.fields["labels"]!.theirs).toBe("GitHub's valuetheirsAdded: theirsKeep GitHub's");
-    expect(last.sections["Labels"]).toContain(`GitHub holds another value than yours: ${mine}`);
+    const [mine] = changesLeft().map(({ value }) => (value as string[]).at(-1)!);
+    expect(last.dialog!.fields["labels"]!.mine).toBe(`Your valuetheirs${mine}Added: ${mine}Keep mine`);
+    expect(last.dialog!.fields["labels"]!.theirs).toBe("GitHub's valuetheirsNothing added or removedKeep GitHub's");
+    expect(last.sections["Labels"]).toContain(`GitHub holds another value than yours: theirs, ${mine}`);
     expect(last.sections["Labels"]).not.toContain("Not saved");
   });
 
   test("a choice made while another field's meets a conflict is saved while the dialog asks, and Keep mine takes its turn after it", async () => {
     onRecord((store) => writeSetting(store, HUMAN, "account", "mona"));
+    guardLabels();
     remote.change({ labels: [{ name: "theirs" }] }, "LabeledEvent");
     let running = 0;
     let mostAtOnce = 0;
@@ -313,13 +330,14 @@ describe("a newer edit of the field the dialog asks about", () => {
   const NEWER = { shows: "[data-conflict]", text: "Your edit changed" };
   const slowly: RemoteIssueWriter = async (...asked) => (await Bun.sleep(300), remote.writer(...asked));
 
-  test("a second quick pick of a list is shown with the first, and Keep mine sends both", async () => {
+  test("a second quick pick of a list is shown with the first, and Keep mine sends both with GitHub's own", async () => {
+    guardLabels();
     remote.change({ labels: [{ name: "theirs" }] }, "LabeledEvent");
     const { views, posts } = await onPage([{ press: "[data-choice-menu=Labels] button" }, pickLabel("decision/needs-human"), pickLabel("area/tests"), { shows: DIALOG }, NEWER, keep("mine", "labels"), { gone: DIALOG }], slowly);
     const both = ["decision/needs-human", "area/tests"];
     for (const label of both) expect(views[4]!.dialog!.fields["labels"]!.mine).toContain(label);
-    expect(posts.at(-1)!.body["labels"]).toEqual(both);
-    expect(remote.sent).toEqual([{ labels: both }]);
+    expect(posts.at(-1)!.body["labels"]).toEqual(["theirs", ...both]);
+    expect(remote.sent).toEqual([{ labels: ["theirs", ...both] }]);
     expect(changesLeft()).toEqual([]);
   });
 

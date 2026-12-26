@@ -11,7 +11,7 @@ export function remoteName(url: string): string {
   return found ? `${found[1]}#${found[2]}` : url;
 }
 
-const remoteUrl = (row: Row): string | null => (typeof row['remote_url'] === 'string' && row['remote_url'] !== '' ? row['remote_url'] : null);
+export const remoteUrl = (row: Row): string | null => (typeof row['remote_url'] === 'string' && row['remote_url'] !== '' ? row['remote_url'] : null);
 
 /** The number the issue has on its remote, from its address there; undefined for a local one. */
 export function remoteNumber(row: Row): number | undefined {

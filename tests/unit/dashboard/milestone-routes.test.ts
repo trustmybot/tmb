@@ -1,5 +1,5 @@
 // The routes of the Milestones card and of a milestone's page, called without a server: make, edit, close and reopen a local
-// milestone as the Human, with the page's token, refused when it moved on since the page read it.
+// milestone as the user, with the page's token, refused when it moved on since the page read it.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import type { GraphReads } from "../../../src/dashboard/graph/index.ts";
@@ -58,7 +58,7 @@ const mirror = (title: string) => {
   return store.mirror.createMirrored(syncer, "milestone", { title, state: "open", repo_id: store.registerRepo(syncer, null), remote: "github.com/acme/shop", remote_id: `M_${title}` });
 };
 
-test("the Human makes, edits, closes and reopens a milestone, each from the updated_at the page read", async () => {
+test("the user makes, edits, closes and reopens a milestone, each from the updated_at the page read", async () => {
   expect((await post("/api/milestones/new", "", { title: "v1", description: "First" })).status).toBe(200);
   const [made] = await list();
   expect(made).toMatchObject({ title: "v1", description: "First", state: "open", mirrored: false, updated_at: expect.any(String) });

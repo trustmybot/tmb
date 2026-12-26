@@ -3,7 +3,7 @@
 // through its tool. The answer is what the remote holds afterwards, or why it did not take the
 // change, in plain words. No note or decision is sent from here.
 import { isDeepStrictEqual } from "node:util";
-import { type BeforeSend, type FieldValue, PRIORITY_FIELD, priorityIn, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, type StateWithStatus, wantedState, type WrittenValue } from "../engine/index.ts";
+import { type BeforeSend, type FieldValue, MERGED_FIELDS, PRIORITY_FIELD, priorityIn, type RemoteIssueAnswer, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter, type SendCheck, type StateWithStatus, wantedState, type WrittenValue } from "../engine/index.ts";
 import { numberInUrl } from "./fold.ts";
 import { ALL_BUT_TIMELINE, githubStatusName, type Repo, remoteName, toIssue } from "./github.ts";
 import { readDetails } from "./reader.ts";
@@ -205,9 +205,10 @@ type Differing = SendCheck["differing"][number];
 /**
  * Compares each edited field with what the remote holds now, a state with its status as one; a field that already holds the value asked
  * for is left out. One is written over the value whose token was given, whatever the record holds, else over the record's own; over
- * any other it is a conflict. `beforeSend` has the last word, by the guards.
+ * any other it is a conflict, as is a field of `inConflict`, whose merge left one. One of `underWay`, which another write of tmb's is about to
+ * replace, is never held already. `beforeSend` has the last word, by the guards.
  */
-function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue): Differing[] {
+function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue, { inConflict, underWay }: Pick<ReturnType<typeof rebased>, "inConflict" | "underWay">): Differing[] {
   const logins = target.logins ?? null;
   const { title, body, type, labels, assignees, priority } = edit;
   const milestone = edit.milestone === null ? null : edit.milestone?.remoteId;
@@ -217,6 +218,7 @@ function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: R
     const field = name as RemoteIssueField;
     const value = valueIn(held, field);
     // A state asked for with no status is held whatever the status is.
+    if (underWay.includes(field)) return [{ field, over: null }];
     if (keyOf(field, field === "state" ? { ...(value as StateWithStatus), ...(wanted as StateWithStatus) } : wanted) === keyOf(field, value)) return [];
     // A body is held without its attribution line, or with it when it was read before the account was set.
     const stored = field === "body" ? textOf(held, held.body, logins) : value;
@@ -225,9 +227,19 @@ function compareFields(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: R
     const known = field === "state" && target.isStatusRead === false && isStatusUnsaid(held, (read as StateWithStatus | null | undefined)?.status) ? { ...(read as StateWithStatus), status: null } : read;
     const isBase = known !== undefined && [keyOf(field, stored), keyOf(field, value)].includes(keyOf(field, known));
     if (field === "body" && !isBase && keyOf(field, stored) === keyOf(field, textOf(held, wanted as string, logins))) return [];
+    if (inConflict.includes(field)) return [{ field, over: null }];
     if (target.shown !== undefined && Object.hasOwn(target.shown, field)) return [{ field, over: target.shown[field] === tokenOf(target.url, field, stored) ? "token" : null }];
     return [{ field, over: isBase ? "base" : null }];
   });
+}
+
+/** The target and the edit once each list and body of it is merged with what the remote holds (`HumanEditTarget.rebase`), and the fields that merge left in conflict. */
+function rebased(target: RemoteIssueTarget, edit: RemoteIssueEdit, held: RemoteIssue): { target: RemoteIssueTarget; edit: RemoteIssueEdit; inConflict: readonly RemoteIssueField[]; underWay: readonly RemoteIssueField[] } {
+  const fields = MERGED_FIELDS.filter((field) => edit[field] !== undefined);
+  if (target.rebase === undefined || fields.length === 0) return { target, edit, inConflict: [], underWay: [] };
+  const valueOf = (field: RemoteIssueField) => (field === "body" ? textOf(held, held.body, target.logins) : valueIn(held, field));
+  const merged = target.rebase(Object.fromEntries(fields.map((field) => [field, { value: valueOf(field), token: tokenOf(target.url, field, valueOf(field)) }])));
+  return { target: { ...target, base: { ...target.base, ...merged.base }, shown: merged.shown }, edit: { ...edit, ...merged.edit }, inConflict: merged.inConflict, underWay: merged.underWay };
 }
 
 /** What the remote holds since of each field sent, taken whole, in part or not at all, with the value it held before. */
@@ -278,14 +290,15 @@ const unheardOf = (answer: Answer): { unheard?: true } => ((answer.sent ? answer
 
 /**
  * Writes one change to a mirrored issue on its remote: the fields GitHub's "Update an issue" takes in one request, and then the priority, an
- * issue field, in one of its own. Every field is compared before the first of the two; when only the second is not taken, the answer says so in `left`. With the target's `base` each edited field is compared with the remote, and one
+ * issue field, in one of its own. A list or a body is merged with what the remote holds first (`rebased`). Every field is compared before the first of the two; when only the second is not taken, the answer says so in `left`. With the target's `base` each edited field is compared with the remote, and one
  * in conflict holds the whole change back; a target with no base, no update time and no `onlyFrom` has nothing to compare, so every field
  * that differs is a conflict. With `onlyFrom` it writes nothing for an issue that is closed or shows another status, and answers what the
  * remote holds. GitHub takes no conditional write of an issue, so a change made there between the read and the write is not seen. `beforeSend` is asked after
  * that read, right before each of the two writes, and never when there is nothing to write. Never throws while it does not.
  */
 export async function writeIssue(options: { ask: Ask; send: Send; target: RemoteIssueTarget; edit: RemoteIssueEdit; now?: Date; beforeSend?: BeforeSend }): Promise<RemoteIssueAnswer> {
-  const { ask, send, target, edit } = options;
+  const { ask, send } = options;
+  let { target, edit } = options;
   const now = options.now ?? new Date();
   const repo = repoOf(target.remote);
   const number = numberInUrl(target.url);
@@ -327,7 +340,9 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   }
   if (target.base !== undefined || (target.remoteUpdatedAt === null && edit.onlyFrom === undefined)) {
     remoteUpdatedAtBeforeWrite = held.remoteUpdatedAt;
-    differing = compareFields(target, edit, held);
+    const merged = rebased(target, edit, held);
+    ({ target, edit } = merged);
+    differing = compareFields(target, edit, held, merged);
     if (differing.length === 0) return { ok: true, issue: stateOf(held), remoteUpdatedAtBeforeWrite, wrote: [] };
   } else if (target.remoteUpdatedAt !== null && raw.updated_at !== target.remoteUpdatedAt) {
     return { ok: false, why: "the issue changed on GitHub since the last sync; reload after the next sync, then make the change again" };

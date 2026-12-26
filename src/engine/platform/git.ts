@@ -2,6 +2,9 @@
 // reading a worktree's state, folding a task into its feature branch and pushing it. The
 // engine runs these itself so no agent has to follow a git procedure.
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { withoutCredentials } from "./key-shapes.ts";
 
 export const GIT_TIMEOUT_MS = 60_000;
@@ -59,6 +62,30 @@ export function runGit(cwd: string, args: readonly string[], env?: Record<string
   const result = spawnSync("git", args, { cwd, encoding: "utf8", timeout: GIT_TIMEOUT_MS, ...maxBuffer, ...input, env: { ...withoutHandOverVariables(process.env), ...env } });
   if (result.error) return { ok: false, stdout: "", stderr: result.error.message, status: null };
   return { ok: result.status === 0, stdout: result.stdout.trim(), stderr: result.stderr.trim(), status: result.status };
+}
+
+/** How long the merge of one text may take: it holds up a write to the record. */
+const MERGE_TIMEOUT_MS = 5_000;
+/** The most conflicts `git merge-file` counts in its exit code; a higher one is an error. */
+const MERGE_CONFLICTS_MAX = 127;
+
+/**
+ * Merges three versions of a text line by line, with `git merge-file`: the merged text, untrimmed, each conflict in it as diff3 shows it,
+ * between markers of `markerSize` characters labelled mine, base and theirs. Null when git did not run or failed.
+ */
+export function mergeFile(texts: { base: string; mine: string; theirs: string }, markerSize: number): { text: string; isClean: boolean } | null {
+  let dir: string | null = null;
+  try {
+    dir = mkdtempSync(join(tmpdir(), "tmb-merge-"));
+    for (const [name, text] of Object.entries(texts)) writeFileSync(join(dir, name), text);
+    const args = ["merge-file", "-p", "--diff3", `--marker-size=${markerSize}`, "-L", "mine", "-L", "base", "-L", "theirs", "mine", "base", "theirs"];
+    const { error, status, stdout } = spawnSync("git", args, { cwd: dir, encoding: "utf8", timeout: MERGE_TIMEOUT_MS, maxBuffer: Infinity, env: withoutHandOverVariables(process.env) });
+    return error || status === null || status > MERGE_CONFLICTS_MAX ? null : { text: stdout, isClean: status === 0 };
+  } catch {
+    return null;
+  } finally {
+    if (dir !== null) rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** What a failed git command said, in one line, with no credentials of a remote's address: it is recorded and printed. */

@@ -196,7 +196,7 @@ test("a repo the workspace does not have is refused, with its repos named", asyn
   }
 });
 
-test("Needs attention's decisions that wait for the Human follow the repo filter", async () => {
+test("Needs attention's decisions that wait for the user follow the repo filter", async () => {
   const opened = openProjectStore(scratch, { create: false });
   if (!opened.ok) throw opened.error;
   const waiting = {} as Record<RepoName, string>;

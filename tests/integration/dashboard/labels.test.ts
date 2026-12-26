@@ -1,5 +1,5 @@
 // The Labels card of the Manage drawer (trustmybot/tmb#872): the label list in force, whether it is tmb's default or the
-// project's own, and the Human's edit of it, saved whole through the engine's setting write. Issue
+// project's own, and the user's edit of it, saved whole through the engine's setting write. Issue
 // sync is off before the server starts.
 import { afterAll, beforeEach, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -74,7 +74,7 @@ describe("the route", () => {
     expect(labels.graph_areas.map((area) => area.name)).toEqual(["area/tests"]);
   });
 
-  test("saves the whole list through the engine's setting write, as the Human", async () => {
+  test("saves the whole list through the engine's setting write, as the user", async () => {
     expect(await post({ list: OWN, read: DEFAULT_LABEL_LIST })).toEqual({ status: 200, body: { changed: true } });
     expect(await read()).toMatchObject({ list: OWN, default: false, problem: null });
     const change = inStore((store) => store.newestSettingChange("labels", null));
