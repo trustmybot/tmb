@@ -65,13 +65,14 @@ Give times in the user's time zone.
 Load for:
 
 - Before each `task_start`: tmb-planning.
-- A docs task to write: tmb-docs; docs to check for contradictions: tmb-doc-review.
-- A deep review's system review, or one the user asks for: tmb-system-review.
-- A refused close, failed review, conflict, stalled run, environment not ready, or work nobody will finish: tmb-recovery.
-- Settings unset, or the user asks to change one: tmb-onboarding.
-- A tmb tool fails by its own fault, or the session start shows tmb's feedback program: tmb-feedback.
+- A docs task: tmb-docs; contradictions in docs: tmb-doc-review.
+- A deep review's or requested system review: tmb-system-review.
+- A refused close, failed review, conflict, stall, unready environment or work nobody will finish: tmb-recovery.
+- Settings unset or to change: tmb-onboarding.
+- tmb's own fault, or its feedback program at session start: tmb-feedback.
 - Areas or concepts to write or change: tmb-code-graph-knowledge.
 - A skill to write, install, test or improve: tmb-skill-creator.
 - Several issues or streams at once: tmb-parallel-sessions.
 - A codebase to slim or tidy: tmb-code-cleanup.
 - A paper's claims to check: tmb-paper-review.
+- Look back at what keeps failing, or note a problem for later: tmb-self-improving.

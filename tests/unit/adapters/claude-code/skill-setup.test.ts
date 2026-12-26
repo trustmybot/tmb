@@ -5,6 +5,7 @@ import path from "node:path";
 import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import type { Skill } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
+import { referenceFiles } from "../skill-reference-fixtures.ts";
 import { BINARY, project, useTempProject, writeHumanSkill } from "./skill-fixture.ts";
 
 setDefaultTimeout(30_000);
@@ -21,6 +22,9 @@ describe("adapter setup, doctor and remove with skills", () => {
     for (const name of SKILL_NAMES) {
       expect(first).toContain(`Wrote the ${name} skill to ${path.join(".claude", "skills", name, "SKILL.md")}.`);
       expect(readFileSync(skillFiles.filePath(project, name), "utf8")).toContain(`name: ${JSON.stringify(name)}`);
+      for (const reference of referenceFiles(name)) {
+        expect(readFileSync(path.join(path.dirname(skillFiles.filePath(project, name)), reference), "utf8")).toBe(readFileSync(path.join(REPO_ROOT, "prompts", "skills", name, reference), "utf8"));
+      }
     }
     expect(adapter.setup(project, BINARY).filter((line) => !/already|kept/.test(line))).toEqual([]);
     expect(adapter.wiringGaps!(project, BINARY)).toEqual([]);
