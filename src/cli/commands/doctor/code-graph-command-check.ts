@@ -36,6 +36,11 @@ export function codeGraphCommandCheck(env: DoctorEnv): Finding {
       say: `put it back with \`${env.program.name} doctor --fix\``,
       // It deletes nothing of the user's, so doctor does not ask.
       confirm: false,
+      about: "missing",
+      label: "The code-graph command",
+      detail: "Put the code-graph command that comes with tmb back",
+      where: found.link ?? env.stateDir,
+      touches: [found.state, found.version ?? ""],
       apply: async () => {
         try {
           return (await placeCodeGraph(install, env.codeGraph)).done ?? "The code-graph command is in place already.";

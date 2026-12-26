@@ -28,6 +28,7 @@ flowchart LR
 | `session.rename` | Give a planner session another address, with `tmb session rename` after a typed yes | ✓ | | | |
 | `feature.waive` | Waive a review, with `tmb feature waive` after a typed yes; an agent's `feature_waive` is refused, and no role is granted it | ✓ | | | |
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.abandon`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
+| `command.apply` | Read the plan of a command that asks, such as `tmb doctor --fix`, with `command_plan`, and apply the user's answers with `command_apply` ([COMMAND_PLAN.md](COMMAND_PLAN.md)) | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
 | `session.message` | Send, claim, answer, hand over, end and list the messages between planner sessions with `session_message`. Only a planner's own session may: a worker's or a reviewer's has no address ([COMMUNICATION.md](COMMUNICATION.md)) | | ✓ | | |
 | `task.start`, `task.abandon`, `code_graph.write` | Start, reopen or abandon a task, the code graph's knowledge | | ✓ | | |
@@ -44,7 +45,7 @@ flowchart LR
 
 ## 2. The user shares the planner's decisions, and stays out of its agents' work
 
-**The user and the planner hold the same permissions on what they decide together: issues, feature branches, settings, roles and feedback. The user holds nothing between the planner and its agents: tasks, review verdicts and the code graph's knowledge, and no grant gives it any.** An edit of the user's there would change work under an agent that does not know of it, so the user asks the planner instead. Holding an action is not a command: the user takes these through the dashboard or the chat with the planner, and the command line keeps only the user's own steps ([ENGINE.md](ENGINE.md#ways-into-the-engine)).
+**The user and the planner hold the same permissions on what they decide together: issues, feature branches, settings, roles, a command's plan and feedback. The user holds nothing between the planner and its agents: tasks, review verdicts and the code graph's knowledge, and no grant gives it any.** An edit of the user's there would change work under an agent that does not know of it, so the user asks the planner instead. Holding an action is not a command: the user takes these through the dashboard or the chat with the planner, and the command line keeps only the user's own steps ([ENGINE.md](ENGINE.md#ways-into-the-engine)).
 
 ```mermaid
 flowchart LR

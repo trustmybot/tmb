@@ -2,7 +2,7 @@
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
-import type { ActivityProbe, ProjectConnections, QuestionUi, SessionNames } from "../../session/index.ts";
+import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
@@ -11,6 +11,12 @@ import { HandlerError } from "../errors.ts";
 
 /** A local role start from the tool server's environment (`TMB_START_*`): its start id and asked model. */
 export type LocalRoleStart = { readonly id: string; readonly model: string };
+
+/**
+ * How a session last showed each questionnaire, by its name: whether as numbered text, and, for each
+ * question last shown so, by its id, its options' values in the order numbered.
+ */
+export type ShownQuestions = Map<string, { asText: boolean; numbered: Map<string, readonly string[]> }>;
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
 /** `unattended` is true when no one can answer in the run the call comes from. */
@@ -46,6 +52,10 @@ export type OperationContext = {
   /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
   localModels?: LocalModelsFinder;
   questionUi?: QuestionUi;
+  /** What the numbers in an answer stand for, kept for the session; without it, no number is read. */
+  shownQuestions?: ShownQuestions;
+  /** The plans of the commands that ask, given by the entry point; without it the command_ tools refuse. */
+  commandPlans?: CommandPlans;
   modelAdvice?: ModelAdvice;
   host?: string;
   hostFamily?: string;

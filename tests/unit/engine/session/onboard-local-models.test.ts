@@ -201,11 +201,11 @@ describe("settings_questions and settings_answer with local servers", () => {
     await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
     const silentPort = (silent.address() as { port: number }).port;
     try {
-      const baseline = (await onboardQuestions(store, PLANNER, {}, { ...context({ ui: false }), modelAdvice: ADVICE })).ask as Question[];
+      const baseline = (await onboardQuestions(store, PLANNER, {}, { ...context({ ui: "as-given" }), modelAdvice: ADVICE })).ask as Question[];
       const started = Date.now();
       const withSilent = (
         await onboardQuestions(store, PLANNER, {}, {
-          ...context({ ui: false }),
+          ...context({ ui: "as-given" }),
           modelAdvice: ADVICE,
           localModels: (roleModels) =>
             findLocalModels({
@@ -235,7 +235,7 @@ describe("settings_questions and settings_answer with local servers", () => {
     ]);
     try {
       const ctx = {
-        ...context({ ui: false }),
+        ...context({ ui: "as-given" }),
         localModels: (roleModels: ReturnType<typeof readSettings>["role_models"]) =>
           findLocalModels({ roleModels, candidates: [{ name: "Ollama", url: stub.url }] }),
       };
@@ -363,7 +363,7 @@ describe("settings_questions and settings_answer with local servers", () => {
     try {
       let searches = 0;
       const ctx = {
-        ...context({ ui: false }),
+        ...context({ ui: "as-given" }),
         host: "host-no-srv",
         localModels: async () => {
           searches++;

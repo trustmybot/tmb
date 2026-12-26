@@ -9,6 +9,7 @@ import { bringGraphTools, codeGraphInUse, findLocalModels, type GraphToolsOption
 import { type CodeGraphPorts, codeGraphState } from "../code-graph-command/index.ts";
 import { connectionsOf } from "./connections.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
+import { plannedDoctor } from "./doctor/index.ts";
 import { followUpdates, type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, readUpdateMode, replacementBy, runFront, startPlacing, startPlacingAlone, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
@@ -209,8 +210,10 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     const installing = bringGraphTools(projectDir, { version: this.runtime.version, env: this.runtime.env, log: (line) => this.runtime.err(`tmb: ${line}`), ended: ended.signal, ...this.graphTools });
     const start = roleStartOf(this.runtime.env);
     const localRoleStart = start?.local !== true || start.requestedModel === undefined ? undefined : { id: start.id, model: start.requestedModel };
+    // Read afresh at each call, with doctor's own environment for the project this server serves.
+    const commandPlans = { "doctor --fix": () => plannedDoctor(this.runtime.doctorEnvironment(projectDir), { inSession: true }) };
     // A check that starts tmb must not find the host's variables naming the real project.
-    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, localModels: (roleModels) => findLocalModels({ roleModels }), questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), localSession: localSessionOf(this.runtime.env), localRoleStart, hostFamily: adapter?.modelFamily, activity: activityProbeOf(HOST_ADAPTERS), connections: connectionsOf(this.runtime.updater()), sessionNames: sessionNamesOf(HOST_ADAPTERS), onTmbFiles });
+    await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, localModels: (roleModels) => findLocalModels({ roleModels }), questionUi: adapter?.askHuman, commandPlans, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), localSession: localSessionOf(this.runtime.env), localRoleStart, hostFamily: adapter?.modelFamily, activity: activityProbeOf(HOST_ADAPTERS), connections: connectionsOf(this.runtime.updater()), sessionNames: sessionNamesOf(HOST_ADAPTERS), onTmbFiles });
     onEnd();
     ended.abort();
     // A download or a build still running would keep the process alive, however long it takes.

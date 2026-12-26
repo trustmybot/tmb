@@ -7,6 +7,7 @@ import { AnswerError, type Answers, foundSentence, type ModelAdvice, onboardQues
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { emptyRepo } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { questionsAsGiven } from "../../../lib/questions-as-given.ts";
 
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 export const WORKER: Actor = { kind: "agent", role: "worker", host: "test" };
@@ -47,7 +48,7 @@ export const questionUi: QuestionUi = {
   },
 };
 
-export const context = (more: { unattended?: boolean; ui?: boolean } = {}) => ({ projectDir: project, unattended: more.unattended, questionUi: more.ui === false ? undefined : questionUi, host: "host-a" });
+export const context = (more: { unattended?: boolean; ui?: boolean | "as-given" } = {}) => ({ projectDir: project, unattended: more.unattended, questionUi: more.ui === false ? undefined : more.ui === "as-given" ? questionsAsGiven : questionUi, host: "host-a" });
 export const questions = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings).questions;
 export const byId = (id: string, settings?: Settings) => questions(settings).find((question) => question.id === id)!;
 
