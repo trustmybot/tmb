@@ -303,6 +303,22 @@ describe("the workflows", () => {
     });
   }
 
+  test("the required check runs in the merge queue, against the commit the group is built on", () => {
+    const { on, jobs } = Bun.YAML.parse(readFileSync(path.join(REPO_ROOT, ".github/workflows/ci.yml"), "utf8")) as {
+      on: Record<string, unknown>;
+      jobs: { test: { if?: string; steps: { if?: string; env?: Record<string, string>; run?: string }[] } };
+    };
+    expect(on.merge_group).toEqual({ types: ["checks_requested"] });
+    expect(jobs.test.if).toBeUndefined();
+    expect(jobs.test.steps.filter((step) => step.if?.includes("merge_group"))).toEqual([
+      {
+        if: "github.event_name == 'merge_group'",
+        env: { BASE_SHA: "${{ github.event.merge_group.base_sha }}" },
+        run: 'bun run test:changed "$BASE_SHA"',
+      },
+    ]);
+  });
+
   test("the newest code-graph's workflow installs, moves to the newest release, installs it, then checks types and tests, with no secret", () => {
     const text = readFileSync(path.join(REPO_ROOT, ".github/workflows/newest-code-graph.yml"), "utf8");
     const { jobs, permissions } = Bun.YAML.parse(text) as { jobs: { test: { steps: { run?: string }[] } }; permissions: unknown };

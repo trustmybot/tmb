@@ -196,8 +196,8 @@ export async function preparedProject<T>(name: string, args: unknown[], setup: (
 export function featureWithWork(): Promise<{ featureId: string; tip: string }> {
   return preparedProject("feature with work", [], async () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
-    const started = startTask(["a.txt"], { feature: FEATURE });
-    commitFile(started.worktree, "a.txt");
+    const started = startTask(["a.ts"], { feature: FEATURE });
+    commitFile(started.worktree, "a.ts");
     await taskClose(store, WORKER, allDone(store, started.id), context());
     return { featureId: store.findFeature(FEATURE)!.id, tip: tip() };
   });

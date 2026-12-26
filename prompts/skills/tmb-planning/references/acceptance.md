@@ -51,15 +51,45 @@ Tick each in your working notes; the delivery report names one you could not tic
 ```markdown
 - [ ] Every task on the branch done or abandoned, its unfinished items settled
 - [ ] The base branch merged in, and a pass or the user's waiver on the pushed tip
-- [ ] The design fit judged; in a deep review, the system review run
+- [ ] The design fit judged; in a deep review of a branch that is not `docsOnly`, the system review run
 - [ ] Each item of the issue's checklist ticked with evidence, or named as left open
 - [ ] The docs say what the branch now does
 ```
 
 ## The delivery report
-At a significant delivery, such as a feature branch's pull request or a slice that meets or changes an outcome, give the user one integrated conclusion in their explanation style. A routine fix gets at most three sentences: the outcome and its evidence; "Standard review" and why; the recommendation. Follow-up ideas belong in a note, not this report. Tasks done, tests passed and branches pushed are a progress report, not this.
+At a significant delivery, such as a feature branch's pull request or a slice that meets or changes an outcome, give the user one integrated conclusion in their explanation style. A routine fix gets at most three sentences: the outcome and its evidence; "Standard review" and why, or "Doc review"; the recommendation. Follow-up ideas belong in a note, not this report. Tasks done, tests passed and branches pushed are a progress report, not this.
 - **Product acceptance.** The user's original objective; the outcomes shown, with their evidence; the outcomes unmet, untested, blocked or removed by the user; material limitations and risks.
-- **Review.** Standard or deep, with the reason, and a change of the pick with its own. The review's tests: the result in the brief's `tests`, or that none ran because the project sets none for it in `pr_tests`. After a deep one, the system review's status: independent review completed, focused self-assessment completed, existing review reused, or review pending; its material findings, assumptions and limits, and the revision it judged.
+- **Review.** Standard or deep, with the reason, and a change of the pick with its own; for a `docsOnly` branch, "Doc review" alone, and none of the rest. The review's tests: the result in the brief's `tests`, or that none ran because the project sets none for it in `pr_tests`. After a deep one, the system review's status: independent review completed, focused self-assessment completed, existing review reused, or review pending; its material findings, assumptions and limits, and the revision it judged.
 - **Recommendation.** One, explicit: ready for final acceptance, ready for intermediate delivery, further validation required, architecture reassessment recommended, blocked by an external dependency, or stop or redirect.
 
 An intermediate delivery names the outcomes it leaves open: it claims no goal met, and open outcomes do not hold back a valid slice. Specs, docs, issue notes and prompts to agents keep precise terms whatever the user's style.
+
+## After a merge
+
+Do both steps after each merge of a feature branch into the base branch, whether you or the user merged it.
+
+### Settle each issue the branch served
+
+- Write the issue's checklist if it has none, from its own goal, undone parts included.
+- Tick each item you verified, with its evidence.
+- Move work left to a new issue, or note why it stays open. Strike its outcome only on the user's recorded removal.
+
+tmb closes the issue once every outcome is ticked or struck out.
+
+### Renew the code graph's areas and concepts
+
+A merge that renames, moves or removes code leaves the areas and concepts that name it out of date. No lookup renews them.
+
+1. Run `git fetch` in the repo: the graph is read at the newest base commit the clone holds. With no remote there is nothing to fetch: skip this.
+2. Run `tmb index` in the background, with the repo's name in a workspace, such as `tmb index shop`. Do not ask the user first. One run covers every merge fetched.
+3. Read how it ended. A run that failed, or found a curator running, may also name entries out of date: take its own row.
+
+| It says | What you do |
+|---|---|
+| Every area and concept still matches code that exists | Nothing: no agent was started |
+| All were renewed or removed | Nothing |
+| Some are still out of date | Run it once more; tell the user what is left after that |
+| A curator is already running | Run it again once that one ends |
+| It failed | Tell the user the reason it gives |
+
+None of these holds up other work. tmb never runs the command by itself: when you skip it, the entries stay out of date until a session start names them.

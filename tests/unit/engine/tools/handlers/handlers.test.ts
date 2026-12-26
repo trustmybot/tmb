@@ -102,6 +102,14 @@ describe("input validation", () => {
       expect(operation.description.length, name).toBeGreaterThan(40);
     }
   });
+
+  test("the title of a new issue and of a new task gives its limit in words", () => {
+    for (const operation of [OPERATIONS.issue_create, OPERATIONS.task_start]) {
+      const { description } = operation.inputSchema.properties.title!;
+      expect(description).toContain("3 to 7 words");
+      expect(description).not.toContain("characters");
+    }
+  });
 });
 
 describe("issue_create", () => {

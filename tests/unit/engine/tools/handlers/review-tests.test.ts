@@ -16,8 +16,8 @@ test("the tests that fail on both are capped, in number and in length", () => {
     const names = Array.from({ length: 14 }, (_, index) => `t${String(index).padStart(2, "0")} ${"x".repeat(index === 0 ? 196 : 500)}`);
     const outcomes = Object.fromEntries(names.map((name) => [name, "failed" as const]));
     for (const commit of ["the tip", "the base"]) keepOutcomes(store.folder, commit, suite, { outcomes });
-    // Of a feature branch, reviewTestsAt reads its repo alone.
-    const { tests } = reviewTestsAt(store, dir, { repo: null } as Partial<Feature> as Feature, "standard", "the tip", "the base");
+    // The folder is no git repo, so what the branch changes is not known and its tests count.
+    const { tests } = reviewTestsAt(store, dir, { repo: null, name: "feat/x", baseBranch: "main" } as Partial<Feature> as Feature, "standard", "the tip", "the base");
     const [result] = tests.results;
     expect(result).toMatchObject({ passed: 0, failingOnBothLeftOut: 4 });
     expect(result!.failingOnBoth).toEqual([names[0]!, ...names.slice(1, 10).map((name) => `${name.slice(0, 199)}…`)]);

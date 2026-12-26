@@ -37,7 +37,7 @@ async function underReview(): Promise<string[]> {
 const checklist = () => featureBrief(store, REVIEWER, { feature: FEATURE }, context()).checklist!;
 const reviews = () => store.listFeatureReviews(store.findFeature(FEATURE)!.id);
 const record = (verdict: "pass" | "fail", marks: Mark[] | undefined, notes?: string[]) =>
-  reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict, ...(verdict === "fail" ? { blocking: ["a.txt:1 wrong"] } : {}), ...(notes ? { notes } : {}), ...(marks === undefined ? {} : { checklist: marks }) }, context());
+  reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict, ...(verdict === "fail" ? { blocking: ["a.ts:1 wrong"] } : {}), ...(notes ? { notes } : {}), ...(marks === undefined ? {} : { checklist: marks }) }, context());
 
 describe("feature_brief's checklist", () => {
   test("is numbered from 1, and a first review has no later-round item", async () => {
@@ -173,7 +173,7 @@ describe("a verdict with an item not done", () => {
     const items = await underReview();
     const { review } = await record("fail", without(items, 5), ["a note"]);
     expect(review.findings).toEqual([
-      { text: "a.txt:1 wrong", blocking: true },
+      { text: "a.ts:1 wrong", blocking: true },
       { text: "a note", blocking: false },
       { text: `Checklist item not done: ${items[4]!.slice(3)}. Why: ${WHY}, and there is none. Range: ${git(project, "rev-parse", "main").slice(0, 12)}..${tip().slice(0, 12)}`, blocking: false, undone: true },
     ]);

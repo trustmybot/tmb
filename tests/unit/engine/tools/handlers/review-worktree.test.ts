@@ -32,7 +32,7 @@ describe("feature_brief hands the reviewer a worktree at the tip", () => {
     expect(git(given.worktree!, "rev-parse", "HEAD")).toBe(tip());
     expect(git(given.worktree!, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
     expect(git(given.worktree!, "status", "--porcelain", "--untracked-files=all")).toBe("");
-    expect(existsSync(path.join(given.worktree!, "a.txt"))).toBe(true);
+    expect(existsSync(path.join(given.worktree!, "a.ts"))).toBe(true);
   });
 
   test("the main folder's dependency folders are linked into it, and it still reads as clean", async () => {
@@ -79,12 +79,12 @@ describe("feature_brief hands the reviewer a worktree at the tip", () => {
   test("a second brief at an unchanged tip re-creates a worktree with an uncommitted change, or one that is gone", async () => {
     await featureWithWork();
     const first = brief();
-    writeFileSync(path.join(first.worktree!, "a.txt"), "changed by hand\n");
+    writeFileSync(path.join(first.worktree!, "a.ts"), "changed by hand\n");
     const second = brief();
     expect(git(second.worktree!, "status", "--porcelain", "--untracked-files=all")).toBe("");
     rmSync(second.worktree!, { recursive: true, force: true });
     const third = brief();
-    expect(existsSync(path.join(third.worktree!, "a.txt"))).toBe(true);
+    expect(existsSync(path.join(third.worktree!, "a.ts"))).toBe(true);
     expect(git(third.worktree!, "rev-parse", "HEAD")).toBe(tip());
   });
 
@@ -111,10 +111,10 @@ describe("the review worktree goes when the review is done", () => {
   test("a change left in the review worktree refuses the verdict, records nothing and keeps the worktree", async () => {
     await featureWithWork();
     const given = brief();
-    writeFileSync(path.join(given.worktree!, "a.txt"), "edited by the reviewer\n");
+    writeFileSync(path.join(given.worktree!, "a.ts"), "edited by the reviewer\n");
     const error = await asyncRefusal(() => pass(tip()));
     expect(error.message).toContain(`the folder under review at ${given.worktree}`);
-    expect(error.message).toContain("a.txt: put it back");
+    expect(error.message).toContain("a.ts: put it back");
     expect(store.listFeatureReviews(store.findFeature(FEATURE)!.id)).toEqual([]);
     expect(existsSync(given.worktree!)).toBe(true);
   });

@@ -6,6 +6,7 @@ import { keptCleanResult } from "../../gates/index.ts";
 import type { Feature, Store } from "../../record/index.ts";
 import { prTestsOf, readSettings, type TestSuite } from "../../workspace/index.ts";
 import { ASKED_REVIEWS, type AskedReview, REVIEW_STRATEGIES } from "./common.ts";
+import { docsOnlyAt } from "./review-brief.ts";
 import type { ReviewTests, SuiteResult } from "./review-inputs.ts";
 
 /** A suite of the project's `pr_tests`, with the strategy that adds it. */
@@ -17,8 +18,12 @@ export const LOWEST_REVIEW = REVIEW_STRATEGIES[0];
 /** The stricter of two strategies. */
 export const stricterReview = (a: AskedReview, b: AskedReview): AskedReview => (ASKED_REVIEWS.indexOf(a) >= ASKED_REVIEWS.indexOf(b) ? a : b);
 
-/** The suites a `strategy` review of `feature` runs, in order: its own and those of each strategy below it, as far as the project sets them. The one place that says so. */
-export function suitesOfReview(store: Store, feature: Feature, strategy: AskedReview): ReviewSuite[] {
+/**
+ * The suites a `strategy` review of `feature` at `tip` runs, in order: its own and those of each strategy below it, as far as
+ * the project sets them, and none on a branch that changes only docs. The one place that says so.
+ */
+export function suitesOfReview(store: Store, dir: string, feature: Feature, strategy: AskedReview, tip: string): ReviewSuite[] {
+  if (docsOnlyAt(store, dir, feature, tip)) return [];
   const set = prTestsOf(readSettings(store), feature.repo);
   return ASKED_REVIEWS.slice(0, ASKED_REVIEWS.indexOf(strategy) + 1).flatMap((each) => {
     const { command, report } = (each === LOWEST_REVIEW ? set : set?.[each]) ?? {};
@@ -35,6 +40,7 @@ const TREE_OUTPUT_BYTES = 256 * 1024 * 1024;
 
 const RAN = "tmb ran these tests once, when the review was opened. A reviewer does not run them again: with a doubt it runs that one test and says why in its report.";
 const NO_SUITE = "The project names no full suite (its setting pr_tests), so none ran.";
+const DOCS_ONLY = "This branch changes only docs, prompts, skills or images, so no tests ran for its review.";
 const NONE_FOR_THIS = "The project names no tests for this review in its setting pr_tests, so none ran for it.";
 const NO_CLEAN_RESULT = " Those in noCleanResult have none at this tip: they did not run, or failed.";
 const SKIPPED_ON_BASE = " Those in failingSkippedOnBase fail at the tip and were skipped on the base, so the comparison cannot say whether the branch broke them.";
@@ -66,7 +72,8 @@ function capped(names: readonly string[]): { named: string[]; leftOut: number } 
  * suite clean there. `open` is whether a `strategy` review's reviewer may start: each suite of that review is clean.
  */
 export function reviewTestsAt(store: Store, dir: string, feature: Feature, strategy: AskedReview, tip: string, base: string): { open: boolean; tests: ReviewTests } {
-  const suites = suitesOfReview(store, feature, ASKED_REVIEWS.at(-1)!);
+  if (docsOnlyAt(store, dir, feature, tip)) return { open: true, tests: { results: [], noCleanResult: [], noTestsSet: [], means: DOCS_ONLY } };
+  const suites = suitesOfReview(store, dir, feature, ASKED_REVIEWS.at(-1)!, tip);
   const noTestsSet = ASKED_REVIEWS.filter((each) => stricterReview(each, strategy) === strategy && !suites.some((suite) => suite.strategy === each));
   if (suites.length === 0) return { open: true, tests: { results: [], noCleanResult: [], noTestsSet, means: NO_SUITE } };
   const atTip = pathsAt(dir, tip);

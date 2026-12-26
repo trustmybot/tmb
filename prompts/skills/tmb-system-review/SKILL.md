@@ -9,7 +9,7 @@ metadata:
 
 A design can be accurate, consistent and well built, and still not solve the problem the user has. Doc review asks whether the written contract is true; code review asks whether a change breaks what works. This skill asks the question neither owns: given the user's goal, does this design, as built, reach it, under which assumptions, and at what cost. It is requirements validation and empirical validation, never text consistency.
 
-It is part of every deep review, which the planner picks (tmb-planning's review strategy), and runs when the user asks. This skill decides how. Outside a deep review, routine fixes and well-understood extensions skip it.
+It is part of every deep review, which the planner picks (tmb-planning's review strategy), except of a branch that changes only docs, and runs when the user asks. This skill decides how. Outside a deep review, routine fixes and well-understood extensions skip it.
 
 ## Instructions
 
@@ -39,7 +39,7 @@ Take the first row that fits:
 | Whether a design can meet the user's goal, and at what cost | This skill |
 
 When doc review has found a contradiction, judge its consequences here only when the user or the planner asks.
-Outside a deep review, a routine fix or an extension of a well-understood pattern: stop; say the review is not worth its cost. In one, the review always runs, in the mode Step 2 gives.
+Outside a deep review, a routine fix or an extension of a well-understood pattern: stop; say the review is not worth its cost. In one, the review runs, in the mode Step 2 gives, unless the branch changes only docs.
 
 #### Step 2: Choose the smallest mode that answers it
 

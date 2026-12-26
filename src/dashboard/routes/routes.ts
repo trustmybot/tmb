@@ -83,8 +83,8 @@ type Handler = (req: RouteRequest) => Response | Promise<Response>;
 /**
  * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read, which may be
  * an older one where `mayBeOlder` says so of the change; one to a
- * milestone, always that; a pin names the list in its path, not an issue; a code graph build names
- * its repo in the body, a new issue or milestone has no id yet, a setting names no record, and a
+ * milestone, always that; a pin names the list in its path, not an issue; a code graph build or update
+ * names its repo in the body, a new issue or milestone has no id yet, a setting names no record, and a
  * notice only ends, which the engine refuses once it is over.
  */
 type WriteOptions = { readonly fresh: boolean; readonly mayBeOlder?: (body: Json) => boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true } | { readonly notice: true };
@@ -238,6 +238,10 @@ export class DashboardRoutes {
       // Each repo's build here, whoever asked for it: queued, running since when, or how it ended.
       "/api/graph/builds": (req: RouteRequest) => this.graph.buildList(req),
       "/api/graph/build": { POST: this.write((_, body) => this.graph.builds.start(body), { build: true }) },
+      // Each repo's update of its areas and concepts by an agent: its step, or how it ended.
+      "/api/graph/updates": (req: RouteRequest) => this.graph.updateList(req),
+      "/api/graph/update": { POST: this.write((_, body) => this.graph.updates.start(body), { build: true }) },
+      "/api/graph/update/stop": { POST: this.write((_, body) => this.graph.updates.stop(body), { build: true }) },
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),
       // The named parts of the code, which the page's search limits itself to; asks for no build.
       "/api/graph/areas": this.graph.route((graph) => graph.areas(), { asksForBuild: false }),
@@ -375,7 +379,7 @@ export class DashboardRoutes {
 
   /**
    * A new issue, milestone or notice, a change to one or a pin, run through the engine's operation, a code
-   * graph build or a setting; a change to an issue or a milestone is refused when it moved on since
+   * graph build or update, or a setting; a change to an issue or a milestone is refused when it moved on since
    * the page read it.
    */
   private write(change: (id: string, body: Json) => unknown, options: WriteOptions): Handler {
