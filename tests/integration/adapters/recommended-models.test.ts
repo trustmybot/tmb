@@ -9,8 +9,10 @@ import path from "node:path";
 import { askUserQuestion, type AskUserQuestionLayout } from "../../../src/adapters/claude-code/ask-user-question.ts";
 import { ASK_TOOL } from "../../../src/adapters/claude-code/host.ts";
 import { adapter } from "../../../src/adapters/claude-code/index.ts";
-import { adapterById, type HostAdapter, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
-import { runInit } from "../../../src/cli/commands/setup.ts";
+import { adapterById, type HostAdapter, HOST_ADAPTERS, readConflictLog } from "../../../src/adapters/index.ts";
+import { InitCommand } from "../../../src/cli/commands/init.ts";
+import { runInit, type SetupOptions } from "../../../src/cli/commands/setup.ts";
+import type { Runtime } from "../../../src/cli/program/index.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import { onboardAnswer, onboardQuestions } from "../../../src/engine/tools/handlers/index.ts";
 import { type HostRoleModels, type Question, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
@@ -93,9 +95,12 @@ const configFile = () => path.join(project, ".tmb", "config.toml");
 const machineWith = (installed: readonly string[]): HostAdapter[] =>
   HOST_ADAPTERS.map((host) => Object.create(host, { detect: { value: () => ({ installed: installed.includes(host.id) }) } }) as HostAdapter);
 
-async function init(installed: readonly string[], version = "1.0.0"): Promise<string[]> {
+const initOptions = (installed: readonly string[], lines: string[], version = "1.0.0"): SetupOptions =>
+  ({ projectDir: project, tmbCommand: COMMAND, program: { name: "tmb", version }, adapters: machineWith(installed), flags: {}, out: (line) => lines.push(line) });
+
+async function init(installed: readonly string[], version?: string): Promise<string[]> {
   const lines: string[] = [];
-  await runInit({ projectDir: project, tmbCommand: COMMAND, program: { name: "tmb", version }, adapters: machineWith(installed), flags: {}, out: (line) => lines.push(line) });
+  await runInit(initOptions(installed, lines, version));
   return lines;
 }
 
@@ -148,15 +153,32 @@ describe("the default pairs tmb init writes", () => {
     });
   }
 
-  test("an agent file the Human edited is kept, and said once", async () => {
+  test("an agent file the Human edited is kept, said once, and named in the conflict log and in init's outcome", async () => {
     await init(["codex"]);
     const file = path.join(project, ".codex", "agents", "worker.toml");
     const edited = `${readFileSync(file, "utf8")}# mine\n`;
     writeFileSync(file, edited);
     writeSetting(store, { kind: "human" }, "role_models", {});
-    const lines = await init(["codex"]);
+    const lines: string[] = [];
+    const outcome = await runInit(initOptions(["codex"], lines));
     expect(readFileSync(file, "utf8")).toBe(edited);
     expect(lines.filter((line) => line.includes("worker.toml differs from what tmb wrote"))).toHaveLength(1);
+    expect(outcome.conflicts).toEqual([{ file: ".codex/agents/worker.toml", shipped: true }]);
+    expect(readConflictLog(project)).toEqual([{ file: ".codex/agents/worker.toml", shipped: true, host: "codex" }]);
+    expect(lines.at(-1)).toContain("ends with exit status 1");
+  });
+
+  test("tmb init exits 1 when it keeps an agent file the Human edited", async () => {
+    await init(["codex"]);
+    const file = path.join(project, ".codex", "agents", "worker.toml");
+    writeFileSync(file, `${readFileSync(file, "utf8")}# mine\n`);
+    writeSetting(store, { kind: "human" }, "role_models", {});
+    class OnCodex extends InitCommand {
+      protected override setupOptions(): SetupOptions {
+        return initOptions(["codex"], []);
+      }
+    }
+    expect(await new OnCodex({ attended: false } as Runtime).run([])).toBe(1);
   });
 });
 

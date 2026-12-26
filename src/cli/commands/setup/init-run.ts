@@ -123,8 +123,9 @@ export class InitRun extends SetupRun {
   }
 
   /**
-   * Wires one host into the project in its role. Asks nothing and sets none of the project's
-   * settings: those are the planner's at the first session start, or the Human's in the config file.
+   * Wires each host init chose into the project in its role, and stores the default models of every
+   * host set up that has none. Asks nothing: the other settings are the planner's at the first
+   * session start, or the Human's in the config file.
    */
   private async wire(): Promise<Initialised> {
     const { projectDir, options, out } = this;
@@ -169,23 +170,16 @@ export class InitRun extends SetupRun {
     const workspace = scan !== null && (stored.repos !== null || scan.repos.length > 0);
     if (scan !== null && !workspace) this.initGit();
     // The wiring: the host's registrations, which create the record, then the workspace's repos, then git's push hooks.
-    const previousConflicts = readConflictLog(projectDir);
     const checked = new Set(adapters.map((adapter) => adapter.id));
     const said = new Set<string>();
-    const conflicts = previousConflicts.filter((conflict) => conflict.host === undefined || !checked.has(conflict.host));
+    const editedBefore: HostFileConflict[] = [];
     for (const adapter of adapters) {
-      const before = adapter.conflicts?.(projectDir) ?? [];
-      for (const conflict of before) {
-        const index = conflicts.findIndex((old) => old.file === conflict.file && old.host === undefined);
-        if (index !== -1) conflicts.splice(index, 1);
-      }
+      editedBefore.push(...(adapter.conflicts?.(projectDir) ?? []));
       for (const line of adapter.setup(projectDir, options.tmbCommand)) {
         out(line);
         said.add(line);
       }
-      conflicts.push(...(adapter.conflicts?.(projectDir) ?? []).map((conflict) => ({ ...conflict, host: adapter.id })));
     }
-    writeConflictLog(projectDir, conflicts);
     this.shareFolders(adapters, sharedFoldersOf(stored, null));
     const repos = workspace && scan !== null ? this.registerRepos(stored.repos, scan) : null;
     if (repos !== null) this.giveOldTasksRepos(repos);
@@ -213,7 +207,9 @@ export class InitRun extends SetupRun {
     const defaults = this.withDefaultModels(stored.role_models, options.adapters.filter((adapter) => hostRoles[adapter.id] !== undefined));
     const recorded = this.storeAnswers({ host_roles: hostRoles, ...(defaults.hosts.length === 0 ? {} : { role_models: defaults.models }) });
     // The hosts wrote their agent files before the record held the defaults.
-    for (const line of this.roleFileLines(defaults.hosts)) if (!said.has(line)) out(line);
+    const roleFiles = this.writeDefaultRoleFiles(defaults.hosts);
+    for (const line of roleFiles.lines) if (!said.has(line)) out(line);
+    const conflicts = this.logConflicts(new Set([...adapters, ...roleFiles.written]), editedBefore);
     // A hand edit of tmb_files reaches the hosts set up earlier too, which init wires no second time.
     for (const line of applyTmbFiles(projectDir, this.options.adapters)) out(line);
     const mainHost = setsHost ? first.id : (hostsSetUp(stored)[0] ?? null);
@@ -254,11 +250,29 @@ export class InitRun extends SetupRun {
     return { models, hosts };
   }
 
-  /** Rewrites the agent files of `hosts` with the models the record now holds; the lines to say, a host that could not be written included. */
-  private roleFileLines(hosts: readonly HostAdapter[]): string[] {
-    if (hosts.length === 0) return [];
+  /** Rewrites the agent files of `hosts` with the models the record now holds: the hosts written, and the lines to say, a host that could not be written included. */
+  private writeDefaultRoleFiles(hosts: readonly HostAdapter[]): { written: HostAdapter[]; lines: string[] } {
+    if (hosts.length === 0) return { written: [], lines: [] };
     const writes = this.withStore("cannot write the hosts' agent files", (store) => writeRoleFiles(store, this.projectDir, hosts));
-    return [...writes.flatMap((write) => ("lines" in write ? write.lines : [])), ...roleFilesFailures(writes)];
+    return {
+      written: writes.flatMap((write) => ("lines" in write ? [write.host] : [])),
+      lines: [...writes.flatMap((write) => ("lines" in write ? write.lines : [])), ...roleFilesFailures(writes)],
+    };
+  }
+
+  /**
+   * Writes the conflict log anew for the hosts whose files this run wrote, and returns all it names. Another
+   * host's earlier entries stay, and so does one that names no host, unless its file is one of `editedBefore` or a conflict now.
+   */
+  private logConflicts(written: ReadonlySet<HostAdapter>, editedBefore: readonly HostFileConflict[]): HostFileConflict[] {
+    const { projectDir } = this;
+    const found = [...written].flatMap((adapter) => (adapter.conflicts?.(projectDir) ?? []).map((conflict) => ({ ...conflict, host: adapter.id })));
+    const ids = new Set([...written].map((adapter) => adapter.id));
+    const files = new Set([...editedBefore, ...found].map((conflict) => conflict.file));
+    const earlier = readConflictLog(projectDir).filter(({ host, file }) => (host === undefined ? !files.has(file) : !ids.has(host)));
+    const conflicts = [...earlier, ...found];
+    writeConflictLog(projectDir, conflicts);
+    return conflicts;
   }
 
   /**

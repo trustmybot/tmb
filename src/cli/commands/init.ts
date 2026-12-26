@@ -23,7 +23,7 @@ export class InitCommand extends PrepareCommand {
                             names it`;
   }
 
-  /** init takes only the host, its role and the yes to another tool's push hook, as it asks nothing and sets no other setting (trustmybot/tmb#162). */
+  /** init takes only the host, its role and the yes to another tool's push hook, as it asks nothing and the only other setting it stores is the default models (trustmybot/tmb#162). */
   protected parse(args: readonly string[]): SetupFlags {
     const { values, positionals } = parseArgs({ args: [...args], options: INIT_OPTIONS, allowPositionals: true, strict: true });
     noArguments(this.name, positionals);
