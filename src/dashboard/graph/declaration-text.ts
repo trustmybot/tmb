@@ -85,13 +85,15 @@ const RUST_MODIFIERS = ["pub", "unsafe", "safe", "auto", "default"];
 export const rustType = byKeyword({ struct: "Struct", enum: "Enum", union: "Union", trait: "Trait", mod: "Module", type: "Type alias" }, RUST_MODIFIERS);
 export const rustVariable = byKeyword({ const: "Constant", static: "Static" }, RUST_MODIFIERS);
 
-/** A method takes `self`; a function of a type that does not is an associated function. */
+/** A method takes `self`; a function of a type that does not is an associated function. A text cut short before the first parameter tells neither. */
 export function rustMethod(text: string): string | null {
   const named = /^fn\s+(?:r#)?[\p{L}\p{N}_]+\s*/u.exec(withoutModifiers(text, [...RUST_MODIFIERS, "const", "async", "extern"]));
   if (named === null) return null;
   const parameters = afterGroupOf("<", named.input.slice(named[0].length));
   if (!parameters.startsWith("(")) return null;
-  return /^\(\s*(?:&\s*(?:'[\p{L}\p{N}_]+\s+)?)?(?:mut\s+)?self\b/u.test(parameters) ? "Method" : "Associated function";
+  const first = withoutModifiers(parameters.slice(1), []);
+  if (first === "" || first === "…") return null;
+  return /^(?:&\s*(?:'[\p{L}\p{N}_]+\s+)?)?(?:mut\s+)?self\b/u.test(first) ? "Method" : "Associated function";
 }
 
 const JAVA_MODIFIERS = ["public", "protected", "private", "abstract", "static", "final", "sealed", "strictfp", "synchronized", "native", "default", "transient", "volatile"];
@@ -119,10 +121,27 @@ export const cType = byKeyword({ struct: "Struct", union: "Union", enum: "Enumer
 const CPP_MODIFIERS = [...C_MODIFIERS, "template", "inline", "export"];
 export const cppType = byKeyword({ class: "Class", struct: "Struct", union: "Union", enum: "Enumeration", namespace: "Namespace" }, CPP_MODIFIERS);
 
+const CPP_METHOD_MODIFIERS = [...CPP_MODIFIERS, "explicit", "constexpr", "consteval", "virtual", "friend"];
+/** The words that may follow a constructor's parameters. */
+const CPP_AFTER_PARAMETERS = ["noexcept", "requires", "throw", "try"];
+
+/** What the declaration names after its first parentheses, when those were a macro's or a part of its type, as in `decltype(auto) begin()`. */
+function cppNamedAfter(text: string): "Destructor" | "Member function" | null {
+  let rest = text;
+  for (;;) {
+    rest = withoutModifiers(rest.replace(/^(?:::|[*&\s])+/, ""), CPP_METHOD_MODIFIERS);
+    if (rest.startsWith("~")) return "Destructor";
+    const word = FIRST_NAME.exec(rest)?.[0];
+    if (word === undefined || CPP_AFTER_PARAMETERS.includes(word)) return null;
+    rest = afterGroupOf("<", rest.slice(word.length).trimStart());
+    if (word === "operator" || rest.startsWith("(")) return "Member function";
+  }
+}
+
 /** A constructor or a destructor has no type before its name, which repeats its class's when it is defined outside it. */
 export function cppMethod(text: string): string {
   const path: string[] = [];
-  let rest = withoutModifiers(text, [...CPP_MODIFIERS, "explicit", "constexpr", "consteval", "virtual", "friend"]);
+  let rest = withoutModifiers(text, [...CPP_METHOD_MODIFIERS, "requires"]);
   for (;;) {
     const segment = new RegExp(`^~?\\s*${NAME}`, "u").exec(rest)?.[0];
     if (segment === undefined || segment === "operator") return "Member function";
@@ -134,7 +153,8 @@ export function cppMethod(text: string): string {
   const [name, around] = [path.at(-1)!, path.at(-2)];
   if (!rest.startsWith("(")) return "Member function";
   if (name.startsWith("~")) return "Destructor";
-  return around === undefined || around === name ? "Constructor" : "Member function";
+  if (around === undefined) return cppNamedAfter(afterGroup(rest)) ?? "Constructor";
+  return around === name ? "Constructor" : "Member function";
 }
 
 export const perlFunction = byKeyword({ sub: "Subroutine", method: "Method" });
