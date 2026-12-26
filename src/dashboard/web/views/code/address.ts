@@ -1,5 +1,7 @@
-// The Code page's addresses: which place an address names, a function by its file and qualified
-// name or, for an unnamed one and old links, by its numeric id; and the graph read that answers it.
+// The Code page's addresses: which level of the graph an address names, a function by its file and
+// qualified name or, for an unnamed one and old links, by its numeric id; the graph read that answers it;
+// and the path a person walked to it, which the address carries so that a reload and the browser's back
+// button show it again.
 import { query } from '../../api/index.ts';
 import type { NodeRef } from './types.ts';
 
@@ -42,7 +44,80 @@ export function functionAddress(file: string | null, fn: string | null): Functio
 export const functionRead = (address: FunctionAddress, repo: string | null) =>
   address.by === 'name' ? `graph/function?${graphQuery({ path: address.path, name: address.name }, repo)}` : `graph/function/${encodeURIComponent(address.id)}?${graphQuery({}, repo)}`;
 
-/** Where a caller or callee opens: by its file and name when the graph names it, else its file. */
-export function refPlace(ref: NodeRef): Place {
-  return ref.id === null || ref.kind === 'file' ? { file: ref.path } : { file: ref.path, fn: ref.qualifiedName };
+/** A file or a named function a person went through on the way to the one shown. */
+export type Step = { file: string; fn?: string };
+
+const isSameStep = (a: Step, b: Step) => a.file === b.file && a.fn === b.fn;
+
+/** What `#/code` names; the deepest one is shown. `filter` narrows what an area holds. */
+export type GraphAddress = { area: string | null; concept: string | null; walk: Step[]; file: string | null; fn: string | null; filter: string };
+
+/** Neither character is found in a path or in a symbol's name. */
+const STEP_BREAK = '\n';
+const NAME_BREAK = '\t';
+
+const writeWalk = (walk: readonly Step[]) => (walk.length === 0 ? null : walk.map(({ file, fn }) => (fn === undefined ? file : `${file}${NAME_BREAK}${fn}`)).join(STEP_BREAK));
+
+function readWalk(text: string | null): Step[] {
+  return (text ?? '').split(STEP_BREAK).flatMap((step) => {
+    const [file = '', fn = ''] = step.split(NAME_BREAK);
+    return file === '' ? [] : [fn === '' ? { file } : { file, fn }];
+  });
 }
+
+export const FILTER_PARAM = 'q';
+
+export const graphAddress = (params: URLSearchParams): GraphAddress => ({
+  area: params.get('area') || null,
+  concept: params.get('concept') || null,
+  walk: readWalk(params.get('walk')),
+  file: params.get('file') || null,
+  fn: params.get('fn') || null,
+  filter: params.get(FILTER_PARAM) ?? '',
+});
+
+/** Where a person is: the area and the concept they came through, the steps walked since, and the file or function shown, null at an area or a concept. */
+export type GraphPath = { area: string | null; concept: string | null; walk: readonly Step[]; here: Step | null };
+
+/** The path with nothing walked before a function but its own file. */
+const isFreshWalk = (walk: readonly Step[], here: Step | null) => here?.fn !== undefined && walk.length === 1 && isSameStep(walk[0]!, { file: here.file });
+
+/**
+ * The path of what is shown at an address. A file or function opened by a link of its own, with no concept
+ * and no walk behind it, stands under its main area, a function also under its file.
+ */
+export function pathOf({ area, concept, walk }: GraphAddress, here: Step | null, mainArea: string | null): GraphPath {
+  const isFresh = walk.length === 0 && concept === null && here?.fn !== undefined;
+  return { area: area ?? (concept !== null && here !== null ? null : mainArea), concept, walk: isFresh ? [{ file: here.file }] : walk, here };
+}
+
+/** The address params of a path; those it does not name are cleared. */
+export const pathParams = ({ area, concept, walk, here }: GraphPath): Record<string, string | null> => ({
+  dir: null,
+  area,
+  concept,
+  walk: concept === null && isFreshWalk(walk, here) ? null : writeWalk(walk),
+  file: here?.file ?? null,
+  fn: here?.fn ?? null,
+  [FILTER_PARAM]: null,
+});
+
+const WALK_MAX = 8;
+
+/**
+ * The steps walked before `next`: going back to one of them, by the browser or by a click on it, cuts the
+ * walk there; any other step adds `prev` to it.
+ */
+export function nextTrail<T>(trail: readonly T[], prev: T, next: T, isSame: (a: T, b: T) => boolean = Object.is): T[] {
+  const at = trail.map((step) => isSame(step, next)).lastIndexOf(true);
+  return at >= 0 ? trail.slice(0, at) : [...trail, prev].slice(-WALK_MAX);
+}
+
+/** The path once a person goes from what it shows to `next`, a caller or a called function, say. */
+export function followed(path: GraphPath, next: Step): GraphPath {
+  if (path.here === null) return { ...path, walk: [], here: next };
+  return isSameStep(path.here, next) ? path : { ...path, walk: nextTrail(path.walk, path.here, next, isSameStep), here: next };
+}
+
+/** The step a caller or callee opens as. */
+export const refStep = (ref: NodeRef): Step => (ref.id === null || ref.kind === 'file' ? { file: ref.path } : { file: ref.path, fn: ref.qualifiedName });

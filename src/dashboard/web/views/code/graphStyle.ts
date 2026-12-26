@@ -1,7 +1,6 @@
 // The Code page's graph style, from the TMB plugin's dashboard: the colour, border and hover classes
-// its node boxes, folder groups, edges and side panel share, the curve an edge is drawn with, and
-// the geometry of a column of nodes grouped by file.
-import type { NodeRef } from './types.ts';
+// its node boxes, groups, edges and side panel share, the curve an edge is drawn with, and the geometry
+// of a column of nodes in groups.
 
 /**
  * The graph's palette: each entry a skin token from skin.css with a day and a night value. Anything
@@ -65,14 +64,20 @@ export const SEG_BTN = `cursor-pointer rounded-inner border border-transparent b
 export const GRAPH_CARD = 'tmb-card min-w-0 overflow-hidden text-[13px] leading-[1.45]';
 export const GRAPH_HEADER = `border-b ${BORDER}`;
 
-/** A node box: its shell, and the box of a node one can open. */
-export const NODE_SHELL = 'absolute flex rounded-inner transition-[opacity,border-color,background-color] duration-150';
-export const NODE_BOX = `${NODE_SHELL} cursor-pointer items-center gap-1.5 whitespace-nowrap border px-2 ${SURFACE} ${BORDER2} ${HOVER_BORDER}`;
+const NODE_SHELL = 'flex rounded-inner transition-[opacity,border-color,background-color] duration-150';
+const NODE_SURFACE = `${NODE_SHELL} border px-2 ${SURFACE} ${BORDER2}`;
+/** A node one can open, and one whose code is gone, which opens nothing. */
+export const NODE_BOX = `${NODE_SURFACE} cursor-pointer items-center gap-1.5 whitespace-nowrap ${HOVER_BORDER}`;
+export const NODE_BOX_STILL = `${NODE_SURFACE} items-center gap-1.5 whitespace-nowrap`;
+/** An area's card on the map: a node of several lines, its surface laid on one that hides the links behind it. */
+export const NODE_CARD = `${NODE_SHELL} cursor-pointer flex-col items-stretch gap-1 overflow-hidden border px-2 py-2 ${POPOVER} bg-linear-to-b from-(--tmb-graph-node) to-(--tmb-graph-node) ${BORDER2} ${HOVER_BORDER}`;
 /** The focused node's card. */
 export const FOCUS_CARD = `${NODE_SHELL} flex-col items-stretch gap-1 overflow-hidden whitespace-normal border-[1.5px] ${ACCENT_BORDER} bg-(--tmb-graph-focus) shadow-(--tmb-hl) px-3 py-2.5`;
-/** A folder or file group around its nodes, its label and count on top. */
-export const GROUP_BOX = `pointer-events-none absolute rounded-control border border-dashed ${BORDER2} bg-(--tmb-graph-group)`;
+/** A group around its nodes, such as a folder or a file, its label and count on top. */
+export const GROUP_BOX = `rounded-control border border-dashed ${BORDER2} bg-(--tmb-graph-group)`;
 export const GROUP_LABEL = `pointer-events-auto absolute left-2 right-2 top-1 truncate font-mono text-[11px] ${MUTED}`;
+/** What a column holds, above it: `Used by · 3`. */
+export const COLUMN_HEADER = `absolute top-3.5 text-center text-[11px] tracking-[.02em] ${FAINT}`;
 /** The side panel beside the graph, and one stat tile in it. */
 export const PANEL = `min-w-0 border-t px-[18px] pb-[30px] pt-[18px] lg:border-l lg:border-t-0 ${BORDER} bg-(--tmb-surface-muted)`;
 export const STAT_TILE = 'tmb-control px-2.5 py-2';
@@ -83,13 +88,13 @@ export function curve(x1: number, y1: number, x2: number, y2: number): string {
   return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
 }
 
-/** A node's height and the gap below it; a group's padding, label height and the gap between groups; a column's top margin. */
+/** A node's height and the gap below it; a group's padding, label height and the gap between groups; a column's top, under its header. */
 export const NH = 28;
 export const GAP = 4;
 export const CPAD = 8;
 export const CHEAD = 22;
 export const CGAP = 12;
-export const TOP = 16;
+export const TOP = 44;
 
 /**
  * The focus card's top, level with the first group of either column, and the height on the card
@@ -99,22 +104,22 @@ export const TOP = 16;
 export const FOCUS_TOP = TOP;
 export const FOCUS_ANCHOR = TOP + CHEAD;
 
-/** One column laid out: its file groups with their nodes, the "+N more" box, and its height. */
-export type Column = {
-  groups: { path: string; y: number; h: number; nodes: { ref: NodeRef; y: number }[] }[];
+/** One column laid out: its groups with their nodes, the "+N more" box, and its height. */
+export type Column<T> = {
+  groups: { path: string; y: number; h: number; nodes: { ref: T; y: number }[] }[];
   more: { count: number; y: number } | null;
   height: number;
 };
 
-/** A column of refs grouped by file, in the order each file first appears, top to bottom. */
-export function layoutColumn(refs: NodeRef[], more: number): Column {
-  const byFile = new Map<string, NodeRef[]>();
-  for (const r of refs) byFile.set(r.path, [...(byFile.get(r.path) ?? []), r]);
+/** A column of refs grouped by `path`, a file or another heading, in the order each first appears, top to bottom. */
+export function layoutColumn<T extends { path: string }>(refs: readonly T[], more: number): Column<T> {
+  const byPath = new Map<string, T[]>();
+  for (const ref of refs) byPath.set(ref.path, [...(byPath.get(ref.path) ?? []), ref]);
   let y = TOP;
-  const groups: Column['groups'] = [];
-  for (const [path, inFile] of byFile) {
-    const h = CHEAD + inFile.length * (NH + GAP) - GAP + CPAD;
-    groups.push({ path, y, h, nodes: inFile.map((ref, i) => ({ ref, y: y + CHEAD + i * (NH + GAP) })) });
+  const groups: Column<T>['groups'] = [];
+  for (const [path, inGroup] of byPath) {
+    const h = CHEAD + inGroup.length * (NH + GAP) - GAP + CPAD;
+    groups.push({ path, y, h, nodes: inGroup.map((ref, i) => ({ ref, y: y + CHEAD + i * (NH + GAP) })) });
     y += h + CGAP;
   }
   const moreBox = more > 0 ? { count: more, y } : null;

@@ -147,8 +147,6 @@ export type Concept = {
   steps: CodeAnchor[];
   areas: string[];
 };
-export type ConceptsData = Base & { concepts: Concept[] };
-
 /** One area on the map: `files` counts its product files and those of the areas nested in it, `concepts` the concepts with a step in them. */
 export type AreaNode = { name: string; purpose: string; files: number; status: string; concepts: number };
 /** GET /api/graph/area-map: the top areas and the links between them; `testFiles` were left out, `unplaced` product files are in no area. */
@@ -176,7 +174,7 @@ export type AreaData = Base & {
 };
 /** A step with its symbol; both are null for a whole file and for code that is gone. */
 export type ConceptStep = CodeAnchor & { id: number | null; kind: string | null };
-/** GET /api/graph/concept: one concept, the calls among its steps by symbol id, and the product code outside it, of any `kind`; an unknown name is a 404 with the closest `concepts`. */
+/** GET /api/graph/concept: one concept, the calls among its steps by symbol id, and the product functions, methods and types outside it; an unknown name is a 404 with the closest `concepts`. */
 export type ConceptData = Base &
   Omit<Concept, 'steps'> & {
     steps: ConceptStep[];
@@ -185,6 +183,8 @@ export type ConceptData = Base &
     uses: NodeRef[];
     /** How many functions were left out past the cap. */
     more: { usedBy: number; uses: number };
+    /** How many files, variables and CSS selectors at the other end of a call are not listed. */
+    others: { usedBy: number; uses: number };
     /** How many test functions call its steps, none of them in `usedBy`. */
     testCallers: number;
   };

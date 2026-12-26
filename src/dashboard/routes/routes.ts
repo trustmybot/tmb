@@ -226,11 +226,11 @@ export class DashboardRoutes {
       "/api/graph/builds": (req: RouteRequest) => this.graph.buildList(req),
       "/api/graph/build": { POST: this.write((_, body) => this.graph.builds.start(body), { build: true }) },
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),
-      // The named parts of the code, and the flows and rules that span its files; neither read asks for a build.
+      // The named parts of the code, which the page's search limits itself to; asks for no build.
       "/api/graph/areas": this.graph.route((graph) => graph.areas(), { asksForBuild: false }),
-      "/api/graph/concepts": this.graph.route((graph) => graph.concepts(), { asksForBuild: false }),
-      // The top areas with the links between them, one area and one concept with what is around it; none asks for a build.
-      "/api/graph/area-map": this.graph.route((graph) => graph.areaMap(), { asksForBuild: false }),
+      // The top areas with the links between them, where the page opens.
+      "/api/graph/area-map": this.graph.route((graph) => graph.areaMap()),
+      // One area and one concept with what is around it; neither asks for a build.
       "/api/graph/area": this.graph.route((graph, req) => graph.area(param(req, "name")?.trim() ?? ""), { asksForBuild: false }),
       "/api/graph/concept": this.graph.route((graph, req) => graph.concept(param(req, "name")?.trim() ?? ""), { asksForBuild: false }),
       // The whole layer's files and the proven edges between them, which the page lays out itself.

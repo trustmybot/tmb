@@ -163,26 +163,3 @@ describe("the file page's table of functions", () => {
     expect(symbolRows([])).toEqual([]);
   });
 });
-
-describe("the dependency graph's focus trail", () => {
-  let nextTrail: (trail: string[], prev: string, next: string) => string[];
-  beforeAll(async () => {
-    ({ nextTrail } = await import(path.join(WEB, "DepGraph.tsx")));
-  });
-
-  test("a click on another file adds the one focused before; going back cuts the trail there", () => {
-    let trail = nextTrail([], "a.ts", "b.ts");
-    expect(trail).toEqual(["a.ts"]);
-    trail = nextTrail(trail, "b.ts", "c.ts");
-    expect(trail).toEqual(["a.ts", "b.ts"]);
-    // The browser's back button, or a click on b.ts in the trail.
-    expect(nextTrail(trail, "c.ts", "b.ts")).toEqual(["a.ts"]);
-    expect(nextTrail(trail, "c.ts", "a.ts")).toEqual([]);
-  });
-
-  test("the trail keeps the last eight files", () => {
-    let trail: string[] = [];
-    for (let i = 0; i < 12; i++) trail = nextTrail(trail, `${i}.ts`, `${i + 1}.ts`);
-    expect(trail).toEqual(["4.ts", "5.ts", "6.ts", "7.ts", "8.ts", "9.ts", "10.ts", "11.ts"]);
-  });
-});

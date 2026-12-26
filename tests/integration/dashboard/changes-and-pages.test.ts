@@ -266,11 +266,12 @@ describe("every page shows its data", () => {
     expect(dom().document.title).toStartWith("Overview");
   });
 
-  test("code: folders, then a file's functions, then one function", async () => {
+  test("code: the areas, folders, then a file's functions, then one function", async () => {
     // Built first: query-core polls only when it was first loaded with a window, which another file of the
     // run may have done without. graph-builds.test.ts shows the page wait for a build, in its own process.
     await onceBuilt(() => realFetch(new URL("api/graph/tree?path=.", base)));
-    await show("#/code", "Code Graph", "3 functions", "From the graph of main", "Files per Language", "Treemap", "Dependency graph");
+    await show("#/code", "Code Graph", "No areas yet", "From the graph of main");
+    await show("#/code/files", "3 functions", "From the graph of main", "Files per Language", "Treemap");
     // The tests' types have no DOM library, so the queries used here are typed by hand.
     type Found = { getAttribute(name: string): string | null; textContent: string | null; querySelectorAll(selector: string): ArrayLike<Found>; };
     const page = root as unknown as { querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Found | null };
@@ -287,12 +288,12 @@ describe("every page shows its data", () => {
     expect(languages).toEqual(["TypeScript: TypeScript1", "no language: no language1"]);
     expect(page.querySelectorAll('[aria-label="Files per language"] [role="progressbar"]').length).toBe(2);
     // The counts are the whole repo's: a folder below the top does not show them.
-    await show("#/code?dir=src", "theme.ts");
+    await show("#/code/files?dir=src", "theme.ts");
     expect(page.querySelector("[data-language]")).toBeNull();
     expect(cells('tr[data-path="src/theme.ts"]')).toEqual(["theme.ts", "—", "3", "typescript", "—"]);
     expect(current()).toBe("src");
-    // The file page: its dependency graph, then one row per named function, its callbacks folded in.
-    await show("#/code?file=src/theme.ts", "Dependency graph", "Direct dependents", "Used by", "Functions and types", "toggleTheme", "pick", "+1 callback", "3 functions in this file");
+    // The file page: the files around it, then one row per named function, its callbacks folded in.
+    await show("#/code?file=src/theme.ts", "Code Graph", "Direct dependents", "Used by", "Functions and types", "toggleTheme", "pick", "+1 callback", "3 functions in this file");
     expect(root.textContent).not.toContain("callback of `map`");
     const theme = await api<GraphRead<FileResult>>("graph/file?path=src/theme.ts");
     const pick = theme.symbols.find((s) => s.qualifiedName === "pick")!;

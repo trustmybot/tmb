@@ -190,10 +190,10 @@ export type AreaResult = {
 export type ConceptStep = CodeAnchor & { id: number | null; kind: string | null };
 
 /**
- * A concept's links. `calls` joins its steps by symbol id. `usedBy` and `uses` are the product code outside
- * it that calls its steps and that its steps call: functions, and also the files, types, variables and CSS
- * selectors at the other end of a proven call edge, each with its own `kind`. `more` counts those past the
- * cap, and `testCallers` the test functions that call its steps.
+ * A concept's links. `calls` joins its steps by symbol id. `usedBy` and `uses` are the product functions,
+ * methods and types outside it that call its steps and that its steps call. `more` counts those past the cap,
+ * `others` the files, variables and CSS selectors at the other end of a proven call edge, which take no place
+ * under the cap, and `testCallers` the test code that calls its steps.
  */
 export type ConceptLinks = {
   steps: ConceptStep[];
@@ -201,6 +201,7 @@ export type ConceptLinks = {
   usedBy: NodeRef[];
   uses: NodeRef[];
   more: { usedBy: number; uses: number };
+  others: { usedBy: number; uses: number };
   testCallers: number;
 };
 

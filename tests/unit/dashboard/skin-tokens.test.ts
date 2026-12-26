@@ -130,7 +130,7 @@ describe("the code graph's colours come from one named palette with a day and a 
     expect(languageSwatch(99)).toBe(LANGUAGE_SWATCHES.at(-1));
   });
 
-  test("the dependency graph names each language beside its swatch and each edge kind beside its line style", async () => {
+  test("the file graph names each language beside its swatch and each edge kind beside its line style", async () => {
     global.window = { location: { hash: "#/code" }, addEventListener() {}, removeEventListener() {} };
     const { DepGraph } = await import(path.join(CODE, "DepGraph.tsx"));
     const { graphQuery } = await import(path.join(CODE, "navigation.tsx"));

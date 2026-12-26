@@ -7,7 +7,7 @@ import path from "node:path";
 import { CodeGraphView, GraphBuilds, GraphReads } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
-import { functionAddress, functionPlace, functionRead, placeParams, refPlace } from "../../../src/dashboard/web/views/code/address.ts";
+import { functionAddress, followed, functionPlace, functionRead, graphAddress, type GraphPath, nextTrail, pathOf, pathParams, placeParams, refStep, type Step } from "../../../src/dashboard/web/views/code/address.ts";
 import { FOCUS_ANCHOR, layoutColumn } from "../../../src/dashboard/web/views/code/graphStyle.ts";
 import type { NodeRef } from "../../../src/dashboard/web/views/code/types.ts";
 import { gitRepo } from "../../lib/project.ts";
@@ -132,6 +132,46 @@ describe("a function's address", () => {
   });
 });
 
+describe("the path to what the graph shows", () => {
+  const fnStep = (fn: string, file = "src/a.ts"): Step => ({ file, fn });
+  const start: GraphPath = { area: "dashboard", concept: "Dock", walk: [], here: null };
+  /** The path an address of `path` gives again, as a reload or the browser's back button reads it. */
+  const reloaded = (path: GraphPath, mainArea: string | null = null): GraphPath => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(pathParams(path))) if (value !== null) params.set(key, value);
+    return pathOf(graphAddress(new URLSearchParams(params.toString())), path.here, mainArea);
+  };
+
+  test("each caller followed comes after the function it was followed from, and the address gives the path again", () => {
+    const steps = [fnStep("PageDock"), fnStep("PageNav"), fnStep("App", "src/App b&c.tsx")];
+    const last = steps.reduce(followed, start);
+    expect(last).toEqual({ area: "dashboard", concept: "Dock", walk: steps.slice(0, 2), here: steps[2]! });
+    expect(reloaded(last)).toEqual(last);
+  });
+
+  test("going back to a step cuts the path there, and the one shown changes nothing", () => {
+    const last = [fnStep("a"), fnStep("b"), fnStep("c")].reduce(followed, start);
+    expect(followed(last, fnStep("a"))).toEqual({ ...start, walk: [], here: fnStep("a") });
+    expect(followed(last, fnStep("c"))).toEqual(last);
+  });
+
+  test("a link opened fresh shows a function under its main area and its file, and the path from there keeps both", () => {
+    const fresh = pathOf(graphAddress(new URLSearchParams("file=src/a.ts&fn=f")), fnStep("f"), "web");
+    expect(fresh).toEqual({ area: "web", concept: null, walk: [{ file: "src/a.ts" }], here: fnStep("f") });
+    expect(pathParams(fresh)).toMatchObject({ area: "web", walk: null });
+    const next = followed(fresh, fnStep("g", "src/b.ts"));
+    expect(reloaded(next, "other")).toEqual({ area: "web", concept: null, walk: [{ file: "src/a.ts" }, fnStep("f")], here: fnStep("g", "src/b.ts") });
+    expect(pathOf(graphAddress(new URLSearchParams("file=src/a.ts")), { file: "src/a.ts" }, "web").walk).toEqual([]);
+  });
+
+  test("keeps the last eight steps", () => {
+    let trail: string[] = [];
+    for (let i = 0; i < 12; i++) trail = nextTrail(trail, `${i}.ts`, `${i + 1}.ts`);
+    expect(trail).toEqual(["4.ts", "5.ts", "6.ts", "7.ts", "8.ts", "9.ts", "10.ts", "11.ts"]);
+    expect(nextTrail(trail, "12.ts", "6.ts")).toEqual(["4.ts", "5.ts"]);
+  });
+});
+
 describe("the function page's columns", () => {
   const ref = (qualifiedName: string, p: string, id: number | null = 1, kind = "function"): NodeRef => ({ id, qualifiedName, kind, path: p, lines: [3], moreLines: 0 });
 
@@ -157,9 +197,9 @@ describe("the function page's columns", () => {
   });
 
   test("a caller or callee opens by its file and name, or its file when it has no id or is a file's top level", () => {
-    expect(refPlace(ref("Cart.total", "src/cart.ts"))).toEqual({ file: "src/cart.ts", fn: "Cart.total" });
-    expect(refPlace(ref("callback of `map`", "src/cart.ts", null))).toEqual({ file: "src/cart.ts" });
-    expect(refPlace(ref("src/main.ts", "src/main.ts", null, "file"))).toEqual({ file: "src/main.ts" });
+    expect(refStep(ref("Cart.total", "src/cart.ts"))).toEqual({ file: "src/cart.ts", fn: "Cart.total" });
+    expect(refStep(ref("callback of `map`", "src/cart.ts", null))).toEqual({ file: "src/cart.ts" });
+    expect(refStep(ref("src/main.ts", "src/main.ts", null, "file"))).toEqual({ file: "src/main.ts" });
   });
 
   test("with many callers the focus card sits level with the first groups, its edges meeting it there", async () => {

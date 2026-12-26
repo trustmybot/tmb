@@ -1,5 +1,5 @@
 // The Code Graph page searched by a topic, over areas and concepts taken from tmb's own graph: a person
-// who knows no function's name finds what the topic is about first, in the search and in both views.
+// who knows no function's name finds what the topic is about first, in the search and in an area's filter.
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import path from "node:path";
@@ -16,8 +16,9 @@ import { textOf } from "./html-text.ts";
 setDefaultTimeout(30_000);
 
 const CODE = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code");
-const { Areas } = await import(path.join(CODE, "AreasView.tsx"));
-const { Concepts } = await import(path.join(CODE, "ConceptsView.tsx"));
+const { AreaLevel } = await import(path.join(CODE, "AreaLevel.tsx"));
+const { ConceptLevel } = await import(path.join(CODE, "ConceptLevel.tsx"));
+const { MapLevel } = await import(path.join(CODE, "MapLevel.tsx"));
 const { SearchedWords } = await import(path.join(CODE, "knowledge.tsx"));
 const { groupsOf } = await import(path.join(CODE, "GraphSearch.tsx"));
 
@@ -134,10 +135,11 @@ const search = (query: string, area?: string) => new CodeGraphView(db, LAYER).se
 const namesOf = (entries: { name: string }[]) => entries.map((entry) => entry.name);
 
 const BASE = { commit: "1234567890", baseBranch: "main" };
-const page = (part: "areas" | "concepts", query: string): string => {
-  global.window = { location: { hash: `#/code/${part}?${new URLSearchParams({ q: query })}` }, addEventListener() {}, removeEventListener() {} };
-  const view = new CodeGraphView(db, LAYER);
-  return renderToStaticMarkup(part === "areas" ? createElement(Areas, { data: { ...view.areas(), ...BASE } }) : createElement(Concepts, { data: { ...view.concepts(), ...BASE } }));
+const at = (params: Record<string, string>) => (global.window = { location: { hash: `#/code?${new URLSearchParams(params)}` }, addEventListener() {}, removeEventListener() {} });
+/** An area's page with its filter set to `query`. */
+const page = (area: string, query: string, view = new CodeGraphView(db, LAYER)): string => {
+  at({ area, q: query });
+  return renderToStaticMarkup(createElement(AreaLevel, { data: { ...view.area(area), ...BASE } }));
 };
 
 describe("the page's search", () => {
@@ -221,7 +223,7 @@ describe("a search inside an area", () => {
     expect(found).toMatchObject({ concepts: { first: [] }, areas: { first: [] }, hits: [] });
     expect(found.note).toBe("No concept or area in the area syncer matches, and no code in it does; search again without the area.");
     expect(found.outside).toEqual([{ kind: "concept", name: "MCP tool call" }, { kind: "area", name: "engine" }]);
-    expect(groupsOf(found, "mcp", "syncer")).toMatchObject([{ label: "Outside syncer", first: 0, entries: [{ kind: "Concept", name: "MCP tool call" }, { kind: "Area", name: "engine" }] }]);
+    expect(groupsOf(found, "syncer")).toMatchObject([{ label: "Outside syncer", first: 0, entries: [{ kind: "Concept", name: "MCP tool call" }, { kind: "Area", name: "engine" }] }]);
   });
 
   test("an unknown area is a 404 that names the closest, with words and without", () => {
@@ -248,32 +250,22 @@ describe("a query of more words than are searched", () => {
     const noteOf = (query: string) => textOf(renderToStaticMarkup(createElement(SearchedWords, { query })));
     expect(noteOf(filler.join(" "))).toBe(NOTE);
     expect(noteOf(filler.slice(0, 12).join(" "))).toBe("");
-    for (const part of ["areas", "concepts"] as const) {
-      expect(textOf(page(part, ["syncer", ...filler].join(" ")), " ")).toContain(NOTE);
-      expect(page(part, "syncer")).not.toContain(NOTE);
-    }
+    expect(textOf(page("engine", ["syncer", ...filler].join(" ")), " ")).toContain(NOTE);
+    expect(page("engine", "syncer")).not.toContain(NOTE);
   });
 });
 
-describe("the views' own search boxes", () => {
-  const shown = (part: "area" | "concept", query: string) => Array.from(page(`${part}s`, query).matchAll(new RegExp(`data-${part}="([^"]+)"`, "g")), (m) => m[1]);
-
-  test("find Remote sync and syncer by a topic, as the page's search does", () => {
-    for (const query of ["syncer", "how does sync work"]) {
-      expect(shown("concept", query)[0]).toBe("Remote sync");
-      expect(shown("area", query)).toEqual(["syncer"]);
+describe("an area's filter", () => {
+  test("finds a concept by a topic, as the page's search does", () => {
+    for (const query of ["sync", "how does sync work"]) {
+      const concepts = /<ul aria-label="Concepts"[^]*?<\/ul>/.exec(page("syncer", query))![0];
+      expect(textOf(concepts, "|").split("|").filter((word) => word !== "")[1]).toBe("Remote sync");
     }
-  });
-
-  test("keep every entry with no query, and say what they searched when nothing matches", () => {
-    expect(shown("concept", "")).toHaveLength(CONCEPTS.length);
-    expect(textOf(page("concepts", "zzz"), " ")).toContain("The search looks in names, texts, design pages");
-    expect(textOf(page("areas", "zzz"), " ")).toContain("The search looks in names, purposes and patterns.");
   });
 });
 
 describe("the words a concept is also asked as", () => {
-  test("find a concept in the search and in the Concepts view, and neither draws them", () => {
+  test("find a concept in the search and in its area's filter, and neither they nor the concept's own page draw them", () => {
     const own = openRecord({ base_branch: "main" });
     const commit = gitRepo(own.dir, { "src/a.ts": "x\n" });
     own.builtAt(commit);
@@ -284,12 +276,15 @@ describe("the words a concept is also asked as", () => {
       const written = upsertConcept(graph, PLANNER, { name: "Remote sync", kind: "flow", body, anchors: [{ path: "src/a.ts", qualifiedName: "poll" }] }, { repoDir: own.dir, commit });
       expect(written.concept).not.toBeNull();
       const view = new CodeGraphView(graph, LAYER);
-      expect(groupsOf(view.search("tickets"), "tickets")).toMatchObject([{ label: "Concepts", entries: [{ name: "Remote sync", detail: "It polls." }] }]);
+      expect(groupsOf(view.search("tickets"))).toMatchObject([{ label: "Concepts", entries: [{ name: "Remote sync", detail: "It polls." }] }]);
 
-      global.window = { location: { hash: "#/code/concepts?q=tickets" }, addEventListener() {}, removeEventListener() {} };
-      const html = renderToStaticMarkup(createElement(Concepts, { data: { ...view.concepts(), commit, baseBranch: "main" } }));
-      expect(html).toMatch(/<p data-concept-text[^>]*>It polls\.<\/p>/);
-      expect(html).not.toMatch(/also asked as/i);
+      expect(upsertArea(graph, PLANNER, { name: "syncer", purpose: "Polls", include: ["src"], exclude: [] }, commit)).toHaveProperty("area");
+      const filtered = page("syncer", "tickets", view);
+      expect(filtered).toContain("Shows 1 of 1 concept");
+      at({ concept: "Remote sync" });
+      const html = renderToStaticMarkup(createElement(ConceptLevel, { data: { ...view.concept("Remote sync"), ...BASE } }));
+      expect(html).toMatch(/<div data-concept-text[^>]*>It polls\.<\/div>/);
+      for (const drawn of [filtered, html]) expect(drawn).not.toMatch(/also asked as/i);
     } finally {
       graph.close();
       own.close();
@@ -298,7 +293,7 @@ describe("the words a concept is also asked as", () => {
 });
 
 describe("an area's search words", () => {
-  test("find it in the search and in the Areas view, and no view, folder or label shows them", () => {
+  test("find it in the search, and no level, folder or label shows them", () => {
     const own = openRecord({ base_branch: "main" });
     const commit = gitRepo(own.dir, { "src/a.ts": "x\n", "web/b.ts": "x\n" });
     own.builtAt(commit);
@@ -313,11 +308,12 @@ describe("an area's search words", () => {
       expect(view.tree(".")!.areas.map(({ purpose }) => purpose).sort()).toEqual(["Draws", "Reads the remote"]);
       expect(graphAreas(own.dir, null)).toContainEqual({ name: "syncer", purpose: "Reads the remote" });
 
-      global.window = { location: { hash: "#/code/areas?q=tickets" }, addEventListener() {}, removeEventListener() {} };
-      const html = renderToStaticMarkup(createElement(Areas, { data: { ...view.areas(), commit, baseBranch: "main" } }));
-      expect(Array.from(html.matchAll(/data-area="([^"]+)"/g), (m) => m[1])).toEqual(["syncer"]);
-      expect(html).toContain(">Reads the remote</p>");
-      expect(html).not.toMatch(/also asked as|stale tickets/i);
+      at({});
+      const map = renderToStaticMarkup(createElement(MapLevel, { data: { ...view.areaMap(), ...BASE } }));
+      for (const html of [map, page("syncer", "", view)]) {
+        expect(html).toContain("Reads the remote");
+        expect(html).not.toMatch(/also asked as|stale tickets/i);
+      }
     } finally {
       graph.close();
       own.close();
@@ -325,21 +321,16 @@ describe("an area's search words", () => {
   });
 });
 
-describe("the link to every match of a group", () => {
+describe("what a group says of matches it does not list", () => {
   const found = (listed: number, mayHaveMore: boolean) => ({
     concepts: { first: Array.from({ length: listed }, (_, i) => ({ name: `c${i}`, kind: "flow", body: "It polls." })), mayHaveMore },
     areas: { first: Array.from({ length: listed }, (_, i) => ({ name: `a${i}`, purpose: "It polls." })), mayHaveMore },
     hits: [{ id: 1, name: "poll", qualifiedName: "poll", kind: "function", path: "src/a.ts", line: 1 }],
   });
-  const linksOf = (listed: number, mayHaveMore: boolean, area: string | null = null) =>
-    groupsOf(found(listed, mayHaveMore), "poll", area).map((group: { first: number; all?: { text: string } }) => [group.first, group.all?.text]);
+  const saidOf = (listed: number, mayHaveMore: boolean) => groupsOf(found(listed, mayHaveMore)).map((group: { first: number; more?: string }) => [group.first, group.more]);
 
-  test("shows only when the view may hold more than are listed, and takes a place among the results only then", () => {
-    expect(linksOf(1, false)).toEqual([[0, undefined], [1, undefined], [2, undefined]]);
-    expect(linksOf(5, true)).toEqual([[0, "Show all in Concepts"], [6, "Show all in Areas"], [12, undefined]]);
-  });
-
-  test("does not show in an area, as the views list the whole project's", () => {
-    expect(linksOf(5, true, "shop")).toEqual([[0, undefined], [5, undefined], [10, undefined]]);
+  test("says that more may match and how to narrow the search, and takes no place among the results", () => {
+    expect(saidOf(1, false)).toEqual([[0, undefined], [1, undefined], [2, undefined]]);
+    expect(saidOf(5, true)).toEqual([[0, "More concepts may match. Add a word to narrow the search."], [5, "More areas may match. Add a word to narrow the search."], [10, undefined]]);
   });
 });

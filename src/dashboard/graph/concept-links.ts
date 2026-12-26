@@ -1,7 +1,7 @@
 // The functions around one concept: its steps found in the graph, the proven calls among them, and the
 // product functions outside it that call them or that they call.
 import type { Database } from "bun:sqlite";
-import { CALL_EDGES, NODE_LABELS } from "../../engine/index.ts";
+import { CALL_EDGES, FUNCTION_KINDS, NODE_LABELS } from "../../engine/index.ts";
 import type { CodeAnchor, ConceptLinks, NodeRef } from "./code-graph-types.ts";
 
 /** The most functions listed on each side, and the most lines of each, as symbolCard caps a function's callers. */
@@ -11,6 +11,9 @@ const LINES_MAX = 10;
 type StepRow = { id: number; path: string; qualifiedName: string; kind: string };
 type LinkRow = { src: number; dst: number; line: number | null };
 type EndRow = StepRow & { isTest: number };
+
+/** The kinds a person follows from a concept: its functions and types. A selector, a variable or a file's top level is counted instead. */
+const isListed = ({ kind }: StepRow): boolean => FUNCTION_KINDS.has(kind) || kind === NODE_LABELS.type;
 
 const placeOf = ({ path, qualifiedName }: { path: string; qualifiedName: string }): string => `${path}#${qualifiedName}`;
 
@@ -49,12 +52,17 @@ function endRows(db: Database, ids: readonly number[]): Map<number, EndRow> {
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-/** The functions at one side of the concept, each once with its lines, by path and first line. */
+/** The code at one side of the concept, each once: its functions and types with their lines, by path and first line, and how many other entries there are. */
 class Outside {
   private readonly refs = new Map<string, { end: EndRow; lines: Set<number> }>();
+  private readonly unlisted = new Set<string>();
 
   add(end: EndRow, line: number | null): void {
     const place = placeOf(end);
+    if (!isListed(end)) {
+      this.unlisted.add(place);
+      return;
+    }
     const ref = this.refs.get(place) ?? { end, lines: new Set() };
     if (end.id < ref.end.id) ref.end = end;
     if (line !== null) ref.lines.add(line);
@@ -65,13 +73,17 @@ class Outside {
     return this.refs.size;
   }
 
+  get others(): number {
+    return this.unlisted.size;
+  }
+
   listed(): NodeRef[] {
     return [...this.refs.values()]
       .map(({ end, lines }) => ({ end, lines: [...lines].sort((a, b) => a - b) }))
       .sort((a, b) => (a.end.path === b.end.path ? (a.lines[0] ?? 0) - (b.lines[0] ?? 0) || a.end.id - b.end.id : a.end.path < b.end.path ? -1 : 1))
       .slice(0, REFS_MAX)
       .map(({ end, lines }) => ({
-        id: end.kind === NODE_LABELS.file ? null : end.id,
+        id: end.id,
         qualifiedName: end.qualifiedName,
         kind: end.kind,
         path: end.path,
@@ -118,6 +130,7 @@ export function conceptLinks(db: Database, layer: string, anchors: readonly Code
     usedBy: callers,
     uses: callees,
     more: { usedBy: usedBy.size - callers.length, uses: uses.size - callees.length },
-    testCallers: tests.size,
+    others: { usedBy: usedBy.others, uses: uses.others },
+    testCallers: tests.size + tests.others,
   };
 }

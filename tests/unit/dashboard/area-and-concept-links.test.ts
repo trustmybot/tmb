@@ -194,15 +194,30 @@ describe("the read of one concept", () => {
     expect(usedBy).toEqual([
       { id: idAt("src/shared/both.ts:both"), qualifiedName: "both", kind: "function", path: "src/shared/both.ts", lines: [1, 7], moreLines: 0 },
       { id: idAt("tools/seed.ts:seed"), qualifiedName: "seed", kind: "function", path: "tools/seed.ts", lines: [1], moreLines: 0 },
-      { id: null, qualifiedName: "tools/seed.ts", kind: "file", path: "tools/seed.ts", lines: [1], moreLines: 0 },
     ]);
     expect(uses).toEqual([{ id: idAt("lib/money.ts:money"), qualifiedName: "money", kind: "function", path: "lib/money.ts", lines: [1], moreLines: 0 }]);
-    expect(read1).toMatchObject({ more: { usedBy: 0, uses: 0 }, testCallers: 1 });
+    // The top level of seed.ts, which is a file, is counted.
+    expect(read1).toMatchObject({ more: { usedBy: 0, uses: 0 }, others: { usedBy: 1, uses: 0 }, testCallers: 1 });
   });
 
   test("of whole files alone has no links", () => {
     concept("Files", [["src/shop/cart.ts", ""]]);
     expect(read().concept("Files")).toMatchObject({ calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, testCallers: 0 });
+  });
+
+  test("lists functions, methods and types, and counts the rest once each without using up the cap", () => {
+    const selectors = Array.from({ length: 60 }, (_, i) => ({ name: `.s${i}`, kind: "selector" }));
+    const files: Record<string, HandFile> = {
+      "src/shop/pay/card.ts": ts("charge"),
+      "src/a.css": { lang: "css", symbols: selectors },
+      "src/z.ts": { lang: "typescript", symbols: [{ name: "Receipt", kind: "type" }, { name: "Receipt.print", kind: "method", parent: "Receipt" }, { name: "RATE", kind: "global_variable" }, { name: "round" }] },
+    };
+    const used = [...selectors.map(({ name }) => `src/a.css:${name}`), "src/a.css:.s0", ...["Receipt", "Receipt.print", "RATE", "round"].map((name) => `src/z.ts:${name}`)];
+    insertGraph(db, { files, edges: used.map((to): HandEdge => ({ from: "src/shop/pay/card.ts:charge", to })) });
+    concept("Charge", [["src/shop/pay/card.ts", "charge"]]);
+    const { uses, more, others } = read().concept("Charge");
+    expect(uses.map(({ qualifiedName, kind }) => [qualifiedName, kind])).toEqual([["Receipt", "type"], ["Receipt.print", "method"], ["round", "function"]]);
+    expect({ more, others }).toEqual({ more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 61 } });
   });
 
   test("caps the functions around it and their lines as one function's callers are", () => {

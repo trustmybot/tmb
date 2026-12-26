@@ -2,19 +2,19 @@
 // its code, so a person who knows no function's name still finds it. The address may limit it to one area,
 // which the box shows as a label.
 import { CodeIcon, type Icon, StackIcon, WorkflowIcon } from '@primer/octicons-react';
-import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useId, useState } from 'react';
-import { ApiError, useApi } from '../../api/index.ts';
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useState } from 'react';
+import { useApi } from '../../api/index.ts';
 import { EntryKind, hrefWith, replaceHash, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch, Flash } from '../../ui/index.ts';
-import { areaHref, AREAS_PATH, CONCEPT_KINDS, conceptHref, CONCEPTS_PATH, SEARCH_AREA_PARAM, SearchedWords, searchHref } from './knowledge.tsx';
-import { graphQuery, LINK, placeHref } from './navigation.tsx';
-import type { Area, AreasData, Found, SearchData } from './types.ts';
+import { areaHref, ClosestNames, closestNames, CONCEPT_KINDS, conceptHref, SEARCH_AREA_PARAM, SearchedWords } from './knowledge.tsx';
+import { graphQuery, placeHref } from './navigation.tsx';
+import type { Area, AreasData, SearchData } from './types.ts';
 
 const SHORTEST_SEARCH = 2;
 
 type Entry = { key: string; href: string; icon: Icon; kind?: string; name: string; detail?: string };
-/** A group of results; `first` is its first entry's place among all that the arrow keys move through. */
-type Group = { label: string; first: number; entries: Entry[]; all?: { href: string; text: string } };
+/** A group of results; `first` is its first entry's place among all that the arrow keys move through, and `more` says that others match. */
+type Group = { label: string; first: number; entries: Entry[]; more?: string };
 
 const conceptEntry = ({ name, kind }: Area['concepts'][number], detail?: string): Entry => ({ key: name, href: conceptHref(name), icon: CONCEPT_KINDS[kind].icon, kind: CONCEPT_KINDS[kind].word, name, detail });
 
@@ -41,21 +41,19 @@ function placed(groups: Omit<Group, 'first'>[]): Group[] {
     .filter((group) => group.entries.length > 0)
     .map((group) => {
       const at = { ...group, first };
-      first += group.entries.length + (group.all === undefined ? 0 : 1);
+      first += group.entries.length;
       return at;
     });
 }
 
-export function groupsOf({ concepts, areas, hits, outside = [] }: SearchData, query: string, area: string | null = null): Group[] {
-  /** The link to the view that lists every match; the views do not limit their search to an area. */
-  const allIn = (view: string, path: string, { mayHaveMore }: Found<unknown>): Group['all'] =>
-    mayHaveMore && area === null ? { href: searchHref(path, query), text: `Show all in ${view}` } : undefined;
+export function groupsOf({ concepts, areas, hits, outside = [] }: SearchData, area: string | null = null): Group[] {
+  const moreOf = (noun: string, { mayHaveMore }: { mayHaveMore: boolean }) => (mayHaveMore ? `More ${noun} may match. Add a word to narrow the search.` : undefined);
   return placed([
-    { label: 'Concepts', entries: concepts.first.map((concept) => conceptEntry(concept, concept.body)), all: allIn('Concepts', CONCEPTS_PATH, concepts) },
+    { label: 'Concepts', entries: concepts.first.map((concept) => conceptEntry(concept, concept.body)), more: moreOf('concepts', concepts) },
     {
       label: 'Areas',
       entries: areas.first.map(({ name, purpose }) => ({ key: name, href: areaHref(name), icon: StackIcon, name, detail: purpose })),
-      all: allIn('Areas', AREAS_PATH, areas),
+      more: moreOf('areas', areas),
     },
     {
       label: 'Code',
@@ -74,18 +72,12 @@ export function groupsOf({ concepts, areas, hits, outside = [] }: SearchData, qu
   ]);
 }
 
-/** The closest areas an answer about an unknown area names; null for any other answer. */
-function closestAreas(error: Error | null): string[] | null {
-  const areas = error instanceof ApiError && error.status === 404 ? error.body['areas'] : undefined;
-  return Array.isArray(areas) ? areas : null;
-}
-
 /** An answer with the search it answers. */
 type Answered = { answer: SearchData; query: string; area: string | null; repo: string | null };
 
 /** What an earlier search found where this one looks, and nothing it said of its own words. */
 const earlierGroups = (earlier: Answered | null, area: string | null, repo: string | null): Group[] =>
-  earlier === null || earlier.area !== area || earlier.repo !== repo ? [] : groupsOf({ ...earlier.answer, outside: [] }, earlier.query, area);
+  earlier === null || earlier.area !== area || earlier.repo !== repo ? [] : groupsOf({ ...earlier.answer, outside: [] }, area);
 
 export function GraphSearch({ repo }: { repo: string | null }) {
   const area = useHashParam(SEARCH_AREA_PARAM) || null;
@@ -112,18 +104,18 @@ export function GraphSearch({ repo }: { repo: string | null }) {
   if (answer !== undefined && answer !== earlier?.answer) setEarlier({ answer, query, area, repo });
   const read = isAsked || isUnlisted ? found : listsArea ? areas : null;
   const isSearching = read !== null && read.data === undefined && read.error === null;
-  const closest = isAsked || isUnlisted ? closestAreas(found.error) : null;
+  const closest = isAsked || isUnlisted ? closestNames(found.error, 'areas') : null;
   const failure = closest === null && read?.data === undefined ? (read?.error ?? null) : null;
   const groups =
     answer !== undefined
-      ? groupsOf(answer, query, area)
+      ? groupsOf(answer, area)
       : listed !== undefined
         ? placed([{ label: 'Concepts', entries: listed.concepts.map((concept) => conceptEntry(concept)) }])
         : isAsked && isSearching
           ? earlierGroups(earlier, area, repo)
           : null;
   const isEarlier = isSearching && groups !== null && groups.length > 0;
-  const results = groups?.flatMap(({ label, entries, all }) => [...entries.map(({ key, href }) => ({ key: `${label} ${key}`, href })), ...(all === undefined ? [] : [{ key: label, href: all.href }])]) ?? [];
+  const results = groups?.flatMap(({ label, entries }) => entries.map(({ key, href }) => ({ key: `${label} ${key}`, href }))) ?? [];
   const at = results.findIndex(({ key }) => key === movedTo);
   const optionId = (index: number) => `${listId}-${index}`;
   const activeId = at === -1 ? undefined : optionId(at);
@@ -177,7 +169,7 @@ export function GraphSearch({ repo }: { repo: string | null }) {
           {isEarlier ? <p className="px-3 pb-2 text-xs text-fg-muted wrap-anywhere">{`Below are the results for “${earlier!.query}”.`}</p> : null}
           {failure !== null ? <Flash variant="danger">{`The search failed: ${failure.message}`}</Flash> : null}
           {answer !== undefined ? <SearchedWords query={query} where=" in concepts and areas" /> : null}
-          {closest !== null ? <UnknownArea message={found.error!.message} closest={closest} /> : null}
+          {closest !== null ? <Said><ClosestNames message={found.error!.message} closest={closest} hrefOf={(name) => hrefWith({ [SEARCH_AREA_PARAM]: name })} /></Said> : null}
           {answer?.note !== undefined ? <Said>{answer.note}</Said> : null}
           {groups === null ? null : groups.length > 0 ? (
             <Results id={listId} groups={groups} isEarlier={isEarlier} optionProps={optionProps} />
@@ -194,29 +186,13 @@ export function GraphSearch({ repo }: { repo: string | null }) {
 
 const Said = ({ children }: { children: ReactNode }) => <p role="status" className="px-3 py-2 text-fg-muted wrap-anywhere">{children}</p>;
 
-/** The engine's message, its list of the closest areas at the end as links that search in each. */
-export function UnknownArea({ message, closest }: { message: string; closest: string[] }) {
-  const named = closest.join(', ');
-  return (
-    <Said>
-      {message.endsWith(named) ? message.slice(0, message.length - named.length) : `${message}: `}
-      {closest.map((name, i) => (
-        <Fragment key={name}>
-          {i > 0 && ', '}
-          <a data-closest-area className={LINK} href={hrefWith({ [SEARCH_AREA_PARAM]: name })}>{name}</a>
-        </Fragment>
-      ))}
-    </Said>
-  );
-}
-
 const OPTION = 'block min-w-0 px-3 py-1.5 tmb-row-hover aria-selected:outline-2 aria-selected:-outline-offset-2 aria-selected:outline-(--tmb-teal)';
 
 type OptionProps = (index: number) => { id: string; role: string; 'aria-selected': boolean; href: string; onClick: () => void };
 
 const Results = ({ id, groups, isEarlier, optionProps }: { id: string; groups: Group[]; isEarlier: boolean; optionProps: OptionProps }) => (
   <div id={id} role="listbox" aria-label="Search results" data-earlier-results={isEarlier || undefined} className={isEarlier ? 'opacity-60' : undefined}>
-    {groups.map(({ label, first, entries, all }) => (
+    {groups.map(({ label, first, entries, more }) => (
       <div key={label} role="group" aria-label={label} data-search-group={label} className="border-t border-(--tmb-line) py-1 first:border-t-0">
         <div aria-hidden="true" className="px-3 py-1 text-xs font-semibold text-fg-muted">{label}</div>
         {entries.map((entry, i) => (
@@ -229,7 +205,7 @@ const Results = ({ id, groups, isEarlier, optionProps }: { id: string; groups: G
             {entry.detail === undefined ? null : <span className="block truncate pl-6 text-xs text-fg-muted">{entry.detail}</span>}
           </a>
         ))}
-        {all === undefined ? null : <a className={`${OPTION} ${LINK} pl-9 text-xs`} {...optionProps(first + entries.length)}>{all.text}</a>}
+        {more === undefined ? null : <p className="m-0 px-3 py-1 pl-9 text-xs text-fg-muted">{more}</p>}
       </div>
     ))}
   </div>
