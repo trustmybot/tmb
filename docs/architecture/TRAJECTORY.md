@@ -481,7 +481,7 @@ flowchart LR
 - **Example, the same line.** Both reword the first line, and `ann` also adds a last one. The user is asked, and theirs holds their first line and her last one.
 - **Example, a title.** `ann` retitles an issue "Export as CSV" and the user "CSV export". The user is asked. Had both written "CSV export", nothing would be asked or sent.
 - **Example, offline.** The user adds a label and retitles the issue at 10:00 with no network, and `ann` retitles it at 11:00. The next sync sends the label, and asks about the title.
-- **What is not merged** is asked about whole: a list or a body whose base the record never read, a body where git does not run, and a body that may hold an older edit of the user's whose send got no answer. That last one is still merged where GitHub holds exactly what that edit asked for, or exactly what it replaced; else theirs is their newest text alone, so keeping it also drops what somebody changed elsewhere in the body, and the question shows both texts. A value that is [guarded](#the-guard-of-a-value) is merged, and asked about all the same unless GitHub holds it as asked.
+- **What is not merged** is asked about whole: a list or a body whose base the record never read, a body where git does not run, and a body that may hold an older edit of the user's whose send got no answer. That last one is still merged where GitHub holds exactly what that edit asked for, or exactly what it replaced; else theirs is their newest text alone, with only what GitHub changes after the question merged in, so keeping it also drops what somebody changed elsewhere in the body before, and the question shows both texts. A value that is [guarded](#the-guard-of-a-value) is merged, and asked about all the same unless GitHub holds it as asked.
 
 **An edit is merged from the value it was made over, and the user's own lost sends are no change of somebody else's.** This one rule gives the base for an edit, a sync's send, an answer, and an edit made while another is being sent.
 
@@ -498,6 +498,7 @@ flowchart LR
 - **A token no conflict showed** names no base, so an edit of a list or a body with one is refused, nothing is sent, and the change that waits stays as it was.
 - **Limit.** A name somebody sets, or a whole body, that is just what the user's own older edit asked for, whose send got no answer, cannot be told from that edit and may be replaced.
 - **Limit.** Where both sides inserted or deleted beside the same lines, or GitHub already holds the edit from a send that got no answer, the merged text a question shows can hold a line twice, or lack a removal. The question shows it before anything is sent.
+- **Limit.** Git reads lines moved within a body as removed in one place and added in another. Where the user deletes a paragraph that somebody moved, it stays at its new place, and nothing is asked.
 - **Limit.** Of two overlapping calls, the older may record the value it read before the newer one's write, until the next sync. An edit made over that value does not take off what the newer one added.
 
 **The comparison, the answers and what they leave open:**
