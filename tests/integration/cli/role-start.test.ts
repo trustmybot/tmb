@@ -708,6 +708,8 @@ describe("a role on a local model server through RoleStarter", () => {
       return appendOpenTask(store, project, PLANNER);
     });
 
+    const planner = withStore((store) => store.openSession({ host: "claude-code", hostSessionId: "planner", role: "planner" }));
+
     const usedAt = new Date().toISOString();
     const seenRuns: RoleRun[] = [];
     const enginePath = path.resolve(import.meta.dir, "../../../src/engine/index.ts");
@@ -738,8 +740,8 @@ describe("a role on a local model server through RoleStarter", () => {
     const err: string[] = [];
     const starter = new RoleStarter(
       { out: (line) => out.push(line), err: (line) => err.push(line) },
-      [adapter],
-      { env: { ...process.env, OVERRIDE_ME: "from-parent", STRIP_ME: "secret" }, stdin: {}, readStdin: async () => "", once: () => {} },
+      [adapter, adapterById("claude-code")],
+      { env: { ...process.env, OVERRIDE_ME: "from-parent", STRIP_ME: "secret", CLAUDE_CODE_SESSION_ID: "planner" }, stdin: {}, readStdin: async () => "", once: () => {} },
     );
 
     const code = await starter.start(project, { role: "worker", prompt: `task_id=${task}`, host: LOCAL_HOST });
@@ -755,7 +757,7 @@ describe("a role on a local model server through RoleStarter", () => {
       }),
     ]);
     expect(JSON.parse(readFileSync(seenFile, "utf8"))).toEqual({
-      start: { line: `task_id=${task}`, id: expect.any(String), requestedModel: "qwen3:8b", effort: "low", local: true, options: { server: serverUrl(), model: "qwen3:8b", effort: "low" } },
+      start: { line: `task_id=${task}`, id: expect.any(String), requestedModel: "qwen3:8b", effort: "low", local: true, options: { server: serverUrl(), model: "qwen3:8b", effort: "low" }, parent: planner },
       added: serverUrl(),
       overridden: "from-command",
       removed: false,
@@ -767,6 +769,7 @@ describe("a role on a local model server through RoleStarter", () => {
       expect(run!.cost).toEqual([expect.objectContaining({ model: "qwen3:8b", inputTokens: 120, outputTokens: 45, cacheReadTokens: 10, cacheWriteTokens: 0 })]);
       expect(run!.amount).toEqual({ lines: [], missing: [{ model: "qwen3:8b", day: usedAt.slice(0, 10), why: "no_price" }] });
       expect(store.sessionOf(LOCAL_HOST, hostSessionId)?.provider).toBe("local");
+      expect(store.sessionOf(LOCAL_HOST, hostSessionId)?.parentId).toBe(planner);
     });
   });
 

@@ -78,6 +78,8 @@ export type TmbEvent = {
   folder?: string;
   /** For a prompt of the main agent: the id of tmb's own start of the host, when its start line came from tmb and not from the prompt. */
   startId?: string;
+  /** For such a start: the record's id of the session it was made from, when the record holds it. */
+  startedFrom?: string;
   /** For such a start that the user's own API key pays for: its billing, which wins over the host's on the run and the session. */
   billing?: Billing;
   /** For such a start: how its host's command was built, kept on the run for a start that continues it (trustmybot/tmb#1167). */
@@ -134,15 +136,15 @@ function actorOf(event: TmbEvent, session: string | null, main: boolean): Actor 
 
 /**
  * The `sessions` row of the session the event came from: the row the host's session start opened,
- * or one opened now when no start was seen, with the role `startedAs` when tmb started the session's host
- * for one, else the host's. Null when the host gave no id, or
+ * or one opened now when no start was seen, with what tmb's own start of the session's host says of it: the
+ * role, else the host's, its billing, and the session it was started from. Null when the host gave no id, or
  * when finding or opening the row fails: the gate's answer must not hang on the sessions write, so
  * the event is then decided and recorded as one with no session.
  */
-export function eventSession(store: Store, host: string, hostSessionId: string | undefined, startedAs?: RoleName, billing?: Billing): string | null {
+export function eventSession(store: Store, host: string, hostSessionId: string | undefined, start: { role?: RoleName; billing?: Billing; parentId?: string } = {}): string | null {
   if (hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: startedAs ?? hostRole(store, host), billing: billing ?? billingOf(store, host) });
+    return store.sessionOf(host, hostSessionId)?.id ?? store.openSession({ host, hostSessionId, role: start.role ?? hostRole(store, host), parentId: start.parentId, billing: start.billing ?? billingOf(store, host) });
   } catch {
     return null;
   }
@@ -841,7 +843,7 @@ export function decideOn(store: Store, event: TmbEvent): Decision {
   try {
     asked = store.transaction(() => {
       if (event.role === MAIN_AGENT) event = { ...event, role: mainAgentRole(store, event) };
-      session = eventSession(store, event.host, event.parentHostSessionId ?? event.hostSessionId, startedAs, event.billing);
+      session = eventSession(store, event.host, event.parentHostSessionId ?? event.hostSessionId, { role: startedAs, billing: event.billing, parentId: event.startedFrom });
       return store.askGateDecision(actorOf(event, session, main), recordedEvent(event));
     });
   } catch (error) {

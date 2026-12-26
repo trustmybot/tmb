@@ -11,8 +11,8 @@ import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, 
 import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, type TmbEvent } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
-/** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), the model and effort asked for this start alone, `local` when a local server serves its model, `billing` when the user's own API key pays for it, `options` how its host's command was built, and `resumes` the question whose answer it goes on with, in the conversation that asked it. */
-export type RoleStart = { readonly line: string; readonly id: string; readonly requestedModel?: string; readonly effort?: string; readonly local?: true; readonly billing?: typeof API_BILLING; readonly options?: StartOptions; readonly resumes?: string };
+/** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), the model and effort asked for this start alone, `local` when a local server serves its model, `billing` when the user's own API key pays for it, `options` how its host's command was built, `resumes` the question whose answer it goes on with, in the conversation that asked it, and `parent` the record's id of the session it was started from. */
+export type RoleStart = { readonly line: string; readonly id: string; readonly requestedModel?: string; readonly effort?: string; readonly local?: true; readonly billing?: typeof API_BILLING; readonly options?: StartOptions; readonly resumes?: string; readonly parent?: string };
 /**
  * The main session an event came from: its host, the host's own id for it, the folder it works in, and the start its environment names,
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
@@ -148,10 +148,18 @@ function ownText(store: Store, session: MainSession, why?: string): string | nul
   return started === null ? null : worktreeText(store, started);
 }
 
-/** What tmb's own start says of the run its session claims; the question it goes on from only until that claim. */
-function startFacts(store: Store, { id, billing, options, resumes }: RoleStart): Pick<TmbEvent, "startId" | "billing" | "startOptions" | "resumes"> {
+/** The session a start was made from; null when it names none, or one this record does not hold. */
+function parentOf(store: Store, start: RoleStart | null): string | null {
+  return start?.parent === undefined ? null : (store.getSession(start.parent)?.id ?? null);
+}
+
+/** What tmb's own start says of its session and of the run that session claims; the question it goes on from only until that claim. */
+function startFacts(store: Store, start: RoleStart): Pick<TmbEvent, "startId" | "startedFrom" | "billing" | "startOptions" | "resumes"> {
+  const { id, billing, options, resumes } = start;
+  const parent = parentOf(store, start);
   return {
     startId: id,
+    ...(parent === null ? {} : { startedFrom: parent }),
     ...(billing === undefined ? {} : { billing }),
     ...(options === undefined ? {} : { startOptions: options }),
     ...(resumes === undefined || store.runOfStart(id) !== null ? {} : { resumes }),
@@ -192,7 +200,7 @@ function openOwnSession(store: Store, session: MainSession): void {
   try {
     if (host === undefined || hostSessionId === undefined) return;
     const start = ownStart(store, session);
-    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), launchFolder: launchFolderOf(session), billing: start?.billing ?? billingOf(store, host), ...startedIn(store, session) });
+    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), parentId: parentOf(store, start), launchFolder: launchFolderOf(session), billing: start?.billing ?? billingOf(store, host), ...startedIn(store, session) });
     if (session.localSession !== undefined || start?.local === true) saveProvider(store, session, LOCAL_PROVIDER);
   } catch {
     // The claim below opens the row itself.

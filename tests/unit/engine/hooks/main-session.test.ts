@@ -109,6 +109,22 @@ describe("a main session's claim of a task", () => {
     expect(runsOf(task.id)[0]).toMatchObject({ outcome: "finished", model: "model-x", cost: usage(10), effort: "high" });
   });
 
+  test("names the session tmb's own start was made from as the parent, also when no session start was seen, and none that the record does not hold", () => {
+    const planner = store.openSession({ host: "host-a", hostSessionId: "planner", role: "planner" });
+    const claim = (type: "session-start" | "planner-turn", hostSessionId: string, parent: string) => {
+      const task = startTask();
+      const line = `task_id=${task.id}`;
+      const event = { projectDir: project, host: HOST, hostSessionId, folder: task.worktree, prompt: line, start: { line, id: `start-of-${hostSessionId}`, parent } };
+      if (type === "session-start") handleEvent({ type, unattended: false, ...event });
+      else handleEvent({ type, ...event });
+      expect(runsOf(task.id)).toHaveLength(1);
+      return store.sessionOf(HOST, hostSessionId)!;
+    };
+    expect(claim("session-start", "started", planner)).toMatchObject({ role: "worker", parentId: planner });
+    expect(claim("planner-turn", "prompted", planner)).toMatchObject({ role: "worker", parentId: planner });
+    expect(claim("session-start", "unknown-parent", "01MA0000000000000000000000").parentId).toBeNull();
+  });
+
   test("opens no run from the main folder, for another task's worktree, or when the line is not the first of the first prompt", () => {
     const [task, other] = [startTask(), startTask()];
     prompt(`task_id=${task.id}`, project);

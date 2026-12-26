@@ -239,6 +239,8 @@ The rule of [the section above](#the-planner-starts-every-subagent) stays: the p
 
 **The claim.** `tmb role start` sets `TMB_START_LINE` to the start line and `TMB_START_ID` to an id of that one start, which the host's hooks inherit. The session start hook claims with them, so the session is never the planner's, in the main folder either: its row and its run name the role it was started as in `created_by`, a created role too. One session may claim a start: a host started inside that session inherits the variables too, and they mean nothing to it, as they do in a project whose record does not hold the work. The first line of the first prompt is the claim for a start line that a person pastes, and for a host whose hooks do not inherit the environment.
 
+**The session that started it.** A command that an agent runs has its host's session in the environment, where the host names it there: Claude Code sets `CLAUDE_CODE_SESSION_ID`. When the project's record holds that session, `tmb role start` hands its record id on as `TMB_START_PARENT`, and the started session's row names it in [`parent_id`](TRAJECTORY.md#sessions), on whichever host it runs. A start typed on a terminal has none, and neither does one from a host that does not name its session there, as tmb knows of no such variable on Codex and Antigravity. The host's own variable is taken out of the started host's environment, so no session takes the planner's id for its own.
+
 tmb makes a main session a worker only when all of these hold:
 
 - The start line is in its environment, or is the first line of the session's first prompt.
@@ -270,14 +272,17 @@ Otherwise a session with a pasted line stays what its host's role says. One that
 | Session | `session_id` | `thread_id` | `conversation_id` |
 | Models that answered | Each message's `model`, and the keys of `modelUsage` | Not named | `init.model` |
 | Who served the model | `provider`, beside each model in `modelUsage`: `firstParty` in this run | Not named | Not named |
-| Tokens | Per model, `modelUsage`: input, output, thinking, cache read, cache write by lifetime | One total: input, cached, cache write, output, reasoning | One total: input, output, thinking, cache read |
-| Cost | `total_cost_usd`, and `costUSD` per model | Not named | Not named |
+| Tokens | Per model, `model_usage_since_last_result`, shaped as `modelUsage`: input, output, thinking, cache read, cache write by lifetime | One total: input, cached, cache write, output, reasoning | One total: input, output, thinking, cache read |
+| Cost | `costUSD` per model in `model_usage_since_last_result` | Not named | Not named |
 | Tool calls | `tool_use` blocks | `exec`, and each call of a tool server its script made | Steps of type `tool` |
 | Turns, duration, time to first token | All three | Turns | Turns and duration |
 | End | `stop_reason`, `subtype`, `is_error`, service tier | `turn.completed` or `turn.failed` | `status` |
 
 - **The reader is tolerant.** An event or a field it does not know is kept in `host_report` and is never an error. A line that is no event goes to stderr. Output that ends early still ends the run, with the exit code.
 - **The cost a host reports is not tmb's amount.** It is stored as `vendorReportedCost` in `host_report` and read back with the source `vendor_reported`. The run's `amount` stays tmb's own figure at list prices, `computed` or `estimate`; neither replaces the other ([TRAJECTORY.md](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill)). It says whose figure it is, not that it was charged.
+- **A Claude Code run's report holds only what its own process used.** `total_cost_usd` and `modelUsage` are running totals of the conversation: after `claude -p --resume` they count the earlier runs again, and a process that writes several `result` lines, as when a background command's end starts another turn, repeats them in each. So tmb adds up `model_usage_since_last_result` over the process's result lines, with their turns and durations; the time to first token is the first one's, and the end is the last one's.
+  - **Example.** Measured on 2.1.353: a first run cost $0.005025065. The run that continued it reported `total_cost_usd` 0.00707796 and 1,628 output tokens, of which its own were $0.002052895 and 886, and those are recorded.
+  - **Edge case.** A Claude Code that does not write the field: a first run takes `total_cost_usd` and `modelUsage` of the last result, which are its own. A continued run's report has no cost and no tokens, since a missing number is better than one counted twice. `runs.cost` still comes from the transcript.
 - **Codex's output names no model**, so its tokens go to the model its rollout names. With no rollout read, they stay in `host_report` alone.
 - **Codex's nested calls of a tool server are added to the run's count.** The rollout counts a script as one call of `exec`; the output also names the tools of a tool server the script called, and those are added. A command the script ran is in the output as a `command_execution` item inside the `exec` item: that is the `exec` call seen again, as a file change or a web search there is, so it is not counted. A run whose rollout holds four calls of `exec`, the last of which ran one command, has 4 tool calls.
 

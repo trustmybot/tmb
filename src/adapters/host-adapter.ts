@@ -192,9 +192,11 @@ export interface HostAdapter {
    * only. Absent when the host keeps neither.
    */
   readonly teamFiles?: TeamFilesHost;
+  /** The environment variable the host names its session in, for the servers and commands it starts; a host tmb starts from there is not given it. */
+  readonly sessionIdVariable?: string;
   /**
-   * The host's own id for the session that started the tool server, from the server process's
-   * environment `env`; null when the host set none. Absent when the host passes no session id to its servers.
+   * The host's own id for the session that started the tool server, or a command such as `tmb role start`, from that
+   * process's environment `env`; null when the host set none. Absent when the host passes no session id to its servers.
    */
   toolServerSessionId?(env: Readonly<Record<string, string | undefined>>): string | null;
   /**
@@ -236,8 +238,11 @@ export interface HostAdapter {
    * the host does not support it yet; a role there cannot ask the planner midway.
    */
   readonly resume?: HostResume;
-  /** Reads the output of one run of `roleCommand`. */
-  runReader(): HostRunReader;
+  /**
+   * Reads the output of one run of `roleCommand`, or with `continues` of one that `resume` goes on with, whose
+   * reading never holds what the conversation's earlier runs used.
+   */
+  runReader(continues?: boolean): HostRunReader;
   /**
    * What the host's own files say of the session `hostSessionId`, for a run whose stop hook never ran: a worker's
    * close removes the folder its session runs in, and Codex runs no hook there after. Never throws. Absent when no run needs it.

@@ -15,12 +15,13 @@ const IS_LOCAL = "1";
 const BILLING_VARIABLE = "TMB_START_BILLING";
 const OPTIONS_VARIABLE = "TMB_START_OPTIONS";
 const RESUMES_VARIABLE = "TMB_START_RESUMES";
+const PARENT_VARIABLE = "TMB_START_PARENT";
 
 /** The environment variable names a role start carries to the started host, its hooks and its tool server. */
-export const ROLE_START_VARIABLES: readonly string[] = [LINE_VARIABLE, ID_VARIABLE, PROJECT_VARIABLE, MODEL_VARIABLE, EFFORT_VARIABLE, LOCAL_VARIABLE, BILLING_VARIABLE, OPTIONS_VARIABLE, RESUMES_VARIABLE];
+export const ROLE_START_VARIABLES: readonly string[] = [LINE_VARIABLE, ID_VARIABLE, PROJECT_VARIABLE, MODEL_VARIABLE, EFFORT_VARIABLE, LOCAL_VARIABLE, BILLING_VARIABLE, OPTIONS_VARIABLE, RESUMES_VARIABLE, PARENT_VARIABLE];
 
-/** The variables tmb starts a host with, which the host's hooks inherit: the start (with the model and effort asked for it alone, whether a local server serves it or the user's API key pays for it, how its command was built, and the question whose answer it goes on with), and the project folder tmb resolved for it when given. */
-export function roleStartEnvironment({ line, id, requestedModel, effort, local, billing, options, resumes }: RoleStart, projectDir?: string): Record<string, string> {
+/** The variables tmb starts a host with, which the host's hooks inherit: the start (with the model and effort asked for it alone, whether a local server serves it or the user's API key pays for it, how its command was built, the question whose answer it goes on with, and the session it was started from), and the project folder tmb resolved for it when given. */
+export function roleStartEnvironment({ line, id, requestedModel, effort, local, billing, options, resumes, parent }: RoleStart, projectDir?: string): Record<string, string> {
   return {
     [LINE_VARIABLE]: line,
     [ID_VARIABLE]: id,
@@ -31,6 +32,7 @@ export function roleStartEnvironment({ line, id, requestedModel, effort, local, 
     ...(billing === undefined ? {} : { [BILLING_VARIABLE]: billing }),
     ...(options === undefined ? {} : { [OPTIONS_VARIABLE]: JSON.stringify(options) }),
     ...(resumes === undefined ? {} : { [RESUMES_VARIABLE]: resumes }),
+    ...(parent === undefined ? {} : { [PARENT_VARIABLE]: parent }),
   };
 }
 
@@ -48,7 +50,7 @@ export function roleStartOf(env: NodeJS.ProcessEnv): RoleStart | undefined {
   const [line, id, model, effort] = [env[LINE_VARIABLE], env[ID_VARIABLE], env[MODEL_VARIABLE], env[EFFORT_VARIABLE]];
   if (line === undefined || line === "" || id === undefined || id === "") return undefined;
   const options = startOptionsIn(env);
-  const resumes = env[RESUMES_VARIABLE];
+  const [resumes, parent] = [env[RESUMES_VARIABLE], env[PARENT_VARIABLE]];
   return {
     line,
     id,
@@ -58,6 +60,7 @@ export function roleStartOf(env: NodeJS.ProcessEnv): RoleStart | undefined {
     ...(env[BILLING_VARIABLE] === API_BILLING ? { billing: API_BILLING } : {}),
     ...(options === undefined ? {} : { options }),
     ...(resumes === undefined || resumes === "" ? {} : { resumes }),
+    ...(parent === undefined || parent === "" ? {} : { parent }),
   };
 }
 

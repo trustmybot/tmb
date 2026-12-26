@@ -82,7 +82,8 @@ export class RoleStarter {
       return ended.exitCode;
     }
     if (request.role === REVIEWER && !("resume" in request) && !this.beginReview(projectDir, request, localSession)) return NOT_STARTED;
-    const reader = adapter.runReader();
+    const reader = adapter.runReader(plan.resumes !== undefined);
+    const parent = this.startingSession(projectDir);
     const pair = plan.local ?? plan.asked;
     const start: RoleStart = {
       line: plan.line,
@@ -93,6 +94,7 @@ export class RoleStarter {
       ...(plan.api === undefined ? {} : { billing: API_BILLING }),
       options: plan.options,
       ...(plan.resumes === undefined ? {} : { resumes: plan.resumes }),
+      ...(parent === null ? {} : { parent }),
     };
     if (plan.warning !== undefined) this.error(plan.warning);
     let refusal: string | undefined;
@@ -186,6 +188,16 @@ export class RoleStarter {
     return this.onRecord(projectDir, (store) => beginHostStart(store, projectDir, request, localSession)) !== null;
   }
 
+  /** The record's id of the host session this command runs in; null on a terminal, or in a session the project's record does not hold. */
+  private startingSession(projectDir: string): string | null {
+    const named = this.adapters.flatMap((adapter) => {
+      const id = adapter.toolServerSessionId?.(this.ports.env) ?? null;
+      return id === null ? [] : [{ host: adapter.id, id }];
+    });
+    if (named.length === 0) return null;
+    return this.onRecord(projectDir, (store) => named.map(({ host, id }) => store.sessionOf(host, id)).find((session) => session !== null)?.id ?? null);
+  }
+
   /** What `use` reads of the project's record; null, with a line that says why, when the record does not open or the start is refused. */
   private onRecord<T>(projectDir: string, use: (store: Store) => T): T | null {
     const opened = openProjectStore(projectDir, { create: false });
@@ -204,7 +216,7 @@ export class RoleStarter {
     }
   }
 
-  /** Builds the child's environment from `baseEnv`, `unsetEnvPrefixes`, `variables` and `commandEnv` (undefined values delete keys), with no API key of the user's. */
+  /** Builds the child's environment from `baseEnv`, `unsetEnvPrefixes`, `variables` and `commandEnv` (undefined values delete keys), with no API key of the user's and no session of the host this command runs in. */
   private childEnv(
     baseEnv: NodeJS.ProcessEnv,
     variables: Record<string, string>,
@@ -217,6 +229,7 @@ export class RoleStarter {
         if (unsetEnvPrefixes.some((prefix) => key.startsWith(prefix))) delete env[key];
       }
     }
+    for (const { sessionIdVariable } of this.adapters) if (sessionIdVariable !== undefined) delete env[sessionIdVariable];
     Object.assign(env, variables);
     for (const [key, value] of Object.entries(commandEnv ?? {})) {
       if (value === undefined) delete env[key];

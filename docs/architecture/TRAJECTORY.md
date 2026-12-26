@@ -1730,7 +1730,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `host` | TEXT | NOT NULL | The host's id |
 | `host_session_id` | TEXT | NOT NULL | The host's own id for the session, an opaque text. UNIQUE with `host` |
 | `role` | TEXT | NOT NULL | The role the host's main agent took: the one `tmb role start` started the host for, else the host's role in the settings when the row was made. A session that [claims a worker's or reviewer's run](ADAPTERS.md#a-worker-or-reviewer-on-another-host) takes that run's role, once |
-| `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one. NULL on Claude Code, which names no parent |
+| `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one: for a role [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started, the session that ran the command. Written with the row and never changed after. NULL for a session a person started, for a start typed on a terminal or from a host that does not name its session to the commands it runs, and on a row from before tmb recorded it |
 | `started_at` | TEXT | NOT NULL |  |
 | `ended_at` | TEXT | nullable | NULL while active. A resume clears it. On a host with no session end event it is the end of the session's last turn ([ADAPTERS.md](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)) |
 | `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', updated on prompt submission and at end, or at each turn's end on Antigravity. NULL until usage is read |
@@ -1746,7 +1746,8 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 - **Example.** In a workspace with a repo `shop`, a planner launched at the workspace folder has `launch_folder` `.`, and one launched in the repo has `shop`, or `shop/src` from a folder of it. The dashboard's Live page shows it on the session's card, as "Whole workspace" or "Folder shop/src"; in a project of one repo it says nothing for `.`.
 - **Edge case.** `launch_folder` is NULL on a session from before version 63, when the host gave no folder, or one that is not absolute, no longer exists or lies outside the project root, such as a linked worktree elsewhere. So no home folder path enters the record. Folders are compared by their real paths, as macOS gives `/tmp` and `/private/tmp` for one folder.
 - **Edge case.** A row that a tool call or a later event opened keeps `launch_folder` NULL, since the session may have moved by then. A resume or a compaction in another folder leaves the value; a session tmb first sees on a resume holds the folder it was resumed in.
-- **Edge case.** A planner starts another planner. The second row names the first in `parent_id` when its host says so.
+- **Example.** A planner on Claude Code runs `tmb role start worker task_id=<id> --host codex`. The worker's row, on `codex`, names the planner's in `parent_id`.
+- **Edge case.** A role that asked a question is continued from another planner session. Its row is the same one, so `parent_id` still names the session that first started it.
 - **Edge case.** A Claude Code `/clear` gives the session a new id, so it is a new row with no link to the one before.
 - **No parallel sessions table.** A parallel session is a session; what it holds is the tasks and runs that name it.
 
@@ -1789,9 +1790,9 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 |---|---|
 | `hostSessionId` | The host's own id for the session |
 | `models` | Every model that answered, as the host names it |
-| `tokens` | Per model, the tokens in every class the host names, under the host's own names; `model` is null when the host names none |
-| `vendorReportedCost` | `{amount, currency}`: the cost the host itself reports, never tmb's `amount`. A run gives it with its [source](#an-amount-is-at-list-prices-not-the-bill), `vendor_reported` |
-| `turns`, `durationMs`, `timeToFirstTokenMs` | As the host counted and measured them |
+| `tokens` | Per model, the tokens in every class the host names, under the host's own names; `model` is null when the host names none. Only this run's own: a continued run leaves out what the conversation's earlier runs used, and is empty [when the host does not tell them apart](ADAPTERS.md#a-worker-or-reviewer-on-another-host) |
+| `vendorReportedCost` | `{amount, currency}`: the cost the host itself reports for this run alone, as for `tokens`, never tmb's `amount`. A run gives it with its [source](#an-amount-is-at-list-prices-not-the-bill), `vendor_reported` |
+| `turns`, `durationMs`, `timeToFirstTokenMs` | As the host counted and measured them, over all the turns of the run's process |
 | `stopReason`, `status`, `isError`, `error`, `serviceTier` | How the run ended, in the host's words, and the tier that served it |
 | `apiKeySource` | Where the host says its API key came from, in its own word; left out when its output says nothing of it |
 | `events` | Per kind of event of the output, `{count, kept}`: how many came, and up to 20 as read, less the fields above that hold the conversation. Prompts, answers, commands and tool results are left out, and a text over 1,000 characters is cut |

@@ -141,6 +141,29 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(sessionOf("plain").billing).toBe("subscription");
   });
 
+  test("names the planner's session it was started from as its session's parent on any host and billing, does not hand that session's id on, and has none from a terminal or a session the record does not hold", () => {
+    const task = openTask();
+    settings();
+    const planner = withStore((store) => store.openSession({ host: "claude-code", hostSessionId: "planner", role: "planner" }));
+    const inPlanner = { CLAUDE_CODE_SESSION_ID: "planner" };
+    const parentOf = (host: string, session: string) => withStore((store) => store.sessionOf(host, session)!.parentId);
+    const worker = ["worker", `task_id=${task}`, "--host"];
+
+    start([...worker, "claude-code", "--billing", "api"], { session: "paid", lines: runLines(HOST_VARIABLE) }, inPlanner);
+    expect(seen().env).not.toHaveProperty("CLAUDE_CODE_SESSION_ID");
+    expect(parentOf("claude-code", "paid")).toBe(planner);
+    start([...worker, "claude-code"], { session: "plain", lines: runLines("none") }, inPlanner);
+    expect(parentOf("claude-code", "plain")).toBe(planner);
+    start([...worker, "codex"], { session: "other-host", lines: [] }, inPlanner, "codex");
+    expect(seen().env).not.toHaveProperty("CLAUDE_CODE_SESSION_ID");
+    expect(parentOf("codex", "other-host")).toBe(planner);
+
+    start([...worker, "claude-code"], { session: "from-terminal", lines: runLines("none") });
+    expect(parentOf("claude-code", "from-terminal")).toBeNull();
+    start([...worker, "claude-code"], { session: "from-elsewhere", lines: runLines("none") }, { CLAUDE_CODE_SESSION_ID: "another-project" });
+    expect(parentOf("claude-code", "from-elsewhere")).toBeNull();
+  }, 60_000);
+
   test("on a host set up as the reviewer, records its claimed run and session as api too", () => {
     withStore((store) => store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." }));
     settings({ host_roles: { "claude-code": "reviewer", codex: "planner" } });
@@ -196,7 +219,7 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     terminal_reason: "budget_exhausted",
     total_cost_usd: 0.00110868,
     usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 },
-    modelUsage: { "claude-haiku-5-5": { inputTokens: 40, outputTokens: 7, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.00110868 } },
+    model_usage_since_last_result: { "claude-haiku-5-5": { inputTokens: 40, outputTokens: 7, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.00110868 } },
   };
   test("that reaches its limit is stopped with the cause max_budget and the limit, a created role's run on no task too", () => {
     const task = openTask();

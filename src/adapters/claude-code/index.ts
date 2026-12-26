@@ -88,12 +88,14 @@ export class ClaudeCodeAdapter implements HostAdapter {
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
 
+  readonly sessionIdVariable = "CLAUDE_CODE_SESSION_ID";
+
   /**
    * Claude Code sets CLAUDE_CODE_SESSION_ID in the stdio servers it starts. It is the id at spawn
    * time: after a /clear the server keeps naming the earlier session.
    */
   toolServerSessionId(env: Readonly<Record<string, string | undefined>>): string | null {
-    const id = env.CLAUDE_CODE_SESSION_ID?.trim();
+    const id = env[this.sessionIdVariable]?.trim();
     return id === undefined || id === "" ? null : id;
   }
 
@@ -107,7 +109,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
     command: (role, hostSessionId, prompt, folder, projectDir) => roleCommand(role, prompt, folder, projectDir, { ...this.parts, resumes: hostSessionId }),
     holds: (hostSessionId) => holdsSession(hostSessionId),
   };
-  readonly runReader = () => new ClaudeRunReader();
+  readonly runReader = (continues?: boolean) => new ClaudeRunReader(continues);
 
   /** Runs `claude --version`, with no shell except `cmd.exe` for a Windows batch file, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

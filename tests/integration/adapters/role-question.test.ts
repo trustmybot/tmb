@@ -8,6 +8,7 @@ import "../../../src/adapters/index.ts";
 import { OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../src/engine/index.ts";
 import { allDone } from "../../lib/checklist.ts";
+import { hostReportOf } from "../../lib/record-rows.ts";
 import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { commitWork, context, FEATURE, HUMAN, PLANNER, project, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
@@ -69,7 +70,10 @@ writeFileSync(${JSON.stringify(path.join(project, "seen.json"))}, JSON.stringify
 const say = (line: object) => console.log(JSON.stringify({ session_id: "${SESSION}", ...line }));
 say({ type: "system", subtype: "init", model: "claude-haiku-5-5", apiKeySource: process.env.ANTHROPIC_API_KEY === undefined ? "none" : "ANTHROPIC_API_KEY" });
 hook("stop", "Stop");
-say({ type: "result", subtype: "success", is_error: false, result: "last words", total_cost_usd: ${cost}, num_turns: 1, usage, modelUsage: { "claude-haiku-5-5": { inputTokens: ${tokens}, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: ${cost} } } });
+const used = (tokens: number, costUSD: number) => ({ "claude-haiku-5-5": { inputTokens: tokens, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD } });
+// The conversation's totals count its earlier processes too, as Claude Code's do.
+const earlier = resumed ? 1000 : 0;
+say({ type: "result", subtype: "success", is_error: false, result: "last words", total_cost_usd: earlier + ${cost}, num_turns: 1, usage, modelUsage: used(earlier + ${tokens}, earlier + ${cost}), model_usage_since_last_result: used(${tokens}, ${cost}) });
 hook("session-end", "SessionEnd");
 // The tool server helper leaves a timer that would hold the process open.
 process.exit(${exitCode});
@@ -134,6 +138,7 @@ describe.skipIf(process.platform === "win32")("a role that asks a question midwa
     expect(before).toEqual(run!);
     expect(after).toMatchObject({ resumedFrom: run!.id, sessionId: run!.sessionId, outcome: "finished", stopCause: null, billing: "api", requestedModel: "claude-haiku-5-5", effort: "low", cost: [{ inputTokens: 7, outputTokens: 1 }] });
     expect([before, after].map((each) => each!.vendorReportedCost)).toMatchObject([{ amount: 0.5 }, { amount: 0.25 }]);
+    expect(hostReportOf(store, after!.id)).toMatchObject({ tokens: [{ inputTokens: 7, costUSD: 0.25 }], turns: 1 });
     expect(store.getSession(run!.sessionId!)?.endedAt).toEqual(expect.any(String));
   }, SEVERAL_STARTS_MS);
 
