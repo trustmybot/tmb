@@ -101,7 +101,7 @@ Anthropic's [HTML pricing page](https://platform.claude.com/docs/en/about-claude
 
 Google's page was at [another address](https://ai.google.dev/gemini-api/docs/pricing.md.txt) before, so the copies of that one are read too. The copies of both count as one series, by time.
 
-Of the hosts of open models, two have copies since January 1, 2026 that the job can read:
+Whether the job reads archived copies of a host of open models, looked up from January 1, 2026 on:
 
 | Host | Archived copies |
 |---|---|
