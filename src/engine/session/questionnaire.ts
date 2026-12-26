@@ -35,7 +35,7 @@ export type Question = {
   /** One decision, in plain English. */
   question: string;
   kind: QuestionKind;
-  /** The stored value first on a second run, then the recommended one, then the rest. */
+  /** The stored value first on a second run, then the recommended one, then the rest; on a role's model, the recommended one before the stored one. */
   options: QuestionOption[];
   /** The actual values the answer is about, such as the commands or the branch names tmb found, one line each. */
   found: string[];

@@ -39,21 +39,21 @@ describe("the questions on each role's model", () => {
     expect(onboardQuestionnaire(project, readSettings(store), { models: workerOnly }).questions.filter((question) => question.id.startsWith("role_model")).map((question) => question.id)).toEqual(["role_model:worker"]);
   });
 
-  test("on a second run put the stored pair first, a typed pair too, and the session's when it is stored; a role with none stores nothing", () => {
+  test("on a second run keep the recommended pair first and mark the stored one after it, one not offered too, and the session's when it is stored; a role with none marks nothing", () => {
     writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "model-b" } }, "host-b": { worker: { model: "model-z" } } });
     expect(modelQuestion("worker").options.map((option) => [option.value, option.stored ?? false])).toEqual([
-      ["model-b", true],
       ["model-a:mid", false],
+      ["model-b", true],
       ["session", false],
     ]);
     // The reviewer has nothing stored, so it runs on its header's pair and no option is the stored one.
     expect(modelQuestion("reviewer").options.some((option) => option.stored)).toBe(false);
     expect(modelQuestion("reviewer").options[0]).toMatchObject({ value: "model-a:mid", recommended: true });
     writeSetting(store, HUMAN, "role_models", { "host-a": { reviewer: { model: "session" } } });
-    expect(modelQuestion("reviewer").options[0]).toMatchObject({ value: "session", label: "Same as this session", stored: true });
+    expect(modelQuestion("reviewer").options.slice(0, 2)).toMatchObject([{ value: "model-a:mid", recommended: true }, { value: "session", label: "Same as this session", stored: true }]);
     expect(modelQuestion("reviewer").options.filter((option) => option.stored)).toHaveLength(1);
     writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "own-model", effort: "deep" } } });
-    expect(modelQuestion("worker").options[0]).toMatchObject({ value: "own-model:deep", label: "own-model, deep effort", stored: true });
+    expect(modelQuestion("worker").options[1]).toMatchObject({ value: "own-model:deep", label: "own-model, deep effort", detail: "The model set now", stored: true });
   });
 
   test("settings_answer stores the pairs, a typed one, and the session's word as the role's own", () => {
@@ -110,8 +110,8 @@ describe("the questions on each role's model", () => {
       };
       writeSetting(store, HUMAN, "role_models", { "host-a": stored });
 
-      const workerOption = modelQuestion("worker").options[0]!;
-      const reviewerOption = modelQuestion("reviewer").options[0]!;
+      const workerOption = modelQuestion("worker").options[1]!;
+      const reviewerOption = modelQuestion("reviewer").options[1]!;
       expect(workerOption).toMatchObject({ value: `gpt-oss:20b at ${server}`, stored: true });
       expect(reviewerOption).toMatchObject({ value: `gpt-oss:20b, medium effort at ${server}`, stored: true });
 

@@ -283,10 +283,10 @@ describe("role files", () => {
     expect(agentParts(agentFileText(role({ capabilities: ["run-commands"] }))).body).toBe(`Help.\n\n${SANDBOX_NOTE}\n`);
   });
 
-  test("model is the role's when flash or pro, the alias of an id's family, as agy lists no agent whose file names an id, pro for opus, else inherit", () => {
+  test("model is the role's when flash or pro, the alias of an id's family, as agy lists no agent whose file names an id, pro for opus and for an id of its counterpart's family, else inherit", () => {
     for (const model of ["flash", "pro"]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe(model);
     expect(agentParts(agentFileText(role({ model: "opus" }))).frontmatter.model).toBe("pro");
-    for (const [id, alias] of [["gemini-4-hydrogen-low", "flash"], ["gemini-helium-medium", "pro"], ["gemini-4-neon-low", "inherit"], ["gemini-pro-orchestrator", "inherit"]]) expect(agentParts(agentFileText(role({ model: id }))).frontmatter.model).toBe(alias);
+    for (const [id, alias] of [["gemini-4-hydrogen-low", "flash"], ["gemini-helium-medium", "pro"], ["gemini-4-neon-medium", "pro"], ["gemini-4-carbon-low", "inherit"], ["gemini-pro-orchestrator-neon", "inherit"], ["gemini-pro-orchestrator", "inherit"]]) expect(agentParts(agentFileText(role({ model: id }))).frontmatter.model).toBe(alias);
     for (const model of ["session", "gemini-3-pro", "constructor", "inherit", undefined]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe("inherit");
   });
 

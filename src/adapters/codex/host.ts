@@ -1,7 +1,7 @@
 // Everything Codex-specific that tmb names: the host, its files and keys, tmb's marker.
 // One place, so no other file spells a Codex path or key of its own.
 import path from "node:path";
-import { PROJECT_DIR_NAME, type SpawnNameKind } from "../../engine/index.ts";
+import { type ModelChoice, PROJECT_DIR_NAME, type SpawnNameKind } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 
 export { SERVER_KEY };
@@ -88,6 +88,29 @@ export const posixPath = (relative: string): string => relative.split(path.sep).
  * pass, on issue 01MA7YWZN2XSBK52XG99ABJA7R.
  */
 export const CODEX_MODELS: readonly string[] = ["gpt-6.2-sol", "gpt-6-luna"];
+
+/** The pairs onboarding offers for the worker and the reviewer, the recommended one first, which init writes. */
+export const MODEL_OFFERS: readonly ModelChoice[] = [
+  {
+    model: "gpt-6.2-sol",
+    effort: "medium",
+    label: "GPT-6.2 Sol, medium effort",
+    detail: "Careful work for a fair number of tokens",
+    reason: "it does a task or a review well without the tokens a higher effort spends",
+  },
+  {
+    model: "gpt-6.2-sol",
+    effort: "high",
+    label: "GPT-6.2 Sol, high effort",
+    detail: "Better on hard work, more tokens per task",
+  },
+  {
+    model: "gpt-6-luna",
+    effort: "medium",
+    label: "GPT-6 Luna, medium effort",
+    detail: "Another Codex model, at the same effort",
+  },
+];
 
 /** The Codex model a role runs on when its header names a model Codex does not know, by the name in tmb's shipped role headers. */
 export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus", "gpt-6.2-sol"]]);

@@ -387,9 +387,9 @@ Every comment comes in with its item, whoever wrote it, and what the record hold
 ### `role_models`
 
 - **Type:** object: `{"<host id>": {"<role>": {"model": string, "effort"?: string, "server"?: string}}}`, each role: a model, an effort or none, and a server or none; in the file one `[role_models.<host>]` table per host
-- **Default:** unset: each role runs on its header's default pair, or on the host's counterpart when the host does not know the header's model: for `opus`, `gpt-6.2-sol` in Codex and, in Antigravity, `gemini-4-neon` in tmb's own command and `pro` in a subagent started inside agy ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)). Onboarding offers the pairs the host's adapter recommends
-- **Set by:** the user, by the planner's card, which records each answer under the host whose models it offered; the planner via `settings_set` on the user's word, which replaces the maps of the hosts it names and leaves the others
-- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex and Antigravity do, refuses a pair naming another, at its line; Antigravity knows `flash`, `pro` and the ids `agy models` lists, whose effort is part of the id; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. `server` is optional: the base `http` or `https` address of a local model server, with no user, password, query or hash, stored without a trailing `/`, refused beside `session` and on a host whose adapter takes no server ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). A pair with a server is not checked against the host's known models, is left out of the host's agent files (a subagent runs on its session's own server), and runs through `tmb role start`. The model `session` runs the role on the session's model and effort. A role left out runs on the default above, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
+- **Default:** `tmb init` writes [each host's default pair](#the-default-models) for the worker and the reviewer. A role with no pair, such as one whose pair was taken out by hand, runs on its header's default pair, or on the host's counterpart when the host does not know the header's model: for `opus`, `gpt-6.2-sol` in Codex and, in Antigravity, `gemini-4-neon` in tmb's own command and `pro` in a subagent started inside agy ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model))
+- **Set by:** `tmb init`, for a role with no pair; the user, by the planner's card, which records each answer under the host whose models it offered; the planner via `settings_set` on the user's word, which replaces the maps of the hosts it names and leaves the others
+- **Effect:** The model and effort each role's subagents run on, per host ([ADAPTERS.md](ADAPTERS.md#each-role-runs-on-its-own-model)): a host's role files take that host's table alone, so a Codex worker and a Claude Code worker each get a model their host knows. A model is a full model ID, such as `claude-sonnet-5-5`, and what tmb writes for Claude Code is one. A host that lists the models it knows, as Codex and Antigravity do, refuses a pair naming another, at its line; Antigravity knows `flash`, `pro` and the ids `agy models` lists, whose effort is part of the id; Claude Code takes a full ID or an alias, kept as typed. `effort` is optional: a pair without it sets only the model, and the host picks the effort. `server` is optional: the base `http` or `https` address of a local model server, with no user, password, query or hash, stored without a trailing `/`, refused beside `session` and on a host whose adapter takes no server ([ADAPTERS.md](ADAPTERS.md#a-role-on-a-local-model)). A pair with a server is not checked against the host's known models, is left out of the host's agent files (a subagent runs on its session's own server), and runs through `tmb role start`. The model `session` runs the role on the session's model and effort. A role left out runs as the Default line says, or on the session's pair when it has no header. A file written before one table per host, whose `role_models` maps roles straight to pairs, reads as Claude Code's map, and the next write tmb makes moves it under `[role_models.claude-code]`; `tmb doctor` does not warn about it, because a retired key is removed whole and this one only changes shape.
 
 ```toml
 # each role: a model, an effort or none, and a server or none
@@ -408,6 +408,20 @@ With a local server on a host whose adapter takes one:
 [role_models.claude-code]
 worker = { model = "qwen3:8b", server = "http://127.0.0.1:11434" }
 ```
+
+#### The default models
+
+**`tmb init` writes a worker and a reviewer pair for every host set up in the project, one set up earlier included, wherever that host has none for the role.** A host's default is the first pair its adapter recommends, the one onboarding recommends too.
+
+| Host | Default for the worker and for the reviewer |
+|---|---|
+| Claude Code | `claude-opus-5-6` at `medium` effort |
+| Codex | `gpt-6.2-sol` at `medium` effort |
+| Antigravity | `gemini-4-neon-medium`, whose id holds the effort |
+
+- **To change one,** ask the planner, answer the model cards at [onboarding](../flows/2_ONBOARD.md#steps), or edit `role_models` in `.tmb/config.toml`.
+- **A stored pair stays.** Init never changes one, be it a hosted model, `session` or a local model.
+- **A stored default does not move.** When a later tmb recommends another pair, the project keeps the one it has, and onboarding's card offers both.
 
 ## Dashboard
 

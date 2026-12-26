@@ -19,7 +19,7 @@ flowchart TD
     J -- no --> L["Normal planner turn"]
 ```
 
-An unattended first contact stores the base branch, the checks and the shared folders, and leaves issue sync and the models to the user. While issue sync is unanswered, each session start names it in one line, with its presets ([2_ONBOARD.md](2_ONBOARD.md#the-planner-onboards-by-itself)).
+An unattended first contact stores the base branch, the checks and the shared folders, and leaves issue sync to the user; the models stay the defaults init wrote. While issue sync is unanswered, each session start names it in one line, with its presets ([2_ONBOARD.md](2_ONBOARD.md#the-planner-onboards-by-itself)).
 
 ## Install: one program, three channels
 
@@ -130,13 +130,14 @@ An unattended first contact stores the base branch, the checks and the shared fo
 |---|---|
 | The record and one code graph per repo | `.tmb/` |
 | Each host's project files | The project |
+| A default model for the worker and the reviewer on each host, where none is stored | `role_models` in `.tmb/config.toml` ([CONFIG.md](../architecture/CONFIG.md#the-default-models)) |
 | The tool server for Claude Code, and the tool server and hooks for Codex | The user's own files of that host ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)) |
 | git's pre-push hook | Each repo tmb works in |
 | Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore`, in a section between two comment lines that name tmb; tmb adds and removes lines only there, so a line of yours that reads the same stays; with `tmb_files = "shared"` in `.tmb/config.toml`, none for the agent and skill files, which git then shows ([CONFIG.md](../architecture/CONFIG.md#tmb_files)) |
 
 The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 
-- **Example 1.** Init leaves the settings empty. It ends by saying so and how they get filled ([2_ONBOARD.md](2_ONBOARD.md)).
+- **Example 1.** Init leaves the base branch and the checks empty. It ends by saying so and how they get filled ([2_ONBOARD.md](2_ONBOARD.md)).
 - **Example 2.** Only Codex is installed. Init sets it up and lists the trust, sandbox and hook steps.
 - **Example 3.** Init installs git's pre-push hook; session start does not. A repo marked exempt gets none, and a hook that is another tool's is kept ([3_GIT.md](3_GIT.md)).
 - **Example 4.** A tmb file you edited is in the way. Init keeps it, writes everything else and names it in `.tmb/init-conflicts.log` with how to settle it, then exits 1. Its last line names the log; the planner reads it and asks you. The session start names the file too, while the log holds it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).

@@ -385,7 +385,7 @@ describe("settings_questions and settings_answer with local servers", () => {
       writeSetting(store, HUMAN, "role_models", { "host-a": { worker: stored } });
       const localModels = [{ name: "Ollama", url: "http://127.0.0.1:11434", models: [{ model: "qwen3:8b", toolsKnown: true }], excluded: [] }];
       const worker = onboardQuestionnaire(project, readSettings(store), { host: "host-a", localModels }).questions.find((q) => q.id === "role_model:worker")!;
-      expect(worker.options.map((o) => [o.value, o.stored ?? false])).toEqual([["qwen3:8b at http://localhost:11434", true], [HOST_DEFAULT_MODEL, false]]);
+      expect(worker.options.map((o) => [o.value, o.stored ?? false])).toEqual([[HOST_DEFAULT_MODEL, false], ["qwen3:8b at http://localhost:11434", true]]);
     } finally {
       registerHostModels("host-a", {});
     }
@@ -405,7 +405,7 @@ describe("settings_questions and settings_answer with local servers", () => {
       const matching = worker.options.filter((o) => o.value === `qwen3:8b at ${server}`);
       expect(matching).toHaveLength(1);
       expect(matching[0]).toMatchObject({ label: `qwen3:8b at ${server}`, stored: true });
-      expect(worker.options[0]).toBe(matching[0]);
+      expect(worker.options[1]).toBe(matching[0]);
     } finally {
       registerHostModels("host-a", {});
     }
