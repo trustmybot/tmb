@@ -72,7 +72,7 @@ A published date without a time starts at 00:00 UTC.
 
 | Source | Name | Read from |
 |---|---|---|
-| Alibaba Cloud Model Studio (Qwen) | `alibaba` | [Model invocation price](https://www.alibabacloud.com/help/en/model-studio/model-pricing.md) |
+| Alibaba Cloud Model Studio (Qwen) | `alibaba` | [Model invocation price](https://www.alibabacloud.com/help/en/model-studio/model-pricing.md), and cached input from [Context Cache](https://www.alibabacloud.com/help/en/model-studio/context-cache.md) |
 | Anthropic | `anthropic` | [Pricing](https://platform.claude.com/docs/en/about-claude/pricing.md), and the exact ids from [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations.md) |
 | Cerebras | `cerebras` | [Model catalog](https://inference-docs.cerebras.ai/models/overview.md), and the page of each model it lists |
 | DeepInfra | `deepinfra` | [Models API](https://api.deepinfra.com/models/list) |
@@ -152,11 +152,12 @@ Whether the job reads the archived copies of these vendors, looked up from Janua
 - The hours of DeepSeek's `peak` and `off_peak`: they leave out Chinese public holidays. [TRAJECTORY.md](../architecture/TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) says what a run's amount is then.
 - DeepSeek's old model names, when its page does not say in the known form which model's prices they have.
 - xAI's batch, priority and US prices, which its page gives as multipliers, and Grok 4.7 Fast, which its public API does not serve.
-- Alibaba's regions and scopes other than the Singapore tab's International and the Virginia tab's United States.
+- Alibaba's regions and scopes other than the Singapore tab's International and the Virginia tab's own, which it calls United States or Virginia.
 - An Alibaba model whose output price depends on the thinking mode, such as `qwen-plus`, or whose prices depend on the kind of input, such as `qwen3.5-omni-plus`.
-- Alibaba's cache prices, but for the few models its page gives an amount for: its share of the input price is an example, not a price per model. Its time-limited discounts: the row holds the list price beside them.
+- An Alibaba model's cached input, unless a page states one exact price for it. The implicit and the explicit cache often cost different shares of the input price, as for `qwen3.7-plus`, and a run does not say which it used. For others, such as `qwen4-max`, the pages name no price or a rounded share. Its cache writes. Its time-limited discounts: the row holds the list price beside them.
 - A Mistral model whose page has no price or names no id of the API, its audio, OCR, embedding and moderation models, and an id that two pages give different prices.
-- Moonshot's batch prices, which its page gives as a share of the standard price.
+- A Mistral model's "Aliases" that are not among its API model IDs, which hold the `-latest` names: some are names of documentation pages, and nothing on the page tells them apart.
+- Moonshot's batch prices, but for the models its pricing page names with their share of the standard price.
 - At Fireworks, Flex and Spot at once, which a row cannot state; a Fast, Ultra-fast, Flex or US row whose id its pages do not list, such as DeepSeek V4.1 Flash 1214 Ultra-fast; and the models it prices by size only, its decision model and its LoRA adapters.
 - Together's US-only prices: their table names no ids.
 - Cached input at Groq and Cerebras: the pages read do not give its price.

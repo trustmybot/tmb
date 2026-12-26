@@ -928,6 +928,7 @@ In billing ranges, K indicates 1,000 and M indicates 1,000,000.
 
             Off-peak \\$0.6
           </td></tr>
+        <tr><td>glm-5.3</td><td>International</td><td>\\$1.4</td><td>\\$4.4</td></tr>
         <tr><td>kimi-k3.1-pro</td><td>International</td><td>
             \\$2
 
@@ -941,9 +942,113 @@ In billing ranges, K indicates 1,000 and M indicates 1,000,000.
 <table><tr><th>Model ID</th><th>Price per image</th></tr><tr><td>qwen-image</td><td>\\$0.03</td></tr></table>
 `;
 
+/** An excerpt of Alibaba's page on context caching. */
+export const ALIBABA_CACHE = `# Context Cache
+
+- [Implicit Cache](/help/en/model-studio/context-cache#2317ea09cfxok): billing is typically at 20% of the standard unit price of Input Tokens.
+
+## Explicit Cache <span id="825f201c5fy6o" />
+
+### Supported models <span id="29f4500309mmr" />
+
+<Tabs>
+  <Tab title="Singapore">
+    > The following models are all within the international deployment scope.
+
+    Qwen Plus: qwen3.7-plus, qwen3.6-plus
+
+    Qwen open-source models: qwen4-35b-a3b
+
+    Kimi:kimi-k3.1-pro, kimi-k3
+  </Tab>
+
+  <Tab title="United States (Virginia)">
+    Different service deployment scopes support different models.
+
+    - <strong>United States deployment scope:</strong>
+
+      Qwen Max: qwen4-max, qwen3.8-max
+
+      - Kimi: kimi-k3
+    - <strong>Global service deployment scope:</strong>
+
+      GLM:glm-5.1
+  </Tab>
+
+  <Tab title="China (Beijing)">
+    Qwen Doc: qwen-doc-turbo
+  </Tab>
+</Tabs>
+
+### How billing works <span id="904e3da8aatwp" />
+
+- <strong>Cache creation</strong>: Newly created cache content is billed at 125% of the standard input unit price.
+- <strong>Cache hit</strong>: Billed at 10% of the standard input unit price.
+- <strong>Exceptions</strong>: The Explicit Cache unit prices of the following models do not follow the general ratios above. For specific prices, see the Bailian console.
+
+  - qwen4-max, qwen4-35b-a3b: The Explicit Cache creation and hit prices do not follow the general ratios above. For specific prices, see the Bailian console.
+  - qwen3.8-max: Cache creation is billed at 125% of the standard input unit price, but the cache hit price is not 10% of the standard input unit price.
+  - kimi-k3.1-pro, kimi-k3: The cache validity period can be 5 minutes or 1 hour. Cache hits are billed at 10% of the standard input unit price; cache creation is billed at 100% of the standard input unit price for 5 minutes and 200% for 1 hour.
+  - Macaron (MindLab deployment): Cache creation and cache hits for mindlab/macaron-v1-tall, and mindlab/macaron-v1.1-venti are all billed at fixed unit prices that do not follow the general ratios above. For specific prices, see the Bailian console.
+
+## Implicit Cache <span id="2317ea09cfxok" />
+
+### Supported models <span id="3a87ca9564291" />
+
+<Tabs>
+  <Tab title="Singapore">
+    > The following models are all within the international deployment scope.
+
+    - <strong>Full-modal models</strong>
+
+      - Qwen Omni: \`qwen3.8-omni-flash\`
+    - <strong>Text generation models</strong>
+
+      - Qwen Plus: qwen3.7-plus
+      - Qwen open-source: qwen4-35b-a3b
+      - DeepSeek: deepseek-v4.1-flash, deepseek-v4-flash-0731
+      - GLM (deployed on Alibaba Cloud Model Studio): glm-5.4, glm-5.3, glm-5.1
+      - Kimi: kimi-k3.1-pro, kimi-k3, kimi-k2.7-code
+  </Tab>
+
+  <Tab title="United States (Virginia)">
+    Different service deployment scopes support different models.
+
+    - <strong>Global service deployment scope:</strong>
+
+      - Text generation models
+
+        - Kimi: kimi-k2.5
+    - <strong>United States service deployment scope:</strong>
+
+      - Text generation models
+
+        - GLM (deployed on Alibaba Cloud Model Studio): glm-5.4, glm-5.3
+  </Tab>
+</Tabs>
+
+### Billing <span id="7768a4362ailr" />
+
+When a request hits the cache, the cache-hit input tokens are billed as \`cached_token\`, with discount ratios varying by model.
+
+- Models other than deepseek-v4.1-flash, deepseek-v4-flash-0731, qwen4-35b-a3b, qwen3.8-omni-flash: the unit price of \`cached_token\` is <strong>20%</strong> of the unit price of \`input_token\`
+- qwen3.8-omni-flash: cache-hit input tokens are billed at a fixed unit price; for the unit price in each region, see [Model Price](/help/en/model-studio/model-pricing#ea2cc071fdn3e).
+- deepseek-v4.1-flash: \`cached_token\` is billed at a fixed unit price, which is \\$0.003 (off-peak) and \\$0.006 (peak) per million tokens in all regions.
+- deepseek-v4-flash-0731: the unit price of \`cached_token\` is <strong>10%</strong> of the unit price of \`input_token\`
+- qwen4-35b-a3b: the unit price of \`cached_token\` is not 20% of the unit price of \`input_token\`; for the specific prices, see the Bailian console
+- GLM (deployed on Alibaba Cloud Model Studio): the \`cached_token\` unit price ratio varies by region; for the specific prices, see the Model Studio console. For glm-5.3, the ratio is <strong>20%</strong> for the International deployment scope in Singapore and the US deployment scope in US (Virginia). It is <strong>25%</strong> in all other cases, including the Global deployment scope. For glm-5.1, the ratio is <strong>18.57%</strong> in Singapore and <strong>20%</strong> in other regions; glm-5 is <strong>20%</strong>; glm-5.4 is <strong>20%</strong> in Singapore and <strong>25%</strong> in other regions
+
+Example: A request contains 10,000 input tokens, of which 5,000 hit the cache. The fee is calculated as follows:
+
+- Cache-miss tokens (5,000): billed at 100% of the unit price
+
+## FAQ <span id="b7552d704f6zp" />
+`;
+
 /** The tables of Moonshot's page as its compiled source writes them. */
 export const MOONSHOT_SOURCE = [
   "\"use strict\";const DocTable=({columns,rows})=>_jsx(`table`,{children:rows});",
+  "_jsxs(_components.p,{children:[_jsx(_components.strong,{children:_jsx(_components.a,{href:`/pricing/batch`,children:`Batch API Inference`})}),`: `,_jsx(_components.code,{children:`kimi-k3`}),` support batch inference for large-scale tasks that do not require real-time responses, billed at 60% of the standard price.`]}),",
   "_jsx(DocTable,{className:`doc-table-bordered`,corner:{top:`Model`,bottom:`Name`},groups:[{title:`Base tokens`,span:2},{title:`Prompt caching`,span:3}],",
   "columns:[{title:`Model`,width:`25%`},{title:`Input`,width:`15%`},{title:`Output`,width:`15%`},{title:_jsx(Tooltip,{tip:`Each hit refreshes the entry's TTL.`,children:`Cached Input`}),width:`15%`},{title:_jsx(Tooltip,{tip:`5 minutes.`,children:`5m writes`}),width:`15%`},{title:_jsx(Tooltip,{tip:`1 hour.`,children:`1h writes`}),width:`15%`}],",
   "rows:[[_jsx(_components.a,{href:`/guide/kimi-k3-quickstart`,children:`kimi-k3`}),`$3.00 / MTok`,`$15.00 / MTok`,`$0.30 / MTok`,`$3.00 / MTok`,`$6.00 / MTok`]]}),`\\n`,",
@@ -964,6 +1069,7 @@ export const MOONSHOT_PRICING_SEPTEMBER = `<!DOCTYPE html><title>Pricing</title>
 /** Every page the daily read asks for, by address. */
 export const SAVED_PAGES: Record<string, string> = {
   "https://www.alibabacloud.com/help/en/model-studio/model-pricing.md": ALIBABA_PRICING,
+  "https://www.alibabacloud.com/help/en/model-studio/context-cache.md": ALIBABA_CACHE,
   "https://platform.claude.com/docs/en/about-claude/pricing.md": ANTHROPIC_PRICING,
   "https://platform.claude.com/docs/en/about-claude/model-deprecations.md": ANTHROPIC_DEPRECATIONS,
   "https://inference-docs.cerebras.ai/models/overview.md": CEREBRAS_CATALOG,

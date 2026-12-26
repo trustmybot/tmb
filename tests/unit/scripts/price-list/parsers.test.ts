@@ -13,6 +13,7 @@ import { parseGroq } from "../../../../scripts/price-list/groq.ts";
 import { parseTogether } from "../../../../scripts/price-list/together.ts";
 import { parseDeepSeek } from "../../../../scripts/price-list/deepseek.ts";
 import { parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
+import { parseContextCache } from "../../../../scripts/price-list/alibaba-cache.ts";
 import { parseAlibaba } from "../../../../scripts/price-list/alibaba.ts";
 import { parseMistral, readMistral } from "../../../../scripts/price-list/mistral.ts";
 import { parseMoonshot } from "../../../../scripts/price-list/moonshot.ts";
@@ -21,7 +22,7 @@ import { parseZai } from "../../../../scripts/price-list/zai.ts";
 import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
 import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, googleTemplateTab, openRouterModels, DEEPSEEK_PRICING, MINIMAX_PRICING, XAI_PRICING, ZAI_PRICING, ZAI_REFERENCE, zaiReference } from "./fixtures.ts";
 import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_US, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel } from "./fixtures.ts";
-import { ALIBABA_PRICING, MISTRAL_LARGE_URL, MISTRAL_PAGES, MISTRAL_SMALL_URL, MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER, MOONSHOT_SOURCE, mistralPage, mistralPrices, moonshotPage } from "./fixtures.ts";
+import { ALIBABA_CACHE, ALIBABA_PRICING, MISTRAL_LARGE_URL, MISTRAL_PAGES, MISTRAL_SMALL_URL, MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER, MOONSHOT_SOURCE, mistralPage, mistralPrices, moonshotPage } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -795,7 +796,7 @@ describe("mistral", () => {
 });
 
 describe("alibaba", () => {
-  const parsed = parseAlibaba(ALIBABA_PRICING);
+  const parsed = parseAlibaba(ALIBABA_PRICING, ALIBABA_CACHE);
 
   test("the International scope of the Singapore tab is the default region, with the prompt sizes of spanning rows as limits", () => {
     expect(amount(parsed, { model: "qwen3.7-plus", kind: "input", tier: "standard", prompt_up_to: 256_000 })).toBe(0.4);
@@ -804,23 +805,39 @@ describe("alibaba", () => {
     expect(amount(parsed, { model: "qwen4-35b-a3b", kind: "input", tier: "standard" })).toBe(0.06);
   });
 
-  test("the scope United States is the us region, and every other region and scope is skipped", () => {
+  test("the scope the Virginia tab calls United States or Virginia is the us region, and every other region and scope is skipped", () => {
     expect(amount(parsed, { model: "qwen3.8-max", kind: "input", tier: "standard", prompt_up_to: 1_000_000, region: "us" })).toBe(2);
-    expect(parsed.listed.filter((l) => l.key.region === "us").map((l) => l.key.model)).toEqual(["qwen3.8-max", "qwen3.8-max"]);
+    expect(parsed.listed.filter((l) => l.key.region === "us").map((l) => l.key.model)).toEqual(["qwen3.8-max", "qwen3.8-max", "qwen4-max", "qwen4-max"]);
+    expect(amount(parsed, { model: "qwen4-max", kind: "output", tier: "standard", prompt_up_to: 1_000_000, region: "us" })).toBe(4.5);
     for (const skipped of [
       { model: "qwen3.7-plus (Singapore, Global)", reason: "a row has no value for this scope" },
-      { model: "qwen4-max (United States (Virginia), Virginia)", reason: "a row has no value for this scope" },
       { model: "China (Beijing)", reason: "a row has no value for this region" },
     ]) expect(parsed.skipped).toContainEqual(skipped);
-    expect(modelsOf(parsed)).not.toContain("qwen4-max");
   });
 
-  test("a batch or cache price is read only where the page states it for the model", () => {
+  test("another scope of the Virginia tab, however close its name, is skipped", () => {
+    const other = parseAlibaba(ALIBABA_PRICING.replace("<td>Virginia</td>", "<td>Virginia Global</td>"), ALIBABA_CACHE);
+    expect(modelsOf(other)).not.toContain("qwen4-max");
+    expect(other.skipped).toContainEqual({ model: "qwen4-max (United States (Virginia), Virginia Global)", reason: "a row has no value for this scope" });
+  });
+
+  test("a batch price, and a cache price of the pricing page, are read only where it states them for the model", () => {
     expect(amount(parsed, { model: "qwen3.7-flash", kind: "output", tier: "batch", prompt_up_to: 32_000 })).toBe(0.065);
     expect([...new Set(parsed.listed.filter((l) => l.key.tier === "batch").map((l) => l.key.model))]).toEqual(["qwen3.7-flash"]);
     expect(amount(parsed, { model: "qwen3.8-omni-flash", kind: "cache_read", tier: "standard" })).toBe(0.016);
     expect(amount(parsed, { model: "kimi-k3.1-pro", kind: "cache_read", tier: "standard" })).toBe(0.2);
-    expect(parsed.listed.filter((l) => l.key.kind === "cache_read")).toHaveLength(2);
+  });
+
+  test("other cached input has the price the context cache page states, once for each input price but a batch one", () => {
+    expect(amount(parsed, { model: "glm-5.3", kind: "cache_read", tier: "standard" })).toBe(0.28);
+    expect(amount(parsed, { model: "deepseek-v4.1-flash", kind: "cache_read", tier: "off_peak" })).toBe(0.003);
+    expect(amount(parsed, { model: "deepseek-v4.1-flash", kind: "cache_read", tier: "peak" })).toBe(0.006);
+    expect([...new Set(parsed.listed.filter((l) => l.key.kind === "cache_read").map((l) => l.key.model))].sort()).toEqual(["deepseek-v4.1-flash", "glm-5.3", "kimi-k3.1-pro", "qwen3.8-omni-flash"]);
+    expect(parsed.skipped).toContainEqual({ model: "qwen4-max (cached input, us)", reason: "the context cache page does not state the model's exact price" });
+    expect(parsed.skipped).toContainEqual({ model: "qwen-plus-2025-01-25 (cached input)", reason: "the context cache page does not list the model" });
+    const inTiers = parseAlibaba(ALIBABA_PRICING, ALIBABA_CACHE.replace("Qwen Plus: qwen3.7-plus, qwen3.6-plus", "Qwen Plus: qwen3.6-plus"));
+    expect(amount(inTiers, { model: "qwen3.7-plus", kind: "cache_read", tier: "standard", prompt_up_to: 256_000 })).toBe(0.08);
+    expect(amount(inTiers, { model: "qwen3.7-plus", kind: "cache_read", tier: "standard", prompt_over: 256_000, prompt_up_to: 1_000_000 })).toBe(0.24);
   });
 
   test("peak and off-peak prices are tiers of their own", () => {
@@ -852,7 +869,54 @@ describe("alibaba", () => {
     ] as const) {
       const changed = ALIBABA_PRICING.replace(from, () => to);
       expect(changed).not.toBe(ALIBABA_PRICING);
-      expect(() => parseAlibaba(changed)).toThrow(why);
+      expect(() => parseAlibaba(changed, ALIBABA_CACHE)).toThrow(why);
+    }
+  });
+});
+
+describe("alibaba's context cache page", () => {
+  const priceOf = parseContextCache(ALIBABA_CACHE);
+
+  test("one mode, or two that agree, gives a price; two that differ give none", () => {
+    expect(priceOf("qwen3.6-plus", null)).toEqual({ price: { share: 0.1 } });
+    expect(priceOf("kimi-k2.7-code", null)).toEqual({ price: { share: 0.2 } });
+    expect(priceOf("deepseek-v4-flash-0731", null)).toEqual({ price: { share: 0.1 } });
+    expect(priceOf("deepseek-v4.1-flash", null)).toEqual({ price: { off_peak: 0.003, peak: 0.006 } });
+    expect(priceOf("qwen3.7-plus", null)).toEqual({ reason: "it costs 20% of the input price with the implicit cache and 10% of the input price with the explicit one, and a run does not say which it used" });
+    const agreeing = parseContextCache(ALIBABA_CACHE.replace("- <strong>Cache hit</strong>: Billed at 10%", "- <strong>Cache hit</strong>: Billed at 20%"));
+    expect(agreeing("qwen3.7-plus", null)).toEqual({ price: { share: 0.2 } });
+  });
+
+  test("a price holds in its own scope", () => {
+    expect(priceOf("kimi-k3", "us")).toEqual({ price: { share: 0.1 } });
+    expect(priceOf("kimi-k3", null)).toHaveProperty("reason");
+    expect(priceOf("glm-5.4", null)).toEqual({ price: { share: 0.2 } });
+    expect(priceOf("glm-5.4", "us")).toEqual({ price: { share: 0.25 } });
+    for (const model of ["glm-5.1", "kimi-k2.5", "qwen3.6-plus"]) expect(priceOf(model, "us")).toEqual({ reason: "the context cache page does not list the model" });
+    expect(priceOf("qwen-doc-turbo", null)).toEqual({ reason: "the context cache page does not list the model" });
+  });
+
+  test("a price the page only calls different, or gives as a rounded share, is not known", () => {
+    const reason = "the context cache page does not state the model's exact price";
+    for (const model of ["qwen4-35b-a3b", "glm-5.1", "qwen3.8-omni-flash"]) expect(priceOf(model, null)).toEqual({ reason });
+    expect(priceOf("qwen3.8-max", "us")).toEqual({ reason });
+  });
+
+  test("a changed wording throws", () => {
+    for (const [from, to, why] of [
+      ["### Billing <", "### Prices <", /the heading "Billing" is gone/],
+      ["## Explicit Cache <", "## Manual Cache <", /the heading "Explicit Cache" is gone/],
+      ["Billed at 10% of", "Billed at a tenth of", /no general explicit price/],
+      ["Models other than deepseek-v4.1-flash, ", "Every model but deepseek-v4.1-flash, ", /cannot read a model id/],
+      ["and the US deployment scope in US (Virginia)", "and elsewhere", /unknown clause on GLM's prices/],
+      ["is billed at a fixed unit price, which is", "costs", /unknown implicit price/],
+      ["but the cache hit price is not 10%", "and the cache hit price is about 10%", /unknown explicit price/],
+      ["United States service deployment scope:", "American service deployment scope:", /lists no model for the scope United States/],
+      ["Kimi: kimi-k2.5", "Kimi kimi-k2.5", /unknown line in the models/],
+    ] as const) {
+      const changed = ALIBABA_CACHE.replace(from, () => to);
+      expect(changed).not.toBe(ALIBABA_CACHE);
+      expect(() => parseContextCache(changed)).toThrow(why);
     }
   });
 });
@@ -865,7 +929,34 @@ describe("moonshot", () => {
     expect(amount(parsed, { model: "kimi-k3", kind: "cache_write", cache_ttl: "5m", tier: "standard" })).toBe(3);
     expect(amount(parsed, { model: "kimi-k3", kind: "cache_write", cache_ttl: "1h", tier: "standard" })).toBe(6);
     expect(amount(parsed, { model: "kimi-k2.6", kind: "cache_read", tier: "standard" })).toBe(0.16);
-    expect(parsed.listed).toHaveLength(8);
+    expect(parsed.listed.filter((l) => l.key.tier === "standard")).toHaveLength(8);
+  });
+
+  test("the models the page names have batch prices at the stated share of every standard one", () => {
+    const parsed = parseMoonshot(MOONSHOT_PRICING);
+    const batch = parsed.listed.filter((l) => l.key.tier === "batch");
+    expect(batch.map((l) => [l.key.model, l.key.kind, l.key.cache_ttl, l.steps[0]!.amount])).toEqual([
+      ["kimi-k3", "input", null, 1.8],
+      ["kimi-k3", "output", null, 9],
+      ["kimi-k3", "cache_read", null, 0.18],
+      ["kimi-k3", "cache_write", "5m", 1.8],
+      ["kimi-k3", "cache_write", "1h", 3.6],
+    ]);
+    expect(parsed.skipped).toEqual([]);
+  });
+
+  test("a batch sentence in another form, or none, gives no batch price and says so", () => {
+    for (const [from, to] of [
+      ["billed at 60% of the standard price", "billed at up to 60% of the standard price"],
+      ["_jsx(_components.code,{children:`kimi-k3`})", "_jsx(_components.code,{children:name})"],
+      ["children:`Batch API Inference`", "children:`Batch`"],
+    ] as const) {
+      const changed = MOONSHOT_SOURCE.replace(from, () => to);
+      expect(changed).not.toBe(MOONSHOT_SOURCE);
+      const parsed = parseMoonshot(moonshotPage(changed));
+      expect(parsed.listed).toHaveLength(8);
+      expect(parsed.skipped).toEqual([{ model: "the batch prices", reason: "the page does not state them in the form we know" }]);
+    }
   });
 
   test("a changed shape, or a value that is code, throws", () => {
@@ -876,7 +967,7 @@ describe("moonshot", () => {
       ["`$3.00 / MTok`,", "", /does not fit the 6 columns/],
       ["`5m writes`", "`30m writes`", /unknown table shape/],
       ["{title:`Output`},{title:`Cached Input`}", "{title:`Output`},{title:`Unit`}", /lacks a column/],
-      ["children:`kimi-k3`", "children:`Kimi K3`", /cannot read a model id/],
+      ["quickstart`,children:`kimi-k3`", "quickstart`,children:`Kimi K3`", /cannot read a model id/],
       ["rows:[[`kimi-k2.6`", "data:[[`kimi-k2.6`", /no columns or no rows/],
     ] as const) expect(() => parseMoonshot(moonshotPage(MOONSHOT_SOURCE.replace(from, () => to)))).toThrow(why);
     expect(() => parseMoonshot("<html>moved</html>")).toThrow(/no price table/);
@@ -884,7 +975,7 @@ describe("moonshot", () => {
 
   test("the older form of the page gives the same prices, and another unit throws", () => {
     const parsed = parseMoonshot(MOONSHOT_PRICING_SEPTEMBER);
-    const k3 = (from: ParsedVendor) => from.listed.filter((l) => l.key.model === "kimi-k3");
+    const k3 = (from: ParsedVendor) => from.listed.filter((l) => l.key.model === "kimi-k3" && l.key.tier === "standard");
     expect(k3(parsed)).toEqual(k3(parseMoonshot(MOONSHOT_PRICING)));
     expect(amount(parsed, { model: "kimi-k2.6", kind: "input", tier: "standard" })).toBe(0.8);
     expect(amount(parsed, { model: "kimi-k2.6", kind: "cache_read", tier: "standard" })).toBe(0.16);

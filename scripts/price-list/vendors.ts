@@ -1,5 +1,6 @@
 // The vendors of the price list, one line each: add a vendor here and to the workflow's `accept` options
 // (docs/contributing/PRICE_LIST.md, "Add a vendor"). Kept in order of name, so two branches rarely add at one place.
+import { CACHE_URL as ALIBABA_CACHE_URL } from "./alibaba-cache.ts";
 import { PRICING_URL as ALIBABA_URL, parseAlibaba } from "./alibaba.ts";
 import { DEPRECATIONS_URL, PRICING_URL as ANTHROPIC_URL, parseAnthropic } from "./anthropic.ts";
 import { CATALOG_URL as CEREBRAS_URL, readCerebras } from "./cerebras.ts";
@@ -38,7 +39,7 @@ function fromPages<const Urls extends readonly [string, ...string[]]>(urls: Urls
 }
 
 export const VENDOR_SOURCES = {
-  alibaba: fromPages([ALIBABA_URL], parseAlibaba),
+  alibaba: fromPages([ALIBABA_URL, ALIBABA_CACHE_URL], parseAlibaba),
   anthropic: fromPages([ANTHROPIC_URL, DEPRECATIONS_URL], parseAnthropic, { archived: true }),
   cerebras: { url: CEREBRAS_URL, read: readCerebras, archived: false },
   deepinfra: fromPages([DEEPINFRA_URL], (text) => parseDeepInfra(text)),

@@ -1,7 +1,7 @@
 // Moonshot's (Kimi's) pricing page (HTML): its tables are the arguments of a component, inside the compiled source the
 // page carries as a JSON string. The markdown copy of the page has the tables empty. The arguments are read as data,
 // by a grammar of literals only: nothing of the page is run, and anything else in them throws.
-import { parseDollars } from "./amounts.ts";
+import { parseDollars, round } from "./amounts.ts";
 import { Collector, type Key, type ParsedVendor } from "./types.ts";
 
 export const PRICING_URL = "https://platform.kimi.ai/docs/pricing/chat";
@@ -118,6 +118,23 @@ function readTable(source: string, start: number): Table {
   };
 }
 
+const BATCH_HEAD = "children:`Batch API Inference`";
+const PARAGRAPH = "_jsxs(_components.p,";
+
+/** The models the page names as priced in batch at a share of their standard price; null when it says so in no form we know. */
+function batchShare(source: string): { models: string[]; share: number } | null {
+  const start = source.lastIndexOf(PARAGRAPH, source.indexOf(BATCH_HEAD));
+  if (!source.includes(BATCH_HEAD) || start < 0) return null;
+  let text: Literal;
+  try {
+    text = readLiteral(source, start).value;
+  } catch {
+    return null;
+  }
+  const m = /^Batch API Inference: ([a-z0-9][a-z0-9., -]*) support batch inference for large-scale tasks that do not require real-time responses, billed at (\d+)% of the standard price\.$/.exec(String(text));
+  return m && { models: m[1]!.split(/,? and |, /), share: Number(m[2]) / 100 };
+}
+
 function columnsOf(headers: readonly string[]): Partial<Record<Column, number>> {
   const at: Partial<Record<Column, number>> = {};
   for (const [i, header] of headers.entries()) {
@@ -151,8 +168,20 @@ function addTable(out: Collector, { headers, rows }: Table): void {
 
 export function parseMoonshot(html: string): ParsedVendor {
   const out = new Collector();
+  const batches: NonNullable<ReturnType<typeof batchShare>>[] = [];
   for (const source of compiledSources(html)) {
+    const batch = batchShare(source);
+    if (batch) batches.push(batch);
     for (let at = source.indexOf(TABLE_CALL); at >= 0; at = source.indexOf(TABLE_CALL, at + 1)) addTable(out, readTable(source, at + TABLE_CALL.length));
+  }
+  if (batches.length === 0) out.skip("the batch prices", "the page does not state them in the form we know");
+  const { listed } = out.result();
+  for (const { models, share } of batches) {
+    for (const model of models) {
+      const standard = listed.filter(({ key }) => key.model === model);
+      if (standard.length === 0) out.skip(`${model} (batch)`, "the page gives it no standard price");
+      for (const { key, steps } of standard) out.add({ ...key, tier: "batch" }, steps.map((step) => ({ ...step, amount: round(step.amount * share) })));
+    }
   }
   return out.result();
 }

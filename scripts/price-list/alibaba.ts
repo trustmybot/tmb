@@ -1,19 +1,21 @@
 // Alibaba Cloud Model Studio's pricing page (markdown with HTML tables): the text generation sections, Qwen and
 // third-party, each with a tab per region. Read are the Singapore tab's International scope, the default of the
-// international service, and what the Virginia tab lists for the scope United States. A price list row has no value
-// for the other regions and scopes.
+// international service, and what the Virginia tab lists for its own scope, which it calls United States or Virginia.
+// A price list row has no value for the other regions and scopes. Few models have a cached input price there: the
+// others' comes from the page on context caching.
+import { parseContextCache } from "./alibaba-cache.ts";
 import { parseDollars, round } from "./amounts.ts";
 import { cellText, readTable } from "./markdown.ts";
-import { Collector, type Key, type ParsedVendor } from "./types.ts";
+import { Collector, type Key, type Listed, type ParsedVendor, type Skipped } from "./types.ts";
 
 export const PRICING_URL = "https://www.alibabacloud.com/help/en/model-studio/model-pricing.md";
 
 const SECTIONS = ["Text Generation - Qwen", "Text Generation-Qwen-Open Source Edition", "Text Generation-Third-Party Models"];
 const DEFAULT_TAB = "Singapore";
-/** The scope read in each tab, and its region in a row. */
-const SCOPE_OF_TAB: Record<string, { scope: string; region: Key["region"] }> = {
-  [DEFAULT_TAB]: { scope: "International", region: null },
-  "United States (Virginia)": { scope: "United States", region: "us" },
+/** What each tab calls the scope that is read, and its region in a row. */
+const SCOPE_OF_TAB: Record<string, { scopes: readonly string[]; region: Key["region"] }> = {
+  [DEFAULT_TAB]: { scopes: ["International"], region: null },
+  "United States (Virginia)": { scopes: ["United States", "Virginia"], region: "us" },
 };
 
 const INPUT = "input unit price (per million tokens)";
@@ -168,7 +170,38 @@ function addRow(out: Collector, row: readonly string[], at: Partial<Record<Colum
   return null;
 }
 
-export function parseAlibaba(text: string): ParsedVendor {
+/** The cached input prices the pricing page leaves out, one for each input price, and the models without one and why. */
+function cachedInput(listed: readonly Listed[], contextCache: string): { listed: Listed[]; skipped: Skipped[] } {
+  const priceOf = parseContextCache(contextCache);
+  const idOf = ({ model, region }: Key): string => `${model} (cached input${region === null ? "" : `, ${region}`})`;
+  const hasOwn = new Set(listed.filter(({ key }) => key.kind === "cache_read").map(({ key }) => idOf(key)));
+  const added: Listed[] = [];
+  const reasons = new Map<string, string>();
+  // A batch request has no cache discount.
+  for (const { key, steps } of listed) {
+    if (key.kind !== "input" || key.tier === "batch" || hasOwn.has(idOf(key))) continue;
+    const cached = priceOf(key.model, key.region);
+    if ("reason" in cached) {
+      reasons.set(idOf(key), cached.reason);
+      continue;
+    }
+    const amountOf = (input: number): number => {
+      if ("share" in cached.price) return round(input * cached.price.share);
+      if (key.tier !== "peak" && key.tier !== "off_peak") throw new Error(`${key.model}: its cached input has a price by the hour, and its input has not`);
+      return cached.price[key.tier];
+    };
+    added.push({ key: { ...key, kind: "cache_read" }, steps: steps.map((step) => ({ ...step, amount: amountOf(step.amount) })) });
+  }
+  return { listed: added, skipped: [...reasons].map(([model, reason]) => ({ model, reason })) };
+}
+
+export function parseAlibaba(pricing: string, contextCache: string): ParsedVendor {
+  const parsed = parsePricing(pricing);
+  const cached = cachedInput(parsed.listed, contextCache);
+  return { listed: [...parsed.listed, ...cached.listed], skipped: [...parsed.skipped, ...cached.skipped] };
+}
+
+function parsePricing(text: string): ParsedVendor {
   const lines = text.split("\n");
   const out = new Collector();
   const skipped = new Set<string>();
@@ -221,14 +254,14 @@ export function parseAlibaba(text: string): ParsedVendor {
     }
     for (const row of table.rows) {
       const scope = linesOf(row[at.scope!]!).join(" ");
-      if (scope === read.scope) {
+      if (read.scopes.includes(scope)) {
         const model = addRow(out, row, at, read.region);
         if (model !== null) pricedByMode.add(model);
         if (tab === DEFAULT_TAB) seen.add(section);
       } else skipOnce(`${readModel(row[at.model!]!).model} (${tab}, ${scope})`, "a row has no value for this scope");
     }
   }
-  for (const name of SECTIONS) if (!seen.has(name)) throw new Error(`no ${SCOPE_OF_TAB[DEFAULT_TAB]!.scope} price under "${name}"`);
+  for (const name of SECTIONS) if (!seen.has(name)) throw new Error(`no ${SCOPE_OF_TAB[DEFAULT_TAB]!.scopes[0]} price under "${name}"`);
   for (const model of pricedByMode) out.skip(model, "its output price depends on the thinking mode, which a row cannot say");
   // Such a model can have one price for its smaller prompts: alone, that would pass for the price of them all.
   const { listed, ...rest } = out.result();
