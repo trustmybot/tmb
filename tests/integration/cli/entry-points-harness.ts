@@ -24,6 +24,7 @@ export const TOOLS = [
   "issue_get",
   "issue_update",
   "issue_note",
+  "issue_answer_edits",
   "issue_search",
   "issue_history",
   "issue_form_list",

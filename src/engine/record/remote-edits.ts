@@ -51,6 +51,10 @@ export type RemoteEdit = {
   /** Stands for `theirs`, for the user's answer. */
   token: string;
   state: RemoteEditState;
+  /** Of a `kept` row, why the user's text was not put back on the remote at the last try; null before one, and in any other state. */
+  why: string | null;
+  /** Whether the remote refused the user's text for good, so it is not sent again before they answer anew or the setting changes. */
+  isRefused: boolean;
   /** The remote's time of the item when it showed this text. */
   remoteUpdatedAt: string | null;
   createdAt: string;
@@ -73,6 +77,8 @@ type RemoteEditRow = AttributionColumns & {
   sure: number | null;
   token: string;
   state: RemoteEditState;
+  why: string | null;
+  refused: number | null;
   remote_updated_at: string | null;
   created_at: string;
   updated_at: string;
@@ -89,6 +95,8 @@ const toRemoteEdit = (row: RemoteEditRow): RemoteEdit => ({
   sure: row.sure === null ? null : row.sure === 1,
   token: row.token,
   state: row.state,
+  why: row.why,
+  isRefused: row.refused === 1,
   remoteUpdatedAt: row.remote_updated_at,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -96,6 +104,11 @@ const toRemoteEdit = (row: RemoteEditRow): RemoteEdit => ({
 
 const LIVE = `state IN (${LIVE_REMOTE_EDIT_STATES.map((state) => `'${state}'`).join(", ")})`;
 const NO_ANSWER = { editors: null, sure: null } as const;
+/** What was said of a try to put the user's text back, over once another text or answer stands. */
+const NOT_TRIED = { why: null, refused: null } as const;
+
+/** The user's answer to an edit: whose text stays. */
+export type RemoteEditAnswer = "remote" | "mine";
 
 export class RemoteEditRepository {
   constructor(private readonly log: EventLog) {}
@@ -118,7 +131,7 @@ export class RemoteEditRepository {
       if (isKnown) return true;
       const text = { theirs, ...attribution, token, remote_updated_at: remoteUpdatedAt };
       if (live === null) this.log.create(actor, "remote_edit", { issue_id: owner.issueId ?? null, comment_id: owner.commentId ?? null, field, ...text, state: "checking" });
-      else this.log.update(actor, "remote_edit", live.id, { ...text, ...NO_ANSWER, ...(live.state === "kept" ? { state: "checking" } : {}) });
+      else this.log.update(actor, "remote_edit", live.id, { ...text, ...NO_ANSWER, ...(live.state === "kept" ? { state: "checking", ...NOT_TRIED } : {}) });
       return true;
     });
   }
@@ -141,15 +154,47 @@ export class RemoteEditRepository {
     });
   }
 
+  /** Settles a row as the user answered: the remote's text is `taken`, or their own `kept`. `said` are their words, where an agent passed them on; the event keeps them. */
+  answer(actor: Actor, id: string, keep: RemoteEditAnswer, said?: string): void {
+    this.log.update(actor, "remote_edit", id, { state: keep === "remote" ? "taken" : "kept", ...NOT_TRIED, ...(said === undefined ? {} : { said }) });
+  }
+
+  /** Says why the user's text of a `kept` row was not put back; `isRefused` where the remote refused it for good. Writes nothing the row says already. */
+  noteUnsent(actor: Actor, { id, token }: Pick<RemoteEdit, "id" | "token">, why: string | null, isRefused = false): void {
+    this.log.transaction(() => {
+      const now = this.get(id);
+      if (now === null || now.state !== "kept" || now.token !== token || (now.why === why && now.isRefused === isRefused)) return;
+      this.log.update(actor, "remote_edit", id, { why, refused: isRefused });
+    });
+  }
+
   get(id: string): RemoteEdit | null {
     const row = this.log.db.query("SELECT * FROM remote_edits WHERE id = ?").get(id) as RemoteEditRow | null;
     return row === null ? null : toRemoteEdit(row);
+  }
+
+  /** Whether the edit of this token was the text's last, and is over as the remote shows the record's text again. */
+  isPutBack(owner: TextOwner, field: TextField, token: string | null): boolean {
+    const newest = this.newestOf(owner, field);
+    return newest?.state === "gone" && newest.token === token;
   }
 
   /** The live row of a text; null when it has none. */
   liveOf(owner: TextOwner, field: TextField): RemoteEdit | null {
     const newest = this.newestOf(owner, field);
     return newest !== null && isLive(newest) ? newest : null;
+  }
+
+  /** The live rows of an issue and its comments, or of a pull request's comments, the oldest first. */
+  on(place: { issueId: string } | { pullRequestId: string }): RemoteEdit[] {
+    const [where, id] = "issueId" in place ? ["coalesce(remote_edits.issue_id, comments.issue_id)", place.issueId] : ["comments.pull_request_id", place.pullRequestId];
+    const rows = this.log.db.query(`SELECT remote_edits.* FROM remote_edits LEFT JOIN comments ON comments.id = remote_edits.comment_id WHERE remote_edits.${LIVE} AND ${where} = ? ORDER BY remote_edits.id`).all(id) as RemoteEditRow[];
+    return rows.map(toRemoteEdit);
+  }
+
+  /** Every row in one of the live states, the oldest first. */
+  inState(state: (typeof LIVE_REMOTE_EDIT_STATES)[number]): RemoteEdit[] {
+    return (this.log.db.query("SELECT * FROM remote_edits WHERE state = ? ORDER BY id").all(state) as RemoteEditRow[]).map(toRemoteEdit);
   }
 
   /** The live rows of a repo, by its `repos` row, whose editors the remote is still to be asked for, the oldest first; not those of an item gone from it. */
@@ -172,6 +217,9 @@ export class RemoteEditRepository {
     return row === null ? null : toRemoteEdit(row);
   }
 }
+
+/** Whether an edit waits for the user: the remote said of its text who made it, and nobody answered. */
+export const isOpenEdit = ({ state, editors }: Pick<RemoteEdit, "state" | "editors">): boolean => state === "open" && editors !== null;
 
 const isLive = ({ state }: { state: RemoteEditState }): boolean => (LIVE_REMOTE_EDIT_STATES as readonly RemoteEditState[]).includes(state);
 /** Whether a row ended as the remote says its text was never edited, so the same text is no news. */

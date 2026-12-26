@@ -60,11 +60,12 @@ export * from "./withhold.ts";
 export * from "./dry-run.ts";
 export { oldTasksInReview, ownsBranch } from "./old-tasks.ts";
 
-export { closeIssuesIfDone, issuesNoLongerKeptOpen, pendingIssueClose } from "./issue-close.ts";
+export { closeIssuesIfDone, isCloseDue, issuesNoLongerKeptOpen, pendingIssueClose } from "./issue-close.ts";
 export { followBody } from "./mirrored-issue.ts";
-export { isMovedTo, isSameBody, keepsText, loginsOfText, loginsOnIssue, mergeOnto, sentBody, userLogins } from "./mirrored-issue.ts";
+export { heldByEdit, isMovedTo, isSameBody, keepsText, loginsOfText, loginsOnIssue, mergeOnto, sentBody, takeEdit, userLogins } from "./mirrored-issue.ts";
 export { type PostKind, postsNotSent } from "./fields-sent.ts";
 export { askedSinceLeft, dropPostsNotNamed, issuesLeft, OPENED_WITHOUT, postCounts, writtenOut } from "./pending-posts.ts";
 export { MERGED_FIELDS } from "./value-merge.ts";
-export { sendPendingChanges, shownPending } from "./pending-changes.ts";
+export { type AnsweredRemoteEdit, issueAnswerEdits, keptTextBlocked, type ListedRemoteEdit, listRemoteEdits, REMOTE_EDITS_NOTE, type RemoteEditAnswers, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit } from "./remote-edits.ts";
+export { meetEdits, sendPendingChanges, shownPending } from "./pending-changes.ts";
 export { type ListedPendingChange, listPending, listPosts, type PendingItem, type PendingPostItem } from "./pending-list.ts";

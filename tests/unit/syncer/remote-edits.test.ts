@@ -163,7 +163,7 @@ describe("somebody else's edit", () => {
     await syncLater();
     expect(github.edits).toHaveLength(sent);
     expect(github.issues[0]!.body).toBe("First words\n\nTheirs");
-    expect(store.pendingChanges.outstanding(String(id))).toMatchObject([{ field: "body", value: "Before\n\nFirst words", state: "waiting", why: expect.stringContaining("GitHub holds another body") }]);
+    expect(store.pendingChanges.outstanding(String(id))).toMatchObject([{ field: "body", value: "Before\n\nFirst words", state: "conflict", theirs: { value: "First words\n\nTheirs", changedBy: "ann" } }]);
     await tool("issue_update", { id, title: "New title" });
     expect(github.issues[0]!.title).toBe("New title");
 

@@ -85,7 +85,7 @@ test("the text in force ends the row, whatever its attribution line; what the us
   const again = remoteEdits.liveOf(owner, "body")!;
   expect(again.id).not.toBe(id);
   remoteEdits.judge(SYNCER, again, { state: "open", editors: [], sure: false });
-  logOf(store).update(HUMAN, "remote_edit", again.id, { state: "kept" });
+  remoteEdits.answer(HUMAN, again.id, "mine");
   arrive(store, owner, "Theirs");
   expect(remoteEdits.get(again.id)!.state).toBe("kept");
   arrive(store, owner, "Theirs, later");
@@ -107,6 +107,34 @@ test("a text found to be no edit is not noted again, and one on an item gone fro
   expect(remoteEdits.toAsk(repoId)).toHaveLength(1);
   store.mirror.updateMirrored(SYNCER, "issue", owner.issueId, { remote_gone_at: AT });
   expect(remoteEdits.toAsk(repoId)).toEqual([]);
+});
+
+test("the user's answer settles the row, with their words on its event alone; why a kept text was not sent is noted once and ends with the next answer", () => {
+  store = openTestStore();
+  const { remoteEdits } = store;
+  const owner = mirroredIssue(store);
+  arrive(store, owner, "Theirs");
+  arrive(store, owner, "Their title", "title");
+  const [body, title] = [remoteEdits.liveOf(owner, "body")!, remoteEdits.liveOf(owner, "title")!];
+  remoteEdits.noteUnsent(SYNCER, body, "it is not answered");
+  expect(remoteEdits.get(body.id)!.why).toBeNull();
+  for (const edit of [body, title]) remoteEdits.judge(SYNCER, edit, { state: "open", editors: [], sure: false });
+  remoteEdits.answer(PLANNER, body.id, "mine", "Keep my text");
+  expect(store.history(body.id).at(-1)).toMatchObject({ actor: PLANNER, data: { state: "kept", said: "Keep my text" } });
+  expect(remoteEdits.inState("kept").map(({ id }) => id)).toEqual([body.id]);
+  expect(remoteEdits.inState("open").map(({ id }) => id)).toEqual([title.id]);
+  expect(remoteEdits.on(owner).map(({ id }) => id)).toEqual([body.id, title.id]);
+
+  for (let round = 0; round < 2; round += 1) remoteEdits.noteUnsent(SYNCER, body, "GitHub refused it", true);
+  remoteEdits.noteUnsent(SYNCER, { id: body.id, token: title.token }, "another text");
+  expect(remoteEdits.get(body.id)).toMatchObject({ why: "GitHub refused it", isRefused: true });
+  expect(store.history(body.id).filter(({ data }) => "why" in data && data.why !== null)).toHaveLength(1);
+  remoteEdits.answer(HUMAN, body.id, "mine");
+  expect(remoteEdits.get(body.id)).toMatchObject({ state: "kept", why: null, isRefused: false });
+  remoteEdits.answer(HUMAN, title.id, "remote");
+  expect(remoteEdits.get(title.id)!.state).toBe("taken");
+  expect(remoteEdits.isPutBack(owner, "title", title.token)).toBe(false);
+  expectRebuildEqual(store);
 });
 
 test("a state outside the list, a second live row and a row on nothing are refused", () => {

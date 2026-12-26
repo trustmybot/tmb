@@ -8,6 +8,10 @@ export const BIDIRECTIONAL_FIELDS = ["type", "labels", "assignees", "priority"] 
 /** What of the local record `sync.issues.push` lets tmb post on the remote. */
 export type PostKind = Exclude<IssueSyncPush, "fields">;
 
+/** The user's own text, put back over somebody else's edit: the direction alone lets tmb send it. */
+const KEPT_TEXTS = "kept texts";
+type Sending = IssueSyncPush | typeof KEPT_TEXTS;
+
 /** What `sync` says of the issues once it is on, also while it is off. */
 const issuesOnceOn = ({ sync }: Settings) => syncOf({ sync: sync === null ? null : { ...sync, enabled: true } }).issues;
 
@@ -25,9 +29,10 @@ export function kindLeft(settings: Settings, repo: string | null, kind: PostKind
  * what to change is named in its own table, so no other repo changes with it. `named` names the repo beside a workspace's value too, for a
  * refusal that speaks of two repos.
  */
-function notPushed(settings: Settings, repo: string | null, kind: IssueSyncPush, named = false): { why: string; needs: string } | null {
+function notPushed(settings: Settings, repo: string | null, kind: Sending, named = false): { why: string; needs: string } | null {
   // tmb does no work in an exempt repo, though the workspace's settings are the ones in force there.
-  if (kind !== "fields" && repo !== null && settings.repos?.[repo]?.exempt === true) return { why: `while the repo ${repo} is exempt`, needs: `exempt = false and a base_branch for the repo ${repo}` };
+  const isPost = kind !== "fields" && kind !== KEPT_TEXTS;
+  if (isPost && repo !== null && settings.repos?.[repo]?.exempt === true) return { why: `while the repo ${repo} is exempt`, needs: `exempt = false and a base_branch for the repo ${repo}` };
   const inForce = settingsOf(settings, repo);
   // The repo's own values, when they have effect.
   const own = inForce === settings || repo === null ? undefined : settings.repos?.[repo]?.sync;
@@ -35,9 +40,10 @@ function notPushed(settings: Settings, repo: string | null, kind: IssueSyncPush,
   // While sync is off, what the setting says once it is on, so the refusal names all there is to change.
   const { direction, push, enabled } = issuesOnceOn(inForce);
   // A post is only sent once the remote's issues were read, so it can be told from one that is there already.
-  const unread = kind !== "fields" && !enabled;
+  const unread = isPost && !enabled;
   const pull = direction !== "bidirectional";
-  if (!off && !unread && !pull && push.includes(kind)) return null;
+  const isNamedIn = (list: readonly IssueSyncPush[]): boolean => kind === KEPT_TEXTS || list.includes(kind);
+  if (!off && !unread && !pull && isNamedIn(push)) return null;
   const inRepo = (before: string, value: string, isOwn: boolean): string => {
     if (isOwn) return `${before} the repo ${repo}'s ${value}`;
     if (!named) return `${before} ${value}`;
@@ -55,7 +61,7 @@ function notPushed(settings: Settings, repo: string | null, kind: IssueSyncPush,
   // Under pull the push in force is empty; once the direction is set, the workspace's counts again for a repo with none of its own.
   const pushes = own?.issues?.push ?? issuesOnceOn(settings).push;
   const pushed = [...pushes, kind].map((each) => JSON.stringify(each)).join(", ");
-  const needs = [...(off ? ["sync.enabled = true"] : []), ...(unread ? ["sync.issues.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(pushes.includes(kind) ? [] : [`sync.issues.push = [${pushed}]`])];
+  const needs = [...(off ? ["sync.enabled = true"] : []), ...(unread ? ["sync.issues.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(isNamedIn(pushes) ? [] : [`sync.issues.push = [${pushed}]`])];
   const inOwnTable = [own?.enabled, own?.issues?.direction, own?.issues?.push, ...(unread ? [own?.preset, own?.issues?.enabled] : [])].some((value) => value !== undefined);
   return { why, needs: `${[needs.slice(0, -1).join(", "), ...needs.slice(-1)].filter((part) => part !== "").join(" and ")}${inOwnTable ? ` for the repo ${repo}` : ""}` };
 }
@@ -65,6 +71,9 @@ export const fieldsNotSent = (projectDir: string, settings: Settings, own: strin
 
 /** Why tmb does not post this kind of what an issue of `own` holds on `remote`, as `notSent` answers. */
 export const postsNotSent = (projectDir: string, settings: Settings, own: string | null, remote: string, kind: PostKind): NotSent | null => notSent(projectDir, settings, own, remote, kind);
+
+/** Why tmb does not put a text the user kept back on `remote` for an issue or a pull request of `own`, as `notSent` answers. */
+export const textsNotSent = (projectDir: string, settings: Settings, own: string | null, remote: string): NotSent | null => notSent(projectDir, settings, own, remote, KEPT_TEXTS);
 
 /** The remote this kind of an issue of `own` is posted on: the one it is mirrored on, else the one its repo's issues come from. Null when there is none or the settings do not send it there. */
 export function postRemote(projectDir: string, settings: Settings, own: string | null, mirroredOn: string | null, kind: PostKind): string | null {
@@ -81,7 +90,7 @@ type NotSent = { why: string; ways: string };
  * (mustAllow) does. The issue's own settings are a limit no other repo lifts, and the remote is read by the deciding repo's, so what that
  * repo does not send would drift.
  */
-function notSent(projectDir: string, settings: Settings, own: string | null, remote: string, kind: IssueSyncPush): NotSent | null {
+function notSent(projectDir: string, settings: Settings, own: string | null, remote: string, kind: Sending): NotSent | null {
   const { others, decider } = mustAllow(projectDir, settings, own, remote);
   const inForce = settingsOf(settings, own);
   // While the sync of the issue's own repo is off, that alone is said: it holds the write whoever decides.

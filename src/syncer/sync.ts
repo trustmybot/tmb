@@ -51,6 +51,7 @@ import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweCo
 import { followLists } from "./lists.ts";
 import { OldItems } from "./old-items.ts";
 import { remoteClock, signInOnce, takeAnswered } from "./posts.ts";
+import { sendKeptTexts } from "./kept-texts.ts";
 import { remoteEditSettler } from "./remote-edits.ts";
 import { numberInUrl } from "./remote-values.ts";
 import { readDetailsInScope } from "./project-scope.ts";
@@ -608,6 +609,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     if (writer !== undefined && lists.includes("issues") && !lookupHeld && !waiting()) {
       keepWait(await sendPendingChanges(store, remote, writer, clock));
     }
+    if (send !== undefined && !lookupHeld && !waiting()) keepWait(await sendKeptTexts({ store, repo, path, ask, send, folder, clock }));
     // A refused lookup's wait holds the batched ask back too: what it would ask is kept as missed.
     const askLater = !lookupHeld ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
     // One missed before that is open and not passed is read in its turn below, so a failed batched ask makes no rush of them.

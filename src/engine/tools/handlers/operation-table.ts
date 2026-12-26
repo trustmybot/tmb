@@ -22,6 +22,7 @@ import { loadedCodeGraph, type ToolGroup } from "../../graph/index.ts";
 import type { InputSchema } from "../input.ts";
 import * as op from "./operations.ts";
 import * as questions from "./questions.ts";
+import * as remoteEdits from "./remote-edits.ts";
 import * as review from "./reviews.ts";
 import * as sessionMessages from "./session-message.ts";
 import * as reviewInputs from "./review-inputs.ts";
@@ -139,6 +140,15 @@ const DEFINITIONS = {
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: true },
     alwaysLoad: true,
+  },
+  issue_answer_edits: {
+    title: "Pass on the user's answer to edits of their texts",
+    permission: "issue.update",
+    description:
+      "Settle edits somebody else made on GitHub of the user's own texts, as issue_get's remote_edits lists them: remote takes GitHub's text into the record; mine keeps the user's, which the next sync puts back on GitHub, public there, where sync.issues.direction is bidirectional. Use it when the user answered in chat which text stays, for one edit or many. Pass their words in said: the planner never answers on its own judgment, and any other role is refused. Each answer is settled by itself, and a token that is out of date is refused with the newer text.",
+    inputSchema: remoteEdits.issueAnswerEditsSchema,
+    run: remoteEdits.issueAnswerEdits,
+    annotations: { readOnlyHint: false, openWorldHint: true },
   },
   issue_search: {
     title: "Search issues",

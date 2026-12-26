@@ -118,7 +118,7 @@ const PENDING_CHANGE_FIELDS = ["value", "base", "base_updated_at", "asked_at", "
 const PENDING_POST_FIELDS = ["state", "why", "sending_until", "sent"] as const;
 
 /** What an event may set of an edit on the remote; `editors` is JSON text. */
-const REMOTE_EDIT_FIELDS = ["theirs", ...ATTRIBUTION_COLUMNS, "editors", "sure", "token", "state", "remote_updated_at"] as const;
+const REMOTE_EDIT_FIELDS = ["theirs", ...ATTRIBUTION_COLUMNS, "editors", "sure", "token", "state", "why", "refused", "remote_updated_at"] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {

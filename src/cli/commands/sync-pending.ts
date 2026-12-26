@@ -1,7 +1,8 @@
 // `tmb sync pending`: the Human's changes to mirrored issues that GitHub did not take, and, on a terminal, their answer to each.
-// It lists the issues, notes and decisions queued for GitHub too, and asks nothing about them.
-// An answer is the same issue_update the dashboard sends, as the Human. With no terminal nothing is asked, so an agent changes nothing.
-import { changeLabel, ConflictError, type FieldValue, HandlerError, type IssueUpdateResult, type ListedPendingChange, listPending, listPosts, type PendingItem, type PendingPostItem, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
+// It lists the issues, notes and decisions queued for GitHub too, and asks nothing about them. First come the edits somebody else made on
+// GitHub of the Human's own texts, each open one with its question.
+// An answer is the same issue_update or issue_answer_edits the dashboard sends, as the Human. With no terminal nothing is asked, so an agent changes nothing.
+import { changeLabel, ConflictError, type FieldValue, HandlerError, type IssueUpdateResult, type ListedPendingChange, type ListedRemoteEdit, listPending, listPosts, listRemoteEdits, type PendingItem, type PendingPostItem, REMOTE_EDITS_NOTE, type RemoteEditAnswers, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
 import { type Ask, HUMAN, type Output } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
 
@@ -14,40 +15,60 @@ export type PendingAnswers = {
   readonly ask: Ask | null;
 };
 
-/** The whole list as data, without a stranger's words: each entry holds a `change` to an issue or a `post`. */
-export const pendingJson = (store: Store): string => JSON.stringify([...listPending(store, { withhold: true }), ...listPosts(store, { withhold: true })], null, 2);
+/** The edits of the Human's texts, those that wait for them first. */
+const editsOf = (store: Store, withhold: boolean): ListedRemoteEdit[] => (["open", "kept"] as const).flatMap((state) => listRemoteEdits(store, state, { withhold }));
 
-/** Lists each change and, on a terminal, asks about it; 1 when an answer could not be carried out. */
+/** The whole list as data, without a stranger's words: each entry holds an `edit` of a text of the Human's, a `change` to an issue or a `post`. */
+export const pendingJson = (store: Store): string => JSON.stringify([...editsOf(store, true).map((item) => ({ ...item, untrusted: REMOTE_EDITS_NOTE })), ...listPending(store, { withhold: true }), ...listPosts(store, { withhold: true })], null, 2);
+
+/** Lists each edit and each change and, on a terminal, asks about it; 1 when an answer could not be carried out. */
 export async function runPending(io: PendingAnswers): Promise<number> {
   const { store, output, ask } = io;
   // Only the Human at a terminal is shown a stranger's words.
   const items = listPending(store, { withhold: ask === null });
   const posts = listPosts(store, { withhold: ask === null });
+  const edits = editsOf(store, ask === null);
+  const answers = ask === null ? null : new Answers(io, ask);
+  let isOver = false;
+  if (edits.length > 0) {
+    const open = edits.filter(({ edit }) => edit.state === "open");
+    output.out(`Edits of your texts on GitHub waiting for your answer: ${open.length}. Kept as yours and not on GitHub: ${edits.length - open.length}.`);
+    for (const item of edits.filter((item) => answers === null || !open.includes(item))) output.out(`\n${editText(item)}`);
+    if (answers === null) output.out(`\n${REMOTE_EDITS_NOTE.replace("In remote_edits, theirs", "GitHub's text of each")}`);
+    for (const item of answers === null ? [] : open) {
+      isOver = !(await answers!.settleEdit(item));
+      if (isOver) break;
+    }
+    if (posts.length > 0 || items.length > 0) output.out("");
+  }
   if (posts.length > 0) {
     const refused = posts.filter(({ post }) => post.state === "refused").length;
     output.out(`Posts refused: ${refused}. Waiting to be posted on GitHub: ${posts.length - refused}.`);
     for (const item of posts) output.out(`\n${postText(item)}`);
-    if (items.length === 0) return 0;
-    output.out("");
+    if (items.length > 0) output.out("");
   }
   if (items.length === 0) {
-    output.out("No change waits for your answer or for GitHub.");
-    return 0;
+    if (edits.length + posts.length === 0) output.out("No change waits for your answer or for GitHub.");
+    if (answers === null && edits.some(({ edit }) => edit.state === "open")) output.out(`\n${noTerminal()}`);
+    return answers?.failed ? 1 : 0;
   }
   const conflicts = items.filter(({ change }) => change.state === "conflict").length;
   output.out(`Changes waiting for your answer: ${conflicts}. Waiting for GitHub: ${items.length - conflicts}.`);
-  if (ask === null) {
+  if (answers === null || isOver) {
     for (const item of items) output.out(`\n${itemText(item)}`);
-    output.out(`\nNo terminal to ask on, so nothing was changed. Only the user answers: run \`${runningName()} sync pending\` in your own terminal.`);
-    return 0;
+    if (answers === null) output.out(`\n${noTerminal()}`);
+    return answers?.failed ? 1 : 0;
   }
-  const answers = new Answers(io, ask);
   for (const item of items) if (!(await answers.settle(item))) break;
   return answers.failed ? 1 : 0;
 }
 
+const noTerminal = (): string => `No terminal to ask on, so nothing was changed. Only the user answers: run \`${runningName()} sync pending\` in your own terminal.`;
+
 /** What the Human did with a question: `mine` and `github` settle a conflict, `drop` takes a change back, `later` leaves it; null once input ended. */
 type Choice = "mine" | "github" | "drop" | "later" | null;
+
+const STOPPED = "No answer: stopped asking. What is left waits as it was.";
 
 class Answers {
   failed = false;
@@ -66,7 +87,7 @@ class Answers {
       out(`\n${itemText(item)}`);
       const choice = await this.choose(item);
       if (choice === null) {
-        out("No answer: stopped asking. What is left waits as it was.");
+        out(STOPPED);
         return false;
       }
       if (choice === "later") return true;
@@ -76,6 +97,32 @@ class Answers {
         continue;
       }
       if (await this.carryOut(item, choice)) return true;
+    }
+  }
+
+  /** Shows an edit of a text of the Human's and settles it as they answer, asking again when GitHub's text changed meanwhile; false once input ended. */
+  async settleEdit(listed: ListedRemoteEdit): Promise<boolean> {
+    const { store, projectDir, remoteIssues, output } = this.io;
+    for (;;) {
+      const item = editsOf(store, false).find(({ edit }) => edit.id === listed.edit.id);
+      if (item === undefined || item.edit.state !== "open") return true;
+      const { id, token, field, why } = item.edit;
+      output.out(`\n${editText(item)}`);
+      const choice = await this.pick(`Keep mine (m), ${why === null ? "which replaces the text on GitHub" : "in tmb alone"}, take GitHub's (g), or decide later (l)? [m/g/L] `);
+      if (choice === null) {
+        output.out(STOPPED);
+        return false;
+      }
+      if (choice === "later") return true;
+      const { answers } = (await runTool("issue_answer_edits", store, HUMAN, { answers: [{ id, token, keep: choice === "mine" ? "mine" : "remote" }] }, { projectDir, remoteIssues })) as RemoteEditAnswers;
+      const [answer] = answers;
+      if (answer!.result === "refused") {
+        output.out(`Nothing was done: ${printable(answer!.why!)}.`);
+        continue;
+      }
+      if (answer!.result === "taken") output.out(`tmb now holds GitHub's ${field}.`);
+      else output.out(why === null ? `Your ${field} stays, and the next sync puts it back on GitHub.` : `Your ${field} stays in tmb alone: ${printable(why)}.`);
+      return true;
     }
   }
 
@@ -89,8 +136,12 @@ class Answers {
       const answer = await this.ask(change.inDoubt ? "Take back your change, though GitHub may already hold it? [y/N] " : "Take back your change, so GitHub's value stays? [y/N] ");
       return answer === null ? null : /^\s*y(es)?\s*$/i.test(answer) ? "drop" : "later";
     }
+    return this.pick("Keep mine (m), keep GitHub's (g), or decide later (l)? [m/g/L] ");
+  }
+
+  private async pick(question: string): Promise<Exclude<Choice, "drop">> {
     for (;;) {
-      const answer = (await this.ask("Keep mine (m), keep GitHub's (g), or decide later (l)? [m/g/L] "))?.trim().toLowerCase();
+      const answer = (await this.ask(question))?.trim().toLowerCase();
       if (answer === undefined) return null;
       if (answer === "m" || answer === "mine") return "mine";
       if (answer === "g" || answer === "github" || answer === "github's") return "github";
@@ -134,6 +185,22 @@ function sentText({ field, value }: ListedPendingChange, { pending = [] }: Issue
 function issueLine(issue: PendingItem["issue"]): string {
   const title = issue.textWithheld === undefined ? oneLine(issue.title) : leftOut("title", issue, null);
   return `${title}${issue.url === null ? "" : `  ${issue.url}`}`;
+}
+
+/** An edit as the Human reads it: what it is on and its link, then both texts, who edited it when, and what becomes of theirs. */
+function editText({ on, edit }: ListedRemoteEdit): string {
+  const { target, field, mine, theirs, editors, sure, state, why } = edit;
+  const title = on.textWithheld === undefined ? oneLine(on.title) : "(title left out: a stranger to the repository wrote it)";
+  const what = target.kind === "issue" ? field : `the text of your ${target.kind}`;
+  const who = editors.map(({ login, at }) => `${login ?? "an account GitHub no longer names"} at ${at}`).join(", ");
+  const by = who === "" ? "edited by someone GitHub does not name" : `edited by ${who}${sure ? "" : " and maybe others"}`;
+  return [
+    `${title}${on.url === null ? "" : `  ${on.url}`}`,
+    `  ${what}: ${state === "open" ? "waits for your answer" : "you kept yours"}`,
+    ...valueLines("yours", mine),
+    ...valueLines(`GitHub's, ${by}`, theirs),
+    ...(state === "kept" ? [`    why it is not on GitHub: ${printable(why ?? "the next sync puts it there")}`] : why === null ? [] : [`    if you keep yours: ${printable(why)}`]),
+  ].join("\n");
 }
 
 /** What each live state of a post means to the Human. */

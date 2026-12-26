@@ -21,6 +21,8 @@ export const asksEdits = (request: Request): boolean => request.graphql?.query.i
 
 type InTheWay<Given> = (given: Given) => Answer | undefined | Promise<Answer | undefined>;
 
+/** An edit as sent, with the path it was sent to. */
+type Edited = { path: string; fields: Record<string, unknown> };
 type Version = { by: string; at: string; text: string };
 
 export class IssuesStandIn {
@@ -32,9 +34,11 @@ export class IssuesStandIn {
   /** Every request that posts a comment, as sent, with the path it was sent to. */
   readonly commented: { path: string; body: string }[] = [];
   readonly edits: Record<string, unknown>[] = [];
+  /** Every edit of a comment, as sent, with the path it was sent to. */
+  readonly commentEdits: Edited[] = [];
   readonly asked: Request[] = [];
-  /** `opening` answers in place of the request that opens an issue, before it lands; `landed` once it landed, in place of its answer; `listing` in place of the issues list. `commenting`, `commentLanded` and `commentListing` do so for comments. `asking` answers in place of any read. */
-  inTheWay: { opening?: InTheWay<Record<string, unknown>>; landed?: InTheWay<RawIssue>; listing?: InTheWay<void>; commenting?: InTheWay<Record<string, unknown>>; commentLanded?: InTheWay<RawIssue>; commentListing?: InTheWay<void>; asking?: InTheWay<Request> } = {};
+  /** `opening` answers in place of the request that opens an issue, before it lands; `landed` once it landed, in place of its answer; `listing` in place of the issues list. `commenting`, `commentLanded` and `commentListing` do so for comments. `asking` answers in place of any read; `editing` in place of an edit of an issue or a comment, before it lands, and `edited` once it landed. */
+  inTheWay: { opening?: InTheWay<Record<string, unknown>>; landed?: InTheWay<RawIssue>; listing?: InTheWay<void>; commenting?: InTheWay<Record<string, unknown>>; commentLanded?: InTheWay<RawIssue>; commentListing?: InTheWay<void>; asking?: InTheWay<Request>; editing?: InTheWay<Edited>; edited?: InTheWay<Edited> } = {};
   /** The names GitHub knows as labels and as people it can assign; null takes any. */
   known: { labels: string[] | null; assignees: string[] | null } = { labels: null, assignees: null };
   /** How long after an issue was opened the issues list first shows it. */
@@ -179,6 +183,8 @@ export class IssuesStandIn {
     const [, name = "", rest = ""] = /^repos\/([^/]+\/[^/?]+)(.*)$/.exec(request.path) ?? [];
     const here = `${HOST}/${this.nameNow(name)}/`;
     if (rest === "") return ok({ id: this.nameNow(name), full_name: this.nameNow(name) });
+    const comment = this.commentAt(name, rest);
+    if (comment !== undefined) return comment === null ? refusal(404, "Not Found") : ok(comment);
     const one = /^\/issues\/(\d+)(\/comments)?/.exec(rest);
     if (one !== null) {
       const issue = this.issueAt(name, one[1]!);
@@ -192,7 +198,23 @@ export class IssuesStandIn {
     return (await this.inTheWay.listing?.()) ?? answer;
   };
 
+  /** The comment at an address of its own, null where there is none, undefined for any other address. */
+  private commentAt(name: string, rest: string): RawIssue | null | undefined {
+    const [, id] = /^\/issues\/comments\/(\d+)$/.exec(rest) ?? [];
+    return id === undefined ? undefined : (this.comments.find(({ html_url }) => html_url.startsWith(`${HOST}/${this.nameNow(name)}/`) && html_url.endsWith(`#issuecomment-${id}`)) ?? null);
+  }
+
   readonly send: Send = async ({ method, path, fields }) => {
+    const [, repo = "", rest = ""] = /^repos\/([^/]+\/[^/]+)(.*)$/.exec(path) ?? [];
+    const comment = method === "PATCH" ? this.commentAt(repo, rest) : undefined;
+    if (comment !== undefined) {
+      this.commentEdits.push({ path, fields });
+      const refused = await this.inTheWay.editing?.({ path, fields });
+      if (refused !== undefined) return refused;
+      if (comment === null) return refusal(404, "Not Found");
+      this.edit(comment, { body: String(fields.body).replaceAll("\n", "\r\n") });
+      return (await this.inTheWay.edited?.({ path, fields })) ?? ok(comment);
+    }
     const [, name = "", number] = /^repos\/([^/]+\/[^/]+)\/issues(?:\/(\d+))?/.exec(path)!;
     const at = number === undefined ? undefined : this.issueAt(name, number);
     if (this.nameNow(name) !== name || (at !== undefined && at.html_url !== `${HOST}/${name}/issues/${number}`)) return refusal(307, "Moved");
@@ -213,8 +235,10 @@ export class IssuesStandIn {
       return (await this.inTheWay.commentLanded?.(structuredClone(comment))) ?? { ...ok(comment), status: 201 } as Answer;
     }
     this.edits.push(fields);
+    const refused = await this.inTheWay.editing?.({ path, fields });
+    if (refused !== undefined) return refused;
     this.take(at!, fields);
-    return ok(at);
+    return (await this.inTheWay.edited?.({ path, fields })) ?? ok(at);
   };
 
   readonly writer: RemoteIssueWriter = (target, edit, beforeSend) => writeIssue({ target, edit, beforeSend, ask: this.ask, send: this.send });

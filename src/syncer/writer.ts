@@ -29,7 +29,7 @@ const messageOf = (body: string): string => {
 };
 
 /** Why the remote did not take the change, in plain words; null when it did. */
-export function refusalOf(answer: Answer, repo: Repo, now: Date): string | null {
+export function refusalOf(answer: Answer, repo: Repo, now: Date, item: "issue" | "comment" = "issue"): string | null {
   if (!answer.sent) {
     switch (answer.why) {
       case "no_client":
@@ -48,16 +48,16 @@ export function refusalOf(answer: Answer, repo: Repo, now: Date): string | null 
   const wait = waitAsked(answer, now);
   if (wait !== null) return `GitHub's rate limit is reached; try again after ${wait}`;
   if (status === 401) return "GitHub refused gh's sign-in; run `gh auth login` again";
-  if (status === 403) return `your GitHub account may not change issues in ${repo.owner}/${repo.name}: it has no write access there`;
-  if (status === 404) return "GitHub does not show this issue to your account: it was deleted, or your account cannot see it";
-  if (status === 410) return "the issue was deleted on GitHub";
-  if (status === 301 || status === 307) return "the issue moved on GitHub; the next sync finds where it is now, then try again";
+  if (status === 403) return `your GitHub account may not change ${item}s in ${repo.owner}/${repo.name}: it has no write access there`;
+  if (status === 404) return `GitHub does not show this ${item} to your account: it was deleted, or your account cannot see it`;
+  if (status === 410) return `the ${item} was deleted on GitHub`;
+  if (status === 301 || status === 307) return `the ${item} moved on GitHub; the next sync finds where it is now, then try again`;
   if (status === 422) return `GitHub refused the change${said === "" ? "" : `: ${said}`}`;
   return `GitHub answered ${status}${said === "" ? "" : `: ${said}`}`;
 }
 
 /** What the answer of a call that was refused with `why` says: whether the cause can pass, whether it holds for every issue, and until when the remote asks to wait. The words of `why` are never read for it. */
-function refused(why: string, answer: Answer, now: Date): Refused {
+export function refused(why: string, answer: Answer, now: Date): Refused {
   if (!answer.sent) return { ok: false, why, temporary: true, ...(answer.why === "failed" ? {} : { everyIssue: true }) };
   const waitUntil = waitAsked(answer, now);
   if (waitUntil !== null) return { ok: false, why, temporary: true, everyIssue: true, waitUntil };

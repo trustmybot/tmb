@@ -139,7 +139,7 @@ export type { NewPassedCheck } from "./passed-checks.ts";
 export { changeField, changeLabel, type FieldValue, isLive, isReplaced, isSending, isUnderWay, mayBecome, mayHaveLanded, type NewPendingChange, type PendingChange, type PendingChangeUpdate, REPLACED, SENDING_MS, type StateWithStatus } from "./pending-changes.ts";
 export { accessRefused, heldBackBy, isAccessRefused, type PendingPost, type PendingPostUpdate, type PostTarget, waitsForAccess } from "./pending-posts.ts";
 export type { RemoteGuard } from "./remote-guards.ts";
-export { isSameText, type RemoteEdit, type RemoteEditJudgment, type TextEditor, type TextField, textKey, type TextOwner, textToken, unattributed, UNTITLED, valueToken } from "./remote-edits.ts";
+export { isOpenEdit, isSameText, type RemoteEdit, type RemoteEditAnswer, type RemoteEditJudgment, type TextEditor, type TextField, textKey, type TextOwner, textToken, unattributed, UNTITLED, valueToken } from "./remote-edits.ts";
 export { type StartOptions, stopDetailOf } from "./runs.ts";
 export type { Question, QuestionOver } from "./questions.ts";
 export { ANSWERED_BY, type AnsweredBy } from "./values.ts";

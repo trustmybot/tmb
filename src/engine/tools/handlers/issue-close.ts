@@ -99,6 +99,16 @@ export function isKeptOpen(store: Store, issueId: string): boolean {
 /** Whether a change asks to close the issue, and the Human did not take it back nor did it give way. */
 const isCloseWish = ({ state, value }: PendingChange): boolean => (value as StateWithStatus).state === "closed" && state !== "superseded" && state !== "discarded";
 
+/**
+ * Whether an issue is to close as its text settles the last outcome now, or as a close tmb tried is due again; `before` is its row as it was.
+ * So does a reopening from before that edit that is read only now; an edit that settles nothing leaves a reopened issue open.
+ */
+export function isCloseDue(store: Store, before: MirroredRow): boolean {
+  const isSettled = (body: unknown): boolean => outcomeState(String(body)).state === "settled";
+  const held = store.mirror.rowOf("issue", before.id)!;
+  return ((!isSettled(before.body) || before.state === "closed") && isSettled(held.body)) || pendingIssueClose(store, held.id);
+}
+
 const CLOSE_INTENT = "tmb automatic issue close pending: ";
 const CLOSE_FINISHED = "tmb automatic issue close intent cleared";
 
