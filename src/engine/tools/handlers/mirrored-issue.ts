@@ -197,7 +197,8 @@ export const sentUntil = (store: Store, { issueId, field, state, sendingUntil }:
  * A change merged with the value the remote holds; null where it cannot be. The one rule for the base: a change is merged from the value it was
  * made over (`replacedBy`), and what the user's own older sends made of the remote's value since is no change of somebody else's, so it is
  * taken out of `held` first, the newest send first. Names are told apart one by one. A text is only where it is exactly what such a send asked
- * for or replaced: any other is not merged, and the user is asked about their own text as a whole. `from` is the base of what the merge gives.
+ * for or replaced: any other is not merged, and the user is asked about their own text as a whole, which is then to replace all of `held`.
+ * `from` is the base of what the merge gives.
  * Where the value is not guarded, no such send is in doubt. Only sends older than `before` count.
  */
 export function mergeOnto(store: Store, change: PendingChange, held: FieldValue, { isGuarded, before = change.id }: { isGuarded: boolean; before?: string }): (Merged & { from: FieldValue }) | null {
@@ -208,7 +209,7 @@ export function mergeOnto(store: Store, change: PendingChange, held: FieldValue,
   for (const older of isGuarded ? unseenSends(store, change, before) : []) {
     const replaced = replacedBy(older);
     const isExact = replaced !== undefined && [older.value, replaced].some((each) => isSameMerged(field, each, theirs));
-    if (field === "body" && !isExact) return { value, isConflict: !isSameMerged(field, value, held), from: base };
+    if (field === "body" && !isExact) return { value, isConflict: !isSameMerged(field, value, held), from: held };
     const without = replaced === undefined ? null : mergeValue(field, older.value, theirs, replaced);
     if (without === null) return null;
     theirs = without.value;

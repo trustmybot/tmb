@@ -783,7 +783,7 @@ describe("sync", () => {
       writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push } });
       expect(syncOf(readSettings(store)).issues.push).toEqual([...push]);
       const line = settingLines(readSettings(store)).find((each) => each.startsWith("sync: "));
-      expect(line).toContain(`(push: ${push.join(", ")}; what it names is posted under the user's own account, agents' words included, and a public repo shows it to anyone at once)`);
+      expect(line).toContain(`(push: ${push.join(", ")}; what it names is posted under the account gh is signed in as, agents' words included, and a public repo shows it to anyone at once)`);
       expect(readFileSync(configFilePath(dir), "utf8")).toContain("is posted under the account gh is signed\n# in as. An older issue only when you edit it, with its whole text.\n# RISK: a public repo");
     }
   });

@@ -61,7 +61,7 @@ function listInForceText({ list, default: isDefault, problem, remote }: LabelLis
 
 /** What a `push` that names posts means, said after it; nothing for one of `fields` alone. */
 const postsText = (push: readonly string[] | undefined): string =>
-  push?.some((kind) => kind !== "fields") ? "; what it names is posted under the user's own account, agents' words included, and a public repo shows it to anyone at once" : "";
+  push?.some((kind) => kind !== "fields") ? "; what it names is posted under the account gh is signed in as, agents' words included, and a public repo shows it to anyone at once" : "";
 
 /** The keys a repo's own sync sets, by their names in the file: the rest follows the workspace's. */
 function syncSetText(sync: SyncSettings): string {
