@@ -42,7 +42,7 @@ Each step, who takes it and what it leaves in the record.
 | Issue sync | [The user's choice](#issue-sync-is-the-users-choice): all activity, participating or ignore. All activity while unset. | the planner's card | `preset` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | Whose mentions count | [Asked only under participating](#whose-mentions-count-is-a-second-question): anyone's or members'. Anyone's while unset. | the planner's card | `mentions_from` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [One question at most](#the-issue-lists-are-one-question): the labels, issue types and issue fields on the remote, or tmb's own. | the planner's card | each repo's `labels`, `types` and `fields` |
-| The models | A model and an effort for the worker and for the reviewer. The host's adapter names the choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)). "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, or on the host's counterpart of it, and an unattended run leaves it unset. | the planner's card | each role's model and effort |
+| The models | A model and an effort for the worker and for the reviewer ([Local models at setup](#local-models-at-setup)). The host's adapter names the hosted choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)); on a host that takes a local server, `settings_questions` also offers usable models found on this machine. "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, or on the host's counterpart of it, and an unattended run leaves it unset. | the planner's card | each role's model and effort (with its local server when picked) |
 | The billing | [How each host is billed](#how-each-host-is-billed-is-asked-once): subscription, API key or not sure. Unknown while unset. | the planner's card | [`host_billing`](../architecture/CONFIG.md#host_billing) |
 
 Any of these values the user can also set by editing `.tmb/config.toml`, or by asking the planner.
@@ -157,6 +157,37 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 - **A slow remote.** The reads share one short time limit, so the tool never hangs on them.
 - **Unset.** Once lists were read and none is picked, each session start says so in one line. It reads the record only.
 - **Edge case.** An unattended run reads nothing for a card and stores no lists.
+
+## Local models at setup
+
+**On a host whose adapter can run a role on a local server, an attended `settings_questions` searches this machine for running model servers and offers their usable chat models for the worker and the reviewer.** tmb neither starts nor installs a server or a model.
+
+- **What is searched.** In parallel under one ~1-second time limit, tmb asks Ollama (`http://127.0.0.1:11434`), LM Studio (`http://127.0.0.1:1234`), llama.cpp (`http://127.0.0.1:8080`) and any loopback server (`localhost`, `127.0.0.1`, `[::1]`) already named in [`role_models`](../architecture/CONFIG.md#role_models) for `GET /v1/models` and, per listed model, `POST /api/show`. No other address is ever asked, no credential or custom header is sent, redirects are not followed, and proxy environment variables do not carry the call off the machine. Closed, slow or non-conforming servers are skipped with no message.
+- **One server, one offer.** `localhost` and `127.0.0.1` at one port are one server: it is asked once and offered by the address `role_models` names, when it names one. `[::1]` is asked apart, as another program can hold it at the same port, and counts as the same server when both list the same models.
+- **Which models are offered.** A model whose server reports capabilities without `completion` (an embedding model) is left out silently. One whose server reports capabilities without `tools` is left out and named on the question with that reason: the first 5, then how many more. One whose server reports nothing about tools is offered, with its detail saying tools were not reported. Local options are never the recommended option, and each label names its server. At most the first 8 local models are shown as options in server order, and any beyond that can be typed: the question names the first 5 and counts the rest. A question split over several parts names what was found in the first part alone.
+- **What each host offers.** Whether a host takes a local server comes from its adapter ([ADAPTERS.md](../architecture/ADAPTERS.md#a-role-on-a-local-model)):
+
+| Host | What `settings_questions` offers for the worker and the reviewer |
+|---|---|
+| Claude Code | Hosted pairs (recommended first), "Same as this session", then any usable local models found |
+| Codex | No hosted pairs; when usable local models are found, "Use Codex's default" (recommended, and marked as stored while the role has no pair) and the local models, the stored one first |
+| Antigravity | No local models and no search (its adapter takes no local server) |
+
+- **What each option stores.** The answer goes in [`role_models`](../architecture/CONFIG.md#role_models) under that host:
+
+| Option picked | What is stored for the role |
+|---|---|
+| A hosted pair | Its model and effort |
+| "Same as this session" | The word `session` |
+| A local model | Its model and its server |
+| "Use <host>'s default" | No pair: a stored one is removed, and with none stored nothing changes |
+| A typed `<model>`, `<model>:<effort>`, `<model> at <server>` or `<model>, <effort> effort at <server>` | What was typed |
+
+- **Reading the answer back.** A local option's label is its value, `<model> at <server>`, and a card shows it whole. `settings_answer` reads it with no memory of the search, so it stores the same pair after the server stopped or tmb's tool server restarted. An answer names the option whose value or label it matches exactly, and with none it matches in any case. A local model's option takes only the exact text, as another case may be another model of that server.
+- **A local model's effort is written in words.** In a text that names a server, all before the effort is the model's name, tags included: `phi3:medium at <server>` is the model `phi3:medium`, and `phi3:medium, high effort at <server>` is that model at high effort. The question's hint for a typed answer gives this form on a host that takes a local server. A colon starts an effort only with no server, as in `opus:high`. When a start refuses a model that its server does not list and whose name ends in an effort word, the refusal says how to write the effort.
+- **A typed name with no server.** It is a hosted model's. Codex refuses one it does not know. Claude Code lists no models, so tmb stores a name it did not offer and says in the answer how to name a local model's server.
+- **Running.** The role's next start on a local model runs on its server through `tmb role start`.
+- **Edge case.** An unattended run searches no local server and asks no question.
 
 ## How each host is billed is asked once
 

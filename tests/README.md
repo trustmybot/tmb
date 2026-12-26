@@ -82,7 +82,7 @@ One more folder runs beside the layers:
 
 ## What a change runs
 
-**A pull request tests the modules it changes, and so can you: `bun run test:changed <base ref>`.** A module is a folder under `src/`, tested by `tests/unit/<module>`; `scripts/` and `prompts/` pair with their `tests/unit` folder the same way. [scripts/test-changed.ts](../scripts/test-changed.ts) takes the files changed since the merge base with that ref, committed or not. It never runs Integration or Workflow simulation, and `TMB_TEST_PARALLEL=<n>` lowers its number of workers on a busy machine.
+**A pull request tests the modules it changes, and so can you: `bun run test:changed <base ref>`.** A module is a folder under `src/`, tested by `tests/unit/<module>`; `scripts/` and `prompts/` pair with their `tests/unit` folder the same way. [scripts/test-changed.ts](../scripts/test-changed.ts) takes the files changed since the merge base with that ref, committed or not. It never runs Integration or Workflow simulation, and `TMB_TEST_PARALLEL=<n>` lowers its number of workers on a busy machine. With both commits, `bun run test:changed <base> <tip> --report <path>`, it picks the tests from the tip's files whatever is checked out, runs those that exist there without stopping at a failure, and writes their JUnit XML report, so a checkout of either commit reports the same tests: a command for `pr_tests` ([CONFIG.md](../docs/architecture/CONFIG.md#pr_tests)).
 
 | Changed | Runs |
 |---|---|

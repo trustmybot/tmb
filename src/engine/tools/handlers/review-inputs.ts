@@ -2,7 +2,7 @@
 // which turns a recorded review into the summary a result shows.
 import { type Actor, type FeatureDependency, PANEL_REPORT, type Review } from "../../record/index.ts";
 import type { Finding as DocFinding } from "../../rules/index.ts";
-import { type LocalMerge, PANEL_REVIEW, PR_OPEN, REVIEW_STRATEGIES, type ReviewPick, type TaskDoc } from "./common.ts";
+import { ASKED_REVIEWS, type AskedReview, type LocalMerge, PR_OPEN, type ReviewPick, type ReviewStrategy, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
 import type { StartOn } from "./start-on.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
@@ -99,6 +99,20 @@ export type PanelStatus = {
 /** The panel as a reviewer reads it: its part, and what that asks of it. */
 export type PanelRole = { part: PanelPart; means: string };
 
+/**
+ * One suite's clean result, from the kept outcomes: `strategy` is the one that adds the suite, `command` the command as it
+ * ran, and `base` the commit of the base branch the tip was compared with. `failingOnBoth` names, up to a cap, the tests that
+ * fail on both, so are not the branch's; `failingSkippedOnBase`, when there are any, those that fail at the tip and were
+ * skipped on the base. `noTest` when the report at the tip held no test, so the result shows nothing.
+ */
+export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; noTest?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number };
+/**
+ * The review's tests at the tip: each suite with a clean result there, whichever review ran it; in `noCleanResult` the
+ * strategies whose own suite has none, since it did not run or failed; and in `noTestsSet` those up to the branch's
+ * strategy that the setting gives no tests of their own. `means` says what that asks.
+ */
+export type ReviewTests = { results: SuiteResult[]; noCleanResult: AskedReview[]; noTestsSet: AskedReview[]; means: string };
+
 export type FeatureBrief = {
   name: string;
   state: string;
@@ -113,10 +127,11 @@ export type FeatureBrief = {
   base: string | null;
   holdsBase: boolean;
   /**
-   * The strictest review picked for any task of the branch that is not abandoned, standard when none
-   * names one, and each pick with its reason.
+   * The branch's review strategy: the stricter of `opened`, the ordinary review the planner last opened, absent before
+   * the first, and the strictest picked for any task of the branch that is not abandoned; standard when there is
+   * none. With each pick and its reason.
    */
-  review: { value: string; tasks: ({ task: string } & ReviewPick)[] };
+  review: { value: ReviewStrategy; opened?: { value: ReviewStrategy; why: string }; tasks: ({ task: string } & ReviewPick)[] };
   /**
    * One row per distinct check command of the branch's closed tasks, the abandoned ones left out: its
    * newest ended run. Rows at the tip come first, then newest first.
@@ -136,8 +151,10 @@ export type FeatureBrief = {
   prUrl: string | null;
   /** Why no review of this branch can start: its repo's code graph cannot be built. Absent otherwise. */
   blockedBy?: string;
-  /** The line a reviewer's start prompt carries. */
-  reviewLine: string;
+  /** The line a reviewer's start prompt carries; absent while the review's tests have no clean result at the tip. */
+  reviewLine?: string;
+  /** The review's tests at the tip; absent where no feature_brief made the brief, and on a branch that takes no review. */
+  tests?: ReviewTests;
   /** The `task_name` to spawn the reviewer with, on a host that names a start by it; absent on any other. */
   spawnName?: string;
   /** The command that starts the reviewer on another host, in place of a subagent; absent when the reviewer is the caller's own subagent. */
@@ -221,7 +238,7 @@ export const featureBriefSchema: InputSchema = {
   type: "object",
   properties: {
     feature: FEATURE_FIELD,
-    review: { type: "string", enum: [...REVIEW_STRATEGIES, PANEL_REVIEW], description: "The review startOn asks for, when you changed the pick. panel opens a panel review at this tip; standard or deep ends one." },
+    review: { type: "string", enum: ASKED_REVIEWS, description: "The planner's: opens this review at the tip, after its tests; the brief's pick unless you changed it. standard or deep holds at later tips too, until you open the other. standard or deep ends a panel. Left out, the brief is only read." },
     approval: { type: "string", description: "With panel: the user's yes to it, in one line. Ask the user first. Ignored with any other review." },
     from: { type: "integer", description: "Reads on in a list too long for one answer, as answer_cut says: returns only the checklist's items, then panel.notes numbered on, from this entry; next is the from after it. With feature alone.", minimum: 1, maximum: 100_000 },
   },

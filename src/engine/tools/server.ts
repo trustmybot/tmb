@@ -4,7 +4,7 @@ import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Too
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
 import type { ActivityProbe, QuestionUi } from "../session/index.ts";
-import type { LocalSession, ModelAdvice } from "../team/index.ts";
+import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
 import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, type LocalRoleStart, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
@@ -202,6 +202,8 @@ export class ToolSession {
     private readonly hostFamily?: string,
     /** The start id and model of a local role start, when the server runs in one. */
     private readonly localRoleStart?: LocalRoleStart,
+    /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
+    private readonly localModels?: LocalModelsFinder,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -276,6 +278,7 @@ export class ToolSession {
       ran = true;
       const result = await runTool(name, store, actor, input, {
         remoteLists: this.remoteLists,
+        localModels: this.localModels,
         projectDir: this.projectDir,
         unattended: this.unattended,
         feedback: this.feedback,
@@ -445,6 +448,7 @@ export async function serveTools(options: {
   onRecordRead?: RecordReadListener;
   remoteIssues?: RemoteIssueWriter;
   remoteLists?: RemoteListsReader;
+  localModels?: LocalModelsFinder;
   readRemoteIssue?: RemoteIssueReader;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
@@ -497,6 +501,7 @@ export async function serveTools(options: {
     options.localSession,
     options.hostFamily,
     options.localRoleStart,
+    options.localModels,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));
