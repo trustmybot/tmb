@@ -7,8 +7,8 @@ import { hostRunLines, hostRunSession } from "../../lib/host-runs/index.ts";
 
 setDefaultTimeout(30_000);
 
-function readingOf(host: string, lines: readonly (string | object)[]): HostRunReading {
-  const reader = adapterById(host).runReader();
+function readingOf(host: string, lines: readonly (string | object)[], continues = false): HostRunReading {
+  const reader = adapterById(host).runReader(continues);
   for (const line of lines) reader.read(typeof line === "string" ? line : JSON.stringify(line));
   return reader.end();
 }
@@ -112,11 +112,54 @@ for (const { id, name } of HOST_ADAPTERS) {
   });
 }
 
+describe("the tokens and cost of a Claude Code run", () => {
+  const MODEL = "claude-haiku-5-5";
+  const used = (inputTokens: number, outputTokens: number, cacheReadInputTokens: number, cacheCreationInputTokens: number, costUSD: number) => ({ inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, costUSD, contextWindow: 200000, maxOutputTokens: 32000, provider: "firstParty" });
+  // Measured on 2.1.353: a run of $0.005025065, then `claude -p --resume` of its conversation.
+  const own = used(8, 886, 125197, 2857, 0.002052895);
+  const continued = { type: "result", subtype: "success", is_error: false, total_cost_usd: 0.00707796, num_turns: 3, duration_ms: 900, ttft_ms: 40, modelUsage: { [MODEL]: used(16, 1628, 150000, 30000, 0.00707796) }, model_usage_since_last_result: { [MODEL]: own } };
+
+  test("are those of its own process when it continues a conversation", () => {
+    const { report, usage, model, provider } = readingOf("claude-code", [continued], true);
+    expect(report).toMatchObject({ vendorReportedCost: { amount: 0.002052895, currency: "USD" }, tokens: [{ ...own, model: MODEL }], turns: 3, durationMs: 900 });
+    expect(usage).toMatchObject([{ model: MODEL, inputTokens: 8, outputTokens: 886, cacheReadTokens: 125197, cacheWriteTokens: 2857 }]);
+    expect({ model, provider }).toEqual({ model: MODEL, provider: "firstParty" });
+  });
+
+  test.each([false, true])("are the sum of what each result line added, each once (continued: %p)", (continues) => {
+    const other = used(1, 2, 3, 4, 0.5);
+    const second = { ...continued, total_cost_usd: 9, num_turns: 1, duration_ms: 100, ttft_ms: 70, stop_reason: "end_turn", modelUsage: {}, model_usage_since_last_result: { [MODEL]: used(2, 14, 3, 143, 0.25), other } };
+    const idle = { ...continued, num_turns: 0, duration_ms: 0, model_usage_since_last_result: {} };
+    const { report, usage } = readingOf("claude-code", [continued, idle, second], continues);
+    expect(report).toMatchObject({ turns: 4, durationMs: 1000, timeToFirstTokenMs: 40, stopReason: "end_turn", tokens: [{ model: MODEL, inputTokens: 10, outputTokens: 900, contextWindow: 200000, maxOutputTokens: 32000 }, { ...other, model: "other" }] });
+    expect(report.vendorReportedCost!.amount).toBeCloseTo(0.752052895, 12);
+    expect(usage).toMatchObject([{ inputTokens: 10, outputTokens: 900, cacheReadTokens: 125200, cacheWriteTokens: 3000 }, { model: "other", inputTokens: 1 }]);
+  });
+
+  test("from a version that gives the conversation's totals alone are a first run's last ones, and unknown for a continued run", () => {
+    const { model_usage_since_last_result: _, ...older } = continued;
+    const lines = [{ ...older, total_cost_usd: 0.001 }, older];
+    expect(readingOf("claude-code", lines)).toMatchObject({ report: { vendorReportedCost: { amount: 0.00707796 }, tokens: [{ inputTokens: 16, outputTokens: 1628 }] }, usage: [{ inputTokens: 16, outputTokens: 1628 }] });
+    expect(readingOf("claude-code", lines, true)).toMatchObject({ report: { vendorReportedCost: null, tokens: [], models: [], turns: 6 }, usage: null, model: null });
+  });
+});
+
 test("Claude Code: a failed run names its error, and a subagent's calls are not the run's", () => {
   const call = (parent: string | null, id: string) => ({ type: "assistant", parent_tool_use_id: parent, message: { model: "m", content: [{ type: "tool_use", id, name: "Bash" }] } });
   const failed = readingOf("claude-code", [call(null, "a"), call("a", "b"), { type: "result", subtype: "error_during_execution", is_error: true, api_error_status: 529, result: "Overloaded" }]);
   expect(failed.tools).toEqual({ toolCalls: 1, tools: { Bash: { calls: 1, resultChars: 0 } } });
   expect(failed.report).toMatchObject({ isError: true, status: "error_during_execution", error: "API error 529: Overloaded" });
+});
+
+test("Claude Code: names the source of its key once its first event does, and a run at its spending limit names that as its stop", () => {
+  const reader = adapterById("claude-code").runReader();
+  reader.read(JSON.stringify({ type: "system", subtype: "hook_started" }));
+  expect(reader.apiKeySource!()).toBeUndefined();
+  expect(reader.end().report).not.toHaveProperty("apiKeySource");
+  reader.read(JSON.stringify({ type: "system", subtype: "init", apiKeySource: "none" }));
+  expect(reader.apiKeySource!()).toBe("none");
+  reader.read(JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true, errors: ["Reached maximum budget ($1)"] }));
+  expect(reader.end()).toMatchObject({ report: { apiKeySource: "none", status: "error_max_budget_usd" }, stop: { cause: "max_budget", detail: "Reached maximum budget ($1)" } });
 });
 
 test("Codex: a script's calls of tool servers are named as elsewhere, its command is no second call, a call outside one is not nested, and a failed turn names its error", () => {

@@ -5,7 +5,7 @@ import { Badge } from './Badge.tsx';
 import { ENTITY_LINK, hrefFor } from './columns.tsx';
 import type { Column } from './DataTable.tsx';
 import { PullRequestLink, pullRequestName, pullRequestStatus } from './remoteChecks.tsx';
-import { taskCount } from './TaskTimeline.tsx';
+import { taskCount } from './taskWords.ts';
 
 export const NOT_IN_PULL_REQUEST = 'Not in a pull request yet';
 

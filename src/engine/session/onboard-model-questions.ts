@@ -3,7 +3,7 @@
 import type { Question, QuestionOption } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
 import { recommendedFirst } from "./onboard-options.ts";
-import { type FoundLocalServer, isSessionModel, type ModelAdvice, SESSION_MODEL, sameLocalServer, sameRoleModel, SUBAGENT_ROLES } from "../team/index.ts";
+import { type FoundLocalServer, isSessionModel, type ModelAdvice, SESSION_MODEL, sameLocalServer, sameRoleModel, SUBAGENT_ROLES, withoutBilling } from "../team/index.ts";
 import { hostNameOf, hostTakesServer, LOCAL_MODEL_FORM, type RoleModel, roleModelText, type RoleModels } from "../workspace/index.ts";
 
 /** The card's topic for each subagent role tmb ships; a role not here is named alone. */
@@ -184,5 +184,6 @@ export function roleModelQuestions(
   const takesServer = options.host !== undefined && hostTakesServer(options.host);
   const local = prepareLocalModels(takesServer ? (options.localModels ?? []) : []);
   const answering = takesServer && options.answering === true;
-  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, stored?.[role.name], options.host, local, answering)).filter((question): question is Question => question !== null);
+  const unbilled = (pair: RoleModel | undefined) => (pair === undefined ? undefined : withoutBilling(pair));
+  return SUBAGENT_ROLES.map((role) => roleModelQuestion(role.name, advice, unbilled(stored?.[role.name]), options.host, local, answering)).filter((question): question is Question => question !== null);
 }

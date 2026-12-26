@@ -58,11 +58,12 @@ import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests,
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { PendingChangeRepository } from "./pending-changes.ts";
+import { QuestionRepository } from "./questions.ts";
 import { RemoteGuardRepository } from "./remote-guards.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
 import type { UsualDuration } from "./run-durations.ts";
 import type { HostProcess, HostRunReading } from "./host-report.ts";
-import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
+import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage, type StartOptions } from "./runs.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
 import { SessionWorkRepository } from "./session-work.ts";
 import type { ModelUsage } from "./usage.ts";
@@ -114,6 +115,8 @@ export class Store {
   readonly tasks: TaskRepository;
   readonly features: FeatureRepository;
   readonly runs: RunRepository;
+  /** The questions roles asked the planner in the middle of a run (trustmybot/tmb#1167). */
+  readonly questions: QuestionRepository;
   readonly reviews: ReviewRepository;
   readonly settingChanges: SettingChangeRepository;
   readonly roleChanges: RoleChangeRepository;
@@ -164,6 +167,7 @@ export class Store {
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
     this.runs = new RunRepository(this.log, this.prices);
+    this.questions = new QuestionRepository(this.log);
     this.reviews = new ReviewRepository(this.log);
     this.settingChanges = new SettingChangeRepository(this.log);
     this.roleChanges = new RoleChangeRepository(this.log);
@@ -396,7 +400,7 @@ export class Store {
   boundAgentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.boundAgentRun(role, host, hostAgentId); }
   unboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null { return this.runs.unboundOpenRun(role, host, sessionId); }
   boundAgentId(id: string): string | null { return this.runs.boundAgentId(id); }
-  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string): void { this.runs.bindRunAgent(actor, id, hostAgentId, startId); }
+  bindRunAgent(actor: Actor, id: string, hostAgentId: string, startId?: string, options?: StartOptions): void { this.runs.bindRunAgent(actor, id, hostAgentId, startId, options); }
   runOfStart(startId: string): Run | null { return this.runs.runOfStart(startId); }
   setHostReport(actor: Actor, id: string, reading: HostRunReading, process: HostProcess, workOpen?: boolean): void { this.runs.setHostReport(actor, id, reading, process, workOpen); }
   hasLaterRun(run: Run): boolean { return this.runs.hasLaterRun(run); }

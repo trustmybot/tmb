@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
-import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
 import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, isListField, type IssueFieldName, issueWrites, sameValues, valuesOf, valuesToSend } from './issueWrites.ts';
+import { readQueue } from './readQueue.ts';
 
 export type Row = Record<string, unknown>;
 
@@ -110,6 +111,7 @@ export interface LinkedIssue {
 export interface IssuePullRequest {
   id: string;
   url: string;
+  title: string | null;
   state: string;
   draft: boolean;
   checks: string | null;
@@ -136,14 +138,14 @@ export interface PendingChange {
   inDoubt?: true;
 }
 
-/** One field of a refused edit that would replace a value on GitHub the person was not shown; `token` replaces `theirs` when sent back as `replace_remote`. */
+/** One field of a refused edit that would replace a value on GitHub the person was not shown; `token` replaces `theirs` when sent back as `replace_remote`. One with a value saved here, on a local issue or in the user's own waiting edit, has none: its `theirs` goes back as the `base` of `mine`. */
 export interface FieldConflict {
   field: string;
   mine: PendingValue;
   theirs: PendingValue;
   changedAt?: string;
   changedBy?: string | null;
-  token: string;
+  token?: string;
 }
 
 /** The top-level parent issue: why the issues below it are done. */
@@ -164,9 +166,9 @@ export interface IssueDetail {
   pull_requests: IssuePullRequest[];
   comments: Row[];
   decision_in_force: string | null;
-  tasks: Row[];
   /** Its tasks grouped by the pull request each is bound to, oldest pull request first; a last group, `pull_request` null, holds those bound to none. */
   task_groups: TaskGroup[];
+  tasks_usage: TasksUsage;
   milestones: string[];
   /** The user's changes GitHub did not take yet; the issue shows GitHub's value until it does. */
   pending: PendingChange[];
@@ -182,6 +184,7 @@ export interface PullRequestDetail {
   issues: Array<{ number: number; url: string; issue: TitledState | null }>;
   /** The tasks bound to it: each task is bound to at most one pull request. */
   tasks: PullRequestTask[];
+  tasks_usage: TasksUsage;
   /** One entry for each issue it closes that the record holds and each issue of its tasks. */
   issue_tasks: IssueTaskShare[];
 }
@@ -215,6 +218,9 @@ export interface TaskGroup {
   closes_issue: boolean;
   tasks: PullRequestTask[];
 }
+
+/** What the runs behind several tasks used together, each run counted once however many of the tasks it served. */
+export type TasksUsage = Pick<PullRequestTask, 'tokens' | 'amount'>;
 
 /** A task as a pull request's page draws it: its state, its agent facts and the issue it serves. A fact the record lacks is null. */
 export interface PullRequestTask extends TitledState {
@@ -816,7 +822,7 @@ export interface InsightTools extends Sampled {
 }
 
 /** Why a stopped run stopped, as the record names it. */
-export type StopCause = 'failed' | 'max_turns' | 'canceled' | 'escalated' | 'stuck' | 'not_started';
+export type StopCause = 'failed' | 'max_turns' | 'canceled' | 'escalated' | 'stuck' | 'not_started' | 'max_budget' | 'input_required';
 
 /** GET /api/insights/outcomes: runs per day or week by outcome, the stopped ones by cause. */
 export interface InsightOutcomes extends Timed {
@@ -1218,15 +1224,27 @@ const READ_RETRIES = 3;
 
 export const retryRead = (failures: number, error: Error) => !(error instanceof ApiError && error.status < 500) && failures < READ_RETRIES;
 
+const readOptions = <T>(path: string) => ({ queryKey: [path], queryFn: () => getJson<T>(path), retry: retryRead });
+
 export function useApi<T>(path: string, opts: { keepPrevious?: boolean; enabled?: boolean } = {}) {
   return useQuery({
-    queryKey: [path],
-    queryFn: () => getJson<T>(path),
-    retry: retryRead,
+    ...readOptions<T>(path),
     enabled: opts.enabled ?? true,
     ...(opts.keepPrevious ? { placeholderData: keepPreviousData } : {}),
   });
 }
+
+/** How many of the reads that one press can start by the dozen run at once. */
+const QUEUED_READS = 3;
+const queuedRead = readQueue(QUEUED_READS);
+
+/** A read that waits its turn among the others of its kind, and is never sent when what asked for it is gone by then. */
+export function useQueuedApi<T>(path: string) {
+  return useQuery({ queryKey: [path], queryFn: ({ signal }) => queuedRead(signal, () => getJson<T>(path)), retry: retryRead });
+}
+
+/** Several reads at once, as many as `paths`, each as `useApi` reads it. */
+export const useApis = <T>(paths: readonly string[]) => useQueries({ queries: paths.map((path) => readOptions<T>(path)) });
 
 /** A list the server cuts into pages, each read from the row after those shown until every matching row is; the last answer stays while another list's first page loads. */
 export function useApiPages<T extends { rows: unknown[]; matching: number }>(path: string, opts: { enabled: boolean }) {
@@ -1480,13 +1498,18 @@ export type IssueAction = 'edit' | 'comment' | 'close' | 'reopen';
 const issueRead = (id: string) => `issues/${id}`;
 
 /** The issue as its page last read it; undefined when it never did. */
-const issueLastRead = (client: QueryClient, id: string): Row | undefined => client.getQueryData<IssueDetail>([issueRead(id)])?.issue;
+const issueLastRead = (client: QueryClient, id: string): IssueRead | undefined => client.getQueryData<IssueDetail>([issueRead(id)]);
+
+/** An issue with the user's edits of it that wait. */
+type IssueRead = Pick<IssueDetail, 'issue' | 'pending'>;
 
 /** One change of an issue as its page asks for it. */
 export interface IssueWrite {
   /** The issue as the person was shown it when they made the change; left out for a comment, which replaces nothing. */
   over?: Row;
-  /** What the route takes, without the issue's `updated_at`. */
+  /** `over` with the person's own waiting edits in place, where a form showed them those as its values. */
+  opened?: Row;
+  /** What the route takes, without the issue's `updated_at`. A field that `base` names is merged by the engine with what changed since. */
   change: Row;
   /** The kept changes this one answers or replaces, as the person was shown them. */
   answers?: readonly Pick<PendingChange, 'id' | 'field'>[];
@@ -1514,68 +1537,109 @@ async function refuseUnseenEdits(client: QueryClient, id: string, answers: NonNu
 }
 
 /**
- * Sends one change of an issue, unless what it replaces is no longer what the person was shown: a value of the issue, or a kept change.
- * A value on GitHub they chose to replace goes by its token, which the server checks. Ends once the record is read again.
+ * Those of `fields` whose value is no longer what the person was shown: changed elsewhere than on this page, or by another waiting edit of
+ * theirs. In a form that opened on a waiting edit, that edit landing changes nothing.
  */
-async function sendIssueChange(client: QueryClient, id: string, action: IssueAction, { over, change, answers = [] }: IssueWrite): Promise<Row> {
+export function changedSinceShown(fields: readonly IssueFieldName[], { over = {}, opened }: Pick<IssueWrite, 'over' | 'opened'>, { issue, pending }: IssueRead): IssueFieldName[] {
+  const changed = issueWrites(String(issue['id'])).changedElsewhere(fields, over, issue);
+  if (opened === undefined) return changed;
+  const isAsOpened = (field: IssueFieldName, values: Row) => sameValues(valuesOf(values, field), valuesOf(opened, field));
+  return fields.filter((field) => (changed.includes(field) && !isAsOpened(field, issue)) || pending.some((kept) => kept.field === field && !isAsOpened(field, { [field]: kept.value })));
+}
+
+/** Refuses an edit that would take the place of the person's own waiting one, where that is neither the value theirs was made from nor the one they save. */
+function refuseUnseenWaiting(change: Row, { pending }: IssueRead): void {
+  const conflicts = Object.entries((change['base'] ?? {}) as Row).flatMap(([field, base]): FieldConflict[] => {
+    const waiting = pending.find((kept) => kept.field === field);
+    const mine = change[field] as PendingValue;
+    if (waiting === undefined || [base, mine].some((known) => sameValues(valuesOf({ [field]: known }, field as IssueFieldName), valuesOf({ [field]: waiting.value }, field as IssueFieldName)))) return [];
+    return [{ field, mine, theirs: waiting.value, changedAt: waiting.askedAt }];
+  });
+  if (conflicts.length > 0) throw new ApiError(409, { error: 'conflict', message: `Another edit of yours waits (${fieldWords(conflicts.map(({ field }) => field))}), so nothing was sent.`, conflicts });
+}
+
+const MOST_SENDS = 3;
+
+/**
+ * Sends an edit that `changeOver` makes over a read of its own, so an issue that moved on in between is read and the edit made and sent again.
+ * Nothing is sent, and the answer is empty, where it makes none.
+ */
+async function sendOverOwnRead(client: QueryClient, id: string, changeOver: (read: IssueDetail) => Row | null): Promise<Row> {
+  for (let sends = 1; ; sends += 1) {
+    const read = await readIssue(client, id);
+    const change = changeOver(read);
+    if (change === null) return {};
+    try {
+      const answer = await postJson(`${issueRead(id)}/edit`, { updated_at: read.issue['updated_at'], ...change });
+      if (answer['issue']) issueWrites(id).landed(read.issue, change, answer['issue'] as Row);
+      return answer;
+    } catch (error) {
+      if (!isStale(error) || sends === MOST_SENDS) throw error;
+    }
+  }
+}
+
+/**
+ * Sends one change of an issue, unless what it replaces is no longer what the person was shown: a value of the issue, or a kept change.
+ * A value on GitHub they chose to replace goes by its token, which the server checks, and one that names its base is merged there.
+ * Ends once the record is read again.
+ */
+async function sendIssueChange(client: QueryClient, id: string, action: IssueAction, write: IssueWrite): Promise<Row> {
+  const { over, change, answers = [] } = write;
   const writes = issueWrites(id);
   const path = `${issueRead(id)}/${action}`;
   try {
     if (over === undefined) return await postJson(path, change);
     await refuseUnseenEdits(client, id, answers);
     const sets = action === 'edit' ? change : { state: action };
-    const answered = Object.keys((change['replace_remote'] as Row | undefined) ?? {});
-    const replaced = fieldsSetBy(sets).filter((field) => !answered.includes(field));
+    const settledThere = [change['replace_remote'], change['base']].flatMap((named) => Object.keys((named as Row | undefined) ?? {}));
+    const replaced = fieldsSetBy(sets).filter((field) => !settledThere.includes(field));
+    const refuseUnseenValues = (now: IssueRead) => {
+      const changed = changedSinceShown(replaced, write, now);
+      if (changed.length > 0) throw new ApiError(409, { error: 'stale', message: `Changed elsewhere since you were shown it (${fieldWords(changed)}), so nothing was sent.` });
+    };
+    if (change['base'] !== undefined) {
+      return await sendOverOwnRead(client, id, (read) => {
+        refuseUnseenValues(read);
+        refuseUnseenWaiting(change, read);
+        return change;
+      });
+    }
     const read = replaced.length > 0 || answers.length > 0 ? issueLastRead(client, id) : undefined;
-    const now = read ?? { ...over, updated_at: writes.current(String(over['updated_at'])) };
-    const changed = writes.changedElsewhere(replaced, over, now);
-    if (changed.length > 0) throw new ApiError(409, { error: 'stale', message: `Changed elsewhere since you were shown it (${fieldWords(changed)}), so nothing was sent.` });
-    const answer = await postJson(path, { updated_at: now['updated_at'], ...change });
-    if (answer['issue']) writes.landed(now, sets, answer['issue'] as Row);
+    const now = read ?? { issue: { ...over, updated_at: writes.current(String(over['updated_at'])) }, pending: [] };
+    refuseUnseenValues(now);
+    const answer = await postJson(path, { updated_at: now.issue['updated_at'], ...change });
+    if (answer['issue']) writes.landed(now.issue, sets, answer['issue'] as Row);
     return answer;
   } finally {
     await readAfterWrite(client, id);
   }
 }
 
-const MOST_LIST_SENDS = 3;
-
 /**
  * Sends what the person added to and removed from a list, over the list the record holds now: another change to it stands beside theirs.
- * Each send takes the list and the `updated_at` from one read of its own, so an issue that moved on in between is read and sent again.
  * Nothing is sent where the record holds the choice already, unless a kept change of the list still asks for another one.
  */
 async function sendListChoice(client: QueryClient, id: string, field: ChoiceFieldName, choice: Choice): Promise<void> {
   try {
-    for (let sends = 1; ; sends += 1) {
-      const { issue, pending } = await readIssue(client, id);
+    await sendOverOwnRead(client, id, ({ issue, pending }) => {
       const held = valuesOf(issue, field);
-      const change = { [field]: valuesToSend(choice, held) };
-      if (sameValues(change[field]!, held) && !pending.some((kept) => kept.field === field)) return;
-      try {
-        const answer = await postJson(`${issueRead(id)}/edit`, { updated_at: issue['updated_at'], ...change });
-        if (answer['issue']) issueWrites(id).landed(issue, change, answer['issue'] as Row);
-        return;
-      } catch (error) {
-        if (!isStale(error) || sends === MOST_LIST_SENDS) throw error;
-      }
-    }
+      const values = valuesToSend(choice, held);
+      return sameValues(values, held) && !pending.some((kept) => kept.field === field) ? null : { [field]: values };
+    });
   } finally {
     await readAfterWrite(client, id);
   }
 }
 
-/** Changes an issue, once the writes of its page asked for before have ended. `onRefused` is told of each refused change once the page has read the record again, also when a later change was sent meanwhile. */
-export function useIssueWrite(id: string, action: IssueAction, onRefused?: (error: Error) => void) {
+/** Changes an issue, once the writes of its page asked for before have ended. `onRefused` is told of each refused change, with what was asked, once the page has read the record again, also when a later change was sent meanwhile. */
+export function useIssueWrite(id: string, action: IssueAction, onRefused?: (error: Error, write: IssueWrite) => void) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (write: IssueWrite) => issueWrites(id).run(() => sendIssueChange(client, id, action, write)),
-    onError: (error) => onRefused?.(error),
+    onError: (error, write) => onRefused?.(error, write),
   });
 }
-
-/** Those of `fields` that changed elsewhere than on this page since the issue was read as `shown`. */
-export const changedElsewhere = (fields: readonly IssueFieldName[], shown: Row, issue: Row): IssueFieldName[] => issueWrites(String(issue['id'])).changedElsewhere(fields, shown, issue);
 
 export interface IssueChoices {
   of: (field: ChoiceFieldName) => FieldChoice;

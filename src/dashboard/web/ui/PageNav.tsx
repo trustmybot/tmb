@@ -42,7 +42,8 @@ function subscribeResize(onChange: () => void) {
   return () => window.removeEventListener('resize', onChange);
 }
 
-function useRem(): number {
+/** The page's rem in px, which grows with the window. */
+export function useRem(): number {
   return useSyncExternalStore(subscribeResize, readRem, () => FALLBACK_REM);
 }
 

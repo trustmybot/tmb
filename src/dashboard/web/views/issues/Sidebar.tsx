@@ -36,13 +36,14 @@ function Names({ names }: { names: string[] }) {
 }
 
 export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused: (error: Error) => void }) {
-  const { issue, comments, tasks } = detail;
+  const { issue, comments } = detail;
   const { repos, ready } = useRepoFilter();
   const repo = chosenRepo(detail.repo, repos);
   const { data: options, error: optionsError } = useAccountRead<IssueOptions>(repoRead('issues/new', repo), { enabled: ready });
   const made = useIssueChoices(issue, onRefused);
   const choice = { issue, changedOnRemote: detail.changed_on_remote, made, pending: detail.pending };
   const milestones = issue['remote_url'] ? options?.milestones.filter((m) => m.on_remote) : options?.milestones;
+  const closing = new Set(detail.task_groups.flatMap((group) => (group.closes_issue && group.pull_request ? [group.pull_request.id] : [])));
   const participants = [...new Set([issue, ...comments].map((row) => String(row['author'] ?? '')).filter((name) => name !== ''))];
   return (
     <aside aria-label="Issue details" className="min-w-0">
@@ -75,7 +76,7 @@ export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused:
         </Section>
       )}
       <Relationships issue={issue} repo={repo} relationships={detail.relationships} />
-      <Development tasks={tasks} pullRequests={detail.pull_requests} branches={listValues('linked_branches')(issue)} />
+      <Development pullRequests={detail.pull_requests} closing={closing} branches={listValues('linked_branches')(issue)} />
       <Section title="Participants">{participants.length > 0 ? <Names names={participants} /> : <None />}</Section>
       <Section title="Sync">
         <span className="flex flex-col gap-1 text-fg">

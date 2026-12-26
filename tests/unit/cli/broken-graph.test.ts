@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { watchBackgroundBuilds } from "../../lib/background-build.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { fakeClaudeFolder } from "../../lib/fake-host.ts";
 
@@ -143,11 +144,16 @@ describe("a workspace with one damaged graph", () => {
     expect(output).toContain(FIX);
   });
 
-  test("init run again names it and goes on with the other repo", () => {
-    const result = tmb(workspace(), "init", "--host", "claude-code");
+  test("init run again names it and goes on with the other repo", async () => {
+    const root = workspace();
+    const builds = watchBackgroundBuilds(path.join(scratch, "builds"));
+    Object.assign(env, builds.env);
+    const result = tmb(root, "init", "--host", "claude-code");
+    // Before any check, so a failed one does not remove the folder under the build.
+    await builds.untilEnded(1);
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(`\n${BROKEN}`);
-    expect(result.stdout).toContain("Indexed the code graph of two");
+    expect(result.stdout).toContain("\nUpdating the code graph of two in the background;");
   });
 });
 

@@ -1,18 +1,19 @@
-// The dependency graph of one file, ported from the TMB plugin's dashboard: the files that use it
+// The Code Graph around one file, ported from the TMB plugin's dashboard: the files that use it
 // on the left, the files it uses on the right, two hops out on demand, grouped by folder. The whole
-// repo's file graph is one read and is laid out here. Clicking a file moves the address to its
-// page, so the browser's back button returns to the file focused before.
+// repo's file graph is one read and is laid out here. Clicking a file opens it, and the page's path
+// keeps the files focused before.
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useApi } from '../../api/index.ts';
 import { Loading } from '../../shared/index.ts';
 import { ExpandingSearch } from '../../ui/index.ts';
-import { graphQuery, open } from './navigation.tsx';
+import { ArrowMarkers, EdgeLegend, edgeWidth } from './edges.tsx';
+import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, FAINT, GRAPH_CARD, GRAPH_HEADER, GRAPH_VIEWPORT, HOVER_BORDER, languageSwatch, MUTED, POPOVER, SEG, SEG_BTN, STAT_TILE, SURFACE, CGAP, CHEAD, COLUMN_HEADER, CPAD, GAP, NH, TOP } from './graphStyle.ts';
+import { graphQuery } from './navigation.tsx';
 import { AreaLink, cardLineCount, ConceptCardLines, ConceptList, ConceptTipLines } from './PassingConcepts.tsx';
 import { FILE_EDGE_KINDS, type FileEdgeKind, type FileGraph, type PassingConcept } from './types.ts';
-const TOP = 44;
+
 const MAXSHOW = 4;
 const DUR = 520;
-const HIST_MAX = 8;
 const RESIZE_DEBOUNCE = 120;
 const LANE_HEAD = 36;
 const TIP_W = 320;
@@ -21,7 +22,7 @@ const FOCUS_H = 96;
 /** What the focus card grows by for each line of concepts: a text-xs line and the gap above it. */
 const FOCUS_CONCEPT_LINE_H = 22;
 
-const DASH: Record<FileEdgeKind, string> = {
+export const DASH: Record<FileEdgeKind, string> = {
   calls: '',
   imports: '5 3',
   runs: '1.5 3',
@@ -32,12 +33,9 @@ const DASH: Record<FileEdgeKind, string> = {
 /** One legend entry per dash pattern, named by every kind drawn with it. */
 const LEGEND = [...new Set(FILE_EDGE_KINDS.map((k) => DASH[k]))].map((dash) => ({
   dash,
-  dotted: dash.startsWith('1.5 '),
   label: FILE_EDGE_KINDS.filter((k) => DASH[k] === dash).map((k) => k[0]!.toUpperCase() + k.slice(1)).join(', '),
 }));
 const LANG: Record<string, string> = { tsx: 'ts', mjs: 'js', cjs: 'js' };
-
-import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, FAINT, GRAPH_CARD, GRAPH_HEADER, GRAPH_VIEWPORT, HOVER, HOVER_BORDER, languageSwatch, MUTED, POPOVER, SEG, SEG_BTN, STAT_TILE, SURFACE, CGAP, CHEAD, CPAD, GAP, NH } from './graphStyle.ts';
 
 interface FileNode {
   i: number;
@@ -325,26 +323,14 @@ function edgePath(A: Anim, B: Anim): string {
   return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
 }
 
-/**
- * The dependency graph focused on `focus`, a file's path, in the repo the address names; with no
- * file focused, on the file with the most edges.
- */
-export function DepGraph({ focus = '', repo }: { focus?: string; repo: string | null }) {
+/** The graph around `focus`, a file's path, in the repo the address names; around the file with the most edges when the graph does not hold it. */
+export function DepGraph({ focus, repo, onOpen }: { focus: string; repo: string | null; onOpen: (path: string) => void }) {
   const q = useApi<FileGraph>(`graph/files?${graphQuery({}, repo)}`);
   return (
     <Loading q={q}>
-      {(data) => (data.files.length === 0 ? <p className="text-sm text-fg-muted">This repo's graph holds no files.</p> : <Graph data={data} focusPath={focus} />)}
+      {(data) => (data.files.length === 0 ? <p className="text-sm text-fg-muted">This repo's graph holds no files.</p> : <Graph data={data} focusPath={focus} onOpen={onOpen} />)}
     </Loading>
   );
-}
-
-/**
- * The trail of files focused before `next`: going back to one in the trail, by the browser or by a
- * click on it, cuts the trail there; any other file adds `prev` to it.
- */
-export function nextTrail(trail: string[], prev: string, next: string): string[] {
-  const at = trail.lastIndexOf(next);
-  return at >= 0 ? trail.slice(0, at) : [...trail, prev].slice(-HIST_MAX);
 }
 
 /** Where a node of `side` sits inside its column's scroll box: the box's own left and top. */
@@ -353,10 +339,9 @@ function sideOrigin(lay: Layout, side: Side): { x: number; y: number } {
   return { x: side < 0 ? 0 : lay.split.right, y: LANE_HEAD };
 }
 
-function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
+function Graph({ data, focusPath, onOpen }: { data: FileGraph; focusPath: string; onOpen: (path: string) => void }) {
   const m = useMemo(() => buildModel(data), [data]);
   const [depth, setDepth] = useState(1);
-  const [hist, setHist] = useState<string[]>([]);
   const [shownFocus, setShownFocus] = useState(focusPath);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [sort, setSort] = useState<{ in: 'w' | 'n'; out: 'w' | 'n' }>({ in: 'w', out: 'w' });
@@ -375,9 +360,8 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
   const hovered = useRef<string | null>(null);
   const redraw = useRef<() => void>(() => {});
   const uid = domId(useId());
-  // The address moved to another file: the trail follows, and the folders opened close again.
+  // The address moved to another file: the folders opened close again.
   if (shownFocus !== focusPath) {
-    setHist((h) => nextTrail(h, shownFocus, focusPath));
     setShownFocus(focusPath);
     setExpanded(new Set());
     setHover(null);
@@ -556,10 +540,8 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
 
   const refocus = (id: number) => {
     if (id === focus) return;
-    open({ file: m.files[id]!.path });
+    onOpen(m.files[id]!.path);
   };
-
-  const backTo = (ix: number) => open({ file: hist[ix]! });
 
   const pick = () => {
     const v = term.trim().toLowerCase();
@@ -582,7 +564,6 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
 
   const SH = Math.max(520, lay?.H ?? 0);
   const arrow = `${uid}-ah`;
-  const arrowHi = `${uid}-ahh`;
   const tipNode = tip ? m.files[tip.id] : undefined;
   const onSide = (side: Side) => [...shown].filter(([, v]) => v.item.side === side);
   const nodes = (side: Side) => {
@@ -639,8 +620,8 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
 
   return (
     <section className={`flex flex-col ${GRAPH_VIEWPORT} ${GRAPH_CARD}`} data-graph-viewport>
-      <header data-tour="dependency-graph" className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
-        <h2 className="m-0 text-[15px] font-semibold">Dependency graph</h2>
+      <header data-tour="code-graph" className={`flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6 ${GRAPH_HEADER}`}>
+        <h2 className="m-0 text-[15px] font-semibold">Code Graph</h2>
         <ExpandingSearch
           label="Focus a file"
           placeholder={`Focus a file: ${node.name}`}
@@ -691,16 +672,7 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
             </button>
           ))}
         </div>
-        <div className={`flex items-center gap-3.5 text-xs lg:ml-auto ${MUTED}`} aria-label="Edge kinds">
-          {LEGEND.map(({ label, dash, dotted }) => (
-            <span key={label}>
-              <svg viewBox="0 0 26 8" className="mr-[5px] inline h-2 w-[26px] align-middle">
-                <path d="M0 4h26" stroke="currentColor" strokeDasharray={dash || undefined} strokeLinecap={dotted ? 'round' : undefined} />
-              </svg>
-              {label}
-            </span>
-          ))}
-        </div>
+        <EdgeLegend entries={LEGEND} />
         <ul className={`m-0 flex basis-full list-none flex-wrap items-center gap-x-3.5 gap-y-1 p-0 text-xs ${MUTED}`} aria-label="Languages">
           {[...m.hue].map(([lang, swatch]) => (
             <li key={lang} data-lang={lang} className="inline-flex items-center gap-1.5">
@@ -710,26 +682,7 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
           ))}
         </ul>
       </header>
-      <nav className={`flex min-h-[38px] shrink-0 flex-wrap items-center gap-1.5 px-4 py-2.5 text-xs sm:px-6 ${MUTED}`} aria-label="Focus history">
-        {hist.map((p, ix) => {
-          const i = m.byPath.get(p);
-          if (i === undefined) return null;
-          return (
-            <span key={`${ix}:${p}`} className="contents">
-              <button
-                type="button"
-                title={p}
-                onClick={() => backTo(ix)}
-                className={`cursor-pointer rounded-chip px-1 py-0.5 font-mono text-xs ${MUTED} ${HOVER}`}
-              >
-                {m.files[i]!.name}
-              </button>
-              <span>›</span>
-            </span>
-          );
-        })}
-        <span data-focus-path className="break-all font-mono text-xs font-semibold text-fg">{node.path}</span>
-      </nav>
+      <p data-focus-path className="m-0 flex min-h-[38px] shrink-0 items-center break-all px-4 py-2.5 font-mono text-xs font-semibold text-fg sm:px-6">{node.path}</p>
       <div className={`grid min-h-0 flex-1 grid-rows-[minmax(0,3fr)_minmax(0,2fr)] border-t lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] ${BORDER}`}>
         <div
           ref={stage}
@@ -740,14 +693,7 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
         >
           <div className="relative h-full" style={{ width: lay?.CW ?? 0 }}>
             <svg className="pointer-events-none absolute left-0 top-0 h-full" style={{ width: lay?.CW ?? 0 }}>
-              <defs>
-                <marker id={arrow} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" markerUnits="userSpaceOnUse" orient="auto">
-                  <path d="M1 1L7 4L1 7" fill="none" strokeWidth="1.3" className={EDGE} />
-                </marker>
-                <marker id={arrowHi} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
-                  <path d="M1 1L7 4L1 7" fill="none" strokeWidth="1.4" className={EDGE_HI} />
-                </marker>
-              </defs>
+              <ArrowMarkers id={arrow} />
               <g>
                 {lay?.edges.map((e) => {
                   const key = `${e.a}>${e.b}`;
@@ -764,8 +710,8 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
                       fill="none"
                       strokeDasharray={DASH[e.kind] || undefined}
                       strokeLinecap={e.kind === 'calls' ? undefined : 'round'}
-                      markerEnd={`url(#${on ? arrowHi : arrow})`}
-                      style={{ strokeWidth: (1 + Math.min(1.2, Math.log10(e.w) * 0.6)).toFixed(2) }}
+                      markerEnd={`url(#${arrow}${on ? '-hi' : ''})`}
+                      style={{ strokeWidth: edgeWidth(e.w) }}
                       className={`transition-[stroke] duration-150 ${on ? EDGE_HI : EDGE}`}
                     />
                   );
@@ -775,7 +721,7 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
             {lay?.hd.map((h) => (
               <div
                 key={`${h.x}:${h.t}`}
-                className={`absolute top-3.5 text-center text-[11px] tracking-[.02em] ${FAINT}`}
+                className={COLUMN_HEADER}
                 style={{ left: h.x, width: h.w }}
               >
                 {h.t}
