@@ -735,27 +735,46 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 
 ### A local issue, note or decision is posted when a setting names its kind
 
-**While `sync.issues.push` names `issues`, `notes` or `decisions`, each one the user or an agent writes in tmb is posted on GitHub by the next sync, once, under the user's own account.** The setting is empty by default, so nothing written in tmb leaves the machine unasked ([CONFIG.md](CONFIG.md#sync) says what each value posts). A public repo shows a post to anyone at once, an agent's words included.
+**While `sync.issues.push` names `issues`, `notes` or `decisions`, each one the user or an agent writes in tmb is posted on GitHub by the next sync, once, under the account gh is signed in as.** The setting is empty by default, so nothing written in tmb leaves the machine unasked ([CONFIG.md](CONFIG.md#sync) says what each value posts). A public repo shows a post to anyone at once, an agent's words included, and an `@name` in it notifies that person.
 
-- **It is queued with the write.** The same transaction writes the issue or note and its row in [`pending_posts`](#pending_posts), so no ended process loses it, and the answer of `issue_create`, `issue_update` or `issue_note` says that it goes up at the next sync. Nothing looks through the record for more, so what was written before the setting named its kind stays local. The exception is an older open issue that is edited since: it goes up as it then stands, without its older notes.
-- **A sync posts after it read.** Only a poll that read the remote's lists whole, and is not asked to wait, posts: the issues first, oldest first, then the notes and decisions of issues that are on GitHub. The settings are asked again for each one, so one queued before a kind was taken out of the setting waits, and says why.
+- **It is queued with the write.** The same transaction writes the issue or note and its row in [`pending_posts`](#pending_posts), so no ended process loses it, and the answer of `issue_create`, `issue_update` or `issue_note` says that it goes up at the next sync. Nothing looks through the record for more, so what was written before the setting named its kind stays local. When a caller could expect a post and none is queued, the answer says why. A queued post starts the background sync, by its usual shortest interval.
+- **An older issue goes up only when the user edits it.** An open issue that never waited here is queued by the user's own edit, on the dashboard or the command line, and goes up whole as it then stands, without its older notes. An agent's edit queues nothing: agents assign issues and add checklists as a matter of routine, and that must not make an old text public. An issue that waited here before is queued by anybody's edit.
+- **A sync posts after it read.** Only a poll that read the remote's lists whole, and is not asked to wait, posts: the issues first, oldest first, then the notes and decisions of issues that are on GitHub. The settings are asked again for each one. Before the first post of a poll, tmb asks GitHub which login gh is signed in as; when GitHub does not answer that, nothing is posted, and the post says why it waits.
+- **A kind taken out of the setting is dropped.** At the next sync, each post of that kind that waits or was refused is dropped, with why, and an issue takes its waiting notes and decisions with it. So nothing goes up months later because the kind is named again. The same holds when the direction is `pull` again. Sync switched off, for the project or for issues, drops nothing: the posts wait.
+- **An exempt repo posts nothing,** whatever the workspace's setting says. What waited when it became exempt keeps waiting.
+- **Refused access is no word on the text.** When GitHub answers that the account may not post, that the repo is not found, or that posts came too quickly, the post waits with GitHub's words, and no other is tried in that poll. A comment whose issue is locked holds back only that issue's comments. Only a refusal of the text or a field makes a post `refused`.
 - **A local issue becomes the mirrored one.** It keeps its record id, its tasks, notes and links, and gets the remote's id and address. From then on it follows the [rules of a mirrored issue](#a-change-to-a-mirrored-issue-goes-to-the-remote-first), so an agent changes it on GitHub. Its links stay in the record alone.
-- **What GitHub did not take waits.** A priority, a milestone GitHub does not have, a label it left out, and an edit made while the issue was being posted are kept as [pending changes](#a-change-the-remote-did-not-take-yet-is-kept).
+- **What GitHub did not take waits.** A priority, a milestone GitHub does not have, a label it left out, and an edit made while the issue was being posted are kept as [pending changes](#a-change-the-remote-did-not-take-yet-is-kept), in the name of whoever asked for them.
+- **A posted issue counts as tmb's own, whichever login sent it.** Its attribution line is no part of its text in the record, in a read and in an edit alike.
 - **A note or a decision becomes a comment** of its text and its attribution line; nothing marks a decision as one. Its row keeps its text, kind and writer, and takes the comment's id, address and times from GitHub, so the issue shows it where it was posted. The text in the record stands: an edit of the comment on GitHub is not folded in, since others who may edit there could change what a decision of the user says.
 
 - **Example, an issue.** Under `push = ["issues", "decisions"]` the planner files an issue, a note and a decision on it, and starts a task. The next sync opens the issue on GitHub and posts the decision under it. The note stays in tmb, and the task is still on the same issue.
+- **Example, an older issue.** `issues` is added to the setting while the project has 800 local issues. None goes up. An agent assigns one, and its answer says that it stays in tmb. The user edits its title on the dashboard, and the next sync posts it.
+- **Example, access lost.** The token may not write to the repo, and five notes wait with GitHub's words. The access is given back, and the next sync posts all five.
 - **Example, a note.** Under `push = ["notes"]` an agent writes a note on a mirrored issue. It is a comment there after the next sync. A note on a local issue stays local, as nothing puts that issue on GitHub.
 - **Edge case, closed first.** A local issue closed before it is posted is not posted, nor are the notes and decisions that waited with it. Opening it again queues the issue, not those.
-- **Edge case, a bare record id.** A text with one is [not sent](ISSUES.md#how-a-tool-names-an-issue). It is `refused` with the reason, as is one GitHub refuses, and an edit of the issue queues it again. A note cannot be edited, so a refused one, such as on a locked issue, stays local and is written again.
+- **Edge case, a bare record id.** A text with one is [not sent](ISSUES.md#how-a-tool-names-an-issue). It is `refused` with the reason, as is one whose text GitHub refuses, and an edit of the issue queues it again. A note cannot be edited, so a refused one stays local and is written again.
 - **Edge case, the issue is gone from GitHub.** A note or decision that waits for it is refused.
 - **The planner is not told of tmb's own posts** as changes made outside the chat. A close made on GitHub before tmb recorded the post is told.
-- **Edge case, a repo gains a remote.** Its older local issues stay local until one is edited.
+- **Edge case, a repo gains a remote.** Its older local issues stay local until the user edits one.
+- **Edge case, named again before a sync.** A kind taken out and named again with no sync between drops nothing, and its posts go up.
+- **Edge case, a renamed repo.** While tmb still reads the repo's old name, its posts wait and say so, until tmb is pointed at the new one.
+- **What waits is told.** `tmb sync` counts the posts that wait or were refused, and `tmb sync pending` lists each with why. `tmb doctor` warns of a refused one and of one that waited more than a day, and the session start names the refused ones.
 
-**A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. The next whole read that began after the send looks for an issue, or a comment on that issue, by the user's account, made since the send began, with the same text. Found, it takes the local row, so the record holds one and not two. Only when that read holds none is it sent again.
+**A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. The next whole read that began after the send looks for an issue, or a comment on that issue, by the login gh was signed in as, made since the send began, with the same text. A comment is looked for on its issue at the address the issue has now. Found, it takes the local row, so the record holds one and not two. Only when that read holds none is it sent again.
 
 - **Example.** GitHub opens the issue and the connection is lost. The next sync reads the new issue, knows its text and ties the local issue to it.
-- **Limit.** A second one can appear in two cases: somebody changes the text on GitHub, or deletes the post, before that next read; or GitHub's list does not show the post yet when it is read. Nothing GitHub offers tells tmb that a request is a repeat.
-- **Limit.** With no `account` set, the text and the time alone tell a lost post.
+- **Edge case, the issue's address no longer answers.** A lost note on it stays `sending` and says so, since sending it again could make a second comment.
+- **Limit.** After a lost answer, a second one can appear when, before that next read:
+    - somebody changes the text on GitHub or deletes the post;
+    - the issue is moved to another repository;
+    - the login is renamed;
+    - or GitHub's list does not show the post yet when it is read.
+
+  Nothing GitHub offers tells tmb that a request is a repeat.
+- **Limit.** A comment on an issue that moved can end as one comment on GitHub and two in the record, when tmb reads the new repository before it learns of the move.
+- **Limit.** A label removed on GitHub between a lost send and its first read is asked for again.
+- **Limit.** A sign-in with no user, such as an app's token, has no login: the text and the time alone tell a lost post.
 
 ### Every kind of repo
 
@@ -781,7 +800,7 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 | A second clone of the same repo on one machine | A second project with its own record. A task's worktree is not a clone: it shares its project's record | |
 | The same repo on a second machine | The record is per machine and out of git. Mirrored issues come back with the first full pass. Local issues, tasks and runs stay on the first machine | |
 
-- **Edge case 3.** A repo gains a remote later. Its local issues stay local; one that belongs on the remote is created there, or [posted by an edit](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) under `sync.issues.push`.
+- **Edge case 3.** A repo gains a remote later. Its local issues stay local; one that belongs on the remote is created there, or [posted by the user's edit](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) under `sync.issues.push`.
 - **Edge case 4.** A repo loses its remote, or the user loses access. The mirrored rows are kept and marked gone from the remote; nothing is deleted.
 
 ## 1. Outcomes are recorded at gates
@@ -828,7 +847,7 @@ flowchart TD
 - **Example 1, synced.** A teammate assigns the user an issue on the remote. The syncer brings it into the record, the planner cuts tasks under it, and its state and comments follow the remote.
 - **Example 2, local only.** The user tries an exploratory fix. The planner opens an issue in the record only, and cuts tasks under it. Nothing reaches the remote, as `sync.issues.push` does not name `issues`.
 - **Example 3, no record.** The user asks the planner for a throwaway review page and updates to it. That is conversation: no issue, no task, no run.
-- **Edge case 1.** The exploratory fix proves worth sharing. With `issues` in `sync.issues.push`, an edit of the issue [posts it](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), and it keeps its tasks. Otherwise the planner creates it on the remote, and the syncer brings it into the record as a mirrored issue, which is synced. The local issue and its tasks stay as they are.
+- **Edge case 1.** The exploratory fix proves worth sharing. With `issues` in `sync.issues.push`, the user's edit of the issue [posts it](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), and it keeps its tasks. Otherwise the planner creates it on the remote, and the syncer brings it into the record as a mirrored issue, which is synced. The local issue and its tasks stay as they are.
 - **Edge case 2.** The planner is unsure whether a request is worth a record. It asks the user; it never opens an issue to cover a chat.
 - **Edge case 3.** Ad hoc work still costs tokens. The session's own cost counts them; no task does.
 
@@ -1349,7 +1368,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 
 #### `pending_posts`
 
-**One row per local issue, note or decision to be posted on the remote, written in the transaction of the write that asks for it.** Only a write of the user or an agent asks, while [`sync.issues.push`](CONFIG.md#sync) names its kind. An issue and a comment each have at most one live row, `waiting`, `sending` or `refused`; a settled row stays and never changes. Record kind `pending_post`.
+**One row per local issue, note or decision to be posted on the remote, written in the transaction of the write that asks for it.** Only a write of the user or an agent asks, while [`sync.issues.push`](CONFIG.md#sync) names its kind; for an older issue, [only the user's](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind). An issue and a comment each have at most one live row, `waiting`, `sending` or `refused`; a settled row stays and never changes. Record kind `pending_post`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -1360,7 +1379,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `why` | TEXT | nullable | Why it waits, was refused or was dropped, in plain words |
 | `asked_at` | TEXT | NOT NULL | When it was asked for |
 | `sending_until` | TEXT | nullable | Until when a send of it may run |
-| `sent` | TEXT | nullable | CHECK valid JSON when set. What was sent, so a later read recognises it on the remote |
+| `sent` | TEXT | nullable | CHECK valid JSON when set. What was sent and by which login, `sender`, so a later read recognises it on the remote |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL | `created_by` is who asked for it |
 
 #### `remote_guards`
