@@ -52,7 +52,7 @@ const QUIET_FIELDS: Partial<Record<RecordKind, readonly string[]>> = {
   pull_request: [
     "remote_updated_at",
     "reactions",
-    // Its size and how it stands for its merge: each push, and each merge into its base, moves them.
+    // Its size and how it stands for its merge: each push, and each merge into its base, moves them. Leaving the merge queue unmerged is told all the same (`leftMergeQueue`).
     "commit_count", "additions", "deletions", "changed_files", "mergeable", "merge_state", "in_merge_queue", "merge_queue_position", "auto_merge",
     // The ids of its commits, which each push changes.
     "commits",
@@ -160,7 +160,7 @@ type TeamsOf = (pullRequestId: string) => ReadonlySet<string>;
 function changeOf(store: Store, event: StoredEvent, threads: Map<string, boolean>, logins: LoginsByRepo, teamsOf: TeamsOf): Change {
   if (event.recordKind === "pull_request_review") return reviewChange(store, event, logins);
   if (event.type !== "updated") return { event, data: event.data, words: event.recordKind === "pull_request" ? newPullRequest(event, teamsOf) : [] };
-  const loud = Object.entries(event.data).filter(([column]) => !QUIET_FIELDS[event.recordKind]?.includes(column));
+  const loud = Object.entries(event.data).filter(([column]) => !QUIET_FIELDS[event.recordKind]?.includes(column) || (column === "in_merge_queue" && leftMergeQueue(store, event)));
   if (loud.length === 0) return { event, data: {}, words: [] };
   const before = columnsBefore(store, event);
   const data = Object.fromEntries(loud.filter(([column]) => !isFill(event, column, before)));
@@ -225,12 +225,20 @@ function newPullRequest(event: StoredEvent, teamsOf: TeamsOf): string[] {
   return [...mentions(event.data), ...(asked.length > 0 ? [`review requested from ${accountsTeams(asked)}`] : [])];
 }
 
+/** Whether an event takes a pull request tmb linked to its work out of the merge queue while it stays open: GitHub dropped it, or someone took it out. */
+function leftMergeQueue(store: Store, event: StoredEvent): boolean {
+  const before = columnsBefore(store, event);
+  const isOut = Boolean(before.in_merge_queue) && !event.data.in_merge_queue;
+  return isOut && { ...before, ...event.data }.state === "open" && store.mirror.rowOf("pull_request", event.recordId)?.link_source === "tmb";
+}
+
 /** What a pull request's updated event changed, but for its checks. */
 function pullRequestChange(event: StoredEvent, data: Record<string, unknown>, before: Record<string, unknown>, teamsOf: TeamsOf): string[] {
   const parts: string[] = [];
   if ("title" in data) parts.push(`retitled ${quoted(data.title)}`);
   if ("base_branch" in data) parts.push(`retargeted to ${quoted(data.base_branch)}`);
   parts.push(...mentions(data, before), ...lockChange(event, data));
+  if ("in_merge_queue" in data) parts.push("left the merge queue without merging");
   // One who reviewed leaves the list, which is no news.
   const asked = (column: string): unknown[] => names(data[column]).filter((name) => !names(before[column]).includes(name));
   const teams = asked("requested_teams");
