@@ -34,6 +34,8 @@ export class IssuesStandIn {
   known: { labels: string[] | null; assignees: string[] | null } = { labels: null, assignees: null };
   /** How long after an issue was opened the issues list first shows it. */
   listedAfterMs = 0;
+  /** How many issues a page of the issues list holds; null for all on one. */
+  issuesPerPage: number | null = null;
 
   /** Where an old address leads: a repository's name to its new one, and an issue's `owner/name/issues/N` to where it was transferred. */
   private readonly led = new Map<string, string>();
@@ -105,6 +107,16 @@ export class IssuesStandIn {
     if (type !== undefined) issue.type = type === null ? null : { name: type };
   }
 
+  private issuesPage(path: string, issues: RawIssue[]): Answer {
+    if (this.issuesPerPage === null) return ok(issues);
+    const asked = new URLSearchParams(path.split("?")[1]);
+    const at = Number(asked.get("page") ?? 1);
+    const sorted = issues.toSorted((a, b) => (asked.get("direction") === "asc" ? 1 : -1) * a.updated_at.localeCompare(b.updated_at));
+    asked.set("page", String(at + 1));
+    const link: Record<string, string> = sorted.length > at * this.issuesPerPage ? { link: `<${path.split("?")[0]}?${asked}>; rel="next"` } : {};
+    return { sent: true, status: 200, headers: link, body: JSON.stringify(sorted.slice((at - 1) * this.issuesPerPage, at * this.issuesPerPage)) };
+  }
+
   /** Every answer names GitHub's time, as the real one's `date` header does. */
   readonly ask: Ask = async (request) => {
     const date = new Date().toUTCString();
@@ -133,7 +145,7 @@ export class IssuesStandIn {
     const since = new URLSearchParams(request.path.split("?")[1]).get("since");
     if (request.path.includes("/issues/comments?")) return (await this.inTheWay.commentListing?.()) ?? ok(this.comments.filter(({ html_url, updated_at }) => html_url.startsWith(here) && (since === null || updated_at >= since)).toSorted((a, b) => b.updated_at.localeCompare(a.updated_at)));
     if (!request.path.includes("/issues?")) return ok([]);
-    const answer = ok(this.issues.filter(({ html_url, state, created_at, updated_at }) => Date.parse(created_at) + this.listedAfterMs <= Date.now() && html_url.startsWith(here) && (state === "open" || !request.path.includes("state=open")) && (since === null || updated_at >= since)));
+    const answer = this.issuesPage(request.path, this.issues.filter(({ html_url, state, created_at, updated_at }) => Date.parse(created_at) + this.listedAfterMs <= Date.now() && html_url.startsWith(here) && (state === "open" || !request.path.includes("state=open")) && (since === null || updated_at >= since)));
     return (await this.inTheWay.listing?.()) ?? answer;
   };
 

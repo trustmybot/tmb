@@ -152,6 +152,9 @@ export function isSendOver({ state, sendingUntil }: PendingPost, readBegan: numb
 /** Whether a post's send was over so long before the read that began at `readBegan` that it never landed if this read does not hold it. */
 export const isLost = (post: PendingPost, readBegan: number, now: Date): boolean => isSendOver(post, readBegan - LISTED_LATE_MS, now);
 
+/** Whether a whole read that began at `readBegan` took in all the remote may list late of a post's send. A mark a clock put back left ahead counts as not over yet. */
+export const isReadPast = ({ sendingUntil }: PendingPost, readBegan: string | null): boolean => Date.parse(sendingUntil ?? "") + LISTED_LATE_MS <= Date.parse(readBegan ?? "");
+
 /** Sets waiting again each of `lost` a whole read, folded since, did not find: it never landed. */
 export function releaseLost(store: Store, lost: readonly PendingPost[]): void {
   for (const { id, sendingUntil } of lost) endUnsent(store, id, sendingUntil, { state: "waiting", why: null });

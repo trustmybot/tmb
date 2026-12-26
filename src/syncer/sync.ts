@@ -46,7 +46,7 @@ import { keepingSignIn } from "./signed-in.ts";
 import { type DetailsWanted, Folder, type FoldCount, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { explainHeldComments, holdComments, postComments } from "./comment-posts.ts";
-import { awaitedSince, explainHeldIssues, postIssues } from "./issue-posts.ts";
+import { awaitsIssue, explainHeldIssues, postIssues, readBackTo } from "./issue-posts.ts";
 import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, noteWaiting, oweIssueDetails, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
 import { OldItems } from "./old-items.ts";
@@ -442,11 +442,11 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const heard = remoteClock((options.askFor ?? askThroughGh)(dir));
   const ask = keepingSignIn(store, remote, heard.ask);
   // An issue whose send has no answer may be closed on the remote by now, where a read of the open ones would miss it.
-  const awaited = awaitedSince(store, remote);
-  const openIssuesOnly = openOnly && awaited === null;
+  const openIssuesOnly = openOnly && !awaitsIssue(store, remote);
   // GitHub may list it only after an issue changed later moved the kept time past it. A read cut short goes on from its own place.
+  const readBack = readBackTo(store, remote, lastPoll(rows));
   const { issues } = kept.lists;
-  if (awaited !== null && issues?.since != null && issues.since > awaited && issues.resume == null) kept.lists.issues = { ...issues, since: awaited };
+  if (readBack !== null && issues?.since != null && issues.since > readBack && issues.resume == null) kept.lists.issues = { ...issues, since: readBack };
   let answer: ReadAnswer;
   try {
     // The claim already kept the floor, so the reader is not asked to keep it again.

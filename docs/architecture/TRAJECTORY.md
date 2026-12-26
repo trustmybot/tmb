@@ -731,7 +731,7 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 - **Edge case, a renamed repo.** While tmb still reads the repo's old name, its posts wait and say so, until tmb is pointed at the new one.
 - **What waits is told.** `tmb sync` counts the posts that wait or were refused, and `tmb sync pending` lists each with why. `tmb doctor` warns of a refused one and of one that waited more than a day, and the session start names the refused ones and those that wait as GitHub refuses access.
 
-**A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. Each whole read that began after the send was over looks for an issue, or a comment on that issue, by the login gh was signed in as, made since the send began, with the same text. A comment is looked for on its issue at the address the issue has now. Found, it takes the local row, so the record holds one and not two. It is sent again only when a whole read that began at least two minutes after the send was over holds none. GitHub's list shows a new issue some seconds late, so an earlier read may find the post but never tells that it is missing. While an issue is looked for, each read takes in every issue changed since its send began, so a later change to another issue does not hide it.
+**A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. Each whole read that began after the send was over looks for an issue, or a comment on that issue, by the login gh was signed in as, made since the send began, with the same text. A comment is looked for on its issue at the address the issue has now. Found, it takes the local row, so the record holds one and not two. It is sent again only when a whole read that began at least two minutes after the send was over holds none. GitHub's list shows a new issue some seconds late, so an earlier read may find the post but never tells that it is missing. So that a later change to another issue does not hide it, each read takes in every issue changed since the send began, until one that began at least those two minutes after the send was over was read whole. Later reads start from the newest change seen again, also when the post stays `sending` for good. A read that goes on from one cut short starts from its own place instead.
 
 - **Example.** GitHub opens the issue and the connection is lost. The next sync reads the new issue, knows its text and ties the local issue to it.
 - **Example, listed late.** The answer is lost, and a sync 3 seconds later does not see the new issue. The post stays `sending`. The sync two minutes on sees it and ties the local issue to it. Had GitHub still not shown it, that sync would have opened the issue again.
@@ -740,7 +740,8 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
     - somebody changes the text on GitHub or deletes the post;
     - the issue is moved to another repository;
     - the login is renamed;
-    - or GitHub's list still does not show the post two minutes after the send was over.
+    - GitHub's list still does not show the post two minutes after the send was over;
+    - or a read is cut short after about 10,000 changed items and had passed the time of the send before the list showed the post.
 
   Nothing GitHub offers tells tmb that a request is a repeat.
 - **Limit.** A comment on an issue that moved can end as one comment on GitHub and two in the record, when tmb reads the new repository before it learns of the move.

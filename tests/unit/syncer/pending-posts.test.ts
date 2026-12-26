@@ -455,6 +455,23 @@ describe("a send with no recorded answer", () => {
     expect(issueCount()).toBe(2);
   });
 
+  test.each(["a sync seconds after it", "no sync after it"])("an issue that landed and is listed late is found days later, though another issue changed since, with %s", async (then) => {
+    const other = github.open({ title: "Another", body: "" });
+    await syncLater();
+    const id = await create();
+    github.listedAfterMs = 7_000;
+    github.inTheWay.landed = () => timedOut;
+    await syncLater();
+    github.inTheWay = {};
+    other.updated_at = new Date(time + 2_000).toISOString().replace(".000Z", "Z");
+    later(3_000);
+    if (then === "a sync seconds after it") await github.sync();
+    later(WEEK_MS / 2);
+    await github.sync();
+    expect(github.opened).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("I2");
+  });
+
   test("an issue that never landed is sent again by the first sync that began two minutes after the send was over", async () => {
     const id = await create();
     github.inTheWay.opening = () => timedOut;
@@ -898,6 +915,29 @@ describe("a repository renamed on GitHub", () => {
     await github.sync();
     expect(github.issues).toEqual([]);
     expect(postOf(id)).toMatchObject({ state: "sending", why: expect.stringContaining(`sent to ${REMOTE}`) });
+  });
+
+  test("a lost send that never settles sets the start of the reads back only until one that began two minutes after it was read", async () => {
+    const id = await create();
+    github.inTheWay.opening = () => timedOut;
+    await syncLater();
+    github.inTheWay = {};
+    issueRemote(OTHER);
+    github.issuesPerPage = 2;
+    const sentAt = time;
+    const starts: number[] = [];
+    const newest: number[] = [];
+    for (let poll = 0; poll < 5; poll++) {
+      later();
+      for (const title of ["One", "Two", "Three"]) github.open({ title, body: "" }, "stranger", OTHER);
+      github.asked.length = 0;
+      await github.sync();
+      const sinces = github.asked.filter(({ path }) => path.includes("/issues?")).flatMap(({ path }) => new URLSearchParams(path.split("?")[1]).get("since") ?? []);
+      starts.push(Date.parse(sinces[0] ?? ""));
+      newest.push(time);
+    }
+    expect(starts).toEqual([Number.NaN, sentAt, newest[1]!, newest[2]!, newest[3]!]);
+    expect(postOf(id).state).toBe("sending");
   });
 });
 
