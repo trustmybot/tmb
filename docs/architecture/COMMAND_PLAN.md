@@ -75,7 +75,7 @@ A suggestion is not a default. The default is the value a question takes when no
 
 - **Example 1.** All answers are allowed values. tmb stores them and records that the user gave them through the planner's cards.
 - **Example 2.** One answer names a fix that is not in the plan. Nothing is stored, and the refusal names that answer and what is allowed.
-- **Example 3.** On a second run, each question's stored value is its first option, so the same answers change nothing and record nothing.
+- **Example 3.** On a second run, each question marks its stored option, so the same answers change nothing and record nothing. The stored option comes first, except on [the model questions](../flows/2_ONBOARD.md#local-models-at-setup).
 - **Edge case.** In an unattended run the record says each value was a default, not the user's answer.
 
 ## 7. Some answers are the user's alone

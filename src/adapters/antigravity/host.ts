@@ -2,7 +2,7 @@
 // One place, so no other file spells an Antigravity path or key of its own. The formats are agy 1.6.1's,
 // as real runs showed them (trustmybot/tmb#785).
 import path from "node:path";
-import { type Capability, PROJECT_DIR_NAME, runningName } from "../../engine/index.ts";
+import { type Capability, type ModelChoice, PROJECT_DIR_NAME, runningName } from "../../engine/index.ts";
 import { SERVER_KEY } from "../common/index.ts";
 
 export { SERVER_KEY };
@@ -100,13 +100,34 @@ export const MODEL_IDS: readonly string[] = [
 export const ANTIGRAVITY_MODELS: readonly string[] = [...MODEL_ALIASES.keys(), ...MODEL_IDS];
 export const INHERIT_MODEL = "inherit";
 
+/** The pairs onboarding offers for the worker and the reviewer, the recommended one first, which init writes. The effort is in the id, so none names one. */
+export const MODEL_OFFERS: readonly ModelChoice[] = [
+  {
+    model: "gemini-4-neon-medium",
+    label: "Gemini 4 Neon, medium effort",
+    detail: "Careful work for a fair number of tokens",
+    reason: "it does a task or a review well without the tokens a higher effort spends",
+  },
+  {
+    model: "gemini-4-neon-high",
+    label: "Gemini 4 Neon, high effort",
+    detail: "Better on hard work, more tokens per task",
+  },
+  {
+    model: "gemini-helium-medium",
+    label: "Gemini Helium, medium effort",
+    detail: "Another Gemini model, at the same effort",
+  },
+];
+
 /** The levels a model's name in an agy transcript ends in, after a `-`: the effort the model ran at, as in `gemini-4-neon-medium`; those `agy models` of 1.6.1 lists. */
 export const EFFORT_LEVELS: readonly string[] = ["low", "medium", "high", "xhigh"];
 
 /**
  * What a role runs on when its header names a model agy does not know, by the name in tmb's shipped role headers:
  * the family and default effort `agy --model` gets, and the alias its agent file names. A file takes only an alias or
- * `inherit`, and no alias stands for gemini-4-neon, so a subagent started inside agy runs on `pro`.
+ * `inherit`, and no alias stands for gemini-4-neon, so a subagent started inside agy runs on `pro`, as does one whose
+ * role names an id of that family.
  */
 export const MODEL_COUNTERPARTS: ReadonlyMap<string, { readonly family: string; readonly effort: string; readonly alias: string }> = new Map([
   ["opus", { family: "gemini-4-neon", effort: "medium", alias: "pro" }],
