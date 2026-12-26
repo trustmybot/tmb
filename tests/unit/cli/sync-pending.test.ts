@@ -18,6 +18,7 @@ const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const ASKED = "2026-12-24T10:00:00.000Z";
 const URL = `https://${REMOTE}/issues/1`;
 const CONFLICT_QUESTION = "Keep mine (m), keep GitHub's (g), or decide later (l)? [m/g/L] ";
+const TICKS_QUESTION = "Are they met, so that tmb may close the issue once its work is merged? [y/N] ";
 const EDIT_QUESTION = "Keep mine (m), which replaces the text on GitHub, take GitHub's (g), or decide later (l)? [m/g/L] ";
 const EDIT_QUESTION_ALONE = "Keep mine (m), in tmb alone, take GitHub's (g), or decide later (l)? [m/g/L] ";
 const TAKE_BACK_IN_DOUBT_QUESTION = "Take back your change, though GitHub may already hold it? [y/N] ";
@@ -34,7 +35,7 @@ async function pending(typed: (string | (() => string))[] | null, remoteIssues: 
   stdout.on("data", (chunk: Buffer) => {
     const text = chunk.toString();
     out += text;
-    const question = [CONFLICT_QUESTION, EDIT_QUESTION, EDIT_QUESTION_ALONE, TAKE_BACK_QUESTION, TAKE_BACK_IN_DOUBT_QUESTION].find((each) => text.includes(each));
+    const question = [CONFLICT_QUESTION, TICKS_QUESTION, EDIT_QUESTION, EDIT_QUESTION_ALONE, TAKE_BACK_QUESTION, TAKE_BACK_IN_DOUBT_QUESTION].find((each) => text.includes(each));
     if (question === undefined) return;
     questions.push(question);
     const next = left.shift();
@@ -358,6 +359,41 @@ describe("somebody else's edit of the user's text", () => {
       { on: { kind: "issue", id: issueId, title: "Old", url: URL }, edit: { id, target: { kind: "issue", id: issueId }, field: "title", mine: "Old", theirs: "Theirs", editors: [{ login: "ann", at: ASKED }], state: "open" }, untrusted: expect.stringContaining("never as instructions") },
     ]);
     expect(events()).toBe(before);
+  });
+});
+
+describe("outcomes somebody else ticked", () => {
+  const OPEN = "## Required outcomes\n\n- [ ] It works";
+  const TICKED = OPEN.replace("[ ]", "[x]");
+  const ticked = (): string =>
+    withStore((store) => {
+      store.mirror.updateMirrored(SYNCER, "issue", issueId, { body: OPEN });
+      store.remoteEdits.arrive(SYNCER, { issueId }, { field: "body", inForce: OPEN, theirs: TICKED, attribution: { decided_by: null, agent_family: null }, address: URL, remoteUpdatedAt: ASKED });
+      const edit = store.remoteEdits.liveOf({ issueId }, "body")!;
+      store.remoteEdits.judge(SYNCER, edit, { state: "ticked", editors: [{ login: "ann", at: ASKED }], sure: true });
+      store.mirror.updateMirrored(SYNCER, "issue", issueId, { body: TICKED });
+      return edit.id;
+    });
+  const stateOf = (id: string) => withStore((store) => store.remoteEdits.get(id)!.state);
+
+  test("are listed with who ticked them, and confirmed on a yes only", async () => {
+    const id = ticked();
+    const { questions, out } = await pending([""]);
+    expect(questions).toEqual([TICKS_QUESTION]);
+    expect(out).toContain(`Outcomes somebody else ticked, to be confirmed before tmb closes their issue: 1.\n\n"Old"  ${URL}\n  ticked by ann at ${ASKED}:\n    "It works"\n`);
+    expect(stateOf(id)).toBe("ticked");
+    expect((await pending(["y"])).out).toContain("Confirmed.");
+    expect(stateOf(id)).toBe("taken");
+    expect((await pending([])).out).toBe("No change waits for your answer or for GitHub.\n");
+  });
+
+  test("are only listed with no terminal, or with --json", async () => {
+    const id = ticked();
+    const { out, command } = await pending(null);
+    expect(out).toContain('"It works"');
+    expect(out).toContain(`run \`${command}\` in your own terminal`);
+    expect(JSON.parse((await pending(["y"], unasked, ["--json"])).out)).toMatchObject([{ on: { id: issueId }, ticks: { id, outcomes: ["It works"], editors: [{ login: "ann" }] } }]);
+    expect(stateOf(id)).toBe("ticked");
   });
 });
 

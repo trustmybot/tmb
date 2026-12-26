@@ -173,9 +173,9 @@ export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, progr
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, keyCommentLines, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
 export { closeIssuesIfDone, followBody, heldByEdit, isCloseDue, isMovedTo, isSameBody, keepsText, loginsOfText, loginsOnIssue, MERGED_FIELDS, mergeOnto, type PostKind, postsNotSent, sentBody, issuesNoLongerKeptOpen, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest, takeEdit, userLogins } from "./tools/handlers/index.ts";
-export { type AnsweredRemoteEdit, issueAnswerEdits, keptTextBlocked, type ListedRemoteEdit, listRemoteEdits, meetEdits, REMOTE_EDITS_NOTE, type RemoteEditAnswers, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit } from "./tools/handlers/index.ts";
+export { type AnsweredRemoteEdit, type ConfirmedTicks, issueAnswerEdits, issueConfirmTicks, keptTextBlocked, type ListedRemoteEdit, type ListedTicks, listRemoteEdits, listTicksToConfirm, meetEdits, REMOTE_EDITS_NOTE, type RemoteEditAnswers, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit, type ShownTicks, ticksToConfirm } from "./tools/handlers/index.ts";
 export { askedSinceLeft, dropPostsNotNamed, issuesLeft, type ListedPendingChange, listPending, listPosts, moveIssues, OPENED_WITHOUT, type PendingItem, type PendingPostItem, postCounts, sendPendingChanges, shownPending, trySendPendingMarks, writtenOut } from "./tools/handlers/index.ts";
-export { isSameText, type RemoteEdit, type RemoteEditJudgment, textKey, unattributed, UNTITLED, valueToken } from "./record/index.ts";
+export { isPutBackUnderWay, isSameText, isTicksAlone, newlyMet, type RemoteEdit, type RemoteEditJudgment, textKey, unattributed, UNTITLED, valueToken } from "./record/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
 export { NO_RECORD } from "./hooks/index.ts";

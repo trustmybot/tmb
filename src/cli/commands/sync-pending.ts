@@ -2,7 +2,7 @@
 // It lists the issues, notes and decisions queued for GitHub too, and asks nothing about them. First come the edits somebody else made on
 // GitHub of the Human's own texts, each open one with its question.
 // An answer is the same issue_update or issue_answer_edits the dashboard sends, as the Human. With no terminal nothing is asked, so an agent changes nothing.
-import { changeLabel, ConflictError, type FieldValue, HandlerError, type IssueUpdateResult, type ListedPendingChange, type ListedRemoteEdit, listPending, listPosts, listRemoteEdits, type PendingItem, type PendingPostItem, REMOTE_EDITS_NOTE, type RemoteEditAnswers, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
+import { type ConfirmedTicks, changeLabel, ConflictError, type FieldValue, HandlerError, type IssueUpdateResult, type ListedPendingChange, type ListedRemoteEdit, listPending, listPosts, listRemoteEdits, type ListedTicks, listTicksToConfirm, type PendingItem, type PendingPostItem, REMOTE_EDITS_NOTE, type RemoteEditAnswers, type RemoteIssueWriter, runningName, runTool, type Store } from "../../engine/index.ts";
 import { type Ask, HUMAN, type Output } from "../program/index.ts";
 import { leftOut } from "./issue.ts";
 
@@ -18,8 +18,8 @@ export type PendingAnswers = {
 /** The edits of the Human's texts, those that wait for them first. */
 const editsOf = (store: Store, withhold: boolean): ListedRemoteEdit[] => (["open", "kept"] as const).flatMap((state) => listRemoteEdits(store, state, { withhold }));
 
-/** The whole list as data, without a stranger's words: each entry holds an `edit` of a text of the Human's, a `change` to an issue or a `post`. */
-export const pendingJson = (store: Store): string => JSON.stringify([...editsOf(store, true).map((item) => ({ ...item, untrusted: REMOTE_EDITS_NOTE })), ...listPending(store, { withhold: true }), ...listPosts(store, { withhold: true })], null, 2);
+/** The whole list as data, without a stranger's words: each entry holds an `edit` of a text of the Human's, the `ticks` of outcomes somebody else made, a `change` to an issue or a `post`. */
+export const pendingJson = (store: Store): string => JSON.stringify([...editsOf(store, true).map((item) => ({ ...item, untrusted: REMOTE_EDITS_NOTE })), ...listTicksToConfirm(store, { withhold: true }), ...listPending(store, { withhold: true }), ...listPosts(store, { withhold: true })], null, 2);
 
 /** Lists each edit and each change and, on a terminal, asks about it; 1 when an answer could not be carried out. */
 export async function runPending(io: PendingAnswers): Promise<number> {
@@ -28,6 +28,7 @@ export async function runPending(io: PendingAnswers): Promise<number> {
   const items = listPending(store, { withhold: ask === null });
   const posts = listPosts(store, { withhold: ask === null });
   const edits = editsOf(store, ask === null);
+  const ticks = listTicksToConfirm(store, { withhold: ask === null });
   const answers = ask === null ? null : new Answers(io, ask);
   let isOver = false;
   if (edits.length > 0) {
@@ -39,6 +40,14 @@ export async function runPending(io: PendingAnswers): Promise<number> {
       isOver = !(await answers!.settleEdit(item));
       if (isOver) break;
     }
+    if (ticks.length > 0 || posts.length > 0 || items.length > 0) output.out("");
+  }
+  if (ticks.length > 0) {
+    output.out(`Outcomes somebody else ticked, to be confirmed before tmb closes their issue: ${ticks.flatMap(({ ticks: { outcomes } }) => outcomes).length}.`);
+    for (const item of ticks) {
+      if (answers === null || isOver) output.out(`\n${ticksText(item)}`);
+      else isOver = !(await answers.confirm(item));
+    }
     if (posts.length > 0 || items.length > 0) output.out("");
   }
   if (posts.length > 0) {
@@ -48,8 +57,8 @@ export async function runPending(io: PendingAnswers): Promise<number> {
     if (items.length > 0) output.out("");
   }
   if (items.length === 0) {
-    if (edits.length + posts.length === 0) output.out("No change waits for your answer or for GitHub.");
-    if (answers === null && edits.some(({ edit }) => edit.state === "open")) output.out(`\n${noTerminal()}`);
+    if (edits.length + ticks.length + posts.length === 0) output.out("No change waits for your answer or for GitHub.");
+    if (answers === null && (ticks.length > 0 || edits.some(({ edit }) => edit.state === "open"))) output.out(`\n${noTerminal()}`);
     return answers?.failed ? 1 : 0;
   }
   const conflicts = items.filter(({ change }) => change.state === "conflict").length;
@@ -126,6 +135,22 @@ class Answers {
     }
   }
 
+  /** Shows the outcomes somebody else ticked and confirms them on the Human's yes; false once input ended. */
+  async confirm(item: ListedTicks): Promise<boolean> {
+    const { store, projectDir, remoteIssues, output } = this.io;
+    output.out(`\n${ticksText(item)}`);
+    const answer = await this.ask("Are they met, so that tmb may close the issue once its work is merged? [y/N] ");
+    if (answer === null) {
+      output.out(STOPPED);
+      return false;
+    }
+    if (!/^\s*y(es)?\s*$/i.test(answer)) return true;
+    const { confirmed } = (await runTool("issue_confirm_ticks", store, HUMAN, { ids: [item.ticks.id] }, { projectDir, remoteIssues })) as { confirmed: ConfirmedTicks[] };
+    const { result, why } = confirmed[0]!;
+    output.out(result === "confirmed" ? "Confirmed." : `Nothing was done: ${printable(why!)}.`);
+    return true;
+  }
+
   /** The change of that value as the record holds it now, a newer one in its place among them; undefined once none is left. */
   private now({ issue, change }: PendingItem): PendingItem | undefined {
     return listPending(this.io.store, { withhold: false }).find((item) => item.issue.id === issue.id && item.change.field === change.field);
@@ -187,18 +212,27 @@ function issueLine(issue: PendingItem["issue"]): string {
   return `${title}${issue.url === null ? "" : `  ${issue.url}`}`;
 }
 
+/** What an edit is on: its title and its link. */
+const placeText = ({ title, url, textWithheld }: ListedRemoteEdit["on"]): string => `${textWithheld === undefined ? oneLine(title) : "(title left out: a stranger to the repository wrote it)"}${url === null ? "" : `  ${url}`}`;
+
+/** Who made an edit, each with the time. */
+function editorsText({ editors, sure }: Pick<ListedRemoteEdit["edit"], "editors" | "sure">): string {
+  const who = editors.map(({ login, at }) => `${login ?? "an account GitHub no longer names"} at ${at}`).join(", ");
+  return who === "" ? "someone GitHub does not name" : `${who}${sure ? "" : " and maybe others"}`;
+}
+
+/** The outcomes somebody else ticked, as the Human reads them. */
+const ticksText = ({ on, ticks }: ListedTicks): string => [placeText(on), `  ticked by ${editorsText(ticks)}:`, ...ticks.outcomes.map((outcome) => `    ${oneLine(outcome)}`)].join("\n");
+
 /** An edit as the Human reads it: what it is on and its link, then both texts, who edited it when, and what becomes of theirs. */
 function editText({ on, edit }: ListedRemoteEdit): string {
-  const { target, field, mine, theirs, editors, sure, state, why } = edit;
-  const title = on.textWithheld === undefined ? oneLine(on.title) : "(title left out: a stranger to the repository wrote it)";
+  const { target, field, mine, theirs, state, why } = edit;
   const what = target.kind === "issue" ? field : `the text of your ${target.kind}`;
-  const who = editors.map(({ login, at }) => `${login ?? "an account GitHub no longer names"} at ${at}`).join(", ");
-  const by = who === "" ? "edited by someone GitHub does not name" : `edited by ${who}${sure ? "" : " and maybe others"}`;
   return [
-    `${title}${on.url === null ? "" : `  ${on.url}`}`,
+    placeText(on),
     `  ${what}: ${state === "open" ? "waits for your answer" : "you kept yours"}`,
     ...valueLines("yours", mine),
-    ...valueLines(`GitHub's, ${by}`, theirs),
+    ...valueLines(`GitHub's, edited by ${editorsText(edit)}`, theirs),
     ...(state === "kept" ? [`    why it is not on GitHub: ${printable(why ?? "the next sync puts it there")}`] : why === null ? [] : [`    if you keep yours: ${printable(why)}`]),
   ].join("\n");
 }

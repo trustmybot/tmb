@@ -6,6 +6,8 @@ import { createHash } from "node:crypto";
 import type { Actor } from "./actor.ts";
 import { type AttributionColumns, readAttribution } from "./attribution.ts";
 import type { EventLog } from "./event-log.ts";
+import { isUnderWay } from "./pending-changes.ts";
+import { unticked } from "./required-outcomes.ts";
 import { LIVE_REMOTE_EDIT_STATES, type RemoteEditState } from "./values.ts";
 
 /** A text of the user's that the remote holds too: an issue's title or body, or a comment's body. */
@@ -28,6 +30,12 @@ export function textKey(field: TextField, text: string): string {
 export const unattributed = (field: TextField, text: string): string => (field === "title" ? text : (readAttribution(text)?.text ?? text));
 /** Whether two texts say the same, whatever attribution line each ends with. */
 export const isSameText = (field: TextField, one: string, other: string): boolean => textKey(field, unattributed(field, one)) === textKey(field, unattributed(field, other));
+
+/** Whether two bodies differ in the state of their checkboxes alone: the same lines, some items of a list ticked or unticked. */
+export function isTicksAlone(one: string, other: string): boolean {
+  const [before, after] = [one, other].map((body) => textKey("body", unattributed("body", body)).split("\n")) as [string[], string[]];
+  return before.length === after.length && before.every((line, at) => unticked(line) === unticked(after[at]!));
+}
 
 /** The token that stands for one value of a field at an address, by the value's key. */
 export const valueToken = (url: string, field: string, key: string): string => createHash("sha256").update(JSON.stringify([url, field, key])).digest("hex").slice(0, 16);
@@ -55,6 +63,8 @@ export type RemoteEdit = {
   why: string | null;
   /** Whether the remote refused the user's text for good, so it is not sent again before they answer anew or the setting changes. */
   isRefused: boolean;
+  /** Until when a send of the user's text may still reach the remote; null with none on its way. */
+  sendingUntil: string | null;
   /** The remote's time of the item when it showed this text. */
   remoteUpdatedAt: string | null;
   createdAt: string;
@@ -65,7 +75,7 @@ export type RemoteEdit = {
 export type ArrivedText = { field: TextField; inForce: string; theirs: string; attribution: AttributionColumns; address: string; remoteUpdatedAt: string | null };
 
 /** How a text that was asked about is settled. */
-export type RemoteEditJudgment = { state: "open" | "taken" | "gone"; editors: readonly TextEditor[]; sure: boolean };
+export type RemoteEditJudgment = { state: "open" | "ticked" | "taken" | "gone"; editors: readonly TextEditor[]; sure: boolean };
 
 type RemoteEditRow = AttributionColumns & {
   id: string;
@@ -79,6 +89,7 @@ type RemoteEditRow = AttributionColumns & {
   state: RemoteEditState;
   why: string | null;
   refused: number | null;
+  sending_until: string | null;
   remote_updated_at: string | null;
   created_at: string;
   updated_at: string;
@@ -97,6 +108,7 @@ const toRemoteEdit = (row: RemoteEditRow): RemoteEdit => ({
   state: row.state,
   why: row.why,
   isRefused: row.refused === 1,
+  sendingUntil: row.sending_until,
   remoteUpdatedAt: row.remote_updated_at,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -168,6 +180,31 @@ export class RemoteEditRepository {
     });
   }
 
+  /** Marks that the user's text of a `kept` row is on its way to the remote, `until` when it may still arrive there. */
+  beginSend(actor: Actor, id: string, until: string): void {
+    this.log.update(actor, "remote_edit", id, { sending_until: until });
+  }
+
+  /** Says that a send is over: the remote answered it, or it never left. */
+  endSend(actor: Actor, id: string): void {
+    this.log.update(actor, "remote_edit", id, { sending_until: null });
+  }
+
+  /** Records, once, that the outcomes an edit ticked are all that keeps its issue open. */
+  holdClose(actor: Actor, id: string, why: string): void {
+    if (this.get(id)?.why === null) this.log.update(actor, "remote_edit", id, { why });
+  }
+
+  /** Records that the outcomes an edit ticked are confirmed. */
+  confirm(actor: Actor, id: string): void {
+    this.log.update(actor, "remote_edit", id, { state: "taken" });
+  }
+
+  /** The edits of an issue's body that ticked an outcome and are not confirmed, the oldest first. */
+  tickedOn(issueId: string): RemoteEdit[] {
+    return (this.log.db.query("SELECT * FROM remote_edits WHERE issue_id = ? AND state = 'ticked' ORDER BY id").all(issueId) as RemoteEditRow[]).map(toRemoteEdit);
+  }
+
   get(id: string): RemoteEdit | null {
     const row = this.log.db.query("SELECT * FROM remote_edits WHERE id = ?").get(id) as RemoteEditRow | null;
     return row === null ? null : toRemoteEdit(row);
@@ -192,8 +229,8 @@ export class RemoteEditRepository {
     return rows.map(toRemoteEdit);
   }
 
-  /** Every row in one of the live states, the oldest first. */
-  inState(state: (typeof LIVE_REMOTE_EDIT_STATES)[number]): RemoteEdit[] {
+  /** Every row in one state, the oldest first. */
+  inState(state: RemoteEditState): RemoteEdit[] {
     return (this.log.db.query("SELECT * FROM remote_edits WHERE state = ? ORDER BY id").all(state) as RemoteEditRow[]).map(toRemoteEdit);
   }
 
@@ -220,6 +257,9 @@ export class RemoteEditRepository {
 
 /** Whether an edit waits for the user: the remote said of its text who made it, and nobody answered. */
 export const isOpenEdit = ({ state, editors }: Pick<RemoteEdit, "state" | "editors">): boolean => state === "open" && editors !== null;
+
+/** Whether the user's text is being put back at `now`. A send whose end was never told is over once its time ran out. */
+export const isPutBackUnderWay = ({ sendingUntil }: Pick<RemoteEdit, "sendingUntil">, now: number): boolean => sendingUntil !== null && isUnderWay(sendingUntil, now);
 
 const isLive = ({ state }: { state: RemoteEditState }): boolean => (LIVE_REMOTE_EDIT_STATES as readonly RemoteEditState[]).includes(state);
 /** Whether a row ended as the remote says its text was never edited, so the same text is no news. */

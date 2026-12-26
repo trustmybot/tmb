@@ -87,7 +87,7 @@ import { mergeTyped, notTaken, recordAnswer, sentBody, shownText } from "./mirro
 import { MERGED_FIELDS } from "./value-merge.ts";
 import { asSent, changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, labelsInPlay, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack, type TypedEdits, withEditors } from "./pending-changes.ts";
 import { type Asked, askedEntry, commentPostings, type Posting, postingEntry, queueComment, queueIssue } from "./pending-posts.ts";
-import { REMOTE_EDITS_NOTE, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit } from "./remote-edits.ts";
+import { REMOTE_EDITS_NOTE, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit, type ShownTicks, ticksToConfirm } from "./remote-edits.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -441,7 +441,7 @@ export type IssueIntentParent = { id: string; ref: string | null; title: string;
 /** The goal above an issue: its milestone, and its parent issues nearest first (IP-1, IP-2). */
 export type IssueIntent = { milestone: { title: string; description: string | null } | null; parents: IssueIntentParent[] };
 /** `progress` keeps the issue's delivery apart from its required outcomes (IP-4, IP-14). */
-export type IssueDetail = { issue: ShownIssue; lacks?: string[]; pending?: ShownPendingChange[]; posting?: Posting; remote_edits?: ShownRemoteEdit[]; comments: (Shown<Comment> & { posting?: Posting })[]; newestDecision: Comment | null; intent: IssueIntent; progress: IssueProgress; untrusted?: string } & IssuePullRequests;
+export type IssueDetail = { issue: ShownIssue; lacks?: string[]; pending?: ShownPendingChange[]; posting?: Posting; remote_edits?: ShownRemoteEdit[]; ticks_to_confirm?: ShownTicks[]; comments: (Shown<Comment> & { posting?: Posting })[]; newestDecision: Comment | null; intent: IssueIntent; progress: IssueProgress; untrusted?: string } & IssuePullRequests;
 /** A pull request read by itself, as one tied to no issue is: with its commits, and what was written on it, the newest first; each list is left out when empty. */
 export type PullRequestDetail = { pullRequest: Shown<PullRequest>; remote_edits?: ShownRemoteEdit[]; untrusted?: string } & Omit<IssuePullRequests, "pullRequests">;
 /** Whether issue_get's answer is a pull request's, not an issue's. */
@@ -458,6 +458,8 @@ function untrustedEntry(edits: ShownRemoteEdit[], hasRemoteText: boolean): { rem
   const notes = [...(hasRemoteText ? [UNTRUSTED_COMMENTS_NOTE] : []), ...(edits.length > 0 ? [REMOTE_EDITS_NOTE] : [])];
   return { ...(edits.length > 0 ? { remote_edits: edits } : {}), ...(notes.length > 0 ? { untrusted: notes.join(" ") } : {}) };
 }
+/** The outcomes somebody else ticked that wait for a confirmation; nothing with none. */
+const ticksEntry = (ticks: ShownTicks[]): { ticks_to_confirm?: ShownTicks[] } => (ticks.length === 0 ? {} : { ticks_to_confirm: ticks });
 /** Who wrote a text on the remote, and that account's role there. */
 type RemoteText = { remoteAuthor?: string | null; authorAssociation?: string | null };
 const isRemoteText = ({ remoteAuthor }: RemoteText): boolean => remoteAuthor !== null && remoteAuthor !== undefined;
@@ -661,7 +663,7 @@ export class IssueService {
     const intent = this.intentAbove(issue, withholder);
     const { pullRequests = [], pullRequestReviews = [], pullRequestComments = [] } = delivered;
     const remote = [id, ...intent.parents.map((parent) => parent.id)].some((each) => withholder.isOthersIssue(each)) || pullRequestReviews.length > 0 || pullRequests.some(isRemotePullRequest) || [...comments, ...pullRequestComments].some(isRemoteText);
-    return { issue: withholder.issue(withRole(issue)), ...lacksEntry(issueLacks(this.store, id)), ...this.pendingEntry(id, withholder), ...postingEntry(this.store, { issueId: id }), ...untrustedEntry(remoteEditsOfIssue(this.store, id), remote), comments, newestDecision: this.store.newestDecision(id), intent, progress: withholder.progress(id, issueProgress(this.store, id)!), ...delivered };
+    return { issue: withholder.issue(withRole(issue)), ...lacksEntry(issueLacks(this.store, id)), ...this.pendingEntry(id, withholder), ...postingEntry(this.store, { issueId: id }), ...untrustedEntry(remoteEditsOfIssue(this.store, id), remote), ...ticksEntry(ticksToConfirm(this.store, id)), comments, newestDecision: this.store.newestDecision(id), intent, progress: withholder.progress(id, issueProgress(this.store, id)!), ...delivered };
   }
 
   /** One pull request with its commits, reviews and comments, under the notice an issue's answer gives for text written on the remote. */

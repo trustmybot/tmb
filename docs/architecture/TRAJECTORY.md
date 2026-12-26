@@ -542,7 +542,7 @@ No other issue field is ever written: tmb uses neither `PUT` nor the list "Updat
 **The user is shown what waits in three places outside the issue itself.**
 
 - **`tmb sync pending`** lists every one of them across issues, and on a terminal asks the user about each ([README](../reference/README.md)). An answer is the issue_update described here, with the tokens of the values shown. With no terminal, or with `--json`, it changes nothing. It asks about [others' edits of the user's texts](#the-user-answers-somebody-elses-edit) first.
-- **The session start and the news before a turn.** Each session start says how many changes wait for the user's answer, how many wait for GitHub, and the command; a turn says it only once one began to wait that this session was not told of. A change an earlier build of tmb let give way to GitHub's newer one, as `superseded`, is named with its field and issue. Both reach the sessions [the rules](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears) pick by the change's issue, once each, as [deliveries](#deliveries); a change that is only on its way, or was settled otherwise, gets none. No build writes that state any more. The planner asks the user, and cannot answer itself.
+- **The session start and the news before a turn.** Each session start says how many changes wait for the user's answer, how many wait for GitHub, and the command; a turn says it only once one began to wait that this session was not told of. A change an earlier build of tmb let give way to GitHub's newer one, as `superseded`, is named with its field and issue. So is [an edit of the user's text by somebody else](#the-user-answers-somebody-elses-edit) that opened, by who edited which text of what and its link, never by the new text, which is data, and so is [a tick](#somebody-elses-ticks-are-taken-and-an-outcome-waits-for-a-confirmation) once it alone holds a close back; a session start counts those that wait and names the first three of each. For example, `"ann" edited the title of <issue>`. An edit in conflict with a change of the user's is told as that conflict only. All of them reach the sessions [the rules](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears) pick by the issue or pull request, once each, as [deliveries](#deliveries); a change that is only on its way, or was settled otherwise, gets none. No build writes that state any more. The planner asks the user, and cannot answer itself.
 - **`tmb doctor`** warns of a change that waited more than a day, or whose issue is gone.
 
 **On the dashboard, an edit, a close or a reopen that was kept answers 409**, not 200: the message says that the change is kept, not made, and why, and what else of the same call was done, and `pending` holds the kept rows.
@@ -760,6 +760,7 @@ flowchart LR
     N --> A{"Who edited it since the record's text?"}
     A -->|"only the user"| T["taken: the row gets it, by an event with the editor and the time"]
     A -->|"somebody else, or not certain"| O["open: noted with the editors, and the user is asked"]
+    A -->|"somebody else, who only ticked or unticked checkboxes"| T
     A -->|"nobody: never edited"| G["gone"]
     A -->|"no answer"| N
     O -->|"the user takes the remote's"| T
@@ -780,13 +781,30 @@ It holds for every way in: a poll, a listener's event, an item read late and Git
 - **Edge case.** The user changes a text in tmb that has such a row. Nothing is sent over the other's edit before the user answered it ([below](#an-edit-that-meets-a-change-of-the-users-own)), and changes to other fields go out.
 - **Edge case.** The text settles [the last outcome](ISSUES.md#closing-an-issue). Only a text the record took closes the issue.
 
+### Somebody else's ticks are taken, and an outcome waits for a confirmation
+
+**An edit by somebody else that only ticks or unticks checkboxes is taken unasked, and a required outcome it ticks closes no issue until the user or the planner confirms it.** Whoever may tick on GitHub is trusted for what the record shows, not for the close. It holds for the body of an issue and of a comment: the same lines in the same order, each changed one an item of a list whose `[ ]` or `[x]` alone differs. With any other change of the text, or another attribution line, the whole edit asks as before.
+
+The row is `taken`, or `ticked` where it ticks a [required outcome](ISSUES.md#closing-an-issue) of an issue. The text comes in by an event that names the editor.
+
+- **What it holds back.** While the body shows an outcome as met whose newest tick is a `ticked` row's, no close of tmb's own goes out. Once the issue's work is merged and its outcomes are settled, the row's `why` says who ticked it and what it waits for, the planner is told, and the issue is under [Needs attention](ROLES.md#parallel-sessions).
+- **The confirmation.** issue_get shows such ticks in `ticks_to_confirm`: the row's id, the outcomes, and who ticked them when. `issue_confirm_ticks` confirms them by that id, by the user, or by the planner once it checked the evidence itself, as ticking an outcome is the planner's work. `tmb sync pending` asks the user on a terminal. The row is then `taken`, and an issue nothing else keeps open closes.
+- **None is needed** for an outcome that was unticked again, that a later text ticked, or that was reworded, nor for a comment's ticks, as they close nothing.
+
+- **Example 1.** Ann ticks the last outcome of an issue whose work is merged. The record shows it ticked, by her. The issue stays open, and closes once the planner checked the outcome and confirmed it.
+- **Example 2.** Ann ticks an outcome and corrects a word below it. The whole edit is `open`, and the user is asked.
+- **Example 3.** Ann ticks an outcome, unticks it, and the user ticks it. The issue closes with no confirmation.
+- **Edge case.** Ann ticks one outcome and Bob another. Each is a row of its own, and the issue waits for both.
+- **Edge case.** GitHub does not say who ticked. The ticks are taken and wait for a confirmation, as by somebody else.
+
 ### The user answers somebody else's edit
 
 **Each `open` row is a question to the user: GitHub's text, or their own.** issue_get shows it in `remote_edits`, with both texts, who edited it and when, beside the rows that are answered and not on GitHub yet. `tmb sync pending` lists them across issues and asks on a terminal. The answer names the row, its token and whose text to keep, `remote` or `mine`, for many rows in one call of issue_answer_edits.
 
+- **How it is asked.** The planner is [told of each edit that opened](#a-change-the-remote-did-not-take-yet-is-kept), shows the user both texts and asks.
 - **`remote`.** The record takes GitHub's text with its attribution, by an event that names the editor, as it takes an edit of the user's own. The row is `taken`. A text that settles [the last outcome](ISSUES.md#closing-an-issue) closes the issue.
 - **`mine`.** The row is `kept`. Nobody is asked again until GitHub shows another text.
-- **Each answer is settled by itself.** One refused holds back none of the others, and the result says what came of each. An answer is refused with the row as it stands when its token is for an older text, while GitHub is still to be asked who edited the newer one, and when [a change of the user's own](#an-edit-that-meets-a-change-of-the-users-own) waits on the same text.
+- **Each answer is settled by itself.** One refused holds back none of the others, and the result says what came of each. An answer is refused with the row as it stands when its token is for an older text, while GitHub is still to be asked who edited the newer one, and when [a change of the user's own](#an-edit-that-meets-a-change-of-the-users-own) waits on the same text, and while the user's text [is being put back](#a-text-the-user-kept-is-put-back-on-the-remote).
 - **Only the user answers.** The planner may pass on an answer the user gave in chat, with the user's words in `said`, which the event keeps. Any other agent is refused, and so is the planner without `said`.
 
 - **Example 1.** Ann retitled two of the user's issues. The user takes one title and keeps the other in one call: the first row is `taken`, the second `kept`.
@@ -811,6 +829,7 @@ Where nothing is sent, the row stays `kept`, and its `why` says the reason, whic
 - **Example 4: GitHub refuses the write,** as the account may not edit there. It is not tried again until the user answers the row again or the direction was changed.
 - **Edge case.** No network, a rate limit or a 5xx: the next poll that may ask tries again.
 - **Edge case.** The user changes the title or body in tmb before the poll. That newer text replaces the one they answered, with no second question, and the row ends.
+- **Edge case: the user changes it while the kept text is on its way.** The older text could land after the newer one, so the newer one waits as a [pending change](#a-change-the-remote-did-not-take-yet-is-kept) until that send is over, and a later sync sends it. `sending_until` on the row marks the send, and goes once GitHub answered or the send never left. A poll that died, or an answer that was lost, holds the text back only until that time, two minutes after the send began.
 
 ### An edit that meets a change of the user's own
 
@@ -1471,8 +1490,9 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `sure` | INTEGER | nullable | CHECK 0 or 1, and NULL with `editors`. 1 when `editors` are all there were |
 | `token` | TEXT | NOT NULL | Stands for `theirs`, for the user's answer; another text has another |
 | `state` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#remote_editsstate--an-edit-on-the-remote-of-a-text-of-the-users) |
-| `why` | TEXT | nullable | On a `kept` row, why the user's text was not put back on the remote; NULL before it was tried |
+| `why` | TEXT | nullable | On a `kept` row, why the user's text was not put back on the remote; NULL before it was tried. On a `ticked` row, that its outcomes alone keep the issue open; NULL before a close was due |
 | `refused` | INTEGER | nullable | CHECK 0 or 1. 1 when the remote refused the text for good, so that it is [not tried again](#a-text-the-user-kept-is-put-back-on-the-remote) until the user answers anew or the setting changes |
+| `sending_until` | TEXT | nullable | Set right before each send of a `kept` text: until then it may still reach the remote, so [no newer text of the user's is sent](#a-text-the-user-kept-is-put-back-on-the-remote). NULL with no send on its way |
 | `remote_updated_at` | TEXT | nullable | The remote's update time of the item when it showed this text |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 

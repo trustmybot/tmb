@@ -74,7 +74,7 @@ Do both steps after each merge of a feature branch into the base branch, whether
 - Tick each item you verified, with its evidence.
 - Move work left to a new issue, or note why it stays open. Strike its outcome only on the user's recorded removal.
 
-tmb closes the issue once every outcome is ticked or struck out.
+tmb closes the issue once every outcome is ticked or struck out. One that somebody else ticked on GitHub also needs a confirmation: check its evidence, then call `issue_confirm_ticks`.
 
 ### Renew the code graph's areas and concepts
 

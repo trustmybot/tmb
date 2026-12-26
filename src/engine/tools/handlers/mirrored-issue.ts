@@ -1,7 +1,7 @@
 // What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The Human's edit and the syncer's
 // later try of one that waited both go through here, so the record reads the same whichever of them sent it.
 import { isDeepStrictEqual } from "node:util";
-import { type Actor, attributionColumns, type AttributionColumns, attributionOf, type FieldValue, isLive as isLiveChange, isReplaced, isSameText, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type RemoteEdit, type StateWithStatus, type Store, SYNCER, type TextField, type TextOwner, writeAttribution } from "../../record/index.ts";
+import { type Actor, attributionColumns, type AttributionColumns, attributionOf, type FieldValue, isLive as isLiveChange, isReplaced, isPutBackUnderWay, isSameText, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type RemoteEdit, type StateWithStatus, type Store, SYNCER, type TextField, type TextOwner, writeAttribution } from "../../record/index.ts";
 import { keptBackfills } from "../../session/index.ts";
 import { attributionOn, loginsOf, settingsByRepo } from "../../workspace/index.ts";
 import { isMergedField, isSameMerged, type Merged, type MergedField, mergeValue, putOn, showsChange, unlessHeld } from "./value-merge.ts";
@@ -84,6 +84,12 @@ export function takeEdit(store: Store, edit: RemoteEdit, login: string | null, b
   store.mirror.takeEditedText({ ...SYNCER, ...(login === null ? {} : { remote: login }) }, kind, id, field === "title" ? { title: theirs } : { body: theirs, ...attribution }, remoteUpdatedAt);
   if (kind === "issue" && field === "body" && began !== null) followBody(store, SYNCER, id, theirs, began);
   return before;
+}
+
+/** Why no change to a text of the user's is sent while the text they kept is on its way back to the remote, which could land after it; null when it is not. */
+export function heldByPutBack(store: Store, issueId: string, field: string, now: number = Date.now()): string | null {
+  const edit = field === "title" || field === "body" ? store.remoteEdits.liveOf({ issueId }, field) : null;
+  return edit === null || !isPutBackUnderWay(edit, now) ? null : `the ${field} you kept is being put back on GitHub now, so it waits until that is over`;
 }
 
 /** Why no change to a text of the user's is sent while the remote holds another one that they have not answered; null when nothing holds it. */

@@ -2,7 +2,7 @@
 // syncer notes and judges them (syncer/remote-edits.ts) and sends a kept text back (syncer/kept-texts.ts). An edit of a text that a
 // change of the user's own waits on is one question with that change, answered there (`meetEdits`), so it is not offered here.
 import { dirname } from "node:path";
-import { type Actor, isOpenEdit, type MirroredRow, PLANNER_ROLE, type RemoteEdit, type RemoteEditAnswer, type RemoteEditState, type Store, type TextEditor, type TextField } from "../../record/index.ts";
+import { type Actor, isMetByChange, isOpenEdit, isPutBackUnderWay, type MirroredRow, PLANNER_ROLE, type RemoteEdit, type RemoteEditAnswer, type RemoteEditState, type Store, type TextEditor, type TextField, type UnconfirmedTick, unconfirmedTicks } from "../../record/index.ts";
 import { repoOfPost } from "../../session/index.ts";
 import { readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -65,9 +65,7 @@ function shown(store: Store, edit: RemoteEdit): ShownRemoteEdit {
   };
 }
 
-/** Whether a change of the user's own to the same text is still to land, whose answer is the edit's too. */
-const isMet = (store: Store, { issueId, field }: RemoteEdit): boolean => issueId !== null && store.pendingChanges.live(issueId).some((change) => change.field === field);
-const isOffered = (store: Store) => (edit: RemoteEdit): boolean => (edit.state === "kept" || isOpenEdit(edit)) && !isMet(store, edit);
+const isOffered = (store: Store) => (edit: RemoteEdit): boolean => (edit.state === "kept" || isOpenEdit(edit)) && !isMetByChange(store, edit);
 
 /** The open and the kept edits of an issue's title and body and of its comments, notes and decisions, the oldest first. */
 export const remoteEditsOfIssue = (store: Store, issueId: string): ShownRemoteEdit[] => store.remoteEdits.on({ issueId }).filter(isOffered(store)).map((edit) => shown(store, edit));
@@ -77,21 +75,22 @@ export const remoteEditsOfPullRequest = (store: Store, pullRequestId: string): S
 
 /** Every edit in this state across the record, each with what it is on, the oldest first: `open` for those that wait for the user. `withhold` leaves out a stranger's title, as for any reader but the user. */
 export function listRemoteEdits(store: Store, state: "open" | "kept", { withhold }: { withhold: boolean }): ListedRemoteEdit[] {
-  const edits = store.remoteEdits.inState(state).filter(isOffered(store));
-  if (edits.length === 0) return [];
+  return store.remoteEdits.inState(state).filter(isOffered(store)).map((edit) => ({ on: placeShown(store, edit, withhold), edit: shown(store, edit) }));
+}
+
+/** What an edited text is on, by its title and link. */
+function placeShown(store: Store, edit: RemoteEdit, withhold: boolean): ListedRemoteEdit["on"] {
   const withholder = new TextWithholder(store);
-  return edits.map((edit) => {
-    const row = rowOf(store, edit);
-    const repo = repoOf(store, row);
-    if (typeof row.pull_request_id === "string") {
-      const pullRequest = store.getPullRequest(row.pull_request_id)!;
-      const { title, textWithheld } = withhold ? withholder.pullRequest(pullRequest) : { ...pullRequest, textWithheld: undefined };
-      return { on: { kind: "pull_request", id: pullRequest.id, title: title ?? "", url: pullRequest.url, repo, ...(textWithheld === undefined ? {} : { textWithheld }) }, edit: shown(store, edit) };
-    }
-    const issue = store.getIssue(edit.issueId ?? String(row.issue_id))!;
-    const { title, textWithheld } = withhold ? withholder.named(issue) : { ...issue, textWithheld: undefined };
-    return { on: { kind: "issue", id: issue.id, title, url: issue.remoteUrl, repo, ...(textWithheld === undefined ? {} : { textWithheld }) }, edit: shown(store, edit) };
-  });
+  const row = rowOf(store, edit);
+  const repo = repoOf(store, row);
+  if (typeof row.pull_request_id === "string") {
+    const pullRequest = store.getPullRequest(row.pull_request_id)!;
+    const { title, textWithheld } = withhold ? withholder.pullRequest(pullRequest) : { ...pullRequest, textWithheld: undefined };
+    return { kind: "pull_request", id: pullRequest.id, title: title ?? "", url: pullRequest.url, repo, ...(textWithheld === undefined ? {} : { textWithheld }) };
+  }
+  const issue = store.getIssue(edit.issueId ?? String(row.issue_id))!;
+  const { title, textWithheld } = withhold ? withholder.named(issue) : { ...issue, textWithheld: undefined };
+  return { kind: "issue", id: issue.id, title, url: issue.remoteUrl, repo, ...(textWithheld === undefined ? {} : { textWithheld }) };
 }
 
 type EditAnswer = { id: string; token: string; keep: RemoteEditAnswer };
@@ -132,11 +131,12 @@ function settle(store: Store, actor: Actor, { id: given, token, keep }: EditAnsw
   const id = given.toUpperCase();
   const edit = store.remoteEdits.get(id);
   if (edit === null) return { id, result: "refused", why: "the record holds no such edit" };
-  if (edit.state === "taken" || edit.state === "gone") return { id, result: "refused", why: edit.state === "taken" ? "it is settled already: the record holds GitHub's text" : "it is over: GitHub shows the user's text again" };
+  if (edit.state === "taken" || edit.state === "ticked" || edit.state === "gone") return { id, result: "refused", why: edit.state !== "gone" ? "it is settled already: the record holds GitHub's text" : "it is over: GitHub shows the user's text again" };
   const refuse = (why: string): AnsweredRemoteEdit => ({ id, result: "refused", why, edit: shown(store, edit) });
   if (edit.token !== token) return refuse("GitHub's text changed since the one this token stands for, so nothing was done: the user answers the text shown now");
   if (edit.editors === null) return refuse("GitHub is still to be asked who made this text, so nothing was done: answer once the next sync has asked");
-  if (isMet(store, edit)) return refuse(`a change of the user's own to its ${edit.field} waits on this same text: the user answers both at once with that change, on the dashboard or with tmb sync pending`);
+  if (isPutBackUnderWay(edit, Date.now())) return refuse("the user's text is being put back on GitHub now, so nothing was done: answer once that is over");
+  if (isMetByChange(store, edit)) return refuse(`a change of the user's own to its ${edit.field} waits on this same text: the user answers both at once with that change, on the dashboard or with tmb sync pending`);
   store.remoteEdits.answer(actor, id, keep, said);
   if (keep === "mine") {
     const now = shown(store, store.remoteEdits.get(id)!);
@@ -145,4 +145,48 @@ function settle(store: Store, actor: Actor, { id: given, token, keep }: EditAnsw
   const before = takeEdit(store, edit, edit.editors[0]?.login ?? null, edit.createdAt);
   if (edit.issueId !== null && isCloseDue(store, before)) toClose.push(before.id);
   return { id, result: "taken" };
+}
+
+/** An edit of somebody else's that only ticked checkboxes, with the required outcomes it ticked that wait for a confirmation. `outcomes` are the user's own words. */
+export type ShownTicks = { id: string; outcomes: string[]; editors: readonly TextEditor[]; sure: boolean };
+const shownTicks = ({ edit, outcomes }: UnconfirmedTick): ShownTicks => ({ id: edit.id, outcomes, editors: edit.editors ?? [], sure: edit.sure ?? false });
+
+/** The ticks of an issue's required outcomes that somebody else made and nobody confirmed, the oldest first. They hold back tmb's own close of the issue. */
+export const ticksToConfirm = (store: Store, issueId: string): ShownTicks[] => unconfirmedTicks(store, issueId).map(shownTicks);
+
+/** Every such tick across the record, each with its issue. */
+export type ListedTicks = { on: ListedRemoteEdit["on"]; ticks: ShownTicks };
+export function listTicksToConfirm(store: Store, { withhold }: { withhold: boolean }): ListedTicks[] {
+  const issueIds = new Set(store.remoteEdits.inState("ticked").map(({ issueId }) => issueId!));
+  return [...issueIds].flatMap((issueId) => unconfirmedTicks(store, issueId).map((tick) => ({ on: placeShown(store, tick.edit, withhold), ticks: shownTicks(tick) })));
+}
+
+/** What came of one confirmation. */
+export type ConfirmedTicks = { id: string; result: "confirmed" | "refused"; why?: string };
+
+export const issueConfirmTicksSchema: InputSchema = {
+  type: "object",
+  properties: { ids: { type: "array", description: "The ids of ticks_to_confirm whose outcomes are met.", items: { type: "string", pattern: RECORD_ID }, minItems: 1 } },
+  required: ["ids"],
+  additionalProperties: false,
+};
+
+/** Confirms the outcomes somebody else ticked, each edit by itself, and closes each issue nothing else keeps open. */
+export async function issueConfirmTicks(store: Store, actor: Actor, input: unknown, { remoteIssues }: Pick<OperationContext, "remoteIssues">): Promise<{ confirmed: ConfirmedTicks[] }> {
+  const { ids } = validateInput<{ ids: string[] }>("issue_confirm_ticks", issueConfirmTicksSchema, input);
+  if (actor.kind !== "human" && (actor.kind !== "agent" || actor.role !== PLANNER_ROLE)) throw new HandlerError("refused", "only the user or the planner confirms a ticked outcome; nothing was written.");
+  const toClose: string[] = [];
+  const confirmed = ids.map((given) =>
+    store.transaction((): ConfirmedTicks => {
+      const id = given.toUpperCase();
+      const edit = store.remoteEdits.get(id);
+      if (edit === null) return { id, result: "refused", why: "the record holds no such edit" };
+      if (edit.state !== "ticked" || !unconfirmedTicks(store, edit.issueId!).some((tick) => tick.edit.id === id)) return { id, result: "refused", why: "none of its ticks waits for a confirmation" };
+      store.remoteEdits.confirm(actor, id);
+      toClose.push(edit.issueId!);
+      return { id, result: "confirmed" };
+    }),
+  );
+  await closeIssuesIfDone(store, lifecycleActor(actor), toClose, remoteIssues);
+  return { confirmed };
 }

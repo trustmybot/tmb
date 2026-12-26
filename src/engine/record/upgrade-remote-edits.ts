@@ -19,6 +19,7 @@ CREATE TABLE remote_edits (
   state             TEXT NOT NULL,
   why               TEXT,
   refused           INTEGER CHECK (refused IS NULL OR refused IN (0, 1)),
+  sending_until     TEXT,
   remote_updated_at TEXT,
   created_by        TEXT NOT NULL,
   created_at        TEXT NOT NULL,

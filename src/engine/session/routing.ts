@@ -1,7 +1,7 @@
 // Which planner sessions hear of a change made outside their chats (trustmybot/tmb#1146): fixed rules over the record, the first that
 // matches decides, and the choice is kept as one delivery for each session. The rules are in
 // docs/architecture/COMMUNICATION.md, section 4. outside-changes.ts says what is news, and tells a session what was delivered to it.
-import type { DeliveryRule, NewDelivery, Session, SessionWork, Store, StoredEvent, WorkItem } from "../record/index.ts";
+import { type DeliveryRule, type NewDelivery, placeOfEdit, type Session, type SessionWork, type Store, type StoredEvent, type WorkItem } from "../record/index.ts";
 import { DAY_MS } from "../platform/index.ts";
 import { hearsAtTurns, type LoginsByRepo, type Settings } from "../workspace/index.ts";
 import { oneWordName } from "./addresses.ts";
@@ -35,6 +35,10 @@ function itemOf(store: Store, event: StoredEvent, data: Record<string, unknown> 
       return ofPullRequest(data.pull_request_id);
     case "pending_change":
       return ofIssue(store.pendingChanges.get(event.recordId)?.issueId);
+    case "remote_edit": {
+      const place = placeOfEdit(store, store.remoteEdits.get(event.recordId)!);
+      return "issueId" in place ? ofIssue(place.issueId) : ofPullRequest(place.pullRequestId);
+    }
     case "failed_check":
       return ofPullRequest(store.getFailedCheck(event.recordId)?.pullRequestId);
     default:

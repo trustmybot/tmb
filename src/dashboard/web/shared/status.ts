@@ -36,6 +36,7 @@ import {
   NoteIcon,
   PauseIcon,
   PersonFillIcon,
+  PencilIcon,
   PersonIcon,
   PlayIcon,
   QuestionIcon,
@@ -108,6 +109,8 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   outcomes_unmet: look('warn', ChecklistIcon, 'outcomes unmet'),
   outcomes_missing: look('warn', TasklistIcon, 'outcomes missing'),
   close_missed: look('warn', IssueTrackedByIcon, 'close missed'),
+  text_edited: look('warn', PencilIcon, 'text edited'),
+  ticks_unconfirmed: look('warn', CheckboxIcon, 'ticks unconfirmed'),
   decision_waits: look('warn', PersonIcon, 'decision waits for the user'),
 
   closed: look('neutral', IssueClosedIcon, 'closed'),

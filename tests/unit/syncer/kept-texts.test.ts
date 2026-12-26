@@ -5,7 +5,7 @@ import type { ShownRemoteEdit, Store } from "../../../src/engine/index.ts";
 import { Folder } from "../../../src/syncer/index.ts";
 import { sendKeptTexts } from "../../../src/syncer/kept-texts.ts";
 import type { Change } from "../../../src/syncer/transport.ts";
-import { listRemoteEdits, readSettings, remoteEditsOfIssue, remoteEditsOfPullRequest, runTool } from "../../lib/record.ts";
+import { closeIssuesIfDone, listRemoteEdits, readSettings, remoteEditsOfIssue, remoteEditsOfPullRequest, runTool, ticksToConfirm } from "../../lib/record.ts";
 import { jsonAnswer } from "../../lib/sync-answer.ts";
 import { asksEdits, IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
 import { changes, dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
@@ -141,7 +141,7 @@ describe("the answer", () => {
     const taskId = store.appendTask(PLANNER, { issueId: issueId(), title: "Work", state: "in_progress" });
     store.updateTask(HUMAN, taskId, { state: "done", move: { cause: "merged", causeRef: null } });
     later();
-    github.edit(github.issues[0]!, { body: open.replace("[ ]", "[x]") }, "ann");
+    github.edit(github.issues[0]!, { body: open.replace("[ ] It works", "[x] It works, seen") }, "ann");
     await syncLater();
     expect(github.issues[0]!.state).toBe("open");
     await answer(offered(), "remote");
@@ -502,6 +502,150 @@ describe("beside a change of the user's own to the same text", () => {
       expect(store.remoteEdits.liveOf({ issueId: id }, field)).toBeNull();
     }
   }, 120_000);
+});
+
+describe("a tick by somebody else", () => {
+  const OPEN = "## Required outcomes\n\n- [ ] It works\n- [ ] It is fast";
+  const BOTH = OPEN.replaceAll("[ ]", "[x]");
+  const rows = () => queryRecord("SELECT state FROM remote_edits WHERE field = 'body' ORDER BY id").map(({ state }) => state);
+  const ticks = () => ticksToConfirm(store, issueId());
+  const confirm = (actor: Parameters<typeof runTool>[2] = HUMAN) => toolAs(actor, "issue_confirm_ticks", { ids: ticks().map(({ id }) => id) });
+  const isClosed = () => github.issues[0]!.state === "closed";
+  function mergeWork(): void {
+    const taskId = store.appendTask(PLANNER, { issueId: issueId(), title: "Work", state: "in_progress" });
+    store.updateTask(HUMAN, taskId, { state: "done", move: { cause: "merged", causeRef: null } });
+  }
+  async function editAs(login: string | undefined, body: string): Promise<void> {
+    later();
+    github.edit(github.issues[0]!, { body }, login);
+    await syncLater();
+  }
+  beforeEach(() => editAs(undefined, OPEN));
+
+  test("alone is taken with its editor on the event and no question, in an issue's body and a comment; with one more word changed it asks", async () => {
+    await editAs("ann", OPEN.replace("[ ] It works", "[x] It works"));
+    expect(mirrored("issue", "I1").body).toContain("- [x] It works");
+    expect(store.history(issueId()).findLast(({ data }) => "body" in data)!.actor).toEqual({ kind: "tmb", source: "syncer", remote: "ann" });
+    expect([offered(), rows()]).toEqual([[], ["taken", "ticked"]]);
+    expect(ticks()).toEqual([{ id: expect.any(String), outcomes: ["It works"], editors: [{ login: "ann", at: expect.any(String) }], sure: true }]);
+    await editAs("ann", BOTH.replace("fast", "very fast"));
+    expect(mirrored("issue", "I1").body).toContain("- [ ] It is fast");
+    expect(offered()).toMatchObject([{ field: "body", state: "open" }]);
+
+    github.edit(github.comments[0]!, { body: "- [ ] One\n- [ ] Two" });
+    await syncLater();
+    later();
+    github.edit(github.comments[0]!, { body: "- [x] One\n- [ ] Two" }, "ann");
+    await syncLater();
+    expect(mirrored("comment", "C1").body).toBe("- [x] One\n- [ ] Two");
+    expect(offered()).toHaveLength(1);
+  });
+
+  test("with another attribution line asks, as that line says whose decision the text is", async () => {
+    await tool("issue_note", { issue_id: issueId(), kind: "decision", body: "- [ ] One\n\nPosted by Claude via [Trust My Bot](https://trustmy.bot)" });
+    await syncLater();
+    later();
+    github.edit(github.comments[1]!, { body: `- [x] One\n\n${LINE}` }, "ann");
+    await syncLater();
+    expect(offered()).toMatchObject([{ target: { kind: "decision" }, state: "open" }]);
+  });
+
+  test.each(["before", "after"])("of the last outcome %s the work is merged keeps the issue open through later polls and merges, until the planner confirms", async (when) => {
+    if (when === "after") mergeWork();
+    await editAs("ann", BOTH);
+    if (when === "before") mergeWork();
+    await closeIssuesIfDone(store, { kind: "tmb", source: "lifecycle" }, [issueId()], github.writer);
+    for (let round = 0; round < 3; round += 1) await syncLater();
+    mergeWork();
+    await closeIssuesIfDone(store, { kind: "tmb", source: "lifecycle" }, [issueId()], github.writer);
+    await syncLater();
+    expect(isClosed()).toBe(false);
+    const held = "ann ticked 2 of its outcomes on GitHub, so it stays open until the user or the planner confirms them";
+    const line = await closeIssuesIfDone(store, { kind: "tmb", source: "lifecycle" }, [issueId()], github.writer);
+    expect(line).toEqual([expect.stringContaining(held)]);
+    expect(queryRecord("SELECT id FROM events WHERE record_kind = 'remote_edit' AND json_extract(data, '$.why') IS NOT NULL")).toHaveLength(1);
+    expect(store.listComments(issueId()).filter(({ body }) => body.includes("ann ticked"))).toEqual([]);
+    expect((await tool("issue_get", { id: issueId() })).progress.nextAction).toContain("issue_confirm_ticks");
+    await expect(confirm({ ...PLANNER, role: "worker" })).rejects.toThrow();
+    expect(isClosed()).toBe(false);
+    expect((await confirm(PLANNER)).confirmed).toMatchObject([{ result: "confirmed" }]);
+    expect([isClosed(), ticks()]).toEqual([true, []]);
+  });
+
+  test("needs no confirmation once it is unticked, or ticked again by the user; the user's own tick closes as before", async () => {
+    mergeWork();
+    await editAs("ann", BOTH);
+    expect(ticks()).toHaveLength(1);
+    await editAs("ann", OPEN);
+    expect([ticks(), rows()]).toEqual([[], ["taken", "ticked", "taken"]]);
+    await editAs(undefined, BOTH);
+    expect([ticks(), isClosed()]).toEqual([[], true]);
+  });
+
+  test("confirmed before the work is merged closes the issue with the merge, and is refused a second time", async () => {
+    await editAs("ann", BOTH);
+    const { id } = ticks()[0]!;
+    await confirm();
+    expect((await tool("issue_confirm_ticks", { ids: [id, "01MA0000000000000000000000"] })).confirmed).toMatchObject([{ result: "refused", why: expect.stringContaining("none of its ticks") }, { result: "refused" }]);
+    mergeWork();
+    await closeIssuesIfDone(store, { kind: "tmb", source: "lifecycle" }, [issueId()], github.writer);
+    expect(isClosed()).toBe(true);
+  });
+});
+
+describe("an edit in tmb while the kept text is on its way", () => {
+  const FIELDS = ["title", "body"] as const;
+  const held = (field: "title" | "body") => String(github.issues[0]![field]).split("\r\n\r\nPowered")[0];
+
+  test.each(FIELDS)("a %s waits until that send is over, and ends as GitHub's text", async (field) => {
+    await editedByAnn(`an issue's ${field}`);
+    await answer(offered(), "mine");
+    let pending: unknown;
+    github.inTheWay.editing = async ({ fields }) => {
+      if (pending === undefined && fields[field] !== undefined) {
+        pending = "asked";
+        pending = (await tool("issue_update", { id: issueId(), [field]: "Newer" })).pending;
+        expect((await answer([{ ...editRow(), token: editRow().token }], "remote")).answers).toMatchObject([{ result: "refused", why: expect.stringContaining("being put back") }]);
+      }
+      return undefined;
+    };
+    await syncLater();
+    expect(pending).toMatchObject([{ field, state: "waiting", why: expect.stringContaining("is being put back on GitHub now") }]);
+    github.inTheWay = {};
+    await syncLater();
+    await syncLater();
+    expect([held(field), mirrored("issue", "I1")[field], states(), store.pendingChanges.live(issueId())]).toEqual(["Newer", "Newer", ["gone"], []]);
+  });
+
+  test.each(FIELDS)("a %s is held back by a send that died for its bounded time only", async (field) => {
+    await editedByAnn(`an issue's ${field}`);
+    await answer(offered(), "mine");
+    github.inTheWay.editing = () => timedOut;
+    await syncLater();
+    github.inTheWay = {};
+    expect((await tool("issue_update", { id: issueId(), [field]: "Newer" })).pending).toMatchObject([{ state: "waiting" }]);
+    const sent = writes();
+    await syncLater();
+    expect(writes()).toBe(sent);
+    later(10 * 60_000);
+    await syncLater();
+    expect([held(field), states()]).toEqual(["Newer", ["gone"]]);
+  });
+
+  test("a send whose answer was lost is not repeated before its time ran out", async () => {
+    await editedByAnn("an issue's title");
+    await answer(offered(), "mine");
+    github.inTheWay.editing = () => timedOut;
+    await syncLater();
+    github.inTheWay = {};
+    const sent = writes();
+    await syncLater();
+    expect([writes(), states()]).toEqual([sent, ["kept"]]);
+    later(10 * 60_000);
+    await syncLater();
+    expect([writes(), states()]).toEqual([sent + 1, ["gone"]]);
+  });
+  const editRow = () => queryRecord("SELECT * FROM remote_edits ORDER BY id DESC LIMIT 1")[0] as unknown as ShownRemoteEdit;
 });
 
 describe("where it is shown", () => {

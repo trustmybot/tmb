@@ -1,7 +1,7 @@
 // The edits on the remote of the user's own texts, as the record keeps them, and the schema step that adds their table to a version-73 record.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { openStore, SCHEMA_VERSION, type Store, SYNCER, type TextOwner, ValueError } from "../../../../src/engine/record/index.ts";
+import { isTicksAlone, openStore, SCHEMA_VERSION, type Store, SYNCER, type TextOwner, unconfirmedTicks, ValueError } from "../../../../src/engine/record/index.ts";
 import { dbPath, downgradeRemoteEditsToV73, expectRebuildEqual, HUMAN, openTestStore, peek, PLANNER, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -134,6 +134,42 @@ test("the user's answer settles the row, with their words on its event alone; wh
   remoteEdits.answer(HUMAN, title.id, "remote");
   expect(remoteEdits.get(title.id)!.state).toBe("taken");
   expect(remoteEdits.isPutBack(owner, "title", title.token)).toBe(false);
+  expectRebuildEqual(store);
+});
+
+test("only a changed checkbox of a list item is a tick, whatever the line endings and the attribution line", () => {
+  const body = "Text\n\n- [ ] One\n1. [x] Two";
+  const LINE = "\n\nPowered by [Trust My Bot](https://trustmy.bot)";
+  for (const other of [body, `${body.replace("[ ]", "[X]").replaceAll("\n", "\r\n")}${LINE}`, body.replace("[x]", "[ ]")]) expect(isTicksAlone(body, other)).toBe(true);
+  for (const other of [body.replace("One", "Ones"), `${body}\n- [ ] Three`, body.replace("- [ ] One\n1. [x] Two", "1. [x] Two\n- [ ] One"), body.replace("Text", "Text [x]")]) expect(isTicksAlone(body, other)).toBe(false);
+  expect(isTicksAlone("A [ ] in a sentence", "A [x] in a sentence")).toBe(false);
+});
+
+test("an outcome's tick is that of the text that ticked it last, and waits until it is confirmed, unticked or ticked by a later text", () => {
+  store = openTestStore();
+  const { remoteEdits, mirror } = store;
+  const body = (...ticked: string[]) => `## Required outcomes\n\n${["A", "B"].map((name) => `- [${ticked.includes(name) ? "x" : " "}] ${name}`).join("\n")}`;
+  const owner = { issueId: mirror.createMirrored(SYNCER, "issue", { title: "Mine", body: body(), remote: "github.com/acme/app", remote_id: "I_7", remote_url: ADDRESS }) };
+  const write = (text: string) => mirror.updateMirrored(SYNCER, "issue", owner.issueId, { body: text });
+  const tick = (login: string, before: string, after: string): string => {
+    remoteEdits.arrive(SYNCER, owner, { field: "body", inForce: before, theirs: after, attribution: NO_LINE, address: ADDRESS, remoteUpdatedAt: AT });
+    const edit = remoteEdits.liveOf(owner, "body")!;
+    remoteEdits.judge(SYNCER, edit, { state: "ticked", editors: [{ login, at: AT }], sure: true });
+    write(after);
+    return edit.id;
+  };
+  const waiting = () => unconfirmedTicks(store!, owner.issueId).map(({ edit, outcomes }) => [edit.editors![0]!.login, outcomes]);
+  const first = tick("ann", body(), body("A"));
+  tick("bob", body("A"), body("A", "B"));
+  expect(waiting()).toEqual([["ann", ["A"]], ["bob", ["B"]]]);
+  write(`${body("A", "B")}\n\nMore`);
+  expect(waiting()).toHaveLength(2);
+  remoteEdits.confirm(HUMAN, first);
+  expect(waiting()).toEqual([["bob", ["B"]]]);
+  write(body("A"));
+  expect(waiting()).toEqual([]);
+  write(body("A", "B"));
+  expect(waiting()).toEqual([]);
   expectRebuildEqual(store);
 });
 

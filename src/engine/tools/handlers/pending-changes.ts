@@ -30,7 +30,7 @@ import { HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type BeforeSend, type HeldValues, type HumanEditTarget, type Rebase, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, type SendCheck, wantedState } from "./common.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, isCloseOutstanding } from "./issue-close.ts";
-import { BOTH_CHANGED, followBody, followOwnWrite, hasMoved, heldByEdit, isTakenInPart, loginsOnRow, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, takeEdit, type TakenAnswer, type TypedEdit } from "./mirrored-issue.ts";
+import { BOTH_CHANGED, followBody, followOwnWrite, hasMoved, heldByEdit, heldByPutBack, isTakenInPart, loginsOnRow, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, takeEdit, type TakenAnswer, type TypedEdit } from "./mirrored-issue.ts";
 import { askedSinceLeft, isOwedByPost, issuesLeft } from "./pending-posts.ts";
 import { isMergedField, type Merged, type MergedField } from "./value-merge.ts";
 
@@ -218,8 +218,10 @@ class IssueWrite {
       /** Whether GitHub holds somebody's edit that waits for the user: their change is then in conflict with it. */
       const isEdited = ({ field, over }: SendCheck["differing"][number]): boolean => over === null && isOpenEdit(liveEdit(this.store, this.issueId, field) ?? NO_EDIT);
       const edited = differing.flatMap((each) => (each.over === "token" || isEdited(each) ? [] : (heldByEdit(this.store, this.issueId, each.field) ?? [])))[0];
+      const putBack = sent.flatMap(({ field }) => heldByPutBack(this.store, this.issueId, field, now) ?? [])[0];
       if (!sent.every((change) => this.holds(change) && this.isNewest(change))) this.calledOff = "it was called off before it was sent";
       else if (isBehind) this.calledOff = UNDER_WAY;
+      else if (putBack !== undefined) this.calledOff = putBack;
       else if (edited !== undefined) this.calledOff = edited;
       else this.calledOff = sent.every((change) => this.hasSameBase(change)) ? null : "another write of tmb's to it landed while this one was on its way";
       if (this.calledOff !== null) return false;
@@ -302,12 +304,15 @@ export const withEditors = (store: Store, issueId: string, conflicts: readonly R
 /**
  * Makes one question of a change that waits and somebody's edit of the same text that is open: the change is in conflict with that text, unmerged,
  * and its answer settles both. One in conflict with that text already is told who made it. Not a change that waits to replace a text the
- * user was shown, nor one whose value a send may still reach.
+ * user was shown, nor one whose value a send may still reach. One that waits to replace a text the user's own was put back over since is made
+ * over their own again.
  */
 export function meetEdits(store: Store, actor: Actor, issueId: string, at: Date = new Date()): void {
   store.transaction(() => {
     for (const change of store.pendingChanges.outstanding(issueId, at.getTime())) {
-      const edit = liveEdit(store, issueId, change.field);
+      const { field, theirs: over } = change;
+      if (change.state === "waiting" && over?.token != null && (field === "title" || field === "body") && store.remoteEdits.isPutBack({ issueId }, field, over.token)) store.pendingChanges.update(actor, change.id, { theirs: null });
+      const edit = liveEdit(store, issueId, field);
       if (edit === null || !isOpenEdit(edit) || isSendUnderWay(store, issueId, change.field, at.getTime())) continue;
       const theirs = theirsOfEdit(edit);
       if (change.state === "conflict") {
@@ -662,7 +667,7 @@ function heldBack(store: Store, row: MirroredRow, { field, value, theirs }: Pick
     if (blocked !== null) return `${blocked.why} tmb does not send its ${field}; ${blocked.ways} to send it`;
   }
   // With a token, the user chose to replace the very text it stands for.
-  const edited = theirs?.token == null ? heldByEdit(store, row.id, field) : null;
+  const edited = heldByPutBack(store, row.id, field) ?? (theirs?.token == null ? heldByEdit(store, row.id, field) : null);
   if (edited !== null) return edited;
   const milestone = recordMilestone(store, field, value);
   if (milestone !== null && milestone.remote_id === null) return `GitHub has no milestone titled ${JSON.stringify(milestone.title)}, and tmb makes none, so it is sent once there is one`;

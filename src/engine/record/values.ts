@@ -212,8 +212,8 @@ export const PENDING_POST_STATES = [...LIVE_PENDING_POST_STATES, "sent", "droppe
 export type PendingPostState = (typeof PENDING_POST_STATES)[number];
 /** An edit on the remote of a text of the user's that still stands there: who made it is being asked, it waits for the user's answer, or they kept their own text. */
 export const LIVE_REMOTE_EDIT_STATES = ["checking", "open", "kept"] as const;
-/** The states of such an edit: the live ones, then how it ended. */
-export const REMOTE_EDIT_STATES = [...LIVE_REMOTE_EDIT_STATES, "taken", "gone"] as const;
+/** The states of such an edit: the live ones, then how it ended. A `ticked` one is taken too, and ticked a required outcome nobody confirmed. */
+export const REMOTE_EDIT_STATES = [...LIVE_REMOTE_EDIT_STATES, "ticked", "taken", "gone"] as const;
 export type RemoteEditState = (typeof REMOTE_EDIT_STATES)[number];
 /** Whose figure an amount of money is (trustmybot/tmb#949). Worked out when it is read and never stored. */
 export const AMOUNT_SOURCES = ["computed", "estimate", "vendor_reported"] as const;

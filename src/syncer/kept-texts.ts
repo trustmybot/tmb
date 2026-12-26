@@ -1,12 +1,12 @@
 // The texts the user kept over somebody else's edit on the remote, put back there: one PATCH of a title or a body, right after the item was
 // read. Only the very text the user answered is replaced. One that holds the record's text already ends the row, so a repeat after an answer
-// that never came sends nothing; any other text is noted as arrived, and the user is asked anew.
-import { isSameText, keptTextBlocked, loginsByRepo, loginsOfText, messageOf, type MirroredRow, type RemoteEdit, repoOfPost, sentBody, type Store, SYNCER, userLogins } from "../engine/index.ts";
+// that never came sends nothing, and while it may still arrive nothing else of the user's is sent to that text; any other text is noted as arrived, and the user is asked anew.
+import { isPutBackUnderWay, keptTextBlocked, loginsByRepo, loginsOfText, messageOf, type MirroredRow, type RemoteEdit, repoOfPost, sentBody, SENDING_MS, type Store, SYNCER, userLogins } from "../engine/index.ts";
 import type { Folder } from "./fold.ts";
 import { type ItemKind, itemPath, type Repo, remoteName, toComment, toIssue } from "./github.ts";
 import { readItem } from "./reader.ts";
 import { numberInUrl } from "./remote-values.ts";
-import type { Answer, Ask, Send } from "./transport.ts";
+import { type Answer, type Ask, neverLeft, type Send } from "./transport.ts";
 import type { RemoteComment, RemoteIssue } from "./types.ts";
 import { refusalOf, refused } from "./writer.ts";
 
@@ -83,11 +83,20 @@ async function sendOne({ store, repo, ask, send, folder, clock }: KeptTexts, edi
   if (held.remote.toLowerCase() !== String(row.remote).toLowerCase()) return leave(`the ${item} moved to ${held.remote} on GitHub, so it is sent once tmb syncs from there`);
   folder.noteText(held, edit);
   // The user may have answered anew, or changed the text, while GitHub was read.
-  if (sendable(store, edit) === null) return GO_ON;
+  const until = new Date(clock().getTime() + SENDING_MS).toISOString();
+  const isClaimed = store.transaction(() => {
+    const now = sendable(store, edit);
+    // An earlier send nobody heard of may still arrive.
+    if (now === null || isPutBackUnderWay(now, clock().getTime())) return false;
+    store.remoteEdits.beginSend(SYNCER, edit.id, until);
+    return true;
+  });
+  if (!isClaimed) return GO_ON;
 
   const mine = String(rowOf(store, edit)[edit.field] ?? "");
   const text = edit.field === "title" ? mine : sentBody(store, { ...row, repo_id: repoId }, mine);
   const answer = await send({ host: repo.host, path: itemPath(repo, place.kind, place.number), method: "PATCH", fields: { [edit.field]: text } });
+  if (isOver(answer)) store.remoteEdits.endSend(SYNCER, edit.id);
   const why = refusalOf(answer, repo, clock(), item);
   if (why !== null) {
     const { temporary, everyIssue, waitUntil } = refused(why, answer, clock());
@@ -98,6 +107,9 @@ async function sendOne({ store, repo, ask, send, folder, clock }: KeptTexts, edi
   folder.noteText(now, edit);
   return GO_ON;
 }
+
+/** Whether a send can no longer reach the remote: it answered, or the send never left. */
+const isOver = (answer: Answer): boolean => (answer.sent ? answer.status < 500 && answer.status !== 408 : neverLeft(answer));
 
 /** The item as the answer to its write gives it; null where the answer cannot be read. */
 function answeredItem(answer: Answer, kind: Place["kind"], remote: string): RemoteIssue | RemoteComment | null {
