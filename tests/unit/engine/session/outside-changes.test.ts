@@ -715,6 +715,28 @@ describe("finished checks on tmb's pull requests", () => {
     expect(lines[1]).toContain(`failed check ${older} "test": "failure" in "one - forged \\"line\\"", "${"x".repeat(79)}…", "three" and 2 more on commit "aaa1111", no link, read by`);
   });
 
+  test("a failure seen on other pull requests is said to have come back, with how many, in both its lines; a new one, or a check's name alone in common, is not", () => {
+    const failOn = (id: string, remoteId: string, headCommit: string, names: string[]) => {
+      store.recordFailedChecks(SYNCER, id, [{ remoteId, name: "test", headCommit, conclusion: "failure", endedAt: null, url: null }]);
+      store.failedChecks.recordFailures(SYNCER, store.listFailedChecks(id, headCommit)[0]!.id, names);
+    };
+    failOn(featurePullRequest(51, "feat/a"), "CR1", "c51", ["one", "two"]);
+    failOn(featurePullRequest(52, "feat/b"), "CR2", "c52", ["one"]);
+    failOn(featurePullRequest(53, "feat/c"), "CR3", "c53", []);
+    const id = featurePullRequest(54, "feat/d");
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "bbb2222", checks: "failure" });
+    failOn(id, "CR4", "aaa1111", ["two"]);
+    failOn(id, "CR5", "bbb2222", ["one", "new"]);
+    failOn(id, "CR6", "ccc3333", ["new too"]);
+    failOn(id, "CR7", "ddd4444", []);
+    const lines = listed(takeOutsideChanges(store));
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toContain(`"test": "failure" in "one", "new", no link, came back: a failure of it was seen on 2 other pull requests), read by`);
+    expect(lines[1]).toContain(`on commit "aaa1111", no link, came back: a failure of it was seen on 1 other pull request, read by`);
+    for (const line of lines.slice(2)) expect(line).not.toContain("came back");
+  });
+
   test("a failure is not told when it is a past one, or when its pull request has ended, is not tmb's or is of an abandoned feature branch", () => {
     const [past, ended, given, foreign] = [featurePullRequest(41, "feat/past"), featurePullRequest(42, "feat/ended"), featurePullRequest(43, "feat/given"), pullRequest(44)];
     store.updateFeature(PLANNER, store.listFeatures().find((each) => each.name === "feat/given")!.id, { state: "abandoned" });
