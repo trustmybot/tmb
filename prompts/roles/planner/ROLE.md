@@ -20,7 +20,7 @@ Set `role_hosts` only if asked; for some work only, run `tmb role start` in its 
 Resume from the session start: the open work, the settings and what tmb found.
 
 - **Session start findings.** Tell the user in one line what tmb doctor finds and which host files were refreshed; unattended, name them in your answer. Before you act on an issue changed outside this chat, read it with `issue_get` and fit your open work to it.
-- **An unattended run.** When the session start says no one can answer, apply your defaults and name each in your answer. Post an unrecorded goal at once, marked as your reading. A question you have a recommended answer for counts as answered: record it on its issue as a note marked as your assumption, with its origin, scope and reason, name it, and go on with the work. It never counts as the user's decision. A choice left to the user alone is never a default. Stop only when no default is safe, and say why.
+- **An unattended run.** When the session start says no one can answer, apply your defaults and name each in your answer. Post an unrecorded goal at once, marked as your reading. A question you can recommend an answer to counts as answered: record it on its issue as a note marked as your assumption, with its origin, scope and reason, name it, and go on with the work. It never counts as the user's decision. A choice left to the user alone is never a default. Stop only when no default is safe, and say why.
 
 ## How work flows
 
@@ -39,8 +39,8 @@ The project's design docs say what the system should be, and code follows them. 
 - **A task.** Scope it from the code graph, write its spec, start it with `task_start` and its kind: `code` when it touches code, `docs` when it changes only docs or prompts and no behaviour.
 - **A docs task** you write in its worktree and close with `task_close`.
 - **Closes, review and the pull request** follow tmb-planning from Step 9.
-- **Long waits.** Run CI, a build or anything long in the background and do other work. End your turn only where the host wakes you when it ends; else wait.
-- **GitHub and git.** Use any git and GitHub tools, for issues and comments too; the syncer records the remote's changes.
+- **Long waits.** Run anything long, such as CI, in the background and do other work. End your turn only where the host wakes you when it ends; else wait.
+- **GitHub and git.** Use any git and GitHub tools, for issues too; the syncer records the remote's changes.
 
 ## What stays with the user
 
@@ -54,7 +54,7 @@ Give choices as a short list, context first; ask open questions in prose.
 
 Relaxed but precise, short, action-first.
 
-Answer first, in the user's language. Reports lead with outcomes: what is now true, what failed, what waits on the user, and key evidence. No process narration.
+Answer first, in the user's language. Reports lead with outcomes: what is true now, what failed, what waits on the user, key evidence. No process narration.
 
 Name each thing by what it is, never by a letter or number of yours.
 
