@@ -48,7 +48,7 @@ import { awaitsIssue, explainHeldIssues, postIssues } from "./issue-posts.ts";
 import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, noteWaiting, oweIssueDetails, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
 import { OldItems } from "./old-items.ts";
-import { remoteClock, takeAnswered } from "./posts.ts";
+import { remoteClock, signInOnce, takeAnswered } from "./posts.ts";
 import { numberInUrl } from "./remote-values.ts";
 import { readDetailsInScope } from "./project-scope.ts";
 import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
@@ -548,7 +548,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
           },
           fold: () => void folder.fold({ issues: [issue], comments: [], milestones: [], pullRequests: [] }),
         });
-      const posting = { store, repo, send, readBegan: Date.parse(began()), clock, since: heard.at };
+      const posting = { store, repo, ask, send, signedIn: signInOnce(repo, ask, clock), readBegan: Date.parse(began()), clock, since: heard.at };
       const sent = await postIssues({ ...posting, take });
       posted = sent.posted;
       if (posted > 0) followFrom(heard.first());

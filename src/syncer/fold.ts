@@ -13,7 +13,6 @@ import { commentsPosted, settlePostedComment } from "./comment-posts.ts";
 import { issuesPosted, settlePosted } from "./issue-posts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
 import { type Noted, OldItems } from "./old-items.ts";
-import type { Senders } from "./posts.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
 import { followRead, keyOf, UNTITLED } from "./remote-values.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
@@ -461,7 +460,7 @@ export class Folder {
       for (const issue of changes.issues) this.links(issue.remoteId, details.get(issue.remoteId));
       for (const pullRequest of changes.pullRequests) this.pullRequest(pullRequest);
       // Once the issues are held, as a comment is known by the issue it is on.
-      this.commentPosts = answered === undefined ? commentsPosted(this.store, changes.comments, ({ remote, on }) => this.store.mirror.issueIdOn(remote, on.number), this.senders) : new Map(changes.comments.map((comment) => [comment.remoteId, answered]));
+      this.commentPosts = answered === undefined ? commentsPosted(this.store, changes.comments, ({ remote, on }) => this.issueAt(remote, on.number)) : new Map(changes.comments.map((comment) => [comment.remoteId, answered]));
       for (const comment of changes.comments) this.comment(comment);
       for (const pullRequest of changes.pullRequests) this.reviewsAndThreads(pullRequest.remoteId, details.get(pullRequest.remoteId));
       this.labels([...changes.issues, ...changes.pullRequests]);
@@ -754,8 +753,8 @@ export class Folder {
   }
 
   /** A post's text and attribution columns, the line read only as `readOwnAttribution` allows. */
-  private attributed(item: { author: string | null; body: string }): { body: string } & ReturnType<typeof attributionColumns> {
-    const read = readOwnAttribution(item, this.logins);
+  private attributed(item: { author: string | null; body: string }, logins = this.logins): { body: string } & ReturnType<typeof attributionColumns> {
+    const read = readOwnAttribution(item, logins);
     return { body: read?.text ?? item.body, ...attributionColumns(read) };
   }
 
@@ -860,16 +859,18 @@ export class Folder {
 
   /** The posts of local issues that made any of these, found by what was sent, whatever the state and filter. */
   private postsIn(issues: readonly RemoteIssue[]): ReadonlyMap<string, PendingPost> {
-    return issuesPosted(this.store, issues, this.remote, this.senders);
+    return issuesPosted(this.store, issues, this.remote);
   }
 
-  private get senders(): Senders {
-    return { isAccount: (login) => this.isAccount(login), isAccountSet: this.logins !== null };
+  /** The logins whose posts are read as the account's own on this issue: one tmb posted is its own, whoever gh was signed in as. */
+  private loginsOn(issue: RemoteIssue, before: MirroredRow | null): ReadonlySet<string> | null {
+    const isPosted = before !== null && issue.author !== null && this.store.pendingPosts.lastSent({ issueId: before.id }) !== null;
+    return isPosted ? new Set([...(this.logins ?? []), issue.author!.toLowerCase()]) : this.logins;
   }
 
-  /** An issue's text and attribution columns. One tmb posted, whose text is as it was sent, keeps whose words it is where no line of the account's says it. */
+  /** An issue's text and attribution columns. One tmb posted, whose text is as it was sent, keeps whose words it is where its line does not say it. */
   private issueText(issue: RemoteIssue, before: MirroredRow | null): ReturnType<Folder["attributed"]> {
-    const read = this.attributed(issue);
+    const read = this.attributed(issue, this.loginsOn(issue, before));
     const held = before === null ? null : attributionOf(before);
     if (held === null || read.decided_by !== null) return read;
     const sent = this.store.pendingPosts.lastSent({ issueId: before!.id })?.sent?.body;
@@ -919,7 +920,7 @@ export class Folder {
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
     if (post !== undefined) return settlePosted(this.store, post, before!, issue);
-    if (before !== null) followRead(this.store, held, before, issue, this.logins, details?.timeline, this.began());
+    if (before !== null) followRead(this.store, held, before, issue, this.loginsOn(issue, before), details?.timeline, this.began());
     // The edit that settles the last outcome closes the issue, and so does a reopening from before it that is read only now; one that settles nothing leaves a reopened issue open.
     const settled = before !== null && (outcomeState(String(before.body)).state !== "settled" || before.state === "closed") && outcomeState(String(held.body)).state === "settled";
     if (settled || pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
@@ -985,6 +986,11 @@ export class Folder {
     if (this.membersOnly && !member) return;
     if (chosen.filter.includes("mentioned") && isMention(comment, this.logins)) this.itemsOwed.push({ kind, number, reasons: ["mentioned"], ...(member ? { member } : {}), ...noted });
     if (chosen.filter.includes("team-mentioned") && this.teamsIn(comment).length > 0) this.itemsOwed.push({ kind, number, reasons: ["team-mentioned"], ...(member ? { teamMember: true } : {}), ...noted });
+  }
+
+  /** The issue a comment is on. Its address names a renamed repository anew, where the issue's row may still have the name the repository is read by. */
+  private issueAt(remote: string, number: number): string | null {
+    return this.store.mirror.issueIdOn(remote, number) ?? (this.remote === null ? null : this.store.mirror.issueIdOn(this.remote, number));
   }
 
   /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */

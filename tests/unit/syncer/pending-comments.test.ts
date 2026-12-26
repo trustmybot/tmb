@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTi
 import type { PendingPost, Store } from "../../../src/engine/index.ts";
 import type { Answer } from "../../../src/syncer/index.ts";
 import { runTool } from "../../lib/record.ts";
-import { IssuesStandIn, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
+import { IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
 import { openedStore, dir, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -233,8 +233,139 @@ describe("a send with no recorded answer", () => {
   });
 });
 
+test("a lost send by a login the account setting does not name leaves one comment and one row, its line out of the text", async () => {
+  github = new IssuesStandIn("bot");
+  github.open({ title: "There", body: "" });
+  const id = await write();
+  github.inTheWay.commentLanded = () => timedOut;
+  for (let round = 0; round < 3; round++) await syncLater();
+  expect(github.comments).toHaveLength(1);
+  expect(rowCount()).toBe(1);
+  expect(rowOf(id)).toMatchObject({ remote_id: "C1", body: "A thought\nof two lines" });
+});
+
+describe("a note on an issue whose address changed", () => {
+  const RENAMED = "trustmybot/renamed";
+  const OTHER = "trustmybot/other";
+  const WEEK_MS = 8 * 24 * 60 * 60_000;
+  const changed = (issue: RawIssue) => void (issue.updated_at = new Date(time + 1000).toISOString());
+  const lose = (lands: boolean) => {
+    github.inTheWay[lands ? "commentLanded" : "commenting"] = () => (github.inTheWay = {}, timedOut);
+  };
+  const wholeRead = () => (later(WEEK_MS), github.sync());
+
+  test("waits with the reason while the old name is read, and is posted once tmb is pointed at the new one", async () => {
+    github.rename(RENAMED);
+    changed(github.issues[0]!);
+    await syncLater();
+    const id = await write();
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining(`github.com/${RENAMED}`) });
+    set("issue_remote", RENAMED);
+    await syncLater();
+    expect(github.comments).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("C1");
+  });
+
+  test.each([[true, "old"], [true, "new"], [false, "old"], [false, "new"]] as const)("whose send was lost (landed: %p) before a rename, the repository read by its %s name, ends as one comment and one row", async (lands, by) => {
+    const id = await write();
+    lose(lands);
+    await syncLater();
+    github.rename(RENAMED);
+    changed(github.issues[0]!);
+    if (by === "new") set("issue_remote", RENAMED);
+    for (let round = 0; round < 2; round++) await syncLater();
+    if (!lands && by === "old") {
+      expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining(RENAMED) });
+      set("issue_remote", RENAMED);
+      await syncLater();
+    }
+    expect(github.comments).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("C1");
+    expect(rowCount()).toBe(1);
+  });
+
+  test("whose send landed before the issue was transferred is found where the issue is now, though no list shows it", async () => {
+    const id = await write();
+    lose(true);
+    await syncLater();
+    github.transfer(github.issues[0]!, OTHER, 9);
+    await syncLater();
+    expect(github.commented).toHaveLength(1);
+    expect(rowOf(id)).toMatchObject({ remote_id: "C1", url: `https://github.com/${OTHER}/issues/9#issuecomment-1` });
+  });
+
+  test("whose send never landed before the issue was transferred says why it waits, and is posted there once tmb reads that repository", async () => {
+    const id = await write();
+    lose(false);
+    await syncLater();
+    github.transfer(github.issues[0]!, OTHER, 9);
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("moved on GitHub") });
+    await wholeRead();
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining(`no repo here takes its issues from github.com/${OTHER}`) });
+    set("issue_remote", OTHER);
+    await syncLater();
+    expect(github.commented.at(-1)!.path).toBe(`repos/${OTHER}/issues/9/comments`);
+    expect(github.comments).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("C1");
+  });
+
+  test("whose send was lost, and whose issue is out of reach now, says so and is not sent again", async () => {
+    const id = await write();
+    lose(true);
+    await syncLater();
+    const empty: Answer = { sent: true, status: 200, headers: {}, body: "[]" };
+    github.inTheWay = { commentListing: () => empty, asking: ({ path }) => (path.includes("/issues/1/comments") ? refusal(404, "Not Found") : undefined) };
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "sending", why: expect.stringContaining("GitHub does not show its issue") });
+    github.inTheWay = {};
+    await syncLater();
+    expect(github.commented).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("C1");
+  });
+});
+
 describe("a refusal", () => {
-  test.each([[403, "Unable to create comment because issue is locked."], [422, "Body is too long"]])("with %d is kept in GitHub's words, and does not stop the queue", async (status, said) => {
+  test.each([["locked", refusal(403, "Unable to create comment because issue is locked.")], ["deleted", refusal(410, "This issue was deleted")]])("as its issue is %s holds back only that issue's own", async (_, answer) => {
+    const other = github.open({ title: "Another", body: "" });
+    await syncLater();
+    const elsewhere = store.mirror.findMirrored("issue", other.node_id)!.id;
+    const ids = [await write("One"), await write("Two", "decision"), await write("Three", "note", elsewhere)];
+    github.inTheWay.commenting = ({ body }) => (String(body).startsWith("Three") ? undefined : answer);
+    await syncLater();
+    expect(github.commented.map(({ body }) => body.split("\n")[0])).toEqual(["One", "Three"]);
+    expect(ids.slice(0, 2).map((id) => postOf(id))).toMatchObject(Array(2).fill({ state: "waiting", why: expect.stringContaining("GitHub refused it") }));
+    delete github.inTheWay.commenting;
+    await syncLater();
+    expect(github.comments.map(({ body }) => body.split("\r")[0])).toEqual(["Three", "One", "Two"]);
+  });
+
+  test.each([[403, "Resource not accessible by personal access token"], [404, "Not Found"]])("of access with %d stops the queue, and each is posted once access is back", async (status, said) => {
+    const other = github.open({ title: "Another", body: "" });
+    await syncLater();
+    await write("One");
+    await write("Two", "decision", store.mirror.findMirrored("issue", other.node_id)!.id);
+    github.inTheWay.commenting = () => refusal(status, said);
+    await syncLater();
+    expect(github.commented).toHaveLength(1);
+    delete github.inTheWay.commenting;
+    await syncLater();
+    expect(github.comments).toHaveLength(2);
+  });
+
+  test("with 404 of an issue that is gone does not stop the others", async () => {
+    const other = github.open({ title: "Another", body: "" });
+    await syncLater();
+    await write("One");
+    await write("Two", "note", store.mirror.findMirrored("issue", other.node_id)!.id);
+    github.issues.shift();
+    await syncLater();
+    expect(github.comments).toHaveLength(1);
+  });
+
+  test.each([[422, "Body is too long"]])("of the text with %d is kept in GitHub's words, and does not stop the queue", async (status, said) => {
     const [first, second] = [await write("One"), await write("Two")];
     github.inTheWay.commenting = ({ body }) => (String(body).startsWith("One") ? refusal(status, said) : undefined);
     await syncLater();

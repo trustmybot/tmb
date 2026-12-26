@@ -35,17 +35,16 @@ function seeded(seed: number): (below: number) => number {
 
 type WrittenNote = { id: string; issueId: string; kind: string; body: string };
 type Written = { id: string; title: string; closed: boolean; labels: Set<string> };
-const ENDS = ["answered", "timeout", "502", "killed", "refused", "rate limit", "offline"] as const;
+const ENDS = ["answered", "timeout", "502", "killed", "refused", "access refused", "rate limit", "offline"] as const;
 const LABELS = ["area/tests", "theme/regression", "theme/tech-debt"];
 
 class Play {
-  readonly github = new IssuesStandIn();
   readonly written: Written[] = [];
   readonly notes: WrittenNote[] = [];
   readonly told: string[] = [];
   private time = START;
 
-  constructor(private readonly pick: (below: number) => number) {
+  constructor(private readonly pick: (below: number) => number, readonly github: IssuesStandIn) {
     this.later(0);
   }
 
@@ -104,7 +103,7 @@ class Play {
     const of = this.oneOf(["issue", "comment"] as const);
     this.told.push(`sync: ${of} ${end}, ${lands ? "landed" : "not landed"}, beside it ${beside}`);
     const reached = Promise.withResolvers<void>();
-    const answers: Partial<Record<(typeof ENDS)[number], Answer>> = { timeout: timedOut, "502": refusal(502, "Bad gateway"), refused: refusal(422, "no"), "rate limit": refusal(429, "slow", { "retry-after": "60" }), offline: unreachable };
+    const answers: Partial<Record<(typeof ENDS)[number], Answer>> = { timeout: timedOut, "502": refusal(502, "Bad gateway"), refused: refusal(422, "no"), "access refused": refusal(403, "Resource not accessible"), "rate limit": refusal(429, "slow", { "retry-after": "60" }), offline: unreachable };
     this.github.inTheWay[of === "issue" ? (lands ? "landed" : "opening") : lands ? "commentLanded" : "commenting"] = async () => {
       this.github.inTheWay = {};
       if (beside === "edit") await this.edit();
@@ -211,8 +210,11 @@ beforeEach(() => {
   set("sync", { issues: { direction: "bidirectional", push: ["issues", "fields", "notes", "decisions"] } });
 });
 
-test.each(Array.from({ length: ORDERS }, (_, seed) => seed))("order %d leaves one issue or comment on GitHub and one row for each written", async (seed) => {
-  const play = new Play(seeded(seed));
+/** `bot` is a sign-in the account setting does not name. */
+const ORDERS_BY_LOGIN = (["me", "bot"] as const).flatMap((login) => Array.from({ length: ORDERS }, (_, seed) => [seed, login] as const));
+
+test.each(ORDERS_BY_LOGIN)("order %d with gh signed in as %s leaves one issue or comment on GitHub and one row for each written", async (seed, login) => {
+  const play = new Play(seeded(seed), new IssuesStandIn(login));
   try {
     await play.run();
     expect({ wrong: play.wrong(), told: play.told }).toEqual({ wrong: [], told: play.told });

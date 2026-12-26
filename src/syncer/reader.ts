@@ -1,7 +1,7 @@
 // The read: what changed on the remote since the last one. Cheapest first — one conditional
 // request per list, and a list that answers "not modified" costs nothing. Requests go one after
 // another, a wait the remote asks for is handed back to be obeyed, and nothing here throws.
-import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, grantsProjectScope, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, refusesProjectScope, remoteName, reviewedPath, SEARCH_RESULTS_MAX, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest, toRelease, toTag } from "./github.ts";
+import { DETAILS_BATCH, detailsQuery, type FieldGroupName, firstPage, grantsProjectScope, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lackedGroups, laterPage, newestFirst, refusesProjectScope, remoteName, repoPath, reviewedPath, SEARCH_RESULTS_MAX, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest, toRelease, toTag } from "./github.ts";
 import type { ItemKind, Repo } from "./github.ts";
 import { nextPage, waitAsked } from "./transport.ts";
 import type { Answer, Ask } from "./transport.ts";
@@ -347,14 +347,30 @@ export async function readItem(options: { repo: Repo; ask: Ask; kind: ItemKind; 
   return { ok: true, gone: false, item };
 }
 
+/** Whether two names lead to one repository on GitHub, as they do once it was renamed or moved; null when GitHub does not say. */
+export async function isSameRepository(ask: Ask, one: Repo, other: Repo): Promise<boolean | null> {
+  const ids: unknown[] = [];
+  for (const repo of [one, other]) {
+    const answer = await ask({ host: repo.host, path: repoPath(repo) });
+    try {
+      ids.push(answer.sent && answer.status === 200 ? (JSON.parse(answer.body) as Raw | null)?.id : undefined);
+    } catch {
+      return null;
+    }
+    if (ids.at(-1) == null) return null;
+  }
+  return ids[0] === ids[1];
+}
+
 /**
  * Asks for one issue's or pull request's own comments, a pull request's review comments too. One
- * the remote no longer has has none.
+ * the remote no longer has has none, and `missing` is then what it answered: 410 for a deleted one, 404 also for one out of reach.
  */
-export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "issue" | "pull_request"; number: number; now?: Date }): Promise<{ ok: true; comments: RemoteComment[] } | ({ ok: false } & Refusal)> {
+export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "issue" | "pull_request"; number: number; now?: Date }): Promise<{ ok: true; comments: RemoteComment[]; missing: 404 | 410 | null } | ({ ok: false } & Refusal)> {
   const { repo, ask, kind, number } = options;
   const remote = remoteName(repo);
   const comments: RemoteComment[] = [];
+  let missing: 404 | 410 | null = null;
   for (const review of kind === "issue" ? [false] : [false, true]) {
     let path: string | null = itemCommentsPath(repo, number, review);
     for (let pages = 0; path !== null && pages < PAGE_LIMIT; pages += 1) {
@@ -364,7 +380,10 @@ export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "i
       } catch (error) {
         return { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error), waitUntil: null };
       }
-      if (answer.sent && (answer.status === 404 || answer.status === 410)) break;
+      if (answer.sent && (answer.status === 404 || answer.status === 410)) {
+        missing = answer.status;
+        break;
+      }
       const refusal = refusalOf(answer, repo, options.now ?? new Date());
       if (refusal !== null) return { ok: false, ...refusal };
       const sent = answer as Extract<Answer, { sent: true }>;
@@ -379,7 +398,7 @@ export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "i
       path = nextPage(sent.headers);
     }
   }
-  return { ok: true, comments };
+  return { ok: true, comments, missing };
 }
 
 /**

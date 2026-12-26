@@ -2,10 +2,11 @@
 // issue (Folder.issue), whether the answer to the send names it or a later read finds it.
 import { dirname } from "node:path";
 import { bareIdRefusal, changeField, type FieldValue, findBareIds, isSameBody, keptRemoteLists, listsSource, type MirroredRow, type PendingPost, priorityIn, readSettings, type RemoteIssueField, sentBody, type StateWithStatus, type Store, SYNCER } from "../engine/index.ts";
-import { type Repo, remoteName, toIssue } from "./github.ts";
-import { claimPost, CLOSED_FIRST, type Heard, hear, heldBack, isBySender, isSameRemote, recognised, releaseUnanswered, type Senders, type SentPost, type SentRound, sendWaiting } from "./posts.ts";
+import { type Repo, remoteName, repoNamed, toIssue } from "./github.ts";
+import { claimPost, CLOSED_FIRST, type Heard, hear, heldBack, isBySender, isLost, isSameRemote, recognised, releaseLost, remotesRead, SENDER_UNKNOWN, type SentPost, type SentRound, sendWaiting, type SignedIn } from "./posts.ts";
+import { isSameRepository } from "./reader.ts";
 import { keyOf } from "./remote-values.ts";
-import type { Send } from "./transport.ts";
+import type { Ask, Send } from "./transport.ts";
 import type { RemoteIssue } from "./types.ts";
 
 /** What an issue's row keeps of what was sent; the milestone by its remote id. */
@@ -32,9 +33,9 @@ function draftOf(store: Store, row: MirroredRow, remote: string): { content: Omi
   };
 }
 
-/** The queued issues, with the remote each one's repo takes its issues from. */
-function queuedIssues(store: Store): { post: PendingPost; issueId: string; repo: string | null; remote: string | null }[] {
-  const posts = store.pendingPosts.live().filter((post) => post.issueId !== null);
+/** The queued issues, those in `state` alone when it is given, with the remote each one's repo takes its issues from. */
+function queuedIssues(store: Store, state?: PendingPost["state"]): { post: PendingPost; issueId: string; repo: string | null; remote: string | null }[] {
+  const posts = store.pendingPosts.live().filter((post) => post.issueId !== null && (state === undefined || post.state === state));
   if (posts.length === 0) return [];
   const settings = readSettings(store);
   const remotes = new Map<string | null, string | null>();
@@ -54,17 +55,22 @@ export function explainHeldIssues(store: Store): void {
   }
 }
 
-/** Whether a send of an issue to this remote has no recorded answer, so that a read must bring in the closed issues too. */
-export const awaitsIssue = (store: Store, remote: string): boolean => store.pendingPosts.live().some(({ state, issueId, sent }) => state === "sending" && issueId !== null && isSameRemote(String(sent?.remote), remote));
+/** The issues whose send, with no recorded answer, a read of `remote` may find: sent there, or under another name its repo took its issues from before, as a renamed repository has. */
+const awaitedOn = (store: Store, remote: string | null): PendingPost[] =>
+  queuedIssues(store, "sending").flatMap(({ post, remote: source }) => (remote !== null && (isSameRemote(String(post.sent?.remote), remote) || isSameRemote(source, remote)) ? [post] : []));
+
+/** Whether a read of this remote may find an issue whose send has no recorded answer, so that it must bring in the closed issues too. */
+export const awaitsIssue = (store: Store, remote: string): boolean => awaitedOn(store, remote).length > 0;
 
 /** The queued issue each of these remote issues, none of which the record holds, was opened for. `remote` is the one they were read from, whose name they no longer carry once it was renamed. */
-export function issuesPosted(store: Store, issues: readonly RemoteIssue[], remote: string | null, senders: Senders): ReadonlyMap<string, PendingPost> {
-  const posts = store.pendingPosts.live().filter(({ state, issueId }) => state === "sending" && issueId !== null);
+export function issuesPosted(store: Store, issues: readonly RemoteIssue[], remote: string | null): ReadonlyMap<string, PendingPost> {
+  if (issues.length === 0) return new Map();
+  const posts = awaitedOn(store, remote);
   if (posts.length === 0) return new Map();
   const unheld = issues.filter(({ remoteId }) => store.mirror.findMirrored("issue", remoteId) === null);
   return recognised(posts, unheld, (sent, issue) => {
-    const { title, body, remote: on } = sent as SentIssue;
-    return (isSameRemote(on, issue.remote) || (remote !== null && isSameRemote(on, remote))) && isBySender(store, remote ?? issue.remote, issue.author, senders) && keyOf("title", title) === keyOf("title", issue.title) && keyOf("body", body) === keyOf("body", issue.body);
+    const { title, body } = sent as SentIssue;
+    return isBySender(sent, issue.author) && keyOf("title", title) === keyOf("title", issue.title) && keyOf("body", body) === keyOf("body", issue.body);
   });
 }
 
@@ -136,7 +142,7 @@ export function settlePosted(store: Store, post: PendingPost, before: MirroredRo
 type Claimed = { until: string; sent: SentIssue; milestone: number | null };
 
 /** Marks one waiting issue as being sent, if it may be sent now; null when it may not, and its row says why. */
-function claimIssue(store: Store, { post, issueId, repo }: { post: PendingPost; issueId: string; repo: string | null }, remote: string, since: string, now: Date): Claimed | null {
+function claimIssue(store: Store, { post, issueId, repo }: { post: PendingPost; issueId: string; repo: string | null }, remote: string, since: string, now: Date, sender: string | null | undefined): Claimed | typeof SENDER_UNKNOWN | null {
   return store.transaction(() => {
     if (store.pendingPosts.get(post.id)?.state !== "waiting") return null;
     const hold = (update: Parameters<Store["pendingPosts"]["update"]>[2]) => void store.pendingPosts.update(SYNCER, post.id, update);
@@ -148,33 +154,55 @@ function claimIssue(store: Store, { post, issueId, repo }: { post: PendingPost; 
     const { content, milestone } = draftOf(store, row, remote);
     const bareIds = findBareIds(`${content.title}\n${content.body}`);
     if (bareIds.length > 0) return hold({ state: "refused", why: bareIdRefusal("its title or body", bareIds) }), null;
-    const sent: SentIssue = { remote, since, ...content };
+    if (sender === undefined) return SENDER_UNKNOWN;
+    const sent: SentIssue = { remote, since, sender, ...content };
     const until = claimPost(store, post.id, sent, now);
     return until === null ? null : { until, sent, milestone };
   });
 }
 
 /** Whether the issue still says what was sent, so that a refusal of that is one of the issue as it is. */
-function isAsSent(store: Store, issueId: string, { remote, since: _, ...content }: SentIssue): boolean {
+function isAsSent(store: Store, issueId: string, { remote, since: _, sender: __, ...content }: SentIssue): boolean {
   return JSON.stringify(draftOf(store, store.mirror.rowOf("issue", issueId)!, remote).content) === JSON.stringify(content);
 }
 
 /**
+ * Settles the issues sent under a name of which no sync reads the issues any more, where their repo takes its issues from this remote now and
+ * a whole read of it did not find them: sent again once GitHub says both names lead to one repository, else each says where it may be.
+ */
+async function settleRenamed(store: Store, repo: Repo, ask: Ask, isOver: (post: PendingPost) => boolean): Promise<void> {
+  const remote = remoteName(repo);
+  const elsewhere = queuedIssues(store, "sending").filter(({ post, remote: source }) => isSameRemote(source, remote) && !isSameRemote(String(post.sent?.remote), remote) && isOver(post));
+  if (elsewhere.length === 0) return;
+  const read = remotesRead(store);
+  const byName = Map.groupBy(elsewhere.map(({ post }) => post), ({ sent }) => String(sent?.remote));
+  for (const [name, posts] of byName) {
+    if (read.has(name.toLowerCase())) continue;
+    if (await isSameRepository(ask, repoNamed(name), repo)) releaseLost(store, posts);
+    else for (const { id } of posts) store.pendingPosts.update(SYNCER, id, { why: `it was sent to ${name}, from which no repo here takes its issues any more, and no answer came, so it may be there; it is not sent to ${remote} as long as GitHub does not say that both are one repository` });
+  }
+}
+
+/**
  * Opens the issues queued for `repo`'s remote, one at a time in the queue's order, after a whole read of its issues that began at `readBegan` was
- * folded. `take` folds an issue GitHub answered into its row, and `since` gives the remote's time. Asks the remote nothing when none is queued,
+ * folded. `signedIn` says who sends them, `take` folds an issue GitHub answered into its row, and `since` gives the remote's time. Asks the remote nothing when none is queued,
  * and never throws.
  */
-export async function postIssues(options: { store: Store; repo: Repo; send: Send; readBegan: number; clock: () => Date; since: (now: Date) => string; take: (post: PendingPost, issue: RemoteIssue) => void }): Promise<SentRound> {
-  const { store, repo, send, clock, since, take } = options;
+export async function postIssues(options: { store: Store; repo: Repo; ask: Ask; send: Send; signedIn: () => Promise<SignedIn>; readBegan: number; clock: () => Date; since: (now: Date) => string; take: (post: PendingPost, issue: RemoteIssue) => void }): Promise<SentRound> {
+  const { store, repo, ask, send, signedIn, clock, since, take } = options;
   const remote = remoteName(repo);
   const live = store.pendingPosts.live().filter(({ issueId }) => issueId !== null);
-  releaseUnanswered(store, live.filter(({ sent }) => isSameRemote(String(sent?.remote), remote)), options.readBegan, clock());
+  const isOver = (post: PendingPost) => isLost(post, options.readBegan, clock());
+  releaseLost(store, live.filter((post) => isSameRemote(String(post.sent?.remote), remote) && isOver(post)));
+  await settleRenamed(store, repo, ask, isOver);
   const queued = new Map((live.length === 0 ? [] : queuedIssues(store)).filter((each) => each.post.state === "waiting" && isSameRemote(each.remote, remote)).map((each) => [each.post.id, each]));
   return sendWaiting({
     store,
     posts: [...queued.values()].map(({ post }) => post),
     clock,
-    claim: ({ id }, now) => claimIssue(store, queued.get(id)!, remote, since(now), now),
+    signedIn,
+    claim: ({ id }, now, sender) => claimIssue(store, queued.get(id)!, remote, since(now), now, sender),
+    issueOf: ({ issueId }) => issueId!,
     send: (claimed: Claimed) => sendIssue(send, repo, claimed, clock),
     take,
     isAsSent: ({ issueId }, { sent }) => isAsSent(store, issueId!, sent),

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { PendingPost, Store } from "../../../src/engine/index.ts";
 import { type Answer, keepRemoteLists } from "../../../src/syncer/index.ts";
+import { neverLeft, readGhOutput } from "../../../src/syncer/transport.ts";
 import { runTool } from "../../lib/record.ts";
 import { IssuesStandIn, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
 import { dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
@@ -272,6 +273,30 @@ describe("a send with no recorded answer", () => {
     expect(rowOf(id).remote_id).toBe("I1");
   });
 
+  const LOST_ON_THE_WAY = 'Post "https://api.github.com/repos/trustmybot/tmb/issues": read tcp 10.0.0.2:5000->140.82.112.6:443: read: network is unreachable';
+
+  test("after the connection was lost once the request left, an issue that landed is not opened again", async () => {
+    await create();
+    github.inTheWay.landed = () => readGhOutput("", LOST_ON_THE_WAY);
+    await syncLater();
+    await syncLater();
+    expect(github.opened).toHaveLength(1);
+  });
+
+  test.each([
+    [LOST_ON_THE_WAY, false],
+    ["write tcp 10.0.0.2:5000->140.82.112.6:443: write: no route to host, connection reset", false],
+    ["read tcp 10.0.0.2:5000->140.82.112.6:443: i/o timeout", false],
+    ["dial tcp 140.82.112.6:443: connect: network is unreachable", true],
+    ["dial tcp: lookup api.github.com: no such host", true],
+    ["error connecting to api.github.com check your internet connection", true],
+    ["net/http: TLS handshake timeout", true],
+  ])("%s: never left is %p", (said, isUnsent) => {
+    const answer = readGhOutput("", said);
+    expect(answer).toMatchObject({ sent: false, why: "no_network" });
+    expect(neverLeft(answer as Extract<Answer, { sent: false }>)).toBe(isUnsent);
+  });
+
   /** A process killed once its request was made: its record keeps the row as the claim left it. */
   async function killed(land: boolean): Promise<void> {
     const held = Promise.withResolvers<void>();
@@ -378,14 +403,110 @@ describe("a send with no recorded answer", () => {
   });
 });
 
-describe("a refusal", () => {
-  test.each([403, 404, 410, 422])("of the request with %d is kept in GitHub's words, and an edit sends it again", async (status) => {
+describe("with gh signed in as a login the account setting does not name", () => {
+  beforeEach(async () => {
+    github = new IssuesStandIn("bot");
+    await syncLater();
+    github.asked.length = 0;
+  });
+  const users = () => github.asked.filter(({ path }) => path === "user").length;
+
+  test("a lost send that landed leaves one issue and one row, its attribution line out of the text", async () => {
+    const id = await create({}, HUMAN);
+    github.inTheWay.landed = () => timedOut;
+    for (let round = 0; round < 3; round++) await syncLater();
+    expect(github.issues).toHaveLength(1);
+    expect(issueCount()).toBe(1);
+    expect(github.issues[0]!.body).toContain("Trust My Bot");
+    expect(rowOf(id)).toMatchObject({ remote_id: "I1", remote_author: "bot", decided_by: "human" });
+    expect(String(rowOf(id).body).replaceAll("\r", "")).toBe("First line\nsecond");
+    github.issues[0]!.body = github.issues[0]!.body.replace("second", "third");
+    github.issues[0]!.updated_at = new Date(time + 1000).toISOString();
+    await syncLater();
+    expect(String(rowOf(id).body).replaceAll("\r", "")).toBe("First line\nthird");
+  });
+
+  test("the login is asked for once in a poll, and not while nothing may be posted", async () => {
+    await syncLater();
+    push("fields");
+    await create();
+    push("issues", "notes");
+    const ids = [await create(), await create({ title: "Second" })];
+    push("fields");
+    await syncLater();
+    expect(users()).toBe(0);
+    push("issues", "notes");
+    await tool("issue_note", { issue_id: ids[0]!, kind: "note", body: "A thought" });
+    await syncLater();
+    expect([github.issues.length, github.comments.length, users()]).toEqual([2, 1, 1]);
+    await syncLater();
+    expect(users()).toBe(1);
+  });
+
+  test("the same text by the account setting's login is not taken for it", async () => {
     const id = await create();
-    github.inTheWay.opening = () => refusal(status, "Validation Failed", {}, [{ message: "title is bad" }]);
+    github.inTheWay.opening = () => timedOut;
+    await syncLater();
+    delete github.inTheWay.opening;
+    const { title, body } = github.opened[0]!;
+    github.open({ title, body }, "me");
+    await syncLater();
+    expect(rowOf(id).remote_id).toBe("I2");
+  });
+
+  test("a sign-in with no user posts, and its lost send is known by the text and the time alone", async () => {
+    const id = await create();
+    github.inTheWay = { asking: ({ path }) => (path === "user" ? refusal(403, "Resource not accessible by integration") : undefined), landed: () => timedOut };
     await syncLater();
     await syncLater();
     expect(github.opened).toHaveLength(1);
-    expect(postOf(id)).toMatchObject({ state: "refused", why: `GitHub refused it (${status}): Validation Failed; title is bad`, sent: null, sendingUntil: null });
+    expect(rowOf(id).remote_id).toBe("I1");
+  });
+
+  test.each([["no network", unreachable], ["an error", refusal(500, "no")], ["no sign-in", refusal(401, "Bad credentials")], ["a rate limit", refusal(403, "slow", { "retry-after": "90" })], ["no login", refusal(200, "")]])("nothing is posted while the login is not known for %s", async (_, answer) => {
+    const id = await create();
+    github.inTheWay.asking = ({ path }) => (path === "user" ? answer : undefined);
+    await syncLater();
+    expect(github.opened).toEqual([]);
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("which login gh is signed in as") });
+    github.inTheWay = {};
+    later(LONG_AFTER_MS);
+    await github.sync();
+    expect(github.issues).toHaveLength(1);
+  });
+});
+
+describe("a refusal", () => {
+  test.each([403, 404, 410])("of access with %d stops the queue for the poll, and all of it is posted once access is back", async (status) => {
+    const ids = [await create(), await create({ title: "Second" })];
+    await tool("issue_note", { issue_id: ids[0]!, kind: "note", body: "A thought" });
+    github.inTheWay.opening = () => refusal(status, "Resource not accessible");
+    await syncLater();
+    expect(github.opened).toHaveLength(1);
+    expect(ids.map((id) => postOf(id).state)).toEqual(["waiting", "waiting"]);
+    expect(postOf(ids[0]!).why).toBe(`a later sync tries again, as GitHub refused it (${status}): Resource not accessible`);
+    delete github.inTheWay.opening;
+    await syncLater();
+    expect(github.issues.map(({ title }) => title)).toEqual(["Mine", "Second"]);
+  });
+
+  test("as it was submitted too quickly waits", async () => {
+    const id = await create();
+    github.inTheWay.opening = () => refusal(422, "Validation Failed", {}, [{ code: "custom", message: "was submitted too quickly" }]);
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("submitted too quickly") });
+    delete github.inTheWay.opening;
+    await syncLater();
+    expect(github.issues).toHaveLength(1);
+  });
+
+  test("of the text with 422 is kept in GitHub's words, and an edit sends it again", async () => {
+    const id = await create();
+    github.inTheWay.opening = () => refusal(422, "Validation Failed", {}, [{ message: "title is bad" }]);
+    await syncLater();
+    await syncLater();
+    expect(github.opened).toHaveLength(1);
+    expect(postOf(id)).toMatchObject({ state: "refused", why: `GitHub refused it (422): Validation Failed; title is bad`, sent: null, sendingUntil: null });
     delete github.inTheWay.opening;
     await edit(id, { title: "Better" });
     await syncLater();
@@ -433,6 +554,57 @@ describe("a refusal", () => {
     github.inTheWay.opening = ({ title }) => (title === "Mine" ? refusal(500, "no") : undefined);
     await syncLater();
     expect(github.issues).toMatchObject([{ title: "Second" }]);
+  });
+});
+
+describe("a repository renamed on GitHub", () => {
+  const RENAMED = "trustmybot/renamed";
+  const issueRemote = (name: string) => set("issue_remote", name);
+
+  test("holds a queued issue back with a reason until tmb is pointed at the new name", async () => {
+    const id = await create();
+    github.rename(RENAMED);
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("new name") });
+    issueRemote(RENAMED);
+    await syncLater();
+    expect(github.issues).toHaveLength(1);
+    expect(rowOf(id)).toMatchObject({ remote: `github.com/${RENAMED}`, remote_id: "I1" });
+  });
+
+  test.each(["read by its old name", "read by its new name"])("after a send that landed, %s, leaves one issue and one row", async (by) => {
+    const id = await create();
+    github.inTheWay.landed = () => timedOut;
+    await syncLater();
+    github.rename(RENAMED);
+    if (by === "read by its new name") issueRemote(RENAMED);
+    for (let round = 0; round < 2; round++) await syncLater();
+    expect(github.opened).toHaveLength(1);
+    expect(issueCount()).toBe(1);
+    expect(rowOf(id)).toMatchObject({ remote: `github.com/${RENAMED}`, remote_id: "I1" });
+  });
+
+  test("after a send that never landed, posts it under the new name", async () => {
+    const id = await create();
+    github.inTheWay.opening = () => timedOut;
+    await syncLater();
+    delete github.inTheWay.opening;
+    github.rename(RENAMED);
+    issueRemote(RENAMED);
+    await syncLater();
+    expect(github.issues).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("I1");
+  });
+
+  test("is told from another repository, to which a lost send is not made again, and says where it may be", async () => {
+    const id = await create();
+    github.inTheWay.opening = () => timedOut;
+    await syncLater();
+    delete github.inTheWay.opening;
+    issueRemote("trustmybot/other");
+    await syncLater();
+    expect(github.issues).toEqual([]);
+    expect(postOf(id)).toMatchObject({ state: "sending", why: expect.stringContaining(`sent to ${REMOTE}`) });
   });
 });
 
