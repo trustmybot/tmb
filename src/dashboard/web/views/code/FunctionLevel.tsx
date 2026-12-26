@@ -3,6 +3,7 @@
 // callee opens it and adds the function to the path.
 import { useMemo } from 'react';
 import { MUTED } from './graphStyle.ts';
+import { codeKind } from './knowledge.tsx';
 import { FocusTitle, LevelGraph, refNodes, StatTiles } from './LevelGraph.tsx';
 import { callsText, currentAddress, followed, type GraphAddress, hasCalls, LINK, lines, pathHref, pathOf, placeHref, plural } from './navigation.tsx';
 import { AreaLabels, ConceptList } from './PassingConcepts.tsx';
@@ -22,17 +23,17 @@ export function FunctionLevel({ data, at = currentAddress() }: { data: FunctionD
   const callers = useMemo(() => dedupe(data.callers), [data]);
   const callees = useMemo(() => dedupe(data.callees), [data]);
   const path = functionPath(data, at);
+  const kind = codeKind(data.word);
   const placed = lines(s.startLine, s.endLine);
   const parentHref = data.parent === null ? null : data.parentName === null ? placeHref({ fn: data.parent }) : pathHref(followed(path, { file: s.path, fn: data.parentName }));
   return (
     <LevelGraph
       label={`Callers and calls of ${data.name}`}
-      hint="What calls it is on the left, and what it calls on the right, each proven, with the line of the call. Click one to open it."
       usedBy={{ nodes: refNodes(callers, 'caller', path), more: data.more.callers, none: 'No callers proven.' }}
       uses={{ nodes: refNodes(callees, 'callee', path), more: data.more.callees, none: 'No calls proven.' }}
       focus={
         <>
-          <FocusTitle kind={s.kind} name={data.name} title={s.qualifiedName} isCode isUnnamed={data.unnamed} />
+          <FocusTitle kind={<><kind.icon size={10} aria-hidden="true" />{kind.word}</>} name={data.name} title={s.qualifiedName} isCode isUnnamed={data.unnamed} />
           <div className={`truncate font-mono text-[11px] ${MUTED}`}>{placed || s.path}</div>
           {s.signature && (
             <div className="truncate font-mono text-[11px]" title={s.signature}>
@@ -46,12 +47,13 @@ export function FunctionLevel({ data, at = currentAddress() }: { data: FunctionD
           </div>
         </>
       }
+      drawn={[kind]}
       panelLabel="Function details"
       panel={
         <>
           <h2 className="m-0 mb-0.5 break-all font-mono text-sm font-semibold">{data.name}</h2>
           <div className={`break-all font-mono text-[11px] ${MUTED}`}>
-            {s.kind} in{' '}
+            {kind.word} in{' '}
             <a className={LINK} href={pathHref(followed(path, { file: s.path }))}>
               {s.path}
             </a>

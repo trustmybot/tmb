@@ -7,7 +7,7 @@ import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
 import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, cleanMessageOf, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, firstBuildFailed, gapState, reindexStep, gapText, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isBuilding, isLeftToNewerReader, lacksBaseGraph, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reposByValue, reviewWorktreeRemoval, sessionActive, type Settings, settingsSynced, listsSource, syncNoEffect, shellWord, stalledRunLine, stalledRuns, startsFirstBuild, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, withoutKeys, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
-import { LISTENER_ROW, LISTS, listsSynced, REVIEWED_ROW } from "../../../syncer/index.ts";
+import { FAILURES_ROW, LISTENER_ROW, LISTS, listsSynced, REVIEWED_ROW, saysUpdateGh } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
@@ -399,8 +399,8 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
       listenerError === null
         ? []
         : [finding("session listener", { status: "ok", summary: `${label}: the session listener of ${remote} stopped (${listenerError}); the issues and pull requests still come in by polling`, fix: listenerFix(listenerError) })];
-    // A list turned off is not read again, so its last error says nothing now; the teams of the account have a check of their own, and the search for reviews a finding of its own: the read ran without either.
-    const off: string[] = [TEAMS_ROW, REVIEWED_ROW, ...LISTS.filter((list) => !listsSynced(inForce, LISTS).includes(list))];
+    // A list turned off is not read again, so its last error says nothing now; the teams of the account have a check of their own, and the search for reviews and the names of the failed tests a finding each: the read ran without them.
+    const off: string[] = [TEAMS_ROW, REVIEWED_ROW, FAILURES_ROW, ...LISTS.filter((list) => !listsSynced(inForce, LISTS).includes(list))];
     const error = rows.find((row) => row.lastError !== null && !off.includes(row.list))?.lastError ?? null;
     const synced = lastSynced(rows);
     const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;
@@ -414,12 +414,16 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
       if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
       return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
     })();
-    // A search the remote only asked to wait for is made again by itself.
-    const search = rows.find((row) => row.list === REVIEWED_ROW && row.lastError !== null && row.waitUntil === null)?.lastError ?? null;
+    // What the remote only asked to wait for is asked again by itself.
+    const refusedOn = (list: string): string | null => rows.find((row) => row.list === list && row.waitUntil === null)?.lastError ?? null;
+    const search = refusedOn(REVIEWED_ROW);
     const reviews = search === null ? [] : [finding("remote sync", { status: "warn", summary: `${label}: the search of ${remote} for the pull requests the account reviewed was refused (${search}); the rest of the sync goes on`, fix: { say: "check the logins in the account setting: a search refused for a login GitHub does not know is made again once account changes, or at the weekly whole read, and any other at the next poll" } })];
+    // The names are read only while pull requests are.
+    const unread = listsSynced(inForce, LISTS).includes("pull_requests") ? refusedOn(FAILURES_ROW) : null;
+    const names = unread === null ? [] : [finding("remote sync", { status: "warn", summary: `${label}: only the names of the failed tests of ${remote} could not be read (${unread}); the rest of the sync goes on`, fix: saysUpdateGh(unread) ? { say: "update gh: https://cli.github.com" } : syncFix(unread) })];
     const without = settings.repos === null ? null : noEffectOf(label);
     // The workspace's sync not applying to one repo is no mistake to mend, so only a repo's own is a warning.
     const noEffect = without === null ? [] : [finding("remote sync", { status: without.own ? "warn" : "ok", summary: without.line, ...(without.own ? { fix: { say: `ask the planner to set what is read in the sync of the repo ${without.decider}, or to take it out of the repo ${label}'s; direction and push there still count` } } : {}) })];
-    return [poll, ...reviews, ...noEffect, ...listener];
+    return [poll, ...reviews, ...names, ...noEffect, ...listener];
   });
 }

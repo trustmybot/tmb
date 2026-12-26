@@ -1,12 +1,16 @@
 // What the graph's levels, its search and its panels share of areas and concepts: their links, a concept's
-// kind by icon and word, and the search limited to one area.
-import { type Icon, LawIcon, SearchIcon, WorkflowIcon } from '@primer/octicons-react';
+// kind and a piece of code's by icon and word, the legend of those a view draws, and the search limited to one area.
+import {
+  AppsIcon, CircleSlashIcon, CodeIcon, CodescanIcon, CodeSquareIcon, ColumnsIcon, CrossReferenceIcon, DatabaseIcon, DotFillIcon, FileCodeIcon, FileDirectoryIcon, GearIcon, GitMergeIcon, type Icon, KebabHorizontalIcon, KeyIcon, LawIcon,
+  ListOrderedIcon, LockIcon, MentionIcon, NumberIcon, PackageIcon, PaintbrushIcon, PinIcon, PlugIcon, RowsIcon, SearchIcon, StackIcon, TagIcon, TerminalIcon, ToolsIcon, TrashIcon, TypographyIcon, WorkflowIcon, ZapIcon,
+} from '@primer/octicons-react';
 import { Fragment } from 'react';
 import { searchedWordsNote } from '../../../../topic-search.ts';
 import { ApiError } from '../../api/index.ts';
-import { freshHref, hashPath, hrefWith } from '../../shared/index.ts';
+import { AREA_MEANING, CONCEPT_MEANING, freshHref, hashPath, HelpToggletip, hrefWith } from '../../shared/index.ts';
+import { isWholeFile } from './holders.ts';
 import { GRAPH_PATH, LINK } from './navigation.tsx';
-import type { ConceptKind } from './types.ts';
+import type { ConceptKind, ConceptStep } from './types.ts';
 
 export const areaHref = (name: string) => freshHref(GRAPH_PATH, { area: name });
 export const conceptHref = (name: string) => freshHref(GRAPH_PATH, { concept: name });
@@ -14,10 +18,90 @@ export const conceptHref = (name: string) => freshHref(GRAPH_PATH, { concept: na
 /** The address's parameter that names the area the search is limited to; `area` names the one shown. */
 export const SEARCH_AREA_PARAM = 'in';
 
-export const CONCEPT_KINDS: Readonly<Record<ConceptKind, { icon: Icon; word: string; many: string; steps: string }>> = {
+export type Kind = { icon: Icon; word: string };
+
+export const AREA_KIND = { icon: StackIcon, word: 'Area' };
+export const NO_AREA_KIND = { icon: CircleSlashIcon, word: 'Files in no area' };
+export const CONCEPT_KINDS: Readonly<Record<ConceptKind, Kind & { many: string; steps: string }>> = {
   flow: { icon: WorkflowIcon, word: 'Flow', many: 'Flows', steps: 'Steps in order' },
   rule: { icon: LawIcon, word: 'Rule', many: 'Rules', steps: 'Places in the code' },
 };
+
+type LegendEntry = { icon: Icon; words: readonly string[] };
+
+/**
+ * The icon of each word the server gives a piece of code (src/dashboard/graph/code-words.ts), in the legend's
+ * order. Words share an icon only when no language has both.
+ */
+export const CODE_ICONS: readonly LegendEntry[] = [
+  { icon: PackageIcon, words: ['Class'] },
+  { icon: RowsIcon, words: ['Struct', 'Record'] },
+  { icon: GitMergeIcon, words: ['Union'] },
+  { icon: PlugIcon, words: ['Interface', 'Trait'] },
+  { icon: MentionIcon, words: ['Annotation interface'] },
+  { icon: ListOrderedIcon, words: ['Enum', 'Enumeration'] },
+  { icon: CrossReferenceIcon, words: ['Type alias', 'Alias'] },
+  { icon: TypographyIcon, words: ['Type'] },
+  { icon: AppsIcon, words: ['Module', 'Namespace'] },
+  { icon: CodeIcon, words: ['Function', 'Subroutine'] },
+  { icon: CodescanIcon, words: ['Associated function'] },
+  { icon: CodeSquareIcon, words: ['Method', 'Member function'] },
+  { icon: ToolsIcon, words: ['Constructor'] },
+  { icon: TrashIcon, words: ['Destructor'] },
+  { icon: TerminalIcon, words: ['Procedure'] },
+  { icon: ZapIcon, words: ['Trigger'] },
+  { icon: TagIcon, words: ['Attribute', 'Property', 'Field', 'Member'] },
+  { icon: DotFillIcon, words: ['Enum constant'] },
+  { icon: ColumnsIcon, words: ['Record component'] },
+  { icon: NumberIcon, words: ['Global variable', 'Variable'] },
+  { icon: LockIcon, words: ['Constant'] },
+  { icon: PinIcon, words: ['Static'] },
+  { icon: PaintbrushIcon, words: ['Selector'] },
+  { icon: KeyIcon, words: ['Key'] },
+  { icon: GearIcon, words: ['Setting'] },
+  { icon: DatabaseIcon, words: ['Data source'] },
+  { icon: FileCodeIcon, words: ['File'] },
+  { icon: FileDirectoryIcon, words: ['Folder'] },
+];
+const ICON_OF = new Map(CODE_ICONS.flatMap(({ icon, words }) => words.map((word) => [word, icon] as const)));
+
+export const codeKind = (word: string): Kind => ({ icon: ICON_OF.get(word) ?? KebabHorizontalIcon, word });
+
+/** What holds a concept's steps. */
+export const HOLDER_KINDS = { file: codeKind('File'), folder: codeKind('Folder') };
+
+/** A step's icon and word; code that is gone has neither a kind nor a language left to name it by. */
+export const stepKind = (step: Pick<ConceptStep, 'qualifiedName' | 'word'>): Kind => (isWholeFile(step) ? HOLDER_KINDS.file : codeKind(step.word ?? 'Code'));
+
+/** The kinds a view draws, each word once, those that share an icon together: that of the files in no area, a concept's, then the code's. */
+export function legendEntries(drawn: readonly Kind[]): LegendEntry[] {
+  const words = new Set(drawn.map(({ word }) => word));
+  const order: LegendEntry[] = [...[NO_AREA_KIND, ...Object.values(CONCEPT_KINDS)].map(({ icon, word }) => ({ icon, words: [word] })), ...CODE_ICONS];
+  const known = new Set(order.flatMap((entry) => entry.words));
+  const others = { icon: KebabHorizontalIcon, words: [...words].filter((word) => !known.has(word)).sort() };
+  return [...order.map(({ icon, words: all }) => ({ icon, words: all.filter((word) => words.has(word)) })), others].filter((entry) => entry.words.length > 0);
+}
+
+/** The word sets the baseline, so it stands on one line with the words around it and its icon is centred on it. */
+function LegendKind({ kind: { icon: KindIcon, word } }: { kind: Kind }) {
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      <KindIcon size={12} aria-hidden="true" className="shrink-0" />
+      <span className="self-baseline">{word}</span>
+    </span>
+  );
+}
+
+/** The words of the graph, of which an area and a concept tell what they are on request, and those of the kinds a view draws, `drawn`, with their icons. */
+export function GraphLegend({ drawn = [] }: { drawn?: readonly Kind[] }) {
+  return (
+    <ul role="list" aria-label="Icons" data-legend className="m-0 flex min-w-0 flex-[1_1_16rem] list-none flex-wrap items-baseline gap-x-3.5 gap-y-1 p-0 text-xs text-fg">
+      <li><HelpToggletip term={AREA_KIND.word} text={AREA_MEANING}><LegendKind kind={AREA_KIND} /></HelpToggletip></li>
+      <li><HelpToggletip term="Concept" text={CONCEPT_MEANING}>Concept</HelpToggletip></li>
+      {legendEntries(drawn).map(({ icon, words }) => <li key={words[0]}><LegendKind kind={{ icon, word: words.join(', ') }} /></li>)}
+    </ul>
+  );
+}
 
 /** Says above a search's results that only the first words of a long query were searched, and `where` when that is not so of all of them. */
 export function SearchedWords({ query, where = '' }: { query: string; where?: string }) {

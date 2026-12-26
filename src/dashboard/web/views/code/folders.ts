@@ -7,5 +7,8 @@ export function ancestors(path: string): string[] {
   return [TOP, ...parts.map((_, i) => parts.slice(0, i + 1).join('/'))];
 }
 
+/** The folder a file is in. */
+export const folderOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : TOP);
+
 /** What the top folder is called: the repo's name in a workspace, else the project. */
 export const rootName = (repo: string | null) => repo ?? 'project';
