@@ -1,20 +1,15 @@
 // The Code Graph page's search, tmb's own: a topic finds the concepts and the areas about it first, then
 // its code, so a person who knows no function's name still finds it. The address may limit it to one area,
 // which the box shows as a label.
-import { CodeIcon, type Icon, StackIcon, WorkflowIcon } from '@primer/octicons-react';
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useState } from 'react';
+import { CodeIcon, StackIcon, WorkflowIcon } from '@primer/octicons-react';
+import { type KeyboardEvent, useState } from 'react';
 import { useApi } from '../../api/index.ts';
-import { EntryKind, hrefWith, replaceHash, useHashParam } from '../../shared/index.ts';
+import { hrefWith, replaceHash, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch, Flash } from '../../ui/index.ts';
 import { areaHref, ClosestNames, closestNames, CONCEPT_KINDS, conceptHref, SEARCH_AREA_PARAM, SearchedWords } from './knowledge.tsx';
 import { graphQuery, placeHref } from './navigation.tsx';
+import { type Entry, type Group, placed, ResultPanel, Results, Said, SHORTEST_SEARCH, useResultList } from './ResultList.tsx';
 import type { Area, AreasData, SearchData } from './types.ts';
-
-const SHORTEST_SEARCH = 2;
-
-type Entry = { key: string; href: string; icon: Icon; kind?: string; name: string; detail?: string };
-/** A group of results; `first` is its first entry's place among all that the arrow keys move through, and `more` says that others match. */
-type Group = { label: string; first: number; entries: Entry[]; more?: string };
 
 const conceptEntry = ({ name, kind }: Area['concepts'][number], detail?: string): Entry => ({ key: name, href: conceptHref(name), icon: CONCEPT_KINDS[kind].icon, kind: CONCEPT_KINDS[kind].word, name, detail });
 
@@ -34,17 +29,6 @@ const CODE_KINDS: ReadonlyMap<string, string> = new Map([
   ['setting', 'Setting'],
   ['data_source', 'Data source'],
 ]);
-
-function placed(groups: Omit<Group, 'first'>[]): Group[] {
-  let first = 0;
-  return groups
-    .filter((group) => group.entries.length > 0)
-    .map((group) => {
-      const at = { ...group, first };
-      first += group.entries.length;
-      return at;
-    });
-}
 
 export function groupsOf({ concepts, areas, hits, outside = [] }: SearchData, area: string | null = null): Group[] {
   const moreOf = (noun: string, { mayHaveMore }: { mayHaveMore: boolean }) => (mayHaveMore ? `More ${noun} may match. Add a word to narrow the search.` : undefined);
@@ -82,17 +66,9 @@ const earlierGroups = (earlier: Answered | null, area: string | null, repo: stri
 export function GraphSearch({ repo }: { repo: string | null }) {
   const area = useHashParam(SEARCH_AREA_PARAM) || null;
   const [text, setText] = useState('');
-  /** The key of the result the person moved to, which holds while the results around it change, in one repo and area: each repo's graph has ids of its own. */
-  const [movedTo, setMovedTo] = useState<string | null>(null);
-  const [movedIn, setMovedIn] = useState({ repo, area });
-  if (movedIn.repo !== repo || movedIn.area !== area) {
-    setMovedIn({ repo, area });
-    setMovedTo(null);
-  }
   const [earlier, setEarlier] = useState<Answered | null>(null);
   /** Whether an empty box shows what its area holds: while the search is in use, until a result is opened or the search is closed. */
   const [isBrowsing, setIsBrowsing] = useState(false);
-  const listId = useId();
   const query = text.trim();
   const isAsked = query.length >= SHORTEST_SEARCH;
   const listsArea = area !== null && query === '' && isBrowsing;
@@ -115,39 +91,24 @@ export function GraphSearch({ repo }: { repo: string | null }) {
           ? earlierGroups(earlier, area, repo)
           : null;
   const isEarlier = isSearching && groups !== null && groups.length > 0;
-  const results = groups?.flatMap(({ label, entries }) => entries.map(({ key, href }) => ({ key: `${label} ${key}`, href }))) ?? [];
-  const at = results.findIndex(({ key }) => key === movedTo);
-  const optionId = (index: number) => `${listId}-${index}`;
-  const activeId = at === -1 ? undefined : optionId(at);
-
-  useEffect(() => {
-    if (activeId !== undefined) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
-  }, [activeId]);
+  const list = useResultList({ groups, within: JSON.stringify([repo, area]), onOpen: () => leave() });
 
   const search = (value: string) => {
     setText(value);
-    setMovedTo(null);
+    list.forget();
     setIsBrowsing(true);
   };
   const leave = () => {
     setText('');
     setEarlier(null);
-    setMovedTo(null);
+    list.forget();
     setIsBrowsing(false);
   };
   const browse = () => setIsBrowsing(true);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown') browse();
-    if (e.nativeEvent.isComposing || results.length === 0) return;
-    if (e.key === 'ArrowDown') setMovedTo(results[(at + 1) % results.length]!.key);
-    else if (e.key === 'ArrowUp') setMovedTo(results.at(at <= 0 ? -1 : at - 1)!.key);
-    else if (e.key === 'Enter' && results[at] !== undefined) {
-      window.location.hash = results[at].href;
-      leave();
-    } else return;
-    e.preventDefault();
+    list.inputProps.onKeyDown(e);
   };
-  const optionProps = (index: number) => ({ id: optionId(index), role: 'option', 'aria-selected': index === at, href: results[index]!.href, onClick: leave });
   const searchAllAreas = () => replaceHash(hrefWith({ [SEARCH_AREA_PARAM]: null }));
 
   return (
@@ -161,10 +122,10 @@ export function GraphSearch({ repo }: { repo: string | null }) {
       scope={area === null ? undefined : { label: `in ${area}`, onRemove: searchAllAreas }}
       onLeave={() => setIsBrowsing(false)}
       onClose={leave}
-      inputProps={{ role: 'combobox', autoComplete: 'off', 'aria-autocomplete': 'list', 'aria-expanded': groups !== null && groups.length > 0, 'aria-controls': listId, 'aria-activedescendant': activeId, onKeyDown, onFocus: browse, onClick: browse }}
+      inputProps={{ ...list.inputProps, onKeyDown, onFocus: browse, onClick: browse }}
     >
       {groups === null && closest === null && failure === null && !isSearching ? null : (
-        <div data-search-results className="absolute top-full left-0 z-10 mt-1 max-h-[min(36rem,70vh)] w-full overflow-auto rounded-control border border-(--tmb-line-strong) bg-(--tmb-popover) text-sm shadow-(--shadow-floating-small)">
+        <ResultPanel>
           {isSearching ? <Said>Searching…</Said> : null}
           {isEarlier ? <p className="px-3 pb-2 text-xs text-fg-muted wrap-anywhere">{`Below are the results for “${earlier!.query}”.`}</p> : null}
           {failure !== null ? <Flash variant="danger">{`The search failed: ${failure.message}`}</Flash> : null}
@@ -172,41 +133,14 @@ export function GraphSearch({ repo }: { repo: string | null }) {
           {closest !== null ? <Said><ClosestNames message={found.error!.message} closest={closest} hrefOf={(name) => hrefWith({ [SEARCH_AREA_PARAM]: name })} /></Said> : null}
           {answer?.note !== undefined ? <Said>{answer.note}</Said> : null}
           {groups === null ? null : groups.length > 0 ? (
-            <Results id={listId} groups={groups} isEarlier={isEarlier} optionProps={optionProps} />
+            <Results {...list.listProps} groups={groups} isEarlier={isEarlier} />
           ) : listed !== undefined ? (
             <Said>{`No concept has a step in ${listed.name}.`}</Said>
           ) : answer !== undefined && answer.note === undefined ? (
             <Said>{`Nothing matches “${query}”. The search looks in concepts, areas and code.`}</Said>
           ) : null}
-        </div>
+        </ResultPanel>
       )}
     </ExpandingSearch>
   );
 }
-
-const Said = ({ children }: { children: ReactNode }) => <p role="status" className="px-3 py-2 text-fg-muted wrap-anywhere">{children}</p>;
-
-const OPTION = 'block min-w-0 px-3 py-1.5 tmb-row-hover aria-selected:outline-2 aria-selected:-outline-offset-2 aria-selected:outline-(--tmb-teal)';
-
-type OptionProps = (index: number) => { id: string; role: string; 'aria-selected': boolean; href: string; onClick: () => void };
-
-const Results = ({ id, groups, isEarlier, optionProps }: { id: string; groups: Group[]; isEarlier: boolean; optionProps: OptionProps }) => (
-  <div id={id} role="listbox" aria-label="Search results" data-earlier-results={isEarlier || undefined} className={isEarlier ? 'opacity-60' : undefined}>
-    {groups.map(({ label, first, entries, more }) => (
-      <div key={label} role="group" aria-label={label} data-search-group={label} className="border-t border-(--tmb-line) py-1 first:border-t-0">
-        <div aria-hidden="true" className="px-3 py-1 text-xs font-semibold text-fg-muted">{label}</div>
-        {entries.map((entry, i) => (
-          <a key={entry.key} data-search-entry className={OPTION} {...optionProps(first + i)}>
-            <span className="flex min-w-0 items-center gap-2">
-              <entry.icon size={16} className="shrink-0 text-fg-muted" aria-hidden="true" />
-              {entry.kind === undefined ? null : <EntryKind>{entry.kind}</EntryKind>}
-              <span title={entry.name} className="min-w-0 truncate font-semibold text-fg">{entry.name}</span>
-            </span>
-            {entry.detail === undefined ? null : <span className="block truncate pl-6 text-xs text-fg-muted">{entry.detail}</span>}
-          </a>
-        ))}
-        {more === undefined ? null : <p className="m-0 px-3 py-1 pl-9 text-xs text-fg-muted">{more}</p>}
-      </div>
-    ))}
-  </div>
-);

@@ -1,5 +1,6 @@
 import { useApi } from '../../api/index.ts';
 import { useHashParam } from '../../shared/index.ts';
+import { FileSearch } from './FileSearch.tsx';
 import { FolderLevel } from './FolderLevel.tsx';
 import { TOP } from './folders.ts';
 import { GraphLoading } from './GraphBuild.tsx';
@@ -13,7 +14,7 @@ export function FilesView({ repo }: { repo: string | null }) {
   const q = useApi<TreeData>(`graph/tree?${graphQuery({ path }, repo)}`, { keepPrevious: true });
   return (
     <>
-      <GraphTop repo={repo}><Breadcrumb path={path} /></GraphTop>
+      <GraphTop repo={repo} search={<FileSearch repo={repo} />}><Breadcrumb path={path} /></GraphTop>
       <GraphLoading q={q}>{(data) => <><FolderLevel data={data} repo={repo} /><GraphFooter data={data} /></>}</GraphLoading>
     </>
   );
