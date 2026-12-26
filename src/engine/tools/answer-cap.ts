@@ -21,8 +21,10 @@ const BRIEF_ENTRY_LISTS = [["checklist"], ["panel", "notes"]] as const;
 const BRIEF_FROM_FIELD = "from";
 /** The fields that tell feature_brief's brief from any other answer: another tool may take a `from` of its own. */
 const BRIEF_MARKS = ["checklist", "reviewRange"] as const;
-/** The room kept for the sentence that names the `from` to call. */
-const FROM_ADVICE_ROOM = 200;
+/** How to read a task that a cut brief leaves out. */
+const TASKS_ADVICE = " task_list gives the id of each task left out, and task_brief and task_history read one by its id.";
+/** The room kept for that sentence and the one that names the `from` to call. */
+const BRIEF_ADVICE_ROOM = 200 + TASKS_ADVICE.length;
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Step = string | number;
@@ -59,10 +61,10 @@ function isBrief(root: Json): boolean {
   return root !== null && typeof root === "object" && !Array.isArray(root) && BRIEF_MARKS.every((field) => field in root);
 }
 
-/** An answer cut by cutAnswer whose note, when an entry of BRIEF_ENTRY_LISTS was left out or cut, names the `from` to call for it. */
+/** An answer cut by cutAnswer whose note says how to read a task that was left out, and names the `from` to call for an entry of BRIEF_ENTRY_LISTS that was left out or cut. */
 function cutBrief(root: Json, text: string, inputFields: readonly string[], cap: number, input: Readonly<Record<string, unknown>>): string {
   const entriesOf = (answer: Json): string[][] => BRIEF_ENTRY_LISTS.map((path) => valueAt(answer, path)).map((list) => (Array.isArray(list) ? list.map((entry) => JSON.stringify(entry)) : []));
-  const cut = cutAnswer(root, text, inputFields, cap - FROM_ADVICE_ROOM, input);
+  const cut = cutAnswer(root, text, inputFields, cap - BRIEF_ADVICE_ROOM, input);
   let answer: { [key: string]: Json };
   try {
     answer = JSON.parse(cut) as { [key: string]: Json };
@@ -72,9 +74,11 @@ function cutBrief(root: Json, text: string, inputFields: readonly string[], cap:
   const kept = entriesOf(answer);
   const whole = entriesOf(root).flatMap((list, index) => list.map((entry, at) => kept[index]![at] === entry));
   const first = whole.indexOf(false);
-  if (first < 0) return cut;
+  const tasksCut = BRIEF_TASK_LISTS.some((path) => JSON.stringify(valueAt(answer, path)) !== JSON.stringify(valueAt(root, path)));
+  if (first < 0 && !tasksCut) return cut;
   const note = String(answer[ANSWER_CUT_FIELD]).replace(/ Narrow the query.*$/su, "");
-  return JSON.stringify({ ...answer, [ANSWER_CUT_FIELD]: `${note} Call feature_brief with feature and ${BRIEF_FROM_FIELD} ${first + 1} to read on in the checklist and then panel.notes.` });
+  const readOn = first < 0 ? "" : ` Call feature_brief with feature and ${BRIEF_FROM_FIELD} ${first + 1} to read on in the checklist and then panel.notes.`;
+  return JSON.stringify({ ...answer, [ANSWER_CUT_FIELD]: `${note}${readOn}${tasksCut ? TASKS_ADVICE : ""}` });
 }
 
 /** The answer over the cap, cut to fit it with a note. */
