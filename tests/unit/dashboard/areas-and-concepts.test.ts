@@ -410,6 +410,8 @@ describe("an area in the graph", () => {
   const partNamed = (html: string, label: string) => labelled(html, "section", label);
   /** Each box of the column called `title`: what it says, and where it leads. */
   const boxesIn = (html: string, title: string) => Array.from(partNamed(html, title).matchAll(/<(a|div) [^>]*data-box[^]*?<\/\1>/g), (box) => [words(box[0]).replaceAll(/^\||\|$/g, ""), hrefsIn(box[0])[0] ?? null]);
+  /** Each heading of the column called `title` over its concepts of one kind: what it says, and whether it has an icon. */
+  const headingsIn = (html: string, title: string) => Array.from(partNamed(html, title).matchAll(/<h4[^]*?<\/h4>/g), ([heading]) => [words(heading).replaceAll(/^\||\|$/g, ""), heading.includes("<svg")]);
   const coverageIn = (html: string, title: string) => {
     const line = /<p data-coverage[^]*?<\/p>/.exec(partNamed(html, title))![0];
     return [textOf(line, "").trim(), hrefsIn(line)[0] ?? null];
@@ -432,14 +434,17 @@ describe("an area in the graph", () => {
     for (const side of ["Used by", "Uses"]) expect(hrefsIn(partNamed(html, side))).toEqual(["#/code?area=api"]);
   });
 
-  test("holds to the right its smaller areas and, beside them, the concepts in none, each with its kind by icon and word, and no folder or file", () => {
+  test("holds to the right its smaller areas and, under them, the concepts in none, their kind told once by a heading and in each name, and no folder or file", () => {
     seed();
     const html = areaPage("shop");
     expect(words(partNamed(html, "Inside shop"))).toContain("|Inside shop|· 1 smaller area, 1 concept|");
     expect(boxesIn(html, "Inside shop")).toEqual([
       ["payments|Area · 1 concept", "#/code?area=shop&open=payments"],
-      ["One total|Rule", "#/code?area=shop&open=concept:One+total"],
+      ["Rule: |One total", "#/code?area=shop&open=concept:One+total"],
     ]);
+    expect(words(partNamed(html, "Inside shop"))).toContain("|Rules|1|");
+    expect(headingsIn(html, "Inside shop")).toEqual([["Rules|1", true]]);
+    expect(partNamed(html, "Inside shop")).toContain('<span class="sr-only">Rule: </span>');
     for (const icon of ["octicon-stack", "octicon-law"]) expect(partNamed(html, "Inside shop")).toContain(icon);
     for (const hidden of ["cart.ts", "refund.ts", "card.ts", "Folder"]) expect(html).not.toContain(hidden);
   });
@@ -456,7 +461,7 @@ describe("an area in the graph", () => {
     const html = areaPage("shop", "&open=payments");
     expect(boxesIn(html, "Inside shop")[0]).toEqual(["payments|Area · 1 concept|Open", "#/code?area=shop"]);
     expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
-    expect(boxesIn(html, "Inside payments")).toEqual([["Checkout|Flow", "#/code?area=shop&open=payments%0Aconcept:Checkout".replace("%0A", "\n")]]);
+    expect(boxesIn(html, "Inside payments")).toEqual([["Flow: |Checkout", "#/code?area=shop&open=payments%0Aconcept:Checkout".replace("%0A", "\n")]]);
     expect(words(panelOf(html))).toContain("|payments|");
     expect(words(panelOf(html))).toContain("|What payments does.|");
   });
@@ -543,6 +548,27 @@ describe("an area in the graph", () => {
     expect(words(panelOf(html))).toContain("|broken|no file matches src/api|");
     expect(panelOf(html)).toContain("octicon-unlink");
     expect(canvasOf(html)).not.toContain("broken");
+  });
+});
+
+describe("where a graph stands in its room", () => {
+  const centredIn = (html: string) => {
+    const stage = /<div class="([^"]*)"><div data-centred="(\w+)" class="([^"]*)">/.exec(html);
+    return stage && { how: stage[2], margin: stage[3], scrolls: stage[1]!.includes("overflow-x-auto") && stage[1]!.split(" ").includes("grid") };
+  };
+  const functionPage = () => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(FunctionLevel, { data: { ...read().functionByName("src/shop/cart.ts", "Cart.total")!, ...BASE } })));
+
+  test("the Dependency Graph of a concept and of a function is centred across it by margins that never cut its left edge", () => {
+    seed();
+    for (const html of [conceptPage("Checkout"), functionPage()]) expect(centredIn(html)).toEqual({ how: "across", margin: "mx-auto", scrolls: true });
+  });
+
+  test("the Area Graph of all top areas is centred both ways, its note outside at the top left, and that of one area starts at the left", () => {
+    seed();
+    const html = mapPage();
+    expect(centredIn(html)).toEqual({ how: "both", margin: "m-auto", scrolls: true });
+    expect(html.indexOf("data-map-note")).toBeLessThan(html.indexOf("data-centred"));
+    expect(centredIn(areaPage("shop"))).toBeNull();
   });
 });
 

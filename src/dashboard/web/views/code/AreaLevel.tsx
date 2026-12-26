@@ -3,13 +3,14 @@
 import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, CircleSlashIcon, CodeIcon, CodeSquareIcon, FileCodeIcon, type Icon, LinkIcon, NumberIcon, StackIcon, TypographyIcon } from '@primer/octicons-react';
 import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useApis } from '../../api/index.ts';
-import { Badge, FIELD, REPO_PARAM, useHashParam } from '../../shared/index.ts';
-import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, type ColumnSize, CONNECTIONS_H, FILTER_H, neighbourLink, RAIL } from './areaLayout.ts';
+import { Badge, REPO_PARAM, useHashParam } from '../../shared/index.ts';
+import { ExpandingSearch } from '../../ui/index.ts';
+import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, type ColumnSize, CONNECTIONS_H, GROUP_HEAD_H, neighbourLink, RAIL, SEARCH_H } from './areaLayout.ts';
 import { ConnectionsLink, InsidePanel } from './AreaPanel.tsx';
 import { ArrowMarkers } from './edges.tsx';
 import { TOP } from './folders.ts';
 import { ACCENT_BORDER, CHEAD, CPAD, curve, EDGE, EDGE_DIMMED, EDGE_HI, FAINT, FOCUS_CARD, GRAPH_CARD, GROUP_BOX, MUTED, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
-import { type AreaColumn, boxKey, type ColumnChoice, commonFolder, FIRST_CHOICE, type InsideBox, type InsideColumn, insideColumns, listed, SHOWN_FIRST } from './inside.ts';
+import { type AreaColumn, boxKey, type ColumnChoice, commonFolder, type ConceptGroup, FIRST_CHOICE, type InsideBox, type InsideColumn, insideColumns, listed, SHOWN_FIRST } from './inside.ts';
 import { CONCEPT_KINDS, SearchedWords } from './knowledge.tsx';
 import { FocusTitle, GraphAndPanel, GraphHeader } from './LevelGraph.tsx';
 import { areaRead, AT_MAP, baseName, conceptRead, currentAddress, followed, type GraphAddress, type GraphPath, LINK, pathHref, placeHref, plural } from './navigation.tsx';
@@ -56,11 +57,14 @@ function useColumnChoices(stage: string) {
   return { choiceOf, choose };
 }
 
+const NO_GROUPS = { openAt: -1, headings: 0, headingsToOpen: 0 };
+
 function sizeOf(column: InsideColumn, choice: ColumnChoice): ColumnSize {
-  if (column.state === 'concept') return { rows: column.data.steps.length, atMost: column.data.steps.length, openAt: -1, head: CONNECTIONS_H };
-  if (column.state !== 'area') return { rows: 1, atMost: 1, openAt: -1, head: 0 };
-  const { rows, left, hasFilter } = listed(column, choice);
-  return { rows: rows.length + (left > 0 ? 1 : 0), atMost: column.boxes.length, openAt: rows.findIndex((box) => boxKey(box) === column.openKey), head: hasFilter ? FILTER_H : 0 };
+  if (column.state === 'concept') return { rows: column.data.steps.length, atMost: column.data.steps.length, ...NO_GROUPS, head: CONNECTIONS_H };
+  if (column.state !== 'area') return { rows: 1, atMost: 1, ...NO_GROUPS, head: 0 };
+  const { rows, groups, left, hasFilter } = listed(column, choice);
+  const isOpen = (box: InsideBox) => boxKey(box) === column.openKey;
+  return { rows: rows.length + (left > 0 ? 1 : 0), atMost: column.boxes.length, openAt: rows.findIndex(isOpen), head: hasFilter ? SEARCH_H : 0, headings: groups.length, headingsToOpen: groups.findIndex(({ boxes }) => boxes.some(isOpen)) + 1 };
 }
 
 function AreaStage({ stage, data, columns, path }: { stage: string; data: AreaData; columns: readonly InsideColumn[]; path: GraphPath }) {
@@ -136,34 +140,58 @@ function holdingOf(column: InsideColumn): string {
 
 const BoxList = ({ label, children }: { label: string; children: ReactNode }) => <ul aria-label={label} className="m-0 flex list-none flex-col p-0" style={{ gap: BOX_GAP }}>{children}</ul>;
 
+/** Tells of the kinds that no heading stands for yet, as every one of them is still behind the button. */
+const unlistedText = (unlisted: readonly ConceptGroup[]) => (unlisted.length === 0 ? '' : ` (${unlisted.map(({ kind, matches }) => plural(matches, CONCEPT_KINDS[kind].word.toLowerCase())).join(', ')})`);
+
+function GroupHeading({ group: { kind, matches, count }, isSearched }: { group: ConceptGroup; isSearched: boolean }) {
+  const { icon: KindIcon, many } = CONCEPT_KINDS[kind];
+  return (
+    <h4 className={`m-0 flex items-center gap-1 text-[11px] font-normal ${MUTED}`} style={{ height: GROUP_HEAD_H }}>
+      <KindIcon size={12} aria-hidden="true" className="shrink-0" />
+      <b className="font-semibold text-fg">{many}</b>
+      <span className="tabular-nums">{isSearched ? `${matches} of ${count}` : count}</span>
+    </h4>
+  );
+}
+
 /** An area's smaller areas and concepts, and under them how much of its code is in no concept. */
 function AreaBoxes({ column, choice, onChoose, linked, path }: { column: AreaColumn; choice: ColumnChoice; onChoose: (choice: ColumnChoice) => void; linked: ReadonlySet<number> | null; path: GraphPath }) {
-  const { boxes, name, title, openKey } = column;
-  const { rows, left, next, hasFilter, matches } = listed(column, choice);
+  const { boxes, name, openKey } = column;
+  const { rows, areas, groups, unlisted, left, next, hasFilter, matches } = listed(column, choice);
+  const isSearched = choice.typed.trim() !== '';
+  const list = (label: string, listedBoxes: readonly InsideBox[]) => (
+    <BoxList label={label}>
+      {listedBoxes.map((box) => (
+        <li key={boxKey(box)}>
+          <InsideBoxLink box={box} isOpen={boxKey(box) === openKey} path={path} mark={linked === null ? null : box.files.some((file) => linked.has(file)) ? 'linked' : 'apart'} />
+        </li>
+      ))}
+    </BoxList>
+  );
   return (
     <>
       {hasFilter && (
-        <div style={{ height: FILTER_H }}>
-          <input type="search" className={FIELD} aria-label={`Filter what is inside ${name}`} placeholder="Filter by name or text" value={choice.typed} onChange={(e) => onChoose({ typed: e.target.value, shown: SHOWN_FIRST })} />
-          <span role="status" className="sr-only">{choice.typed.trim() === '' ? '' : `${matches} of ${boxes.length} match`}</span>
+        <div style={{ height: SEARCH_H }}>
+          <ExpandingSearch label={`Search what is inside ${name}`} placeholder="Search by name or text" value={choice.typed} onValueChange={(typed) => onChoose({ typed, shown: SHOWN_FIRST })} openWidth="100%" />
+          <span role="status" className="sr-only">{isSearched ? `${matches} of ${boxes.length} match` : ''}</span>
         </div>
       )}
       {boxes.length > 0 && rows.length === 0 && <p data-no-match className={`m-0 text-xs ${MUTED}`}>Nothing here matches.</p>}
       {rows.length > 0 && (
-        <BoxList label={title}>
-          {rows.map((box) => (
-            <li key={boxKey(box)}>
-              <InsideBoxLink box={box} isOpen={boxKey(box) === openKey} path={path} mark={linked === null ? null : box.files.some((file) => linked.has(file)) ? 'linked' : 'apart'} />
-            </li>
+        <div className="flex flex-col" style={{ gap: BOX_GAP }}>
+          {areas.length > 0 && list('Smaller areas', areas)}
+          {groups.map((group) => (
+            <div key={group.kind} data-group={group.kind} className="flex flex-col" style={{ gap: BOX_GAP }}>
+              <GroupHeading group={group} isSearched={isSearched} />
+              {list(CONCEPT_KINDS[group.kind].many, group.boxes)}
+            </div>
           ))}
           {left > 0 && (
-            <li>
-              <button type="button" data-more onClick={() => onChoose({ ...choice, shown: choice.shown + next })} className={`w-full justify-center border-dashed text-xs ${MUTED} ${NODE_BOX}`} style={{ height: BOX_H }}>
-                {next === left ? `${left} more: show all` : `${left} more: show ${next}`}
-              </button>
-            </li>
+            <button type="button" data-more onClick={() => onChoose({ ...choice, shown: choice.shown + next })} className={`w-full justify-center border-dashed text-xs ${MUTED} ${NODE_BOX}`} style={{ height: BOX_H }}>
+              {`${left} more${unlistedText(unlisted)}: show ${next === left ? 'all' : next}`}
+            </button>
           )}
-        </BoxList>
+        </div>
       )}
       <SearchedWords query={choice.typed} />
       <Coverage data={column.data} isAlone={boxes.length === 0} />
@@ -313,8 +341,9 @@ function InsideBoxLink({ box, isOpen, path, mark }: { box: InsideBox; isOpen: bo
       ) : (
         <>
           <BoxIcon size={14} aria-hidden="true" className={`shrink-0 ${MUTED}`} />
+          <span className="sr-only">{`${word}: `}</span>
           <span data-name className="line-clamp-2 min-w-0 flex-1 whitespace-normal text-xs leading-tight text-fg wrap-anywhere">{name}</span>
-          <span className={`flex w-12 shrink-0 flex-col items-end gap-px text-[11px] leading-none ${MUTED}`}><span>{word}</span>{state}</span>
+          {(isOpen || mark === 'linked') && <span className="flex shrink-0 flex-col items-end gap-px text-[11px] leading-none">{state}</span>}
         </>
       )}
       <ChevronRightIcon size={12} aria-hidden="true" className={`shrink-0 ${isOpen ? 'text-fg' : MUTED}`} />

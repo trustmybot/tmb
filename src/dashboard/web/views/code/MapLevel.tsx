@@ -56,7 +56,7 @@ export function MapLevel({ data }: { data: AreaMapData }) {
       ) : (
         <>
           <Quiet data={data} />
-          <GraphAndPanel panelLabel="Areas" panel={<MapPanel data={data} />}>
+          <GraphAndPanel panelLabel="Areas" centre="both" panel={<MapPanel data={data} />}>
             <MapStage data={data} />
           </GraphAndPanel>
         </>

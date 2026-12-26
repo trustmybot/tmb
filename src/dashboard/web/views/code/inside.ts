@@ -29,7 +29,8 @@ export function commonFolder(paths: readonly string[]): string {
   return first.slice(0, end === -1 ? first.length : end).join('/');
 }
 
-const KIND_ORDER: Readonly<Record<ConceptKind, number>> = { flow: 0, rule: 1 };
+/** The kinds in the order a column groups its concepts by. */
+const KINDS: readonly ConceptKind[] = ['flow', 'rule'];
 
 /** An area's smaller areas, then the concepts in none of them, flows before rules, each by name. */
 function boxesOf({ files, areas, concepts }: AreaData): InsideBox[] {
@@ -39,7 +40,7 @@ function boxesOf({ files, areas, concepts }: AreaData): InsideBox[] {
     .map(({ name, purpose }): InsideBox => ({ kind: 'area', name, text: purpose, files: files.flatMap((file, place) => (file.areas.includes(name) ? [place] : [])), concepts: placed.filter((concept) => concept.areas.has(name)).length }));
   const own = placed
     .filter((concept) => concept.areas.size === 0)
-    .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name))
+    .sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.name.localeCompare(b.name))
     .map(({ name, kind, body, files: held }): InsideBox => ({ kind: 'concept', name, text: body, files: held, concept: kind }));
   return [...smaller, ...own];
 }
@@ -81,12 +82,21 @@ function matching(boxes: readonly InsideBox[], typed: string): readonly InsideBo
   return [...new Set([...byTopic, ...boxes.filter(({ name, text }) => `${name}\n${text}`.toLowerCase().includes(words))])];
 }
 
-/** The boxes a column lists, the open one always among them; `left` are the concepts not listed, of which `next` come at the next press, and `matches` how many boxes match the filter. */
+/** The listed concepts of one kind; `matches` and `count` are how many of the column's match the filter and how many there are, listed or not. */
+export type ConceptGroup = { kind: ConceptKind; boxes: InsideBox[]; matches: number; count: number };
+
+/** The boxes a column lists, the open one always among them: its smaller areas, then its concepts in a group for each kind listed, `rows` being all of them in that order. `left` are the concepts not listed, of which `next` come at the next press, `unlisted` the kinds of which every match is among them, and `matches` how many boxes match the filter. */
 export function listed({ boxes, openKey }: AreaColumn, { typed, shown }: ColumnChoice) {
   const found = matching(boxes, typed);
   const concepts = found.filter(({ kind }) => kind === 'concept');
-  const inView = [...found.filter(({ kind }) => kind === 'area'), ...concepts.slice(0, shown)];
-  const open = boxes.filter((box) => boxKey(box) === openKey && !inView.includes(box));
+  const matched = [...found.filter(({ kind }) => kind === 'area'), ...concepts.slice(0, shown)];
+  const open = boxes.filter((box) => boxKey(box) === openKey && !matched.includes(box));
+  const inView = [...matched, ...open];
   const left = concepts.slice(shown).filter((box) => !open.includes(box)).length;
-  return { rows: [...inView, ...open], left, next: Math.min(left, SHOWN_MORE), hasFilter: boxes.filter(({ kind }) => kind === 'concept').length > SHOWN_FIRST, matches: found.length };
+  const areas = inView.filter(({ kind }) => kind === 'area');
+  const ofKind = (from: readonly InsideBox[], kind: ConceptKind) => from.filter((box) => box.kind === 'concept' && box.concept === kind);
+  const byKind = KINDS.map((kind): ConceptGroup => ({ kind, boxes: ofKind(inView, kind), matches: ofKind(found, kind).length, count: ofKind(boxes, kind).length }));
+  const groups = byKind.filter((group) => group.boxes.length > 0);
+  const unlisted = byKind.filter((group) => group.boxes.length === 0 && group.matches > 0);
+  return { rows: [...areas, ...groups.flatMap((group) => group.boxes)], areas, groups, unlisted, left, next: Math.min(left, SHOWN_MORE), hasFilter: boxes.filter(({ kind }) => kind === 'concept').length > SHOWN_FIRST, matches: found.length };
 }

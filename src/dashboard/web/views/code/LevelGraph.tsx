@@ -31,11 +31,14 @@ export function GraphHeader({ children, aside }: { children: ReactNode; aside?: 
   );
 }
 
-/** A graph beside its side panel, which goes under it on a narrow window. */
-export function GraphAndPanel({ panel, panelLabel, children }: { panel: ReactNode; panelLabel: string; children: ReactNode }) {
+/** Auto margins give way before they cut: a graph wider than its room starts at the room's left edge and scrolls. */
+const CENTRE = { across: 'mx-auto', both: 'm-auto' } as const;
+
+/** A graph beside its side panel, which goes under it on a narrow window. `centre` stands the graph in the middle of its room, across it or down it too; without it, the graph starts at the left. */
+export function GraphAndPanel({ panel, panelLabel, centre, children }: { panel: ReactNode; panelLabel: string; centre?: keyof typeof CENTRE; children: ReactNode }) {
   return (
     <div className="grid lg:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="relative overflow-x-auto overscroll-x-contain">{children}</div>
+      <div className={`relative overflow-x-auto overscroll-x-contain ${centre === undefined ? '' : 'grid'}`}>{centre === undefined ? children : <div data-centred={centre} className={CENTRE[centre]}>{children}</div>}</div>
       <aside aria-label={panelLabel} className={PANEL}>{panel}</aside>
     </div>
   );
@@ -60,7 +63,7 @@ export function LevelGraph({ label, hint, usedBy, uses, focus, below, panel, pan
   return (
     <section aria-label={label} className={GRAPH_CARD}>
       <GraphHeader>{hint}</GraphHeader>
-      <GraphAndPanel panel={panel} panelLabel={panelLabel}>
+      <GraphAndPanel panel={panel} panelLabel={panelLabel} centre="across">
         <div className="relative flow-root" style={{ width: LEVEL_WIDTH, minHeight }}>
           <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0" style={{ width: LEVEL_WIDTH, height: minHeight }}>
             {left.groups.flatMap((g) =>

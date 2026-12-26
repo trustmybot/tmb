@@ -14,9 +14,9 @@ export const conceptHref = (name: string) => freshHref(GRAPH_PATH, { concept: na
 /** The address's parameter that names the area the search is limited to; `area` names the one shown. */
 export const SEARCH_AREA_PARAM = 'in';
 
-export const CONCEPT_KINDS: Readonly<Record<ConceptKind, { icon: Icon; word: string; steps: string }>> = {
-  flow: { icon: WorkflowIcon, word: 'Flow', steps: 'Steps in order' },
-  rule: { icon: LawIcon, word: 'Rule', steps: 'Places in the code' },
+export const CONCEPT_KINDS: Readonly<Record<ConceptKind, { icon: Icon; word: string; many: string; steps: string }>> = {
+  flow: { icon: WorkflowIcon, word: 'Flow', many: 'Flows', steps: 'Steps in order' },
+  rule: { icon: LawIcon, word: 'Rule', many: 'Rules', steps: 'Places in the code' },
 };
 
 /** Says above a search's results that only the first words of a long query were searched, and `where` when that is not so of all of them. */

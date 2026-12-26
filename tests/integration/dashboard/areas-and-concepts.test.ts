@@ -77,7 +77,7 @@ test("a press on an area, a smaller area, a concept, then its step goes one leve
   expect(map!.found['[aria-label="Code page"] a']).toEqual(["Code Graph", "Files", "Databases"]);
   expect([area, smaller, concept, step].map((shown) => shown!.hash)).toEqual(["#/code?area=shop", "#/code?area=shop&open=payments", OPEN, STEP]);
   expect(area!.found[BOXES]).toEqual(["paymentsArea · 2 concepts"]);
-  expect(smaller!.found[BOXES]).toEqual(["paymentsArea · 2 conceptsOpen", "CheckoutFlow", "One chargeRule"]);
+  expect(smaller!.found[BOXES]).toEqual(["paymentsArea · 2 conceptsOpen", "Flow: Checkout", "Rule: One charge"]);
   expect(concept!.found['[data-column="2"] [data-box]']).toEqual(["1checkoutFunction · cart.ts", "2chargeFunction · card.ts"]);
   expect(caller!.hash).toBe(`${OPEN}&file=src%2Fcart.ts&fn=checkout&walk=src%2Fpay%2Fcard.ts%09charge`);
   expect([area, smaller, concept, step, caller, back].map((shown) => shown!.found[PATH]![0])).toEqual([
@@ -105,8 +105,8 @@ test("the addresses of the earlier Areas and Concepts tabs open the same in the 
   expect(all!.found["[data-area-card]"]).toHaveLength(1);
 });
 
-const GRAPH_SEARCH = 'input[aria-label="Find a concept, area or function"]';
-const OPEN_GRAPH_SEARCH = 'button[aria-label="Search: Find a concept, area or function"]';
+const GRAPH_SEARCH = 'input[aria-label="Search for an area, concept, or function"]';
+const OPEN_GRAPH_SEARCH = 'button[aria-label="Search for an area, concept, or function"]';
 const OPTIONS = '[role="listbox"] [role="option"]';
 const CHOSEN = '[role="option"][aria-selected="true"]';
 

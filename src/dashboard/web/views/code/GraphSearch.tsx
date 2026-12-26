@@ -152,8 +152,8 @@ export function GraphSearch({ repo }: { repo: string | null }) {
 
   return (
     <ExpandingSearch
-      label="Find a concept, area or function"
-      placeholder="Find a concept, area or function"
+      label="Search for an area, concept, or function"
+      placeholder="Search for an area, concept, or function"
       value={text}
       onValueChange={search}
       openWidth="34rem"

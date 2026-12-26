@@ -13,8 +13,8 @@ export type WalkReport = Record<"map" | "area" | "whileLoading" | "concept" | "d
   inside: Record<"closed" | "reading" | "area" | "concept" | "fn" | "reloaded" | "backOnce" | "backTwice" | "byPath" | "shut" | "connections" | "oldFolder", Inside>;
   /** What was read of the areas and concepts up to where nothing was open yet, then with a smaller area open, then a concept. */
   insideReads: { closed: string[]; area: string[]; concept: string[] };
-  /** Forty concepts: the boxes at first and once more are asked for, what the button says, then what a filter leaves, there and on coming back. */
-  more: { before: string[]; button: string; after: string[]; buttonAfter: string; filtered: string[]; cameBack: string[]; typedAfter: string };
+  /** Forty concepts: the boxes at first and once more are asked for, what the button says, then what its search is called and leaves, there, on coming back and once closed. */
+  more: { before: string[]; button: string; after: string[]; buttonAfter: string; filtered: string[]; cameBack: string[]; typedAfter: string; search: string; headings: string[]; closed: string[] };
   /** What each box of the first column says while its area's neighbour has the focus. */
   linked: string[];
 };
@@ -230,16 +230,22 @@ async function main(): Promise<void> {
   await act(async () => more().click());
   report.more.after = names();
   report.more.buttonAfter = more().textContent!;
-  const filter = () => page!.querySelector('input[type="search"][aria-label="Filter what is inside core"]') as unknown as { value: string; dispatchEvent(event: Event): void };
+  const trigger = page!.querySelector('[data-column="0"] [role="search"] button[aria-expanded="false"]') as unknown as El & { click(): void };
+  report.more.search = trigger.getAttribute("aria-label")!;
+  await act(async () => trigger.click());
+  const filter = () => page!.querySelector('input[type="search"][aria-label="Search what is inside core"]') as unknown as { value: string; dispatchEvent(event: Event): void };
   await act(async () => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(filter()), "value")!.set!.call(filter(), "part 31");
     filter().dispatchEvent(new Event("input", { bubbles: true }));
   });
   report.more.filtered = names();
+  report.more.headings = texts('[data-column="0"] h4');
   await goTo("#/code?area=dashboard");
   await goTo("#/code?area=core");
   report.more.cameBack = names();
   report.more.typedAfter = filter().value;
+  await act(async () => (page!.querySelector('[data-column="0"] [aria-label="Close search"]') as unknown as { click(): void }).click());
+  report.more.closed = names();
 
   process.stdout.write(JSON.stringify(report));
   process.exit(0);

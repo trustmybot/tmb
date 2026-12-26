@@ -96,12 +96,15 @@ describe("inside an area", () => {
     expect(report.linked.map((text) => text.endsWith("Linked"))).toEqual([true, false]);
   });
 
-  test("a long column shows eight concepts, then 25 more, and its filter stays as it was left", () => {
-    const { before, button, after, buttonAfter, filtered, cameBack, typedAfter } = report.more;
+  test("a long column shows eight concepts, then 25 more, and its expandable search narrows it, stays as it was left and gives all back once closed", () => {
+    const { before, button, after, buttonAfter, filtered, cameBack, typedAfter, search, headings, closed } = report.more;
     expect([before.length, button, after.length, buttonAfter]).toEqual([8, "32 more: show 25", 33, "7 more: show all"]);
     expect(filtered[0]).toBe("Part 31");
     expect(cameBack).toEqual(filtered);
     expect(typedAfter).toBe("part 31");
+    expect(search).toBe("Search what is inside core");
+    expect(headings[0]).toMatch(/^Flows\d+ of 40$/);
+    expect(closed).toEqual(before);
   });
 });
 

@@ -10,8 +10,10 @@ export const CARD_H = 124;
 /** A box's height and the gap between two. */
 export const BOX_H = 42;
 export const BOX_GAP = 4;
-/** The height of the filter at a column's head, of the link there, and the room kept for the line under its boxes. */
-export const FILTER_H = 40;
+/** The height of the heading over a column's concepts of one kind. */
+export const GROUP_HEAD_H = 22;
+/** The height of the search at a column's head, of the link there, and the room kept for the line under its boxes. */
+export const SEARCH_H = 40;
 export const CONNECTIONS_H = 26;
 export const FOOT_H = 44;
 const PAD = 12;
@@ -23,6 +25,7 @@ const PER_ROW = 2;
 const LEVEL_ROWS = 9;
 
 const listHeight = (rows: number) => CHEAD + Math.max(1, rows) * (BOX_H + BOX_GAP) - BOX_GAP + CPAD;
+const headingsHeight = (count: number) => count * (GROUP_HEAD_H + BOX_GAP);
 const rowMiddle = (top: number, row: number) => top + CHEAD + row * (BOX_H + BOX_GAP) + BOX_H / 2;
 
 export type AreaLayout = {
@@ -36,8 +39,8 @@ export type AreaLayout = {
   height: number;
 };
 
-/** A column of so many rows with the box open at `openAt`, -1 when none is, `head` the height above them. `atMost` rows, the most it may come to show, set where it stands, so that it stays there as a filter shortens it. */
-export type ColumnSize = { rows: number; atMost: number; openAt: number; head: number };
+/** A column of so many rows with the box open at `openAt`, -1 when none is, `head` the height above them, and `headings` between them, `headingsToOpen` of those over the open one. `atMost` rows, the most it may come to show, set where it stands, so that it stays there as a search shortens it. */
+export type ColumnSize = { rows: number; atMost: number; openAt: number; head: number; headings: number; headingsToOpen: number };
 
 /** The layout for so many areas on each side and for these columns. */
 export function areaLayout(usedBy: number, uses: number, columns: readonly ColumnSize[]): AreaLayout {
@@ -46,12 +49,12 @@ export function areaLayout(usedBy: number, uses: number, columns: readonly Colum
   const usesY = cardY + CARD_H + LINK_H;
   let from = { x: PAD + BLOCK_W, y: cardY + CARD_H / 2 };
   let height = usesY + listHeight(Math.ceil(uses / PER_ROW)) + PAD;
-  const places = columns.map(({ rows, atMost, openAt, head }) => {
+  const places = columns.map(({ rows, atMost, openAt, head, headings, headingsToOpen }) => {
     const x = from.x + SPAN;
     const y = Math.max(PAD, from.y - listHeight(Math.min(atMost, LEVEL_ROWS)) / 2);
     const place = { x, y, from, toY: Math.max(from.y, y + CHEAD / 2) };
-    from = { x: x + COLUMN_W - CPAD, y: head + rowMiddle(y, openAt) };
-    height = Math.max(height, y + head + listHeight(rows) + FOOT_H + PAD);
+    from = { x: x + COLUMN_W - CPAD, y: head + headingsHeight(headingsToOpen) + rowMiddle(y, openAt) };
+    height = Math.max(height, y + head + headingsHeight(headings) + listHeight(rows) + FOOT_H + PAD);
     return place;
   });
   return { x: PAD, usedByY, cardY, usesY, columns: places, width: (places.at(-1)?.x ?? 0) + COLUMN_W + PAD, height };
