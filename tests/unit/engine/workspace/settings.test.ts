@@ -651,8 +651,8 @@ describe("sync", () => {
     [{ issues: { filter: ["review-requested"] } }, "sync.issues.filter takes a list of assigned, authored, commented, mentioned and team-mentioned"],
     [{ pull_requests: { filter: ["written"] } }, "sync.pull_requests.filter takes a list of assigned, authored, commented, mentioned, review-requested and team-mentioned"],
     [{ issues: { direction: "push" } }, 'sync.issues.direction must be pull or bidirectional, got "push"'],
-    [{ issues: { direction: "bidirectional", push: "fields" } }, 'sync.issues.push takes a list whose only value is fields, got "fields"'],
-    ...["issues", "notes", "decisions", "labels"].map((entry) => [{ issues: { direction: "bidirectional", push: ["fields", entry] } }, `sync.issues.push takes a list whose only value is fields, got "${entry}"`] as [unknown, string]),
+    [{ issues: { direction: "bidirectional", push: "fields" } }, 'sync.issues.push takes a list of fields, issues, notes and decisions, got "fields"'],
+    [{ issues: { direction: "bidirectional", push: ["fields", "labels"] } }, 'sync.issues.push takes a list of fields, issues, notes and decisions, got "labels"'],
     [{ pull_requests: { push: ["fields"] } }, "sync.pull_requests takes enabled, filter, state and direction, not push"],
     ...(["pull_requests", "labels", "milestones", "releases"] as const).map((kind) => [{ [kind]: { direction: "bidirectional" } }, `sync.${kind}.direction must be pull, got "bidirectional"`] as [unknown, string]),
   ];
@@ -754,8 +754,8 @@ describe("sync", () => {
     expect(() => readSettings(store)).toThrow(`${configFilePath(dir)}:2: ${PUSH_NEEDS}`);
     writeFileSync(configFilePath(dir), '[sync.issues]\ndirection = "pull"\npush = ["fields"]\n');
     expect(() => readSettings(store)).toThrow(`${configFilePath(dir)}:3: ${PUSH_NEEDS}`);
-    writeFileSync(configFilePath(dir), '[sync.issues]\ndirection = "bidirectional"\npush = ["notes"]\n');
-    expect(() => readSettings(store)).toThrow(`${configFilePath(dir)}:3: sync.issues.push takes a list whose only value is fields, got "notes"`);
+    writeFileSync(configFilePath(dir), '[sync.issues]\ndirection = "bidirectional"\npush = ["note"]\n');
+    expect(() => readSettings(store)).toThrow(`${configFilePath(dir)}:3: sync.issues.push takes a list of fields, issues, notes and decisions, got "note"`);
     writeFileSync(configFilePath(dir), '[sync.issues]\npush = ["fields"]\ndirection = "bidirectional"\n');
     expect(syncOf(readSettings(store)).issues).toMatchObject({ direction: "bidirectional", push: ["fields"] });
   });
@@ -771,10 +771,21 @@ describe("sync", () => {
     writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields", "fields"] } });
     const { sync } = readSettings(store);
     expect(sync).toEqual({ issues: { direction: "bidirectional", push: ["fields"] } });
-    expect(readFileSync(configFilePath(dir), "utf8")).toContain(['sync.issues.direction = "bidirectional" # pull | bidirectional', 'sync.issues.push = ["fields"] # fields'].join("\n"));
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain("# RISK: a public repo shows them to anyone at once.\nsync.issues.push = [\"fields\"] # fields | issues | notes | decisions\n");
     expect(settingLines(readSettings(store))).toContain("sync: issues open (push: fields), pull requests all, labels on, milestones on, releases off");
     writeSetting(store, HUMAN, "sync", changedSync(sync, { preset: "all-activity" }));
     expect(syncOf(readSettings(store)).issues).toMatchObject({ enabled: true, direction: "bidirectional", push: ["fields"] });
+  });
+
+  test("push takes issues, notes and decisions, alone or with fields, and the settings lines and the file say who sees them", () => {
+    for (const push of [["issues"], ["notes"], ["decisions"], ["fields", "issues", "notes", "decisions"]] as const) {
+      expect(() => writeSetting(store, HUMAN, "sync", { issues: { push } })).toThrow(PUSH_NEEDS);
+      writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push } });
+      expect(syncOf(readSettings(store)).issues.push).toEqual([...push]);
+      const line = settingLines(readSettings(store)).find((each) => each.startsWith("sync: "));
+      expect(line).toContain(`(push: ${push.join(", ")}; what it names is posted under the user's own account, agents' words included, and a public repo shows it to anyone at once)`);
+      expect(readFileSync(configFilePath(dir), "utf8")).toContain("is posted under your own account.\n# RISK: a public repo");
+    }
   });
 
   // Beside every preset, and beside separate keys and an old file's kinds.

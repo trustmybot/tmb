@@ -89,6 +89,14 @@ const ATTRIBUTION_RISK = [
   "# so a reader cannot tell which of them a post speaks for.",
 ];
 
+/** What stands above `sync.issues.push`: what its values send, and the risk of the ones that post. */
+const PUSH_RISK = [
+  "# fields: your change to a remote issue's labels, type, assignees or priority.",
+  "# issues, notes, decisions: each one written in tmb from then on, by you or",
+  "# by an agent in its own words, is posted under your own account.",
+  "# RISK: a public repo shows them to anyone at once.",
+];
+
 /** What stands above each group of sync keys: whether a preset sets them. */
 const PRESET_SETS = ["# The preset sets the keys in this group.", "# Change one of them and the preset becomes custom.", "# ignore still brings in your own pull requests and the issues tmb works on."];
 const PRESET_NEVER_SETS = ["# The preset never changes the keys in this group."];
@@ -130,7 +138,7 @@ function syncLines(sync: SyncSettings): string[] {
       for (const [key, values] of Object.entries<readonly string[]>(SYNC_VALUES[kind])) comments[key] = oneOf(values);
       const set = Object.keys(comments).filter((key) => isSet(table![key]));
       if (set.length === 0) return presetCovers(kind, "enabled") === covered ? commented(`its keys: ${Object.keys(comments).join(", ")}`, tomlLines({ sync: { [kind]: {} } })) : [];
-      return set.filter((key) => presetCovers(kind, key) === covered).flatMap((key) => commented(comments[key]!, tomlLines({ sync: { [kind]: { [key]: asToml(table![key]) } } })));
+      return set.filter((key) => presetCovers(kind, key) === covered).flatMap((key) => [...(key === "push" ? PUSH_RISK : []), ...commented(comments[key]!, tomlLines({ sync: { [kind]: { [key]: asToml(table![key]) } } }))]);
     });
   const headed = (heading: readonly string[], lines: readonly string[]): string[] => (lines.length === 0 ? [] : [...heading, ...lines]);
   const parts = [own("enabled"), headed(PRESET_SETS, [...own("preset"), ...kinds(true)]), headed(PRESET_NEVER_SETS, [...own("mentions_from"), ...kinds(false)])].filter((part) => part.length > 0);

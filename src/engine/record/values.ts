@@ -190,6 +190,11 @@ export const LIVE_PENDING_CHANGE_STATES = ["sending", "waiting", "conflict"] as 
 /** The states of the Human's change to a mirrored issue: the live ones, then how it was settled. */
 export const PENDING_CHANGE_STATES = [...LIVE_PENDING_CHANGE_STATES, "applied", "applied_in_part", "refused", "superseded", "discarded"] as const;
 export type PendingChangeState = (typeof PENDING_CHANGE_STATES)[number];
+/** A local issue or comment still to be posted: waiting for the next sync, on its way, or refused by the remote until it is edited. */
+export const LIVE_PENDING_POST_STATES = ["waiting", "sending", "refused"] as const;
+/** The states of a post: the live ones, then how it was settled. */
+export const PENDING_POST_STATES = [...LIVE_PENDING_POST_STATES, "sent", "dropped"] as const;
+export type PendingPostState = (typeof PENDING_POST_STATES)[number];
 /** Whose figure an amount of money is (trustmybot/tmb#949). Worked out when it is read and never stored. */
 export const AMOUNT_SOURCES = ["computed", "estimate", "vendor_reported"] as const;
 export type AmountSource = (typeof AMOUNT_SOURCES)[number];

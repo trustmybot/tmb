@@ -59,10 +59,14 @@ function listInForceText({ list, default: isDefault, problem, remote }: LabelLis
   return `${labelListText(list)}${why}`;
 }
 
+/** What a `push` that names posts means, said after it; nothing for one of `fields` alone. */
+const postsText = (push: readonly string[] | undefined): string =>
+  push?.some((kind) => kind !== "fields") ? "; what it names is posted under the user's own account, agents' words included, and a public repo shows it to anyone at once" : "";
+
 /** The keys a repo's own sync sets, by their names in the file: the rest follows the workspace's. */
 function syncSetText(sync: SyncSettings): string {
   const keys = Object.entries(sync).flatMap(([name, value]): [string, unknown][] => (typeof value === "object" ? Object.entries(value).map(([key, inner]) => [`${name}.${key}`, inner]) : [[name, value]]));
-  return keys.map(([key, value]) => `${key} ${Array.isArray(value) ? `[${value.join(", ")}]` : value}`).join(", ") || "(nothing set)";
+  return keys.map(([key, value]) => `${key} ${Array.isArray(value) ? `[${value.join(", ")}]` : value}${key === "issues.push" ? postsText(value as string[]) : ""}`).join(", ") || "(nothing set)";
 }
 
 /** The tests of a review in a line: each command and report, a part's after its name. */
@@ -123,7 +127,7 @@ function syncText(sync: SyncSettings | null): string {
   const kinds = SYNC_KINDS.map((kind) => {
     const table: { enabled: boolean; state?: string; filter?: string[]; push?: string[]; named_only?: true } = inForce[kind];
     const filter = table.named_only === true ? " (only those tmb is asked to work on)" : table.filter === undefined || table.filter.length === 0 ? "" : ` (${table.filter.join(", ")})`;
-    const push = table.push === undefined || table.push.length === 0 ? "" : ` (push: ${table.push.join(", ")})`;
+    const push = table.push === undefined || table.push.length === 0 ? "" : ` (push: ${table.push.join(", ")}${postsText(table.push)})`;
     return `${kind.replace("_", " ")} ${table.enabled ? `${table.state ?? "on"}${filter}` : "off"}${push}`;
   });
   return [...own, ...kinds].join(", ");

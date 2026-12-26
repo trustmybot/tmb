@@ -53,6 +53,7 @@ A vocabulary is owned in one of three places:
 | `passed_check` | `passed_checks` |
 | `account` | `accounts` |
 | `pending_change` | `pending_changes` |
+| `pending_post` | `pending_posts` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -190,6 +191,18 @@ The engine checks it.
 | `discarded` | The user kept the remote's value, took the change back or asked for another value later |
 
 Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay. [How a change comes to each](../architecture/TRAJECTORY.md#a-change-the-remote-did-not-take-yet-is-kept).
+
+### `pending_posts.state` — a local issue or comment to be posted
+
+| Value | Meaning |
+|---|---|
+| `waiting` | The next sync posts it, or a setting holds it back |
+| `sending` | A sync is posting it, until its `sending_until` |
+| `refused` | The remote refused it. An edit of the issue makes its row wait again |
+| `sent` | It is on the remote |
+| `dropped` | It is not posted: its issue was closed first |
+
+Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay.
 
 ### `pull_requests.state` — a pull request on the remote
 

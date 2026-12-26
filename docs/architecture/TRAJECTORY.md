@@ -1111,14 +1111,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 68` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 69` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `pending_posts`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
@@ -1184,6 +1184,8 @@ erDiagram
     issues ||--o{ issue_links : "to"
     issues ||--o{ pending_changes : "changed by"
     issues ||--o{ remote_guards : "guarded by"
+    issues |o--o{ pending_posts : "posted by"
+    comments |o--o{ pending_posts : "posted by"
     pull_requests |o--o{ comments : "has"
     pull_requests ||--o{ failed_checks : "failed"
     pull_requests ||--o{ passed_checks : "passed"
@@ -1218,7 +1220,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `pending_post`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created`, `updated` or `accounts_named` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -1320,6 +1322,22 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `token` | TEXT | nullable | Stands for `theirs`, for the user's answer |
 | `sending_until` | TEXT | nullable | Set with a `sending` row and right before each send: until then the run that set it may still send the change, so no other does. It stays with the row, settled or replaced too, as the time the send ended where the remote took the value or its answer never came, and is NULL where no send may have reached the remote, or the remote took nothing. A body the remote was read to hold already is marked with the time that read began. Of a body that settles the outcomes the mark goes once the issue, read after that time, [holds one unticked](ISSUES.md#closing-an-issue). A time further ahead than a send can last, as after a clock was put back, holds nothing up |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL | `created_by` is the user who asked for it |
+
+#### `pending_posts`
+
+**One row per local issue, note or decision to be posted on the remote, written in the transaction of the write that asks for it.** Only a write of the user or an agent asks, while [`sync.issues.push`](CONFIG.md#sync) names its kind. An issue and a comment each have at most one live row, `waiting`, `sending` or `refused`; a settled row stays and never changes. Record kind `pending_post`.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `issue_id` | TEXT | nullable | FK → `issues.id`. The local issue to post. CHECK exactly one of it and `comment_id` is set |
+| `comment_id` | TEXT | nullable | FK → `comments.id`. The note or decision to post |
+| `state` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#pending_postsstate--a-local-issue-or-comment-to-be-posted) |
+| `why` | TEXT | nullable | Why it waits, was refused or was dropped, in plain words |
+| `asked_at` | TEXT | NOT NULL | When it was asked for |
+| `sending_until` | TEXT | nullable | Until when a send of it may run |
+| `sent` | TEXT | nullable | CHECK valid JSON when set. What was sent, so a later read recognises it on the remote |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL | `created_by` is who asked for it |
 
 #### `remote_guards`
 
@@ -2108,6 +2126,8 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_issue_links_target` | `issue_links` | `target_id, id` | no |
 | `idx_pending_changes_live` | `pending_changes` | `issue_id, field` | no |
 | `idx_pending_changes_issue` | `pending_changes` | `issue_id, id` | no |
+| `idx_pending_posts_issue` | `pending_posts` | `issue_id` | yes |
+| `idx_pending_posts_comment` | `pending_posts` | `comment_id` | yes |
 | `idx_comments_issue` | `comments` | `issue_id, kind, id` | no |
 | `idx_comments_pull_request` | `comments` | `pull_request_id, kind, id` | no |
 | `idx_features_state` | `features` | `state, id` | no |

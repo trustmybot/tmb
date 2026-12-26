@@ -84,7 +84,7 @@ const DEFINITIONS = {
     title: "Record an issue",
     permission: "issue.create",
     description:
-      "Record an issue in tmb's record; nothing is sent to GitHub (the syncer brings in an issue made there). Use it when the user asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
+      "Record an issue in tmb's record. It stays there unless sync.issues.push names issues: then the next sync posts it on GitHub under the user's own account, public at once in a public repo, and the answer's posting says so. Use it when the user asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -122,7 +122,7 @@ const DEFINITIONS = {
     title: "Change an issue",
     permission: "issue.update",
     description:
-      "Change an issue's state, fields, labels or links; only the fields passed change. A remote's issue takes only link and unlink here: change the rest on that remote, and the next sync brings it in. Use it when an issue's state, labels or links no longer match the work.",
+      "Change an issue's state, fields, labels or links; only the fields passed change. A remote's issue takes only link and unlink here: change the rest on that remote, and the next sync brings it in. While sync.issues.push names issues, the next sync posts an open local issue you edit on GitHub, under the user's own account, public at once in a public repo; the answer's posting says so. Use it when an issue's state, labels or links no longer match the work.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -131,7 +131,7 @@ const DEFINITIONS = {
     title: "Add a note to an issue",
     permission: "issue.note",
     description:
-      "Add a note or decision to an issue in tmb's record; it is not sent to GitHub (the syncer brings in a comment made there). Use it when you and the user settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
+      "Add a note or decision to an issue in tmb's record. It stays there unless sync.issues.push names notes or decisions and the issue is on GitHub or goes there: then the next sync posts it under the user's own account, public at once in a public repo, and the answer's posting says so. Use it when you and the user settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: true },
