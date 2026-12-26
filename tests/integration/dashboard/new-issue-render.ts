@@ -10,7 +10,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { contentOf } from "./manage-card.ts";
-import { DEADLINE_MS, settledPage, turn } from "./settled.ts";
+import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
 export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string } | { milestoneEditedElsewhere: string; fields: Record<string, string> } | { issueEditedElsewhere: string; fields: Record<string, string | string[]> } | { recordEditedElsewhere: string } | { holdWrites: true } | { release: "oldest" } | { waitForWrites: number } | { holdReads: string } | { releaseReads: true } | { refuseReads: string; why: string };
 /** `writes` are the changes the page has sent so far, those held included; `running` how many of them have no answer yet; `warnsOnLeave` whether closing the page would ask first. */
@@ -60,6 +60,7 @@ async function main(): Promise<void> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
   const settle = settledPage(dom.document.body, client, () => unanswered);
+  const turn = newsTurn(client, () => unanswered);
 
   const { page, within } = contentOf(hash, dom.document.body, root);
   const all = (selector: string) => Array.from(page().querySelectorAll(within(selector)));

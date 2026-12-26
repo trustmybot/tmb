@@ -7,7 +7,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 import { contentOf } from "./manage-card.ts";
-import { DEADLINE_MS, settledPage, turn } from "./settled.ts";
+import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
 export type LabelsAction = { click: string } | { type: string; text: string } | { wait: string } | { savedElsewhere: { list: unknown; read: unknown } };
 export type LabelsView = { title: string; text: string; dock: string[]; alerts: { row: string | null; text: string }[]; rows: Record<string, string>; areas: string[]; buttons: string[]; disabled: string[]; fields: Record<string, string>; links: Record<string, string>; selects: number };
@@ -38,6 +38,7 @@ async function main(): Promise<void> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
   const settle = settledPage(dom.document.body, client);
+  const turn = newsTurn(client);
 
   const { page, within } = contentOf(hash, dom.document.body, root);
   const all = (selector: string) => Array.from(page().querySelectorAll(within(selector)));

@@ -8,7 +8,7 @@
 // or edits the issue as another tab would; `unseen`, the page's poll for a changed record never answers again, so only what it asks for shows it that edit.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
-import { DEADLINE_MS, settledPage, turn } from "./settled.ts";
+import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
 export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { focused: string } | { asksTest: string; beforeNextSend?: true } | { otherTabEdits: Record<string, unknown>; unseen?: true };
 export type ConflictView = {
@@ -73,7 +73,9 @@ async function main(): Promise<void> {
   body.appendChild(root);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
-  const settle = settledPage(dom.document.body, client, () => (isPollSilent ? ["__version"] : []));
+  const neverAnswered = () => (isPollSilent ? ["__version"] : []);
+  const settle = settledPage(dom.document.body, client, neverAnswered);
+  const turn = newsTurn(client, neverAnswered);
 
   const text = (el: El | null | undefined) => (el?.textContent ?? "").trim();
   const all = (selector: string, within: El = body) => Array.from(within.querySelectorAll(selector));

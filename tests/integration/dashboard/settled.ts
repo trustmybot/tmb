@@ -1,5 +1,6 @@
 // Waits until the dashboard's page has settled, for the scripts that render it in a process of their own: no
-// read of its queries is pending and its document has not changed for QUIET_MS.
+// read of its queries is pending and its document has not changed for QUIET_MS. Or waits a turn for the page to
+// show something, having it ask at once whether the record changed.
 import type { QueryClient } from "@tanstack/react-query";
 
 /** How often a script looks at the page again. */
@@ -14,7 +15,25 @@ export const DEADLINE_MS = 10_000;
 type Change = { type: string; attributeName: string | null };
 type Observer = { observe(target: object, options: object): void; takeRecords(): Change[] };
 
-export const turn = () => new Promise<void>((resolve) => setTimeout(resolve, TURN_MS));
+const turn = () => new Promise<void>((resolve) => setTimeout(resolve, TURN_MS));
+
+/** The query by which the page polls for a changed record. */
+const VERSION = "__version";
+
+/** How many reads of the page have no answer yet, those a test holds back left out. */
+const pendingReads = (client: QueryClient, neverAnswered: () => readonly string[]) => client.isFetching({ predicate: ({ queryKey }) => !neverAnswered().includes(String(queryKey[0])) });
+
+/**
+ * One turn of a wait for the page to show something. Once every read is answered, it has the page's poll for a changed
+ * record ask now and not at its next interval. It asks for nothing else: the page itself must read again what changed.
+ * A poll that `neverAnswered` names, as settledPage takes it, stays silent.
+ */
+export function newsTurn(client: QueryClient, neverAnswered: () => readonly string[] = () => []): () => Promise<void> {
+  return () => {
+    if (!neverAnswered().includes(VERSION) && pendingReads(client, neverAnswered) === 0) void client.refetchQueries({ queryKey: [VERSION] });
+    return turn();
+  };
+}
 
 /**
  * The wait for `page` to settle, to call after each step. `neverAnswered` names the reads a test holds back,
@@ -27,7 +46,7 @@ export function settledPage(page: object, client: QueryClient, neverAnswered: ()
   const Observing = (globalThis as unknown as { MutationObserver: new (see: (changes: Change[]) => void) => Observer }).MutationObserver;
   const observer = new Observing(see);
   observer.observe(page, { subtree: true, childList: true, characterData: true, attributes: true });
-  const pending = () => client.isFetching({ predicate: ({ queryKey }) => !neverAnswered().includes(String(queryKey[0])) });
+  const pending = () => pendingReads(client, neverAnswered);
   return async (deadline = Date.now() + DEADLINE_MS) => {
     let rested = 0;
     while (rested < (client.isMutating() > 0 ? QUIET_DURING_WRITE_MS : QUIET_MS)) {

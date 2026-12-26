@@ -13,7 +13,7 @@
 // fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
-import { DEADLINE_MS, settledPage, turn } from "./settled.ts";
+import { DEADLINE_MS, newsTurn, settledPage } from "./settled.ts";
 
 export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[]; keys?: { selector: string; pressed: string[] } };
 export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; links: { name: string; href: string }[]; reads: string[]; hash: string; scrolledTo: string[] };
@@ -52,6 +52,7 @@ async function main(): Promise<void> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0, staleTime: Infinity } } });
   createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
   const settle = settledPage(page, client);
+  const turn = newsTurn(client);
   const out: RenderedStep[] = [];
   let scrolledTo: Found[] = [];
   (globalThis as unknown as { Element: { prototype: { scrollIntoView(this: Found): void } } }).Element.prototype.scrollIntoView = function () {
@@ -96,6 +97,7 @@ async function main(): Promise<void> {
       const missing = step.texts.filter((t) => !text.includes(t));
       if (missing.length === 0) break;
       if (Date.now() > deadline) throw new Error(`${step.hash} never showed ${JSON.stringify(missing)}; it shows: ${text.slice(0, 1500)}`);
+      await turn();
     }
     const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(page.querySelectorAll(s), (e) => e.textContent ?? "")]));
     const labels = Array.from(page.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");
