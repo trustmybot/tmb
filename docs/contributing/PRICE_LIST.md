@@ -24,7 +24,11 @@ flowchart LR
 - **Example 1.** A vendor lowers a price. A row with the new amount is added, valid from the moment the job saw it.
 - **Example 2.** A vendor announces a price for January 12. The row is added today, valid from January 12.
 - **Example 3.** Nothing changed. No row is added; only the source's `checked_at` moves.
-- **Edge case 1.** A vendor stops listing a price, or takes back an announced one. A row with no amount is added: from then on, the price is unknown.
+- **Edge case 1.** A vendor takes back an announced price, or stops listing one.
+  - **The page still lists the current price.** A row is added with that price, since `now`: the withdrawn
+    announcement stops applying, and what the page lists does apply.
+  - **The page lists no price for the model.** A row with no amount is added: from then on, the price is unknown.
+  - **Either way, the announced row stays.** It is not removed; it simply no longer covers a later time.
 - **Edge case 2.** A page gives a multiplier instead of an amount, such as Anthropic's 1.1x for US-only inference. The row holds the product.
 
 ## 3. Look a price up by its key and a time
