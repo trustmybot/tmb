@@ -2,7 +2,7 @@
 // The writer is a stand-in, so no remote and no sync; the syncer's later try is tested in tests/unit/syncer/pending-changes.test.ts.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { listPending, type RemoteIssueEdit, type RemoteIssueWriter, sendPendingChanges, type Store, takePendingNews, writeSetting } from "../../../../../src/engine/index.ts";
-import type { Actor } from "../../../../../src/engine/record/index.ts";
+import { type Actor, writeAttribution } from "../../../../../src/engine/record/index.ts";
 import type { RemoteIssueConflict } from "../../../../../src/engine/tools/handlers/common.ts";
 import { ConflictError } from "../../../../../src/engine/tools/index.ts";
 import { closeIssuesIfDone, isKeptOpen, pendingIssueClose } from "../../../../../src/engine/tools/handlers/issue-close.ts";
@@ -928,5 +928,74 @@ describe("the syncer's send of what waits", () => {
     expect(edits).toEqual([{ title: "New" }]);
     expect(rows(first)).toEqual([["status", "done", "waiting"]]);
     expect(rows(second)).toEqual([["title", "New", "applied"]]);
+  });
+});
+
+describe("an edit that names the value it was made from", () => {
+  const OPENED = "Intro\n\nMiddle\n\nEnd";
+  const NEWER = OPENED.replace("End", "Newer end");
+  const MINE = OPENED.replace("Intro", "My intro");
+  const local = (more: Record<string, unknown> = {}) => store.createIssue(HUMAN, { title: "Local", body: OPENED, labels: ["area/tests"], assignees: ["ann"], ...more });
+  const update = (input: Record<string, unknown>, actor: Actor = HUMAN) => run("issue_update", actor, input);
+
+  test("of a local issue holds the newer change and the user's", async () => {
+    const id = local();
+    await update({ id, body: NEWER, labels: ["area/tests", "theme/tech-debt"], assignees: ["ann", "bo"] }, PLANNER);
+    const answer = await update({ id, body: MINE, labels: ["theme/docs-drift"], assignees: ["ann", "cy"], base: { body: OPENED, labels: ["area/tests"], assignees: ["ann"] } });
+    expect(answer.issue).toMatchObject({ body: NEWER.replace("Intro", "My intro"), assignees: ["ann", "bo", "cy"] });
+    expect(answer.issue.labels).toEqual(expect.arrayContaining(["theme/tech-debt", "theme/docs-drift"]));
+    expect(answer.issue.labels).not.toContain("area/tests");
+  });
+
+  test("of a local issue is refused with both values where both changed one line, nothing is written, and the base shown as theirs keeps one's own", async () => {
+    const id = local();
+    const theirs = NEWER.replace("Intro", "Newer intro");
+    await update({ id, body: theirs }, PLANNER);
+    const events = store.history(id).length;
+    const error = (await refusal(update({ id, title: "Not written", body: MINE, base: { body: OPENED } }))) as ConflictError;
+    expect(error).toBeInstanceOf(ConflictError);
+    const mine = NEWER.replace("Intro", "My intro");
+    expect(error.conflicts).toEqual([{ field: "body", mine, theirs, changedAt: store.history(id).at(-1)!.at, changedBy: null }]);
+    expect(error.pending).toEqual([]);
+    expect(error.message).toContain("make the change again with the text shown as yours and base set to the issue's");
+    expect(store.history(id)).toHaveLength(events);
+    expect(store.pendingChanges.list(id)).toEqual([]);
+    expect((await update({ id, body: mine, base: { body: theirs } })).issue.body).toBe(mine);
+  });
+
+  test("of a local issue is merged again with a change that lands before it is written", async () => {
+    const id = local();
+    const transaction = store.transaction.bind(store);
+    let calls = 0;
+    store.transaction = ((work: () => unknown) => {
+      calls += 1;
+      if (calls === 2) store.updateIssue(PLANNER, id, { body: NEWER });
+      return transaction(work);
+    }) as typeof store.transaction;
+    const answer = await update({ id, body: MINE, base: { body: OPENED } });
+    expect(answer.issue.body).toBe(NEWER.replace("Intro", "My intro"));
+  });
+
+  test("its base loses its attribution line as the body does", async () => {
+    const id = local();
+    await update({ id, body: NEWER }, PLANNER);
+    const signed = (text: string) => writeAttribution(text, { decidedBy: "human", family: null });
+    const answer = await update({ id, body: signed(MINE), base: { body: signed(OPENED) } });
+    expect(answer.issue.body).toBe(NEWER.replace("Intro", "My intro"));
+  });
+
+  test.each<[string, Actor, Record<string, unknown>, string]>([
+    ["an agent's", PLANNER, { body: "New", base: { body: "" } }, "not an agent's to pass"],
+    ["one with no new value", HUMAN, { title: "New", labels: ["area/tests"], base: { body: "", labels: ["a"] } }, "a new body was edited from"],
+    ["one of another field", HUMAN, { title: "New", base: { title: "Old" } }, "does not take title; allowed: body, labels, assignees"],
+    ["one of the wrong shape", HUMAN, { labels: ["area/tests"], base: { labels: "a" } }, "labels must be a list"],
+    ["one beside the token of its field", HUMAN, { body: "New", base: { body: "" }, replace_remote: { body: "token" } }, "the token in replace_remote already says which body"],
+  ])("%s is refused, and nothing is written", async (_what, actor, input, reason) => {
+    for (const id of [mirrored(), local()]) {
+      const events = store.history(id).length;
+      expect((await refusal(run("issue_update", actor, { id, ...input }, taking))).message).toContain(reason);
+      expect(store.history(id)).toHaveLength(events);
+      expect(rows(id)).toEqual([]);
+    }
   });
 });
