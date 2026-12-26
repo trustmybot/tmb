@@ -1,7 +1,7 @@
 // Claude Code's hooks in, the engine's events out; the engine's answers back as Claude Code's hook output.
 import { costUnderModel, type Decision, decide, decideClaimed, handleEvent, LOCAL_PROVIDER, MAIN_AGENT, projectRootOf, type SessionReading, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookRun } from "../host-adapter.ts";
-import { isObject, type JsonObject } from "../common/index.ts";
+import { calledTool, isObject, type JsonObject } from "../common/index.ts";
 import { DEFAULT_SUBAGENT, HOOK_TEXT_CAP, HOST_ID, MODEL_FAMILY, MODELS, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { START_ON_ANOTHER_MODEL } from "./models.ts";
 import type { SessionTranscript, SubagentTranscript } from "./usage.ts";
@@ -165,14 +165,14 @@ export class HookTranslator {
 
   /** A deny becomes Claude Code's deny; an allow says nothing, so Claude Code's own permission prompts still apply. */
   private preToolUse(input: JsonObject, run: HookRun): string {
-    const toolName = stringField(input, "tool_name");
-    if (toolName !== undefined && (TASK_NAMING_TOOLS as readonly string[]).includes(toolName)) {
-      return this.workerInFolder(input, toolName, isObject(input.tool_input) ? input.tool_input : {});
+    const given = isObject(input.tool_input) ? input.tool_input : {};
+    const { tool: toolName, input: toolInput } = calledTool(stringField(input, "tool_name") ?? "", given);
+    if ((TASK_NAMING_TOOLS as readonly string[]).includes(toolName)) {
+      return this.workerInFolder(input, toolName, toolInput);
     }
-    if (toolName !== undefined && RUN_TOOLS.includes(toolName)) return this.runToolCall(input, toolName);
-    const tool = toolName === undefined ? undefined : TOOL_EVENTS[toolName];
+    if (RUN_TOOLS.includes(toolName)) return this.runToolCall(input, toolName);
+    const tool = TOOL_EVENTS[toolName];
     if (!tool) return "";
-    const toolInput = isObject(input.tool_input) ? input.tool_input : {};
     const role = tool.roleField === undefined ? roleOf(input) : (stringField(toolInput, tool.roleField) ?? DEFAULT_SUBAGENT);
     const facts = this.startFacts(tool.roleField, role, toolInput, run);
     const event = { ...eventOf(input, tool.type, stringField(toolInput, tool.actionField) ?? "", role), ...facts };

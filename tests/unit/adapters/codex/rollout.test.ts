@@ -103,6 +103,14 @@ describe("a rollout's tool calls", () => {
     });
   });
 
+  test("name a run by tool_call as the tool it ran, and a read of a definition as tool_call", () => {
+    const byName = (id: string, given: string) => call(id, "tool_call", { namespace: "mcp__tmb__", arguments: given });
+    expect(toolsIn(byName("c1", '{"name":"task_list","input":{}}'), byName("c2", '{"name":"task_list"}'), byName("c3", "{"))?.tools).toEqual({
+      mcp__tmb__task_list: { calls: 1, resultChars: 0 },
+      mcp__tmb__tool_call: { calls: 2, resultChars: 0 },
+    });
+  });
+
   test("count a call_id once and skip an output with no call, a call with no name and other lines", () => {
     const other = JSON.stringify({ type: "event_msg", payload: { type: "item_completed", item: { type: "CommandExecution", id: "x" } } });
     expect(toolsIn(call("c1", "wait"), call("c1", "wait"), output("c1", "ok"), output("c9", "lost"), item({ type: "function_call", call_id: "c2" }), other)).toEqual({ toolCalls: 1, tools: { wait: { calls: 1, resultChars: 2 } } });

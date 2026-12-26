@@ -818,6 +818,17 @@ describe("a subagent's tool call", () => {
     expect(withStore((store) => store.openRuns("reviewer"))).toHaveLength(1);
   });
 
+  test("by tool_call is judged as the tool it runs, and a read of a definition raises nothing", () => {
+    const task = openTask();
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__task_close", { id: task }), RUN);
+    const direct = lastEvent();
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_close", input: { id: task } }), RUN);
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_close" }), RUN);
+    adapter.answerHook("pre-tool-use", toolCall("mcp__tmb__tool_call", { name: "task_list", input: {} }), RUN);
+    expect(direct).toMatchObject({ type: "worker-in-folder", closing: true });
+    expect(withStore((store) => gateDecisionsOf(store)).map(({ event }) => JSON.parse(event))).toEqual([direct, direct]);
+  });
+
   test("of another subagent naming a task is the call that may reopen its run, not a worker's", () => {
     withStore((store) => store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "0".repeat(40) }));
     expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", message: "feature=feat/x" }), RUN)).toBe("");
@@ -1199,7 +1210,7 @@ describe("a local planner session on Codex", () => {
       ].join("\n") + "\n",
     );
 
-    expect(adapter.answerHook("session-start", sessionStart(), localRun)).toContain("mcp__tmb__code_graph_find, mcp__tmb__question_answer.");
+    expect(adapter.answerHook("session-start", sessionStart(), localRun)).toContain("mcp__tmb__code_graph_find, mcp__tmb__question_answer, mcp__tmb__tool_call.");
     adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), transcript_path: rollout }), localRun);
     adapter.answerHook("session-end", JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: "SessionEnd", transcript_path: rollout }), localRun);
 
