@@ -741,12 +741,14 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 - **A sync posts after it read.** Only a poll that read the remote's lists whole, and is not asked to wait, posts: the issues first, oldest first, then the notes and decisions of issues that are on GitHub. The settings are asked again for each one, so one queued before a kind was taken out of the setting waits, and says why.
 - **A local issue becomes the mirrored one.** It keeps its record id, its tasks, notes and links, and gets the remote's id and address. From then on it follows the [rules of a mirrored issue](#a-change-to-a-mirrored-issue-goes-to-the-remote-first), so an agent changes it on GitHub. Its links stay in the record alone.
 - **What GitHub did not take waits.** A priority, a milestone GitHub does not have, a label it left out, and an edit made while the issue was being posted are kept as [pending changes](#a-change-the-remote-did-not-take-yet-is-kept).
-- **A note or a decision becomes a comment.** Its text in the record stands: an edit of the comment on GitHub is not folded in, since others who may edit there could change what a decision of the user says.
+- **A note or a decision becomes a comment** of its text and its attribution line; nothing marks a decision as one. Its row keeps its text, kind and writer, and takes the comment's id, address and times from GitHub, so the issue shows it where it was posted. The text in the record stands: an edit of the comment on GitHub is not folded in, since others who may edit there could change what a decision of the user says.
 
 - **Example, an issue.** Under `push = ["issues", "decisions"]` the planner files an issue, a note and a decision on it, and starts a task. The next sync opens the issue on GitHub and posts the decision under it. The note stays in tmb, and the task is still on the same issue.
 - **Example, a note.** Under `push = ["notes"]` an agent writes a note on a mirrored issue. It is a comment there after the next sync. A note on a local issue stays local, as nothing puts that issue on GitHub.
 - **Edge case, closed first.** A local issue closed before it is posted is not posted, nor are the notes and decisions that waited with it. Opening it again queues the issue, not those.
-- **Edge case, a bare record id.** A text with one is [not sent](ISSUES.md#how-a-tool-names-an-issue). It is `refused` with the reason, as is one GitHub refuses, and an edit of the issue queues it again. A note cannot be edited, so it is written again without the id.
+- **Edge case, a bare record id.** A text with one is [not sent](ISSUES.md#how-a-tool-names-an-issue). It is `refused` with the reason, as is one GitHub refuses, and an edit of the issue queues it again. A note cannot be edited, so a refused one, such as on a locked issue, stays local and is written again.
+- **Edge case, the issue is gone from GitHub.** A note or decision that waits for it is refused.
+- **The planner is not told of tmb's own posts** as changes made outside the chat. A close made on GitHub before tmb recorded the post is told.
 - **Edge case, a repo gains a remote.** Its older local issues stay local until one is edited.
 
 **A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. The next whole read that began after the send looks for an issue, or a comment on that issue, by the user's account, made since the send began, with the same text. Found, it takes the local row, so the record holds one and not two. Only when that read holds none is it sent again.
@@ -1485,9 +1487,9 @@ Named `discussions` before version 32, its indexes too; an older event names its
 | `body` | TEXT | NOT NULL | CHECK `length(trim(body)) > 0`. A note's and a decision's body never changes; a comment's body follows the remote's |  |
 | `remote_author` | TEXT | nullable | The remote account that wrote a comment |  |
 | `author_association` | TEXT | nullable | That account's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, NONE, MANNEQUIN). With the login it decides what the planner is told of a post ([ISSUES.md](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it)); NULL reads as unknown, on every comment from before version 42 and where the remote names none | |
-| `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision, but one an older tmb published |  |
-| `remote_created_at` | TEXT | nullable | When a comment was written on the remote. NULL for a note and a decision |  |
-| `url` | TEXT | nullable | A comment's page on the remote. NULL for a note and a decision |  |
+| `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision, but one [posted](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), by this tmb or an older one |  |
+| `remote_created_at` | TEXT | nullable | When a comment was written on the remote, or a note or a decision posted there. NULL for any other note and decision |  |
+| `url` | TEXT | nullable | A comment's page on the remote, a posted note's or decision's too. NULL for any other note and decision |  |
 | `review_comment` | INTEGER | nullable | 1 for a review comment, written on a pull request's change, and 0 for any other comment. NULL for a note and a decision |  |
 | `path` | TEXT | nullable | The file a review comment is on. NULL for any other row |  |
 | `line`, `start_line` | INTEGER | nullable | The line a review comment is on; when it is on several, the last and the first. NULL for any other row, and where the remote names none, as on a whole file |  |
@@ -1511,7 +1513,7 @@ Named `discussions` before version 32, its indexes too; an older event names its
 | `updated_at` | TEXT | nullable | When a comment last changed |  |
 
 - **Example.** A comment is edited on the remote. The row's body follows it, and each version stays in `events`.
-- **Edge case.** A decision is local even on a mirrored issue. The syncer never sends it, and never changes it.
+- **Edge case.** A decision is local even on a mirrored issue, unless `sync.issues.push` names `decisions`. The syncer then [posts it](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), which fills its remote columns and its `url` by one `updated` event, and changes nothing else of it.
 - **Edge case.** An older tmb published a note or a decision: one `updated` event filled its `remote` and `remote_id` and carries its address, `remote_url`, in the event's data only, since the table keeps an address only for a comment, in `url`, so `issue_history` shows it. The syncer then meets it as a held row and skips it, so the record's text stands.
 
 #### `pull_requests`
@@ -2211,7 +2213,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 
 - **Events are append-only.** Two triggers refuse any UPDATE or DELETE on `events`.
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
-- **Three event types.** An event is `created` or `updated`, or `accounts_named`, which changes no row and names the remote accounts of earlier events. Each record kind lists the columns a created event fills and the columns an updated event may change; `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision an older tmb published, which changed once, by the event that filled its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit. A `runs` row's `requested_model` changes only by the upgrade to version 48's event.
+- **Three event types.** An event is `created` or `updated`, or `accounts_named`, which changes no row and names the remote accounts of earlier events. Each record kind lists the columns a created event fills and the columns an updated event may change; `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision posted on the remote, which changed once, by the event that filled its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit. A `runs` row's `requested_model` changes only by the upgrade to version 48's event.
 - **Every write has an actor.** The user, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
 - **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for the user or for its own status moves and closes ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.
