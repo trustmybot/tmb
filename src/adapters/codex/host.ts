@@ -18,6 +18,13 @@ export const RESTART_HOST = "quit Codex and start it again in this folder";
 /** Codex's docs name nothing that reloads a server's tools in a running session: `/mcp` lists them and signs in (developer-commands and extend/mcp, read 2026-12-23). */
 export const RELOAD_TOOLS = "A new Codex session";
 
+/**
+ * What a form of MCP elicitation takes in Codex's window (measured on codex-cli 0.179.0, trustmybot/tmb#1134):
+ * a field that takes several picks makes Codex refuse the whole form, so a question that takes several is
+ * asked as one yes or no for each option, up to `maxYesNo` of them.
+ */
+export const FORM = { maxYesNo: 4 } as const;
+
 /** The table of tool servers in Codex's config, one sub-table per server. */
 export const SERVERS_TABLE = "mcp_servers";
 

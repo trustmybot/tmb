@@ -1,31 +1,62 @@
 // How a tool hands the planner a questionnaire and reads the answers back: laid out for the host's
-// question UI, or as numbered text where there is none or it cannot be used.
-import { type Answers, askAsText, numbersAsValues, type Questionnaire, withoutNumbers } from "../../session/index.ts";
-import type { OperationContext } from "./common.ts";
+// question UI, answered in a form the tool server showed, or as numbered text where neither can be used.
+import { type Answers, askAsText, numbersAsValues, type Question, type Questionnaire, withoutNumbers } from "../../session/index.ts";
+import type { Asking, OperationContext } from "./common.ts";
 import type { FieldSchema } from "../input.ts";
 
 /** The input that asks for the numbered text on a host with a question UI. */
-export const AS_TEXT_FIELD: FieldSchema = { type: "boolean", description: "Numbered text, for when your question tool is missing or refused." };
+export const AS_TEXT_FIELD: FieldSchema = { type: "boolean", description: "Numbered text, for when your question tool is missing, refused or cancelled." };
 
-export function isAskedAsText(context: OperationContext, asText: boolean | undefined): boolean {
+function isAskedAsText(context: OperationContext, asText: boolean | undefined): boolean {
   return asText === true || context.questionUi === undefined;
 }
 
-/** The questionnaire as the planner shows it; the session remembers the form, and the numbers of a text. */
-export function askedOf(questionnaire: Questionnaire, context: OperationContext, asText: boolean | undefined): unknown {
-  const numbered = isAskedAsText(context, asText);
-  const shown = { asText: numbered, numbered: new Map(context.shownQuestions?.get(questionnaire.name)?.numbered) };
-  for (const { id, options } of questionnaire.questions) {
-    if (numbered) shown.numbered.set(id, options.map((option) => option.value));
-    else shown.numbered.delete(id);
+/** Has the session remember how it shows a questionnaire, and the numbers of the questions it shows as text. */
+function remember({ name, questions }: Questionnaire, context: Shown, asText: boolean, numbered: readonly Question[]): void {
+  const shown = { asText, numbered: new Map(context.shownQuestions?.get(name)?.numbered) };
+  for (const question of questions) {
+    if (numbered.includes(question)) shown.numbered.set(question.id, question.options.map((option) => option.value));
+    else shown.numbered.delete(question.id);
   }
-  context.shownQuestions?.set(questionnaire.name, shown);
-  return numbered ? askAsText(questionnaire) : context.questionUi!.layOut(questionnaire);
+  context.shownQuestions?.set(name, shown);
 }
 
-/** The questionnaire laid out again in the form the session last showed it. */
-export function askedAgain(questionnaire: Questionnaire, context: OperationContext): unknown {
-  return askedOf(questionnaire, context, context.shownQuestions?.get(questionnaire.name)?.asText);
+type Shown = Pick<OperationContext, "shownQuestions">;
+
+function completed({ answer, step, within }: Asking, how: "ui" | "text" | "answered", asked: { ask?: unknown; answers?: Answers }, said = ""): unknown {
+  const whole = { ...answer, ask: undefined, ...asked, [step.field]: `${said}${step[how]}` };
+  return within === undefined ? whole : { ...within.beside, [within.field]: whole };
+}
+
+/** The tool's answer with its questions as the planner shows them, or with the user's answers where a form asked them. */
+export async function withQuestions<Answer>(asking: Asking, context: OperationContext, asText: boolean | undefined): Promise<Answer> {
+  const { questionnaire } = asking;
+  if (asText !== true && context.askInForms !== undefined && questionnaire.questions.length > 0) return (await context.askInForms(asking)) as Answer;
+  if (isAskedAsText(context, asText)) return withText(asking, context) as Answer;
+  remember(questionnaire, context, false, []);
+  return completed(asking, "ui", { ask: context.questionUi!.layOut(questionnaire) }) as Answer;
+}
+
+/** The tool's answer with every question as numbered text; `said` goes before what the planner does next. */
+export function withText(asking: Asking, context: Shown, said = ""): unknown {
+  const { questionnaire } = asking;
+  remember(questionnaire, context, true, questionnaire.questions);
+  return completed(asking, "text", { ask: askAsText(questionnaire) }, said);
+}
+
+const REST_AS_TEXT = "The form could not ask the questions in ask: show the user their text as it is, and pass their answers in the same call, each under its question's id. ";
+
+/** The tool's answer with what the user answered in a form, and the questions no form could ask as numbered text. */
+export function withFormAnswers(asking: Asking, context: Shown, answers: Answers, notAsked: readonly Question[]): unknown {
+  const { questionnaire } = asking;
+  remember(questionnaire, context, false, notAsked);
+  if (notAsked.length === 0) return completed(asking, "answered", { answers });
+  return completed(asking, "answered", { answers, ask: askAsText({ ...questionnaire, questions: [...notAsked] }) }, REST_AS_TEXT);
+}
+
+/** Whether the session last showed the questionnaire as numbered text, so it is asked again the same way. */
+export function lastAsText({ name }: Questionnaire, context: Shown): boolean | undefined {
+  return context.shownQuestions?.get(name)?.asText;
 }
 
 /** A JSON number as the text a question UI gives. */

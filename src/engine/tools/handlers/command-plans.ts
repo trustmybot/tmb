@@ -1,9 +1,9 @@
 // The planner's two tools on a command's plan (docs/architecture/COMMAND_PLAN.md): one reads it with
 // its questions laid out to show, one applies the user's answers. The command line hands in the plans.
-import { applyPlan, type CommandPlan, commandPlan, PLANNED_COMMANDS, type PlanAnswer, type PlannedCommand, type PlannedRun, type Questionnaire } from "../../session/index.ts";
+import { type Answers, applyPlan, type CommandPlan, commandPlan, PLANNED_COMMANDS, type PlanAnswer, type PlannedCommand, type PlannedRun, type Questionnaire } from "../../session/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
-import { answersById, AS_TEXT_FIELD, askedAgain, askedOf } from "./asked-questions.ts";
-import type { OperationContext } from "./common.ts";
+import { answersById, AS_TEXT_FIELD, lastAsText, withQuestions } from "./asked-questions.ts";
+import type { Asking, OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 
@@ -15,7 +15,14 @@ function plannedRun(context: OperationContext, command: PlannedCommand): Planned
 }
 
 /** The plan as a session gets it: `ask` holds its inputs, laid out to show the user. */
-export type ShownPlan = Omit<CommandPlan, "inputs"> & { ask: unknown; then: string };
+export type ShownPlan = Omit<CommandPlan, "inputs"> & {
+  ask?: unknown;
+  /** What the user answered in a form, by question id; only where a form asked. */
+  answers?: Answers;
+  then: string;
+};
+
+const ANSWERED = "The user answered in a form: answers holds what they picked. Pass it to command_apply as it is, with this fingerprint; never change an answer. An empty answers applies nothing that is asked.";
 
 function nextStep({ questions }: Questionnaire, { effects, notes }: CommandPlan, unattended: boolean): string {
   const told = [...(effects.length > 0 ? ["the effects"] : []), ...(notes.length > 0 ? ["the notes"] : [])];
@@ -25,10 +32,16 @@ function nextStep({ questions }: Questionnaire, { effects, notes }: CommandPlan,
   return `${tell}Show the user every question as it is written, then pass the answers to command_apply with this fingerprint, each under its question's id. An answer is the user's own: never answer for them.`;
 }
 
-function shownPlan(run: PlannedRun, context: OperationContext, ask: unknown): ShownPlan {
+/** What a plan does with no question and what it notes, for the user to read before a form's questions. */
+function toldBefore({ effects, notes }: CommandPlan): string {
+  return [...(effects.length === 0 ? [] : ["Applying this plan also does:", ...effects.map(({ change, where }) => `- ${change}: ${where}`)]), ...notes].join("\n");
+}
+
+function askingOf(run: PlannedRun, context: OperationContext): Asking {
   const plan = commandPlan(run);
   const { inputs: _, ...document } = plan;
-  return { ...document, ask, then: nextStep(run.questionnaire, plan, context.unattended === true) };
+  const then = nextStep(run.questionnaire, plan, context.unattended === true);
+  return { questionnaire: run.questionnaire, answer: { ...document, ask: null, then: "" }, step: { field: "then", ui: then, text: then, answered: ANSWERED }, before: toldBefore(plan) };
 }
 
 // --- command_plan --------------------------------------------------------------------------
@@ -40,10 +53,10 @@ export const commandPlanSchema: InputSchema = {
   additionalProperties: false,
 };
 
-export function commandPlanRead(_store: Store, _actor: Actor, input: unknown, context: OperationContext): ShownPlan {
+export async function commandPlanRead(_store: Store, _actor: Actor, input: unknown, context: OperationContext): Promise<ShownPlan> {
   const { command, as_text } = validateInput<{ command: PlannedCommand; as_text?: boolean }>("command_plan", commandPlanSchema, input);
   const run = plannedRun(context, command);
-  return shownPlan(run, context, askedOf(run.questionnaire, context, as_text));
+  return withQuestions<ShownPlan>(askingOf(run, context), context, as_text);
 }
 
 // --- command_apply -------------------------------------------------------------------------
@@ -65,5 +78,6 @@ export async function commandApply(_store: Store, _actor: Actor, input: unknown,
   const { command, answers, fingerprint } = validateInput<{ command: PlannedCommand; answers: Record<string, unknown>; fingerprint: string }>("command_apply", commandApplySchema, input);
   const run = plannedRun(context, command);
   const answer = await applyPlan(run, { answers, fingerprint, unattended: context.unattended, read: (questionnaire, given) => answersById(questionnaire, given, context) });
-  return answer.state === "stale" ? { state: "stale", plan: shownPlan(run, context, askedAgain(run.questionnaire, context)) } : answer;
+  if (answer.state !== "stale") return answer;
+  return withQuestions<CommandApplyResult>({ ...askingOf(run, context), within: { field: "plan", beside: { state: "stale" } } }, context, lastAsText(run.questionnaire, context));
 }

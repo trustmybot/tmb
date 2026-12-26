@@ -53,7 +53,7 @@ import {
   writeSetting,
 } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
-import { answersById, AS_TEXT_FIELD, askedOf, isAskedAsText } from "./asked-questions.ts";
+import { answersById, AS_TEXT_FIELD, withQuestions } from "./asked-questions.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, validateInput } from "../input.ts";
@@ -66,7 +66,9 @@ export const onboardQuestionsSchema: InputSchema = { type: "object", properties:
 export type OnboardQuestionsResult = {
   questionnaire: string;
   /** The questions for the Human, laid out for the host's question UI, or as numbered text when the host has none or the call asks for it. */
-  ask: unknown;
+  ask?: unknown;
+  /** What the user answered in a form, by question id, as settings_answer takes it; only where a form asked. */
+  answers?: Answers;
   /** What to do with the answers. */
   then: string;
   /** tmb's values for the empty settings that have no question here, as settings_set takes them. */
@@ -214,17 +216,28 @@ export async function onboardQuestions(store: Store, actor: Actor, input: unknow
       ...noQuestion,
     };
   }
-  return {
-    questionnaire: ONBOARD,
-    ask: askedOf(session, context, as_text),
-    then:
-      "Show the user every question as it is written, all of them before you store anything, then pass all their answers to settings_answer in one call: " +
-      (isAskedAsText(context, as_text) ? "each under its question's id" : "each under its question's text, as the question UI gave it, or under its question's id, which still matches when the text changed") +
-      ". An answer is the user's own: never answer for them, and leave out a question they did not answer." +
-      syncText(settings, session.questions),
-    recommended,
-    ...noQuestion,
-  };
+  const then = (under: string) =>
+    `Show the user every question as it is written, all of them before you store anything, then pass all their answers to settings_answer in one call: ${under}` +
+    ". An answer is the user's own: never answer for them, and leave out a question they did not answer." +
+    syncText(settings, session.questions);
+  return withQuestions<OnboardQuestionsResult>(
+    {
+      questionnaire: session,
+      answer: { questionnaire: ONBOARD, ask: null, then: "", recommended, ...noQuestion },
+      step: {
+        field: "then",
+        ui: then("each under its question's text, as the question UI gave it, or under its question's id, which still matches when the text changed"),
+        text: then("each under its question's id"),
+        answered:
+          "The user answered in a form: answers holds what they picked or typed, by question id. Pass it to settings_answer as it is, in one call; never change an answer. " +
+          "A question that is not in it was left as it is, and with none in it there is nothing to store." +
+          syncText(settings, session.questions),
+      },
+      before: "",
+    },
+    context,
+    as_text,
+  );
 }
 
 // --- settings_answer -----------------------------------------------------------------------

@@ -47,7 +47,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Share folders | Hands the host the project's shared folders, so every worktree the host makes links them from the main folder ([CONFIG.md](CONFIG.md#shared-folders-are-linked-not-installed)). Claude Code takes them as its own worktree-link setting, beside the user's own entries. The engine gives only the list and names no host key. |
 | Name what is left | Lists the steps only the user can take, such as trusting the project, and any wiring that is missing. |
 | Translate events | Turns a host event into the engine's neutral question, and the engine's allow or deny into the host's answer. |
-| Ask the user | Shows the questions of a command's [plan](COMMAND_PLAN.md) with the host's own question UI and hands back the answers; Claude Code and Antigravity for now ([Questions reach the user the host's way](#questions-reach-the-user-the-hosts-way)). |
+| Ask the user | Shows the questions of a command's [plan](COMMAND_PLAN.md) with the host's own question UI and hands back the answers: a question tool the planner calls on Claude Code and Antigravity, a form tmb's tool server asks for on Codex ([Questions reach the user the host's way](#questions-reach-the-user-the-hosts-way)). |
 | Recommend models | Names the host's models and efforts, the pair it recommends for each role, and, where the host has a verified way, how a start names another ([Each role runs on its own model](#each-role-runs-on-its-own-model)). |
 | Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads two: how much text a session start may carry, and it cuts the project's state to fit; and whether the host tells a planner its news at its start only, as Antigravity does, and it [offers what comes later to other sessions](COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears). |
 | Session listener | Names the host's hooks that start, renew and stop the syncer's listener, and how long its lease lasts ([Session listener](#the-session-listener-follows-the-hosts-session)). The engine holds no default: a host whose adapter names none gets no listener. |
@@ -465,14 +465,18 @@ sequenceDiagram
 
 ## Questions reach the user the host's way
 
-**A command's questions come from its plan, which the engine words once ([COMMAND_PLAN.md](COMMAND_PLAN.md)). The adapter shows them with the host's own question UI. Where the host has none, the planner shows the engine's numbered text.**
+**A command's questions come from its plan, which the engine words once ([COMMAND_PLAN.md](COMMAND_PLAN.md)). The adapter shows them with the host's own question UI: cards the planner shows on Claude Code and Antigravity, a form tmb's tool server asks for on Codex. Where neither can be shown, the planner shows the engine's numbered text.**
 
 ```mermaid
 flowchart TD
     A["A command's plan holds questions"] --> C{"Does the host have a question UI?"}
-    C -- yes --> D["The adapter lays the questions out as the host's cards"]
+    C -- "yes, a tool" --> D["The adapter lays the questions out as the host's cards"]
     D --> F["The planner sums up what tmb found, then shows the cards, its recommendation first"]
     F --> G["All the answers come back in one apply"]
+    C -- "yes, a form" --> E["The tool server has the host show the form"]
+    E -- answered --> P["The tool's answer holds the user's answers, and the planner passes them on"]
+    P --> H
+    E -- "declined, cancelled or failed" --> T
     C -- no --> T["The planner shows the engine's text, each option numbered"]
     G --> H["The engine checks and stores them, all or none"]
     T --> H
@@ -482,35 +486,42 @@ flowchart TD
 |---|---|
 | Word each question and its options, give tmb's suggestion | Engine |
 | Fit the questions to the host's question UI | Adapter |
-| Recommend, order, sum up long output and show the cards | Planner |
+| Recommend, order, sum up long output and show the cards | Planner; on Codex the tool server shows the form |
 | Choose | User |
 | Check the answers and store them, all or none | Engine |
 
 - **Example 1: in a Claude Code session.** The planner gets onboarding's questions from `settings_questions`. The adapter has laid its questions out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once.
 - **Example 4: in an Antigravity session.** The adapter lays the same questions out for agy's `ask_question`, all in one call. The planner passes the picked texts back, and tmb stores the options they name.
+- **Example 5: in a Codex session.** The planner calls `settings_questions`, and Codex shows the questions as a form before the tool answers. The answer holds `answers`, by question id. The planner passes it to `settings_answer` as it is. The form stores nothing by itself.
 - **Example 2: on a bare terminal.** `tmb doctor --fix` lists its fixes and asks once, `[y/N]`.
 - **Example 3: long output.** A command prints forty lines. In a session the planner tells the user what matters in a few lines and offers the rest.
 - **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer plan into cards. A question that takes several answers and has a "none" of its own, as doctor's fixes have, gets "None of these" on each part in its place. The engine knows no such limit.
 - **Edge case 2: a command typed inside a session.** No terminal is there to answer. `tmb doctor --fix` changes nothing and prints one line saying that the planner can ask, and the planner shows the cards.
 - **Edge case 4: the question tool is missing, refused or cancelled.** The planner reads the questions again with `as_text`, and shows the numbered text as it is. Only then does a number answer: a card numbers nothing, so under one [a number is refused](COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none).
+- **Edge case 6: the form is declined, cancelled or fails.** The tool's answer says so and holds every question as numbered text, and no answer from the form is kept, also when only its second page was cancelled. Codex declines by itself under the approval policy `never`.
+- **Edge case 7: no form is opened.** The connected client does not announce `elicitation` with `form`, the run is unattended, or the call passes `as_text`. The tool then answers as on a host with no question UI. tmb changes no setting of Codex to get forms.
+- **Edge case 8: the user has to read something first.** A form shows before the planner can say anything. So the form of `feedback_draft` starts with the whole report, and that of `command_plan` with the plan's effects and notes.
 - **Edge case 5: the user skips a question.** The planner leaves it out of the answers. Nothing is stored for it, and tmb asks it again.
 - **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the user may take, such as waiving a review, is not taken ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-users-alone)).
 
 No role prompt or skill words a question of its own, so the card and the terminal always ask the same thing. The feedback draft's question is one of them: `feedback_draft` lays it out in a session, and `tmb feedback` prints it as numbered text on a terminal.
 
-**What each question tool takes:**
+**What each question UI takes:**
 
-| | Claude Code, `AskUserQuestion` | Antigravity, `ask_question` | Codex |
+| | Claude Code, `AskUserQuestion` | Antigravity, `ask_question` | Codex, a form by MCP elicitation |
 |---|---|---|---|
-| Questions in one call | At most four, so a longer set is several cards | No limit named, so all in one | No layout yet: numbered text |
-| Options of a question | Two to four, so a longer question is split into parts | At least two, no most named, so none is split | |
-| An option | A label and a description | One text: its marks, its label, then its detail | |
-| tmb's recommendation | `(Recommended)` after the label | `(Recommended)` before the text, on the first option | |
-| The value stored now | `(stored now)` after the label | `(stored now)` before the text | |
-| A question with one option | "None of these" is added | The same | |
-| A question with no option | Asked in a plain message | The same | |
-| A command knows it runs in a session | By `CLAUDECODE` | Never: tmb knows no variable that agy sets for the commands it runs | |
+| Questions in one call | At most four, so a longer set is several cards | No limit named, so all in one | All in one form, whose fields Codex shows in the order of their names: `q01`, `q02` |
+| Options of a question | Two to four, so a longer question is split into parts | At least two, no most named, so none is split | No most known, so none is split |
+| An option | A label and a description | One text: its marks, its label, then its detail | One text: its label, its marks, then its detail |
+| tmb's recommendation | `(Recommended)` after the label | `(Recommended)` before the text, on the first option | `(Recommended)` after the label |
+| The value stored now | `(stored now)` after the label | `(stored now)` before the text | `(stored now)` after the label |
+| A question with one option | "None of these" is added | The same | The field may be left empty, as may one with a value stored now |
+| A question that takes a typed answer too | The tool adds Other | The user writes a text | One more option says so, and a second form takes the text |
+| A question to pick several of | One question | One question | A yes or no for each of up to four options; a longer one comes as numbered text, as Codex refuses a whole form with a field that takes several |
+| A question with no option | Asked in a plain message | The same | A text field |
+| A command knows it runs in a session | By `CLAUDECODE` | Never: tmb knows no variable that agy sets for the commands it runs | Never: a command typed in a session has no form |
 
+- **How the form reaches Codex.** A client of the 2025 MCP protocol is sent `elicitation/create` while the tool call stays open. One of the 2026-07-28 protocol gets the form as the call's result, `input_required`, and calls the tool again with what the user filled in. The state it hands back holds the answer the tool had made, so the second call completes that answer and runs nothing twice, also when another build of tmb took the session over in between.
 - **What an answer to `ask_question` may be.** The option's whole text, its label or its value, with or without the marks. A question to pick several of takes a list, or the texts joined with commas. A text the user wrote is read as a typed answer.
 - **An answer tmb cannot place is refused**, on both hosts, and nothing is stored. The refusal names the questions' ids for an answer under no question, and the answers the question takes for one that fits no option.
 - **Not yet seen in a real agy session.** The tool's name, fields and rules were read in the program of agy 1.6.4 (2026-12-26). No real call has shown its modal, or the form its answers come back in.

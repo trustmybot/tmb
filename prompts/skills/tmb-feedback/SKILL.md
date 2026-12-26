@@ -14,12 +14,12 @@ A failure is tmb's fault when the call was right and tmb broke: a crash, an inte
 ### Step 1: Draft it
 Call MCP tool: `feedback_draft`
 Parameters: summary (one sentence on what went wrong in tmb), what_happened (what was being done, in plain words), command (the tool or command that failed), error (its exact text)
-Wait for: the whole report as it would be posted, its draft_id, its matches (earlier reports in the record and open issues on tmb's repo with the same failure), search_skipped (each search that did not run, and why) and ask (the question on what to do with the report).
+Wait for: the whole report as it would be posted, its draft_id, its matches (earlier reports in the record and open issues on tmb's repo with the same failure), search_skipped (each search that did not run, and why) and ask (the question on what to do with the report), or answers, where a form showed the user the report and they answered: then go to Step 3 with it.
 
 ### Step 2: Show it, then ask
 1. Show the user the whole report in your message, word for word, never inside a card, and offer to change the sentence on what was being done. When they change it, call `feedback_draft` again with their words and show the new draft.
 2. Name each search in search_skipped, and why it was skipped.
-3. Ask the question in ask exactly as it is written, through your host's question tool, or as its text where it comes as text. It names where the report goes and each match to add it to, so add no question of your own. When the question tool is missing or refused, call `feedback_draft` with draft_id and as_text alone: the same question comes as numbered text, and no second draft is written.
+3. Ask the question in ask exactly as it is written, through your host's question tool, or as its text where it comes as text. It names where the report goes and each match to add it to, so add no question of your own. When the question tool is missing, refused or cancelled, call `feedback_draft` with draft_id and as_text alone: the same question comes as numbered text, and no second draft is written.
 
 ### Step 3: Do what the user answered
 CRITICAL: Pass only the user's own answer from this chat; `feedback_send` cannot tell who gave it. With no answer, do not call it.

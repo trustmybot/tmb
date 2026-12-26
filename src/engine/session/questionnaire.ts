@@ -77,6 +77,27 @@ export type QuestionUi = {
   readAnswers(questionnaire: Questionnaire, given: Record<string, unknown>): Answers;
 };
 
+/** One field of a form: a text to type, or one pick where `oneOf` holds the options. */
+export type FormField = { type: "string"; title: string; description: string; oneOf?: { const: string; title: string }[] };
+/** A form the tool server has the host show, as MCP elicitation takes it in form mode. */
+export type QuestionForm = { message: string; requestedSchema: { type: "object"; properties: Record<string, FormField>; required: string[] } };
+/** What the user filled in on one form, by its fields' names. */
+export type FormValues = Record<string, unknown>;
+/** The next form to show, or, when none is left, the answers by question id and the questions no form could ask. */
+export type FormStep = { form: QuestionForm } | { answers: Answers; notAsked: Question[] };
+
+/**
+ * A host's own way to ask when the tool server asks in forms, instead of the planner through a tool of
+ * the host. The engine knows none of a form's limits.
+ */
+export type FormUi = {
+  /**
+   * What follows the forms filled in so far, `given`, in order; none yet gives the first form. `before` is
+   * what the user reads ahead of the questions. Throws AnswerError for a form it cannot read.
+   */
+  next(questionnaire: Questionnaire, given: readonly FormValues[], before: string): FormStep;
+};
+
 /** The actual values a question is about, as one sentence; empty when it found none. */
 export function foundSentence(question: Question): string {
   return question.found.length === 0 ? "" : `tmb found: ${question.found.join("; ")}.`;
