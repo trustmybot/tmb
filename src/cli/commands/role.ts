@@ -46,11 +46,8 @@ function startRequest(args: readonly string[]): { request: RoleStartRequest; ins
   if (BRIEFED_ROLES.includes(role) && instructions.length > 0) throw new UsageError(`the ${role} starts with its start line alone, as its brief holds its work, got ${JSON.stringify(instructions.join(" "))} after it`);
   const review = STARTED_REVIEWS.find((each) => each === values.review);
   if (values.review !== undefined && review === undefined) throw new UsageError(`--review takes ${REVIEW_STRATEGIES.join(" or ")}, or ${PANEL_REVIEW} with --host, got ${JSON.stringify(values.review)}`);
-  if (!isPlanner && values.effort !== undefined && (values.server === undefined || values.model === undefined)) {
-    throw new UsageError("--effort needs --server <url> and --model <name>");
-  }
-  if (!isPlanner && (values.server === undefined) !== (values.model === undefined)) {
-    throw new UsageError("--server <url> and --model <name> must be given together");
+  if (!isPlanner && values.server !== undefined && values.model === undefined) {
+    throw new UsageError(values.effort === undefined ? "--server <url> and --model <name> must be given together" : "--effort needs --server <url> and --model <name>");
   }
   return {
     request: {
@@ -88,21 +85,25 @@ export class RoleCommand extends RecordCommand {
                             Give a role a permission (the user only, on a terminal)
   tmb role revoke <role> <permission>
                             Take a permission away from a role (the user only, on a terminal)
-  tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>] [--server <url> --model <name> [--effort <effort>]]
+  tmb role start <role> <start line> [<instructions>...] [--host <id>] [--review <standard|deep>] [--model <model>] [--effort <effort>] [--server <url>]
                             Run a role on the host --host or role_hosts names for it, in the folder
                             of its work, and record what that host reports; prints its final answer
                             and exits with its exit code. A brief's startOn holds the whole command.
                             --host <id> names the host for this start alone, winning over role_hosts
                             and writing no setting, on the user's word.
-                            --server <url> and --model <name> (with optional --effort) run the role
-                            on a local model server for this start alone, winning over role_models
-                            and writing no setting; all need a host from --host or role_hosts.
+                            --model <model> and --effort <effort>, together or either alone, run
+                            the role on that model of the host's own and at that effort for this
+                            start alone, winning over role_models and writing no setting. A pair
+                            the host is known not to take is refused; when the host ran another
+                            model than the full id named, tmb says so.
+                            With --server <url>, --model names a model of that local model server
+                            instead, and is required. All need a host from --host or role_hosts.
                             The start line is the prompt's first line. For a role the project
                             created, what it is to do comes after the start line, as further
                             arguments; tmb puts it on the lines after the start line. A lone -
                             among them stands for what standard input holds, which is read
                             only then
-  tmb role start reviewer feature=<name> --review panel --host <id>
+  tmb role start reviewer feature=<name> --review panel --host <id> [--model <model>] [--effort <effort>]
                             Run a panel review's reviewer on one of the hosts the panel names, whatever
                             role_hosts says, for the report or the answer that host owes now;
                             feature_brief's panel gives the whole command

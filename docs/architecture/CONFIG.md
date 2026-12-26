@@ -652,7 +652,8 @@ An old `branching_strategy` line is ignored; a write keeps a string value and th
 
 | Variable | Effect |
 |---|---|
-| `TMB_START_LINE`, `TMB_START_ID` | Set by `tmb role start` on the host it starts, never by hand: the start line of the role the session is for, and an id of that one start ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). |
+| `TMB_START_LINE`, `TMB_START_ID`, `TMB_START_PROJECT` | Set by `tmb role start` on the host it starts, never by hand: the start line of the role the session is for, an id of that one start, and the project folder it was started from ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). |
+| `TMB_START_MODEL`, `TMB_START_EFFORT`, `TMB_START_LOCAL=1` | Set beside them, never by hand: the model and the effort the start runs on, when it names a model of its own or runs on a local one, and the mark of a start on a local model. Only `1` counts. |
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
 | `TMB_NO_UPDATE=1` | Turns self-update, whatever the update mode, and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
 | `TMB_NO_FEEDBACK=1` | Turns the feedback program off, whatever the setting says. |

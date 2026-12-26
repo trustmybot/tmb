@@ -495,6 +495,32 @@ describe("the role a session started as a role writes in", () => {
   });
 });
 
+describe("a session whose start names a model for itself alone", () => {
+  const claimed = (named: { requestedModel?: string; effort?: string; local?: true }) => {
+    const task = startTask();
+    const own = { projectDir: project, host: HOST, hostSessionId: SESSION, folder: task.worktree, start: { line: `task_id=${task.id}`, id: "start-1", ...named } };
+    handleEvent({ type: "session-start", unattended: true, prompt: "Go.", requestedModel: "model-of-host", ...own });
+    handleEvent({ type: "session-usage", ...own, cost: usage(10) });
+    return { run: runsOf(task.id)[0]!, provider: session().provider };
+  };
+
+  test("is asked for that model and effort, and is no local session", () => {
+    expect(claimed({ requestedModel: "model-named", effort: "low" })).toMatchObject({ run: { requestedModel: "model-named", effort: "low", provider: null }, provider: null });
+  });
+
+  test("asks for no effort when the start's command names none", () => {
+    expect(claimed({ requestedModel: "model-named" }).run).toMatchObject({ requestedModel: "model-named", effort: null });
+  });
+
+  test("keeps the model its host names when the start names an effort alone", () => {
+    expect(claimed({ effort: "max" }).run).toMatchObject({ requestedModel: "model-of-host", effort: "max" });
+  });
+
+  test("is a local session when the start says so", () => {
+    expect(claimed({ requestedModel: "qwen3:8b", local: true })).toMatchObject({ run: { requestedModel: "qwen3:8b", effort: null }, provider: "local" });
+  });
+});
+
 describe("a main session its host says was started as a role, which claimed no run", () => {
   const close = (task: string, folder: string, fields: { runner?: string; role?: string; hostAgentId?: string } = {}) =>
     decideClaimed({ type: "worker-in-folder", projectDir: project, host: HOST, hostSessionId: SESSION, role: MAIN_AGENT, action: folder, task, closing: true, ...fields });

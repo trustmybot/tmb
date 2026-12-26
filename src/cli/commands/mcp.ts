@@ -207,7 +207,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     const ended = new AbortController();
     const installing = bringGraphTools(projectDir, { version: this.runtime.version, env: this.runtime.env, log: (line) => this.runtime.err(`tmb: ${line}`), ended: ended.signal, ...this.graphTools });
     const start = roleStartOf(this.runtime.env);
-    const localRoleStart = start?.requestedModel === undefined ? undefined : { id: start.id, model: start.requestedModel };
+    const localRoleStart = start?.local !== true || start.requestedModel === undefined ? undefined : { id: start.id, model: start.requestedModel };
     // A check that starts tmb must not find the host's variables naming the real project.
     await serveTools({ projectDir, host, version: this.runtime.version, codeGraph: loadedCodeGraph(), unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, readRemoteIssue: remoteIssueReader(), remoteLists: readListsThroughGh, localModels: (roleModels) => findLocalModels({ roleModels }), questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, tmbCommand: this.runtime.tmbCommand(), localSession: localSessionOf(this.runtime.env), localRoleStart, hostFamily: adapter?.modelFamily, activity: activityProbeOf(HOST_ADAPTERS), onTmbFiles });
     onEnd();

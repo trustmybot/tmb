@@ -104,7 +104,7 @@ export { BACKFILLS_HEADING, BACKFILLS_ROW, type BackfillOwed, counted, declineBa
 export { unreadTeamsFound } from "./session/index.ts";
 export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines } from "./session/index.ts";
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
-export { inLocalRoleStart, recordHostRun, ROLE_START_VARIABLES, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole } from "./hooks/index.ts";
+export { inLocalRoleStart, recordHostRun, ROLE_START_VARIABLES, type RoleStart, roleStartEnvironment, roleStartOf, roleStartProjectOf, type SessionReading, startsRole, withoutRoleStartVariables } from "./hooks/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
 export { linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
@@ -114,7 +114,7 @@ export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo,
 export { detectChecks } from "./gates/index.ts";
 export { parseRoleModel, roleModelText, settingLines } from "./workspace/index.ts";
 export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, type LabelListInForce, labelsInForce, listsInForce, type ListsInForce, unreadLists, type ListName, FROM_REMOTE } from "./workspace/index.ts";
-export { type HostModelRules, hostTakesServer, registerHostModels, registerHostName } from "./workspace/index.ts";
+export { type HostModelRules, hostTakesServer, isAnotherModel, registerHostModels, registerHostName } from "./workspace/index.ts";
 export { accountTeams, keepTeams, TEAMS_ROW, teamsReadDue, teamsReadFailed } from "./workspace/index.ts";
 export { LISTS_EVERY_MS, listRepos, listsReadDue, listsReadFailed, listsSource, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW } from "./workspace/index.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./workspace/index.ts";

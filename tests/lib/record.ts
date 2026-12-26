@@ -33,7 +33,9 @@ export { closeIssuesIfDone, issuesNoLongerKeptOpen } from "../../src/engine/inde
 /** Takes a setting out, for a test of what holds without it. */
 export { syncOf, unsetSetting } from "../../src/engine/index.ts";
 /** The command a host runs a role with, for a test of a start on a stand-in host. */
-export { registerRoleCommand } from "../../src/engine/index.ts";
+export { registerCommandPair, registerRoleCommand } from "../../src/engine/index.ts";
+/** Whether a model a host reports is another than the one a start named. */
+export { isAnotherModel } from "../../src/engine/index.ts";
 /** What `tmb role start` does once its host ended, for a test of what a host's own hooks and output leave together. */
 export { recordHostRun } from "../../src/engine/index.ts";
 /** The variables `tmb role start` gives the host it starts, for a test of a hook in such a session. */
