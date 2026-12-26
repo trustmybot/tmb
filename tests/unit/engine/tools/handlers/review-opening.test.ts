@@ -170,22 +170,25 @@ describe("opening a review", () => {
 
   // A panel is refused for an open task and a moved base where it opens too, which panel-review.test.ts holds.
   const changes = [
-    { review: "deep", what: "a task opened", change: () => startTask(["b.txt"], { feature: FEATURE }), says: "not done or abandoned" },
-    { review: "deep", what: "the base moved", change: () => commitFile(project, "moved.txt"), says: "does not hold the tip of its base branch" },
-    { review: "panel", what: "the tip moved", change: () => mergeIntoTip(), says: "while its tests ran" },
+    { reviews: ["deep"], what: "a task opened", change: () => startTask(["b.txt"], { feature: FEATURE }), says: "not done or abandoned" },
+    { reviews: ["deep"], what: "the base moved", change: () => commitFile(project, "moved.txt"), says: "does not hold the tip of its base branch" },
+    { reviews: ["panel", "deep"], what: "the tip moved", change: () => mergeIntoTip(), says: "while its tests ran" },
   ];
   const mergeIntoTip = () => {
-    commitFile(project, "moved.txt");
+    commitFile(project, "moved.txt", `after ${runs()} runs\n`);
     mergeInto(project, path.join(scratch, "holder"), FEATURE);
   };
-  for (const { review, what, change, says } of changes) {
-    test(`${review}: ${what} while the tests ran refuses, and stores no panel`, async () => {
+  for (const { reviews, what, change, says } of changes) {
+    test(`${reviews.join(" and ")}: ${what} while the tests ran refuses, and stores no panel`, async () => {
       await clean();
-      const pending = asyncRefusal(() => open(review));
-      while (runs() === 0) await Bun.sleep(5);
-      change();
-      expect((await pending).message).toContain(says);
-      expect(feature().panel).toBeNull();
+      for (const review of reviews) {
+        const ranBefore = runs();
+        const pending = asyncRefusal(() => open(review));
+        while (runs() === ranBefore) await Bun.sleep(5);
+        change();
+        expect((await pending).message).toContain(says);
+        expect(feature().panel).toBeNull();
+      }
     });
   }
 
