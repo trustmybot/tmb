@@ -31,11 +31,11 @@ describe("the planner's tools", () => {
       expect(readFileSync(draft.file, "utf8")).toContain("### What happened");
       expect(env.github.issues).toHaveLength(0);
       const context = { projectDir: project, feedback: env };
-      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "no" }, context))).code).toBe("invalid_input");
+      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: "no" }, context))).code).toBe("invalid_input");
       expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id }, context))).code).toBe("invalid_input");
-      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: "20261120-100000-abcdef", human_answer: "yes" }, context))).code).toBe("not_found");
-      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes" }, { ...context, unattended: true }))).code).toBe("refused");
-      const sent = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes" }, context);
+      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: "20261120-100000-abcdef", answer: "new" }, context))).code).toBe("not_found");
+      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: "new" }, { ...context, unattended: true }))).code).toBe("refused");
+      const sent = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: "new" }, context);
       expect(sent).toMatchObject({ route: "issue", url: "https://github.com/trustmybot/tmb/issues/901" });
       expect(env.github.issues[0]!.title).toBe("task_close failed on a clean worktree.");
       expect(draft.report).toContain(env.github.issues[0]!.body.trimEnd().split("\n")[0]!);
@@ -43,7 +43,7 @@ describe("the planner's tools", () => {
       expect(reports).toHaveLength(1);
       expect(reports[0]).toMatchObject({ route: "issue", url: "https://github.com/trustmybot/tmb/issues/901", issueId: null, createdBy: PLANNER });
       expect(store.history(reports[0]!.id)[0]!.data).toMatchObject({ title: "task_close failed on a clean worktree." });
-      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes" }, context))).message).toContain("already filed");
+      expect((await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: "new" }, context))).message).toContain("already filed");
     });
   });
 
@@ -52,7 +52,7 @@ describe("the planner's tools", () => {
     await withStore(async (store) => {
       const draft = await feedbackDraft(store, PLANNER, DRAFT_INPUT, { projectDir: project, feedback: env });
       expect(draft.route).toContain("bug form");
-      const sent = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes" }, { projectDir: project, feedback: env });
+      const sent = feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: "new" }, { projectDir: project, feedback: env });
       expect(sent).toMatchObject({ route: "form", opened: true });
       expect(opened).toHaveLength(1);
       expect(new URL(opened[0]!).searchParams.get("summary")).toBe(DRAFT_INPUT.summary);
@@ -71,7 +71,7 @@ describe("the planner's tools", () => {
       const env = fakeEnv({ github });
       await withStore(async (store) => {
         const draft = await feedbackDraft(store, PLANNER, input, { projectDir: project, feedback: env });
-        const error = await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, human_answer: "yes" }, { projectDir: project, feedback: env }));
+        const error = await refusal(() => feedbackSend(store, PLANNER, { draft_id: draft.draft_id, answer: "new" }, { projectDir: project, feedback: env }));
         expect(error.code).toBe("refused");
         expect(error.message).toContain(id);
         expect(error.message).not.toContain("GitHub did not take");

@@ -2,7 +2,7 @@
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
-import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
+import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
@@ -11,6 +11,12 @@ import { HandlerError } from "../errors.ts";
 
 /** A local role start from the tool server's environment (`TMB_START_*`): its start id and asked model. */
 export type LocalRoleStart = { readonly id: string; readonly model: string };
+
+/**
+ * How a session last showed each questionnaire, by its name: whether as numbered text, and, for each
+ * question last shown so, by its id, its options' values in the order numbered.
+ */
+export type ShownQuestions = Map<string, { asText: boolean; numbered: Map<string, readonly string[]> }>;
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
 /** `unattended` is true when no one can answer in the run the call comes from. */
@@ -25,6 +31,8 @@ export type LocalRoleStart = { readonly id: string; readonly model: string };
 /** `spawnName` is the host's `task_name` for a start of a worker or reviewer, given by the entry point from the host's adapter; without it a brief carries no spawn name. */
 /** `tmbCommand` runs this tmb, for a command the planner is told to run, given by the entry point; without it the command names the program alone. */
 /** `activity` says when a host's agent last did something, given by the entry point from the adapters; without it no host can tell. */
+/** `connections` names the sessions whose tool servers run, given by the entry point; without it recent activity tells which are open. */
+/** `sessionNames` gives the names a host's sessions show, from the adapters; without it no session has one from there. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostFamily` is the family of the host's own models, such as Claude, given by the entry point from the host's adapter; without it an entry whose agent's model is not known names no family. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
@@ -44,6 +52,10 @@ export type OperationContext = {
   /** Finds local model servers on this machine for settings_questions; without it no local server is asked. */
   localModels?: LocalModelsFinder;
   questionUi?: QuestionUi;
+  /** What the numbers in an answer stand for, kept for the session; without it, no number is read. */
+  shownQuestions?: ShownQuestions;
+  /** The plans of the commands that ask, given by the entry point; without it the command_ tools refuse. */
+  commandPlans?: CommandPlans;
   modelAdvice?: ModelAdvice;
   host?: string;
   hostFamily?: string;
@@ -57,6 +69,8 @@ export type OperationContext = {
   /** The start id and model of a local role start, when the tool server runs in one. */
   localRoleStart?: LocalRoleStart;
   activity?: ActivityProbe;
+  connections?: ProjectConnections;
+  sessionNames?: SessionNames;
   toolCatalog?: ToolCatalog;
 };
 

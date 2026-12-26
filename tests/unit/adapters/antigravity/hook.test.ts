@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { startedConversationId } from "../../../../src/adapters/antigravity/hook.ts";
 import { adapter } from "../../../../src/adapters/antigravity/index.ts";
+import { adapterById } from "../../../../src/adapters/index.ts";
 import type { HookRun } from "../../../../src/adapters/host-adapter.ts";
 import type { Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
@@ -482,4 +483,18 @@ describe("the session start's attribution lines", () => {
     expect(given({ modelName: "claude-sonnet-5-5" })).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
     expect(given({ modelName: undefined })).toContain("\nPosted by Gemini via [Trust My Bot](https://trustmy.bot)\n");
   });
+});
+
+test("a change for an open Antigravity session is offered at once to one on a host that tells it at its turns", () => {
+  adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
+  const claude = adapterById("claude-code");
+  const input = JSON.stringify({ session_id: "other", cwd: project, prompt: "go on" });
+  claude.answerHook("session-start", input, RUN);
+  withStore((store) => {
+    const actor = { ...PLANNER, session: store.sessionOf("antigravity", ROOT)!.id };
+    const issueId = store.createIssue(actor, { title: "Export" });
+    store.appendTask(actor, { issueId, title: "Work" });
+    store.appendComment({ kind: "human" }, { issueId, kind: "note", body: "Look at this" });
+  });
+  expect(claude.answerHook("user-prompt-submit", input, RUN)).toContain("it waits for session");
 });

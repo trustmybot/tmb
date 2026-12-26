@@ -24,6 +24,8 @@ export const PERMISSIONS = {
   "issue.create": "record an issue",
   "issue.update": "change an issue",
   "issue.note": "add a note to an issue",
+  "session.message": "send, claim, answer and end messages between planner sessions",
+  "session.rename": "give a planner session another address",
   "doc.manage": "add, update or retire a design doc",
   "feature.start": "start a feature branch",
   "feature.abandon": "abandon a feature branch",
@@ -34,6 +36,7 @@ export const PERMISSIONS = {
   "review.record": "record a review verdict",
   "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task, the doc review's rules_scan and rules_merge, or the paper review's paper_scan and paper_evaluate",
   "code_graph.write": "record concepts, areas and named databases in the code graph",
+  "command.apply": "read the plan of a tmb command that asks, such as doctor's fixes, and apply the user's answers",
   "feedback.send": "draft and send feedback to tmb",
   "skill.eval": "evaluate a skill and read its evaluation",
   "record.read": "read the record",
@@ -48,7 +51,7 @@ export const EVERY_ROLE: readonly Permission[] = ["record.read", "code_graph.rea
 /**
  * The command-line steps with no tool: the Human's alone, and no role may be granted one.
  */
-export const FIXED_HUMAN_PERMISSIONS: readonly Permission[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "extension.install", "extension.remove"];
+export const FIXED_HUMAN_PERMISSIONS: readonly Permission[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "extension.install", "extension.remove", "session.rename"];
 
 /**
  * The waiver: the Human's alone, by the command line after a typed yes, and no role is granted one.
@@ -68,7 +71,7 @@ const HUMAN_STEPS: readonly Permission[] = [...FIXED_HUMAN_PERMISSIONS, "permiss
 
 /**
  * What the Human and the planner decide together, so both hold it: issues, feature branches,
- * settings, roles and feedback. The Human takes these through the dashboard or by
+ * settings, roles, doctor's fixes and feedback. The Human takes these through the dashboard or by
  * asking the planner; holding one is not a command.
  */
 const SHARED_WITH_PLANNER: readonly Permission[] = [
@@ -82,6 +85,7 @@ const SHARED_WITH_PLANNER: readonly Permission[] = [
   "team.role_create",
   "team.role_delete",
   "permissions.manage",
+  "command.apply",
   "feedback.send",
 ];
 
@@ -99,7 +103,7 @@ export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = 
   // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
   // It evaluates the skills it writes; the evaluation runs on the host, not under the Human's hand.
   // It records a verdict only as its ruling on a panel review: feature_review refuses any other.
-  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "review.record", "checks.dry-run", "skill.eval"],
+  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "review.record", "checks.dry-run", "skill.eval", "session.message"],
   worker: ["task.close"],
   reviewer: ["review.record"],
 } satisfies Record<ShippedRole, readonly Permission[]>;

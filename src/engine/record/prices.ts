@@ -2,7 +2,7 @@
 // exchange days, only ever added. They copy a public file, so they are not events and a rebuild
 // leaves them alone.
 import type { Actor } from "./actor.ts";
-import { type Amount, amountOf, type PriceRow, rowsServing } from "./amounts.ts";
+import { type Amount, amountOf, NO_VENDOR, type PriceRow, rowsServing, vendorOf } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
 import { lacksSplit, type ModelUsage, runCostOf, withParts } from "./usage.ts";
 
@@ -14,8 +14,12 @@ export type PublishedPrices = { prices: PublishedPrice[]; days: ExchangeDay[] };
 
 /** How many price rows and exchange days a copy added. */
 export type PricesAdded = { rows: number; days: number };
-/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied, and only the search for older usage's split failed. */
-export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null };
+/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied, and only the search for older usage's split failed. `lookedFor` is every model whose prices a good copy looked for, and `dueFor` the used ones that made the copy last started due: a host's report may change a run's provider or rename its model before that copy ends. */
+export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null; lookedFor: LookedForModels[]; dueFor: UsedModels[] };
+/** The exact ids of the models one provider served, null for a provider not named: it decides whose rows price them. */
+export type UsedModels = { provider: string | null; models: string[] };
+/** The exact ids of the models a good copy looked for as one vendor served them, as `vendorOf` gives it: a host's word for a provider may change within one run, or be a new one at each. */
+export type LookedForModels = { vendor: string | null; models: string[] };
 
 /** An ended run or session and its cost. `host` and `hostSessionId` are null on a run that names none. */
 export type EndedUsage = { of: "run" | "session"; id: string; host: string | null; hostSessionId: string | null; startedAt: string; endedAt: string; cost: ModelUsage[] };
@@ -98,6 +102,34 @@ function toPriceRow(row: StoredPrice): PriceRow {
     currency: row.currency,
     validFrom: row.valid_from,
   };
+}
+
+/**
+ * What good copies looked for once one has looked for `read` too: a pair is never taken out, so one that leaves the
+ * record and comes back is not new. A model of no vendor is left out, as it is never new.
+ */
+export function withLookedFor(held: readonly LookedForModels[], read: readonly UsedModels[]): LookedForModels[] {
+  const byVendor = new Map<string | null, Set<string>>();
+  for (const { vendor, models } of [...held, ...read.map(({ provider, models }) => ({ vendor: vendorOf(provider), models }))]) {
+    if (vendor !== NO_VENDOR) byVendor.set(vendor, new Set([...(byVendor.get(vendor) ?? []), ...models]));
+  }
+  return [...byVendor].map(([vendor, models]) => ({ vendor, models: [...models].sort() }));
+}
+
+/**
+ * The used models that no good copy looked for at their vendor. One looked for with no provider named is not new once
+ * its vendor is named, since each copy brings the rows of its exact id at every vendor, but at OpenRouter, whose own
+ * spelling of an id is looked for only there. A model of no vendor is never new.
+ */
+export function newModels(held: readonly LookedForModels[], used: readonly UsedModels[]): UsedModels[] {
+  const lookedForAt = (vendor: string | null) => held.find((each) => each.vendor === vendor)?.models ?? [];
+  return used.flatMap(({ provider, models }) => {
+    const vendor = vendorOf(provider);
+    if (vendor === NO_VENDOR) return [];
+    const known = new Set([...lookedForAt(vendor), ...(vendor === "openrouter" ? [] : lookedForAt(null))]);
+    const unknown = models.filter((model) => !known.has(model));
+    return unknown.length === 0 ? [] : [{ provider, models: unknown }];
+  });
 }
 
 export class PriceRepository {
@@ -219,7 +251,7 @@ export class PriceRepository {
   }
 
   /** The exact ids of the models each provider served, null for one not named, to the runs and sessions with their usage split into parts: only that can be priced. */
-  private modelsByProvider(): Map<string | null, Set<string>> {
+  modelsByProvider(): UsedModels[] {
     const rows = this.log.db
       .query(`SELECT cost, provider FROM runs WHERE instr(cost, '"parts"') > 0 UNION SELECT cost, provider FROM sessions WHERE instr(cost, '"parts"') > 0`)
       .all() as { cost: string; provider: string | null }[];
@@ -229,23 +261,25 @@ export class PriceRepository {
         if (usage.parts !== undefined) used.set(provider, (used.get(provider) ?? new Set()).add(usage.model));
       }
     }
-    return used;
+    return [...used].map(([provider, models]) => ({ provider, models: [...models].sort() }));
   }
 
   /** The exact model ids the runs and sessions used with their usage split into parts. */
   usedModels(): string[] {
-    return [...new Set([...this.modelsByProvider().values()].flatMap((models) => [...models]))].sort();
+    return [...new Set(this.modelsByProvider().flatMap(({ models }) => models))].sort();
   }
 
   /**
    * Adds, in the file's order, each price of a used model, under its exact id at any vendor and under the
    * id rowsServing finds for it, and each exchange day the record does not hold. A model first used since the last copy gets its whole history. The amounts that used a model
-   * with a new row are computed again, still at the prices in force when its tokens were used.
+   * with a new row are computed again, still at the prices in force when its tokens were used. A caller that notes
+   * which models were looked for passes its own reading of them, made in the same transaction.
    */
-  addPrices(file: PublishedPrices): PricesAdded {
+  addPrices(file: PublishedPrices, read?: readonly UsedModels[]): PricesAdded {
     return this.log.write(() => {
-      const used = new Set(this.usedModels());
-      const serving = new Set([...this.modelsByProvider()].flatMap(([provider, models]) => [...models].flatMap((model) => rowsServing(file.prices, model, provider))));
+      const usedModels = read ?? this.modelsByProvider();
+      const used = new Set(usedModels.flatMap(({ models }) => models));
+      const serving = new Set(usedModels.flatMap(({ provider, models }) => models.flatMap((model) => rowsServing(file.prices, model, provider))));
       const addPrice = this.log.db.query(ADD_PRICE_SQL);
       const addDay = this.log.db.query("INSERT INTO exchange_rates (date, base, rates, fetched_at) VALUES (?, ?, ?, ?) ON CONFLICT (date) DO NOTHING");
       const added: PricesAdded = { rows: 0, days: 0 };
@@ -261,10 +295,10 @@ export class PriceRepository {
     });
   }
 
-  /** How the last copy went; every field is null before the first try. */
+  /** How the last copy went; before the first try every time is null and nothing was looked for. A state an earlier tmb wrote names no models, so it too looked for none. */
   copyState(): PriceCopyState {
     const row = this.log.db.query("SELECT value FROM meta WHERE key = ?").get(PRICE_COPY_KEY) as { value: string } | null;
-    return row === null ? { readAt: null, triedAt: null, failure: null } : (JSON.parse(row.value) as PriceCopyState);
+    return { readAt: null, triedAt: null, failure: null, lookedFor: [], dueFor: [], ...(row === null ? {} : (JSON.parse(row.value) as Partial<PriceCopyState>)) };
   }
 
   /** Notes how a copy goes. Not an event: a meta row. */

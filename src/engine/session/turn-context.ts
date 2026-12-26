@@ -1,9 +1,12 @@
-// Whether a host is set up as the reviewer, and what the planner is told before its next turn:
-// the Human's changes that wait for GitHub, and the issues changed outside its chat, since it was last told.
+// Whether a host is set up as the reviewer, and what a planner's session is told before its next turn: the other sessions' messages,
+// the user's changes that wait for GitHub, and what changed outside its chat, since it was last told.
 import { isReviewerHost } from "../team/index.ts";
 import { textSize, type TextUnit } from "./fit.ts";
+import { takeMessages } from "./message-news.ts";
+import type { SessionSigns } from "./open-sessions.ts";
 import { OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";
 import { takePendingNews } from "./pending-news.ts";
+import { routeOutsideChanges } from "./routing.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
 
@@ -22,11 +25,11 @@ export function reviewsHere(projectDir: string, host: string | undefined): boole
 }
 
 /**
- * What the planner is told before its next turn, on a record that is open already and stays open:
- * what became of the Human's changes GitHub did not take at once, and the issues changed outside its chat, since it was last told, or nothing. Empty on a host set up
- * as the reviewer. With `budget`, cuts only between items so what does not fit stays untold for the turn after. Never throws.
+ * What a planner's session is told before its next turn, on a record that is open already and stays open:
+ * the messages of other planner sessions, what became of the user's changes GitHub did not take at once, and what changed outside its chat and concerns it, since it was last told, or nothing.
+ * `session` is its id in the record; null hears of nothing, as nothing can be delivered to it. Empty on a host set up as the reviewer. With `budget`, cuts only between items so what does not fit stays untold for the turn after. Never throws.
  */
-export function plannerTurnOn(store: Store, host?: string, budget?: number, unit: TextUnit = "characters"): string {
+export function plannerTurnOn(store: Store, { host, session, signs }: { host?: string; session: string | null; signs?: SessionSigns }, budget?: number, unit: TextUnit = "characters"): string {
   let reviews = false;
   try {
     reviews = host !== undefined && isReviewerHost(store, host);
@@ -34,11 +37,16 @@ export function plannerTurnOn(store: Store, host?: string, budget?: number, unit
     // A host tmb cannot tell is the reviewer is told as the planner.
   }
   if (reviews) return "";
+  orNothing(() => {
+    routeOutsideChanges(store, session, signs);
+    return "";
+  });
   const parts: string[] = [];
   let remaining = budget;
   for (const take of [
-    (limit: number | undefined, shorten: boolean) => takePendingNews(store, false, limit, unit, shorten),
-    (limit: number | undefined, shorten: boolean) => takeOutsideChanges(store, OUTSIDE_CHANGES_MAX, limit, unit, shorten),
+    (limit: number | undefined, shorten: boolean) => takeMessages(store, session, limit, unit, shorten),
+    (limit: number | undefined, shorten: boolean) => takePendingNews(store, session, false, limit, unit, shorten),
+    (limit: number | undefined, shorten: boolean) => takeOutsideChanges(store, session, OUTSIDE_CHANGES_MAX, limit, unit, shorten),
   ]) {
     const partBudget = remaining === undefined ? undefined : parts.length === 0 ? remaining : Math.max(0, remaining - 2);
     if (partBudget !== undefined && partBudget <= 0) break;

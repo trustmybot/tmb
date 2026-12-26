@@ -157,7 +157,7 @@ What else a session start does:
 | Rule | Detail |
 |---|---|
 | Which record | The nearest record in the session's folder or a folder above it. |
-| The remote first | Before the state is read, tmb reads what changed on the remote, so the open work is fresh ([TRAJECTORY.md](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It waits a few seconds at most: a slow or unreachable remote leaves the record as it is, and the start goes on. The role's text never waits for it. |
+| The remote first | Before the state is read, tmb reads what changed on the remote, so the open work is fresh ([COMMUNICATION.md](../architecture/COMMUNICATION.md#when-the-syncer-runs)). It waits a few seconds at most: a slow or unreachable remote leaves the record as it is, and the start goes on. The role's text never waits for it. |
 | One line per finding | The engine states, in one line each: a host-file refresh, what `tmb doctor` would find ("N things need a look", after a newer code-graph this tmb refused and why), each pull request that ended since the last session, and a repo whose push gate is off. It runs only doctor's quick checks, asks git and not GitHub, and says nothing when there is nothing to say. Each line is a fact; the planner's role says to tell the user in one line, or to name it in its answer in an unattended run. |
 | Open tasks | For each task in progress, in review, approved or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
 | Runs that may have stalled | The open work names each run past its role's usual time that is quiet or unknown, at most 5 (fewer when the text still does not fit the host's budget with the other lists at none) and then a count ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)). |
@@ -341,15 +341,14 @@ flowchart TD
     B -- "yes, or the user's own command" --> C["Draft from the repo's bug form, cleaned of paths and secrets"]
     C --> S["Search the record's earlier reports and the repo's open issues for the same failure"]
     S --> D["User reads the whole report and any matches"]
-    D --> M{"Add to a match?"}
-    M -- yes --> J{"GitHub's CLI signed in?"}
+    D --> M{"One question: what to do with this report?"}
+    M -- "add it to a match" --> J{"GitHub's CLI signed in?"}
     J -- yes --> K["tmb comments on the match from the user's account"]
     J -- no --> L["The match opens; the user adds to it"]
     K --> I3["The record keeps the choice and the match's link"]
     L --> I3
-    M -- "no, a new report" --> E{"Yes?"}
-    E -- no --> Z2["Nothing is sent"]
-    E -- yes --> F{"GitHub's CLI signed in?"}
+    M -- "send nothing, or no clear answer" --> Z2["Nothing is sent"]
+    M -- "send a new report" --> F{"GitHub's CLI signed in?"}
     F -- yes --> G["tmb files the issue from the user's account"]
     F -- no --> H["The bug form opens filled in; the user submits"]
     G --> I["The record keeps the report and its link"]
@@ -360,6 +359,7 @@ flowchart TD
 |---|---|
 | Who is offered a report | The feedback program is on by default on dev and rc. On stable tmb asks at the first run, and the question is settled only when the person answers. The setting belongs to the person: it is kept with the machine-wide state of each channel's program. |
 | Where a report goes | A public issue on the source repo, from the user's own GitHub account. |
+| How the user is asked | The engine words one question: send a new report, add it to one of the matches that have a link, or send nothing. tmb recommends none of them. In a session it is the host's card, or numbered text where the host has none; on a terminal `tmb feedback` prints the same text. |
 | What a report follows | The repo's bug form as it stands on the default branch, so the version, the labels and the questions are always current ([contributing](../contributing/README.md#issues)). |
 | What a report never holds | Source code, file contents, prompts, agent messages or environment variables. |
 | Earlier or matching reports | Before a report is offered, tmb looks for the same failure: the same tool or command and the same first line of the error, ignoring case and whitespace. It looks in the record's earlier reports, and, with GitHub's CLI signed in, in up to 5 open issues on the repo that GitHub's search finds for that line. The search sends only that line, cleaned like the report. The user can add the report to a match instead of sending a new one, and the record keeps that choice so the next search finds it. |
@@ -371,6 +371,7 @@ flowchart TD
 - **Edge case 2.** For an opened form, the record cannot know whether the user pressed submit.
 - **Example 4.** `task_close` crashes with the same first line of the error as a report filed last week. The draft lists that issue as a match. The user adds to it, and tmb comments the report's details on it instead of filing a second issue. Without GitHub's CLI, the issue opens for the user to add to.
 - **Edge case 3.** A search that fails or cannot run never blocks a new report. With GitHub's CLI missing, signed out or refused, or a report that names no error, the draft says which search was skipped and why. The user can still send a new report.
+- **Edge case 4.** The host's question tool is missing or refused. The planner asks for the same draft's question again as numbered text, and no second draft is written.
 
 ## Debugging
 

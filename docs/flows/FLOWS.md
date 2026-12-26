@@ -11,6 +11,7 @@ flowchart LR
     G4["4. Extending the team"] -.-> G3
     G5["5. Reporting tmb bugs"]
     G6["6. Reviewing a paper"]
+    G7["7. Communication between sessions"] -.-> G3
 ```
 
 The three gates are in [ENGINE.md](../architecture/ENGINE.md), and who owns each check is in [3_TASKS.md](3_TASKS.md).
@@ -71,6 +72,9 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | 4.2 | [Creating an agent or a skill](#42-creating-an-agent-or-a-skill) | The planner creates an agent on its own call, or drafts a project skill for the user to approve. A consultant is such an agent: it advises, and the user decides. | Built | [4_EXTENDING.md](4_EXTENDING.md) |
 | 5.1 | [Bug report](#51-bug-report) | When tmb itself breaks, or on `tmb feedback`, the user reads a cleaned draft. Nothing is sent without the user's yes. | Built | [1_INSTALL.md](1_INSTALL.md#bug-reports) |
 | 6.1 | [Paper review](#61-paper-review) | The user asks for a research paper to be checked. Code checks its structure, the rules it must follow and each claim against its data, and reports a verdict per claim; the user settles what stays judgment. | Built | [PAPER_REVIEW.md](../architecture/PAPER_REVIEW.md) |
+| 7.1 | [A change reaches the right session](#71-a-change-reaches-the-right-session) | A change or a mention on GitHub is told to the planner session it concerns, picked by fixed rules over the record. | Built | [7_COMMUNICATION.md](7_COMMUNICATION.md#a-change-reaches-the-right-session) |
+| 7.2 | [Notice](#72-notice) | One planner session tells all the others something that holds until it is lifted. | Built | [7_COMMUNICATION.md](7_COMMUNICATION.md#a-notice-to-every-session) |
+| 7.3 | [Request](#73-request) | A planner session asks for work, one session claims it, and the answer comes in the same thread. | Built | [7_COMMUNICATION.md](7_COMMUNICATION.md#a-request-that-one-session-claims) |
 
 ## Ideal cases
 
@@ -212,10 +216,11 @@ flowchart LR
     O -- no --> N["No offer"]
     O -- yes --> B["Cleaned draft"]
     B --> C["User reads the full draft"]
-    C -- no --> R["Dropped"]
-    C -- yes --> D{"GitHub CLI signed in?"}
-    D -- yes --> E["Filed to tmb's repo and recorded"]
-    D -- no --> S["Bug form opens filled in; the user submits; recorded as opened"]
+    C --> Q{"What to do with this report?"}
+    Q -- "send nothing" --> R["Nothing is sent"]
+    Q -- "a new report, or add to a match" --> D{"GitHub CLI signed in?"}
+    D -- yes --> E["Filed to tmb's repo, or added to the match as a comment, and recorded"]
+    D -- no --> S["Bug form or the match opens; the user submits; recorded as opened"]
 ```
 
 ### 6.1 Paper review
@@ -228,4 +233,34 @@ flowchart LR
     P --> D["Report: a verdict per claim, a failure per rule, judgment items counted"]
     D --> E["The user settles the judgment items"]
     E --> F["Decisions written back into the claim registry"]
+```
+
+### 7.1 A change reaches the right session
+
+```mermaid
+flowchart LR
+    A["A comment on GitHub mentions the account"] --> B["The syncer records it"]
+    B --> C["bro2bro picks the session that works on it"]
+    C --> D["Told at its next turn"]
+    D --> E["The session acts"]
+```
+
+### 7.2 Notice
+
+```mermaid
+flowchart LR
+    A["A planner session sends a notice"] --> B["Saved in the record"]
+    B --> C["Every open session reads it once, at its next turn"]
+    C --> D["The sender lifts it"]
+    D --> E["Every session is told"]
+```
+
+### 7.3 Request
+
+```mermaid
+flowchart LR
+    A["A planner session asks for work"] --> B["Saved in the record"]
+    B --> C["Delivered to the named session, or to all"]
+    C --> D["One session claims it"]
+    D --> E["It answers in the same thread"]
 ```

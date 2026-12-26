@@ -8,7 +8,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
-import { openProjectStore, projectDbPath } from "../../../../src/engine/index.ts";
+import { handleEvent, openProjectStore, projectDbPath } from "../../../../src/engine/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { readSessionId } from "../../../lib/session-meta.ts";
 
@@ -118,5 +118,29 @@ describe("a tool call's session, from its _meta", () => {
     const issue = await createIssue(tools, "Goal", { sessionId: "host-a" });
     expect(rows("SELECT count(*) AS n FROM sessions")).toEqual([{ n: 0 }]);
     expect(hostSessionOfIssue(issue)).toBeNull();
+  });
+
+  test("after one clear and after two, a server that keeps the first id acts as the live session, and its claim is that session's", async () => {
+    const tools = toolSession("first");
+    expect(hostSessionOfIssue(await createIssue(tools, "Before"))).toBe("first");
+    const event = { projectDir: project, host: HOST } as const;
+    let live = "first";
+    for (const next of ["second", "third"]) {
+      handleEvent({ type: "session-end", ...event, hostSessionId: live, cleared: true });
+      handleEvent({ type: "session-start", ...event, hostSessionId: next, unattended: false, cleared: true });
+      live = next;
+      expect(hostSessionOfIssue(await createIssue(tools, `In ${next}`))).toBe(next);
+    }
+    const opened = openProjectStore(project, { create: false });
+    if (!opened.ok) throw opened.error;
+    const { store } = opened;
+    try {
+      const sender = store.openSession({ host: HOST, hostSessionId: "other", role: "planner" });
+      const { id } = store.messages.create({ kind: "agent", role: "planner", host: HOST, session: sender }, { kind: "request", fromSession: sender, body: "Who can?" });
+      expect((await tools.call("session_message", { action: "claim", message: id })).isError).toBeFalsy();
+      expect(store.messages.get(id)!.heldBy).toBe(store.sessionOf(HOST, "third")!.id);
+    } finally {
+      store.close();
+    }
   });
 });

@@ -25,7 +25,7 @@ tmb checks the outcome at these three gates and watches no step in between ([PRI
 | Unit | What it is |
 |---|---|
 | **Issue** | One goal of the user's, with the notes and decisions that shaped it |
-| **Task** | One change, with a spec: the intent, the files it may touch, the checks that must pass and the success criteria, which are its checklist |
+| **Task** | One change, with a spec: the intent, the files it may touch, the checks that must pass and the success criteria, which are its checklist. Its title is the one the planner gives, or the intent's first line |
 | **Milestone** | A group of issues the user wants to ship together, such as a first usable build. It can hold several topics |
 | **Topic** | A body of related work one planner session carries from start to end |
 
@@ -311,6 +311,7 @@ A record from before schema version 31 named these states `open`, `closed`, `rea
 - **Example 2.** A task in progress drifted from its design. The planner reopens it with a new intent; the task stays in progress.
 - **Edge case 1.** The task's worktree is gone. The reopen adds it again at its path from the task's branch ([3_GIT.md](3_GIT.md#closing-a-task)). When the branch is gone too, the reopen is refused and names it.
 - **Edge case 2.** A reopen with no note is refused.
+- **Its title.** One given with the reopen replaces the task's and leaves the spec as it is. With none, a title the planner gave stays; one taken from the intent's first line follows a new intent.
 - **Its cause.** The one given ([why a task is rework](#why-a-task-is-rework)); with none, `reopened`, resting on the task.
 
 ### Why a task is rework

@@ -3,7 +3,7 @@
 // discovery in unattended runs or when no server answers.
 import { createServer as createHttpServer, type Server } from "node:http";
 import { createServer as createTcpServer, type Socket } from "node:net";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { hostStartPlan, onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
 import { hostStartOf } from "../../../../src/engine/tools/handlers/start-on.ts";
 import { findLocalModels, type FoundLocalServer, HOST_DEFAULT_MODEL, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, onboardQuestionnaire, type Question, readSettings, registerHostModels, registerHostName, registerRoleCommand, writeSetting } from "../../../../src/engine/index.ts";
@@ -11,6 +11,8 @@ import { ADVICE, context, HUMAN, PLANNER, project, setUpEachTest, store } from "
 
 setDefaultTimeout(30_000);
 setUpEachTest();
+// The names are the process's own, and other files' tests expect a host with none to go by its id.
+afterEach(() => registerHostName("host-a", "host-a"));
 
 async function startStubOllama(models: { id: string; capabilities?: string[] }[]): Promise<{ url: string; close: () => Promise<void> }> {
   const byId = new Map(models.map((m) => [m.id, m]));
@@ -199,11 +201,11 @@ describe("settings_questions and settings_answer with local servers", () => {
     await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
     const silentPort = (silent.address() as { port: number }).port;
     try {
-      const baseline = (await onboardQuestions(store, PLANNER, {}, { ...context({ ui: false }), modelAdvice: ADVICE })).ask as Question[];
+      const baseline = (await onboardQuestions(store, PLANNER, {}, { ...context({ ui: "as-given" }), modelAdvice: ADVICE })).ask as Question[];
       const started = Date.now();
       const withSilent = (
         await onboardQuestions(store, PLANNER, {}, {
-          ...context({ ui: false }),
+          ...context({ ui: "as-given" }),
           modelAdvice: ADVICE,
           localModels: (roleModels) =>
             findLocalModels({
@@ -233,7 +235,7 @@ describe("settings_questions and settings_answer with local servers", () => {
     ]);
     try {
       const ctx = {
-        ...context({ ui: false }),
+        ...context({ ui: "as-given" }),
         localModels: (roleModels: ReturnType<typeof readSettings>["role_models"]) =>
           findLocalModels({ roleModels, candidates: [{ name: "Ollama", url: stub.url }] }),
       };
@@ -361,7 +363,7 @@ describe("settings_questions and settings_answer with local servers", () => {
     try {
       let searches = 0;
       const ctx = {
-        ...context({ ui: false }),
+        ...context({ ui: "as-given" }),
         host: "host-no-srv",
         localModels: async () => {
           searches++;
