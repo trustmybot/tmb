@@ -508,7 +508,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks the value, 
 | `label` | The issue carries a label the user gave to it |
 | `all` | No other rule picked one session, so each one that fits is told |
 | `handed_over` | Another session handed it over |
-| `waits_for_other` | The change waits for a closed session, and this open one is told so |
+| `waits_for_other` | The sessions picked for the change are closed or were not told of it, and this open one is told so |
 | `counted` | One of many old items, told as one line that counts them |
 
 Owned by the code (`src/engine/record/values.ts`), which checks it when a row is written. NULL on the delivery of a message. The rules are in [COMMUNICATION.md](../architecture/COMMUNICATION.md#4-the-first-rule-that-matches-picks-who-hears).

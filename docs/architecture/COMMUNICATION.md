@@ -41,7 +41,7 @@ flowchart LR
 - **Edge case 2.** Sessions of two projects are open on one computer. Each hears only of its own project.
 - **Edge case 3.** Someone opens a session by hand in a task's or a review's worktree. It has no address either, whatever role the record gives it.
 
-**A session is open while its host is connected to tmb, or while it was active a short time ago.** A recorded end alone does not say it: a host that was killed never records one, and one host records an end after every turn.
+**A session is open while its host is connected to tmb, or while it was active a short time ago.** A recorded end alone does not say it: a host that was killed never records one, and one host records an end after every turn. Only an end by a clear does, as the host goes on under another session.
 
 - **Example.** A computer restarts with three sessions open. None of them recorded an end, and none counts as open.
 - **Edge case 1.** A session sits idle for an hour, still connected. It is open.
@@ -68,12 +68,14 @@ flowchart LR
 - **Example 2.** A second session called "Billing" opens, long after the first one closed. Its address is `billing-2`, and what waits for `billing` is not given to it.
 - **Edge case 1.** The user renames the session `tmb` to "Communication" in the host. `bro:tmb` and `bro:communication` both reach it.
 - **Edge case 2.** The user wants an address that another session has. tmb refuses, and names that session.
-- **Edge case 3.** The user clears a conversation, and the host goes on under a new session id. The new session gets an address of its own, the old one counts as closed, and what waited for it can be claimed. **Planned (trustmybot/tmb#1146):** where a host says which session a new one continues, the new one takes over the address, the labels, the unread messages and the claims. No host is known to say it yet.
-- **Edge case 4.** A host first shows a name it made up, and a title later. The address is made when it is first needed, so it rarely keeps the made-up one. If it does, the title still reaches the session.
+- **Edge case 3.** The user clears a conversation, and the host goes on under a new session id. The new session carries the old one on: in one write it takes over the address, the shown name, the labels, what was still to be told and the claims, and the old one's work counts as its own. The old one is closed. It carries on the one planner session of its host in the project that a clear ended in the last minute.
+- **Edge case 4.** Two sessions of one host are cleared in the same minute. Nothing says which new one belongs to which, so neither carries one on: each gets an address of its own, both old ones are closed, and what waited for them can be claimed.
+- **Edge case 5.** After a clear the tool server keeps the id it was started with. That id stands for the newest session in the chain, after several clears too, so what the session does with a tool is recorded as its own. An old session that the user resumes is itself again, without its address and labels.
+- **Edge case 6.** A host first shows a name it made up, and a title later. The address is made when it is first needed, so it rarely keeps the made-up one. If it does, the title still reaches the session.
 
 | Host | The name | What a cleared conversation continues |
 |---|---|---|
-| Claude Code | Its command `claude agents --json` lists each open session with its id, its name and whether it is at work | Not said: its session start says only that the conversation was cleared |
+| Claude Code | Its command `claude agents --json` lists each open session with its id, its name and whether it is at work | The session that ended by the clear just before: its session end and its session start both say that the conversation was cleared, and neither names the other session |
 | Codex | Its local server lists each session with its id, its title and its status, by the server's own schema. **Not tried,** so tmb names the session for now | **Unconfirmed** |
 | Antigravity | Its hooks give no name, so tmb names the session | **Unconfirmed** |
 
@@ -95,10 +97,12 @@ flowchart LR
 - **Example 3.** The user gave a session the project's `backend` label. A new issue with that label goes to that session.
 - **Edge case 1.** A closed session is doing the work, and an open one worked on it before. The open one gets it: rules 3 to 5 are read among the open sessions first.
 - **Edge case 2.** No open session fits rules 3 to 5, and a closed one did that work. The change waits for it, and each open session gets one line saying so, so one of them can claim it.
-- **Edge case 3.** No session is open. The change waits for the next one that opens, and the rules are read then.
-- **Edge case 4.** The rules picked the wrong session. It hands the change over ([section 6](#6-a-request-is-claimed-by-one-session)).
-- **Edge case 5.** A comment says "the Billing page is broken", and a session's address is `billing`. The name is not marked, so rule 2 does not match. A stranger's comment never matches it, marked or not, so nobody outside the project steers who is told.
-- **Edge case 6.** A session changed the label of forty issues. That is not work on them, so rule 4 does not count it.
+- **Edge case 3.** The sessions picked for a change are told nothing of it: each one closed, had it unread for 24 hours, or is on a host that raises no turn. The change is offered on, once: each other open session gets the line of edge case 2. A change that one of them was told of, or that a request holds, is not offered.
+- **Edge case 4.** A picked session returns to a change that others were offered. Its line says to claim the change first, as theirs do, so one session acts.
+- **Edge case 5.** No session is open. The change waits for the next one that opens, and the rules are read then.
+- **Edge case 6.** The rules picked the wrong session. It hands the change over ([section 6](#6-a-request-is-claimed-by-one-session)).
+- **Edge case 7.** A comment says "the Billing page is broken", and a session's address is `billing`. The name is not marked, so rule 2 does not match. A stranger's comment never matches it, marked or not, so nobody outside the project steers who is told.
+- **Edge case 8.** A session changed the label of forty issues. That is not work on them, so rule 4 does not count it.
 
 **The choice is made once, and kept as one delivery for each session it picked.** A session is told from its own unread deliveries, so one session hearing of a change takes nothing from another. If each session applied the rules at its own turn, their answers could differ, and a change could reach two sessions or none.
 
@@ -149,8 +153,8 @@ A session gets its messages at two moments:
 |---|---|---|
 | Claude Code | The prompt hook tmb already uses. The session's own inbox also takes a message between two tool calls: tried | The same inbox, which its docs open to scripts and hooks: they say an idle session starts a turn. **Not tried idle** |
 | Codex | The prompt hook tmb already uses | `codex queue`: tried, and answered in about a second while the host's local server had the session loaded. With no server running, the message is kept and wakes nothing |
-| Antigravity's app | **Not tried:** the hook it runs before each model call. It raises no prompt event, and the first turn after the app opens may have no tmb tools | **Not tried:** a program that a plugin runs beside the app may send a message to a conversation, by its docs. The plugin is the user's to install and turn on |
-| Antigravity's command line | **Not tried:** the same hook | No supported way is known: the message waits |
+| Antigravity's app | **Not tried:** the hook it runs before each model call. It raises no prompt event, so a session is told at its start. What comes later is offered to the open sessions on other hosts at once, and `session_message` with `list` shows it to this one. The first turn after the app opens may have no tmb tools | **Not tried:** a program that a plugin runs beside the app may send a message to a conversation, by its docs. The plugin is the user's to install and turn on |
+| Antigravity's command line | As in the app | No supported way is known: the message waits |
 
 - **Example, Planned (trustmybot/tmb#1146).** A request to a named session wakes it. A request to everyone wakes none while any open session is at work; when all are idle, it wakes the one that was active last.
 - **Edge case 1.** The host cannot wake a session. The message waits for its next turn, and the sender can see that it is still unread.

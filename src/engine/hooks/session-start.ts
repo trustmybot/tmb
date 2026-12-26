@@ -9,7 +9,7 @@ import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, f
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWork, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapSection, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, continueCleared, cutNote, fitted, frozenLine, hasWithheldTitle, joined, keepHostName, type ListSizes, listSizes, listsReads, markMessagesTold, markOutsideChangesTold, memoisedTipOf, type MessagesPlan, missingRequiredSection, oneLineText, openWork, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapSection, readMessages, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, signsOf, skippedGatesEnded, sliceToSize, STALLED_RUNS_MAX, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
@@ -216,12 +216,12 @@ export function sessionStartContext(
   texts: SessionStartTexts = { withRole: true },
   hostSessionId?: string,
   activity?: ActivityProbe,
-  main: Pick<MainSession, "folder" | "folderIsFallback" | "start" | "localSession"> & MainPrompt = {},
+  main: Pick<MainSession, "folder" | "folderIsFallback" | "start" | "localSession"> & MainPrompt & { cleared?: boolean } = {},
 ): string {
   const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, folderIsFallback: main.folderIsFallback, start: main.start, localSession: main.localSession }, { prompt: main.prompt, requestedModel: main.requestedModel });
   if (own !== null) return own;
   const effectiveTexts = main.localSession === undefined ? texts : { ...texts, model: main.localSession.model, local: true };
-  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity, connections: main.connections, sessionTitle: main.sessionTitle }).context(effectiveTexts);
+  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity, connections: main.connections, sessionTitle: main.sessionTitle, cleared: main.cleared === true }).context(effectiveTexts);
 }
 
 /** The feedback program's first-run section; never throws, as a session start must not fail. */
@@ -385,6 +385,8 @@ type SessionStartOptions = {
   readonly connections: ProjectConnections | undefined;
   /** The name the host shows for the session, when its input carries one. */
   readonly sessionTitle: string | undefined;
+  /** Whether a clear started the session. */
+  readonly cleared: boolean;
 };
 
 /**
@@ -583,12 +585,13 @@ class SessionStart {
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
   private recordStates(sizes: readonly ListSizes[], texts: SessionStartTexts): RecordStates {
-    const { projectDir, host, hostSessionId, launchFolder, activity, connections, sessionTitle } = this.options;
+    const { projectDir, host, hostSessionId, launchFolder, activity, connections, sessionTitle, cleared } = this.options;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return { states: [opened.error.failure === "missing" ? "" : unopenedLine(opened.error)] };
     try {
       const session = startedSession(opened.store, host, hostSessionId, launchFolder);
       this.openedSession = session;
+      if (session !== null && cleared) continueCleared(opened.store, session);
       if (session !== null) keepHostName(opened.store, opened.store.getSession(session), sessionTitle ?? "");
       tidyClosedTasks(opened.store, projectDir, this.writeMarkers);
       const ended = endedPullRequests(opened.store, projectDir, host, session);

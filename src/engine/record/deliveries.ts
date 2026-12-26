@@ -1,6 +1,7 @@
 // What each planner session is to be told of (trustmybot/tmb#1146): one row per session and event, for the news by the rule that chose
 // the session, for a message by the message. Like sync_state it is not folded from events, as being told is no change to the work: a
 // rebuild leaves the rows as they are. Who is to be told is decided elsewhere; this file only keeps the rows.
+import { PLANNER_ROLE } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { assertOneOf, DELIVERY_RULES, type DeliveryRule } from "./values.ts";
 
@@ -45,6 +46,22 @@ export class DeliveryRepository {
   /** What the session was not told of yet, in the order of the events. */
   untold(sessionId: string): Delivery[] {
     return (this.log.db.query("SELECT * FROM deliveries WHERE session_id = ? AND told_at IS NULL ORDER BY event_id").all(sessionId) as DeliveryRow[]).map(toDelivery);
+  }
+
+  /**
+   * The news that no session was told of, that was not offered on yet and that no request holds, as the deliveries of the sessions picked for it.
+   * It starts from the untold deliveries, so the ones told, which only grow in number, cost nothing.
+   */
+  notOffered(): Delivery[] {
+    const settled = `SELECT 1 FROM deliveries other WHERE other.session_id IN (SELECT id FROM sessions WHERE role = '${PLANNER_ROLE}') AND other.event_id = picked.event_id AND (other.told_at IS NOT NULL OR other.rule = 'waits_for_other')`;
+    const claimed = "SELECT 1 FROM messages WHERE about_event = picked.event_id AND state NOT IN ('canceled', 'rejected', 'failed')";
+    const rows = this.log.db.query(`SELECT * FROM deliveries picked WHERE told_at IS NULL AND rule IS NOT NULL AND rule <> 'waits_for_other' AND NOT EXISTS (${claimed}) AND NOT EXISTS (${settled}) ORDER BY event_id, session_id`).all();
+    return (rows as DeliveryRow[]).map(toDelivery);
+  }
+
+  /** Gives what one session was not told of yet to another, but for what that one has already. */
+  moveUntold(fromId: string, toId: string): void {
+    this.log.write(() => this.log.db.query("UPDATE OR IGNORE deliveries SET session_id = ? WHERE session_id = ? AND told_at IS NULL").run(toId, fromId));
   }
 
   /** Marks the session as told of these events now; one it was told of before keeps its time. */

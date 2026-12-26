@@ -23,6 +23,8 @@ const STARTED_IN_TASK = "started_in_task";
 const STARTED_IN_REVIEW = "started_in_review";
 /** The sessions that started in a task's or a review's worktree: no planner's, whatever role their row holds. */
 const STARTED_IN_A_WORKTREE = `EXISTS (SELECT 1 FROM events WHERE events.record_id = sessions.id AND events.type = 'created' AND coalesce(json_extract(events.data, '$.${STARTED_IN_TASK}'), json_extract(events.data, '$.${STARTED_IN_REVIEW}')) IS NOT NULL)`;
+/** The key of a session's updated event that says why its host ended it, given only for a clear, which carries the session on under a new id. */
+const END_REASON = "end_reason";
 /** The sessions that are a planner's own. */
 const IS_PLANNERS = `role = '${PLANNER_ROLE}' AND NOT ${STARTED_IN_A_WORKTREE}`;
 
@@ -180,6 +182,12 @@ function legacyCodexBaseline(previous: ModelUsage[] | null, measured: ModelUsage
   }).filter((usage) => TOKEN_COUNTS.some((key) => usage[key] > 0));
 }
 
+/** The session that carries on the one with this id now: the newest of those that took over from it, one after another, each after a clear; itself when none did, or once it was resumed. */
+export function newestInChain(log: EventLog, id: string): string {
+  const next = log.db.query("SELECT next.id FROM sessions ended JOIN sessions next ON next.continues_id = ended.id WHERE ended.id = ? AND ended.ended_at IS NOT NULL").get(id) as { id: string } | null;
+  return next === null ? id : newestInChain(log, next.id);
+}
+
 export class SessionRepository {
   constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
 
@@ -210,9 +218,9 @@ export class SessionRepository {
 
   /**
    * Record a cumulative reading with its amount, and optionally end the session under the same write lock;
-   * with "again", an ended session's end moves to now.
+   * with "again", an ended session's end moves to now, and with "clear" its event says that a clear ended it.
    */
-  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" = false): boolean {
+  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end: boolean | "again" | "clear" = false): boolean {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
       if (held === null || (!end && held.endedAt !== null)) return false;
@@ -225,7 +233,7 @@ export class SessionRepository {
       const ending = end === "again" || (end && held.endedAt === null);
       if (!ending && merged.delta.length === 0 && baseline === null) return false;
       this.log.update(sessionActor(held), "session", held.id, {
-        ...(ending ? { ended_at: nowIso() } : {}),
+        ...(ending ? { ended_at: nowIso(), ...(end === "clear" ? { [END_REASON]: end } : {}) } : {}),
         ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost, amount: this.prices.amountFor(merged.cost, held.provider) } : {}),
         ...(merged.delta.length > 0 ? { usage_delta: merged.delta } : {}),
       });
@@ -233,9 +241,9 @@ export class SessionRepository {
     });
   }
 
-  /** End a known session, preserving the last measured cost if no reading is available. */
-  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
-    return this.recordUsage(host, hostSessionId, cost, true);
+  /** End a known session, by a clear when `cleared` says so, preserving the last measured cost if no reading is available. */
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null, cleared = false): boolean {
+    return this.recordUsage(host, hostSessionId, cost, cleared ? "clear" : true);
   }
 
   /**
@@ -330,6 +338,16 @@ export class SessionRepository {
       if (held.continuesId !== null) throw new Error(`session ${id} continues session ${held.continuesId} already, so it cannot continue ${continuesId}`);
       this.log.update(actor, "session", id, { continues_id: continuesId });
     });
+  }
+
+  newestOf(id: string): string {
+    return newestInChain(this.log, id);
+  }
+
+  /** The sessions whose last end was a clear and that nobody resumed, continued or not. */
+  endedByClear(): Session[] {
+    const reason = `SELECT json_extract(data, '$.${END_REASON}') FROM events WHERE record_id = sessions.id AND json_extract(data, '$.ended_at') IS NOT NULL ORDER BY id DESC LIMIT 1`;
+    return (this.log.db.query(`SELECT * FROM sessions WHERE ended_at IS NOT NULL AND (${reason}) = 'clear' ORDER BY id`).all() as SessionRow[]).map(toSession);
   }
 
   /** The session with this record id; null when the record has none. */

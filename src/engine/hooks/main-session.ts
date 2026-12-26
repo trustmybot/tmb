@@ -296,9 +296,9 @@ export function mainAgentStop(session: MainSession, read: () => SessionReading):
  * A session's end: its `sessions` row ends, with its own tokens unless it claimed a run, which then ends
  * with them. A reviewer host's session that ends before its verdict ends its run with none, under that
  * session; one that claimed a run has no such run, and one that started in a task's or a review's worktree only the
- * one its own feature_brief opened. Never throws.
+ * one its own feature_brief opened. `cleared` says that a clear ended it. Never throws.
  */
-export function mainSessionEnd(session: MainSession & { host: string }, reading: SessionReading): void {
+export function mainSessionEnd(session: MainSession & { host: string }, reading: SessionReading, cleared = false): void {
   const { projectDir, host, hostSessionId } = session;
   mainAgentStop(session, () => reading);
   onRecord(projectDir, undefined, (store) => {
@@ -314,6 +314,6 @@ export function mainSessionEnd(session: MainSession & { host: string }, reading:
     }
     saveProvider(store, session, localProviderOf(reading.provider, session.localSession));
     // The session stays without an end when this fails, which a later start or resume of it clears.
-    if (hostSessionId !== undefined) store.endSession(host, hostSessionId, claimed ? null : localCostOf(reading.cost, session.localSession));
+    if (hostSessionId !== undefined) store.endSession(host, hostSessionId, claimed ? null : localCostOf(reading.cost, session.localSession), cleared);
   });
 }

@@ -1,6 +1,6 @@
 // The one word each planner session is written by (docs/architecture/COMMUNICATION.md, section 3): made once, when it is first needed,
 // from the name its host shows, and changed by the user alone. A worker's or a reviewer's session has none.
-import { HandlerError, runningName } from "../platform/index.ts";
+import { HandlerError, MINUTE_MS, runningName } from "../platform/index.ts";
 import { type Actor, HUMAN, type Session, type Store } from "../record/index.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 
@@ -24,8 +24,9 @@ export const oneWordName = (name: string): string =>
 /** `word` cut to `max` characters, with no hyphen left at its end. */
 const cutTo = (word: string, max: number): string => Array.from(word).slice(0, max).join("").replace(/-$/, "");
 
-/** The session's address, made now when it has none; null for a session that is no planner's. */
-export function addressOf(store: Store, sessionId: string): string | null {
+/** The address of the session, or of the one that carries it on after a clear, made now when it has none; null for a session that is no planner's. */
+export function addressOf(store: Store, id: string): string | null {
+  const sessionId = store.sessions.newestOf(id);
   const held = store.getSession(sessionId);
   if (held === null || held.name !== null) return held?.name ?? null;
   return store.transaction(() => {
@@ -39,6 +40,30 @@ export function addressOf(store: Store, sessionId: string): string | null {
     for (let n = 2; used.has(address); n += 1) address = `${cutTo(word, ADDRESS_MAX - `-${n}`.length)}-${n}`;
     store.sessions.setName(TMB, sessionId, address, fromHost === "" ? "tmb" : "host");
     return address;
+  });
+}
+
+/** How long after a clear ended a session the one that the same clear started may come. */
+export const CLEAR_WITHIN_MS = MINUTE_MS;
+
+/**
+ * Has the planner session `id`, which a clear started, carry on the one of its host in this project that a clear just ended: it takes over the address, the shown
+ * name, the labels and what is still to be told, and the claims and the work follow the link. Several such sessions could each be the one, so it carries on none.
+ */
+export function continueCleared(store: Store, id: string): void {
+  store.transaction(() => {
+    const session = store.getSession(id);
+    if (session === null || session.continuesId !== null || !store.sessions.isPlannerSession(id)) return;
+    const since = new Date(Date.now() - CLEAR_WITHIN_MS).toISOString();
+    const cleared = store.sessions.endedByClear().filter((ended) => ended.host === session.host && ended.endedAt! >= since && store.sessions.newestOf(ended.id) === ended.id && store.sessions.isPlannerSession(ended.id));
+    const [from] = cleared;
+    if (from === undefined || cleared.length > 1) return;
+    if (from.name !== null) store.sessions.moveName(TMB, from.id, id);
+    if (from.hostName !== null) store.sessions.setHostName(TMB, id, from.hostName);
+    store.setSessionAreas(TMB, id, from.areas);
+    store.setSessionAreas(TMB, from.id, []);
+    store.deliveries.moveUntold(from.id, id);
+    store.sessions.setContinues(TMB, id, from.id);
   });
 }
 

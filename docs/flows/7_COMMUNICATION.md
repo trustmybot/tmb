@@ -23,8 +23,9 @@ flowchart TD
     W --> B
     B -- yes --> C{"Whom do the rules pick? Asked once"}
     C -- "one open session" --> D["It is told at its next turn"]
-    C -- "a closed session" --> E["It waits, and each open session gets one line saying so"]
+    C -- "only sessions that are closed or hear nothing at a turn" --> E["It waits, and each open session gets one line saying so"]
     C -- "nobody, or several" --> F["Each of them gets one line"]
+    D -. "it closes, or 24 hours pass, before it is told" .-> E
     E --> G["The first to claim it acts"]
     F --> G
     D --> H{"Is it that session's work?"}
@@ -38,8 +39,11 @@ flowchart TD
 - **Example 2.** The same mention lands on an issue that nobody has worked on. Every open session gets one line, one claims it, and the others see its name beside it.
 - **Edge case 1.** The session that should hear is idle. A change never wakes it: it is told at its next turn.
 - **Edge case 2.** The closed session opens again before anyone claimed the change. It is told at its session start, and claims the change before it acts, as any session would. The others hear of the claim.
-- **Edge case 3.** The session hands the change to a name that no session has. The handover is refused and names the open sessions.
-- **Edge case 4.** Two computers sync one GitHub account. Each picks a session of its own, so both may act. Give each computer an [account](../architecture/CONFIG.md#account) of its own.
+- **Edge case 3.** The session is open when the change comes and closes before its next turn. When another session next asks for its news, the change is offered to each open one, once.
+- **Edge case 4.** The user clears the conversation of the session that should hear. The session that the clear starts is told, under the same address.
+- **Edge case 5.** The session that should hear is on Antigravity, which raises no turn. The other open sessions get their line at once. With no other session open, `session_message` with `list` shows the change.
+- **Edge case 6.** The session hands the change to a name that no session has. The handover is refused and names the open sessions.
+- **Edge case 7.** Two computers sync one GitHub account. Each picks a session of its own, so both may act. Give each computer an [account](../architecture/CONFIG.md#account) of its own.
 
 ## A notice to every session
 

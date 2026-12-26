@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { type ActAnswer, listSessions, MESSAGE_TEXT_MAX, messageActs, NOT_THE_USER, readMessages, renameSession, routeOutsideChanges, type SessionNames, takeMessages, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
+import { type ActAnswer, listSessions, MESSAGE_TEXT_MAX, messageActs, NOT_THE_USER, markMessagesTold, readMessages, renameSession, routeOutsideChanges, type SessionNames, takeMessages, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
+import { POST_RULES } from "../../../../src/engine/session/outside-changes.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -102,6 +103,25 @@ describe("requests", () => {
     expect(told(c)).toEqual([expect.stringContaining("beta holds it")]);
   });
 
+  test("one that another session claimed and completed while its text was read is told as completed, and by whom", () => {
+    const { id } = acts(a).request("Who can review this?");
+    const read = readMessages(store, c).fit();
+    acts(b).claim({ message: id });
+    acts(b).answer(id, "Reviewed");
+    markMessagesTold(store, c, read.told);
+    expect(told(c)).toEqual([expect.stringMatching(new RegExp(`^- beta completed request ${id} \\("Who can review this\\?"\\), at \\S+\\.$`))]);
+  });
+
+  test("the answer of an act carries the rules of a list where it shows another session's text, and none on the caller's own", () => {
+    const sent = acts(a).request("Run the tests", "beta");
+    expect(sent.note).toBeUndefined();
+    expect(acts(b).handOver({ message: sent.id }, "gamma").note).toBe(NOT_THE_USER);
+    expect(acts(c).claim({ message: sent.id }).note).toBe(NOT_THE_USER);
+    expect(acts(c).end(sent.id, "No time").note).toBe(NOT_THE_USER);
+    connected = ["a", "b"];
+    expect(acts(b).handOver({ message: acts(a).request("Again", "beta").id }, "gamma").note).toBe(`gamma is not open: this waits in the record until that session opens again. ${NOT_THE_USER}`);
+  });
+
   test("a gone holder's claim is taken over by the same action; a quiet but open holder's is not", () => {
     const { id } = acts(a).request("Who can review this?");
     told(b);
@@ -194,7 +214,7 @@ describe("outside changes", () => {
     expect(line).toContain(`session_message claim with change ${change}`);
     news(c);
     const claimed = acts(b).claim({ change });
-    expect(claimed).toMatchObject({ state: "working", held_by: "beta", change: { id: change } });
+    expect(claimed).toMatchObject({ state: "working", held_by: "beta", change: { id: change }, note: `${NOT_THE_USER} ${POST_RULES}` });
     expect(line).toContain(claimed.change!.line.slice(0, 60));
     expect(() => acts(c).claim({ change })).toThrow("claimed by beta");
     expect(told(c)).toEqual([expect.stringContaining(`beta claimed request ${claimed.id} (the change ${change})`)]);

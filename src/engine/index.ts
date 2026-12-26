@@ -23,16 +23,17 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
  * the session start by a host that has no event for it: a session's first prompt that opens with a start line
  * makes it a worker's or a reviewer's (trustmybot/tmb#802). `start` is the role tmb itself started the host for, whose
  * line wins over the prompt's. `main-agent-stop` is the end of the main agent's
- * turn, which ends that run; `read` is called only when there is one.
+ * turn, which ends that run; `read` is called only when there is one. `cleared` says that the user cleared the conversation,
+ * which ended the one session and started the other in its place.
  */
 export type EngineEvent =
-  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart; localSession?: LocalSession }
+  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; texts?: SessionStartTexts; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; prompt?: string; requestedModel?: string; start?: RoleStart; localSession?: LocalSession; cleared?: boolean }
   | { type: "session-role"; projectDir: string; host?: string; hostSessionId?: string; folder?: string; start?: RoleStart }
   | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null; folder?: string; prompt?: string; requestedModel?: string; runner?: string; provider?: string | null; start?: RoleStart; localSession?: LocalSession; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit }
   | { type: "main-agent-stop"; projectDir: string; host: string; hostSessionId?: string; read: () => SessionReading }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null; idle?: boolean; localSession?: LocalSession }
   | { type: "session-in-use"; projectDir: string; host: string; hostSessionId?: string }
-  | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string; localSession?: LocalSession } & Partial<SessionReading>);
+  | ({ type: "session-end"; projectDir: string; host: string; hostSessionId?: string; localSession?: LocalSession; cleared?: boolean } & Partial<SessionReading>);
 
 export type EngineAnswer = { context: string };
 
@@ -54,7 +55,7 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
       sessionInUse(event);
       return { context: "" };
     case "session-end":
-      mainSessionEnd(event, { ...event, cost: event.cost ?? null });
+      mainSessionEnd(event, { ...event, cost: event.cost ?? null }, event.cleared);
       return { context: "" };
   }
 }
@@ -116,7 +117,7 @@ export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo,
 export { detectChecks } from "./gates/index.ts";
 export { parseRoleModel, roleModelText, settingLines } from "./workspace/index.ts";
 export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, type LabelListInForce, labelsInForce, listsInForce, type ListsInForce, unreadLists, type ListName, FROM_REMOTE } from "./workspace/index.ts";
-export { type HostModelRules, hostTakesServer, isAnotherModel, registerHostModels, registerHostName } from "./workspace/index.ts";
+export { type HostModelRules, hostTakesServer, isAnotherModel, registerHostModels, registerHostName, registerNewsAtStartOnly } from "./workspace/index.ts";
 export { accountTeams, keepTeams, TEAMS_ROW, teamsReadDue, teamsReadFailed } from "./workspace/index.ts";
 export { LISTS_EVERY_MS, listRepos, listsReadDue, listsReadFailed, listsSource, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW } from "./workspace/index.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./workspace/index.ts";

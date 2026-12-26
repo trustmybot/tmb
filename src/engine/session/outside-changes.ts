@@ -575,16 +575,18 @@ function claimOf(store: Store, own: Delivery, isShared: boolean): string {
   return request.state === "submitted" ? `; handed to ${name}` : `; ${name} claimed it${request.state === "completed" ? " and finished" : ""}`;
 }
 
-/** What ends the line of a change that `own` delivers: its claim, and how many other sessions the same rule gave it to, or the closed session it waits for; nothing for a change this session alone hears of. */
+/** What ends the line of a change that `own` delivers: its claim, and how many other sessions the same rule gave it to, or, for one it was offered on to, the sessions picked for it; nothing for a change this session alone hears of. */
 function sharedWith(store: Store, own: Delivery, all: readonly Delivery[]): string {
   if (own.rule === "waits_for_other") {
-    const waited = all.find(({ rule }) => rule === "doing" || rule === "worked" || rule === "named");
-    const name = waited === undefined ? null : (addressOf(store, waited.sessionId) ?? waited.sessionId);
-    return `${claimOf(store, own, true)}${name === null ? "" : `; it waits for session ${quoted(name)}, closed when this came`}`;
+    const picked = all.filter(({ rule }) => rule !== "waits_for_other");
+    const told = picked.filter(({ toldAt }) => toldAt !== null);
+    const named = (told.length > 0 ? told : picked).map(({ sessionId }) => quoted(addressOf(store, sessionId) ?? sessionId)).join(", ");
+    return `${claimOf(store, own, true)}${named === "" ? "" : told.length > 0 ? `; session ${named} was told of it too` : `; it waits for session ${named}, not told of it yet`}`;
   }
   const others = all.filter(({ rule, sessionId }) => rule === own.rule && sessionId !== own.sessionId).length;
   const isShared = others > 0 && own.rule !== "handed_over";
-  return `${claimOf(store, own, isShared || own.rule === "all")}${isShared ? `; also told to ${others} other session${others === 1 ? "" : "s"}` : ""}`;
+  const isOffered = all.some(({ rule }) => rule === "waits_for_other");
+  return `${claimOf(store, own, isShared || isOffered || own.rule === "all")}${isShared ? `; also told to ${others} other session${others === 1 ? "" : "s"}` : ""}`;
 }
 
 /** One read of a session's outside changes, fitted to any budget without marking them told yet. */

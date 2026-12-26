@@ -120,6 +120,8 @@ export interface HostAdapter {
   /** The program the Human runs to start the host in a project, such as `claude`. */
   readonly command: string;
   readonly limits: HostLimits;
+  /** The host raises no event before a turn, so a planner's session is told its news at its start and never at a turn; absent when each turn tells it. */
+  readonly newsAtStartOnly?: true;
   /** How long a session-start text may be; absent when the host states no cap. */
   readonly sessionText?: SessionTextLimit;
   /**

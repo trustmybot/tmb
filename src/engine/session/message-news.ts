@@ -43,7 +43,12 @@ class Lines {
 
   private name(session: string | null): string {
     if (session === null) return "every session";
-    return session === this.reader ? "you" : (addressOf(this.store, session) ?? session);
+    return this.isReader(session) ? "you" : (addressOf(this.store, session) ?? session);
+  }
+
+  /** Whether an event's session is the reader, or one that the reader carries on. */
+  private isReader(session: unknown): boolean {
+    return typeof session === "string" && this.store.sessions.newestOf(session) === this.reader;
   }
 
   /** The message by its id, with the start of its text or the change it is about. */
@@ -77,7 +82,7 @@ class Lines {
         return full(`Answer ${message.id} from ${by} to ${this.subject(request)}: ${JSON.stringify(message.body)}${isDone ? ". The request is completed" : ""}`);
       }
       if (event.data.state === "working") return plain(`${by} claimed ${this.subject(message)}, so leave it to that session`);
-      if (message.aboutEvent !== null && event.data.to_session !== this.reader) return plain(`${by} handed over ${this.subject(message)} to ${this.name(String(event.data.to_session))}`);
+      if (message.aboutEvent !== null && !this.isReader(event.data.to_session)) return plain(`${by} handed over ${this.subject(message)} to ${this.name(String(event.data.to_session))}`);
       return full(`Request ${message.id} from ${by} to ${this.name(message.toSession)}${this.asked(message)}${this.standing(message)}`);
     }
     const why = typeof event.data.why === "string" ? `: ${JSON.stringify(event.data.why)}` : "";
@@ -91,12 +96,14 @@ class Lines {
         return plain(`${by} could not do ${this.subject(message)}${why}${again}`);
       case "rejected":
         return plain(`${by} declined ${this.subject(message)}${why}${again}`);
+      case "completed":
+        return plain(`${by} completed ${this.subject(message)}`);
       case "working":
         return plain(`${by} claimed ${this.subject(message)}`);
     }
     const target = String(event.data.held_by ?? event.data.to_session);
     if (target === sessionOfActor(event.actor)) return plain(`${by} took over ${this.subject(message)}, as the session that held it is not open`);
-    if (target !== this.reader) return plain(`${by} handed over ${this.subject(message)} to ${this.name(target)}`);
+    if (!this.isReader(target)) return plain(`${by} handed over ${this.subject(message)} to ${this.name(target)}`);
     return full(`${by} handed you request ${message.id}${this.asked(message)}${this.standing(message)}`);
   }
 }

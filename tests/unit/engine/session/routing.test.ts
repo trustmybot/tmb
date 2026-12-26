@@ -273,9 +273,9 @@ describe("waiting", () => {
     store.sessions.setName(PLANNER, b, "billing", "user");
     connected = ["a", "c"];
     note(id);
-    for (const open of [a, c]) expect(lines(ask(open))).toEqual([expect.stringMatching(/"Look at this".*; it waits for session "billing", closed when this came$/)]);
+    for (const open of [a, c]) expect(lines(ask(open))).toEqual([expect.stringMatching(/"Look at this".*; it waits for session "billing", not told of it yet$/)]);
     connected = ["a", "b", "c"];
-    expect(lines(ask(b))).toEqual([expect.stringMatching(/"Look at this", by the user at \S+$/)]);
+    expect(lines(ask(b))).toEqual([expect.stringMatching(/"Look at this", by the user at \S+; claim it before you act on it: session_message claim with change \w+$/)]);
     expect([a, b, c].map((each) => ask(each))).toEqual(["", "", ""]);
   });
 

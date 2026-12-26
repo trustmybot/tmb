@@ -46,14 +46,17 @@ const isRunning = (run: RunSigns, now: number): boolean => !run.stalled && (run.
  * lease names is live by the record only where a lease could not have named it: its host's servers name none, a running
  * server of the project names none, or `connections` is not given. That rule: a run still running under it, an event of its
  * own or of one of its runs in the last QUIET_AFTER_MS, the engine's one window for a session still in use, or its host
- * showing it active in that window.
+ * showing it active in that window. A lease stands for the session that carries on the one it names, and one that a clear ended is
+ * not live, as its host goes on under another id.
  */
 export function sessionLiveness(store: Store, runs: readonly SessionRun[], now: Date, source?: ActivitySource, connections?: Connections | null): (session: { id: string; host: string; last_event_at: string }) => LiveSignal | null {
   const under = Map.groupBy(runs, (run) => run.session_id);
   const isRecent = (at: string) => now.getTime() - Date.parse(at) < QUIET_AFTER_MS;
-  const connected = new Set((connections?.sessions ?? []).flatMap(({ host, hostSessionId }) => store.sessionOf(host, hostSessionId)?.id ?? []));
+  const connected = new Set((connections?.sessions ?? []).flatMap(({ host, hostSessionId }) => store.sessionOf(host, hostSessionId)?.id ?? []).map((id) => store.sessions.newestOf(id)));
+  const cleared = new Set(store.sessions.endedByClear().map(({ id }) => id));
   const leaseTells = (host: string) => connections != null && !connections.unnamed && connections.namingHosts.includes(host);
   return (session) => {
+    if (cleared.has(session.id)) return null;
     if (connected.has(session.id)) return "connection";
     if (leaseTells(session.host)) return null;
     const own = under.get(session.id) ?? [];

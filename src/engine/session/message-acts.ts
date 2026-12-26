@@ -4,9 +4,12 @@
 import { HandlerError } from "../platform/index.ts";
 import { type Actor, type Message, type MessageState, PLANNER_ROLE, type Session, sessionOfActor, type Store } from "../record/index.ts";
 import { addressOf, type ListedSession, listSessions, oneWordName, readHostNames, type SessionNames } from "./addresses.ts";
-import { changeLines, POST_RULES } from "./outside-changes.ts";
+import { changeLines, POST_RULES, takeOutsideChanges } from "./outside-changes.ts";
 import { NOT_THE_USER } from "./message-news.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
+import { takePendingNews } from "./pending-news.ts";
+import { routeOutsideChanges } from "./routing.ts";
+import { hearsAtTurns } from "../workspace/index.ts";
 
 /** The most characters of a message's text: with its section's head it fits the text a host takes in one turn. */
 export const MESSAGE_TEXT_MAX = 4_000;
@@ -31,12 +34,13 @@ export type ShownMessage = {
   read_by: string[];
   unread_by: string[];
 };
-/** What an act answers: the message as it is now, and what the caller should know of who it is for. */
+/** What an act answers: the message as it is now, and what the caller should know of who it is for and of words that are not its own. */
 export type ActAnswer = ShownMessage & { note?: string };
 /** One change to a message after it was sent. */
 type Step = { at: string; by: string; state?: unknown; held_by?: string; to?: string; why?: unknown };
 export type ThreadAnswer = { note: string; messages: (ShownMessage & { steps: Step[] })[] };
-export type ListAnswer = { note: string; sessions: ListedSession[]; notices: ShownMessage[]; requests: (ShownMessage & { yours: "holds" | "sent" | "may_claim" })[] };
+/** `changes` is what changed outside this chat, for a session whose host tells it nothing at a turn. */
+export type ListAnswer = { note: string; changes?: string; sessions: ListedSession[]; notices: ShownMessage[]; requests: (ShownMessage & { yours: "holds" | "sent" | "may_claim" })[] };
 /** What a claim or a handover names: a request, or an outside change by its event. */
 export type Named = { message: string } | { change: string };
 
@@ -72,13 +76,22 @@ export class MessageActs {
       });
       const notices = this.store.messages.activeNotices();
       const shown = this.shownAll([...notices, ...requests.map(({ request }) => request)], isOpen);
+      const changes = this.takeChanges();
       return {
         note: this.noteFor(requests.map(({ request }) => request)),
+        ...(changes === "" ? {} : { changes }),
         sessions,
         notices: shown.slice(0, notices.length),
         requests: shown.slice(notices.length).map((request, at) => ({ yours: requests[at]!.yours, ...request })),
       };
     });
+  }
+
+  /** What changed outside the chat and this session was not told of, now marked told; empty where the host tells it at each turn. */
+  private takeChanges(): string {
+    if (hearsAtTurns(this.store.getSession(this.me)!.host)) return "";
+    routeOutsideChanges(this.store, this.me, this.signs);
+    return [takePendingNews(this.store, this.me, false), takeOutsideChanges(this.store, this.me)].filter((text) => text !== "").join("\n\n");
   }
 
   /** Every message of the thread that `id` is in, oldest first, each with its steps. */
@@ -219,8 +232,13 @@ export class MessageActs {
       addressOf(this.store, this.me);
       const { message, waitsFor } = work();
       const isOpen = this.openNow();
-      const [shown] = this.shownAll([this.store.messages.get(message.id)!], isOpen);
-      return waitsFor === undefined || isOpen(waitsFor) ? shown! : { ...shown!, note: `${this.name(waitsFor)} is not open: this waits in the record until that session opens again` };
+      const now = this.store.messages.get(message.id)!;
+      const notes = [
+        ...(waitsFor === undefined || isOpen(waitsFor) ? [] : [`${this.name(waitsFor)} is not open: this waits in the record until that session opens again.`]),
+        // The caller's own text needs no rule.
+        ...(now.fromSession === this.me && now.aboutEvent === null ? [] : [this.noteFor([now])]),
+      ];
+      return { ...this.shownAll([now], isOpen)[0]!, ...(notes.length === 0 ? {} : { note: notes.join(" ") }) };
     });
   }
 
@@ -259,7 +277,7 @@ export class MessageActs {
   }
 
   private wasToldOfChange(change: string): boolean {
-    return this.store.deliveries.ofEvents([change]).some(({ sessionId, rule, toldAt }) => sessionId === this.me && rule !== null && toldAt !== null);
+    return this.store.deliveries.ofEvents([change]).some(({ sessionId, rule, toldAt }) => this.store.sessions.newestOf(sessionId) === this.me && rule !== null && toldAt !== null);
   }
 
   private mayClaim({ state, heldBy, toSession, fromSession, aboutEvent }: Message, isOpen: (session: string) => boolean): boolean {
@@ -295,7 +313,12 @@ export class MessageActs {
   private knowing({ id, aboutEvent }: Message): string[] {
     const { deliveries } = this.store;
     const told = [...deliveries.ofMessage(id), ...(aboutEvent === null ? [] : deliveries.ofEvents([aboutEvent]))].filter(({ toldAt }) => toldAt !== null);
-    return unique([...told.map(({ sessionId }) => sessionId), ...this.store.history(id).map(({ actor }) => sessionOfActor(actor))]);
+    return this.sessionsNow([...told, ...this.store.history(id).map(({ actor }) => ({ sessionId: sessionOfActor(actor) }))]);
+  }
+
+  /** The sessions these name, each once, or those that carry them on after a clear. */
+  private sessionsNow(named: readonly { sessionId: string | null }[]): string[] {
+    return unique(named.map(({ sessionId }) => sessionId && this.store.sessions.newestOf(sessionId)));
   }
 
   /** Delivers the message's newest act to these sessions, but for the one that made it. */
@@ -318,8 +341,8 @@ export class MessageActs {
     const lines = changeLines(this.store, unique(messages.map(({ aboutEvent }) => aboutEvent)));
     return messages.map((message) => {
       const deliveries = this.store.deliveries.ofMessage(message.id);
-      const read = unique(deliveries.map(({ sessionId, toldAt }) => (toldAt === null ? null : sessionId)));
-      const unread = unique(deliveries.map(({ sessionId }) => sessionId)).filter((session) => !read.includes(session));
+      const read = this.sessionsNow(deliveries.filter(({ toldAt }) => toldAt !== null));
+      const unread = this.sessionsNow(deliveries).filter((session) => !read.includes(session));
       return {
         id: message.id,
         thread: message.threadId,

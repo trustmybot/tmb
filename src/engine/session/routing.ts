@@ -2,7 +2,8 @@
 // matches decides, and the choice is kept as one delivery for each session. The rules are in
 // docs/architecture/COMMUNICATION.md, section 4. outside-changes.ts says what is news, and tells a session what was delivered to it.
 import type { DeliveryRule, NewDelivery, Session, SessionWork, Store, StoredEvent, WorkItem } from "../record/index.ts";
-import type { LoginsByRepo, Settings } from "../workspace/index.ts";
+import { DAY_MS } from "../platform/index.ts";
+import { hearsAtTurns, type LoginsByRepo, type Settings } from "../workspace/index.ts";
 import { oneWordName } from "./addresses.ts";
 import { inAreas, labelReader } from "./areas.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
@@ -144,12 +145,19 @@ class Router {
  * and keeps their deliveries. One write transaction reads the changes and moves the position, so two sessions that ask at once route each
  * change once. Nothing for a session the record has no id of, or one that is no planner's: the changes wait for the next that asks. The
  * first time in a record nothing old is routed but what became of the user's changes, and one an older tmb told from goes on where that one stopped.
+ * Then the changes that none of the sessions picked for them can be counted on to hear of are offered to the others.
  */
 export function routeOutsideChanges(store: Store, asking: string | null, signs: SessionSigns = {}): void {
   if (asking === null) return;
   const routed = store.routedThrough();
-  if (routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed) return;
+  const isRouted = routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed;
+  if (isRouted && store.deliveries.notOffered().length === 0) return;
   if (!store.sessions.isPlannerSession(asking)) return;
+  if (!isRouted) routeNew(store, asking, signs);
+  offerOn(store, asking, signs);
+}
+
+function routeNew(store: Store, asking: string, signs: SessionSigns): void {
   store.transaction(() => {
     const newest = store.newestEventId() ?? BEFORE_ANY_EVENT;
     // Read again inside the transaction: another session may have routed since.
@@ -165,5 +173,33 @@ export function routeOutsideChanges(store: Store, asking: string | null, signs: 
       for (const { event } of old) store.deliveries.add(event.id, counted);
     }
     store.setRoutedThrough(newest);
+  });
+}
+
+/** How long an open session may leave a change untold before the others are offered it. */
+export const OFFER_ON_AFTER_MS = DAY_MS;
+
+/** Offers each stranded change to the open sessions, once; most asks find none and take no write lock. */
+function offerOn(store: Store, asking: string, signs: SessionSigns): void {
+  if (stranded(store, asking, signs).length === 0) return;
+  store.transaction(() => {
+    // Read again inside the transaction: another session may have offered them since.
+    for (const { eventId, to } of stranded(store, asking, signs)) store.deliveries.add(eventId, to.map((sessionId) => ({ sessionId, rule: "waits_for_other" })));
+  });
+}
+
+/**
+ * The changes that every session picked for them leaves untold: each is closed, is on a host that tells it nothing at a turn, or had OFFER_ON_AFTER_MS to hear of it.
+ * The one asking is told now. `to` are the open sessions without a delivery, the one asking among them.
+ */
+function stranded(store: Store, asking: string, signs: SessionSigns): { eventId: string; to: string[] }[] {
+  const waiting = Map.groupBy(store.deliveries.notOffered(), ({ eventId }) => eventId);
+  if (waiting.size === 0) return [];
+  const { open } = plannerSessionsNow(store, asking, signs);
+  const hearing = new Set(open.filter(({ id, host }) => id === asking || hearsAtTurns(host)).map(({ id }) => id));
+  const lateBefore = new Date(Date.now() - OFFER_ON_AFTER_MS).toISOString();
+  return [...waiting].flatMap(([eventId, picked]) => {
+    if (picked.some(({ sessionId, createdAt }) => sessionId === asking || (hearing.has(sessionId) && createdAt > lateBefore))) return [];
+    return [{ eventId, to: open.map(({ id }) => id).filter((id) => !picked.some(({ sessionId }) => sessionId === id)) }];
   });
 }

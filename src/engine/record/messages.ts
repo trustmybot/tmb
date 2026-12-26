@@ -4,8 +4,10 @@
 import { newId } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
+import { newestInChain } from "./sessions.ts";
 import type { MessageKind, MessageState } from "./values.ts";
 
+/** A message as it stands now: each session it names is the one that carries that session on, when a clear ended it. */
 export type Message = {
   id: string;
   /** The first message of its thread, itself for that one. */
@@ -58,22 +60,6 @@ type MessageRow = {
   updated_at: string;
 };
 
-const toMessage = (row: MessageRow): Message => ({
-  id: row.id,
-  threadId: row.thread_id,
-  kind: row.kind,
-  fromSession: row.from_session,
-  toSession: row.to_session,
-  body: row.body,
-  aboutEvent: row.about_event,
-  issueId: row.issue_id,
-  state: row.state,
-  heldBy: row.held_by,
-  createdBy: actorOf(row.created_by),
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-});
-
 /** The key of a message's updated event that says why its sender, holder or addressee ended it. */
 const WHY = "why";
 
@@ -111,9 +97,28 @@ export class MessageRepository {
     });
   }
 
+  private toMessage(row: MessageRow): Message {
+    const now = (session: string): string => newestInChain(this.log, session);
+    return {
+      id: row.id,
+      threadId: row.thread_id,
+      kind: row.kind,
+      fromSession: now(row.from_session),
+      toSession: row.to_session === null ? null : now(row.to_session),
+      body: row.body,
+      aboutEvent: row.about_event,
+      issueId: row.issue_id,
+      state: row.state,
+      heldBy: row.held_by === null ? null : now(row.held_by),
+      createdBy: actorOf(row.created_by),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
   get(id: string): Message | null {
     const row = this.log.db.query("SELECT * FROM messages WHERE id = ?").get(id) as MessageRow | null;
-    return row === null ? null : toMessage(row);
+    return row === null ? null : this.toMessage(row);
   }
 
   /** The thread's messages, oldest first. */
@@ -147,7 +152,7 @@ export class MessageRepository {
   }
 
   private list(where: string, ...values: string[]): Message[] {
-    return (this.log.db.query(`SELECT * FROM messages WHERE ${where} ORDER BY id`).all(...values) as MessageRow[]).map(toMessage);
+    return (this.log.db.query(`SELECT * FROM messages WHERE ${where} ORDER BY id`).all(...values) as MessageRow[]).map((row) => this.toMessage(row));
   }
 
   /** Changes a message, with `why` in the event alone; writes nothing when nothing differs. */

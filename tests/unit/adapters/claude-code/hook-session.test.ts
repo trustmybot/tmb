@@ -250,3 +250,20 @@ test("the session-start hook runs the run's refresh for its project and passes t
   expect(seen).toEqual([project]);
   expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain(line);
 });
+
+test("a clear, as Claude Code's session end and start name it, carries the planner's session on under its new id; another end or start does not", () => {
+  createRecord();
+  const hook = (event: "session-start" | "session-end", input: Record<string, string>) => adapter.answerHook(event, JSON.stringify({ cwd: project, ...input }), ATTENDED);
+  hook("session-start", { session_id: "one", source: "startup" });
+  hook("session-end", { session_id: "one", reason: "clear" });
+  hook("session-start", { session_id: "two", source: "clear" });
+  hook("session-end", { session_id: "two", reason: "other" });
+  hook("session-start", { session_id: "three", source: "clear" });
+  const { store } = openRecord({}, project);
+  try {
+    const [one, two, three] = ["one", "two", "three"].map((id) => store.sessionOf("claude-code", id)!);
+    expect([one!.continuesId, two!.continuesId, three!.continuesId]).toEqual([null, one!.id, null]);
+  } finally {
+    store.close();
+  }
+});
