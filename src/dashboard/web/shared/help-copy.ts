@@ -105,7 +105,7 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
   broadcast: [
     { target: 'message-threads', title: 'What sessions tell each other', text: 'Each entry is a notice, or a request with its answers, with its state and the sessions in it. Press one to read it from the first message on.' },
     { target: 'filter-state', title: 'Where a request stands', text: '[State] tells apart the requests that are [Not claimed], those a session has [Claimed], and those that are [Done].' },
-    { target: 'open-thread', title: 'A record to read', text: 'Under each message stands who read it, and when a session that has not will. Between the messages stands who claimed the request or handed it on.' },
+    { target: 'open-thread', title: 'A record to read', text: 'Under each message stands who read it, who has not and when they will, and between the messages who claimed the request or handed it on. Nothing here waits for you.' },
   ],
   insights: [
     { target: 'sections-dock', title: 'Sections dock', text: 'This dock opens the other sections of Insights. When it is hidden, move the pointer to the left edge of the window to bring it out.' },

@@ -4,9 +4,8 @@ import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-// Loaded for each host's own word on when its sessions hear of a message.
-import "../../../src/adapters/index.ts";
 import type { MessageThreads } from "../../../src/dashboard/record/index.ts";
+import { HOST_ADAPTERS } from "../../lib/record.ts";
 import { textOf } from "./html-text.ts";
 import type { RefreshReport } from "./messages-refresh-render.ts";
 import { MessagesRecord } from "./messages-record.ts";
@@ -127,7 +126,9 @@ describe("an open thread", () => {
   });
 
   test("says at an active notice when each session that has not read it will, true for each host", () => {
-    record.open("agy", "Schema", "antigravity");
+    const quiet = HOST_ADAPTERS.find(({ newsAtStartOnly }) => newsAtStartOnly)!;
+    expect(quiet.id).toBe("antigravity");
+    record.open("agy", "Schema", quiet.id);
     const { id } = record.as("communication").notice("Hold merges into dev");
     const unread = () => words(thread(page(id))).slice(words(thread(page(id))).indexOf("Not read by"));
     expect(unread()).toContain("code graph: each reads it at its next turn");

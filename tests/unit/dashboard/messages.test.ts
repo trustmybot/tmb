@@ -1,8 +1,7 @@
 // The Broadcast page's reads: the threads between planner sessions with their filters, and one thread in order with what happened to
 // each message, read from a record the engine's own acts wrote.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { registerNewsAtStartOnly } from "../../../src/engine/index.ts";
-import { changeFacts } from "../../lib/record.ts";
+import { changeFacts, registerNewsAtStartOnly } from "../../lib/record.ts";
 import { changeSentence } from "../../../src/dashboard/record/change-sentences.ts";
 import { modelWords } from "../../../src/dashboard/record/message-sessions.ts";
 import type { MessageEvent, MessageThread } from "../../../src/dashboard/record/index.ts";
