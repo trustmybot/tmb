@@ -7,6 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
+import { textOf } from "./html-text.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { foldTask } from "./record-fixtures.ts";
@@ -98,9 +99,19 @@ describe("the order and numbers of a task's timeline", () => {
   });
 });
 
-describe("the Timeline section", () => {
+describe("the Runs & Gates container", () => {
   const html = (parts: Partial<Detail>) => renderToStaticMarkup(createElement(TimelineSection, { detail: detail(parts) }));
   const icon = (markup: string) => /<svg[^>]*class="octicon (octicon-[\w-]+) shrink-0 text-\(--tone-text\)/.exec(markup)?.[1];
+
+  test("is headed by its name and by how many entries it has, its tokens, its amount and how long its agents took, a run counted once however many entries show it", () => {
+    const [wrote, worked] = [reviewer("r1", "11:00", "11:20"), run("w1", "10:00", "10:30")];
+    const totals = { tokens: { total: 1_500_000, runs: 2, notMeasured: 0 }, amount: { totals: [{ currency: "USD", low: 4.85, high: 4.85 }], partial: false, runs: 2, priced: 2, estimates: 0 } };
+    const markup = html({ task: { id: "t1", ...totals }, runs: [worked, wrote, run("w2", "12:00", null)], reviews: [review("v1", "11:10", wrote), review("v2", "11:15", wrote)], check_runs: [check("c1", "10:20", "passed", ["passed"])] });
+    expect(markup).toMatch(/<h3[^>]*>Runs &amp; Gates<\/h3>/);
+    const total = textOf(/<span data-total="true"[^>]*>(.*?)<\/span><\/div>/s.exec(markup)![1]!);
+    expect(total.replaceAll("\u00a0", " ").trim()).toBe("5 entries · 1.5M tokens · USD 4.85  · agents took 50 min");
+    expect(html({})).not.toContain("agents took");
+  });
 
   test("says so in words when nothing is recorded", () => {
     expect(html({})).toContain("No work, review or check run is recorded for this task yet.");

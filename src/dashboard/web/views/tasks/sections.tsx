@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react';
-import { DescriptionList, Markdown } from '../../ui/index.ts';
+import { NoteIcon } from '@primer/octicons-react';
+import { EntryRow, joinedFacts, MarkerTile } from '../../shared/index.ts';
+import { DescriptionList, firstLine, Markdown } from '../../ui/index.ts';
 import { InlineCode, Muted, Section } from './Section.tsx';
 
+const OPEN_TO_READ = 'Open to read it';
 const SPEC_FIELDS = ['intent', 'files', 'criteria', 'checks'];
 
 const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === 'string');
@@ -80,26 +83,61 @@ function specFields(spec: Record<string, unknown>): { term: string; detail: Reac
   return fields;
 }
 
+/** How many criteria are done of how many; only how many while no close has marked any, when none is known to be undone. */
+function criteriaText(criteria: readonly string[], marks: ReturnType<typeof marksOf>): string | null {
+  if (criteria.length === 0) return null;
+  const noun = criteria.length === 1 ? 'criterion' : 'criteria';
+  if (marks === null) return `${criteria.length} ${noun}`;
+  return `${criteria.filter((_, i) => marks.find((mark) => mark.item === i + 1)?.done).length} of ${criteria.length} ${noun} done`;
+}
+
+/** The spec's one line while folded: its criteria, how many files and checks, and the review picked, each left out when the spec lacks it. */
+function specFacts(spec: Record<string, unknown>): (string | null)[] {
+  const listed = (key: string): string[] => (isTextList(spec[key]) ? spec[key] : []);
+  const counted = (key: string, noun: string) => (listed(key).length === 0 ? null : `${listed(key).length} ${noun}${listed(key).length === 1 ? '' : 's'}`);
+  const { value: review } = (spec['review'] ?? {}) as { value?: unknown };
+  return [criteriaText(listed('criteria'), marksOf(spec['checklist'])), counted('files', 'file'), counted('checks', 'check'), typeof review === 'string' ? `${review} review` : null];
+}
+
+function FoldedSpec({ line, children }: { line: string; children: ReactNode }) {
+  return (
+    <Section title="Spec">
+      <ol>
+        <EntryRow data-spec oneLine marker={<MarkerTile icon={NoteIcon} />} summary={<span data-first-line className="min-w-0 flex-1 break-words">{line}</span>}>
+          {children}
+        </EntryRow>
+      </ol>
+    </Section>
+  );
+}
+
+const NO_SPEC = (
+  <Section title="Spec">
+    <Muted>No spec written.</Muted>
+  </Section>
+);
+
 export function SpecSection({ body }: { body: unknown }) {
   if (typeof body === 'string') {
     const text = body.trim();
-    return <Section title="Spec">{text ? <Markdown>{text}</Markdown> : <Muted>No spec written.</Muted>}</Section>;
+    return text ? <FoldedSpec line={firstLine(text) || OPEN_TO_READ}><Markdown>{text}</Markdown></FoldedSpec> : NO_SPEC;
   }
   const spec = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
   const fields = specFields(spec);
   const other = Object.entries(spec).filter(([key, value]) => !SPEC_FIELDS.includes(key) && !(key === 'review' && reviewText(value) !== null) && !(key === 'checklist' && isTextList(spec['criteria']) && marksOf(value) !== null) && value !== null && value !== undefined && value !== '');
-  if (!fields.length && !other.length) return <Section title="Spec"><Muted>No spec written.</Muted></Section>;
+  if (!fields.length && !other.length) return NO_SPEC;
+  const intent = typeof spec['intent'] === 'string' ? firstLine(spec['intent']) : '';
   return (
-    <Section title="Spec">
+    <FoldedSpec line={joinedFacts(specFacts(spec)) || intent || OPEN_TO_READ}>
       <div className="space-y-4">
         {fields.length > 0 && <DescriptionList items={fields} />}
         {other.length > 0 && (
           <div className="space-y-1.5">
-            <h3 className="text-xs font-semibold text-fg-muted">Other</h3>
+            <h4 className="text-xs font-semibold text-fg-muted">Other</h4>
             <DescriptionList items={other.map(([term, value]) => ({ term, detail: otherDetail(value) }))} />
           </div>
         )}
       </div>
-    </Section>
+    </FoldedSpec>
   );
 }

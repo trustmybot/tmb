@@ -1,4 +1,4 @@
-// The order and the numbers of a task's timeline, apart from its drawing.
+// The order, the numbers and the total time of a task's timeline, apart from its drawing.
 import type { FailedRemoteCheck, Row, TaskDetail, TaskReview } from '../../api/index.ts';
 
 type Timed = {
@@ -61,4 +61,11 @@ export function taskTimeline({ runs, reviews, check_runs, failed_checks }: Pick<
     ...failed_checks.map((check) => ({ id: check.id, startedAt: check.ended_at ?? check.recorded_at, endedAt: null, kind: 'remote_check' as const, check })),
     ...others.map((run) => ({ ...timed(run), kind: 'run' as const, run })),
   ].sort(oldestFirst);
+}
+
+/** How long the agent runs behind a task took together, each once however many entries show it; null when none has ended. A check runs inside an agent's run, so it adds nothing. */
+export function agentTime({ runs, reviews }: Pick<TaskDetail, 'runs' | 'reviews'>): number | null {
+  const byId = new Map([...runs, ...reviews.flatMap(({ run }): Row[] => (run === null ? [] : [run]))].map((run) => [run['id'], timed(run)]));
+  const ended = [...byId.values()].filter(({ endedAt }) => endedAt !== null);
+  return ended.length === 0 ? null : ended.reduce((sum, { startedAt, endedAt }) => sum + Date.parse(endedAt!) - Date.parse(startedAt), 0);
 }

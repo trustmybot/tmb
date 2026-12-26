@@ -168,7 +168,7 @@ describe("a task's total", () => {
     const header = /data-task-tokens[^>]*>(.*?)<\/div>/s.exec(page)![1]!;
     expect(header).toContain('title="48,563 tokens, 1 of 3 runs not measured"');
     expect(header).toContain(">49k tokens<");
-    expect(header).toContain(">1 of 3 runs not measured<");
+    expect(header).toContain(">(1 of 3 runs not measured)<");
   });
 });
 

@@ -68,6 +68,31 @@ test("the user's issue and note that are queued for GitHub each start a poll and
   expect(Date.now() - started).toBeLessThan(RECORD_READ_WAIT_MS);
 });
 
+test("the user's edit of an issue that is queued for GitHub starts a poll, also one merged over an older read, and so does a reopen", async () => {
+  let told = 0;
+  const { post } = routesWith(() => {
+    told += 1;
+    return new Promise<void>(() => {});
+  });
+  const older = (await (await post("/api/issues/new", { title: "Local", body: "First" })).json()) as { id: string; updatedAt: string };
+  spawnSync("git", ["init", "-q", record.dir]);
+  spawnSync("git", ["-C", record.dir, "remote", "add", "origin", "https://github.com/o/r.git"]);
+  record.set("sync", { issues: { direction: "bidirectional", push: ["issues"] } });
+  const params = { id: older.id };
+  const now = () => store.getIssue(older.id)!.updatedAt;
+  expect(told).toBe(0);
+
+  expect((await post("/api/issues/:id/edit", { title: "Renamed", updated_at: now() }, params)).status).toBe(200);
+  expect(told).toBe(1);
+  expect(now()).not.toBe(older.updatedAt);
+  expect((await post("/api/issues/:id/edit", { body: "Second", base: { body: "First" }, updated_at: older.updatedAt }, params)).status).toBe(200);
+  expect(told).toBe(2);
+  expect((await post("/api/issues/:id/close", { updated_at: now() }, params)).status).toBe(200);
+  expect(told).toBe(2);
+  expect((await post("/api/issues/:id/reopen", { updated_at: now() }, params)).status).toBe(200);
+  expect(told).toBe(3);
+});
+
 test("a read of a page's data tells the syncer first, and reads what its poll brought in", async () => {
   const told: string[] = [];
   const get = routesWith(async (projectDir) => {
