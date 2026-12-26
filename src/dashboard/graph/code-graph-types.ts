@@ -165,13 +165,14 @@ export type AreaNode = { name: string; purpose: string; files: number; status: s
  */
 export type AreaMapResult = { areas: AreaNode[]; links: TreeEdge[]; testFiles: number; unplaced: number; toUpdate: { areas: number; concepts: number } };
 
-/** The proven edges between an area and the files outside it that count under `area`; null for those in no area. */
-export type AreaLink = { area: string | null; calls: number; imports: number };
+/** The proven edges between an area and the files outside it that count under `area`; null for those in no area. `files` are the area's own files at the inner end, as places in its `files`. */
+export type AreaLink = { area: string | null; calls: number; imports: number; files: number[] };
 
 /**
  * One area with the product files in it or in an area nested in it. Each file outside counts under one
  * entry of `usedBy` and `uses`: the first area beside this one that holds it, else its first top area,
- * which may be this area's own parent, else null. The most links come first.
+ * which may be this area's own parent, else null. The most links come first. A file names the smaller
+ * areas that hold it, and a concept the files it has a step in, as places in `files`.
  */
 export type AreaResult = {
   name: string;
@@ -179,9 +180,9 @@ export type AreaResult = {
   parent: string | null;
   status: string;
   statusReason: string | null;
-  concepts: Pick<ConceptEntry, "name" | "kind" | "body" | "status">[];
+  concepts: (Pick<ConceptEntry, "name" | "kind" | "body" | "status"> & { files: number[] })[];
   areas: { name: string; purpose: string; files: number }[];
-  files: { path: string; functions: number }[];
+  files: { path: string; functions: number; areas: string[] }[];
   usedBy: AreaLink[];
   uses: AreaLink[];
 };

@@ -101,7 +101,9 @@ const mapPage = (data: object = read().areaMap()) => {
 };
 const areaPage = (name: string, more = "", data: object = read().area(name)) => {
   at(`#/code?area=${name}${more}`);
-  return renderToStaticMarkup(createElement(AreaLevel, { data: { ...data, ...BASE } }));
+  const client = new QueryClient();
+  for (const smaller of read().areas().areas) client.setQueryData([`graph/area?name=${smaller.name}`], { ...read().area(smaller.name), ...BASE });
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(AreaLevel, { data: { ...data, ...BASE } })));
 };
 const conceptPage = (name: string, params = `concept=${name}`) => {
   at(`#/code?${params}`);
@@ -403,25 +405,79 @@ describe("the map of the areas", () => {
 });
 
 describe("an area in the graph", () => {
-  const link = (name: string | null, calls: number, imports: number) => ({ area: name, calls, imports });
+  const link = (name: string | null, calls: number, imports: number, files: number[] = []) => ({ area: name, calls, imports, files });
+  const partNamed = (html: string, label: string) => labelled(html, "section", label);
+  /** Each box of the column that opens `name`: what it says, and where it leads. */
+  const boxesIn = (html: string, name: string) => Array.from(partNamed(html, `Inside ${name}`).matchAll(/<a [^>]*data-box[^]*?<\/a>/g), (box) => [words(box[0]).replaceAll(/^\||\|$/g, ""), hrefsIn(box[0])[0]!]);
 
-  test("stands between the areas that use it and those it uses, with calls and imports in words; no area is no link", () => {
+  test("stands under the areas that use it and over those it uses, with calls and imports in words; no area is no link", () => {
     seed();
     const html = areaPage("shop", "", { ...read().area("shop"), usedBy: [link(null, 1, 0), link("api", 812, 30)], uses: [link("core", 0, 1)] });
-    expect(words(columnOf(html, "Used by"))).toContain("Used by · 2|Areas |1|api|812 calls, 30 imports|No area |1|Files in no area|1 call|");
-    expect(hrefsIn(columnOf(html, "Used by"))).toEqual(["#/code?area=api"]);
-    expect(words(columnOf(html, "Uses"))).toContain("|core|1 import|");
-    expect(words(canvasOf(html))).toContain("|Area|shop|What shop does.|3 files|2 concepts|");
+    const canvas = canvasOf(html);
+    expect(words(partNamed(canvas, "Used by"))).toContain("|Used by|· 1 area|Files in no area|1 call|api|Area · 812 calls, 30 imports|");
+    expect(hrefsIn(partNamed(canvas, "Used by"))).toEqual(["#/code?area=api"]);
+    expect(words(partNamed(canvas, "Uses"))).toContain("|Uses|· 1 area|core|Area · 1 import|");
+    expect(words(canvas)).toContain("|Area|shop|What shop does.|3 files|2 concepts|");
+    expect(Array.from(canvas.matchAll(/data-link="(\w+)"/g), (m) => m[1])).toEqual(["usedBy", "usedBy", "uses", "inside"]);
   });
 
-  test("lists in the panel its purpose, concepts with their kind, smaller areas and files, each a link that keeps the area", () => {
+  test("a neighbour's link names it alone: the area before it and the boxes open in that are gone", () => {
+    seed();
+    const html = areaPage("shop", "&open=payments&q=x", { ...read().area("shop"), usedBy: [link("api", 1, 0)], uses: [link("api", 1, 0)] });
+    for (const side of ["Used by", "Uses"]) expect(hrefsIn(partNamed(html, side))).toEqual(["#/code?area=api"]);
+  });
+
+  test("holds to the right its smaller areas and, beside them, what is in none of them, each with its kind and counts in words", () => {
+    seed();
+    const html = areaPage("shop");
+    expect(words(partNamed(html, "Inside shop"))).toContain("|Inside shop|· 1 smaller area, 1 folder, 1 file|");
+    expect(boxesIn(html, "shop")).toEqual([
+      ["payments|Area · 1 file, 1 function", "#/code?area=shop&open=payments"],
+      ["pay|Folder · 1 file, 1 function", "#/code?area=shop&open=src/shop/pay/"],
+      ["cart.ts|File · 1 function", "#/code?area=shop&file=src/shop/cart.ts"],
+    ]);
+    expect(html).toContain("octicon-stack");
+  });
+
+  test("an open box says so, closes by a second press, and has its column with files that keep the boxes in their address", () => {
+    seed();
+    const html = areaPage("shop", "&open=payments");
+    expect(boxesIn(html, "shop")[0]).toEqual(["payments|Area · 1 file, 1 function|Open", "#/code?area=shop"]);
+    expect(html.match(/aria-expanded="true"/g)).toHaveLength(1);
+    expect(boxesIn(html, "payments")).toEqual([["card.ts|File · 1 function", "#/code?area=shop&open=payments&file=src/shop/pay/card.ts"]]);
+    expect(words(panelOf(html))).toContain("|payments|");
+    expect(words(panelOf(html))).toContain("|What payments does.|");
+  });
+
+  test("the panel tells of an open folder: its files, functions and the concepts with a step in it", () => {
+    seed();
+    const panel = panelOf(areaPage("shop", "&open=src/shop/pay/"));
+    expect(words(panel)).toContain("|src/shop/pay|A folder in the area shop|1|Files|1|Functions|");
+    expect(words(labelled(panel, "ul", "Concepts"))).toBe("|Rule|One total|");
+  });
+
+  test("a box the address names that is not there any more is told, with the rest as it was", () => {
+    seed();
+    const html = areaPage("shop", "&open=gone");
+    expect(words(partNamed(html, "Inside gone"))).toContain("|It is not here any more.|");
+    expect(boxesIn(html, "shop")).toHaveLength(3);
+    expect(words(panelOf(html))).toContain("|What shop does.|");
+  });
+
+  test("names no file of a closed box, in the graph or in the panel", () => {
+    seed();
+    const html = areaPage("shop", "", { ...read().area("shop"), usedBy: [link("api", 1, 0)] });
+    for (const hidden of ["card.ts", "refund.ts", "routes.ts"]) expect(html).not.toContain(hidden);
+  });
+
+  test("lists in the panel its purpose, its concepts with their kind and its smaller areas, each a link that keeps the area", () => {
     seed();
     const panel = panelOf(areaPage("shop"));
     expect(words(panel)).toContain("|What shop does.|Search in shop|");
     expect(words(labelled(panel, "ul", "Concepts"))).toBe("|Flow|Checkout|Rule|One total|");
     expect(hrefsIn(labelled(panel, "ul", "Concepts"))).toEqual(["#/code?area=shop&concept=Checkout", "#/code?area=shop&concept=One+total"]);
-    expect(hrefsIn(labelled(panel, "ul", "Smaller areas"))).toEqual(["#/code?area=payments"]);
-    expect(hrefsIn(labelled(panel, "ul", "Files"))).toContain("#/code?area=shop&file=src/shop/cart.ts");
+    expect(hrefsIn(labelled(panel, "ul", "Smaller areas"))).toEqual(["#/code?area=shop&open=payments"]);
+    expect(hrefsIn(labelled(panelOf(areaPage("shop", "&q=cart")), "ul", "Files"))).toEqual(["#/code?area=shop&file=src/shop/cart.ts"]);
     expect(hrefsIn(panelOf(areaPage("payments")))[0]).toBe("#/code?area=shop");
   });
 

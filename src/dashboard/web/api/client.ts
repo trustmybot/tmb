@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
-import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
 import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, isListField, type IssueFieldName, issueWrites, sameValues, valuesOf, valuesToSend } from './issueWrites.ts';
 import { readQueue } from './readQueue.ts';
@@ -1224,11 +1224,11 @@ const READ_RETRIES = 3;
 
 export const retryRead = (failures: number, error: Error) => !(error instanceof ApiError && error.status < 500) && failures < READ_RETRIES;
 
+const readOptions = <T>(path: string) => ({ queryKey: [path], queryFn: () => getJson<T>(path), retry: retryRead });
+
 export function useApi<T>(path: string, opts: { keepPrevious?: boolean; enabled?: boolean } = {}) {
   return useQuery({
-    queryKey: [path],
-    queryFn: () => getJson<T>(path),
-    retry: retryRead,
+    ...readOptions<T>(path),
     enabled: opts.enabled ?? true,
     ...(opts.keepPrevious ? { placeholderData: keepPreviousData } : {}),
   });
@@ -1242,6 +1242,9 @@ const queuedRead = readQueue(QUEUED_READS);
 export function useQueuedApi<T>(path: string) {
   return useQuery({ queryKey: [path], queryFn: ({ signal }) => queuedRead(signal, () => getJson<T>(path)), retry: retryRead });
 }
+
+/** Several reads at once, as many as `paths`, each as `useApi` reads it. */
+export const useApis = <T>(paths: readonly string[]) => useQueries({ queries: paths.map((path) => readOptions<T>(path)) });
 
 /** A list the server cuts into pages, each read from the row after those shown until every matching row is; the last answer stays while another list's first page loads. */
 export function useApiPages<T extends { rows: unknown[]; matching: number }>(path: string, opts: { enabled: boolean }) {

@@ -1,9 +1,9 @@
-// The frame an area, a concept and a function are drawn in: what uses it in a column on the left and what
+// The frame a concept and a function are drawn in: what uses it in a column on the left and what
 // it uses on the right, each in groups, around its own card, with its details in a side panel. The card
 // sits level with the first groups, not centred on the tallest column, so it stays in the first screen
 // however many entries there are.
 import type { ReactNode } from 'react';
-import { BORDER, COLUMN_HEADER, CPAD, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GRAPH_CARD, GRAPH_HEADER, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, NODE_BOX_STILL, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
+import { BORDER, COLUMN_HEADER, CPAD, curve, EDGE, FAINT, FOCUS_ANCHOR, FOCUS_CARD, FOCUS_TOP, GRAPH_CARD, GRAPH_HEADER, GROUP_BOX, GROUP_LABEL, layoutColumn, MUTED, NH, NODE_BOX, PANEL, STAT_TILE, SURFACE2, TOP, type Column } from './graphStyle.ts';
 import { type GraphPath, refStep, followed, pathHref } from './navigation.tsx';
 import type { NodeRef } from './types.ts';
 
@@ -18,7 +18,7 @@ const RIGHT_X = MID_X + MID_W + SPAN;
 export const LEVEL_WIDTH = RIGHT_X + COL_W;
 
 /** One node of a column, in the group `path` names; `note` is its short text at the right. */
-export type LevelNode = { key: string; path: string; name: string; note: string; title: string; href: string | null; isTopLevel?: boolean; keepsNote?: boolean };
+export type LevelNode = { key: string; path: string; name: string; note: string; title: string; href: string; isTopLevel?: boolean };
 export type LevelSide = { nodes: readonly LevelNode[]; more: number; none: string };
 
 export function GraphHeader({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
@@ -35,7 +35,7 @@ export function GraphHeader({ children, aside }: { children: ReactNode; aside?: 
 export function GraphAndPanel({ panel, panelLabel, children }: { panel: ReactNode; panelLabel: string; children: ReactNode }) {
   return (
     <div className="grid lg:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="relative overflow-x-auto overscroll-x-contain">{children}</div>
+      <div className="relative overflow-x-auto overscroll-x-contain motion-safe:scroll-smooth">{children}</div>
       <aside aria-label={panelLabel} className={PANEL}>{panel}</aside>
     </div>
   );
@@ -114,17 +114,12 @@ function ColumnView({ label, x, column, side }: { label: string; x: number; colu
   );
 }
 
-function NodeBox({ node: { name, note, title, href, isTopLevel, keepsNote }, style }: { node: LevelNode; style: { left: number; top: number; width: number; height: number } }) {
-  const inside = (
-    <>
+function NodeBox({ node: { name, note, title, href, isTopLevel }, style }: { node: LevelNode; style: { left: number; top: number; width: number; height: number } }) {
+  return (
+    <a href={href} title={title} className={`absolute ${NODE_BOX}`} style={style}>
       <span className={`min-w-0 flex-1 truncate font-mono text-xs ${isTopLevel ? `italic ${MUTED}` : ''}`}>{name}</span>
-      {note !== '' && <span className={`truncate text-[11px] tabular-nums ${FAINT} ${keepsNote ? 'shrink-0' : 'max-w-[45%]'}`}>{note}</span>}
-    </>
-  );
-  return href === null ? (
-    <div title={title} className={`absolute ${NODE_BOX_STILL}`} style={style}>{inside}</div>
-  ) : (
-    <a href={href} title={title} className={`absolute ${NODE_BOX}`} style={style}>{inside}</a>
+      {note !== '' && <span className={`truncate text-[11px] tabular-nums max-w-[45%] ${FAINT}`}>{note}</span>}
+    </a>
   );
 }
 

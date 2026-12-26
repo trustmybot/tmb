@@ -138,31 +138,31 @@ describe("the read of one area", () => {
     checkout();
     const shop = read().area("shop");
     expect(shop).toMatchObject({ name: "shop", purpose: "What shop does.", parent: null, status: "ok", statusReason: null });
-    expect(shop.concepts).toEqual([{ name: "Checkout", kind: "flow", body: "How Checkout works.", status: "verified" }]);
+    expect(shop.concepts).toEqual([{ name: "Checkout", kind: "flow", body: "How Checkout works.", status: "verified", files: [0, 2, 3, 4] }]);
     expect(shop.areas).toEqual([{ name: "money", purpose: "What money does.", files: 1 }, { name: "payments", purpose: "What payments does.", files: 2 }]);
     expect(shop.files).toEqual([
-      { path: "lib/money.ts", functions: 1 },
-      { path: "src/shared/both.ts", functions: 1 },
-      { path: "src/shop/cart.ts", functions: 2 },
-      { path: "src/shop/pay/card.ts", functions: 1 },
-      { path: "src/shop/pay/refund.ts", functions: 1 },
+      { path: "lib/money.ts", functions: 1, areas: ["money"] },
+      { path: "src/shared/both.ts", functions: 1, areas: [] },
+      { path: "src/shop/cart.ts", functions: 2, areas: [] },
+      { path: "src/shop/pay/card.ts", functions: 1, areas: ["payments"] },
+      { path: "src/shop/pay/refund.ts", functions: 1, areas: ["payments"] },
     ]);
     // The map's three calls, and routes.ts's call of both.ts, which shop holds too.
-    expect(shop.usedBy).toEqual([{ area: "api", calls: 4, imports: 1 }, { area: null, calls: 1, imports: 0 }]);
-    expect(shop.uses).toEqual([{ area: "api", calls: 1, imports: 0 }]);
+    expect(shop.usedBy).toEqual([{ area: "api", calls: 4, imports: 1, files: [0, 1, 2] }, { area: null, calls: 1, imports: 0, files: [3] }]);
+    expect(shop.uses).toEqual([{ area: "api", calls: 1, imports: 0, files: [4] }]);
   });
 
   test("puts an outside file under the area beside a nested one, else its top area, else none", () => {
     const payments = read().area("payments");
     expect(payments.parent).toBe("shop");
     // both.ts is in api and shop, and api comes first; cart.ts is in the parent alone.
-    expect(payments.usedBy).toEqual([{ area: "shop", calls: 2, imports: 0 }, { area: null, calls: 1, imports: 0 }, { area: "api", calls: 1, imports: 0 }]);
-    expect(payments.uses).toEqual([{ area: "api", calls: 1, imports: 0 }, { area: "money", calls: 1, imports: 0 }]);
+    expect(payments.usedBy).toEqual([{ area: "shop", calls: 2, imports: 0, files: [0] }, { area: null, calls: 1, imports: 0, files: [0] }, { area: "api", calls: 1, imports: 0, files: [0] }]);
+    expect(payments.uses).toEqual([{ area: "api", calls: 1, imports: 0, files: [1] }, { area: "money", calls: 1, imports: 0, files: [0] }]);
   });
 
   test("counts a file two areas beside it hold under the first code-graph gives", () => {
     area("cards", ["src/shop/pay/card.ts"], "shop");
-    expect(read().area("money").usedBy).toEqual([{ area: "api", calls: 1, imports: 0 }, { area: "cards", calls: 1, imports: 0 }]);
+    expect(read().area("money").usedBy).toEqual([{ area: "api", calls: 1, imports: 0, files: [0] }, { area: "cards", calls: 1, imports: 0, files: [0] }]);
   });
 });
 

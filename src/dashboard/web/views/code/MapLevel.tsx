@@ -9,7 +9,7 @@ import { TOP } from './folders.ts';
 import { ACCENT_BORDER, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, GRAPH_CARD, MUTED, NODE_CARD } from './graphStyle.ts';
 import { GraphAndPanel, GraphHeader, StatTiles } from './LevelGraph.tsx';
 import { CARD_H, CARD_W, layoutMap, linkPath, linkWeight } from './mapLayout.ts';
-import { LINK, type GraphPath, pathHref, placeHref, plural } from './navigation.tsx';
+import { AT_MAP, LINK, pathHref, placeHref, plural } from './navigation.tsx';
 import type { AreaMapData, AreaNode } from './types.ts';
 
 type MapLink = AreaMapData['links'][number];
@@ -20,8 +20,7 @@ const LEGEND = [
 ];
 
 const LIST = new Intl.ListFormat('en-GB');
-const mapPath: GraphPath = { area: null, concept: null, walk: [], here: null };
-const areaPathHref = (area: string) => pathHref({ ...mapPath, area });
+const areaPathHref = (area: string) => pathHref({ ...AT_MAP, area });
 
 const keyOf = ({ from, to }: MapLink) => `${from}>${to}`;
 

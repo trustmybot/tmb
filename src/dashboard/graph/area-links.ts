@@ -8,6 +8,9 @@ type NamedArea = { name: string; parent: string | null; builtin: boolean };
 /** The proven edges of one kind from one file to another, counted. */
 export type FileEdge = { src: string; dst: string; kind: FileEdgeKind; n: number };
 
+/** An area's links with one area outside it, null for the files in none, and the files inside it at their inner end. */
+type Around = Omit<AreaLink, "files"> & { files: Set<string> };
+
 type Weights = { calls: number; imports: number };
 
 const NO_AREAS: ReadonlySet<string> = new Set();
@@ -86,16 +89,17 @@ export class AreaLinks {
   }
 
   /** What uses an area and what it uses: the product files outside it, each under the one area `entryOf` gives. */
-  around(name: string, edges: readonly FileEdge[]): { usedBy: AreaLink[]; uses: AreaLink[] } {
-    const usedBy = new Map<string | null, AreaLink>();
-    const uses = new Map<string | null, AreaLink>();
+  around(name: string, edges: readonly FileEdge[]): { usedBy: Around[]; uses: Around[] } {
+    const usedBy = new Map<string | null, Around>();
+    const uses = new Map<string | null, Around>();
     for (const edge of edges) {
       const [from, to] = [this.held.get(edge.src), this.held.get(edge.dst)];
       if (from === undefined || to === undefined || from.has(name) === to.has(name)) continue;
       const [links, outside] = from.has(name) ? [uses, to] : [usedBy, from];
       const area = this.entryOf(name, outside);
-      const link = links.get(area) ?? { area, calls: 0, imports: 0 };
+      const link = links.get(area) ?? { area, calls: 0, imports: 0, files: new Set<string>() };
       addTo(link, edge);
+      link.files.add(from.has(name) ? edge.src : edge.dst);
       links.set(area, link);
     }
     return { usedBy: mostFirst(usedBy), uses: mostFirst(uses) };
@@ -109,5 +113,5 @@ export class AreaLinks {
   }
 }
 
-const mostFirst = (links: ReadonlyMap<string | null, AreaLink>): AreaLink[] =>
+const mostFirst = (links: ReadonlyMap<string | null, Around>): Around[] =>
   [...links.values()].sort((a, b) => b.calls + b.imports - (a.calls + a.imports) || (a.area ?? "").localeCompare(b.area ?? ""));

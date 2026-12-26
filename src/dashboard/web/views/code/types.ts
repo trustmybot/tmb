@@ -157,8 +157,8 @@ export type AreaMapData = Base & {
   unplaced: number;
   toUpdate: { areas: number; concepts: number };
 };
-/** The links between an area and the files outside it that count under `area`; null for those in no area. */
-export type AreaLink = { area: string | null; calls: number; imports: number };
+/** The links between an area and the files outside it that count under `area`; null for those in no area. `files` are the area's own files at the inner end, as places in its `files`. */
+export type AreaLink = { area: string | null; calls: number; imports: number; files: number[] };
 /** GET /api/graph/area: one area with what uses it, what it uses, the most links first, and what it holds; an unknown name is a 404 with the closest `areas`. */
 export type AreaData = Base & {
   name: string;
@@ -166,9 +166,11 @@ export type AreaData = Base & {
   parent: string | null;
   status: string;
   statusReason: string | null;
-  concepts: Pick<Concept, 'name' | 'kind' | 'body' | 'status'>[];
+  /** `files` are those the concept has a step in, as places in `files`. */
+  concepts: (Pick<Concept, 'name' | 'kind' | 'body' | 'status'> & { files: number[] })[];
   areas: { name: string; purpose: string; files: number }[];
-  files: { path: string; functions: number }[];
+  /** `areas` are the smaller areas that hold the file. */
+  files: { path: string; functions: number; areas: string[] }[];
   usedBy: AreaLink[];
   uses: AreaLink[];
 };

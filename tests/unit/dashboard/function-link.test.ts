@@ -134,7 +134,7 @@ describe("a function's address", () => {
 
 describe("the path to what the graph shows", () => {
   const fnStep = (fn: string, file = "src/a.ts"): Step => ({ file, fn });
-  const start: GraphPath = { area: "dashboard", concept: "Dock", walk: [], here: null };
+  const start: GraphPath = { area: "dashboard", open: [], concept: "Dock", walk: [], here: null };
   /** The path an address of `path` gives again, as a reload or the browser's back button reads it. */
   const reloaded = (path: GraphPath, mainArea: string | null = null): GraphPath => {
     const params = new URLSearchParams();
@@ -145,7 +145,7 @@ describe("the path to what the graph shows", () => {
   test("each caller followed comes after the function it was followed from, and the address gives the path again", () => {
     const steps = [fnStep("PageDock"), fnStep("PageNav"), fnStep("App", "src/App b&c.tsx")];
     const last = steps.reduce(followed, start);
-    expect(last).toEqual({ area: "dashboard", concept: "Dock", walk: steps.slice(0, 2), here: steps[2]! });
+    expect(last).toEqual({ area: "dashboard", open: [], concept: "Dock", walk: steps.slice(0, 2), here: steps[2]! });
     expect(reloaded(last)).toEqual(last);
   });
 
@@ -157,11 +157,20 @@ describe("the path to what the graph shows", () => {
 
   test("a link opened fresh shows a function under its main area and its file, and the path from there keeps both", () => {
     const fresh = pathOf(graphAddress(new URLSearchParams("file=src/a.ts&fn=f")), fnStep("f"), "web");
-    expect(fresh).toEqual({ area: "web", concept: null, walk: [{ file: "src/a.ts" }], here: fnStep("f") });
+    expect(fresh).toEqual({ area: "web", open: [], concept: null, walk: [{ file: "src/a.ts" }], here: fnStep("f") });
     expect(pathParams(fresh)).toMatchObject({ area: "web", walk: null });
     const next = followed(fresh, fnStep("g", "src/b.ts"));
-    expect(reloaded(next, "other")).toEqual({ area: "web", concept: null, walk: [{ file: "src/a.ts" }, fnStep("f")], here: fnStep("g", "src/b.ts") });
+    expect(reloaded(next, "other")).toEqual({ area: "web", open: [], concept: null, walk: [{ file: "src/a.ts" }, fnStep("f")], here: fnStep("g", "src/b.ts") });
     expect(pathOf(graphAddress(new URLSearchParams("file=src/a.ts")), { file: "src/a.ts" }, "web").walk).toEqual([]);
+  });
+
+  test("a file and a function keep the boxes that were open in the area, in their order", () => {
+    const inside: GraphPath = { area: "dashboard", open: [{ area: "dashboard-web" }, { folder: "src/web/ui" }], concept: null, walk: [], here: null };
+    const file = followed(inside, { file: "src/web/ui/PageNav.tsx" });
+    for (const path of [inside, file, followed(file, fnStep("PageDock", "src/web/ui/PageNav.tsx"))]) {
+      expect(path.open).toEqual(inside.open);
+      expect(reloaded(path, "other")).toEqual(path);
+    }
   });
 
   test("keeps the last eight steps", () => {

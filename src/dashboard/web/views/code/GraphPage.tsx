@@ -12,7 +12,7 @@ import { GraphLoading } from './GraphBuild.tsx';
 import { GraphTop } from './GraphTop.tsx';
 import { ClosestNames, closestNames } from './knowledge.tsx';
 import { MapLevel } from './MapLevel.tsx';
-import { functionRead, type GraphAddress, GraphFooter, type GraphPath, GraphPathNav, graphQuery, pathHref, pathOf } from './navigation.tsx';
+import { areaRead, AT_MAP, functionRead, type GraphAddress, GraphFooter, type GraphPath, GraphPathNav, graphQuery, pathHref, pathOf } from './navigation.tsx';
 import type { AreaData, AreaMapData, Base, ConceptData, FileData, FunctionData } from './types.ts';
 
 type Level =
@@ -31,7 +31,7 @@ function readOf({ area, concept, file, fn }: GraphAddress, repo: string | null):
   }
   if (file !== null) return { kind: 'file', read: `graph/file?${graphQuery({ path: file }, repo)}` };
   if (concept !== null) return { kind: 'concept', read: `graph/concept?${graphQuery({ name: concept }, repo)}` };
-  if (area !== null) return { kind: 'area', read: `graph/area?${graphQuery({ name: area }, repo)}` };
+  if (area !== null) return { kind: 'area', read: areaRead(area, repo) };
   return { kind: 'map', read: `graph/area-map?${graphQuery({}, repo)}` };
 }
 
@@ -73,7 +73,7 @@ export function GraphPage({ repo }: { repo: string | null }) {
       </GraphTop>
       {closest !== null ? (
         <p role="status" className="text-sm text-fg-muted wrap-anywhere">
-          <ClosestNames message={q.error!.message} closest={closest} hrefOf={(name) => pathHref({ area: null, concept: null, walk: [], here: null, [named.kind]: name })} />
+          <ClosestNames message={q.error!.message} closest={closest} hrefOf={(name) => pathHref({ ...AT_MAP, [named.kind]: name })} />
         </p>
       ) : (
         <GraphLoading q={{ data: shown, error: q.error }}>

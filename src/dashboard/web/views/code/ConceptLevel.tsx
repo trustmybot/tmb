@@ -6,7 +6,7 @@ import { Badge } from '../../shared/index.ts';
 import { CHEAD, CPAD, FAINT, GAP, GROUP_BOX, GROUP_LABEL, MUTED, NH, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
 import { CONCEPT_KINDS } from './knowledge.tsx';
 import { FocusTitle, LevelGraph, refNodes, StatTiles } from './LevelGraph.tsx';
-import { baseName, currentAddress, followed, type GraphAddress, type GraphPath, LINK, pathHref, pathOf, type Step } from './navigation.tsx';
+import { AT_MAP, baseName, currentAddress, followed, type GraphAddress, type GraphPath, LINK, pathHref, pathOf, type Step } from './navigation.tsx';
 import { AreaLabels, KindIcon } from './PassingConcepts.tsx';
 import type { ConceptData, ConceptStep } from './types.ts';
 
@@ -96,10 +96,9 @@ function ConceptPanel({ data }: { data: ConceptData }) {
 
 function DesignPage({ page: { path, heading, present } }: { page: NonNullable<ConceptData['designPage']> }) {
   const name = heading === null ? path : `${path}#${heading}`;
-  const file: GraphPath = { area: null, concept: null, walk: [], here: { file: path } };
   return (
     <p data-design-page className="mt-2 text-xs">
-      Design page: <span className="font-mono wrap-anywhere">{present ? <a className={LINK} href={pathHref(file)}>{name}</a> : name}</span>
+      Design page: <span className="font-mono wrap-anywhere">{present ? <a className={LINK} href={pathHref({ ...AT_MAP, here: { file: path } })}>{name}</a> : name}</span>
     </p>
   );
 }

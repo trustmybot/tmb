@@ -6,7 +6,20 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type Shown = { hash: string; path: string[]; heading: string; callers: string[]; statuses: string[] };
-export type WalkReport = Record<"map" | "area" | "whileLoading" | "concept" | "dock" | "nav" | "app" | "reloaded" | "backOnce" | "byPath" | "dropped" | "fresh" | "unknown" | "oldArea" | "oldConcept" | "oldFolder", Shown>;
+export type WalkReport = Record<"map" | "area" | "whileLoading" | "concept" | "dock" | "nav" | "app" | "reloaded" | "backOnce" | "byPath" | "dropped" | "fresh" | "unknown" | "oldArea" | "oldConcept" | "oldFolder", Shown> & {
+  /** The area shown and its path after each of several neighbours chosen one after another. */
+  around: Shown[];
+  /** Inside an area: with nothing open, with a smaller area being read, open, a folder open in it, a file, its function, and back. */
+  inside: Record<"closed" | "reading" | "area" | "folder" | "file" | "fn" | "reloaded" | "byPath" | "shut", Inside>;
+  /** What was read of the areas up to where nothing was open yet, then once a smaller area was. */
+  areaReads: { closed: string[]; open: string[] };
+  /** Ten files in one folder: the boxes before and after all are asked for, by keyboard, and what the button says. */
+  more: { before: string[]; button: string; after: string[] };
+  /** What each box of the first column says while its area's neighbour has the focus. */
+  linked: string[];
+};
+/** The boxes of each column, what each open one says, and what the page scrolled into view last. */
+export type Inside = Shown & { columns: string[][]; open: string[]; scrolledTo: string | null };
 
 type El = { textContent: string | null; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void };
 type Dom = { IS_REACT_ACT_ENVIRONMENT?: boolean; document: { body: El; createElement(tag: string): El }; location: { hash: string } };
@@ -18,29 +31,52 @@ const fn = (id: number, name: string, file: string, callers: unknown[]) => ({
   card: { symbol: { kind: "function", qualifiedName: name, path: file, startLine: 1, endLine: 9, signature: "", doc: "" }, calls: { resolved: 0, external: 0, unresolved: 0 }, areas: ["web"] },
 });
 const NAV = "src/PageNav.tsx";
+const UI_NAV = "web/ui/PageNav.tsx";
+/** An area that the core uses by its first file and that uses the core by its last, and the core so with it. */
+const area = (name: string, files: (readonly [path: string, functions: number, areas: string[]])[], smaller: string[] = []) => ({
+  ...BASE, name, purpose: `What ${name} does`, parent: null, status: "ok", statusReason: null, concepts: [],
+  areas: smaller.map((one) => ({ name: one, purpose: "", files: 2 })),
+  files: files.map(([file, functions, areas]) => ({ path: file, functions, areas })),
+  usedBy: [{ area: name === "core" ? "dashboard" : "core", calls: 2, imports: 1, files: [0] }],
+  uses: [{ area: name === "core" ? "dashboard" : "core", calls: 1, imports: 0, files: [files.length - 1] }],
+});
 const ANSWERS: Record<string, unknown> = {
   "graph/repos": { repos: [] },
   "graph/status": { commit: "abcdefg", target: "abcdefg", due: false, rebuilding: false, since: null },
   "graph/builds": { builds: [] },
   "graph/area-map": { ...BASE, areas: [{ name: "web", purpose: "The page", files: 2, status: "ok", concepts: 1 }], links: [], testFiles: 3, unplaced: 0, toUpdate: { areas: 0, concepts: 0 } },
-  "graph/area?name=web": { ...BASE, name: "web", purpose: "The page", parent: null, status: "ok", statusReason: null, concepts: [{ name: "Dock", kind: "flow", body: "A dock.", status: "verified" }], areas: [], files: [{ path: NAV, functions: 2 }], usedBy: [], uses: [] },
+  "graph/area?name=web": { ...BASE, name: "web", purpose: "The page", parent: null, status: "ok", statusReason: null, concepts: [{ name: "Dock", kind: "flow", body: "A dock.", status: "verified", files: [0] }], areas: [], files: [{ path: NAV, functions: 2, areas: [] }], usedBy: [], uses: [] },
   "graph/concept?name=Dock": { ...BASE, name: "Dock", kind: "flow", body: "A dock.", designPage: null, status: "verified", statusReason: null, steps: [{ path: NAV, qualifiedName: "PageDock", present: true, id: 1, kind: "function" }], areas: ["web"], calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 0 }, testCallers: 0 },
   [`graph/function?path=${NAV}&name=PageDock`]: fn(1, "PageDock", NAV, [ref(2, "PageNav", NAV, 104)]),
   [`graph/function?path=${NAV}&name=PageNav`]: fn(2, "PageNav", NAV, [ref(3, "App", "src/App.tsx", 76)]),
   "graph/function?path=src/App.tsx&name=App": fn(3, "App", "src/App.tsx", []),
+  "graph/area?name=dashboard": area("dashboard", [["web/app.ts", 1, ["dashboard-web"]], [UI_NAV, 3, ["dashboard-web"]], ["server/index.ts", 2, []]], ["dashboard-web"]),
+  "graph/area?name=dashboard-web": area("dashboard-web", [["web/app.ts", 1, []], [UI_NAV, 3, []]]),
+  "graph/area?name=core": area("core", Array.from({ length: 10 }, (_, i) => [`core/f${i}.ts`, 10 - i, []] as const)),
+  [`graph/file?path=${UI_NAV}`]: { ...BASE, path: UI_NAV, lang: "typescript", functions: 3, notParsed: null, areas: ["dashboard-web"], concepts: [], symbols: [{ id: 9, kind: "function", name: "PageDock", qualifiedName: "PageDock", unnamed: false, parent: null, startLine: 1, endLine: 2, signature: "", unresolved: 0, callsOut: 0, calls: { resolved: 0, external: 0, unresolved: 0 } }], edges: [] },
+  "graph/files": { ...BASE, files: [{ path: UI_NAV, purpose: "", concepts: [] }], edges: [] },
+  [`graph/function?path=${UI_NAV}&name=PageDock`]: fn(9, "PageDock", UI_NAV, []),
   "graph/tree?path=src": { ...BASE, path: "src", functions: 2, children: [], edges: [], areas: [], languages: [] },
   "graph/tree?path=.": { ...BASE, path: ".", functions: 2, children: [], edges: [], areas: [], languages: [] },
 };
+
+const readOf = (input: string) => decodeURIComponent(input.replace(/^.*?\/api\//, "")).replace(/\?$/, "");
 
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/code" });
   const dom = globalThis as unknown as Dom;
   dom.IS_REACT_ACT_ENVIRONMENT = true;
+  const areaReads: string[] = [];
   globalThis.fetch = (async (input: string) => {
     await new Promise((done) => setTimeout(done, 15));
-    const read = decodeURIComponent(input.replace(/^.*?\/api\//, "")).replace(/\?$/, "");
+    const read = readOf(input);
+    if (read.startsWith("graph/area?")) areaReads.push(read.split("=")[1]!);
     return ANSWERS[read] === undefined ? Response.json({ error: "not_found", message: `no area "wbe" in the code graph; the closest is web`, areas: ["web"] }, { status: 404 }) : Response.json(ANSWERS[read]);
   }) as unknown as typeof fetch;
+  let scrolledTo: string | null = null;
+  (globalThis as unknown as { Element: { prototype: { scrollIntoView: () => void } } }).Element.prototype.scrollIntoView = function (this: El) {
+    scrolledTo = this.getAttribute("aria-label");
+  };
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
   const [{ act, createElement }, { createRoot }, { QueryClient, QueryClientProvider }, { CodeView }] = await Promise.all([
     import("react"),
@@ -122,6 +158,51 @@ async function main(): Promise<void> {
   report.oldConcept = state();
   await goTo("#/code?dir=src");
   report.oldFolder = state();
+
+  const inside = (): Inside => ({
+    ...state(),
+    columns: Array.from(page.querySelectorAll("[data-column]"), (column) => Array.from(column.querySelectorAll("[data-box]"), (box) => box.querySelector("span span")!.textContent!)),
+    open: texts('[aria-expanded="true"][data-box]'),
+    scrolledTo,
+  });
+  areaReads.length = 0;
+  await load();
+  await goTo("#/code?area=dashboard");
+  report.inside = { closed: inside() } as WalkReport["inside"];
+  report.areaReads = { closed: [...areaReads], open: [] };
+  await press('[data-column="0"] [data-box="area"]', 1);
+  report.inside.reading = inside();
+  await settle();
+  report.inside.area = inside();
+  report.areaReads.open = [...areaReads];
+  await press('[data-column="1"] [data-box="folder"]');
+  report.inside.folder = inside();
+  const atFolder = dom.location.hash;
+  await press('[data-column="2"] [data-box="file"]');
+  report.inside.file = inside();
+  await press("[data-symbol] a");
+  report.inside.fn = inside();
+  await load();
+  report.inside.reloaded = inside();
+  await press('nav[aria-label="Path"] a[title="Folder: web/ui"]');
+  report.inside.byPath = inside();
+  if (dom.location.hash !== atFolder) throw new Error(`the path opened ${dom.location.hash}, not ${atFolder}`);
+  await press('[data-column="0"] [data-box="area"]');
+  report.inside.shut = inside();
+  const neighbour = page!.querySelector('[aria-label="Used by"] a') as unknown as { focus(): void };
+  await act(async () => neighbour.focus());
+  report.linked = texts('[data-column="0"] [data-box]');
+  report.around = [];
+  for (let i = 0; i < 6; i++) {
+    await press(`[aria-label="${i % 2 === 0 ? "Uses" : "Used by"}"] a`);
+    report.around.push(state());
+  }
+  await goTo("#/code?area=core");
+  const names = () => inside().columns[0]!;
+  const more = page!.querySelector("[data-more]") as unknown as El & { click(): void };
+  report.more = { before: names(), button: more.textContent!, after: [] };
+  await act(async () => more.click());
+  report.more.after = names();
 
   process.stdout.write(JSON.stringify(report));
   process.exit(0);

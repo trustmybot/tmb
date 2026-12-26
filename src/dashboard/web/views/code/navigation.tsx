@@ -1,7 +1,7 @@
 // The Code page's shared text helpers and navigation: links to a place, the path at the top of the graph and
 // the folders' breadcrumb.
 import { freshHref, hashParams, hrefWith, REPO_PARAM, useHashParam } from '../../shared/index.ts';
-import { graphAddress, type GraphPath, pathParams, placeParams, type Place, type Step } from './address.ts';
+import { AT_MAP, graphAddress, type GraphPath, type OpenBox, pathParams, placeParams, type Place, type Step } from './address.ts';
 import { rootName, TOP } from './folders.ts';
 import type { Base, CallCounts } from './types.ts';
 
@@ -11,7 +11,7 @@ export const callsText = (c: CallCounts) => `${plural(c.resolved + c.external + 
 export const hasCalls = (c: CallCounts) => c.resolved + c.external + c.unresolved > 0;
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
-export { followed, functionAddress, functionPlace, functionRead, type GraphAddress, type GraphPath, graphQuery, pathOf, placeParams, type Place, refStep, type Step } from './address.ts';
+export { areaRead, AT_MAP, followed, functionAddress, functionPlace, functionRead, type GraphAddress, type GraphPath, graphQuery, type OpenBox, pathOf, placeParams, type Place, refStep, type Step } from './address.ts';
 
 export const GRAPH_PATH = 'code';
 export const FILES_PATH = 'code/files';
@@ -43,17 +43,18 @@ export const LINK = 'text-fg-link hover:underline';
 type Crumb = { key: string; name: string; title?: string; href: string };
 
 const stepName = ({ file, fn }: Step) => fn ?? baseName(file);
+const boxCrumb = (box: OpenBox) => ('area' in box ? { name: box.area, title: `Area: ${box.area}` } : { name: baseName(box.folder), title: `Folder: ${box.folder}` });
 const stepTitle = ({ file, fn }: Step) => (fn === undefined ? file : `${fn} in ${file}`);
 
 /** The parts of a path, each with the link that opens it and drops what is after it. */
 export function crumbsOf(path: GraphPath): Crumb[] {
-  const { area, concept, walk, here } = path;
-  const top: GraphPath = { area: null, concept: null, walk: [], here: null };
+  const { area, open, concept, walk, here } = path;
   return [
-    { key: 'top', name: 'Code Graph', href: pathHref(top) },
-    ...(area === null ? [] : [{ key: 'area', name: area, title: `Area: ${area}`, href: pathHref({ ...top, area }) }]),
-    ...(concept === null ? [] : [{ key: 'concept', name: concept, title: `Concept: ${concept}`, href: pathHref({ ...top, area, concept }) }]),
-    ...[...walk, ...(here === null ? [] : [here])].map((step, i) => ({ key: `${i}`, name: stepName(step), title: stepTitle(step), href: pathHref({ area, concept, walk: walk.slice(0, i), here: step }) })),
+    { key: 'top', name: 'Code Graph', href: pathHref(AT_MAP) },
+    ...(area === null ? [] : [{ key: 'area', name: area, title: `Area: ${area}`, href: pathHref({ ...AT_MAP, area }) }]),
+    ...open.map((box, i) => ({ key: `open${i}`, ...boxCrumb(box), href: pathHref({ ...AT_MAP, area, open: open.slice(0, i + 1) }) })),
+    ...(concept === null ? [] : [{ key: 'concept', name: concept, title: `Concept: ${concept}`, href: pathHref({ ...AT_MAP, area, open, concept }) }]),
+    ...[...walk, ...(here === null ? [] : [here])].map((step, i) => ({ key: `${i}`, name: stepName(step), title: stepTitle(step), href: pathHref({ area, open, concept, walk: walk.slice(0, i), here: step }) })),
   ];
 }
 

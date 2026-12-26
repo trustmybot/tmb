@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import type { Database } from "bun:sqlite";
 import path from "node:path";
 import { upsertArea, upsertConcept } from "@trustmybot/code-graph";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CodeGraphView } from "../../../src/dashboard/graph/index.ts";
@@ -139,7 +140,7 @@ const at = (params: Record<string, string>) => (global.window = { location: { ha
 /** An area's page with its filter set to `query`. */
 const page = (area: string, query: string, view = new CodeGraphView(db, LAYER)): string => {
   at({ area, q: query });
-  return renderToStaticMarkup(createElement(AreaLevel, { data: { ...view.area(area), ...BASE } }));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(AreaLevel, { data: { ...view.area(area), ...BASE } })));
 };
 
 describe("the page's search", () => {

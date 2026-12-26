@@ -1,0 +1,60 @@
+// Where the parts of the area level stand: the area's card between the block of those that use it and the
+// block of those it uses, and to the right a column for the area and for each box open in it.
+import { CHEAD, CPAD } from './graphStyle.ts';
+
+/** The width of the card and the two blocks, of a column, and the room at a block's sides its links run in. */
+export const BLOCK_W = 440;
+export const COLUMN_W = 288;
+export const RAIL = 20;
+export const CARD_H = 124;
+/** A box's height and the gap between two. */
+export const BOX_H = 42;
+export const BOX_GAP = 4;
+const PAD = 12;
+const LINK_H = 32;
+const SPAN = 64;
+const RAIL_X = 8;
+const PER_ROW = 2;
+/** A column grows down from where this many of its rows would stand level with what it opens from. */
+const LEVEL_ROWS = 9;
+
+const listHeight = (rows: number) => CHEAD + Math.max(1, rows) * (BOX_H + BOX_GAP) - BOX_GAP + CPAD;
+const rowMiddle = (top: number, row: number) => top + CHEAD + row * (BOX_H + BOX_GAP) + BOX_H / 2;
+
+export type AreaLayout = {
+  x: number;
+  usedByY: number;
+  cardY: number;
+  usesY: number;
+  /** Each column's place, and the point its line comes from. */
+  columns: { x: number; y: number; from: { x: number; y: number } }[];
+  width: number;
+  height: number;
+};
+
+/** The layout for so many areas on each side, and for columns of so many rows with the box open at `openAt`, -1 when none is. */
+export function areaLayout(usedBy: number, uses: number, columns: readonly { rows: number; openAt: number }[]): AreaLayout {
+  const usedByY = PAD;
+  const cardY = usedByY + listHeight(Math.ceil(usedBy / PER_ROW)) + LINK_H;
+  const usesY = cardY + CARD_H + LINK_H;
+  let from = { x: PAD + BLOCK_W, y: cardY + CARD_H / 2 };
+  let height = usesY + listHeight(Math.ceil(uses / PER_ROW)) + PAD;
+  const places = columns.map(({ rows, openAt }) => {
+    const x = from.x + SPAN;
+    const y = Math.max(PAD, from.y - listHeight(Math.min(rows, LEVEL_ROWS)) / 2);
+    const place = { x, y, from };
+    from = { x: x + COLUMN_W - CPAD, y: rowMiddle(y, openAt) };
+    height = Math.max(height, y + listHeight(rows) + PAD);
+    return place;
+  });
+  return { x: PAD, usedByY, cardY, usesY, columns: places, width: (places.at(-1)?.x ?? 0) + COLUMN_W + PAD, height };
+}
+
+/** The line between the card and the `i`th area of a side: along the block's nearer side, its arrow at the one used. */
+export function neighbourLink({ x, usedByY, cardY, usesY }: AreaLayout, side: 'usedBy' | 'uses', i: number): string {
+  const isLeft = i % PER_ROW === 0;
+  const boxX = x + (isLeft ? RAIL : BLOCK_W - RAIL);
+  const railX = x + (isLeft ? RAIL_X : BLOCK_W - RAIL_X);
+  const y = rowMiddle(side === 'usedBy' ? usedByY : usesY, Math.floor(i / PER_ROW));
+  return side === 'usedBy' ? `M${boxX},${y} H${railX} V${cardY}` : `M${railX},${cardY + CARD_H} V${y} H${boxX}`;
+}
