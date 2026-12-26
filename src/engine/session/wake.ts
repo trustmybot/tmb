@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
 import type { Session, Store } from "../record/index.ts";
+import { hearsAtTurns } from "../workspace/index.ts";
+import { isUntoldOf } from "./message-news.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
 
 /** The name of every session's wake file, which the host's hook matches. */
@@ -60,10 +62,38 @@ export function wakeFor(store: Store, projectDir: string, id: string, caller: st
         const wake = wayToWake(projectDir, session, wakers);
         return wake === null ? [] : [{ session, wake }];
       });
-    if (picked !== undefined && store.deliveries.untold(picked.session.id).some(({ messageId }) => messageId === id)) picked.wake();
+    if (picked !== undefined && isUntoldOf(store, picked.session.id, id)) picked.wake();
   } catch {
     // The message is in the record, and is told at the session's next turn.
   }
+}
+
+/**
+ * Wakes every open planner session that was not told of message `id` and can be woken, at work or idle. Only the user's own message to
+ * every session calls it: no session's act does, as a session's notice wakes nobody. Call it once the message is committed.
+ * Never waits and never throws: one session that cannot be woken leaves the others to be, and hears at its next turn.
+ */
+export function wakeAllFor(store: Store, projectDir: string, id: string, signs: SessionSigns, wakers?: SessionWakers): void {
+  try {
+    for (const session of plannerSessionsNow(store, null, signs).open) {
+      try {
+        if (isUntoldOf(store, session.id, id)) wayToWake(projectDir, session, wakers)?.();
+      } catch {
+        // The others are still to be woken.
+      }
+    }
+  } catch {
+    // The message is in the record, and is told at each session's next turn.
+  }
+}
+
+/** How a session hears of a message: tmb can wake it, it is told at its next turn, or only at its start or when it lists its messages. */
+export type Hearing = "woken" | "next_turn" | "start_or_list";
+
+/** How the open session hears of a message that wakes it where its host has a way. */
+export function hearingOf(projectDir: string, session: Session, wakers?: SessionWakers): Hearing {
+  if (wayToWake(projectDir, session, wakers) !== null) return "woken";
+  return hearsAtTurns(session.host) ? "next_turn" : "start_or_list";
 }
 
 /** The session the newest act on the message is for, "all" for a request to every session, null when the act wakes nobody. */

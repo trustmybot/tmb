@@ -1,8 +1,8 @@
 // The session_message tool (trustmybot/tmb#1146): each action takes its own fields, only a planner may call it, and it acts as the
 // session the call came from.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { openProjectStore } from "../../../../../src/engine/index.ts";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { hearingOf, openProjectStore, registerNewsAtStartOnly, wakeAllFor } from "../../../../../src/engine/index.ts";
 import { openWakeFile } from "../../../../../src/engine/session/index.ts";
 import { OPERATIONS, type SessionMessageResult, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
 import { defaultPermissions } from "../../../../../src/engine/gates/index.ts";
@@ -205,5 +205,44 @@ describe("waking an idle session", () => {
     act("one", { action: "end", message: notice.id });
     act("one", { action: "list" });
     expect(woken()).toEqual([]);
+  });
+
+  describe("for the user's message to every session", () => {
+    const COMMAND_HOST = "host-command";
+    const TURN_HOST = "host-turns";
+    const START_HOST = "host-start-only";
+    registerNewsAtStartOnly(START_HOST);
+    const sessionOn = (host: string, hostSessionId: string) => store.getSession(store.openSession({ host, hostSessionId, role: "planner" }))!;
+
+    test("wakes each open one not told of it, by its file or its host's command, and goes on after one that fails", () => {
+      const { id } = act("one", { action: "notice", text: "Hold merges" });
+      const started: string[] = [];
+      const wakers = (host: string) =>
+        host !== COMMAND_HOST
+          ? undefined
+          : (hostSessionId: string) => {
+              started.push(hostSessionId);
+              if (hostSessionId === "c-1") throw new Error("the command failed");
+            };
+      // These opened after the notice, so the record holds no delivery of it to them yet.
+      for (const hostSessionId of ["c-1", "c-2", "c-closed"]) sessionOn(COMMAND_HOST, hostSessionId);
+      sessionOn(TURN_HOST, "t-1");
+      // "two" was told of it, "four" is closed, and a folder in the place of its file makes waking "bad" fail.
+      store.deliveries.markTold(idOf("two"), store.deliveries.untold(idOf("two")).map(({ eventId }) => eventId));
+      mkdirSync(openWakeFile(store, project, sessionOn("host-a", "bad"))!);
+      const open = [...["one", "two", "bad", "three"].map((name) => ["host-a", name]), [COMMAND_HOST, "c-1"], [COMMAND_HOST, "c-2"], [TURN_HOST, "t-1"]] as [string, string][];
+      const signs = { connections: () => ({ sessions: open.map(([host, hostSessionId]) => ({ host, hostSessionId })), unnamed: false, namingHosts: ["host-a", COMMAND_HOST, TURN_HOST] }) };
+      wakeAllFor(store, project, id, signs, wakers);
+      // "one" sent it, so it has nothing to be told.
+      expect([woken(), started.sort()]).toEqual([["three"], ["c-1", "c-2"]]);
+    });
+
+    test("a session can be woken, hears at its next turn, or only at its start or when it lists", () => {
+      const wakers = (host: string) => (host === COMMAND_HOST ? () => {} : undefined);
+      const hearing = (host: string, hostSessionId: string) => hearingOf(project, sessionOn(host, hostSessionId), wakers);
+      expect([hearing("host-a", "one"), hearing(COMMAND_HOST, "c-1")]).toEqual(["woken", "woken"]);
+      expect([hearing(TURN_HOST, "t-1"), hearing(COMMAND_HOST, "-c")]).toEqual(["next_turn", "next_turn"]);
+      expect(hearing(START_HOST, "s-1")).toBe("start_or_list");
+    });
   });
 });

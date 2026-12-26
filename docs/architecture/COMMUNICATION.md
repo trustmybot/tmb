@@ -125,7 +125,7 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Example 1.** "Hold merges into dev." Each session reads it at its next turn. When the sender lifts it, each session is told that too.
 - **Example 2.** A session opens while the hold is active. It gets the notice at its session start.
 - **Edge case 1.** The sender's session ended and the notice is still active. Any planner session may lift it when the user says so.
-- **Edge case 2.** A session is idle. The notice does not wake it. It reads the notice before it does anything else.
+- **Edge case 2.** A session is idle. A session's notice does not wake it. It reads the notice before it does anything else.
 - **Edge case 3.** A session was closed when the notice was sent, and is resumed while it holds. It gets the notice at its next turn: at every turn tmb looks for active notices, and for requests to everyone that nobody claimed, that the session was not told of.
 - **Edge case 4.** The user clears a session that was told of the notice. The new session is told once more, because its conversation is empty.
 
@@ -152,7 +152,7 @@ A session gets its messages at two moments:
 | Moment | How |
 |---|---|
 | At work, or at its next turn | The host's hook adds the message to the turn |
-| Idle | It waits for the next turn, but for two things that wake the session, where the host has a supported way: a request for it, and the final outcome of a request it sent. No other message does |
+| Idle | It waits for the next turn, but for three things that wake the session, where the host has a supported way: a request for it, the final outcome of a request it sent, and the user's own message to every session. No other message does. **Planned (trustmybot/tmb#1160):** sending the user's message from the dashboard |
 
 | Host | At work or at its next turn | Waking an idle session |
 |---|---|---|
@@ -164,13 +164,13 @@ A session gets its messages at two moments:
 **How a message wakes a session on Claude Code.** Nothing runs and no token is spent while the session waits.
 
 1. The session's start makes the folder `.tmb/wake/<the host's session id>/` and names the file `tmb-wake` in it for Claude Code to watch. Only a planner's session gets one.
-2. `session_message` writes the time to that file, never any text, once the act is in the record.
+2. tmb writes the time to that file, never any text, once the act is in the record.
 3. Claude Code runs the `wake` hook. It hands over the messages between sessions that this session was not told of, marks them told, and exits with code 2, which starts the turn. With none left to tell it says nothing, so no turn starts and nothing can loop.
 4. The folder goes when the session ends. A later session start removes one that was left behind, once the record holds its session as ended.
 
 **How a message wakes a session on Codex.** Nothing runs here either while the session waits.
 
-1. Once the act is in the record, `session_message` looks whether the session was told of the message meanwhile. If so, it stops here.
+1. Once the act is in the record, tmb looks whether the session was told of the message meanwhile. If so, it stops here.
 2. It starts `codex queue --thread <the host's session id> --message <line>` in a process of its own and does not wait for it.
 3. The line starts a turn, and the prompt hook adds the messages to it. The line shows in the chat like a typed prompt, so it says that tmb sent it, holds nothing of the message, and tells the session to end the turn if no message came with it.
 
@@ -179,7 +179,8 @@ A session gets its messages at two moments:
 | A request to a named session, a hand-over | That session, if it is open |
 | A request to everyone | One: of the other open sessions that can be woken, the one active last, whether it is idle or at work |
 | A request's final outcome: its holder completes it with an answer or gives it up, or the named session declines it | The session that sent it, once, if it is open |
-| A notice or its end, a claim, any other answer, a withdrawal, news | Nobody |
+| The user's own message to every session. **Planned (trustmybot/tmb#1160):** sending one from the dashboard | Every open session that can be woken and was not told of it |
+| A session's notice or its end, a claim, any other answer, a withdrawal, news | Nobody |
 
 - **Example 1.** A planner asks the idle session "Schema" for a review. "Schema" starts a turn, reads the request and claims it.
 - **Example 2.** A request goes to everyone. "Schema" was active a minute ago, the others hours ago. "Schema" alone is woken, and each other session reads the request at its next turn.

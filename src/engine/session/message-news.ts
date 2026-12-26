@@ -25,6 +25,10 @@ const NOTHING: MessagesPlan = { fit: () => ({ text: "", told: [] }) };
 const missedBy = (store: Store, session: string): Message[] =>
   [...store.messages.activeNotices(), ...store.messages.unclaimedToAll()].filter(({ id, fromSession }) => fromSession !== session && !store.deliveries.ofMessage(id).some(({ sessionId }) => sessionId === session));
 
+/** Whether the session is still to be told of the message, also when no delivery of it was made to the session yet. */
+export const isUntoldOf = (store: Store, session: string, message: string): boolean =>
+  store.deliveries.untold(session).some(({ messageId }) => messageId === message) || missedBy(store, session).some(({ id }) => id === message);
+
 /** Delivers to the session what it missed, as one that opened or was resumed since. Most asks miss nothing and take no write lock. */
 function deliverMissed(store: Store, session: string): void {
   if (missedBy(store, session).length === 0 || !store.sessions.isPlannerSession(session)) return;

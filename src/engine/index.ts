@@ -105,7 +105,7 @@ export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { sessionWakeFile } from "./hooks/index.ts";
-export { WAKE_FILE } from "./session/index.ts";
+export { type Hearing, hearingOf, WAKE_FILE, wakeAllFor } from "./session/index.ts";
 export { type ListedSession, listSessions, readHostNames, renameSession, type SessionNames, type SessionWakers, signsOf } from "./session/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, routeOutsideChanges, takeOutsideChanges } from "./session/index.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, type ProjectConnections, type RunSigns, runSigns, sessionLiveness } from "./session/index.ts";
