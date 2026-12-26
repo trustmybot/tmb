@@ -49,14 +49,14 @@ const isPathsRead = (read: string) => read.includes("graph/files");
 
 test("the Files tab searches directories and files only, and reads their paths once the search opens", () => {
   const [closed, found, inPath, many, none] = renderSteps(base, [
-    { hash: FILES, texts: ["notes"], selectors: [OPEN_SEARCH, 'button[aria-label*="area or function"]'] },
+    { hash: FILES, texts: ["notes"], selectors: [OPEN_SEARCH, 'button[aria-label*="concept"]'] },
     { hash: FILES, texts: ["src/pay/card.ts"], press: [OPEN_SEARCH], fill: [{ selector: SEARCH, value: "PAY" }], selectors: [GROUPS, OPTIONS, CHOSEN] },
     { hash: FILES, texts: ["src/pay/card.ts"], fill: [{ selector: SEARCH, value: "card src" }], selectors: [OPTIONS] },
     { hash: FILES, texts: ["2 more files match. Add a word to narrow the search."], fill: [{ selector: SEARCH, value: "notes" }], selectors: [OPTIONS] },
     { hash: FILES, texts: ["No directory or file matches “charge”."], fill: [{ selector: SEARCH, value: "charge" }], selectors: [OPTIONS] },
   ]);
   expect(closed!.found[OPEN_SEARCH]).toHaveLength(1);
-  expect(closed!.found['button[aria-label*="area or function"]']).toEqual([]);
+  expect(closed!.found['button[aria-label*="concept"]']).toEqual([]);
   expect(closed!.reads.filter(isPathsRead)).toEqual([]);
   expect(found!.found[GROUPS]!.map((group) => group.match(/^(Directories|Files)/)?.[0])).toEqual(["Directories", "Files"]);
   expect(found!.found[OPTIONS]).toEqual(["paysrc/pay", "card.tssrc/pay/card.ts"]);
