@@ -184,7 +184,7 @@ function Coverage({ data: { files, concepts }, isAlone }: { data: AreaData; isAl
   const folder = commonFolder((outside.length === 0 ? files : outside).map(({ path }) => path)) || TOP;
   return (
     <p data-coverage className={`m-0 ${isAlone ? 'text-xs' : 'pt-2 text-[11px] leading-tight'} ${MUTED}`}>
-      {told}{files.length > 0 && <> <a className={LINK} href={placeHref({ dir: folder })} title={folder === TOP ? 'The top folder' : folder}>Show in Files</a></>}
+      {told}{files.length > 0 && <> <a className="text-fg underline" href={placeHref({ dir: folder })} title={folder === TOP ? 'The top folder' : folder}>Show in Files</a></>}
     </p>
   );
 }
