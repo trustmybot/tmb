@@ -1,4 +1,4 @@
-// The messages between planner sessions (trustmybot/tmb#1146): a notice to every session, a request that one session claims, and an
+// The messages to planner sessions, from each other or from the user (trustmybot/tmb#1146): a notice to every session, a request that one session claims, and an
 // answer to one session. A request may be about an outside change in place of a text of its own: that is how a session claims the change.
 // Which sessions may claim, hand over or lift is the caller's to decide; this file keeps that of two claims one is refused.
 import { newId } from "../platform/index.ts";
@@ -13,7 +13,8 @@ export type Message = {
   /** The first message of its thread, itself for that one. */
   threadId: string;
   kind: MessageKind;
-  fromSession: string;
+  /** Null on a notice the user sent. */
+  fromSession: string | null;
   /** The session it is for; null for every planner session. */
   toSession: string | null;
   /** Its text; null on a request about an outside change. */
@@ -31,15 +32,18 @@ export type Message = {
 };
 
 /** A message to add; with no `threadId` it starts a thread. A notice starts active and a request submitted. */
-export type NewMessage = { fromSession: string; threadId?: string; issueId?: string } & (
-  | { kind: "notice"; body: string; toSession?: string }
-  | { kind: "request"; body: string; aboutEvent?: undefined; toSession?: string }
-  | { kind: "request"; aboutEvent: string; body?: undefined; toSession?: string }
-  | { kind: "answer"; body: string; toSession: string }
+export type NewMessage = { threadId?: string; issueId?: string } & (
+  | { kind: "notice"; fromSession: string | null; body: string; toSession?: string }
+  | { kind: "request"; fromSession: string; body: string; aboutEvent?: undefined; toSession?: string }
+  | { kind: "request"; fromSession: string; aboutEvent: string; body?: undefined; toSession?: string }
+  | { kind: "answer"; fromSession: string; body: string; toSession: string }
 );
 
 /** What changes on a message; a field left out stays as it is. */
 export type MessageChanges = Partial<Pick<Message, "state" | "heldBy" | "toSession">>;
+
+/** Whether the user sent it. The record's columns alone say so, never the text or a session's address: the schema refuses one from no session that the user did not make. */
+export const isFromUser = ({ fromSession }: Pick<Message, "fromSession">): boolean => fromSession === null;
 
 /** What a claim came to: the request as it is now, whose `heldBy` names the holder, also when the claim is refused. */
 export type RequestClaim = { claimed: boolean; request: Message };
@@ -48,7 +52,7 @@ type MessageRow = {
   id: string;
   thread_id: string;
   kind: MessageKind;
-  from_session: string;
+  from_session: string | null;
   to_session: string | null;
   body: string | null;
   about_event: string | null;
@@ -83,7 +87,7 @@ export class MessageRepository {
         {
           thread_id: message.threadId ?? id,
           kind: message.kind,
-          from_session: message.fromSession,
+          from_session: message.fromSession ?? undefined,
           to_session: message.toSession,
           body: message.body,
           about_event: message.kind === "request" ? message.aboutEvent : undefined,
@@ -103,7 +107,7 @@ export class MessageRepository {
       id: row.id,
       threadId: row.thread_id,
       kind: row.kind,
-      fromSession: now(row.from_session),
+      fromSession: row.from_session === null ? null : now(row.from_session),
       toSession: row.to_session === null ? null : now(row.to_session),
       body: row.body,
       aboutEvent: row.about_event,

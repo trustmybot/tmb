@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleEvent, projectDbPath } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
-import { MESSAGES_HEADING, messageActs, NOT_THE_USER, OPEN_WORK_HEADING, OUTSIDE_CHANGES_HEADING, PENDING_NEWS_HEADING } from "../../../../src/engine/session/index.ts";
+import { MESSAGES_HEADING, messageActs, NOT_THE_USER, OPEN_WORK_HEADING, OUTSIDE_CHANGES_HEADING, PENDING_NEWS_HEADING, sendUserNotice } from "../../../../src/engine/session/index.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
@@ -49,6 +49,13 @@ test("a turn tells an open session of a notice once, before the outside changes;
   expect(text.indexOf(MESSAGES_HEADING)).toBeLessThan(text.indexOf(OUTSIDE_CHANGES_HEADING));
   expect(turn("other")).not.toContain(MESSAGES_HEADING);
   expect(turn("sender")).not.toContain(MESSAGES_HEADING);
+});
+
+test("the user's notice is told at an open session's next turn and at the start of one opened later, once each", () => {
+  start("other");
+  sendUserNotice(store, { kind: "human" }, {}, "Stop starting tasks");
+  for (const text of [turn("other"), turn("sender"), start("later")]) expect(text).toContain('from the user: "Stop starting tasks"');
+  for (const each of ["other", "sender", "later"]) expect(turn(each)).not.toContain(MESSAGES_HEADING);
 });
 
 test("a session opened while a notice holds is told at its start, and one whose start had no room at its next turn", () => {

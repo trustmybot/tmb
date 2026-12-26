@@ -13,4 +13,5 @@ export { readTheme, saveTheme } from './client.ts';
 export { type Identity } from './client.ts';
 export { type InsightChangeImpact, type InsightExplore, type Pivot, type PivotAggregate, type PivotCell, type PivotDimension, type PivotMeasure } from './client.ts';
 export { type RunListPage, useApiPages } from './client.ts';
+export { type MessageEvent, type MessageParty, type MessageSession, type MessageThread, type MessageThreadDetail, type MessageThreads, type ReadSession, type ThreadMessage, type UnreadSession, type UserThread, useNoticeEnd, useNoticeLimits, useNoticeSend } from './client.ts';
 export { AREA_GROUP } from './label-groups.ts';

@@ -816,7 +816,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     display: flex;
     width: 100%;
     max-width: 34rem;
-    padding: 4px;
+    padding: 4px 2px;
   }
   .tmb-tab {
     position: relative;
@@ -827,12 +827,18 @@ html[data-tmb-reveal]::view-transition-new(root) {
     align-items: center;
     gap: 3px;
     padding: 0.45rem 0;
-    border: 1px solid transparent;
+    /* No side borders: at 375px the longest name has less than 1px to spare in the default font. */
+    border-block: 1px solid transparent;
     border-radius: var(--radius-control);
     color: var(--fgColor-muted);
     font-size: 10px;
     font-weight: 500;
     letter-spacing: -0.02em;
+  }
+  @media (max-width: 374px) {
+    .tmb-tab {
+      letter-spacing: -0.06em;
+    }
   }
   .tmb-tab[aria-current="page"] {
     color: var(--fgColor-default);
@@ -843,7 +849,13 @@ html[data-tmb-reveal]::view-transition-new(root) {
     line-height: 1.15;
     text-align: center;
     text-wrap: balance;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+  }
+  /* One word a line: on a phone two long names side by side on one line would touch. */
+  @media (max-width: 480px) {
+    .tmb-tab > span:last-child {
+      width: min-content;
+    }
   }
 
   .tmb-glass {

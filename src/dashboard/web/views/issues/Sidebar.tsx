@@ -6,6 +6,7 @@ import { Development } from './Development.tsx';
 import { capitalized, PRIORITIES } from './issueColumns.tsx';
 import { milestoneName } from './NewIssue.tsx';
 import { Relationships } from './Relationships.tsx';
+import { IssueMessages } from './IssueMessages.tsx';
 import { MirroredFrom, SyncStatus } from './remote.tsx';
 import { None, Section } from './Section.tsx';
 import { WriteError } from './WriteError.tsx';
@@ -77,6 +78,7 @@ export function Sidebar({ detail, onRefused }: { detail: IssueDetail; onRefused:
       )}
       <Relationships issue={issue} repo={repo} relationships={detail.relationships} />
       <Development pullRequests={detail.pull_requests} closing={closing} branches={listValues('linked_branches')(issue)} />
+      <IssueMessages issueId={String(issue['id'])} />
       <Section title="Participants">{participants.length > 0 ? <Names names={participants} /> : <None />}</Section>
       <Section title="Sync">
         <span className="flex flex-col gap-1 text-fg">

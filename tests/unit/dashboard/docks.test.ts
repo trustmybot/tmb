@@ -23,7 +23,7 @@ const step = (name: string) => stepNamed(report.steps, name);
 
 describe("a dock not in use", () => {
   test("is shown by default, with no handle", () => {
-    expect(step("by default")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 10 });
+    expect(step("by default")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 12 });
   });
 
   test("is away once hiding is chosen, behind a named handle, with its links still in the page", () => {
@@ -31,7 +31,7 @@ describe("a dock not in use", () => {
       pageAway: true,
       sideAway: true,
       handles: [{ name: "Parts dock", expanded: "false" }, { name: "Pages dock", expanded: "false" }],
-      links: 10,
+      links: 12,
     });
   });
 
@@ -85,7 +85,7 @@ describe("the Docks setting", () => {
   });
 
   test("a narrow or touch screen hides nothing, whatever the setting", () => {
-    expect(step("narrow")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 10 });
+    expect(step("narrow")).toMatchObject({ pageAway: false, sideAway: false, handles: [], links: 12 });
   });
 });
 
