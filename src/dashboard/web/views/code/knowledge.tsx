@@ -1,7 +1,7 @@
 // What the graph's levels, its search and its panels share of areas and concepts: their links, a concept's
 // kind and a piece of code's by icon and word, the legend of those a view draws, and the search limited to one area.
 import {
-  AppsIcon, CodeIcon, CodescanIcon, CodeSquareIcon, ColumnsIcon, CrossReferenceIcon, DatabaseIcon, DotFillIcon, FileCodeIcon, FileDirectoryIcon, GearIcon, GitMergeIcon, type Icon, KebabHorizontalIcon, KeyIcon, LawIcon,
+  AppsIcon, CircleSlashIcon, CodeIcon, CodescanIcon, CodeSquareIcon, ColumnsIcon, CrossReferenceIcon, DatabaseIcon, DotFillIcon, FileCodeIcon, FileDirectoryIcon, GearIcon, GitMergeIcon, type Icon, KebabHorizontalIcon, KeyIcon, LawIcon,
   ListOrderedIcon, LockIcon, MentionIcon, NumberIcon, PackageIcon, PaintbrushIcon, PinIcon, PlugIcon, RowsIcon, SearchIcon, StackIcon, TagIcon, TerminalIcon, ToolsIcon, TrashIcon, TypographyIcon, WorkflowIcon, ZapIcon,
 } from '@primer/octicons-react';
 import { Fragment } from 'react';
@@ -21,6 +21,7 @@ export const SEARCH_AREA_PARAM = 'in';
 export type Kind = { icon: Icon; word: string };
 
 export const AREA_KIND = { icon: StackIcon, word: 'Area' };
+export const NO_AREA_KIND = { icon: CircleSlashIcon, word: 'Files in no area' };
 export const CONCEPT_KINDS: Readonly<Record<ConceptKind, Kind & { many: string; steps: string }>> = {
   flow: { icon: WorkflowIcon, word: 'Flow', many: 'Flows', steps: 'Steps in order' },
   rule: { icon: LawIcon, word: 'Rule', many: 'Rules', steps: 'Places in the code' },
@@ -72,10 +73,10 @@ export const HOLDER_KINDS = { file: codeKind('File'), folder: codeKind('Folder')
 /** A step's icon and word; code that is gone has neither a kind nor a language left to name it by. */
 export const stepKind = (step: Pick<ConceptStep, 'qualifiedName' | 'word'>): Kind => (isWholeFile(step) ? HOLDER_KINDS.file : codeKind(step.word ?? 'Code'));
 
-/** The kinds a view draws, each word once, those that share an icon together: a concept's, then the code's. */
+/** The kinds a view draws, each word once, those that share an icon together: that of the files in no area, a concept's, then the code's. */
 export function legendEntries(drawn: readonly Kind[]): LegendEntry[] {
   const words = new Set(drawn.map(({ word }) => word));
-  const order: LegendEntry[] = [...Object.values(CONCEPT_KINDS).map(({ icon, word }) => ({ icon, words: [word] })), ...CODE_ICONS];
+  const order: LegendEntry[] = [...[NO_AREA_KIND, ...Object.values(CONCEPT_KINDS)].map(({ icon, word }) => ({ icon, words: [word] })), ...CODE_ICONS];
   const known = new Set(order.flatMap((entry) => entry.words));
   const others = { icon: KebabHorizontalIcon, words: [...words].filter((word) => !known.has(word)).sort() };
   return [...order.map(({ icon, words: all }) => ({ icon, words: all.filter((word) => words.has(word)) })), others].filter((entry) => entry.words.length > 0);

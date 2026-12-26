@@ -202,7 +202,7 @@ describe("the starts of a panel", () => {
 describe("a panel reviewer's report", () => {
   test("comes from its own folder over the whole branch, and nothing tmb tells it shows another's", async () => {
     await opened([A, B, C]);
-    const secret = "a.txt:1 drops a row";
+    const secret = "a.ts:1 drops a row";
     const first = start(A);
     await hand(A, { blocking: [secret], notes: ["a secret note"] });
     stop(A, first);
@@ -253,7 +253,7 @@ describe("a panel reviewer's report", () => {
     expect(result).toMatchObject({ covered: false, review: { verdict: PANEL_REPORT }, next: expect.stringContaining("the planner rules once each host answered the others"), localMerge: null, mark: { skipped: expect.any(String) } });
     expect(result.review.findings).toEqual([{ text: expect.stringContaining("no graph here"), blocking: false, undone: true }]);
     expect([existsSync(own), existsSync(other)]).toEqual([false, true]);
-    await hand(B, { blocking: ["a.txt:1 wrong"], checklist: theirs });
+    await hand(B, { blocking: ["a.ts:1 wrong"], checklist: theirs });
     expect(existsSync(ran)).toBe(false);
     expect(store.listReviewMarks()).toEqual([]);
     expect(store.listFeatureReviews(feature().id)).toEqual([]);
@@ -265,7 +265,7 @@ describe("a panel reviewer's report", () => {
     await opened();
     start(A);
     const worktree = read(A).worktree!;
-    writeFileSync(path.join(worktree, "a.txt"), "edited\n");
+    writeFileSync(path.join(worktree, "a.ts"), "edited\n");
     expect((await asyncRefusal(() => reviewRecord(store, reviewer(A), { feature: FEATURE, commit: tip(), verdict: "pass" }, context()))).message).toContain(`the folder under review at ${worktree}`);
     await hand(A);
     expect(refusal(() => read(A)).message).toContain(`has handed in its report, so another one there has no part`);
@@ -325,7 +325,7 @@ describe("an answer", () => {
     await report(B);
     start(B);
     writeSetting(store, HUMAN, "pr_tests", { command: `touch '${ran}'`, report: "report.xml" });
-    const { message } = await asyncRefusal(() => hand(B, { checklist: [{ item: 1, done: true, note: "I ran it" }, { item: 2, done: true, note: "Holds: a.txt:1" }] }));
+    const { message } = await asyncRefusal(() => hand(B, { checklist: [{ item: 1, done: true, note: "I ran it" }, { item: 2, done: true, note: "Holds: a.ts:1" }] }));
     expect(message).toContain('done, with a note that does not open with "holds", "does not hold" or "not shown":\n  1. ');
     expect(message).not.toContain("a nit");
     const result = await hand(B, { blocking: ["wider"], checklist: [{ item: 1, done: true, note: "does not hold: the test passes" }, { item: 2, done: false, note: "no time" }] });

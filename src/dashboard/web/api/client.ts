@@ -1450,6 +1450,66 @@ export function useGraphBuild() {
   });
 }
 
+/** What an update does now: it builds the graph, or an agent writes the areas and concepts that were out of date. */
+export type UpdateStep = { name: 'building' } | { name: 'writing'; areas: number; concepts: number };
+
+type KnowledgeNames = { areas: string[]; concepts: string[] };
+
+/** How an update ended, as `tmb index` counts and names it; `reason` says why it failed or what it is busy with. */
+export type UpdateOutcome = {
+  state: 'done' | 'busy' | 'failed' | 'stopped';
+  runId: string | null;
+  nothingOutOfDate: boolean;
+  renewed: number;
+  removed: number;
+  left: number;
+  leftNames: KnowledgeNames;
+  removedUnasked: KnowledgeNames;
+  failedStep: UpdateStep['name'] | null;
+  reason: string | null;
+};
+
+/** What GET /api/graph/updates answers for one repo: its last update of areas and concepts here, `idle` when none; `repo` null in a project of one repo. */
+export type GraphUpdate =
+  | { repo: string | null; state: 'idle' }
+  | { repo: string | null; state: 'running'; since: string; step: UpdateStep; runId: string | null; stopping: boolean }
+  | { repo: string | null; state: 'ended'; endedAt: string; outcome: UpdateOutcome };
+
+const GRAPH_UPDATES = 'graph/updates';
+
+/** When the update of `repo` last ended; null while it runs or when none was. */
+const updateEnd = (updates: readonly GraphUpdate[], repo: string | null) => {
+  const update = updates.find((u) => u.repo === repo);
+  return update?.state === 'ended' ? update.endedAt : null;
+};
+
+/** Polls the updates and refetches the graph reads when one ends; each repo's update by name. */
+export function useGraphUpdates(): GraphUpdate[] | undefined {
+  const client = useQueryClient();
+  const seen = useRef<GraphUpdate[] | null>(null);
+  const { data } = useQuery({ queryKey: [GRAPH_UPDATES], queryFn: () => getJson<{ updates: GraphUpdate[] }>(GRAPH_UPDATES), refetchInterval: POLL_MS });
+  useEffect(() => {
+    if (!data) return;
+    const before = seen.current;
+    seen.current = data.updates;
+    if (before !== null && data.updates.some((u) => u.state === 'ended' && u.endedAt !== updateEnd(before, u.repo))) void refetchGraphReads(client);
+  }, [data, client]);
+  return data?.updates;
+}
+
+function useUpdateWrite(path: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (repo: string | null) => postJson(path, repo === null ? {} : { repo }),
+    onSettled: () => client.invalidateQueries({ queryKey: [GRAPH_UPDATES] }),
+  });
+}
+
+/** Starts the update of a repo's areas and concepts, null in a project of one repo. */
+export const useGraphUpdateStart = () => useUpdateWrite('graph/update');
+/** Stops the running update of a repo. */
+export const useGraphUpdateStop = () => useUpdateWrite('graph/update/stop');
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,

@@ -120,10 +120,10 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
     const goal = await featureWithWork();
     const holder = path.join(scratch, "holder");
     git(project, "worktree", "add", "-q", holder, FEATURE);
-    writeFileSync(path.join(holder, "a.txt"), "edited\n");
+    writeFileSync(path.join(holder, "a.ts"), "edited\n");
     const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(holder);
-    expect(error.message).toContain("a.txt: put it back");
+    expect(error.message).toContain("a.ts: put it back");
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
   });
 

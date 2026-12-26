@@ -1,6 +1,6 @@
 // The dashboard's graph routes over a test's record, with builds the test ends by hand: no child
 // process runs and no code is indexed.
-import { type BuildRunner, childIndexer, GraphBuilds, GraphReads } from "../../../src/dashboard/graph/index.ts";
+import { type BuildRunner, childIndexer, GraphBuilds, GraphReads, GraphUpdates, type UpdateRunner } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
 import type { TestRecord } from "../../lib/record.ts";
@@ -30,10 +30,11 @@ export const built = (repo: string) => ({ exitCode: 0, stdout: JSON.stringify([{
 
 export type BuildNow = { repo: string; state: string; since?: string; endedAt?: string; reason?: string; target?: string | null };
 
-export function graphDashboard({ dir, store }: TestRecord, runner: BuildRunner, now?: () => number) {
+export function graphDashboard({ dir, store }: TestRecord, runner: BuildRunner, now?: () => number, updateRunner: UpdateRunner = () => { throw new Error("this test starts no update"); }) {
   const guard = new RequestGuard();
   guard.listenOn(PORT);
-  const reads = new GraphReads(dir, store, guard, new GraphBuilds(dir, store, childIndexer(dir, runner, () => SELF), now), now);
+  const updates = new GraphUpdates(dir, store, updateRunner, () => SELF, now);
+  const reads = new GraphReads(dir, store, guard, new GraphBuilds(dir, store, childIndexer(dir, runner, () => SELF), now), now, updates);
   const routes = new DashboardRoutes(store, { kind: "human" }, {} as never, guard, reads, {} as never, {} as never).table(null);
   const request = (route: string, init: RequestInit = {}) =>
     Object.assign(new Request(`http://${HOST}:${PORT}${route}`, { ...init, headers: { host: `${HOST}:${PORT}`, ...(init.headers as Record<string, string>) } }), { params: {} });
@@ -41,9 +42,10 @@ export function graphDashboard({ dir, store }: TestRecord, runner: BuildRunner, 
     const [pathname] = route.split("?") as [keyof typeof routes];
     return (routes[pathname] as (req: Request) => Response | Promise<Response>)(request(route));
   };
-  const post = (body: unknown, token: string = guard.token) =>
-    routes["/api/graph/build"].POST(request("/api/graph/build", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", "x-tmb-token": token } }));
+  const postTo = (route: "/api/graph/build" | "/api/graph/update" | "/api/graph/update/stop", body: unknown, token: string = guard.token) =>
+    routes[route].POST(request(route, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", "x-tmb-token": token } }));
+  const post = (body: unknown, token?: string) => postTo("/api/graph/build", body, token);
   const buildsNow = async () => ((await (await get("/api/graph/builds")).json()) as { builds: BuildNow[] }).builds;
   const buildOf = async (repo: string) => (await buildsNow()).find((b) => b.repo === repo)!;
-  return { get, post, buildsNow, buildOf };
+  return { get, post, postTo, buildsNow, buildOf, updates };
 }
