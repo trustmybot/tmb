@@ -201,6 +201,39 @@ describe.skipIf(!POSIX)("entries out of date", () => {
     expect(graphNow().commit).toBe(head);
   });
 
+  /** Runs the command both ways and expects a start refused for `reason`, with no word that a curator starts. */
+  function expectRefusedStart(reason: string): void {
+    const { status, stdout } = index(["--json"]);
+    expect(status).toBe(1);
+    expect(linesOf(stdout)).toEqual([{ event: "step", step: "building" }, outcome({ state: "failed", ...UNTOUCHED, failedStep: "writing", reason: expect.stringContaining(reason) as unknown as string })]);
+    const text = index([]);
+    expect(text.stdout).not.toContain("Starting one curator");
+    expect(text.stderr).toContain(reason);
+    expect(text.stderr.trim().split("\n")).toHaveLength(1);
+    expect(existsSync(told)).toBe(false);
+    expect(curatorRuns()).toEqual([]);
+  }
+
+  test("a host role_hosts names that is not set up refuses the start in words that name the setting, before it is said to begin", async () => {
+    await single({ role_hosts: { curator: "codex" } });
+    moveOn(project);
+    record.set("host_roles", { [HOST]: "planner" });
+    expectRefusedStart(`role_hosts.curator: the role curator's host must be a host set up in the project, ${HOST}, got "codex"`);
+  }, SEVERAL_RUNS_MS);
+
+  test("a role of the project's own named curator refuses the start before it is said to begin", async () => {
+    await single({ role_hosts: { curator: HOST } });
+    moveOn(project);
+    record.store.createRole(PLANNER, { name: "curator", purpose: "Hangs paintings.", prompt: "You hang paintings." });
+    expectRefusedStart("this project created its own role curator before tmb shipped one of that name");
+  }, SEVERAL_RUNS_MS);
+
+  test("a local model server that does not answer refuses the start before it is said to begin", async () => {
+    await single({ role_hosts: { curator: HOST }, role_models: { [HOST]: { curator: { model: "small", server: "http://127.0.0.1:1" } } } });
+    moveOn(project);
+    expectRefusedStart("local server http://127.0.0.1:1 did not answer");
+  }, SEVERAL_RUNS_MS);
+
   test("a start whose run no session claimed is a failure, though the host exits with 0", async () => {
     await single({ role_hosts: { curator: HOST } });
     moveOn(project);
@@ -300,6 +333,32 @@ describe.skipIf(!POSIX)("the curator's host", () => {
     plannerOn("codex", "older");
     plannerOn(HOST, "newer");
     expect(index([]).status).toBe(0);
+    expect(curatorRuns()).toMatchObject([{ host: HOST }]);
+  });
+
+  test("is the planner host that is set up when the newest planner session's no longer is", async () => {
+    await single({ host_roles: { [HOST]: "planner" } });
+    moveOn(project);
+    plannerOn("codex", "newest");
+    expect(index([])).toMatchObject({ status: 0, stderr: "" });
+    expect(curatorRuns()).toMatchObject([{ host: HOST }]);
+  });
+
+  test("is that of the newest planner session whose host is still set up, before the planner hosts are counted", async () => {
+    await single();
+    moveOn(project);
+    plannerOn("codex", "oldest");
+    plannerOn(HOST, "older");
+    plannerOn("antigravity", "newest");
+    expect(index([])).toMatchObject({ status: 0, stderr: "" });
+    expect(curatorRuns()).toMatchObject([{ host: HOST }]);
+  });
+
+  test("is not the calling session's when that host is no longer set up", async () => {
+    await single({ host_roles: { [HOST]: "planner" } });
+    moveOn(project);
+    plannerOn("codex", "thread");
+    expect(index([], withHost({}, { CODEX_THREAD_ID: "thread" }))).toMatchObject({ status: 0, stderr: "" });
     expect(curatorRuns()).toMatchObject([{ host: HOST }]);
   });
 

@@ -33,7 +33,7 @@ class UnreadableSettingsRoleCommand extends RoleCommand {
   protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
     const unreadable = new Proxy(store, {
       get(target, key, receiver) {
-        if (key === "listRoleChanges") {
+        if (key === "listChangesWithoutNamesakes") {
           return () => {
             throw new Error("the role changes are unreadable");
           };

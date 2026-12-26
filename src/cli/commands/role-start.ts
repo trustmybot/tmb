@@ -54,6 +54,8 @@ export type RoleStartEnd = { readonly exitCode: number; readonly answer: string 
 export type StartFollower = {
   /** Aborted, it ends the host, or keeps it from starting; the command then listens for the signals itself. */
   readonly stop: AbortSignal;
+  /** Told once, right before the host starts: every refusal that can come without starting it is past. */
+  readonly starting: () => void;
   /** Told the run's id once, as soon as the host's session claimed it. */
   readonly claimed: (runId: string) => void;
 };
@@ -169,6 +171,7 @@ export class RoleStarter {
       if (follower !== undefined && !told) tellClaimed(runIdOfStart(projectDir, start.id));
     };
     const hasSpending = paid?.rule.spending !== undefined;
+    if (follower?.stop.aborted === false) follower.starting();
     const ended = await this.run(
       plan,
       roleStartEnvironment(start, projectDir),

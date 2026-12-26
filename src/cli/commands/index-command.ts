@@ -53,7 +53,8 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
                             A workspace needs the repo's name; a project of one repo takes none.
                             The curator runs on the host role_hosts names for it, else on the host
                             of the session this runs in, else on that of the newest planner session,
-                            else on the one host set up as the planner's.
+                            each only while that host is set up in the project, else on the one host
+                            set up as the planner's.
                             Exits 0 only when the agent ended well or had nothing to do. Ctrl+C
                             ends the agent too; what it wrote stays.
                             --json prints one JSON object per line on stdout: each step as it
@@ -283,12 +284,12 @@ class IndexRun {
     const request = this.requestOf(repo, outOfDate, caller);
     if (typeof request === "string") return this.failed(request, leftAsFound(outOfDate));
 
-    this.report.say({ event: "step", step: "writing", areas: outOfDate.areas.length, concepts: outOfDate.concepts.length });
+    const starting = (): void => this.report.say({ event: "step", step: "writing", areas: outOfDate.areas.length, concepts: outOfDate.concepts.length });
     const claimed = (runId: string): void => {
       this.runId = runId;
       this.report.say({ event: "run", runId });
     };
-    const { answer, failure, exitCode } = await this.starter.runRole(this.projectDir, request, { stop: this.stop, claimed });
+    const { answer, failure, exitCode } = await this.starter.runRole(this.projectDir, request, { stop: this.stop, starting, claimed });
     if (answer !== null) this.report.agentReport(answer);
     const { result, unread } = this.resultOf(repo, before);
     if (this.stop.aborted) return this.ended({ ...result, state: "stopped" });
