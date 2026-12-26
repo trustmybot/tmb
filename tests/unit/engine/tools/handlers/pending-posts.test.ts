@@ -8,7 +8,7 @@ import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { type PostKind, postsNotSent } from "../../../../../src/engine/tools/handlers/fields-sent.ts";
 import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
-import { AT_NEXT_SYNC } from "../../../../../src/engine/tools/handlers/pending-posts.ts";
+import { AT_NEXT_SYNC, ISSUE_STAYS, OLDER_ISSUE_STAYS } from "../../../../../src/engine/tools/handlers/pending-posts.ts";
 import { configFilePath, readSettings, type SyncSettings } from "../../../../../src/engine/workspace/index.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
 
@@ -67,6 +67,35 @@ describe("a local issue", () => {
     expect((await update(id, change, HUMAN)).posting).toEqual(QUEUED);
     expect((await update(id, { title: "Newer" })).posting).toEqual(QUEUED);
     expect(store.pendingPosts.liveOn(id)).toMatchObject([{ issueId: id, askedBy: HUMAN }]);
+  });
+
+  test("written before the setting named issues is queued by the user's edit alone; an agent's queues nothing and says so", async () => {
+    const { id } = await create();
+    push("issues");
+    for (const change of [{ assignees: ["octocat"] }, { body: "## Required outcomes\n- [ ] it works" }, { title: "New" }]) {
+      expect(await update(id, change)).toMatchObject({ notPosted: OLDER_ISSUE_STAYS });
+    }
+    expect(queued()).toBe(0);
+    const edited = await update(id, { title: "Mine again" }, HUMAN);
+    expect(edited.posting).toEqual(QUEUED);
+    expect(edited.notPosted).toBeUndefined();
+    expect(store.pendingPosts.liveOn(id)).toMatchObject([{ issueId: id, askedBy: HUMAN }]);
+  });
+
+  test("written before is not explained where the settings post no issue, on an edit that posts nothing, or once it is closed", async () => {
+    const { id } = await create();
+    expect((await update(id, { title: "New" })).notPosted).toBeUndefined();
+    push("issues");
+    expect((await update(id, { status: "todo" })).notPosted).toBeUndefined();
+    expect((await update(id, { state: "closed" })).notPosted).toBeUndefined();
+    expect(queued()).toBe(0);
+  });
+
+  test("whose post was dropped is queued again by an agent's edit", async () => {
+    push("issues");
+    const { id } = await create();
+    await update(id, { state: "closed" });
+    expect((await update(id, { state: "open" })).posting).toEqual(QUEUED);
   });
 
   test("reopened is queued; closed, it queues nothing and drops what waited, its notes too", async () => {
@@ -159,14 +188,18 @@ describe("a note or a decision", () => {
   test("is queued on a local issue only while that issue is itself queued", async () => {
     const { id } = await create();
     push(...ALL);
-    expect((await write(id)).posting).toBeUndefined();
-    expect((await write(id, "decision")).posting).toBeUndefined();
+    for (const kind of ["note", "decision"] as const) {
+      const made = await write(id, kind);
+      expect(made.posting).toBeUndefined();
+      expect(made.notPosted).toBe(ISSUE_STAYS);
+    }
     expect(queued()).toBe(0);
-    await update(id, { title: "New" });
+    await update(id, { title: "New" }, HUMAN);
     expect(store.pendingPosts.liveOn(id)).toHaveLength(1);
     expect((await write(id)).posting).toEqual(QUEUED);
     push("issues");
-    expect((await write(id)).posting).toBeUndefined();
+    const unnamed = await write(id);
+    expect([unnamed.posting, unnamed.notPosted]).toEqual([undefined, undefined]);
   });
 
   test("is not queued on an issue gone from GitHub", async () => {
@@ -232,7 +265,7 @@ describe("nothing is queued", () => {
     await run("issue_list", {});
     await run("issue_get", { id });
     expect(queued()).toBe(0);
-    await update(id, { title: "New" });
+    await update(id, { title: "New" }, HUMAN);
     expect(store.pendingPosts.liveOn(id)).toMatchObject([{ issueId: id }]);
   });
 
@@ -270,6 +303,38 @@ describe("two repos on one remote", () => {
   });
 });
 
+describe("an exempt repo", () => {
+  test("posts nothing, whatever the workspace's setting says, and the reason names it", async () => {
+    clone(`${record.dir}/api`, "https://github.com/o/r.git");
+    push(...ALL);
+    writeSetting(store, HUMAN, "repos", { api: { exempt: true } });
+    const repoId = store.registerRepo(HUMAN, "api");
+    const id = store.createIssue(HUMAN, { title: "Mine", body: "", repoId });
+    for (const issueId of [id, mirrored({}, "api")]) for (const kind of ["note", "decision"] as const) expect((await write(issueId, kind, HUMAN)).posting).toBeUndefined();
+    expect((await update(id, { title: "New" }, HUMAN)).posting).toBeUndefined();
+    expect(queued()).toBe(0);
+    for (const kind of ALL) expect(postsNotSent(record.dir, readSettings(store), "api", "github.com/o/r", kind)).toMatchObject({ why: "while the repo api is exempt", ways: "set exempt = false and a base_branch for the repo api" });
+  });
+});
+
+test("a call that queues a post tells its caller once, and one that queues nothing does not", async () => {
+  let told = 0;
+  const call = async (name: "issue_create" | "issue_update" | "issue_note", input: Record<string, unknown>) =>
+    (await OPERATIONS[name].run(store, PLANNER, input, { projectDir: record.dir, onPostQueued: () => void (told += 1) })) as Answer & { issue?: { id: string } };
+  const older = await call("issue_create", { title: "Older" });
+  push(...ALL);
+  await call("issue_update", { id: older.id, title: "New" });
+  await call("issue_note", { issue_id: older.id, kind: "note", body: "A note" });
+  expect(told).toBe(0);
+  const { id } = await call("issue_create", { title: "Mine" });
+  expect(told).toBe(1);
+  await call("issue_note", { issue_id: id, kind: "note", body: "A note" });
+  expect(told).toBe(2);
+  await call("issue_update", { id, status: "todo" });
+  await call("issue_update", { id, state: "closed" });
+  expect(told).toBe(2);
+});
+
 describe("a project that reads none of the remote's issues", () => {
   test("queues nothing, promises nothing, and the reason names what to set", async () => {
     writeSetting(store, HUMAN, "sync", { issues: { enabled: false, direction: "bidirectional", push: ALL } });
@@ -288,6 +353,6 @@ describe("a project that reads none of the remote's issues", () => {
 
 test("the three tools say where a post goes, under whose account and when", () => {
   for (const name of ["issue_create", "issue_update", "issue_note"] as const) {
-    for (const said of ["the next sync posts", "GitHub", "under the user's own account", "public at once in a public repo", "posting"]) expect(OPERATIONS[name].description).toContain(said);
+    for (const said of ["the next sync posts", "GitHub", "under the user's own account", "public at once in a public repo", "posting", "@name", "notif", "issue_get"]) expect(OPERATIONS[name].description).toContain(said);
   }
 });

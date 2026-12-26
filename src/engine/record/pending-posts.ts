@@ -102,6 +102,11 @@ export class PendingPostRepository {
     return row === null ? null : toPendingPost(row);
   }
 
+  /** Whether a post of it was ever asked for, whatever became of that. */
+  wasAsked({ issueId, commentId }: PostTarget): boolean {
+    return this.log.db.query(`SELECT 1 FROM pending_posts WHERE ${issueId === undefined ? "comment_id" : "issue_id"} = ? LIMIT 1`).get(issueId ?? commentId!) !== null;
+  }
+
   /** Every live row: issues before comments, each the oldest first. */
   live(): PendingPost[] {
     return this.liveWhere("TRUE");

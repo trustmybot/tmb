@@ -158,7 +158,7 @@ export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, progr
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, keyCommentLines, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
 export { closeIssuesIfDone, followBody, isSameBody, MERGED_FIELDS, mergeOnto, type PostKind, postsNotSent, sentBody, issuesNoLongerKeptOpen, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
-export { type ListedPendingChange, listPending, moveIssues, type PendingItem, sendPendingChanges, shownPending, trySendPendingMarks } from "./tools/handlers/index.ts";
+export { dropPostsNotNamed, type ListedPendingChange, listPending, listPosts, moveIssues, type PendingItem, type PendingPostItem, postCounts, sendPendingChanges, shownPending, trySendPendingMarks } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
 export { NO_RECORD } from "./hooks/index.ts";

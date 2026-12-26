@@ -37,6 +37,7 @@ import {
   pullRequestRefOf,
   type PullRequestReview,
   type PendingChange,
+  type PostTarget,
   type StateWithStatus,
   changeField,
   changeLabel,
@@ -85,7 +86,7 @@ import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-c
 import { mergeTyped, notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
 import { MERGED_FIELDS } from "./value-merge.ts";
 import { asSent, changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, labelsInPlay, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack, type TypedEdits } from "./pending-changes.ts";
-import { commentPostings, type Posting, postingEntry, queueComment, queuedEntry, queueIssue } from "./pending-posts.ts";
+import { type Asked, askedEntry, commentPostings, type Posting, postingEntry, queueComment, queueIssue } from "./pending-posts.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -462,15 +463,15 @@ const pullRequestWithRole = (pullRequest: PullRequest): PullRequest => (isRemote
 /** How many parent levels issue_get follows above an issue. */
 export const INTENT_PARENT_DEPTH = 10;
 /** A note or a decision as issue_note answers; `unsigned` says how an agent's decision with no attribution line is stored, and `posting` that it is queued for GitHub. */
-export type RecordedComment = Comment & { unsigned?: string; posting?: Posting };
+export type RecordedComment = Comment & { unsigned?: string; posting?: Posting; notPosted?: string };
 /** An issue as issue_create answers: with what it lacks of what its repo requires, when it lacks something, and `posting` when it is queued for GitHub. */
 export type CreatedIssue = Issue & { lacks?: string[]; posting?: Posting };
 /**
  * What an update changed: the issue's fields, and "links" when a link was added or removed. A field in `pending` is not changed: GitHub did
  * not take it yet, and the issue shows GitHub's value. `dropped` says which pending change the call took back, and whether GitHub may hold it.
- * `posting` says that the edit queued a local issue for GitHub. `unsigned` says that a body of the Human's became the planner's own, as an agent changed it with no attribution line.
+ * `posting` says that the edit queued a local issue for GitHub, and `notPosted` why it stays in tmb though the settings post issues. `unsigned` says that a body of the Human's became the planner's own, as an agent changed it with no attribution line.
  */
-export type IssueUpdateResult = { issue: ShownIssue; lacks?: string[]; changed: (keyof IssueChanges | "links")[]; pending?: ShownPendingChange[]; posting?: Posting; dropped?: string; unsigned?: string };
+export type IssueUpdateResult = { issue: ShownIssue; lacks?: string[]; changed: (keyof IssueChanges | "links")[]; pending?: ShownPendingChange[]; posting?: Posting; notPosted?: string; dropped?: string; unsigned?: string };
 
 /** The repo whose code graph an issue's labels read: a repos row's id (null for the main repo), or a workspace name already resolved (null for the project folder). */
 type GraphRepo = { id: string | null } | { name: string | null };
@@ -492,7 +493,16 @@ export class IssueService {
     private readonly projectDir?: string,
     /** What the tool server knows of the host and any local model serving the call, for unsigned entries. */
     private readonly entryContext?: EntryContext,
+    /** Told once a post is queued and recorded. */
+    private readonly onPostQueued?: () => void,
   ) {}
+
+  /** What the answer to a write says of its post; one that waits has a sync started. */
+  private askedPost(asked: Asked, target: PostTarget): ReturnType<typeof askedEntry> {
+    const entry = askedEntry(this.store, asked, target);
+    if (entry.posting?.state === "waiting") this.onPostQueued?.();
+    return entry;
+  }
 
   create(input: unknown): CreatedIssue {
     const { title, body: givenBody, form: formFile, fields: answers, milestone, repo: namedRepo, ...fields } = validateInput<{
@@ -537,7 +547,7 @@ export class IssueService {
     // yet; in a record of several, the workspace says which, refusing as other tools do when it has several.
     const repoName = "name" in repo ? repo.name : this.unnamedRepo();
     const repoId = repoName === undefined ? undefined : this.store.registerRepo(this.actor, repoName);
-    const id = recordWrite(() =>
+    const { id, asked } = recordWrite(() =>
       this.store.transaction(() => {
         const made = this.store.createIssue(this.actor, {
           title,
@@ -549,11 +559,10 @@ export class IssueService {
           ...(repoId === undefined ? {} : { repoId }),
           labels: marked,
         });
-        queueIssue(this.store, this.actor, this.requireIssue(made));
-        return made;
+        return { id: made, asked: queueIssue(this.store, this.actor, this.requireIssue(made), true) };
       }),
     );
-    return { ...this.requireIssue(id), ...lacksEntry(issueLacks(this.store, id)), ...queuedEntry(this.store, { issueId: id }) };
+    return { ...this.requireIssue(id), ...lacksEntry(issueLacks(this.store, id)), ...this.askedPost(asked, { issueId: id }) };
   }
 
   /**
@@ -692,9 +701,9 @@ export class IssueService {
   }
 
   async update(input: unknown): Promise<IssueUpdateResult> {
-    const { issue, changed, dropped = null, unsigned, queued = false } = await this.applyUpdate(input);
+    const { issue, changed, dropped = null, unsigned, asked = null } = await this.applyUpdate(input);
     const withholder = new TextWithholder(this.store);
-    return { issue: withholder.issue(issue), ...lacksEntry(issueLacks(this.store, issue.id)), changed, ...this.pendingEntry(issue.id, withholder), ...(queued ? queuedEntry(this.store, { issueId: issue.id }) : {}), ...(dropped === null ? {} : { dropped }), ...(unsigned === undefined ? {} : { unsigned }) };
+    return { issue: withholder.issue(issue), ...lacksEntry(issueLacks(this.store, issue.id)), changed, ...this.pendingEntry(issue.id, withholder), ...this.askedPost(issue.state === "closed" ? null : asked, { issueId: issue.id }), ...(dropped === null ? {} : { dropped }), ...(unsigned === undefined ? {} : { unsigned }) };
   }
 
   /** The issue's changes GitHub did not take yet, for an answer that shows the issue; nothing when none waits. */
@@ -711,7 +720,7 @@ export class IssueService {
    * and priority go there only under `sync.issues.direction = "bidirectional"` with `fields` in
    * `sync.issues.push`, for every repo that must allow it (mustAllow).
    */
-  private async applyUpdate(input: unknown): Promise<{ issue: Issue; changed: IssueUpdateResult["changed"]; dropped?: string | null; unsigned?: string; queued?: boolean }> {
+  private async applyUpdate(input: unknown): Promise<{ issue: Issue; changed: IssueUpdateResult["changed"]; dropped?: string | null; unsigned?: string; asked?: Asked }> {
     const named = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
     if (!UPDATABLE.some((field) => named[field] !== undefined)) {
       throw new HandlerError("invalid_input", `issue_update needs at least one of ${UPDATABLE.join(", ")}`);
@@ -809,7 +818,7 @@ export class IssueService {
       for (const link of unlinks) this.store.unlinkIssues(current.id, link.kind, link.target, this.actor);
     };
     if (mirrored === null) {
-      let queued = false;
+      let asked: Asked = null;
       const isMoved = recordWrite(() =>
         this.store.transaction(() => {
           const now = this.requireIssue(current.id);
@@ -818,13 +827,13 @@ export class IssueService {
           if (MERGED_FIELDS.some((field) => request.base?.[field] !== undefined && !isDeepStrictEqual(now[field], current[field]))) return true;
           if (Object.keys(changes).length > 0) this.store.updateIssue(this.actor, current.id, changes);
           writeLinks();
-          if (POSTED_FIELDS.some((field) => changes[field] !== undefined)) queued = queueIssue(this.store, this.actor, this.requireIssue(current.id));
+          if (POSTED_FIELDS.some((field) => changes[field] !== undefined)) asked = queueIssue(this.store, this.actor, this.requireIssue(current.id));
           return false;
         }),
       );
       if (isMoved) return this.applyUpdate(input);
       await this.closeIfSettled(current, request, changes);
-      return { issue: this.requireIssue(current.id), changed, unsigned, queued };
+      return { issue: this.requireIssue(current.id), changed, unsigned, asked };
     }
     const remoteOnly = BIDIRECTIONAL_FIELDS.filter((field) => changes[field] !== undefined);
     if (remoteOnly.length > 0) {
@@ -1275,11 +1284,11 @@ export class IssueService {
     const issueId = resolveIssueRef(this.store, named);
     this.requireIssue(issueId);
     const { text: body, attribution, signed } = readEntry(this.store, this.actor, kind, written, this.entryContext);
-    const { id, queued } = this.store.transaction(() => {
+    const { id, asked } = this.store.transaction(() => {
       const id = this.store.appendComment(this.actor, { issueId, kind, body, attribution });
-      return { id, queued: queueComment(this.store, this.actor, issueId, id, kind) };
+      return { id, asked: queueComment(this.store, this.actor, issueId, id, kind) };
     });
-    const comment: RecordedComment = { ...this.store.listComments(issueId).find((each) => each.id === id)!, ...(queued ? queuedEntry(this.store, { commentId: id }) : {}) };
+    const comment: RecordedComment = { ...this.store.listComments(issueId).find((each) => each.id === id)!, ...this.askedPost(asked, { commentId: id }) };
     return kind === "decision" && !signed && this.actor.kind === "agent" ? { ...comment, unsigned: unsignedDecision(id) } : comment;
   }
 
@@ -1329,15 +1338,15 @@ function recordWrite<T>(write: () => T): T {
 
 // The operations as the operation table and the command line call them.
 export const issueCreate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): CreatedIssue =>
-  new IssueService(store, actor, undefined, context?.projectDir, context).create(input);
+  new IssueService(store, actor, undefined, context?.projectDir, context, context?.onPostQueued).create(input);
 export const issueList = (store: Store, actor: Actor, input: unknown, context?: OperationContext): IssueList =>
   new IssueService(store, actor, undefined, context?.projectDir).list(input);
 export const issueGet = (store: Store, actor: Actor, input: unknown): IssueDetail => new IssueService(store, actor).get(input);
 /** issue_get: the issue, or the pull request the record holds when its `id` names no issue. */
 export const issueRead = (store: Store, actor: Actor, input: unknown): IssueDetail | PullRequestDetail => new IssueService(store, actor).read(input);
 export const issueUpdate = (store: Store, actor: Actor, input: unknown, context?: OperationContext): Promise<IssueUpdateResult> =>
-  new IssueService(store, actor, context?.remoteIssues, context?.projectDir, context).update(input);
+  new IssueService(store, actor, context?.remoteIssues, context?.projectDir, context, context?.onPostQueued).update(input);
 export const discussionAppend = (store: Store, actor: Actor, input: unknown, context?: OperationContext): RecordedComment =>
-  new IssueService(store, actor, undefined, context?.projectDir, context).appendComment(input);
+  new IssueService(store, actor, undefined, context?.projectDir, context, context?.onPostQueued).appendComment(input);
 export const search = (store: Store, actor: Actor, input: unknown): ShownHit[] => new IssueService(store, actor).search(input);
 export const history = (store: Store, actor: Actor, input: unknown): ShownEvent[] => new IssueService(store, actor).history(input);

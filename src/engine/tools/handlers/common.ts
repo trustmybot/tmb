@@ -68,6 +68,8 @@ export type OperationContext = {
   localRoleStart?: LocalRoleStart;
   activity?: ActivityProbe;
   toolCatalog?: ToolCatalog;
+  /** Told that a call queued a post for the remote, once it is recorded, so a sync can start by itself; it must not wait for one. */
+  onPostQueued?: () => void;
 };
 
 /** What a host that names a subagent's start by a plain `task_name` starts: a worker on a task, a reviewer on a task or on a feature branch. */

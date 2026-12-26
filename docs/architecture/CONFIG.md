@@ -244,8 +244,10 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
       sync.issues.direction = "bidirectional" # pull | bidirectional
       # fields: your change to a remote issue's labels, type, assignees or priority.
       # issues, notes, decisions: each one written in tmb from then on, by you or
-      # by an agent in its own words, is posted under your own account.
-      # RISK: a public repo shows them to anyone at once.
+      # by an agent in its own words, is posted under the account gh is signed
+      # in as. An older issue only when you edit it, with its whole text.
+      # RISK: a public repo shows them to anyone at once, and an @name in one
+      # notifies that person.
       sync.issues.push = ["fields"] # fields | issues | notes | decisions
       ```
 
@@ -253,12 +255,16 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
     - **An empty list reads the opposite way in `filter`.** An empty `push` sends nothing more; an empty `filter` leaves nothing out.
     - **What `fields` allows.** The change is written to the remote first, each list whole, the type by its name and the priority as the value of [GitHub's issue field `Priority`](TRAJECTORY.md#the-priority-is-a-write-of-its-own), and the record then holds what the remote answered. New labels are checked against the label list in force before anything is sent.
     - **What `fields` does not send.** Nothing else: no local issue, note or decision, and no issue field but `Priority`. An agent's change to a mirrored issue stays refused. What comes in from the remote is the same as under `pull`, and the remote stays the truth. A field changed on both sides is [merged or asked about](TRAJECTORY.md#both-sides-changes-are-merged) by the same rule for every edit.
-    - **What `issues`, `notes` and `decisions` post.** Each issue, note or decision the user or an agent writes in tmb while the setting names its kind is queued with the write, for the next sync to post under the user's own account, agents' words included. A public repo shows it to anyone at once.
-        - **`issues`:** a new local issue whose repo has a GitHub remote, and an open local issue whose title, body, type, priority, milestone, labels, assignees or state is changed. One closed before it is posted is not posted, nor are the notes and decisions that waited with it.
-        - **`notes`, `decisions`:** one written on an issue that is on GitHub, or that is itself still to be posted.
+    - **What `issues`, `notes` and `decisions` post.** Each issue, note or decision the user or an agent writes in tmb while the setting names its kind is queued with the write, for the next sync to post under the account `gh` is signed in as, agents' words included. An older issue is posted only when the user edits it, with its whole text. A public repo shows a post to anyone at once, and an `@name` in it notifies that person. The write also starts a sync in the background, at most one every two minutes, and waits for none.
+        - **`issues`:** a new local issue whose repo has a GitHub remote, and an open local issue whose title, body, type, priority, milestone, labels, assignees or state the user changes, on the dashboard or the command line. An agent's change queues only an issue that was queued before, such as one closed and opened again; of any other the answer says that it stays in tmb, as its whole old text would become public. One closed before it is posted is not posted, nor are the notes and decisions that waited with it.
+        - **`notes`, `decisions`:** one written on an issue that is on GitHub, or that is itself still to be posted. On any other issue it stays in tmb, and the answer says so.
+        - **An exempt repo posts nothing,** whatever the workspace's setting says. What was queued before the repo was exempt waits, and says why.
+        - **A kind taken out of the setting,** or `direction` set to `pull` again, drops what waits of it or was refused at the next sync, so naming the kind again does not post it. An issue's notes and decisions are dropped with it. A post being sent is settled first. A dropped issue is queued again by a new edit.
+        - **Sync switched off** (`sync.enabled = false`, or `sync.issues.enabled = false`) drops nothing: it waits, and says why.
+        - **What waits or was refused is told.** `tmb sync` counts it, `tmb sync pending` lists it with why, `tmb doctor` warns of what was refused or waited more than a day, and the session start names what was refused.
         - **It needs the remote's issues.** With `sync.issues.enabled = false` no issue is read, so tmb could not tell what it posted already: nothing is queued, and what waits says why.
-        - **What GitHub leaves out of a new issue**, such as a label it does not take, a priority or a milestone it does not have, waits as a change of the user's to that issue. `fields` still decides whether it is sent.
-        - **Never posted:** what was written before the setting named its kind, unless it is an issue edited since; a note tmb writes itself; a status that moves with a task; anything on a pull request.
+        - **What GitHub leaves out of a new issue**, such as a label it does not take, a priority or a milestone it does not have, waits as a change to that issue, in the name of whoever wrote it. `fields` still decides whether it is sent.
+        - **Never posted:** what was written before the setting named its kind, unless it is an issue the user edited since; a note tmb writes itself; a status that moves with a task; anything on a pull request.
         - **Example.** `push = ["issues", "decisions"]`: an agent files an issue, then a note and a decision on it. The issue and the decision are posted; the note stays in tmb.
         - **Two repos on one remote** must both allow it, as for [`fields`](#sync).
     - **Risk.** A change made here is public on the remote at once, under the account `gh` is signed in to, and tmb cannot take it back; a watcher of the issue may be notified.

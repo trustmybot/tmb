@@ -97,18 +97,22 @@ describe("a queued note or decision", () => {
 });
 
 describe("what is not sent", () => {
-  test.each([["notes", "decision", "note"], ["decisions", "note", "decision"]] as const)("with only %s named, a %s is not, though it was queued before", async (named, held, sent) => {
+  test.each([["notes", "decision", "note"], ["decisions", "note", "decision"]] as const)("with only %s named, a %s is not, though it was queued before, nor once both are", async (named, held, sent) => {
     const [heldId, sentId] = [await write("Held", held), await write("Sent", sent)];
     push(named);
     await syncLater();
     expect(github.commented.map(({ body }) => body.split("\n")[0])).toEqual(["Sent"]);
     expect(rowOf(sentId).remote_id).toBe("C1");
-    expect(postOf(heldId)).toMatchObject({ state: "waiting", why: expect.stringContaining(`does not hold "${held}s"`) });
+    expect(postOf(heldId)).toBeNull();
+    push("notes", "decisions");
+    await syncLater();
+    expect(github.commented).toHaveLength(1);
+    expect(rowOf(heldId).remote_id).toBeNull();
   });
 
   test("one held by a setting says why also while sync is off", async () => {
     const id = await write();
-    set("sync", { enabled: false });
+    set("sync", { enabled: false, issues: { direction: "bidirectional", push: ["notes"] } });
     await syncLater();
     expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("sync.enabled is false") });
     expect(github.commented).toEqual([]);

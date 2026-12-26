@@ -63,3 +63,14 @@ test("a close of it on GitHub before its send is known, a comment there and a la
   await syncLater();
   expect(told()).toEqual([expect.stringContaining("labels changed")]);
 });
+
+test.each([["the planner", PLANNER, []], ["the user", { kind: "human" }, [expect.stringContaining("labels changed, by the user")]]] as const)("what GitHub left out of an issue by %s, sent after it, is told only as the user's own", async (_, actor, lines) => {
+  set("sync", { issues: { direction: "bidirectional", push: ["issues", "fields"] } });
+  github.known = { labels: [], assignees: [] };
+  github.inTheWay = { landed: () => void (github.known = { labels: null, assignees: null }) };
+  await runTool("issue_create", store, actor, { title: "Mine", body: "Text", labels: ["area/tests"] }, { projectDir: dir });
+  told();
+  for (let round = 0; round < 3; round++) await syncLater();
+  expect(github.issues[0]!.labels).toContainEqual({ name: "area/tests" });
+  expect(told()).toEqual([...lines]);
+});

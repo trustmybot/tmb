@@ -14,7 +14,7 @@ import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
 import { dir, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 import { runTool } from "../../lib/record.ts";
-import { IssuesStandIn } from "../syncer/issues-stand-in.ts";
+import { IssuesStandIn, refusal } from "../syncer/issues-stand-in.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -54,6 +54,22 @@ describe("tmb sync", () => {
     const again = await sync({ askFor: () => second.ask });
     expect(second.asked.length).toBeGreaterThan(0);
     expect(again).toEqual({ code: 0, lines: [`. (${REMOTE}): unchanged, 0 created, 0 updated, 0 skipped`] });
+  });
+
+  test("counts the posts GitHub refused and those that still wait, also while sync is off", async () => {
+    set("account", "me");
+    set("sync", { issues: { direction: "bidirectional", push: ["issues", "notes"] } });
+    const github = new IssuesStandIn();
+    github.inTheWay = { opening: () => refusal(422, "Validation Failed") };
+    await withStore(async (store) => {
+      const { id } = (await runTool("issue_create", store, { kind: "human" }, { title: "Mine" }, { projectDir: dir })) as { id: string };
+      await runTool("issue_note", store, { kind: "human" }, { issue_id: id, kind: "note", body: "A thought" }, { projectDir: dir });
+    });
+    const { code, lines } = await sync({ askFor: () => github.ask, sendFor: () => github.send });
+    expect(code).toBe(0);
+    expect(lines).toEqual([expect.stringMatching(/, 1 post refused, 1 post waiting \(`\S+ sync pending` says why\)$/)]);
+    set("sync", { enabled: false, issues: { direction: "bidirectional", push: ["issues", "notes"] } });
+    expect((await sync({ askFor: () => github.ask })).lines).toEqual([expect.stringMatching(/^\.: off: sync is off, 1 post refused, 1 post waiting /)]);
   });
 
   test("counts the local issues and the comments it posted", async () => {

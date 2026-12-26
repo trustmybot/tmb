@@ -105,7 +105,9 @@ export class DashboardRoutes {
     const q = this.queries;
     const refreshed = <T>(read: () => T) => (this.pullRequests.refresh(), read());
     const limit = (req: Request) => clampLimit(param(req, "limit"));
-    const update = async (id: string, input: Record<string, unknown>) => madeOrKept(input, await OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, this.context));
+    // A post one of these queues starts a poll that is due, and never waits for it.
+    const issueWrites: OperationContext = { ...this.context, onPostQueued: () => void this.recordRead(false) };
+    const update = async (id: string, input: Record<string, unknown>) => madeOrKept(input, await OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, issueWrites));
     const pinRepo = (kind: PinKind, id: string) => q.pinRepo(kind, id);
     return {
       "/": page,
@@ -119,7 +121,7 @@ export class DashboardRoutes {
       // What the New issue form offers for its repo, and the issue it saves, recorded as the user's.
       "/api/issues/new": {
         GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req), param(req, "account"))),
-        POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
+        POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), issueWrites), { create: true }),
       },
       "/api/issues/:id": this.read(async (req) => {
         const detail = refreshed(() => q.issueDetail(req.params.id!));
@@ -232,7 +234,7 @@ export class DashboardRoutes {
         POST: this.write((id, body) => update(id, pick(body, EDITED_ISSUE_FIELDS)), { fresh: true }),
       },
       "/api/issues/:id/comment": {
-        POST: this.write((id, body) => OPERATIONS.issue_note.run(this.store, this.actor, { issue_id: id, kind: body.kind ?? "note", body: body.body }), { fresh: false }),
+        POST: this.write((id, body) => OPERATIONS.issue_note.run(this.store, this.actor, { issue_id: id, kind: body.kind ?? "note", body: body.body }, issueWrites), { fresh: false }),
       },
       "/api/issues/:id/close": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "closed" }), { fresh: true }) },
       "/api/issues/:id/reopen": { POST: this.write((id, body) => update(id, { ...pick(body, [KEEP_MINE]), state: "open" }), { fresh: true }) },

@@ -302,6 +302,7 @@ export class ToolSession {
         localSession: this.localSession,
         localRoleStart: this.localRoleStart,
         activity: this.activity,
+        onPostQueued: () => void this.recordRead(),
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {

@@ -1,6 +1,6 @@
 // What the planner is told of the Human's changes to mirrored issues that GitHub did not take at once: how many wait and for whom,
-// and each that an earlier build let give way to GitHub's newer change, once. Only the Human answers one, on a terminal, so the planner is told to ask.
-import { changeLabel, type PendingChange, type Store } from "../record/index.ts";
+// and each that an earlier build let give way to GitHub's newer change, once; and, at a session start, of the posts that were refused. Only the Human answers one, on a terminal, so the planner is told to ask.
+import { changeLabel, type PendingChange, type PendingPost, type Store } from "../record/index.ts";
 import { runningName } from "../platform/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";
 import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
@@ -10,6 +10,8 @@ import { hasWithheldTitle, linkTo, quoted, strangerOf, titleOf, TITLES_WITHHELD_
 export const PENDING_NEWS_HEADING = "## The user's changes GitHub did not take";
 /** The most changes that were not applied named at once; the rest are named the next time, so none is left out. */
 export const PENDING_NEWS_MAX = 10;
+/** The most refused posts a session start names; the rest are counted. */
+const REFUSED_POSTS_NAMED = 3;
 
 /** One read of pending news, fitted to any budget without marking items told yet. */
 export type PendingNewsPlan = {
@@ -45,7 +47,8 @@ export function readPendingNews(store: Store, atStart: boolean): PendingNewsPlan
   const changes = gaveWay.map(({ recordId }) => store.pendingChanges.get(recordId)!);
   const named = changes.slice(0, PENDING_NEWS_MAX);
   const beganToWait = events.some(({ recordId, data }) => data.state !== undefined && live.some(({ id }) => id === recordId));
-  const waiting = live.length > 0 && (atStart || beganToWait) ? waitingLine(live) : "";
+  const refused = atStart ? store.pendingPosts.live().filter(({ state }) => state === "refused") : [];
+  const waiting = [...(live.length > 0 && (atStart || beganToWait) ? [waitingLine(live)] : []), ...(refused.length > 0 ? [refusedLine(store, refused)] : [])].join("\n\n");
   const logins = loginsByRepo(store);
   const lines = named.map((change) => gaveWayLine(store, change, logins));
 
@@ -117,6 +120,16 @@ function waitingLine(live: readonly PendingChange[]): string {
   const toAnswer = live.filter(({ state }) => state === "conflict").length;
   const ask = toAnswer === 0 ? "The user can take one back there" : "Ask the user to answer there, in their own terminal";
   return `Waiting for the user's answer: ${toAnswer}. Waiting for GitHub: ${live.length - toAnswer}. \`${runningName()} sync pending\` lists them. ${ask}; you cannot answer or take one back yourself.`;
+}
+
+/** How many posts were refused, and the first of them by their issue's id, each with why. */
+function refusedLine(store: Store, refused: readonly PendingPost[]): string {
+  const named = refused.slice(0, REFUSED_POSTS_NAMED).map(({ issueId, commentId, why }) => {
+    const comment = commentId === null ? null : store.mirror.rowOf("comment", commentId)!;
+    return `${comment === null ? `issue ${issueId}` : `a ${comment.kind} on issue ${comment.issue_id}`}, ${quoted(why ?? "no reason given")}`;
+  });
+  const more = refused.length > named.length ? `; and ${refused.length - named.length} more` : "";
+  return `Issues, notes and decisions refused when posted on GitHub: ${refused.length} (${named.join("; ")}${more}). \`${runningName()} sync pending\` lists them. Tell the user; an edit of a refused issue sends it again.`;
 }
 
 /** One change that was not applied, by its field and its issue; a stranger's title is withheld. */

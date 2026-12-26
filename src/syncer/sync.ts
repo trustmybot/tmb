@@ -33,6 +33,8 @@ import {
   type RemoteIssueReader,
   type RemoteIssueWriter,
   sendPendingChanges,
+  dropPostsNotNamed,
+  postCounts,
   type SyncRow,
   workingRepos,
   workspaceRepos,
@@ -119,13 +121,14 @@ export type SyncOptions = {
 /**
  * What one poll did for one repo. `off` is the Human's setting; `held` is another poll's claim or the floor, until the time it names.
  * `posted` is how many queued local issues it opened there, and `postedComments` how many queued notes and decisions it posted, each left out for none.
+ * `refusedPosts` and `waitingPosts` count what is queued of the repo's own issues, notes and decisions and is not on the remote after it, each left out for none.
  * `noEffect` is one line that says the repo's `sync` has no effect on what is read, when another repo decides otherwise for its remote.
  */
 export type SyncOutcome = (
   | { repo: string; remote: string; ok: true; changed: boolean; count: FoldCount; incomplete: ListName[]; fullPass: boolean; posted?: number; postedComments?: number }
   | { repo: string; remote: string | null; ok: false; cannot: "held"; why: string; until: string }
   | { repo: string; remote: string | null; ok: false; cannot: Cannot | "off" | "no_record"; why: string }
-) & { noEffect?: string };
+) & { noEffect?: string; refusedPosts?: number; waitingPosts?: number };
 
 const iso = (date: Date): string => date.toISOString();
 
@@ -266,6 +269,17 @@ function laterWait(a: string | null, b: string | null): string | null {
   return a === null ? b : b === null || a >= b ? a : b;
 }
 
+/** The outcomes with what is still queued of each repo; one that says for the whole project that sync is off counts every repo's. */
+function withPostCounts(store: Store, outcomes: readonly SyncOutcome[]): SyncOutcome[] {
+  const counts = [...postCounts(store)];
+  if (counts.length === 0) return [...outcomes];
+  return outcomes.map((outcome) => {
+    const own = outcomes.length === 1 && outcome.repo === "." ? counts : counts.filter(([repo]) => (repo ?? ".") === outcome.repo);
+    const [refused, waiting] = [own.reduce((sum, [, each]) => sum + each.refused, 0), own.reduce((sum, [, each]) => sum + each.waiting, 0)];
+    return { ...outcome, ...(refused === 0 ? {} : { refusedPosts: refused }), ...(waiting === 0 ? {} : { waitingPosts: waiting }) };
+  });
+}
+
 /** Polls every repo of the project tmb works in. Never throws. */
 export async function syncProject(projectDir: string, options: SyncOptions = {}): Promise<SyncOutcome[]> {
   let opened: ReturnType<typeof openProjectStore>;
@@ -286,10 +300,11 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
       return { ...repo, settings: inForce, runs: syncerRuns(inForce), issueRemote: issueRemoteOf(settings, name) };
     });
     keepReposOff(store, repos);
+    dropPostsNotNamed(store);
     explainHeldIssues(store);
     explainHeldComments(store);
     const off = (repo: string): SyncOutcome => ({ repo, remote: null, ok: false, cannot: "off", why: "sync is off" });
-    if (repos.length === 0 ? !syncerRuns(settings) : !repos.some(({ runs }) => runs)) return [off(".")];
+    if (repos.length === 0 ? !syncerRuns(settings) : !repos.some(({ runs }) => runs)) return withPostCounts(store, [off(".")]);
     // Before any read of the remote, so a changed `account` setting holds even when the remote cannot be read.
     store.accounts.applyOwn(syncerActor(null), loginsByRepo(store, settings));
     const deciderOf = syncDeciders(projectDir, settings);
@@ -307,7 +322,9 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
       const noEffect = noEffectOf(repo.path)?.line;
       outcomes.push({ ...outcome, repo: repo.path, ...(noEffect === undefined ? {} : { noEffect }) });
     }
-    return outcomes;
+    // Again, for one whose send this poll settled as not made.
+    dropPostsNotNamed(store);
+    return withPostCounts(store, outcomes);
   } catch (error) {
     return [{ repo: ".", remote: null, ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) }];
   } finally {

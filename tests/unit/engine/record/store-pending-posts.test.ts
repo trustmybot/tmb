@@ -106,6 +106,7 @@ test("every live row is read issues first, and the last one sent of an issue is 
   pendingPosts.update(SYNCER, post.id, { state: "sent", sent: { title: "One" } });
   expect(pendingPosts.lastSent({ issueId: one })).toMatchObject({ state: "sent", sent: { title: "One" } });
   expect(pendingPosts.live().map(({ issueId, commentId: on }) => issueId ?? on)).toEqual([two, commentId]);
+  expect([pendingPosts.wasAsked({ issueId: one }), pendingPosts.wasAsked({ issueId: store.createIssue(HUMAN, { title: "Three" }) })]).toEqual([true, false]);
 });
 
 test("a row stands for exactly one of an issue and a comment, and a state off the list is refused", () => {

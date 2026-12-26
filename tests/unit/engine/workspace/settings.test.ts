@@ -771,7 +771,7 @@ describe("sync", () => {
     writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional", push: ["fields", "fields"] } });
     const { sync } = readSettings(store);
     expect(sync).toEqual({ issues: { direction: "bidirectional", push: ["fields"] } });
-    expect(readFileSync(configFilePath(dir), "utf8")).toContain("# RISK: a public repo shows them to anyone at once.\nsync.issues.push = [\"fields\"] # fields | issues | notes | decisions\n");
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain("# RISK: a public repo shows them to anyone at once, and an @name in one\n# notifies that person.\nsync.issues.push = [\"fields\"] # fields | issues | notes | decisions\n");
     expect(settingLines(readSettings(store))).toContain("sync: issues open (push: fields), pull requests all, labels on, milestones on, releases off");
     writeSetting(store, HUMAN, "sync", changedSync(sync, { preset: "all-activity" }));
     expect(syncOf(readSettings(store)).issues).toMatchObject({ enabled: true, direction: "bidirectional", push: ["fields"] });
@@ -784,7 +784,7 @@ describe("sync", () => {
       expect(syncOf(readSettings(store)).issues.push).toEqual([...push]);
       const line = settingLines(readSettings(store)).find((each) => each.startsWith("sync: "));
       expect(line).toContain(`(push: ${push.join(", ")}; what it names is posted under the user's own account, agents' words included, and a public repo shows it to anyone at once)`);
-      expect(readFileSync(configFilePath(dir), "utf8")).toContain("is posted under your own account.\n# RISK: a public repo");
+      expect(readFileSync(configFilePath(dir), "utf8")).toContain("is posted under the account gh is signed\n# in as. An older issue only when you edit it, with its whole text.\n# RISK: a public repo");
     }
   });
 

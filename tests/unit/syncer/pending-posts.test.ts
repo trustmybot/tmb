@@ -136,18 +136,57 @@ describe("a queued issue", () => {
     expect(waiting(id)).toEqual({ type: { value: "Bug", base: null } });
   });
 
-  test("the settings no longer allow is not sent, and says why until they do", async () => {
+  test("whose kind left the setting is dropped by the next sync with its notes, and is not posted once the kind is named again", async () => {
+    push("issues", "notes");
     const id = await create();
-    push("fields");
+    await tool("issue_note", { issue_id: id, kind: "note", body: "A thought" });
+    const rows = store.pendingPosts.liveOn(id);
+    push("notes");
     await syncLater();
-    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("sync.issues.push") });
-    set("sync", { enabled: false });
+    expect(rows.map((row) => store.pendingPosts.get(row.id))).toMatchObject(Array(2).fill({ state: "dropped", why: expect.stringContaining('sync.issues.push no longer names "issues"') }));
+    push("issues", "notes");
+    await syncLater();
+    expect(github.opened).toEqual([]);
+    expect(github.commented).toEqual([]);
+    await edit(id, { title: "Edited since" });
+    await syncLater();
+    expect(github.issues.map(({ title }) => title)).toEqual(["Edited since"]);
+  });
+
+  test("refused, or of a repo that pulls again, is dropped too", async () => {
+    const refused = await create();
+    store.pendingPosts.update(SYNCER, postOf(refused).id, { state: "refused", why: "no" });
+    const waits = await create();
+    const rows = [postOf(refused), postOf(waits)];
+    set("sync", { issues: { direction: "pull" } });
+    await syncLater();
+    expect(rows.map(({ id }) => store.pendingPosts.get(id))).toMatchObject(Array(2).fill({ state: "dropped", why: expect.stringContaining("pull") }));
+  });
+
+  test("waits while sync is off, says why, and is posted once it is on again", async () => {
+    const id = await create();
+    set("sync", { enabled: false, issues: { direction: "bidirectional", push: ["issues"] } });
     await syncLater();
     expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("sync.enabled") });
     expect(github.opened).toEqual([]);
     push("issues");
     await syncLater();
     expect(github.issues).toHaveLength(1);
+  });
+
+  test.each([["landed", "sent"], ["opening", "dropped"]] as const)("whose send had no answer, lost once %s, is settled first when its kind leaves the setting: %s", async (step, state) => {
+    const { id } = postOf(await create());
+    github.inTheWay = { [step]: () => timedOut };
+    await syncLater();
+    expect(store.pendingPosts.get(id)!.state).toBe("sending");
+    push("fields");
+    github.inTheWay = {};
+    later(LONG_AFTER_MS);
+    await github.sync();
+    expect(store.pendingPosts.get(id)!.state).toBe(state);
+    push("issues");
+    await syncLater();
+    expect(github.issues).toHaveLength(state === "sent" ? 1 : 0);
   });
 
   test("of a project that reads no issue is not queued, and one queued before says why it waits", async () => {

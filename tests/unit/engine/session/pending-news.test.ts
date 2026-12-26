@@ -59,6 +59,23 @@ test("each session start counts what waits, a state with its status as one, and 
   expect(turn()).not.toContain(PENDING_NEWS_HEADING);
 });
 
+test("a session start names what GitHub refused to have posted, by its issue and with why, and a turn or a post that waits says nothing", () => {
+  const queue = (title: string) => {
+    const issueId = store.createIssue(HUMAN, { title, body: "" });
+    return { issueId, post: store.pendingPosts.ask(HUMAN, { issueId }).id };
+  };
+  queue("Waits");
+  expect(start()).not.toContain(PENDING_NEWS_HEADING);
+  const { issueId, post } = queue("Refused");
+  store.pendingPosts.update(SYNCER, post, { state: "refused", why: "GitHub refused it (422): too long" });
+  const line = `refused when posted on GitHub: 1 (issue ${issueId}, "GitHub refused it (422): too long")`;
+  expect(turn()).not.toContain(line);
+  expect(start()).toContain(line);
+  keep(mirrored(), "title");
+  expect(start()).toContain("Waiting for GitHub: 1.");
+  expect(start()).toContain(line);
+});
+
 test("an edit on its way is no news and is not counted; it is once it waits", () => {
   const id = mirrored();
   const sending = store.pendingChanges.keep(HUMAN, { issueId: id, field: "title", value: "Mine", base: "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state: "sending", why: null, theirs: null, sendingUntil: new Date(Date.now() + 60_000).toISOString() });

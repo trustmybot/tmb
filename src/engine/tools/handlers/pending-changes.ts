@@ -764,7 +764,7 @@ class IssueSend {
     });
   }
 
-  /** The remote answered the write: the issue's row takes what it holds, in the Human's name, and each change is settled, all at once. */
+  /** The remote answered the write: the issue's row takes what it holds, in the name of whoever asked for the change, and each change is settled, all at once. */
   private async taken(row: MirroredRow, changes: readonly PendingChange[], edit: RemoteIssueEdit, answer: TakenAnswer): Promise<void> {
     const before = this.store.getIssue(this.issueId)!;
     this.store.transaction(() => {
@@ -772,7 +772,7 @@ class IssueSend {
       const others = changes.filter(({ field }) => field !== left?.field);
       const untaken = notTaken(this.store, left === undefined ? edit : { ...edit, [left.field]: undefined }, answer.issue);
       this.write.end(changes, heardIn(left, untaken));
-      recordAnswer(this.store, HUMAN, row, new Set(others.map(({ field }) => field as RemoteIssueField)), answer);
+      for (const { asker, fields } of this.byAsker(others)) recordAnswer(this.store, asker, row, fields, answer);
       if (left !== undefined) this.note(changes.filter(({ field }) => field === left.field), { why: left.why, ...(left.temporary ? {} : { state: "conflict" }) });
       for (const change of others) {
         const refused = untakenOf(untaken, change.field);
@@ -792,6 +792,14 @@ class IssueSend {
     const isStateSent = changes.some(({ field }) => field === "state");
     if (!settled(after.body) || (!isStateSent && (body === undefined || settled(before.body)))) return;
     await closeIssuesIfDone(this.store, SYNCER, [this.issueId], this.writer);
+  }
+
+  /** The fields of these changes by who asked for each: the Human, but for what a new issue still owed GitHub, which is its writer's. */
+  private byAsker(changes: readonly PendingChange[]): { asker: Actor; fields: Set<RemoteIssueField> }[] {
+    const asked = changes.map(({ id, field }) => ({ field: field as RemoteIssueField, asker: this.store.history(id)[0]!.actor }));
+    // With no change left, the remote's update time is still the Human's to record.
+    if (asked.length === 0) return [{ asker: HUMAN, fields: new Set() }];
+    return [...Map.groupBy(asked, ({ asker }) => JSON.stringify(asker)).values()].map((each) => ({ asker: each[0]!.asker, fields: new Set(each.map(({ field }) => field)) }));
   }
 
   /** Leaves each change in conflict to the Human, whichever side changed the value last. Returns the others. */
