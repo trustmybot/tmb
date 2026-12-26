@@ -10,9 +10,10 @@
 // nothing of their module, which start or read it by path, all run. A changed helper under
 // tests/lib also runs the unit tests of any module that use it, and a changed file that is not
 // code (.ts or .tsx) runs those of any module that name its path in a string, themselves or
-// through other files under tests/. A path joined from several strings is not seen. Without --deep
-// it never runs tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's number of
-// workers on a busy machine.
+// through other files under tests/. A path joined from several strings is not seen, and a file at
+// the repo's top, whose path is a bare name, selects no test by it. Without --deep it never runs
+// tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's number of workers on a busy
+// machine.
 //
 // With both commits, for tmb's comparison of a branch's tip with its base (pr_tests), it picks the
 // tests that the change from the merge base to <tip> reaches from <tip>'s own files, whatever is checked
@@ -197,9 +198,13 @@ function testsOfHelpers(changes: Change[], root: string): string[] {
   return users;
 }
 
-/** The unit test files that name a changed file that is not code by its path, themselves or through files under tests/, and a line that says how many. */
+/**
+ * The unit test files that name a changed file that is not code by its path, themselves or through files under tests/, and
+ * a line that says how many. A file at the repo's top counts for none: tests write files of such a bare name, as README.md,
+ * in projects of their own.
+ */
 function testsThatName(changes: Change[], root: string): string[] {
-  const files = changes.map(({ file }) => file).filter((file) => !CODE.test(file));
+  const files = changes.map(({ file }) => file).filter((file) => file.includes("/") && !CODE.test(file));
   if (files.length === 0) return [];
   const paths = files.map((file) => file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   // The path starts a string or a word in one, after any ../, or follows ${...}/. Another folder before or after it means another file.

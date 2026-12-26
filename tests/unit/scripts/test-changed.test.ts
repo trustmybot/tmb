@@ -317,6 +317,23 @@ describe("test:changed", () => {
       expect(run.ran).toEqual(NAMING);
     });
 
+    test("selects none by its bare name at the repo's top, while one in a folder still does", () => {
+      const nameTop = () => {
+        stub("tests/unit/b/top.test.ts", "top", "", `new URL("../../../README.md", import.meta.url); Bun.file("README.md");`);
+        git(repo, "add", "-A");
+        git(repo, "commit", "-qm", "names a top-level file");
+        write("README.md", "changed\n");
+      };
+      const alone = since(nameTop);
+      expect(alone.code).toBe(0);
+      expect(alone.ran).toEqual(["lint"]);
+      const both = since(() => {
+        nameTop();
+        write("docs/guide.md", "changed\n");
+      });
+      expect(both.ran).toEqual(NAMING);
+    });
+
     test("does not widen a change to a code file, which keeps to its module", () => {
       const run = since(() => {
         stub("tests/unit/b/names-code.test.ts", "names-code", "", `String("src/a/a.ts");`);

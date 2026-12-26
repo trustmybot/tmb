@@ -100,7 +100,7 @@ It takes both commits. A file that is not code is any but `.ts` and `.tsx`.
 | A file under `src/dashboard` | All of `tests/unit/dashboard`, whose tests build their import paths as they run |
 | A file of a module deleted or moved | All of that module's unit tests, with a line that says why |
 | A unit test file | That file |
-| A file that is not code, in a module or not | Also the unit tests of any module that name its path from the repo's top in a string, themselves or through other files under `tests/`. A leading `../` or a join of `REPO_ROOT` with one string counts, a comment does not. A line counts them |
+| A file that is not code, in any folder | Also the unit tests of any module that name its path from the repo's top in a string, themselves or through other files under `tests/`. A leading `../` or a join of `REPO_ROOT` with one string counts, a comment does not. A line counts them |
 | A helper or fixture under `tests/unit` | The tests beside it |
 | A helper under `tests/lib` | The unit tests of any module that use it: they import it or name its file in a string, themselves or through other files under `tests/`. A line names it and counts them |
 | A file under `tests/lib` that `bunfig.toml`'s preload uses, one deleted or moved, or one that is not `.ts` or `.tsx` | All of `tests/unit`, with a line that says why |
@@ -110,7 +110,7 @@ It takes both commits. A file that is not code is any but `.ts` and `.tsx`.
 - **Edge case.** A test that imports one file of its module and starts or reads another by path is not selected by a change to that other file.
 - **Edge case.** A docs page that no unit test names changes. The pull request runs the lint tests and no unit test.
 - **Edge case.** A test that joins a path from several strings, such as `path.join(REPO_ROOT, "docs", "guide.md")`, is not seen to name that file, so a change to it does not select the test. Write the path as one string.
-- **Edge case.** A file at the repo's top, such as `README.md`, has only its name for a path, so a change to it also runs every unit test that writes a file of that name in a project of its own.
+- **Edge case.** A file at the repo's top, such as `README.md`, selects no test by its name, since many unit tests write a file of that name in a project of their own. A unit test that reads the repo's own is not selected by a change to it, unless the table names the file, as it does `package.json`.
 
 ## Rules for every test
 
