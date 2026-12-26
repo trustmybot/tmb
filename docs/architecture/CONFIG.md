@@ -256,6 +256,8 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
     - **What `issues`, `notes` and `decisions` post.** Each issue, note or decision the user or an agent writes in tmb while the setting names its kind is queued with the write, for the next sync to post under the user's own account, agents' words included. A public repo shows it to anyone at once.
         - **`issues`:** a new local issue whose repo has a GitHub remote, and an open local issue whose title, body, type, priority, milestone, labels, assignees or state is changed. One closed before it is posted is not posted, nor are the notes and decisions that waited with it.
         - **`notes`, `decisions`:** one written on an issue that is on GitHub, or that is itself still to be posted.
+        - **It needs the remote's issues.** With `sync.issues.enabled = false` no issue is read, so tmb could not tell what it posted already: nothing is queued, and what waits says why.
+        - **What GitHub leaves out of a new issue**, such as a label it does not take, a priority or a milestone it does not have, waits as a change of the user's to that issue. `fields` still decides whether it is sent.
         - **Never posted:** what was written before the setting named its kind, unless it is an issue edited since; a note tmb writes itself; a status that moves with a task; anything on a pull request.
         - **Example.** `push = ["issues", "decisions"]`: an agent files an issue, then a note and a decision on it. The issue and the decision are posted; the note stays in tmb.
         - **Two repos on one remote** must both allow it, as for [`fields`](#sync).

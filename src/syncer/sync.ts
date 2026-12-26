@@ -523,6 +523,11 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     }
   }
 
+  /** Gives a list of issues that was empty until now its place, so the next read tells what changed of the first one posted, a close too, and not only what is open. */
+  const followFrom = (since: string | null): void => {
+    const row = store.mirror.syncRows(remote).find((each) => each.list === "issues");
+    if (since !== null && row !== undefined && row.since === null) store.mirror.putSyncRow({ ...row, since: iso(new Date(since)), tag: null });
+  };
   const keepWait = (waitUntil: string | null): void => {
     const row = waitUntil === null ? undefined : store.mirror.syncRows(remote).find((each) => each.list === "issues");
     if (row !== undefined) store.mirror.putSyncRow({ ...row, waitUntil: laterWait(row.waitUntil, waitUntil) });
@@ -540,6 +545,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
         });
       const sent = await postIssues({ store, repo, send, readBegan: Date.parse(began()), clock, since: heard.at, take });
       posted = sent.posted;
+      if (posted > 0) followFrom(heard.first());
       keepWait(sent.waitUntil);
     }
     // The issues are read and folded, so a change that waited is judged by what the remote holds now. Still under the claim, so no other

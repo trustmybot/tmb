@@ -31,7 +31,8 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   }
 
   usage(): string {
-    return `  tmb sync                  Poll every repo's remote now and fold its changes into the record.
+    return `  tmb sync                  Poll every repo's remote now and fold its changes into the record,
+                            then send what sync.issues.push names, and count the issues posted.
                             Skips the two-minute floor between polls, never another poll's
                             claim or the remote's own wait. Prints one line per repo, and one
                             more for a repo whose sync setting has no effect on what is

@@ -93,6 +93,21 @@ test("dropping an issue's post drops those of its comments too, and leaves one t
   expectRebuildEqual(store);
 });
 
+test("every live row is read issues first, and the last one sent of an issue is kept once it is settled", () => {
+  store = openTestStore();
+  const { pendingPosts } = store;
+  const [one, two] = [store.createIssue(HUMAN, { title: "One" }), store.createIssue(HUMAN, { title: "Two" })];
+  const post = pendingPosts.ask(HUMAN, { issueId: one });
+  const commentId = note(store, one);
+  pendingPosts.ask(HUMAN, { commentId });
+  pendingPosts.ask(HUMAN, { issueId: two });
+  expect(pendingPosts.live().map(({ issueId, commentId: on }) => issueId ?? on)).toEqual([one, two, commentId]);
+  expect(pendingPosts.lastSent(one)).toBeNull();
+  pendingPosts.update(SYNCER, post.id, { state: "sent", sent: { title: "One" } });
+  expect(pendingPosts.lastSent(one)).toMatchObject({ state: "sent", sent: { title: "One" } });
+  expect(pendingPosts.live().map(({ issueId, commentId: on }) => issueId ?? on)).toEqual([two, commentId]);
+});
+
 test("a row stands for exactly one of an issue and a comment, and a state off the list is refused", () => {
   store = openTestStore();
   const { pendingPosts } = store;

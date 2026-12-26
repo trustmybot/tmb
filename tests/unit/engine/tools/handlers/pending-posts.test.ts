@@ -270,6 +270,22 @@ describe("two repos on one remote", () => {
   });
 });
 
+describe("a project that reads none of the remote's issues", () => {
+  test("queues nothing, promises nothing, and the reason names what to set", async () => {
+    writeSetting(store, HUMAN, "sync", { issues: { enabled: false, direction: "bidirectional", push: ALL } });
+    expect((await create()).posting).toBeUndefined();
+    expect(queued()).toBe(0);
+    expect(postsNotSent(record.dir, readSettings(store), null, "github.com/o/r", "issues")).toEqual({ why: "while sync.issues.enabled is false", ways: "set sync.issues.enabled = true" });
+  });
+
+  test("by its own table, though the workspace reads them, is named", () => {
+    clone(`${record.dir}/api`, "https://github.com/o/r.git");
+    push("issues");
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "main", sync: { issues: { enabled: false } } } });
+    expect(postsNotSent(record.dir, readSettings(store), "api", "github.com/o/r", "issues")).toMatchObject({ why: "while the repo api's sync.issues.enabled is false", ways: expect.stringContaining("sync.issues.enabled = true") });
+  });
+});
+
 test("the three tools say where a post goes, under whose account and when", () => {
   for (const name of ["issue_create", "issue_update", "issue_note"] as const) {
     for (const said of ["the next sync posts", "GitHub", "under the user's own account", "public at once in a public repo", "posting"]) expect(OPERATIONS[name].description).toContain(said);

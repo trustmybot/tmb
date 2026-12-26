@@ -49,7 +49,14 @@ export class IssuesStandIn {
     if (type !== undefined) issue.type = type === null ? null : { name: type };
   }
 
+  /** Every answer names GitHub's time, as the real one's `date` header does. */
   readonly ask: Ask = async (request) => {
+    const date = new Date().toUTCString();
+    const answer = await this.answer(request);
+    return answer.sent ? { ...answer, headers: { date, ...answer.headers } } : answer;
+  };
+
+  private readonly answer: Ask = async (request) => {
     this.asked.push(request);
     if (request.graphql !== undefined) {
       const ids = (request.graphql.variables.ids ?? []) as string[];
@@ -59,7 +66,8 @@ export class IssuesStandIn {
     if (one !== null) return ok(this.issues[Number(one[1]) - 1]);
     if (request.path.includes("/milestones")) return ok(this.milestones);
     if (!request.path.includes("/issues?")) return ok([]);
-    const answer = ok(this.issues.filter(({ state }) => state === "open" || !request.path.includes("state=open")));
+    const since = new URLSearchParams(request.path.split("?")[1]).get("since");
+    const answer = ok(this.issues.filter(({ state, updated_at }) => (state === "open" || !request.path.includes("state=open")) && (since === null || updated_at >= since)));
     return (await this.inTheWay.listing?.()) ?? answer;
   };
 

@@ -1,11 +1,9 @@
 // What a post of a local issue, and of a note or a decision, has in common: its row is `sending` from before the request until an answer is
 // recorded, so a send whose answer never came is known as one that may have landed. It is looked for in the next whole read that began after
 // the send was over, and only what that read does not hold is sent again.
-import { isUnderWay, type PendingPost, SENDING_MS, type Store } from "../engine/index.ts";
+import { isUnderWay, type PendingPost, SENDING_MS, type Store, SYNCER } from "../engine/index.ts";
 import { type Answer, type Ask, neverLeft, waitAsked } from "./transport.ts";
 import type { RemoteItem } from "./types.ts";
-
-const SYNCER = { kind: "tmb", source: "syncer" } as const;
 
 /** What every row's `sent` holds beside what was sent: on which remote, and since when, by the remote's own clock where it gave one. */
 export type SentPost = { remote: string; since: string };
@@ -53,17 +51,19 @@ export function hear<Item>(answer: Answer, now: Date, read: (raw: Record<string,
   return unheard(false, "GitHub's answer could not be read");
 }
 
-/** `ask`, and the time by the remote's own clock at its last answer, or by `now` while none named one. */
-export function remoteClock(ask: Ask): { ask: Ask; at: (now: Date) => string } {
-  let last = Number.NaN;
+/** `ask`, and the time by the remote's own clock: `at` its last answer, or by `now` while none named one, and at its `first` answer, null while none did. */
+export function remoteClock(ask: Ask): { ask: Ask; at: (now: Date) => string; first: () => string | null } {
+  let [first, last] = [Number.NaN, Number.NaN];
   return {
     ask: async (request) => {
       const answer = await ask(request);
       const said = answer.sent ? Date.parse(answer.headers["date"] ?? "") : Number.NaN;
       if (!Number.isNaN(said)) last = said;
+      if (Number.isNaN(first)) first = said;
       return answer;
     },
     at: (now) => (Number.isNaN(last) ? now : new Date(last)).toISOString(),
+    first: () => (Number.isNaN(first) ? null : new Date(first).toISOString()),
   };
 }
 

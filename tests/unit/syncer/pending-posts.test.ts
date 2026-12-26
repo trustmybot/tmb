@@ -89,6 +89,15 @@ describe("a queued issue", () => {
     expect(waiting(id)).toEqual({});
   });
 
+  test("closed on GitHub before the next sync is closed here too, though the list was empty until it was posted", async () => {
+    const id = await create();
+    await syncLater();
+    later();
+    Object.assign(github.issues[0]!, { state: "closed", updated_at: new Date(time).toISOString() });
+    await syncLater();
+    expect(rowOf(id).state).toBe("closed");
+  });
+
   test("with a milestone GitHub has is sent with its number", async () => {
     github.milestones.push({ node_id: "M1", number: 7, title: "Level 1", description: "", state: "open", due_on: null, html_url: `https://${REMOTE}/milestone/7`, creator: { login: "me" }, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z" });
     await syncLater();

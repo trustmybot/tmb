@@ -13,6 +13,8 @@ import { forgetAmounts, totals, writeTranscript } from "../../lib/older-usage.ts
 import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
 import { dir, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
+import { runTool } from "../../lib/record.ts";
+import { IssuesStandIn } from "../syncer/issues-stand-in.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -52,6 +54,16 @@ describe("tmb sync", () => {
     const again = await sync({ askFor: () => second.ask });
     expect(second.asked.length).toBeGreaterThan(0);
     expect(again).toEqual({ code: 0, lines: [`. (${REMOTE}): unchanged, 0 created, 0 updated, 0 skipped`] });
+  });
+
+  test("counts the local issues it posted", async () => {
+    set("account", "me");
+    set("sync", { issues: { direction: "bidirectional", push: ["issues"] } });
+    const github = new IssuesStandIn();
+    await withStore((store) => runTool("issue_create", store, { kind: "human" }, { title: "Mine" }, { projectDir: dir }));
+    const { code, lines } = await sync({ askFor: () => github.ask, sendFor: () => github.send });
+    expect({ code, lines }).toEqual({ code: 0, lines: [`. (${REMOTE}): changed, 0 created, 1 updated, 0 skipped, 1 issue posted`] });
+    expect(github.issues).toHaveLength(1);
   });
 
   test("another poll's live claim is reported with its end and left in place, and exits 0", async () => {

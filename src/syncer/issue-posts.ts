@@ -1,14 +1,12 @@
 // A queued local issue, opened on the remote once, and what the local row and the queue take of it. The fold ties the row to the remote's
 // issue (Folder.issue), whether the answer to the send names it or a later read finds it.
 import { dirname } from "node:path";
-import { bareIdRefusal, changeField, type FieldValue, findBareIds, isSameBody, keptBackfills, keptRemoteLists, listsSource, type MirroredRow, type PendingPost, postsNotSent, priorityIn, readSettings, type RemoteIssueField, sentBody, type StateWithStatus, type Store } from "../engine/index.ts";
+import { bareIdRefusal, changeField, type FieldValue, findBareIds, isSameBody, keptBackfills, keptRemoteLists, listsSource, type MirroredRow, type PendingPost, postsNotSent, priorityIn, readSettings, type RemoteIssueField, sentBody, type StateWithStatus, type Store, SYNCER } from "../engine/index.ts";
 import { type Repo, remoteName, toIssue } from "./github.ts";
 import { claimPost, CLOSED_FIRST, endUnheard, endUnsent, type Heard, hear, recognised, releaseUnanswered, type SentPost } from "./posts.ts";
 import { keyOf } from "./remote-values.ts";
 import type { Send } from "./transport.ts";
 import type { RemoteIssue } from "./types.ts";
-
-const SYNCER = { kind: "tmb", source: "syncer" } as const;
 
 /** What an issue's row keeps of what was sent; the milestone by its remote id. */
 type SentIssue = SentPost & { title: string; body: string; labels: string[]; assignees: string[]; type: string | null; milestone: string | null };

@@ -197,8 +197,8 @@ Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three a
 | Value | Meaning |
 |---|---|
 | `waiting` | The next sync posts it, or a setting holds it back |
-| `sending` | A sync is posting it, until its `sending_until` |
-| `refused` | The remote refused it. An edit of the issue makes its row wait again |
+| `sending` | A sync is posting it, or no answer came, so it may be on the remote already. After its `sending_until`, the next whole read of the issues finds it there or sets it waiting again |
+| `refused` | The remote refused it, or its text holds a bare record id. An edit of the issue makes its row wait again |
 | `sent` | It is on the remote |
 | `dropped` | It is not posted: its issue was closed first |
 

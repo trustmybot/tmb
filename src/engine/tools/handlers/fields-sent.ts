@@ -37,9 +37,9 @@ function notPushed(settings: Settings, repo: string | null, kind: IssueSyncPush,
     ? inRepo("while", "sync.enabled is false", own?.enabled !== undefined)
     : unread
       ? inRepo("while", "sync.issues.enabled is false", own?.issues?.enabled !== undefined || own?.preset !== undefined)
-    : pull
-      ? inRepo("under", 'sync.issues.direction = "pull"', own?.issues?.direction !== undefined)
-      : inRepo("while", `sync.issues.push does not hold "${kind}"`, own?.issues?.push !== undefined);
+      : pull
+        ? inRepo("under", 'sync.issues.direction = "pull"', own?.issues?.direction !== undefined)
+        : inRepo("while", `sync.issues.push does not hold "${kind}"`, own?.issues?.push !== undefined);
   // Under pull the push in force is empty; once the direction is set, the workspace's counts again for a repo with none of its own.
   const pushes = own?.issues?.push ?? issuesOf(settings).push;
   const pushed = [...pushes, kind].map((each) => JSON.stringify(each)).join(", ");
