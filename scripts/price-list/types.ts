@@ -22,8 +22,8 @@ export type Key = {
 export type Step = { from: string | null; amount: number };
 export type Listed = { key: Key; steps: Step[] };
 export type Skipped = { model: string; reason: string };
-/** `present`: the ids of every model that has a section on the page, read or not; a price of one of them that the read gives no amount for is not a price that ended. */
-export type ParsedVendor = { listed: Listed[]; skipped: Skipped[]; present?: string[] };
+/** `present`: the ids of every model that has a section on the page, read or not; a price of one of them that the read gives no amount for is not a price that ended. `isSilentOn`, for an archived copy: whether it says nothing of a price, so that not listing it is no evidence. */
+export type ParsedVendor = { listed: Listed[]; skipped: Skipped[]; present?: string[]; isSilentOn?: (key: Key) => boolean };
 
 export type Row = Key & {
   vendor: Vendor;

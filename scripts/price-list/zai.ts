@@ -1,16 +1,25 @@
 // Z.ai's pricing page (markdown): the text and vision model tables, those in the "Other Pricing" block quote
-// included. The page writes a model's name as GLM-5.4 where the API takes glm-5.4, so the ids come from the API reference.
+// included. The page writes a model's name as GLM-5.4 where the API takes glm-5.4, so the ids come from the API
+// reference, whose page on layout parsing has the id of GLM-OCR.
 import { parseDollars } from "./amounts.ts";
-import { cellText, columns, readTable, unquoted } from "./markdown.ts";
+import { asMarkdown } from "./html.ts";
+import { cellText, columns, inForce, readTable, unquoted } from "./markdown.ts";
 import { Collector, type Key, type ParsedVendor } from "./types.ts";
 
 export const PRICING_URL = "https://docs.z.ai/guides/overview/pricing.md";
 export const CHAT_URL = "https://docs.z.ai/api-reference/llm/chat-completion.md";
+export const LAYOUT_URL = "https://docs.z.ai/api-reference/tools/layout-parsing.md";
 
 const OTHER = "Other Pricing";
-/** The tables of token prices; each must be on the page. */
+type Tables = { /** Those of token prices. */ token: readonly string[]; /** Those of other prices. */ other: readonly string[]; /** Those that must be on the page. */ required: readonly string[] };
 const TOKEN_TABLES = ["Latest Models", "Text Models", `${OTHER}: Text Models`, `${OTHER}: Vision Models`];
-const OTHER_TABLES = ["Built-in Tools", "Image Generation Models", "Agents", `${OTHER}: Image Generation Models`, `${OTHER}: Video Generation Models`, `${OTHER}: Audio Models`];
+const TABLES: Tables = {
+  token: TOKEN_TABLES,
+  other: ["Built-in Tools", "Image Generation Models", "Agents", `${OTHER}: Image Generation Models`, `${OTHER}: Video Generation Models`, `${OTHER}: Audio Models`],
+  required: TOKEN_TABLES,
+};
+/** Before, the page had fewer tables, and those of "Other Pricing" stood among the others. */
+const ARCHIVED_TABLES: Tables = { token: [...TABLES.token, "Vision Models"], other: [...TABLES.other, "Video Generation Models", "Audio Models"], required: ["Text Models"] };
 const PRICE_COLUMNS: Record<string, Key["kind"]> = { input: "input", "cached input": "cache_read", output: "output" };
 const NO_PRICE = ["-", "\\"];
 
@@ -24,8 +33,14 @@ function apiIds(reference: string): Set<string> {
   return new Set(ids);
 }
 
-export function parseZai(pricing: string, reference: string): ParsedVendor {
-  const ids = apiIds(reference);
+/** `references`: the pages of the API reference that list the ids. */
+export const parseZai = (pricing: string, ...references: string[]): ParsedVendor => read(pricing, references, TABLES);
+
+/** Reads an archived copy as well: the page as HTML, and the layouts it had before. */
+export const parseArchivedZai = (pricing: string, ...references: string[]): ParsedVendor => read(asMarkdown(pricing), references, ARCHIVED_TABLES);
+
+function read(pricing: string, references: readonly string[], tables: Tables): ParsedVendor {
+  const ids = new Set(references.flatMap((reference) => [...apiIds(reference)]));
   const quotedLines = pricing.split("\n");
   const lines = quotedLines.map(unquoted);
   const out = new Collector();
@@ -36,16 +51,16 @@ export function parseZai(pricing: string, reference: string): ParsedVendor {
     const isQuoted = lines[i] !== quotedLines[i];
     const opened = /^\[accordion\] (.+)$/.exec(lines[i]!);
     if (opened) block = opened[1]!.trim();
-    const title = /^#{1,6} (.+)$/.exec(lines[i]!);
+    const title = /^ *#{1,6} (.+)$/.exec(lines[i]!);
     if (title) heading = isQuoted ? `${block}: ${title[1]!.trim()}` : title[1]!.trim();
     const table = readTable(lines, i);
     if (!table) continue;
     i = table.next - 1;
-    if (heading !== null && OTHER_TABLES.includes(heading)) {
+    if (heading !== null && tables.other.includes(heading)) {
       for (const row of table.rows) out.skip(cellText(row[0]!), `${heading} are not priced per text token`);
       continue;
     }
-    if (heading === null || !TOKEN_TABLES.includes(heading)) throw new Error(`unknown table under "${heading}", headers are [${table.headers.join(" | ")}]`);
+    if (heading === null || !tables.token.includes(heading)) throw new Error(`unknown table under "${heading}", headers are [${table.headers.join(" | ")}]`);
     seen.add(heading);
     const at = columns(table.headers, ["model", "cached input storage", ...Object.keys(PRICE_COLUMNS)], heading);
     for (const row of table.rows) {
@@ -57,12 +72,12 @@ export function parseZai(pricing: string, reference: string): ParsedVendor {
         continue;
       }
       for (const [column, kind] of Object.entries(PRICE_COLUMNS)) {
-        const cell = cellText(row[at[column]!]!);
+        const cell = inForce(cellText(row[at[column]!]!));
         if (NO_PRICE.includes(cell)) continue;
         out.add({ model, kind, tier: "standard" }, [{ from: null, amount: cell === "Free" ? 0 : parseDollars(cell, `${name} ${column}`) }]);
       }
     }
   }
-  for (const name of TOKEN_TABLES) if (!seen.has(name)) throw new Error(`no table under "${name}"`);
+  for (const name of tables.required) if (!seen.has(name)) throw new Error(`no table under "${name}"`);
   return out.result();
 }

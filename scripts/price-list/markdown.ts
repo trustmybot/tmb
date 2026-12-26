@@ -20,6 +20,9 @@ export function cellText(cell: string): string {
   return plainCell(cell).replace(/\*\*/g, "").replace(/\\([!-/:-@[-`{-~])/g, "$1").trim();
 }
 
+/** The price in force: a struck-through one beside it is the old one. */
+export const inForce = (cell: string): string => cell.replace(/~~[^~]*~~/g, "").trim();
+
 /** A line without the marks of the block quotes it is in. */
 export function unquoted(line: string): string {
   return line.replace(/^(?: {0,3}> ?)+/, "");

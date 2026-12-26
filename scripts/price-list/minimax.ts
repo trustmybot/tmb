@@ -1,7 +1,8 @@
 // MiniMax's pricing page (markdown): the tables of its "LLM" section, which are the official models, the third-party
 // models it resells, and the older models in a collapsed block with a tab per service tier.
 import { parseDollars } from "./amounts.ts";
-import { cellText, columns, readTable, unquoted } from "./markdown.ts";
+import { asMarkdown } from "./html.ts";
+import { cellText, columns, inForce, readTable, unquoted } from "./markdown.ts";
 import { Collector, type Key, type ParsedVendor } from "./types.ts";
 
 export const PRICING_URL = "https://platform.minimax.io/docs/pricing/overview.md";
@@ -15,11 +16,15 @@ const PRICE_COLUMNS: Record<string, Key["kind"]> = { "input $ / m tokens": "inpu
 
 /** The lines of the "LLM" section, without block quote marks. */
 function llmSection(text: string): string[] {
+  return quotedLlmSection(text).map(unquoted);
+}
+
+function quotedLlmSection(text: string): string[] {
   const lines = text.split("\n");
   const from = lines.findIndex((l) => l.trim() === "## LLM");
   if (from < 0) throw new Error('the heading "LLM" is gone');
   const length = lines.slice(from + 1).findIndex((l) => l.startsWith("## "));
-  return lines.slice(from + 1, length < 0 ? undefined : from + 1 + length).map(unquoted);
+  return lines.slice(from + 1, length < 0 ? undefined : from + 1 + length);
 }
 
 /** "MiniMax-M3 ≤ 512k input tokens Permanent 50% off": the id, then where it runs, the prompt sizes and a lasting discount the price already has. */
@@ -29,9 +34,6 @@ function readModel(text: string): Pick<Key, "model" | "region" | "prompt_over" |
   const limit = m[4] === undefined ? null : Number(m[4]) * 1000;
   return { model: m[1]!, region: m[2] ? "us" : null, prompt_over: m[3] === ">" ? limit : null, prompt_up_to: m[3] === "≤" ? limit : null };
 }
-
-/** The price in force: a struck-through one beside it is the old one. */
-const inForce = (cell: string): string => cell.replace(/~~[^~]*~~/g, "").trim();
 
 export function parseMiniMax(text: string): ParsedVendor {
   const lines = llmSection(text);
@@ -64,4 +66,49 @@ export function parseMiniMax(text: string): ParsedVendor {
   }
   for (const name of Object.keys(TIER_OF_TABLE)) if (!seen.has(name)) throw new Error(`no table under "${name}"`);
   return out.result();
+}
+
+const TIER_OF_TAB: Record<string, Key["tier"]> = { Standard: "standard", Priority: "priority" };
+const UNIT = / ?(?:\$ )?\/ M tokens$/i;
+const ARCHIVED_COLUMNS: Record<string, Key["kind"]> = { input: "input", output: "output", "prompt caching read": "cache_read" };
+
+/**
+ * Reads an archived copy, in markdown or as HTML. The page had other layouts before: tables without a heading, tabs
+ * outside the older models or written as tags, and the unit in the cells. A table outside a tab has standard prices.
+ */
+export function parseArchivedMiniMax(page: string): ParsedVendor {
+  const quoted = quotedLlmSection(asMarkdown(page).replace(/<br ?\/?>/g, " "));
+  const lines = quoted.map(unquoted);
+  const depthOf = (i: number): number => (/^(?: {0,3}> ?)*/.exec(quoted[i]!)![0].match(/>/g) ?? []).length;
+  const out = new Collector();
+  let heading: string | null = null;
+  let tab: { name: string; depth: number } | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    if (tab && ((lines[i]!.trim() !== "" && depthOf(i) < tab.depth) || /^\s*<\/Tab>/.test(lines[i]!))) tab = null;
+    heading = /^#{3,6} (.+)$/.exec(lines[i]!)?.[1]?.trim() ?? heading;
+    const opened = /^(?:\[tab\] (.+)|\s*<Tab title="([^"]+)">)$/.exec(lines[i]!);
+    if (opened) tab = { name: cellText(opened[1] ?? opened[2]!).replace(/\*$/, ""), depth: depthOf(i) };
+    const table = readTable(lines, i);
+    if (!table) continue;
+    i = table.next - 1;
+    if (heading === THIRD_PARTY && !tab) continue;
+    const tier = tab ? TIER_OF_TAB[tab.name] : "standard";
+    if (!tier) throw new Error(`unknown tab "${tab?.name}"`);
+    const headers = table.headers.map(cellText);
+    const names = headers.map((h) => h.replace(UNIT, "").toLowerCase());
+    if (!["model", ...Object.keys(ARCHIVED_COLUMNS)].every((name) => names.includes(name))) throw new Error(`unknown table shape, headers are [${headers.join(" | ")}]`);
+    for (const row of table.rows) {
+      const name = cellText(row[names.indexOf("model")]!);
+      const key = readModel(name);
+      for (const [column, kind] of Object.entries(ARCHIVED_COLUMNS)) {
+        const at = names.indexOf(column);
+        const cell = inForce(cellText(row[at]!));
+        if (UNIT.test(headers[at]!) === UNIT.test(cell)) throw new Error(`${name} ${column}: cannot read the unit of "${cell}"`);
+        out.add({ ...key, kind, tier }, [{ from: null, amount: parseDollars(cell.replace(UNIT, ""), `${name} ${column}`) }]);
+      }
+    }
+  }
+  const parsed = out.result();
+  if (parsed.listed.length === 0) throw new Error('no table under "LLM"');
+  return parsed;
 }

@@ -462,7 +462,50 @@ export const XAI_PRICING = `# Pricing
 | Model | Cost |
 | --- | --- |
 | grok-imagine-image | $0.02 / image |
+
+## Batch API pricing
+
+| | Real-time API | Batch API |
+|---|---|---|
+| Token pricing | Standard rates | Discounted rates (varies by model) |
+
+The batch discount applies to all token types — input tokens, output tokens, cached tokens, and reasoning tokens. Batch discounts by model:
+
+**20% off standard rates**
+
+- grok-4.7
+- grok-4.6
+
+Models not listed above have no batch discount.
+
+## Priority processing pricing
+
+[Priority Processing](/developers/priority) gives text requests higher scheduling priority for lower latency. Priority requests are billed at a **2x** premium over standard rates.
+
+| | Standard | Priority |
+|---|---|---|
+| Token pricing | Standard rates | **2x** standard rates |
+
+The 2x multiplier applies to all token types — input, output, cached, and reasoning. [Prompt caching](/developers/caching) discounts are applied before the multiplier.
+
+## US regional endpoint pricing
+
+| | Global endpoint | US regional endpoint |
+|---|---|---|
+| Token pricing | Standard rates | **1.1x** standard rates |
+| Models | All models available to your team | Currently \`grok-4.7\` and \`grok-4.6\` only |
+
+The 1.1x multiplier applies to input, output, and cached input tokens, including long-context rates.
 `;
+
+/** The page's HTML: a table with a row per model, and a discount's models as links side by side. */
+export const XAI_PRICING_HTML = `<!DOCTYPE html><html><body><h3>Text API</h3><span>Prices per 1M tokens</span><table><thead><tr><th rowSpan="2">Model</th><th rowSpan="2">Context</th><th colSpan="3">Short context</th><th colSpan="3">Long context</th></tr><tr><th>Input</th><th>Cached</th><th>Output</th><th>Input</th><th>Cached</th><th>Output</th></tr></thead><tbody><tr><td><a href="/m">grok-4.7</a><div>Long context ≥ <!-- -->200k<!-- --> tokens</div></td><td>500k</td><td><span>$2.00</span></td><td>$0.50</td><td>$6.00</td><td>$4.00</td><td>$1.00</td><td>$12.00</td></tr></tbody></table>
+<h2 id="batch"><a href="#batch">Batch API Pricing</a></h2><p>The batch discount applies to all token types — input tokens, output tokens, cached tokens, and reasoning tokens. Batch discounts by model:</p><table><thead><tr><th>Model</th><th>Batch discount</th></tr></thead><tbody><tr><td><div><a href="/m">grok-4.7</a><a href="/m">grok-4.6</a></div></td><td>20<!-- -->%</td></tr></tbody></table></body></html>`;
+
+/** The page's HTML as it was until July 2026, with the prices of each place that serves a model in its data. */
+export const XAI_PRICING_DATA = `<!DOCTYPE html><html><body><h3>Chat API</h3><script>self.__next_f.push([1,"[${["us-east-1", "eu-west-1"]
+  .map((cluster) => `{\\"$typeName\\":\\"auth_mgmt.LanguageModel\\",\\"name\\":\\"grok-4.20-0309-reasoning\\",\\"promptTextTokenPrice\\":\\"$n12500\\",\\"promptTextTokenPriceLongContext\\":\\"$n25000\\",\\"cachedPromptTokenPrice\\":\\"$n2000\\",\\"cachedPromptTokenPriceLongContext\\":\\"$n4000\\",\\"completionTextTokenPrice\\":\\"$n25000\\",\\"completionTokenPriceLongContext\\":\\"$n50000\\",\\"cluster\\":\\"${cluster}\\",\\"longContextThreshold\\":\\"$n200000\\"}`)
+  .join(",")}]"])</script></body></html>`;
 
 export const ZAI_PRICING = `# Pricing
 
@@ -530,6 +573,8 @@ ${ids.map((id) => `            - ${id}\n`).join("")}        messages:
                   - user
 `;
 export const ZAI_REFERENCE = zaiReference("glm-5.4", "glm-5.3-flashx-legal");
+/** The API reference's page on layout parsing. */
+export const ZAI_LAYOUT_REFERENCE = zaiReference("glm-ocr");
 
 export const MINIMAX_PRICING = `# Pricing Overview
 
@@ -1136,5 +1181,6 @@ export const SAVED_PAGES: Record<string, string> = {
   "https://docs.x.ai/developers/pricing.md": XAI_PRICING,
   "https://docs.z.ai/guides/overview/pricing.md": ZAI_PRICING,
   "https://docs.z.ai/api-reference/llm/chat-completion.md": ZAI_REFERENCE,
+  "https://docs.z.ai/api-reference/tools/layout-parsing.md": ZAI_LAYOUT_REFERENCE,
   "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml": ECB_FEED("2026-12-19"),
 };

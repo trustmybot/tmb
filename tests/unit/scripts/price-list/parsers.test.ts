@@ -12,18 +12,19 @@ import { parseFireworks } from "../../../../scripts/price-list/fireworks.ts";
 import { parseGroq, parseGroqHtml } from "../../../../scripts/price-list/groq.ts";
 import { parseTogether } from "../../../../scripts/price-list/together.ts";
 import { parseDeepSeek } from "../../../../scripts/price-list/deepseek.ts";
-import { parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
 import { parseContextCache } from "../../../../scripts/price-list/alibaba-cache.ts";
 import { parseAlibaba } from "../../../../scripts/price-list/alibaba.ts";
 import { parseMistral, readMistral } from "../../../../scripts/price-list/mistral.ts";
 import { parseMoonshot } from "../../../../scripts/price-list/moonshot.ts";
-import { parseXai } from "../../../../scripts/price-list/xai.ts";
-import { parseZai } from "../../../../scripts/price-list/zai.ts";
 import { type PriceRow, amountOf } from "../../../../src/engine/record/amounts.ts";
-import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, googleTemplateTab, openRouterModels, DEEPSEEK_PRICING, MINIMAX_PRICING, XAI_PRICING, ZAI_PRICING, ZAI_REFERENCE, zaiReference } from "./fixtures.ts";
 import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_SPOT, FIREWORKS_US, GROQ_CACHING, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel, groqHtml } from "./fixtures.ts";
 import { ALIBABA_CACHE, ALIBABA_PRICING, MISTRAL_LARGE_URL, MISTRAL_PAGES, MISTRAL_SMALL_URL, MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER, MOONSHOT_SOURCE, mistralPage, mistralPrices, moonshotPage } from "./fixtures.ts";
+import { asMarkdown } from "../../../../scripts/price-list/html.ts";
+import { parseArchivedMiniMax, parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
+import { parseArchivedXai, parseXai } from "../../../../scripts/price-list/xai.ts";
+import { parseArchivedZai, parseZai } from "../../../../scripts/price-list/zai.ts";
+import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
+import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, googleTemplateTab, openRouterModels, DEEPSEEK_PRICING, MINIMAX_PRICING, XAI_PRICING, XAI_PRICING_DATA, XAI_PRICING_HTML, ZAI_LAYOUT_REFERENCE, ZAI_PRICING, ZAI_REFERENCE, zaiReference } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -423,6 +424,17 @@ describe("deepseek", () => {
     expect(modelsOf(parsed)).toEqual(["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4-pro"]);
     expect(amount(parsed, { model: "deepseek-v4-flash", kind: "output", tier: "peak" })).toBe(1.2);
     expect(parsed.listed).toHaveLength(4 * 6);
+    const reworded = parseDeepSeek(DEEPSEEK_PRICING.replace("retired, their requests are served by the DeepSeek-V4.1-Flash-1214 model and", "retired; their requests are served by DeepSeek-V4.1-Flash-1214 and"));
+    expect(reworded.listed).toEqual(parsed.listed);
+  });
+
+  test("the page's HTML gives the same prices, with a cell that spans rows or columns in each of them", () => {
+    const rows = [["CACHE HIT", 0.003, 0.022, 0.006, 0.044], ["CACHE MISS", 0.15, 0.66, 0.3, 1.32]].map(
+      ([kind, flash, pro, peakFlash, peakPro], i) =>
+        `<tr>${i === 0 ? '<td rowspan="6">PRICING<sup>(2)</sup></td>' : ""}<td rowspan="2">1M INPUT TOKENS<br>(${kind})</td><td>OFF-PEAK</td><td>$${flash}</td><td>$${pro}</td></tr><tr><td>PEAK</td><td>$${peakFlash}</td><td>$${peakPro}</td></tr>`,
+    );
+    const html = `<!doctype html><html><nav><h2>On this page</h2></nav><h2 id="d">Model Details<a href="#d">\u200b</a></h2><b><table><tr><td colspan="3">MODEL</td><td>deepseek-flash<sup>(1)</sup></td><td>deepseek-v4-pro</td></tr><tr><td colspan="3">MODEL VERSION</td><td>DeepSeek-V4.1-Flash-1214</td><td>DeepSeek-V4-Pro-0813</td></tr>${rows.join("")}<tr><td rowspan="2">1M OUTPUT TOKENS</td><td>OFF-PEAK</td><td>$0.6</td><td>$1.98</td></tr><tr><td>PEAK</td><td>$1.2</td><td>$3.96</td></tr></table></b><p>(1) The legacy names <code>deepseek-v4-flash</code> and <code>deepseek-v4-flash-vision-exp</code> are still accepted, but the corresponding models have been retired, their requests are served by the DeepSeek-V4.1-Flash-1214 model and billed at the Flash price.</p></html>`;
+    expect(parseDeepSeek(asMarkdown(html)).listed).toEqual(parsed.listed);
   });
 
   test("the old names are left out when the footnote is worded another way, or names a version or a price of no one model", () => {
@@ -454,7 +466,63 @@ describe("xai", () => {
     expect(amount(parsed, { model: "grok-4.7", kind: "input", tier: "standard", prompt_over: 199_999 })).toBe(4);
     expect(amount(parsed, { model: "grok-4.20-0309-reasoning", kind: "cache_read", tier: "standard", prompt_over: 199_999 })).toBe(0.4);
     expect(modelsOf(parsed)).toEqual(["grok-4.7", "grok-4.20-0309-reasoning"]);
-    expect(parsed.listed).toHaveLength(12);
+    expect(parsed.listed.filter((l) => l.key.tier === "standard" && l.key.region === null)).toHaveLength(12);
+  });
+
+  const under = { prompt_up_to: 199_999 };
+  const over = { prompt_over: 199_999 };
+
+  test("batch, priority and US prices are the product of the stated multiplier, for each kind and prompt size", () => {
+    expect(amount(parsed, { model: "grok-4.7", kind: "input", tier: "batch", ...under })).toBe(1.6);
+    expect(amount(parsed, { model: "grok-4.7", kind: "cache_read", tier: "batch", ...over })).toBe(0.8);
+    expect(amount(parsed, { model: "grok-4.7", kind: "output", tier: "priority", ...over })).toBe(24);
+    expect(amount(parsed, { model: "grok-4.20-0309-reasoning", kind: "cache_read", tier: "priority", ...under })).toBe(0.4);
+    expect(amount(parsed, { model: "grok-4.7", kind: "cache_read", tier: "standard", region: "us", ...under })).toBe(0.55);
+    expect(amount(parsed, { model: "grok-4.7", kind: "output", tier: "standard", region: "us", ...over })).toBe(13.2);
+  });
+
+  test("only the models named have a batch or US price, and no two multipliers are combined", () => {
+    const having = (tier: Key["tier"], region: Key["region"]) => [...new Set(parsed.listed.filter((l) => l.key.tier === tier && l.key.region === region).map((l) => l.key.model))];
+    expect(having("batch", null)).toEqual(["grok-4.7"]);
+    expect(having("standard", "us")).toEqual(["grok-4.7"]);
+    expect(having("priority", null)).toEqual(["grok-4.7", "grok-4.20-0309-reasoning"]);
+    expect([...having("batch", "us"), ...having("priority", "us")]).toEqual([]);
+  });
+
+  test("a multiplier stated another way throws", () => {
+    for (const [from, to, why] of [
+      ["## Batch API pricing", "## Batch", /"Batch API pricing" is gone/],
+      ["**20% off standard rates**", "**20%-50% off standard rates**", /which models have a discount/],
+      ["- grok-4.6", "- Grok 4.6", /cannot read a model id/],
+      ["output tokens, cached tokens", "output tokens", /no longer says/],
+      ["**2x** standard rates |", "from 2x |", /cannot read the multiplier/],
+      ["The 2x multiplier", "The 3x multiplier", /no longer says/],
+      ["Currently `grok-4.7` and `grok-4.6` only", "Selected models", /which models it serves/],
+      ["output, and cached input tokens, including", "and output tokens, including", /no longer says/],
+    ] as const) expect(() => parseXai(XAI_PRICING.replace(from, to))).toThrow(why);
+  });
+
+  test("an archived copy that states a multiplier another way says nothing of those prices, and still gives the others", () => {
+    const old = parseArchivedXai(XAI_PRICING.replace("**20% off standard rates**", "**20%-50% off standard rates**"));
+    expect(old.listed).toEqual(parsed.listed.filter((l) => l.key.tier !== "batch"));
+    const silentOn = (tier: Key["tier"], region: Key["region"]) => old.isSilentOn!({ model: "grok-4.7", kind: "input", cache_ttl: null, tier, prompt_over: null, prompt_up_to: 199_999, region });
+    expect([silentOn("batch", null), silentOn("standard", null), silentOn("priority", null), silentOn("standard", "us")]).toEqual([true, false, false, false]);
+    expect(() => parseArchivedXai(XAI_PRICING.replace("$0.50", "half"))).toThrow(/cannot read a price/);
+  });
+
+  test("the page's HTML gives the same prices from its table, and says nothing of a model it leaves out", () => {
+    const html = parseArchivedXai(XAI_PRICING_HTML);
+    expect(html.listed).toEqual(parsed.listed.filter((l) => l.key.model === "grok-4.7" && (l.key.tier === "standard" || l.key.tier === "batch") && l.key.region === null).sort((a, b) => Number(b.key.tier === "standard") - Number(a.key.tier === "standard")));
+    expect(html.isSilentOn!({ ...html.listed[0]!.key, model: "grok-4.20-0309-reasoning" })).toBe(true);
+    expect(html.isSilentOn!(html.listed[0]!.key)).toBe(false);
+    expect(() => parseArchivedXai(XAI_PRICING_HTML.replace("<th>Cached</th>", "<th>Cache write</th>"))).toThrow(/unknown table shape/);
+  });
+
+  test("the older HTML gives them from the page's data, once per model", () => {
+    const old = parseArchivedXai(XAI_PRICING_DATA);
+    const sorted = (listed: ParsedVendor["listed"]) => listed.map((l) => JSON.stringify(l)).sort();
+    expect(sorted(old.listed)).toEqual(sorted(parsed.listed.filter((l) => l.key.model === "grok-4.20-0309-reasoning" && l.key.tier === "standard" && l.key.region === null)));
+    expect(() => parseArchivedXai(XAI_PRICING_DATA.replace("$n12500", "$n12600"))).toThrow(/listed twice with different prices/);
   });
 
   test("a model without a prompt size has no limit", () => {
@@ -490,6 +558,22 @@ describe("zai", () => {
     expect(prices("glm-4.7-flash")).toEqual([["input", 0], ["cache_read", 0], ["output", 0]]);
     expect(prices("glm-4.6v")).toEqual([["input", 0.3], ["cache_read", 0.05], ["output", 0.9]]);
     expect(prices("glm-ocr")).toEqual([["input", 0.03], ["output", 0.03]]);
+  });
+
+  test("the ids of each page of the reference count, and a struck-through price is not the one in force", () => {
+    expect(modelsOf(parseZai(ZAI_PRICING, ZAI_REFERENCE, ZAI_LAYOUT_REFERENCE))).toEqual(["glm-5.4", "glm-5.3-flashx-legal", "glm-ocr"]);
+    const promotion = parseZai(ZAI_PRICING.replace("\\$1.4 |", "~~\\$1.4~~ \\$0.7 |"), ZAI_REFERENCE);
+    expect(amount(promotion, { model: "glm-5.4", kind: "input", tier: "standard" })).toBe(0.7);
+  });
+
+  test("an archived copy is read as HTML, and in the layouts before Other Pricing was folded", () => {
+    const table = (rows: string) => `<table><thead><tr><th>Model</th><th>Input</th><th>Cached Input</th><th>Cached Input Storage</th><th>Output</th></tr></thead><tbody>${rows}</tbody></table>`;
+    const html = `<!DOCTYPE html><html><h3><span>Text Models</span></h3>${table("<tr><td>GLM-5.4</td><td>$1.4</td><td>$0.26</td><td>Limited-time Free</td><td>$4.4</td></tr>")}<h3>Vision Models</h3>${table("<tr><td>GLM-OCR</td><td>$0.03</td><td>\\</td><td>\\</td><td>$0.03</td></tr>")}</html>`;
+    const old = parseArchivedZai(html, ZAI_REFERENCE, ZAI_LAYOUT_REFERENCE);
+    expect(old.listed).toEqual(parseZai(ZAI_PRICING, ZAI_REFERENCE, ZAI_LAYOUT_REFERENCE).listed.filter((l) => l.key.model !== "glm-5.3-flashx-legal"));
+    expect(() => parseZai(asMarkdown(html), ZAI_REFERENCE)).toThrow(/unknown table under "Vision Models"/);
+    const tags = ZAI_PRICING.replace("> [accordion] Other Pricing", '<Accordion title="Other Pricing">').replace(/^> ?/gm, "    ");
+    expect(parseArchivedZai(tags, ZAI_LAYOUT_REFERENCE).listed).toHaveLength(2);
   });
 
   test("a changed page or reference throws", () => {
@@ -535,6 +619,37 @@ describe("minimax", () => {
       ["[tab] Priority", "[tab] Fast", /unknown table under "Legacy Models: Fast"/],
     ] as const) expect(() => parseMiniMax(MINIMAX_PRICING.replace(from, to))).toThrow(why);
     expect(() => parseMiniMax(MINIMAX_PRICING.replace(/> \[accordion\][\s\S]*?(?=## Video)/, ""))).toThrow(/no table under "Legacy Models: Standard"/);
+  });
+
+  describe("an archived copy", () => {
+    const table = (...rows: string[]) => ["| Model | Input | Output | Prompt caching Read |", "| :- | :- | :- | :- |", ...rows].join("\n");
+    const m3 = (input: string) => `| **MiniMax-M3**<br />≤ 512k input tokens <span className="red">Permanent 50% off</span> | ~~\\$9~~ \\$${input} / M tokens | \\$1.20 / M tokens | \\$0.06 / M tokens |`;
+    const flash = "| **MiniMax-M3.1-Flash** | \\$0.15 / M tokens | \\$0.60 / M tokens | \\$0.015 / M tokens |";
+    const input = (old: ParsedVendor, tier: Key["tier"]) => amount(old, { model: "MiniMax-M3", kind: "input", tier, prompt_up_to: 512_000 });
+
+    test("in today's layout gives today's prices", () => {
+      expect(parseArchivedMiniMax(MINIMAX_PRICING).listed).toEqual(parsed.listed);
+    });
+
+    test("a tab sets the tier of its own table only, written as a tag, as a quote or in HTML", () => {
+      const asTags = `## LLM\n<Tabs>\n<Tab title="Standard">\n${table(m3("0.30"))}\n</Tab>\n<Tab title="Priority*">\n${table(m3("0.45"))}\n</Tab>\n</Tabs>\n\n${table(flash)}\n`;
+      const quoted = `## LLM\n${["Standard|0.30", "Priority\\*|0.45"].map((t) => `[tab] ${t.split("|")[0]}\n\n${table(m3(t.split("|")[1]!))}`.replace(/^/gm, "> ")).join("\n\n")}\n\n${table(flash)}\n`;
+      const htmlTable = (row: string) => `<table><tr><th>Model</th><th>Input</th><th>Output</th><th>Prompt caching Read</th></tr><tr>${row}</tr></table>`;
+      const cells = (model: string, ...prices: number[]) => `<td>${model}</td>${prices.map((p) => `<td><s>$9</s> $${p} / M tokens</td>`).join("")}`;
+      const old = "<strong>MiniMax-M3</strong><br/><span>≤ 512k input tokens</span>";
+      const html = `<!DOCTYPE html><html><h2>LLM</h2><div><ul role="tablist"><li id="a" role="tab"><div>Standard</div></li><li id="b" role="tab"><div>Priority*</div></li></ul><div><div role="tabpanel" aria-labelledby="a"><div>${htmlTable(cells(old, 0.3, 1.2, 0.06))}</div></div><div role="tabpanel" aria-labelledby="b">${htmlTable(cells(old, 0.45, 1.2, 0.06))}</div></div></div>${htmlTable(cells("MiniMax-M3.1-Flash", 0.15, 0.6, 0.015))}</html>`;
+      for (const page of [asTags, quoted, html]) {
+        const copy = parseArchivedMiniMax(page);
+        expect([input(copy, "standard"), input(copy, "priority"), amount(copy, { model: "MiniMax-M3.1-Flash", kind: "output", tier: "standard" })]).toEqual([0.3, 0.45, 0.6]);
+        expect(copy.listed).toHaveLength(9);
+      }
+    });
+
+    test("a tab, a unit or a page that is not known throws", () => {
+      expect(() => parseArchivedMiniMax(`## LLM\n<Tab title="Turbo">\n${table(m3("0.30"))}\n</Tab>\n`)).toThrow(/unknown tab "Turbo"/);
+      expect(() => parseArchivedMiniMax(`## LLM\n${table(flash.replace("0.15 / M tokens", "0.15"))}\n`)).toThrow(/cannot read the unit/);
+      expect(() => parseArchivedMiniMax("## LLM\nSee Pay as You Go\n")).toThrow(/no table under "LLM"/);
+    });
   });
 });
 

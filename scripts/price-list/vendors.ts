@@ -17,7 +17,7 @@ import { MODELS_URL as OPENROUTER_URL, parseOpenRouter } from "./openrouter.ts";
 import { MODELS_URL as TOGETHER_URL, parseTogether } from "./together.ts";
 import type { ParsedVendor } from "./types.ts";
 import { PRICING_URL as XAI_URL, parseXai } from "./xai.ts";
-import { CHAT_URL as ZAI_CHAT_URL, PRICING_URL as ZAI_URL, parseZai } from "./zai.ts";
+import { CHAT_URL as ZAI_CHAT_URL, LAYOUT_URL as ZAI_LAYOUT_URL, PRICING_URL as ZAI_URL, parseZai } from "./zai.ts";
 
 export type Fetch = (url: string) => Promise<string>;
 export type VendorSource = {
@@ -43,18 +43,18 @@ export const VENDOR_SOURCES = {
   anthropic: fromPages([ANTHROPIC_URL, DEPRECATIONS_URL], parseAnthropic, { archived: true }),
   cerebras: { url: CEREBRAS_URL, read: readCerebras, archived: false },
   deepinfra: fromPages([DEEPINFRA_URL], (text) => parseDeepInfra(text)),
-  deepseek: fromPages([DEEPSEEK_URL], parseDeepSeek),
+  deepseek: fromPages([DEEPSEEK_URL], parseDeepSeek, { archived: true }),
   fireworks: fromPages([FIREWORKS_URL, FIREWORKS_MODES_URL, FIREWORKS_US_URL, FIREWORKS_SPOT_URL], parseFireworks, { archived: true }),
   google: fromPages([GOOGLE_URL], parseGoogle, { archived: true }),
   groq: fromPages([GROQ_URL, GROQ_CACHING_URL], parseGroq, { archived: true }),
-  minimax: fromPages([MINIMAX_URL], parseMiniMax),
+  minimax: fromPages([MINIMAX_URL], parseMiniMax, { archived: true }),
   mistral: { url: MISTRAL_URL, read: readMistral, archived: false },
   moonshot: fromPages([MOONSHOT_URL], parseMoonshot, { archived: true }),
   openai: fromPages([OPENAI_URL], parseOpenAI, { archived: true }),
   openrouter: fromPages([OPENROUTER_URL], parseOpenRouter, { archived: true }),
   together: fromPages([TOGETHER_URL], parseTogether, { archived: true }),
-  xai: fromPages([XAI_URL], parseXai),
-  zai: fromPages([ZAI_URL, ZAI_CHAT_URL], parseZai),
+  xai: fromPages([XAI_URL], parseXai, { archived: true }),
+  zai: fromPages([ZAI_URL, ZAI_CHAT_URL, ZAI_LAYOUT_URL], parseZai, { archived: true }),
 } satisfies Record<string, VendorSource>;
 
 export type Vendor = keyof typeof VENDOR_SOURCES;

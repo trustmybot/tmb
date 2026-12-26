@@ -87,7 +87,7 @@ A published date without a time starts at 00:00 UTC.
 | OpenRouter | `openrouter` | [Models API](https://openrouter.ai/api/v1/models) |
 | Together | `together` | [Available models](https://docs.together.ai/docs/serverless/models.md) |
 | xAI | `xai` | [Pricing](https://docs.x.ai/developers/pricing.md) |
-| Z.ai | `zai` | [Pricing](https://docs.z.ai/guides/overview/pricing.md), and the exact ids from the [API reference](https://docs.z.ai/api-reference/llm/chat-completion.md) |
+| Z.ai | `zai` | [Pricing](https://docs.z.ai/guides/overview/pricing.md), and the exact ids from the API reference: [chat completion](https://docs.z.ai/api-reference/llm/chat-completion.md) and [layout parsing](https://docs.z.ai/api-reference/tools/layout-parsing.md) |
 | Exchange rates | `ecb` | [The European Central Bank's reference rates](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) |
 
 - **Example 1.** To try it: `bun scripts/price-list/index.ts <file>` reads every source and updates that file on your machine.
@@ -96,7 +96,7 @@ A published date without a time starts at 00:00 UTC.
 
 ## 6. An earlier start, from archived pages
 
-**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the pages of Anthropic, Fireworks, Google, Moonshot, OpenAI, OpenRouter and Together in [section 5](#5-the-daily-job) since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
+**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the pages of Anthropic, DeepSeek, Fireworks, Google, Groq, MiniMax, Moonshot, OpenAI, OpenRouter, Together, xAI and Z.ai in [section 5](#5-the-daily-job) since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
 
 From the newest copy back, it stops at the first one that shows another amount or lacks the price. The row starts at the oldest copy that agreed.
 
@@ -116,6 +116,18 @@ Whether the job reads the archived copies of these vendors, looked up from Janua
 | Moonshot | Read, from September 2026. Older copies have no prices |
 | Alibaba | Not read. Only its HTML page is archived, and the job reads the markdown one |
 | Mistral | Not read. Its prices are on a page per model, and the job reads one page of a copy |
+
+Copies of these vendors' pages count as one series in the same way, whatever their address or form:
+
+| Vendor | Copies read besides those of the page in section 5 |
+|---|---|
+| DeepSeek, Z.ai | The page's HTML |
+| MiniMax | The page's HTML, and [Pay as You Go](https://platform.minimax.io/docs/guides/pricing-paygo), which had the prices until October 2026 |
+| xAI | The page's HTML, the [models page](https://docs.x.ai/developers/models), which had the prices before, and the pricing page at docs.grok.com |
+
+- **Older layouts.** Their readers also know the layouts the copies had before. xAI's HTML until July 2026 held the prices in its data, where the higher price of a long prompt stands as well.
+- **No evidence.** An xAI copy that does not state a multiplier in today's words says nothing of those prices, and its HTML says nothing of a model it leaves out: neither ends the walk back.
+- **Z.ai's ids.** They are today's, also for an old copy: a price counts only where it matches a row the file already has.
 
 - **Example.** Copies of December 1, 6 and 11 all list $4. One row is added, valid from the copy of December 1.
 - **Edge case 1.** The copy of December 1 lists $5 instead. The row starts at the copy of December 6.
@@ -151,7 +163,9 @@ Whether the job reads the archived copies of these vendors, looked up from Janua
 - Google's cache writes on Gemini Helium: the price page does not say whether it counts as a Gemini 4 model.
 - The hours of DeepSeek's `peak` and `off_peak`: they leave out Chinese public holidays. [TRAJECTORY.md](../architecture/TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) says what a run's amount is then.
 - DeepSeek's old model names, when its page does not say in the known form which model's prices they have.
-- xAI's batch, priority and US prices, which its page gives as multipliers, and Grok 4.7 Fast, which its public API does not serve.
+- xAI's prices for two conditions at once, such as priority in the US: its page gives a multiplier for each alone.
+- xAI's Grok 4.7 Fast, which its public API does not serve.
+- A Z.ai model whose name in lower case is not an id in the API reference. These are 12 older ones, such as GLM-4.5-Air and GLM-4.6V: four have their id only on a page each that Z.ai's index of its documentation no longer lists, and the others on none.
 - Alibaba's regions and scopes other than the Singapore tab's International and the Virginia tab's own, which it calls United States or Virginia.
 - An Alibaba model whose output price depends on the thinking mode, such as `qwen-plus`, or whose prices depend on the kind of input, such as `qwen3.5-omni-plus`.
 - An Alibaba model's cached input, unless a page states one exact price for it. The implicit and the explicit cache often cost different shares of the input price, as for `qwen3.7-plus`, and a run does not say which it used. For others, such as `qwen4-max`, the pages name no price or a rounded share. Its cache writes. Its time-limited discounts: the row holds the list price beside them.
@@ -163,7 +177,6 @@ Whether the job reads the archived copies of these vendors, looked up from Janua
 - Cached input at Groq for a model its prompt caching page does not name.
 - A Groq model whose price is on request.
 - A DeepInfra model whose prices depend on the prompt size, which its models API gives only as a sentence, and one past its deprecation date.
-- A Z.ai model whose name in lower case is not an id in the API reference.
 - Another maker's model that MiniMax resells: its page does not say the id its API takes.
 
 ## 9. Add a vendor
@@ -171,7 +184,7 @@ Whether the job reads the archived copies of these vendors, looked up from Janua
 **A vendor is one line in `scripts/price-list/vendors.ts`: its name, its page or pages, and its reader.** The source names, the `source` of its rows and the reading follow from it.
 
 1. Write the reader in a file of its own in `scripts/price-list/`. It takes the texts of the pages and returns the prices. What it does not know, such as a new column or an id it cannot read, throws; what is not a price of text tokens is skipped with a reason.
-2. Add the line, in order of name. A vendor with a page per model writes its own `read`, which may ask for any number of pages. `archived: true` lets [section 6](#6-an-earlier-start-from-archived-pages) read the archived copies of its page.
+2. Add the line, in order of name. A vendor with a page per model writes its own `read`, which may ask for any number of pages. `archived: true` lets [section 6](#6-an-earlier-start-from-archived-pages) read the archived copies of its page. Its page's other addresses, and a reader for copies in another form, go in `scripts/price-list/history.ts`.
 3. Add the name to the `accept` options of `.github/workflows/price-list.yml`. A test compares them with the source names.
 4. Add the hosts' word for the vendor to `VENDOR_OF_PROVIDER` in `src/engine/record/amounts.ts`, so runs it served are priced.
 5. Add a small excerpt of each page to the tests' `SAVED_PAGES`, and the vendor to the table in [section 5](#5-the-daily-job) and the one in [TRAJECTORY.md](../architecture/TRAJECTORY.md#whose-prices-make-an-amount).

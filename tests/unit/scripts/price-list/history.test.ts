@@ -9,8 +9,8 @@ import { parseFile } from "../../../../scripts/price-list/file.ts";
 import { main, type Io } from "../../../../scripts/price-list/index.ts";
 import type { Row } from "../../../../scripts/price-list/types.ts";
 import { FIREWORKS_PRICING_AUGUST, TOGETHER_MODELS, groqHtml } from "./fixtures.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, SAVED_PAGES } from "./fixtures.ts";
 import { MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER } from "./fixtures.ts";
+import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, MINIMAX_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, SAVED_PAGES, XAI_PRICING, XAI_PRICING_DATA, XAI_PRICING_HTML, ZAI_PRICING, DEEPSEEK_PRICING } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -331,6 +331,54 @@ describe("--history-since", () => {
     });
   });
 
+  describe("DeepSeek, xAI, Z.ai and MiniMax", () => {
+    const XAI = "https://docs.x.ai/developers/pricing";
+    const standard = (rows: Row[], model: string) => inputOf(rows, model).filter((r) => r.region === null).map((r) => [r.valid_from, r.source]);
+
+    test.each([
+      ["deepseek", "https://api-docs.deepseek.com/quick_start/pricing.md", DEEPSEEK_PRICING, ["$1.98", "$1.99"]],
+      ["minimax", "https://platform.minimax.io/docs/pricing/overview.md", MINIMAX_PRICING, ["$3.10", "$3.20"]],
+      ["xai", `${XAI}.md`, XAI_PRICING, ["$2.50 | $0.40", "$2.60 | $0.40"]],
+      ["zai", "https://docs.z.ai/guides/overview/pricing.md", ZAI_PRICING, ["$4.4", "$4.5"]],
+    ] as const)("%s: a price starts at the oldest agreeing copy; another amount ends it, and an unreadable copy moves nothing", async (vendor, url, page, [from, to]) => {
+      expect(page).toContain(from);
+      await firstRead();
+      const { added, code } = await backfill({ [url]: { "20260101000000": page, "20260201000000": page.replace(from, to), "20260301000000": page, "20260401000000": HTML } }, "2026-01-01");
+      expect(code).toBe(0);
+      expect(added.every((r) => r.vendor === vendor)).toBe(true);
+      expect(added).toHaveLength(prices().filter((r) => r.vendor === vendor).length / 2);
+      const starts = added.map((r) => r.valid_from);
+      expect(new Set(starts)).toEqual(new Set(["2026-01-01T00:00:00.000Z", "2026-03-01T00:00:00.000Z"]));
+      expect(starts.filter((t) => t.startsWith("2026-03")).length).toBeLessThan(added.length / 2);
+    });
+
+    test("xAI's copies in markdown and as HTML are one series, and a copy that says nothing of a price neither moves nor ends it", async () => {
+      await firstRead();
+      const { added } = await backfill(
+        { [`${XAI}.md`]: { "20261001000000": XAI_PRICING }, [XAI]: { "20260514000000": XAI_PRICING_DATA, "20260901000000": XAI_PRICING_HTML, "20261210000000": XAI_PRICING_HTML } },
+        "2026-01-01",
+      );
+      expect(new Set(standard(added, "grok-4.20-0309-reasoning").map(([t]) => t))).toEqual(new Set(["2026-05-14T00:00:00.000Z"]));
+      expect(standard(added, "grok-4.7")[0]).toEqual(["2026-09-01T00:00:00.000Z", link(XAI, "20260901000000")]);
+      const priority = added.filter((r) => r.tier === "priority").map((r) => r.valid_from);
+      expect(new Set(priority)).toEqual(new Set(["2026-10-01T00:00:00.000Z"]));
+    });
+
+    test("Z.ai's ids are today's, read once, and the vendor stops when they cannot be read", async () => {
+      await firstRead();
+      const archive = { "https://docs.z.ai/guides/overview/pricing.md": { "20260105000000": ZAI_PRICING, "20260205000000": ZAI_PRICING } };
+      const failing = io(archive, LATER);
+      failing.fetchText = async () => { throw new Error("answered 500"); };
+      const before = prices().length;
+      expect(await main([file, "--history-since", "2026-01-01"], failing)).toBe(1);
+      expect(prices()).toHaveLength(before);
+      expect(err).toEqual([expect.stringMatching(/^zai: stopped at the copy .*answered 500$/)]);
+      const { added } = await backfill(archive, "2026-01-01");
+      expect(standard(added, "glm-5.4").map(([t]) => t)).toEqual(["2026-01-05T00:00:00.000Z"]);
+      expect(asked.filter((url) => !url.startsWith("https://web.archive.org/"))).toEqual(["https://docs.z.ai/api-reference/llm/chat-completion.md", "https://docs.z.ai/api-reference/tools/layout-parsing.md"]);
+    });
+  });
+
   test("a file that does not exist is an error", async () => {
     expect(await main([file, "--history-since", "2026-11-01"], io({}, LATER))).toBe(1);
     expect(err[0]).toContain("does not exist");
@@ -356,6 +404,13 @@ describe("fetching from the archive", () => {
       await expect(fetchArchived("u", twice.get, 0)).rejects.toThrow(`answered ${status} twice`);
       expect(twice.calls()).toBe(2);
     }
+  });
+
+  test("a redirect to the same copy, under the address with a slash at its end, is that copy", async () => {
+    const asked = link("https://x.test/pricing", "20261221220854");
+    const redirectedTo = (url: string) => Object.defineProperties(new Response("# Pricing"), { redirected: { value: true }, url: { value: url } });
+    expect(await fetchArchived(asked, answers(redirectedTo(`${asked}/`)).get)).toBe("# Pricing");
+    await expect(fetchArchived(asked, answers(redirectedTo(link("https://x.test/pricing/", "20261221220855"))).get)).rejects.toThrow(UnreadableCopy);
   });
 
   test("a missing copy, a redirect to another copy and bytes that are not text are unreadable", async () => {

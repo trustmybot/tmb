@@ -3,12 +3,17 @@
 import { HTML_URL, isInHtmlTable, parseAnthropicHtml } from "./anthropic-html.ts";
 import { DEPRECATIONS_URL } from "./anthropic.ts";
 import { UnreadableCopy, isArchived, listCopies, type Copy } from "./archive.ts";
+import { parseDeepSeek } from "./deepseek.ts";
 import { FORMER_PRICING_URL as FORMER_GOOGLE_URL } from "./google.ts";
 import { HTML_URL as GROQ_HTML_URL, parseGroqHtml } from "./groq.ts";
+import { asMarkdown } from "./html.ts";
 import { listsThroughout, rowsByKey } from "./merge.ts";
+import { parseArchivedMiniMax } from "./minimax.ts";
 import { readVendor, sourceUrl, type Fetch } from "./sources.ts";
 import { keyId, type ParsedVendor, type Row, type Vendor } from "./types.ts";
 import { VENDORS, VENDOR_SOURCES } from "./vendors.ts";
+import { parseArchivedXai } from "./xai.ts";
+import { CHAT_URL as ZAI_CHAT_URL, LAYOUT_URL as ZAI_LAYOUT_URL, parseArchivedZai } from "./zai.ts";
 
 /** The vendors whose archived pages are read. */
 export const HISTORY_VENDORS: readonly Vendor[] = VENDORS.filter((vendor) => VENDOR_SOURCES[vendor].archived);
@@ -16,8 +21,25 @@ export const HISTORY_VENDORS: readonly Vendor[] = VENDORS.filter((vendor) => VEN
 export type HistoryIo = { fetchText: Fetch; fetchArchived: Fetch; out: (line: string) => void };
 export type History = { rows: Row[]; /** Why older copies were not looked at, or null. */ stopped: string | null };
 
-/** The other addresses a vendor's page has or had, whose archived copies are evidence as well. */
-const OTHER_URLS: Partial<Record<Vendor, readonly string[]>> = { google: [FORMER_GOOGLE_URL], groq: [GROQ_HTML_URL] };
+/** The other addresses of a vendor's page, such as a former one or that of its HTML form, whose archived copies are evidence as well. */
+const OTHER_URLS: Partial<Record<Vendor, readonly string[]>> = {
+  deepseek: ["https://api-docs.deepseek.com/quick_start/pricing"],
+  google: [FORMER_GOOGLE_URL],
+  groq: [GROQ_HTML_URL],
+  // Until October 2026 the prices were on a page of their own, which the overview linked to.
+  minimax: ["https://platform.minimax.io/docs/pricing/overview", "https://platform.minimax.io/docs/guides/pricing-paygo.md", "https://platform.minimax.io/docs/guides/pricing-paygo"],
+  // Prices were on the models page before they had a page of their own, and the site has moved to docs.grok.com.
+  xai: ["https://docs.x.ai/developers/pricing", "https://docs.x.ai/developers/models", "https://docs.grok.com/developers/pricing.md", "https://docs.grok.com/developers/pricing"],
+  zai: ["https://docs.z.ai/guides/overview/pricing"],
+};
+
+/** The reader of a copy, for a vendor whose copies have forms today's page does not have. `current`: the pages it needs besides the copy, read as they are now. */
+const COPY_READERS: Partial<Record<Vendor, { current?: readonly string[]; parse: (copy: string, ...current: string[]) => ParsedVendor }>> = {
+  deepseek: { parse: (copy) => parseDeepSeek(asMarkdown(copy)) },
+  minimax: { parse: parseArchivedMiniMax },
+  xai: { parse: parseArchivedXai },
+  zai: { current: [ZAI_CHAT_URL, ZAI_LAYOUT_URL], parse: parseArchivedZai },
+};
 
 /** `endedAt`: the time of the copy that ended the walk back, null while none did. */
 type Candidate = { earliest: Row; oldestAgreeing: Copy | null; endedAt: string | null };
@@ -50,12 +72,6 @@ function copyReader(vendor: Vendor, idPages: readonly Copy[], io: HistoryIo): Re
     texts.set(copy.digest, text);
     return text;
   };
-  let currentIds: string | null = null;
-  const idsFor = async (copy: Copy): Promise<string> => {
-    const distance = (other: Copy): number => Math.abs(Date.parse(other.time) - Date.parse(copy.time));
-    if (idPages.length > 0) return textOf(idPages.reduce((a, b) => (distance(b) < distance(a) ? b : a)));
-    return (currentIds ??= await io.fetchText(DEPRECATIONS_URL));
-  };
   const currentPages = new Map<string, Promise<string>>();
   /** A page that only gives ids, as it is today. */
   const currentPage = (url: string): Promise<string> => {
@@ -63,7 +79,23 @@ function copyReader(vendor: Vendor, idPages: readonly Copy[], io: HistoryIo): Re
     currentPages.set(url, page);
     return page;
   };
+  const idsFor = async (copy: Copy): Promise<string> => {
+    const distance = (other: Copy): number => Math.abs(Date.parse(other.time) - Date.parse(copy.time));
+    if (idPages.length > 0) return textOf(idPages.reduce((a, b) => (distance(b) < distance(a) ? b : a)));
+    return currentPage(DEPRECATIONS_URL);
+  };
+  const reader = COPY_READERS[vendor];
   return async (copy) => {
+    if (reader) {
+      const text = await textOf(copy);
+      const current: string[] = [];
+      for (const url of reader.current ?? []) current.push(await currentPage(url));
+      try {
+        return reader.parse(text, ...current);
+      } catch (e) {
+        throw new UnreadableCopy((e as Error).message);
+      }
+    }
     const pages = new Map([[sourceUrl(vendor), await textOf(copy)]]);
     if (vendor === "anthropic") pages.set(DEPRECATIONS_URL, await idsFor(copy));
     let missingPage: Error | null = null;
@@ -120,7 +152,7 @@ async function walkBack({ vendor, candidates, firstRead, copies, read, concerns,
     const listed = new Map(page.listed.map((l) => [keyId(l.key), l.steps]));
     for (const [id, candidate] of open) {
       const steps = listed.get(id);
-      if (!steps && !listsAll) continue;
+      if (!steps && (!listsAll || page.isSilentOn?.(candidate.earliest))) continue;
       if (listsThroughout(steps ?? [], candidate.earliest.amount!, copy.time, candidate.oldestAgreeing?.time ?? firstRead)) candidate.oldestAgreeing = copy;
       else candidate.endedAt = copy.time;
     }

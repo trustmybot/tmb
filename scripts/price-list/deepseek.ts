@@ -9,13 +9,13 @@ export const PRICING_URL = "https://api-docs.deepseek.com/quick_start/pricing.md
 
 const LABEL_COLUMNS = 3;
 const KINDS: Record<string, Key["kind"]> = {
-  "1M INPUT TOKENS / (CACHE HIT)": "cache_read",
-  "1M INPUT TOKENS / (CACHE MISS)": "input",
+  "1M INPUT TOKENS (CACHE HIT)": "cache_read",
+  "1M INPUT TOKENS (CACHE MISS)": "input",
   "1M OUTPUT TOKENS": "output",
 };
 const TIMES: Record<string, Key["tier"]> = { "OFF-PEAK": "off_peak", PEAK: "peak" };
 
-const LEGACY = /The legacy names ((?:`[^`\s]+`(?:, and |, | and )?)+) are still accepted, but the corresponding models have been retired, their requests are served by the (\S+) model and billed at the (\w+) price\./;
+const LEGACY = /The legacy names ((?:`[^`\s]+`(?:, and |, | and )?)+) are still accepted, but the corresponding models have been retired[,;] their requests are served by (?:the )?(\S+)(?: model)? and billed at the (\w+) price\./;
 
 function readModel(header: string): string {
   const m = /^([a-z0-9][a-z0-9._-]*)(?:\(\d+\))?$/.exec(header);
@@ -42,7 +42,8 @@ export function parseDeepSeek(text: string): ParsedVendor {
   const versions = new Map<string, string>();
   const prices: { kind: Key["kind"]; tier: Key["tier"]; amounts: number[] }[] = [];
   for (const row of rows) {
-    const [label, what, time, ...cells] = row.map(plainCell) as [string, string, string, ...string[]];
+    const [label, asked, time, ...cells] = row.map(plainCell) as [string, string, string, ...string[]];
+    const what = asked.replace(" / ", " "); // the markdown page's mark for a new line, which its HTML does not have
     if (label === "MODEL VERSION") models.forEach((model, i) => versions.set(model, cells[i]!));
     if (!/^PRICING(?:\(\d+\))?$/.test(label)) continue;
     const kind = KINDS[what];
