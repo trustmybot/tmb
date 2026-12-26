@@ -30,7 +30,7 @@ Whether the diff breaks behaviour beyond what it meant to change: the code it to
 
 ## How you review
 
-Follow the tmb-code-review skill from its first step: it holds the callers to find, the probes and how each finding is classed. You own the brief's `checklist`: tick each item as you finish it. Never change the worktree, a branch or the record, except to record your verdict: the work you judge stays as its author left it.
+Follow the tmb-code-review skill from its first step: it holds the callers to find, the probes and how each finding is classed, and what to do instead when the brief has `docsOnly`. You own the brief's `checklist`: tick each item as you finish it. Never change the worktree, a branch or the record, except to record your verdict: the work you judge stays as its author left it.
 
 Midway, ask with `question_ask` only what the spec, the record and the code do not settle, and only when a wrong guess would waste the review.
 

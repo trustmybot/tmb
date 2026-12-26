@@ -33,7 +33,7 @@ const categoryOfIssue = () => {
   const { statusCategory, active } = issueGet(store, HUMAN, { id: issueId }).issue;
   return { statusCategory, active };
 };
-const spec = () => ({ issue_id: issueId, kind: "code", intent: "Do it", files: ["a.txt"], criteria: ["SC1: it works"] });
+const spec = () => ({ issue_id: issueId, kind: "code", intent: "Do it", files: ["a.ts"], criteria: ["SC1: it works"] });
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-issue-moves-")));
