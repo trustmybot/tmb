@@ -191,4 +191,4 @@ A2A leaves three things out, and tmb adds them: one message to every session, a 
 
 - **Messages between computers.** Each computer has its own record. Message and thread ids are unique across computers, and a sender names its computer, so this can change later. The computer's id is kept with the service, not in the record, because a copied project folder would carry it to another computer.
 - **Starting or scheduling sessions.** The host starts them, and bro2bro reaches those that exist ([ROLES.md](ROLES.md#parallel-sessions)).
-- **GitHub as a way to talk.** A post there is public. tmb posts for the people who read the project, never to reach another session.
+- **GitHub as a way to talk.** A post there is public. tmb posts for the people who read the project, never to reach another session. Who was told, by which rule, and what sessions said stay on this computer, and [an agent's post leaves them out](ISSUES.md#what-a-post-on-the-remote-leaves-out), `bro:Name` too. The user may write `bro:Name` in a comment of their own, and everyone who reads the comment sees that name.

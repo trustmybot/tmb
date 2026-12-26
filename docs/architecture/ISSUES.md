@@ -150,6 +150,23 @@ It is never refused, and never stored as the user's when an agent wrote it, a ch
 
 **The planner gets both lines from its session start** (kept right after the host's note and any freeze line in a cut start, so ordinary starts never drop them), each under what it is for: the user's when the user agreed the text or asked for it, the planner's own otherwise. Its own line names the family of the model the host names at that start, `Claude`, `Codex` (OpenAI's models) or `Gemini`, a reseller's prefix set aside, and else the host's own family; in a local planner session it names the local model's short name (after the last `/` and before `:`, non-family characters turned into `-`, cut to length with no trailing `-`, or `Local` when nothing valid is left), never a hosted vendor's or the host's family. With [`attribution`](CONFIG.md#attribution) `false` the session start still gives both, for tmb's own record, and says that a post on the remote takes none; in a workspace where only some repos have it `false` it names those. An edit tmb then sends of a mirrored issue's body removes the line from the post, whatever the row holds, so the next sync that reads it empties the row's values, and the post counts as [an ordinary one by the account](#who-wrote-a-post-decides-what-the-planner-does-with-it): row 2, never row 1. The syncer still reads a line it finds and stores the author.
 
+## What a post on the remote leaves out
+
+**An agent's post on the remote holds only what its readers need, and nothing of this computer or of the project's private side.** Its readers are the people who follow the project, and a public post may be copied before it is deleted.
+
+| Left out | Instead |
+|---|---|
+| A session's name, what sessions told each other, who was told of a change | Say what was done or decided |
+| A folder on this computer, or a link to the local dashboard | The path inside the repo, or a link on the remote |
+| An email address or another detail of a person that is not on the remote already | Nothing, or their login when they should be told |
+| The name or content of a private repo or of another project of the user's | What it showed, in general words |
+
+- **Example.** "Tested in a copy of the repo with 1,900 files", not the folder it was tested in.
+- **Edge case 1.** A command's output holds a home folder. The post quotes only the lines that matter, with the path cut to the part inside the repo.
+- **Edge case 2.** The user asks for a post that names one of these. It is theirs to decide: the planner says once what it would show, and then posts it.
+- **Edge case 3.** The repo is private. The rule holds all the same: more people read it than use this computer, and a private repo can turn public.
+- **What enforces it.** The planner's prompt. tmb does not stand between an agent and the remote, so it cannot refuse such a post.
+
 ## Who wrote a post decides what the planner does with it
 
 **What a post on the remote may start is decided by who wrote it, never by what it says.** Anyone can write on a public repository, so tmb's code, not the model, gives each mirrored issue, comment and pull request a row from its author's login and the role the remote reports. The rows are checked from the top and the first match wins.
