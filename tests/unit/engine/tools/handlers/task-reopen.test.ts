@@ -205,6 +205,59 @@ describe("task_start with reopen: the spec", () => {
   });
 });
 
+describe("task_start with reopen: the title", () => {
+  const titleNow = (id: string) => taskBrief(store, PLANNER, { id }, context()).title;
+
+  test("a title given replaces the task's and leaves the spec as it was", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+
+    reopen(started.id, { title: "Ship the feature" });
+
+    expect(titleNow(started.id)).toBe("Ship the feature");
+    expect(newestMove(started.id)).not.toHaveProperty("spec");
+    expect(taskBrief(store, PLANNER, { id: started.id }, context()).spec).toEqual(started.brief.spec);
+  });
+
+  test("a title given wins over a new intent's first line", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+
+    reopen(started.id, { title: "Ship the feature", intent: "Rename the widget" });
+
+    expect(titleNow(started.id)).toBe("Ship the feature");
+  });
+
+  for (const [what, fields] of [
+    ["a new intent", { intent: "Rename the widget\n\nSo it reads plainly." }],
+    ["new criteria", { criteria: ["SC1: it says why"] }],
+    ["no spec field", {}],
+  ] as const) {
+    test(`a title the planner gave stays on a reopen with ${what}`, () => {
+      const started = taskStart(store, PLANNER, spec({ title: "Ship the feature" }), context());
+
+      reopen(started.id, fields);
+
+      expect(titleNow(started.id)).toBe("Ship the feature");
+    });
+  }
+
+  test("a title given at an earlier reopen stays when a later one changes the intent", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    reopen(started.id, { title: "Ship the feature" });
+
+    reopen(started.id, { intent: "Rename the widget" });
+
+    expect(titleNow(started.id)).toBe("Ship the feature");
+  });
+
+  test("a title of 300 characters is accepted and cut", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+
+    reopen(started.id, { title: "x".repeat(300) });
+
+    expect(titleNow(started.id)).toMatch(/^x+…$/);
+  });
+});
+
 describe("task_start with reopen: the worktree", () => {
   test("adds a missing worktree again at its recorded path from the task's branch, with the branch's commits", () => {
     const started = taskStart(store, PLANNER, spec(), context());

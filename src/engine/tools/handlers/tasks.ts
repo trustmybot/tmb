@@ -38,7 +38,6 @@ const HOLDS_AREA: ReadonlySet<string> = new Set([FEATURE_OPEN, PR_OPEN, APPROVED
 /** The role whose close of a task needs a reason. */
 const PLANNER = "planner";
 
-/** The title a task is listed under: the intent's first line, cut short. */
 /** The repo a call names, or the only one; null when resolveRepo would refuse, which the start then does in its own words. */
 function repoIfOne(store: Store, projectDir: string, named: string | undefined): Repo | null {
   try {
@@ -68,8 +67,9 @@ function repoToStartIn(store: Store, projectDir: string, input: unknown): Repo |
   }
 }
 
-function titleOf(intent: string): string {
-  return clip(intent.trim().split("\n")[0]!);
+/** The title a task is listed under: the first line of the title given, or of the intent when none is, cut short. */
+function titleOf(text: string): string {
+  return clip(text.trim().split("\n")[0]!);
 }
 
 /** task_start's input: a new task's fields, or a reopen of an existing task with its note and any spec fields that replace its own. */
@@ -78,6 +78,7 @@ type TaskStartRequest = {
   kind?: TaskKind;
   feature?: string;
   repo?: string;
+  title?: string;
   intent?: string;
   files?: string[];
   criteria?: string[];
@@ -197,7 +198,7 @@ export class TaskService {
           id,
           ...(move === null ? {} : { move }),
           issueId: request.issue_id,
-          title: titleOf(spec.intent),
+          title: titleOf(request.title ?? spec.intent),
           spec: JSON.stringify(spec),
           state: IN_PROGRESS,
           branch,
@@ -224,7 +225,7 @@ export class TaskService {
   /**
    * Reopens a task in review, failed or open on its own branch (trustmybot/tmb#458, trustmybot/tmb#438): it moves to
    * open with the cause given, or reopened with none, and the note, or stays open with the reopen still recorded. Spec fields given
-   * replace the old ones, which stay in the task's events, and the checklist's marks are dropped. A missing worktree is added again from the task's branch.
+   * replace the old ones, which stay in the task's events, and the checklist's marks are dropped; a title given replaces the task's. A missing worktree is added again from the task's branch.
    */
   private reopen(request: TaskStartRequest, id: string, hostStart: HostStart | null): TaskStartResult {
     const { store, actor } = this;
@@ -249,6 +250,9 @@ export class TaskService {
     };
     // The marks of an earlier close go: with new criteria they no longer fit, and without them the work changes again.
     const amended = old.checklist !== undefined || request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined || review !== undefined;
+    // A title the planner gave outlives a new intent; one taken from the old intent follows the new one.
+    const derived = task.title === titleOf(old.intent);
+    const titleSource = request.title ?? (derived ? request.intent : undefined);
     const dir = taskDir(store, projectDir, task);
     const worktree = task.worktree ?? taskWorktreePath(projectDir, id);
     const readded = !existsSync(worktree);
@@ -275,7 +279,8 @@ export class TaskService {
         store.updateTask(actor, id, {
           state: IN_PROGRESS,
           move: { ...move, note },
-          ...(amended ? { spec: JSON.stringify(spec), title: titleOf(spec.intent) } : {}),
+          ...(amended ? { spec: JSON.stringify(spec) } : {}),
+          ...(titleSource === undefined ? {} : { title: titleOf(titleSource) }),
           ...(worktree === task.worktree ? {} : { worktree }),
         });
       });
