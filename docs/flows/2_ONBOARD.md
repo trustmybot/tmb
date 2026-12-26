@@ -71,7 +71,7 @@ Any of these values the user can also set by editing `.tmb/config.toml`, or by a
 
 - **Example.** A workspace of three repos is set up, and one has new commits. Init run again names the two current graphs, says the third is updated in the background, and ends in seconds.
 - **Edge case.** The background process cannot be started. Init builds those graphs while it waits.
-- **Edge case.** A graph that is there misses a language's tool. Init does not wait for the install: the tool server installs it in the background.
+- **Edge case.** A graph that is there misses a language's tool. Init does not wait for the install: the background build of a graph that is behind installs it, and for a current graph the tool server does, in the background. With `TMB_NO_UPDATE=1` the tool server installs nothing, so for a current graph the user runs `tmb tools install`.
 
 ## A repo with no commit
 
