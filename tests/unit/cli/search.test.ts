@@ -4,7 +4,9 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { SearchCommand } from "../../../src/cli/commands/search.ts";
+import { startsFirstBuild } from "../../../src/engine/workspace/missing-graph.ts";
 import { UsageError } from "../../../src/cli/program/index.ts";
+import { buildFirstGraph } from "../../lib/first-graph.ts";
 import { git } from "../../lib/git.ts";
 import { commitFiles, gitRepo, OWN_IDENTITY } from "../../lib/project.ts";
 import { openRecord, runTool, type TestRecord } from "../../lib/record.ts";
@@ -78,6 +80,7 @@ describe("tmb search in a project with a code graph", () => {
     const { dir, store } = record;
     gitRepo(dir, { ".gitignore": ".tmb/\n", "src/pricing/discount.sh": "applyDiscount() {\n  echo \"$1\"\n}\n", "src/mail.sh": "postLetter() {\n  echo sent\n}\n" }, "main", OWN_IDENTITY);
     record.set("base_branch", "main");
+    await buildFirstGraph(dir, store);
     const planner = (tool: string, input: Record<string, unknown>) => runTool(tool, store, PLANNER, input, { projectDir: dir });
     await planner("code_graph_area_set", { name: "pricing", purpose: "Prices and discounts.", search_terms: "bargain, coupon", include: ["src/pricing/**"] });
     await planner("code_graph_area_set", { name: "mail", purpose: "Messages.", include: ["src/mail.sh"] });
@@ -185,7 +188,7 @@ describe("tmb search and what the code graph says of itself", () => {
     const { dir, store } = record;
     gitRepo(dir, { ".gitignore": ".tmb/\n.code-graph/\n", "src/walrus.sh": "walrus() {\n  echo\n}\n" }, "main", OWN_IDENTITY);
     record.set("base_branch", "main");
-    await runTool("code_graph_area_list", store, PLANNER, {}, { projectDir: dir });
+    await buildFirstGraph(dir, store);
     issue = store.createIssue(HUMAN, { title: "Walrus plan" });
   });
 
@@ -281,7 +284,7 @@ describe("tmb search with no graph built", () => {
     gitRepo(record.dir, { "a.ts": "export function walrus() {}\n" }, "main", OWN_IDENTITY);
     record.set("base_branch", "main");
     const issue = record.store.createIssue(HUMAN, { title: "Walrus plan" });
-    const reason = "the code graph of this project is not built yet; the dashboard's Code Graph page builds it, as an agent's first lookup does";
+    const reason = `This project has no code graph, and nothing is building it. The planner asks the user whether to build it now: ${startsFirstBuild(record.dir)}. Read the files directly meanwhile.`;
     const full = await search("walrus");
     expect(full).toMatchObject({ code: 0, err: `Areas, concepts and code were not searched: ${reason}` });
     expect(full.out).toContain(issue);
