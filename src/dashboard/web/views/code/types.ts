@@ -168,9 +168,9 @@ export type AreaData = Base & {
   statusReason: string | null;
   /** `files` are those the concept has a step in, as places in `files`. */
   concepts: (Pick<Concept, 'name' | 'kind' | 'body' | 'status'> & { files: number[] })[];
-  areas: { name: string; purpose: string; files: number }[];
+  areas: { name: string; purpose: string }[];
   /** `areas` are the smaller areas that hold the file. */
-  files: { path: string; functions: number; areas: string[] }[];
+  files: { path: string; areas: string[] }[];
   usedBy: AreaLink[];
   uses: AreaLink[];
 };

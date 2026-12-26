@@ -70,7 +70,8 @@ function StepRow({ step: { path: file, qualifiedName, present }, path, marker }:
   );
 }
 
-function ConceptPanel({ data }: { data: ConceptData }) {
+/** What is told of a concept beside the graph; `children` stand under its state. */
+export function ConceptPanel({ data, children }: { data: ConceptData; children?: ReactNode }) {
   const { others, designPage } = data;
   const count = others.uses + others.usedBy;
   const sides = [others.uses > 0 ? `${others.uses.toLocaleString('en-US')} it uses` : null, others.usedBy > 0 ? `${others.usedBy.toLocaleString('en-US')} that ${others.usedBy === 1 ? 'uses' : 'use'} it` : null].filter((part) => part !== null);
@@ -79,6 +80,7 @@ function ConceptPanel({ data }: { data: ConceptData }) {
       <h2 className="m-0 mb-1 text-sm font-semibold wrap-anywhere">{data.name}</h2>
       <Badge value={data.status === 'verified' ? 'graph_ok' : `graph_${data.status}`} />
       {data.statusReason !== null && <p data-status-reason className="mt-1.5 text-xs">{data.statusReason}</p>}
+      {children}
       <AreaLabels areas={data.areas} />
       {designPage !== null && <DesignPage page={designPage} />}
       <StatTiles

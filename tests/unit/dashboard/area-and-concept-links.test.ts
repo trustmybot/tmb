@@ -139,13 +139,13 @@ describe("the read of one area", () => {
     const shop = read().area("shop");
     expect(shop).toMatchObject({ name: "shop", purpose: "What shop does.", parent: null, status: "ok", statusReason: null });
     expect(shop.concepts).toEqual([{ name: "Checkout", kind: "flow", body: "How Checkout works.", status: "verified", files: [0, 2, 3, 4] }]);
-    expect(shop.areas).toEqual([{ name: "money", purpose: "What money does.", files: 1 }, { name: "payments", purpose: "What payments does.", files: 2 }]);
+    expect(shop.areas).toEqual([{ name: "money", purpose: "What money does." }, { name: "payments", purpose: "What payments does." }]);
     expect(shop.files).toEqual([
-      { path: "lib/money.ts", functions: 1, areas: ["money"] },
-      { path: "src/shared/both.ts", functions: 1, areas: [] },
-      { path: "src/shop/cart.ts", functions: 2, areas: [] },
-      { path: "src/shop/pay/card.ts", functions: 1, areas: ["payments"] },
-      { path: "src/shop/pay/refund.ts", functions: 1, areas: ["payments"] },
+      { path: "lib/money.ts", areas: ["money"] },
+      { path: "src/shared/both.ts", areas: [] },
+      { path: "src/shop/cart.ts", areas: [] },
+      { path: "src/shop/pay/card.ts", areas: ["payments"] },
+      { path: "src/shop/pay/refund.ts", areas: ["payments"] },
     ]);
     // The map's three calls, and routes.ts's call of both.ts, which shop holds too.
     expect(shop.usedBy).toEqual([{ area: "api", calls: 4, imports: 1, files: [0, 1, 2] }, { area: null, calls: 1, imports: 0, files: [3] }]);

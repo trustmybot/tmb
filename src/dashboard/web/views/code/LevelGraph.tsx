@@ -35,7 +35,7 @@ export function GraphHeader({ children, aside }: { children: ReactNode; aside?: 
 export function GraphAndPanel({ panel, panelLabel, children }: { panel: ReactNode; panelLabel: string; children: ReactNode }) {
   return (
     <div className="grid lg:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="relative overflow-x-auto overscroll-x-contain motion-safe:scroll-smooth">{children}</div>
+      <div className="relative overflow-x-auto overscroll-x-contain">{children}</div>
       <aside aria-label={panelLabel} className={PANEL}>{panel}</aside>
     </div>
   );

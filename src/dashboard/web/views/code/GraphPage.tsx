@@ -12,7 +12,7 @@ import { GraphLoading } from './GraphBuild.tsx';
 import { GraphTop } from './GraphTop.tsx';
 import { ClosestNames, closestNames } from './knowledge.tsx';
 import { MapLevel } from './MapLevel.tsx';
-import { areaRead, AT_MAP, functionRead, type GraphAddress, GraphFooter, type GraphPath, GraphPathNav, graphQuery, pathHref, pathOf } from './navigation.tsx';
+import { areaRead, AT_MAP, conceptRead, functionRead, type GraphAddress, GraphFooter, type GraphPath, GraphPathNav, graphQuery, pathHref, pathOf } from './navigation.tsx';
 import type { AreaData, AreaMapData, Base, ConceptData, FileData, FunctionData } from './types.ts';
 
 type Level =
@@ -30,7 +30,7 @@ function readOf({ area, concept, file, fn }: GraphAddress, repo: string | null):
     return address === null ? null : { kind: 'function', read: functionRead(address, repo) };
   }
   if (file !== null) return { kind: 'file', read: `graph/file?${graphQuery({ path: file }, repo)}` };
-  if (concept !== null) return { kind: 'concept', read: `graph/concept?${graphQuery({ name: concept }, repo)}` };
+  if (concept !== null) return { kind: 'concept', read: conceptRead(concept, repo) };
   if (area !== null) return { kind: 'area', read: areaRead(area, repo) };
   return { kind: 'map', read: `graph/area-map?${graphQuery({}, repo)}` };
 }

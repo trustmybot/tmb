@@ -10,6 +10,10 @@ export const CARD_H = 124;
 /** A box's height and the gap between two. */
 export const BOX_H = 42;
 export const BOX_GAP = 4;
+/** The height of the filter at a column's head, of the link there, and the room kept for the line under its boxes. */
+export const FILTER_H = 40;
+export const CONNECTIONS_H = 26;
+export const FOOT_H = 44;
 const PAD = 12;
 const LINK_H = 32;
 const SPAN = 64;
@@ -32,19 +36,22 @@ export type AreaLayout = {
   height: number;
 };
 
-/** The layout for so many areas on each side, and for columns of so many rows with the box open at `openAt`, -1 when none is. */
-export function areaLayout(usedBy: number, uses: number, columns: readonly { rows: number; openAt: number }[]): AreaLayout {
+/** A column of so many rows with the box open at `openAt`, -1 when none is, `head` the height above them. `atMost` rows, the most it may come to show, set where it stands, so that it stays there as a filter shortens it. */
+export type ColumnSize = { rows: number; atMost: number; openAt: number; head: number };
+
+/** The layout for so many areas on each side and for these columns. */
+export function areaLayout(usedBy: number, uses: number, columns: readonly ColumnSize[]): AreaLayout {
   const usedByY = PAD;
   const cardY = usedByY + listHeight(Math.ceil(usedBy / PER_ROW)) + LINK_H;
   const usesY = cardY + CARD_H + LINK_H;
   let from = { x: PAD + BLOCK_W, y: cardY + CARD_H / 2 };
   let height = usesY + listHeight(Math.ceil(uses / PER_ROW)) + PAD;
-  const places = columns.map(({ rows, openAt }) => {
+  const places = columns.map(({ rows, atMost, openAt, head }) => {
     const x = from.x + SPAN;
-    const y = Math.max(PAD, from.y - listHeight(Math.min(rows, LEVEL_ROWS)) / 2);
+    const y = Math.max(PAD, from.y - listHeight(Math.min(atMost, LEVEL_ROWS)) / 2);
     const place = { x, y, from, toY: Math.max(from.y, y + CHEAD / 2) };
-    from = { x: x + COLUMN_W - CPAD, y: rowMiddle(y, openAt) };
-    height = Math.max(height, y + listHeight(rows) + PAD);
+    from = { x: x + COLUMN_W - CPAD, y: head + rowMiddle(y, openAt) };
+    height = Math.max(height, y + head + listHeight(rows) + FOOT_H + PAD);
     return place;
   });
   return { x: PAD, usedByY, cardY, usesY, columns: places, width: (places.at(-1)?.x ?? 0) + COLUMN_W + PAD, height };

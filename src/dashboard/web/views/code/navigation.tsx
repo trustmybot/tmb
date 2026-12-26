@@ -11,7 +11,7 @@ export const callsText = (c: CallCounts) => `${plural(c.resolved + c.external + 
 export const hasCalls = (c: CallCounts) => c.resolved + c.external + c.unresolved > 0;
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
-export { areaRead, AT_MAP, followed, functionAddress, functionPlace, functionRead, type GraphAddress, type GraphPath, graphQuery, type OpenBox, pathOf, placeParams, type Place, refStep, type Step } from './address.ts';
+export { areaRead, AT_MAP, conceptRead, followed, functionAddress, functionPlace, functionRead, type GraphAddress, type GraphPath, graphQuery, type OpenBox, pathOf, placeParams, type Place, refStep, type Step } from './address.ts';
 
 export const GRAPH_PATH = 'code';
 export const FILES_PATH = 'code/files';
@@ -43,17 +43,18 @@ export const LINK = 'text-fg-link hover:underline';
 type Crumb = { key: string; name: string; title?: string; href: string };
 
 const stepName = ({ file, fn }: Step) => fn ?? baseName(file);
-const boxCrumb = (box: OpenBox) => ('area' in box ? { name: box.area, title: `Area: ${box.area}` } : { name: baseName(box.folder), title: `Folder: ${box.folder}` });
+const boxCrumb = ({ kind, name }: OpenBox) => ({ name, title: `${kind === 'area' ? 'Area' : 'Concept'}: ${name}` });
 const stepTitle = ({ file, fn }: Step) => (fn === undefined ? file : `${fn} in ${file}`);
 
 /** The parts of a path, each with the link that opens it and drops what is after it. */
 export function crumbsOf(path: GraphPath): Crumb[] {
   const { area, open, concept, walk, here } = path;
+  const isOpenBox = open.some(({ kind, name }) => kind === 'concept' && name === concept);
   return [
     { key: 'top', name: 'Code Graph', href: pathHref(AT_MAP) },
     ...(area === null ? [] : [{ key: 'area', name: area, title: `Area: ${area}`, href: pathHref({ ...AT_MAP, area }) }]),
     ...open.map((box, i) => ({ key: `open${i}`, ...boxCrumb(box), href: pathHref({ ...AT_MAP, area, open: open.slice(0, i + 1) }) })),
-    ...(concept === null ? [] : [{ key: 'concept', name: concept, title: `Concept: ${concept}`, href: pathHref({ ...AT_MAP, area, open, concept }) }]),
+    ...(concept === null ? [] : [{ key: 'concept', ...(isOpenBox ? { name: 'Connections', title: `Connections of ${concept}` } : { name: concept, title: `Concept: ${concept}` }), href: pathHref({ ...AT_MAP, area, open, concept }) }]),
     ...[...walk, ...(here === null ? [] : [here])].map((step, i) => ({ key: `${i}`, name: stepName(step), title: stepTitle(step), href: pathHref({ area, open, concept, walk: walk.slice(0, i), here: step }) })),
   ];
 }

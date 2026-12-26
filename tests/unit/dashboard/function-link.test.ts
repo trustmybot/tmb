@@ -164,13 +164,23 @@ describe("the path to what the graph shows", () => {
     expect(pathOf(graphAddress(new URLSearchParams("file=src/a.ts")), { file: "src/a.ts" }, "web").walk).toEqual([]);
   });
 
-  test("a file and a function keep the boxes that were open in the area, in their order", () => {
-    const inside: GraphPath = { area: "dashboard", open: [{ area: "dashboard-web" }, { folder: "src/web/ui" }], concept: null, walk: [], here: null };
+  test("a function and a file keep the boxes that were open in the area, in their order, with no step between a concept and its function", () => {
+    const inside: GraphPath = { area: "dashboard", open: [{ kind: "area", name: "dashboard-web" }, { kind: "concept", name: "Dock: at the bottom/" }], concept: null, walk: [], here: null };
+    const fn = followed(inside, fnStep("PageDock", "src/web/ui/PageNav.tsx"));
+    expect(fn.walk).toEqual([]);
     const file = followed(inside, { file: "src/web/ui/PageNav.tsx" });
-    for (const path of [inside, file, followed(file, fnStep("PageDock", "src/web/ui/PageNav.tsx"))]) {
+    const connections: GraphPath = { ...inside, concept: "Dock: at the bottom/" };
+    for (const path of [inside, fn, followed(fn, fnStep("App")), file, followed(file, fnStep("PageDock", "src/web/ui/PageNav.tsx")), connections, followed(connections, fnStep("PageDock"))]) {
       expect(path.open).toEqual(inside.open);
       expect(reloaded(path, "other")).toEqual(path);
     }
+  });
+
+  test("an address that names an open folder or file keeps the smaller areas and leaves the rest out", () => {
+    const at = (open: string) => graphAddress(new URLSearchParams({ area: "dashboard", open }));
+    expect(at("dashboard-web\nsrc/web/ui/").open).toEqual([{ kind: "area", name: "dashboard-web" }]);
+    expect(at("src/web/ui/\n./src/web/ui/PageNav.tsx").open).toEqual([]);
+    expect(pathOf(graphAddress(new URLSearchParams("area=web&open=src/ui/&file=src/a.ts&fn=f")), fnStep("f"), null)).toEqual({ area: "web", open: [], concept: null, walk: [{ file: "src/a.ts" }], here: fnStep("f") });
   });
 
   test("keeps the last eight steps", () => {

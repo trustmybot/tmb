@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CodeGraphView } from "../../../src/dashboard/graph/index.ts";
+import { insideColumns, listed } from "../../../src/dashboard/web/views/code/inside.ts";
 import { graphAreas } from "../../../src/dashboard/routes/issue-options.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -137,10 +138,15 @@ const namesOf = (entries: { name: string }[]) => entries.map((entry) => entry.na
 
 const BASE = { commit: "1234567890", baseBranch: "main" };
 const at = (params: Record<string, string>) => (global.window = { location: { hash: `#/code?${new URLSearchParams(params)}` }, addEventListener() {}, removeEventListener() {} });
-/** An area's page with its filter set to `query`. */
-const page = (area: string, query: string, view = new CodeGraphView(db, LAYER)): string => {
-  at({ area, q: query });
+const page = (area: string, view = new CodeGraphView(db, LAYER)): string => {
+  at({ area });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(AreaLevel, { data: { ...view.area(area), ...BASE } })));
+};
+/** What an area's column lists with `typed` in its filter. */
+const filtered = (area: string, typed: string, view = new CodeGraphView(db, LAYER)) => {
+  const [column] = insideColumns({ ...view.area(area), ...BASE } as never, [], []);
+  if (column?.state !== "area") throw new Error(column?.state);
+  return namesOf(listed(column, { typed, shown: 8 }).rows);
 };
 
 describe("the page's search", () => {
@@ -251,16 +257,13 @@ describe("a query of more words than are searched", () => {
     const noteOf = (query: string) => textOf(renderToStaticMarkup(createElement(SearchedWords, { query })));
     expect(noteOf(filler.join(" "))).toBe(NOTE);
     expect(noteOf(filler.slice(0, 12).join(" "))).toBe("");
-    expect(textOf(page("engine", ["syncer", ...filler].join(" ")), " ")).toContain(NOTE);
-    expect(page("engine", "syncer")).not.toContain(NOTE);
   });
 });
 
 describe("an area's filter", () => {
   test("finds a concept by a topic, as the page's search does", () => {
     for (const query of ["sync", "how does sync work"]) {
-      const concepts = /<ul aria-label="Concepts"[^]*?<\/ul>/.exec(page("syncer", query))![0];
-      expect(textOf(concepts, "|").split("|").filter((word) => word !== "")[1]).toBe("Remote sync");
+      expect(filtered("syncer", query)[0]).toBe("Remote sync");
     }
   });
 });
@@ -280,12 +283,11 @@ describe("the words a concept is also asked as", () => {
       expect(groupsOf(view.search("tickets"))).toMatchObject([{ label: "Concepts", entries: [{ name: "Remote sync", detail: "It polls." }] }]);
 
       expect(upsertArea(graph, PLANNER, { name: "syncer", purpose: "Polls", include: ["src"], exclude: [] }, commit)).toHaveProperty("area");
-      const filtered = page("syncer", "tickets", view);
-      expect(filtered).toContain("Shows 1 of 1 concept");
+      expect(filtered("syncer", "tickets", view)).toEqual(["Remote sync"]);
       at({ concept: "Remote sync" });
       const html = renderToStaticMarkup(createElement(ConceptLevel, { data: { ...view.concept("Remote sync"), ...BASE } }));
       expect(html).toMatch(/<div data-concept-text[^>]*>It polls\.<\/div>/);
-      for (const drawn of [filtered, html]) expect(drawn).not.toMatch(/also asked as/i);
+      for (const drawn of [page("syncer", view), html]) expect(drawn).not.toMatch(/also asked as/i);
     } finally {
       graph.close();
       own.close();
@@ -311,7 +313,7 @@ describe("an area's search words", () => {
 
       at({});
       const map = renderToStaticMarkup(createElement(MapLevel, { data: { ...view.areaMap(), ...BASE } }));
-      for (const html of [map, page("syncer", "", view)]) {
+      for (const html of [map, page("syncer", view)]) {
         expect(html).toContain("Reads the remote");
         expect(html).not.toMatch(/also asked as|stale tickets/i);
       }

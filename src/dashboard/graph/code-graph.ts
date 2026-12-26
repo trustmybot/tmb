@@ -475,7 +475,6 @@ export class CodeGraphView {
   area(name: string): AreaResult {
     const { areas, concepts, links } = this.areaLinks();
     const { purpose, parent, status, statusReason } = namedEntry(areas, name, "area", "areas");
-    const functions = this.functionCounts();
     const paths = links.filesIn(name);
     const placeOf = new Map(paths.map((path, i) => [path, i]));
     const placesOf = (held: Iterable<string>) => [...new Set(held)].flatMap((path) => placeOf.get(path) ?? []).sort((a, b) => a - b);
@@ -489,10 +488,10 @@ export class CodeGraphView {
       status,
       statusReason,
       concepts: concepts.filter((c) => hasStepIn(c, name, (path) => links.areasAt(path))).map((c) => ({ name: c.name, kind: c.kind, body: c.body, status: c.status, files: placesOf(c.anchors.flatMap(({ path, present }) => (present ? [path] : []))) })),
-      areas: smaller.map((a) => ({ name: a.name, purpose: a.purpose, files: links.filesIn(a.name).length })),
+      areas: smaller.map((a) => ({ name: a.name, purpose: a.purpose })),
       files: paths.map((path) => {
         const holding = links.areasAt(path);
-        return { path, functions: functions.get(path) ?? 0, areas: smaller.flatMap((a) => (holding.has(a.name) ? [a.name] : [])) };
+        return { path, areas: smaller.flatMap((a) => (holding.has(a.name) ? [a.name] : [])) };
       }),
       usedBy: usedBy.map(withPlaces),
       uses: uses.map(withPlaces),

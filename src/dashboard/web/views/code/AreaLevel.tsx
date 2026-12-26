@@ -1,17 +1,19 @@
 // The area level of the Code Graph, each direction with one meaning: the areas that use it stand above its
-// card and those it uses below, and to the right, column by column, what is inside it, down to the files.
-import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, CircleSlashIcon, FileCodeIcon, FileDirectoryFillIcon, FileDirectoryOpenFillIcon, type Icon, LinkIcon, StackIcon } from '@primer/octicons-react';
-import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+// card and those it uses below, and to the right, column by column, its concepts and their functions.
+import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, CircleSlashIcon, CodeIcon, CodeSquareIcon, FileCodeIcon, type Icon, LinkIcon, NumberIcon, StackIcon, TypographyIcon } from '@primer/octicons-react';
+import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useApis } from '../../api/index.ts';
-import { REPO_PARAM, useHashParam } from '../../shared/index.ts';
-import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, neighbourLink, RAIL } from './areaLayout.ts';
-import { InsidePanel } from './AreaPanel.tsx';
+import { Badge, FIELD, REPO_PARAM, useHashParam } from '../../shared/index.ts';
+import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, type ColumnSize, CONNECTIONS_H, FILTER_H, neighbourLink, RAIL } from './areaLayout.ts';
+import { ConnectionsLink, InsidePanel } from './AreaPanel.tsx';
 import { ArrowMarkers } from './edges.tsx';
+import { TOP } from './folders.ts';
 import { ACCENT_BORDER, CHEAD, CPAD, curve, EDGE, EDGE_DIMMED, EDGE_HI, FAINT, FOCUS_CARD, GRAPH_CARD, GROUP_BOX, MUTED, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
-import { boxesShown, type InsideBox, type InsideColumn, insideColumns, openBoxOf, SHOWN_MAX } from './inside.ts';
+import { type AreaColumn, boxKey, type ColumnChoice, commonFolder, FIRST_CHOICE, type InsideBox, type InsideColumn, insideColumns, listed, SHOWN_FIRST } from './inside.ts';
+import { CONCEPT_KINDS, SearchedWords } from './knowledge.tsx';
 import { FocusTitle, GraphAndPanel, GraphHeader } from './LevelGraph.tsx';
-import { areaRead, AT_MAP, currentAddress, followed, type GraphAddress, type GraphPath, pathHref, plural } from './navigation.tsx';
-import type { AreaData, AreaLink } from './types.ts';
+import { areaRead, AT_MAP, baseName, conceptRead, currentAddress, followed, type GraphAddress, type GraphPath, LINK, pathHref, placeHref, plural } from './navigation.tsx';
+import type { AreaData, AreaLink, ConceptData, ConceptStep } from './types.ts';
 
 type Side = 'usedBy' | 'uses';
 type Pointed = { side: Side; area: string | null };
@@ -24,44 +26,57 @@ const countsOf = (parts: readonly (readonly [n: number, one: string])[]) => part
 
 export function AreaLevel({ data, at = currentAddress() }: { data: AreaData; at?: GraphAddress }) {
   const repo = useHashParam(REPO_PARAM);
-  const names = at.open.flatMap((box) => ('area' in box ? [box.area] : []));
-  const reads = useApis<AreaData>(names.map((name) => areaRead(name, repo)));
-  const columns = insideColumns(data, at.open, (name) => reads[names.indexOf(name)]!);
+  const reads = useApis<AreaData | ConceptData>(at.open.map(({ kind, name }) => (kind === 'area' ? areaRead(name, repo) : conceptRead(name, repo))));
+  const columns = insideColumns(data, at.open, reads);
   const path: GraphPath = { ...AT_MAP, area: data.name, open: at.open };
+  const stage = JSON.stringify([repo, data.name]);
   return (
     <section aria-label={`What is around and inside ${data.name}`} className={GRAPH_CARD}>
       <GraphHeader>
-        Above and below are other areas: those that use this one, and those it uses. <span className="hidden sm:inline">To the right</span><span className="sm:hidden">Under them</span> is what is inside it: open a box to go deeper, down to a file.
+        Above and below are other areas: those that use this one, and those it uses. <span className="hidden sm:inline">To the right</span><span className="sm:hidden">Under them</span> are its concepts, what the code does: open one to see its functions.
       </GraphHeader>
-      <GraphAndPanel panelLabel="Area details" panel={<InsidePanel columns={columns} path={path} filter={at.filter} />}>
-        <AreaStage key={data.name} data={data} columns={columns} path={path} />
+      <GraphAndPanel panelLabel="Area details" panel={<InsidePanel columns={columns} path={path} />}>
+        <AreaStage key={stage} stage={stage} data={data} columns={columns} path={path} />
       </GraphAndPanel>
     </section>
   );
 }
 
-function AreaStage({ data, columns, path }: { data: AreaData; columns: readonly InsideColumn[]; path: GraphPath }) {
+/** The choices made in the columns of each area since the page was loaded, so that going back to an area shows it as it was left. */
+const CHOICES_LEFT = new Map<string, Readonly<Record<string, ColumnChoice>>>();
+
+function useColumnChoices(stage: string) {
+  const [choices, setChoices] = useState(CHOICES_LEFT.get(stage) ?? {});
+  const choiceOf = (column: string) => choices[column] ?? FIRST_CHOICE;
+  const choose = (column: string, choice: ColumnChoice) => {
+    const next = { ...choices, [column]: choice };
+    CHOICES_LEFT.set(stage, next);
+    setChoices(next);
+  };
+  return { choiceOf, choose };
+}
+
+function sizeOf(column: InsideColumn, choice: ColumnChoice): ColumnSize {
+  if (column.state === 'concept') return { rows: column.data.steps.length, atMost: column.data.steps.length, openAt: -1, head: CONNECTIONS_H };
+  if (column.state !== 'area') return { rows: 1, atMost: 1, openAt: -1, head: 0 };
+  const { rows, left, hasFilter } = listed(column, choice);
+  return { rows: rows.length + (left > 0 ? 1 : 0), atMost: column.boxes.length, openAt: rows.findIndex((box) => boxKey(box) === column.openKey), head: hasFilter ? FILTER_H : 0 };
+}
+
+function AreaStage({ stage, data, columns, path }: { stage: string; data: AreaData; columns: readonly InsideColumn[]; path: GraphPath }) {
   const { name, purpose, usedBy, uses } = data;
   const [pointed, setPointed] = useState<Pointed | null>(null);
-  const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
+  const { choiceOf, choose } = useColumnChoices(stage);
   const arrow = useId().replace(/\W/g, '');
   const newest = useRef<HTMLElement>(null);
-  const isOpened = useRef(false);
 
   const keys = columns.map(({ open }) => JSON.stringify(open));
-  const lists = columns.map((column, i) => {
-    if (column.state !== 'shown') return null;
-    const isWhole = whole.has(keys[i]!);
-    const shown = boxesShown(column.boxes, column.openKey, isWhole);
-    return { shown, openAt: shown.findIndex(({ key }) => key === column.openKey), hasMore: column.boxes.length > SHOWN_MAX, isWhole };
-  });
-  const layout = areaLayout(usedBy.length, uses.length, lists.map((list) => (list === null ? { rows: 1, openAt: -1 } : { rows: Math.max(1, list.shown.length) + (list.hasMore ? 1 : 0), openAt: list.openAt })));
+  const layout = areaLayout(usedBy.length, uses.length, columns.map((column, i) => sizeOf(column, choiceOf(keys[i]!))));
 
   const last = `${keys.at(-1)}:${columns.at(-1)!.state}`;
-  useEffect(() => {
-    // An address opened with boxes open shows the newest at once; one opened by a press is scrolled to as the page's motion has it.
-    if (columns.length > 1) newest.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: isOpened.current ? 'auto' : 'instant' });
-    isOpened.current = true;
+  useLayoutEffect(() => {
+    // A smooth scroll waits for the page's own to end before the graph's starts.
+    if (columns.length > 1) newest.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   }, [last]);
 
   const isPointed = (side: Side, area: string | null) => pointed?.side === side && pointed.area === area;
@@ -93,38 +108,123 @@ function AreaStage({ data, columns, path }: { data: AreaData; columns: readonly 
       <Neighbours side="uses" area={name} links={uses} x={layout.x} y={layout.usesY} isPointed={isPointed} onPoint={setPointed} />
       {columns.map((column, i) => {
         const { x, y } = layout.columns[i]!;
-        const list = lists[i];
-        const boxes = column.state === 'shown' ? column.boxes : [];
-        const count = (kind: InsideBox['kind']) => boxes.filter((box) => box.kind === kind).length;
+        const key = keys[i]!;
+        const at = { ...path, open: column.open };
         return (
-          <section key={keys[i]} ref={i === columns.length - 1 ? newest : undefined} data-column={i} aria-label={`Inside ${column.name}`} className={`scroll-mb-24 scroll-m-3 ${GROUP_BOX} ${PLACED}`} style={{ ...placed(x, y, COLUMN_W), padding: `0 ${CPAD}px ${CPAD}px` }}>
-            <Heading icon={ArrowRightIcon} text={`Inside ${column.name}`} count={countsOf([[count('area'), i === 0 ? 'smaller area' : 'area'], [count('folder'), 'folder'], [count('file'), 'file']])} />
-            {list === null || list === undefined || column.state !== 'shown' ? (
-              <ColumnNote column={column} />
-            ) : boxes.length === 0 ? (
-              <p className={`m-0 text-xs ${FAINT}`}>It holds no file.</p>
+          <section key={key} ref={i === columns.length - 1 ? newest : undefined} data-column={i} aria-label={column.title} className={`scroll-mb-24 scroll-m-3 ${GROUP_BOX} ${PLACED}`} style={{ ...placed(x, y, COLUMN_W), padding: `0 ${CPAD}px ${CPAD}px` }}>
+            <Heading icon={ArrowRightIcon} text={column.title} count={holdingOf(column)} />
+            {column.state === 'area' ? (
+              <AreaBoxes column={column} choice={choiceOf(key)} onChoose={(choice) => choose(key, choice)} linked={i > 0 ? null : linked} path={at} />
+            ) : column.state === 'concept' ? (
+              <StepBoxes title={column.title} data={column.data} path={at} />
             ) : (
-              <ul aria-label={`Inside ${column.name}`} className="m-0 flex list-none flex-col p-0" style={{ gap: BOX_GAP }}>
-                {list.shown.map((box) => (
-                  <li key={box.key}>
-                    <InsideBoxLink box={box} isOpen={box.key === column.openKey} path={{ ...path, open: column.open }} mark={i > 0 || linked === null ? null : box.files.some((file) => linked.has(file)) ? 'linked' : 'apart'} />
-                  </li>
-                ))}
-                {list.hasMore && (
-                  <li>
-                    <MoreButton
-                      left={boxes.length - list.shown.length}
-                      isWhole={list.isWhole}
-                      onToggle={() => setWhole((was) => (was.has(keys[i]!) ? new Set([...was].filter((key) => key !== keys[i])) : new Set([...was, keys[i]!])))}
-                    />
-                  </li>
-                )}
-              </ul>
+              <ColumnNote column={column} />
             )}
           </section>
         );
       })}
     </div>
+  );
+}
+
+function holdingOf(column: InsideColumn): string {
+  if (column.state === 'concept') return countsOf([[column.data.steps.length, column.data.kind === 'flow' ? 'step' : 'place']]);
+  if (column.state !== 'area') return '';
+  const areas = column.boxes.filter(({ kind }) => kind === 'area').length;
+  return countsOf([[areas, 'smaller area'], [column.boxes.length - areas, 'concept']]);
+}
+
+const BoxList = ({ label, children }: { label: string; children: ReactNode }) => <ul aria-label={label} className="m-0 flex list-none flex-col p-0" style={{ gap: BOX_GAP }}>{children}</ul>;
+
+/** An area's smaller areas and concepts, and under them how much of its code is in no concept. */
+function AreaBoxes({ column, choice, onChoose, linked, path }: { column: AreaColumn; choice: ColumnChoice; onChoose: (choice: ColumnChoice) => void; linked: ReadonlySet<number> | null; path: GraphPath }) {
+  const { boxes, name, title, openKey } = column;
+  const { rows, left, next, hasFilter, matches } = listed(column, choice);
+  return (
+    <>
+      {hasFilter && (
+        <div style={{ height: FILTER_H }}>
+          <input type="search" className={FIELD} aria-label={`Filter what is inside ${name}`} placeholder="Filter by name or text" value={choice.typed} onChange={(e) => onChoose({ typed: e.target.value, shown: SHOWN_FIRST })} />
+          <span role="status" className="sr-only">{choice.typed.trim() === '' ? '' : `${matches} of ${boxes.length} match`}</span>
+        </div>
+      )}
+      {boxes.length > 0 && rows.length === 0 && <p data-no-match className={`m-0 text-xs ${MUTED}`}>Nothing here matches.</p>}
+      {rows.length > 0 && (
+        <BoxList label={title}>
+          {rows.map((box) => (
+            <li key={boxKey(box)}>
+              <InsideBoxLink box={box} isOpen={boxKey(box) === openKey} path={path} mark={linked === null ? null : box.files.some((file) => linked.has(file)) ? 'linked' : 'apart'} />
+            </li>
+          ))}
+          {left > 0 && (
+            <li>
+              <button type="button" data-more onClick={() => onChoose({ ...choice, shown: choice.shown + next })} className={`w-full justify-center border-dashed text-xs ${MUTED} ${NODE_BOX}`} style={{ height: BOX_H }}>
+                {next === left ? `${left} more: show all` : `${left} more: show ${next}`}
+              </button>
+            </li>
+          )}
+        </BoxList>
+      )}
+      <SearchedWords query={choice.typed} />
+      <Coverage data={column.data} isAlone={boxes.length === 0} />
+    </>
+  );
+}
+
+/** How many of the area's files no concept has a step in, with the way to them in the Files tab. */
+function Coverage({ data: { files, concepts }, isAlone }: { data: AreaData; isAlone: boolean }) {
+  const covered = new Set(concepts.flatMap((concept) => concept.files));
+  const outside = files.filter((_, place) => !covered.has(place));
+  const held = plural(files.length, 'file');
+  const told =
+    files.length === 0 ? 'It holds no product file.'
+    : concepts.length === 0 ? `It has no concept yet. It holds ${held}.`
+    : outside.length === 0 ? `No file is left out: its ${held} ${files.length === 1 ? 'is' : 'are'} in concepts.`
+    : `${outside.length} of its ${held} ${outside.length === 1 ? 'is' : 'are'} in no concept.`;
+  const folder = commonFolder((outside.length === 0 ? files : outside).map(({ path }) => path)) || TOP;
+  return (
+    <p data-coverage className={`m-0 ${isAlone ? 'text-xs' : 'pt-2 text-[11px] leading-tight'} ${MUTED}`}>
+      {told}{files.length > 0 && <> <a className={LINK} href={placeHref({ dir: folder })} title={folder === TOP ? 'The top folder' : folder}>Show in Files</a></>}
+    </p>
+  );
+}
+
+function StepBoxes({ title, data: { name, kind, steps }, path }: { title: string; data: ConceptData; path: GraphPath }) {
+  return (
+    <>
+      <div className="text-xs" style={{ height: CONNECTIONS_H }}><ConnectionsLink concept={name} path={path} /></div>
+      <BoxList label={title}>
+        {steps.map((step, i) => <li key={`${i}:${step.path}#${step.qualifiedName}`}><StepBox step={step} number={kind === 'flow' ? i + 1 : null} path={path} /></li>)}
+      </BoxList>
+    </>
+  );
+}
+
+const FILE_KIND = { icon: FileCodeIcon, word: 'File' };
+const GONE_KIND = { icon: CodeIcon, word: 'Code' };
+const SYMBOL_KINDS: Readonly<Record<string, { icon: Icon; word: string }>> = {
+  function: { icon: CodeIcon, word: 'Function' },
+  method: { icon: CodeSquareIcon, word: 'Method' },
+  type: { icon: TypographyIcon, word: 'Type' },
+  global_variable: { icon: NumberIcon, word: 'Variable' },
+};
+const symbolKind = (kind: string) => SYMBOL_KINDS[kind] ?? { icon: CodeIcon, word: `${kind[0]!.toUpperCase()}${kind.slice(1).replaceAll('_', ' ')}` };
+
+/** One step: a function, a variable or a whole file, which opens as a level of its own; code that is gone opens nothing. */
+function StepBox({ step: { path: file, qualifiedName, present, kind }, number, path }: { step: ConceptStep; number: number | null; path: GraphPath }) {
+  const isFile = qualifiedName === '';
+  const { icon, word } = isFile ? FILE_KIND : kind === null ? GONE_KIND : symbolKind(kind);
+  const title = `${word}: ${isFile ? file : `${qualifiedName} in ${file}`}`;
+  const lines = (
+    <>
+      {number !== null && <span className={`w-4 shrink-0 text-right text-[11px] tabular-nums ${MUTED}`}>{number}</span>}
+      <BoxLines icon={icon} name={isFile ? baseName(file) : qualifiedName} note={isFile ? word : `${word} · ${baseName(file)}`}>{!present && <Badge value="code_gone" />}</BoxLines>
+    </>
+  );
+  return present ? (
+    <a href={pathHref(followed(path, isFile ? { file } : { file, fn: qualifiedName }))} data-box="step" title={title} className={NODE_BOX} style={{ height: BOX_H }}>{lines}</a>
+  ) : (
+    <div data-box="step" title={title} className={NODE_BOX_STILL} style={{ height: BOX_H }}>{lines}</div>
   );
 }
 
@@ -189,42 +289,35 @@ function BoxLines({ icon: BoxIcon, name, note, children }: { icon: Icon; name: s
   );
 }
 
-const KINDS = {
-  area: { icon: StackIcon, openIcon: StackIcon, word: 'Area' },
-  folder: { icon: FileDirectoryFillIcon, openIcon: FileDirectoryOpenFillIcon, word: 'Folder' },
-  file: { icon: FileCodeIcon, openIcon: FileCodeIcon, word: 'File' },
-} as const;
-
-/** A smaller area or a folder, which opens and closes its column, or a file, which opens as a level of its own. */
+/** A smaller area or a concept, which opens and closes its column. */
 function InsideBoxLink({ box, isOpen, path, mark }: { box: InsideBox; isOpen: boolean; path: GraphPath; mark: 'linked' | 'apart' | null }) {
-  const { icon, openIcon, word } = KINDS[box.kind];
-  const opens = openBoxOf(box);
-  const href = pathHref(opens === null ? followed(path, { file: box.key.slice('file:'.length) }) : isOpen ? path : { ...path, open: [...path.open, opens] });
-  const functions = plural(box.functions, 'function');
-  const counts = box.kind === 'file' ? functions : `${functions}, ${plural(box.files.length, 'file')}`;
-  const chip = 'inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-fg';
+  const { icon: BoxIcon, word } = box.kind === 'area' ? { icon: StackIcon, word: 'Area' } : CONCEPT_KINDS[box.concept];
+  const { kind, name } = box;
+  const state = (
+    <>
+      {mark === 'linked' && <span className="inline-flex items-center gap-0.5 font-semibold text-fg"><LinkIcon size={11} aria-hidden="true" />Linked</span>}
+      {isOpen && <span className="font-semibold text-fg">Open</span>}
+    </>
+  );
   return (
     <a
-      href={href}
-      data-box={box.kind}
-      aria-expanded={opens === null ? undefined : isOpen}
-      title={`${word}: ${box.key.slice(box.kind.length + 1)}, ${counts}`}
+      href={pathHref(isOpen ? path : { ...path, open: [...path.open, { kind, name }] })}
+      data-box={kind}
+      aria-expanded={isOpen}
+      title={`${word}: ${name}`}
       className={`${NODE_BOX} ${isOpen || mark === 'linked' ? ACCENT_BORDER : ''} ${mark === 'apart' ? 'opacity-40' : ''}`}
       style={{ height: BOX_H }}
     >
-      <BoxLines icon={isOpen ? openIcon : icon} name={box.name} note={`${word} · ${counts}`}>
-        {mark === 'linked' && <span className={chip}><LinkIcon size={12} aria-hidden="true" />Linked</span>}
-        {isOpen && <span className={chip}>Open</span>}
-        {opens !== null && <ChevronRightIcon size={12} aria-hidden="true" className={`shrink-0 ${isOpen ? 'text-fg' : MUTED}`} />}
-      </BoxLines>
+      {box.kind === 'area' ? (
+        <BoxLines icon={BoxIcon} name={name} note={`${word} · ${plural(box.concepts, 'concept')}`}><span className="flex shrink-0 gap-1.5 text-[11px]">{state}</span></BoxLines>
+      ) : (
+        <>
+          <BoxIcon size={14} aria-hidden="true" className={`shrink-0 ${MUTED}`} />
+          <span data-name className="line-clamp-2 min-w-0 flex-1 whitespace-normal text-xs leading-tight text-fg wrap-anywhere">{name}</span>
+          <span className={`flex w-12 shrink-0 flex-col items-end gap-px text-[11px] leading-none ${MUTED}`}><span>{word}</span>{state}</span>
+        </>
+      )}
+      <ChevronRightIcon size={12} aria-hidden="true" className={`shrink-0 ${isOpen ? 'text-fg' : MUTED}`} />
     </a>
-  );
-}
-
-function MoreButton({ left, isWhole, onToggle }: { left: number; isWhole: boolean; onToggle: () => void }) {
-  return (
-    <button type="button" data-more aria-expanded={isWhole} onClick={onToggle} className={`w-full justify-center border-dashed text-xs ${MUTED} ${NODE_BOX}`} style={{ height: BOX_H }}>
-      {isWhole ? `Show only the first ${SHOWN_MAX}` : `${left.toLocaleString('en-US')} more: show all`}
-    </button>
   );
 }

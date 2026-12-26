@@ -1,6 +1,6 @@
 // The Code Graph from its areas to its concepts and functions, run as `tmb dashboard` over a repo whose graph
-// the planner named areas and concepts in: a press goes one level deeper and the address names it, the filter
-// narrows what an area holds, and the search opens what it finds in the graph.
+// the planner named areas and concepts in: a press goes one level deeper and the address names it, its concepts
+// open to their functions, and the search opens what it finds in the graph.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -58,34 +58,36 @@ afterAll(() => {
 
 const PATH = 'nav[aria-label="Path"]';
 const FOCUS = '[data-focus="true"]';
-const FILTER = 'input[aria-label="Filter what shop holds"]';
+const BOXES = "[data-box]";
 
-test("a press on an area, then a concept, then its step goes one level deeper each time, and the path back drops what is below", () => {
-  const [map, area, concept, step, caller, back] = renderSteps(base, [
+test("a press on an area, a smaller area, a concept, then its step goes one level deeper each time, and the path back drops what is below", () => {
+  const OPEN = "#/code?area=shop&open=payments%0Aconcept%3ACheckout";
+  const STEP = `${OPEN}&file=src%2Fpay%2Fcard.ts&fn=charge`;
+  const [map, area, smaller, concept, step, caller, back] = renderSteps(base, [
     { hash: "#/code", texts: ["The shop."], selectors: ["[data-area-card]", "[data-map-note]", '[aria-label="Code page"] a'] },
-    { hash: "#/code", texts: ["One charge"], press: ['[data-area-card="shop"]'], selectors: [PATH] },
-    { hash: "#/code?area=shop", texts: ["The cart charges the card."], press: ['ul[aria-label="Concepts"] a[href*="Checkout"]'], selectors: [PATH, "[data-step]"] },
-    { hash: "#/code?area=shop&concept=Checkout", texts: ["Callers"], press: ["li[data-step]:nth-child(2) a"], selectors: [PATH] },
-    { hash: "#/code?area=shop&concept=Checkout&file=src%2Fpay%2Fcard.ts&fn=charge", texts: ["Callers"], press: ['[aria-label="Used by"] a'], selectors: [PATH] },
-    { hash: "#/code?area=shop&concept=Checkout&file=src%2Fpay%2Fcard.ts&fn=charge", texts: ["The cart charges the card."], press: [`${PATH} a[title="Concept: Checkout"]`], selectors: [PATH] },
+    { hash: "#/code", texts: ["its 2 files are in concepts"], press: ['[data-area-card="shop"]'], selectors: [PATH, BOXES] },
+    { hash: "#/code?area=shop", texts: ["One charge"], press: ['[data-box="area"]'], selectors: [PATH, BOXES] },
+    { hash: "#/code?area=shop&open=payments", texts: ["The cart charges the card."], press: ['[data-column="1"] [title="Flow: Checkout"]'], selectors: [PATH, '[data-column="2"] [data-box]'] },
+    { hash: OPEN, texts: ["Callers"], press: ['[data-column="2"] li:nth-child(2) a'], selectors: [PATH] },
+    { hash: STEP, texts: ["Callers"], press: ['[aria-label="Used by"] a'], selectors: [PATH] },
+    { hash: STEP, texts: ["The cart charges the card."], press: [`${PATH} a[title="Concept: Checkout"]`], selectors: [PATH] },
   ]);
   expect(map!.found["[data-area-card]"]).toEqual(["shopThe shop.2 files2 concepts"]);
   expect(map!.found["[data-map-note]"]![0]).toContain("0 test files are left out.");
   expect(map!.found['[aria-label="Code page"] a']).toEqual(["Code Graph", "Files", "Databases"]);
-  expect(area!.hash).toBe("#/code?area=shop");
-  expect(concept!.hash).toBe("#/code?area=shop&concept=Checkout");
-  expect(concept!.found["[data-step]"]).toEqual(["1checkoutcart.ts", "2chargecard.ts"]);
-  expect(step!.hash).toBe("#/code?area=shop&concept=Checkout&file=src%2Fpay%2Fcard.ts&fn=charge");
-  expect(caller!.hash).toBe("#/code?area=shop&concept=Checkout&file=src%2Fcart.ts&fn=checkout&walk=src%2Fpay%2Fcard.ts%09charge");
-  expect([area, concept, step, caller, back].map((shown) => shown!.found[PATH]![0])).toEqual(["Code Graph/shop", "Code Graph/shop/Checkout", "Code Graph/shop/Checkout/charge", "Code Graph/shop/Checkout/charge/checkout", "Code Graph/shop/Checkout"]);
-});
-
-test("an area's filter narrows its concepts, smaller areas and files, and stays in the address", () => {
-  const [filtered] = renderSteps(base, [
-    { hash: "#/code?area=shop", texts: ["Shows 2 of 2 concepts, 1 of 1 smaller area, 1 of 2 files."], fill: [{ selector: FILTER, value: "card" }, { selector: FILTER, value: "money card" }], selectors: ['ul[aria-label="Smaller areas"] a'] },
+  expect([area, smaller, concept, step].map((shown) => shown!.hash)).toEqual(["#/code?area=shop", "#/code?area=shop&open=payments", OPEN, STEP]);
+  expect(area!.found[BOXES]).toEqual(["paymentsArea · 2 concepts"]);
+  expect(smaller!.found[BOXES]).toEqual(["paymentsArea · 2 conceptsOpen", "CheckoutFlow", "One chargeRule"]);
+  expect(concept!.found['[data-column="2"] [data-box]']).toEqual(["1checkoutFunction · cart.ts", "2chargeFunction · card.ts"]);
+  expect(caller!.hash).toBe(`${OPEN}&file=src%2Fcart.ts&fn=checkout&walk=src%2Fpay%2Fcard.ts%09charge`);
+  expect([area, smaller, concept, step, caller, back].map((shown) => shown!.found[PATH]![0])).toEqual([
+    "Code Graph/shop",
+    "Code Graph/shop/payments",
+    "Code Graph/shop/payments/Checkout",
+    "Code Graph/shop/payments/Checkout/charge",
+    "Code Graph/shop/payments/Checkout/charge/checkout",
+    "Code Graph/shop/payments/Checkout",
   ]);
-  expect(filtered!.hash).toBe("#/code?area=shop&q=money+card");
-  expect(filtered!.found['ul[aria-label="Smaller areas"] a']).toEqual(["payments"]);
 });
 
 test("the addresses of the earlier Areas and Concepts tabs open the same in the graph, and a folder's opens Files", () => {

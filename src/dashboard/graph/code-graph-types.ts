@@ -181,8 +181,8 @@ export type AreaResult = {
   status: string;
   statusReason: string | null;
   concepts: (Pick<ConceptEntry, "name" | "kind" | "body" | "status"> & { files: number[] })[];
-  areas: { name: string; purpose: string; files: number }[];
-  files: { path: string; functions: number; areas: string[] }[];
+  areas: { name: string; purpose: string }[];
+  files: { path: string; areas: string[] }[];
   usedBy: AreaLink[];
   uses: AreaLink[];
 };

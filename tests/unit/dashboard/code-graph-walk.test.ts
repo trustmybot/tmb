@@ -24,7 +24,7 @@ describe("a walk through the Code Graph", () => {
   });
 
   test("keeps the level shown and its path while the next one loads, and says so", () => {
-    expect(report.whileLoading).toMatchObject({ path: [...TOP, "web"], heading: "web", statuses: ["Loading the next level…"] });
+    expect(report.whileLoading).toMatchObject({ path: [...TOP, "web", "Dock"], heading: "Dock", statuses: ["Loading the next level…"] });
   });
 
   test("adds each caller followed after the function it came from, with the line of the call", () => {
@@ -57,38 +57,51 @@ describe("inside an area", () => {
     expect(report.around.map((shown) => shown.path)).toEqual(Array.from({ length: 6 }, (_, i) => [...TOP, i % 2 === 0 ? "core" : "dashboard"]));
   });
 
-  test("with an area open, nothing a neighbour or a closed box holds is read or drawn", () => {
-    expect(report.areaReads).toEqual({ closed: ["dashboard"], open: ["dashboard", "dashboard-web"] });
-    expect(report.inside.closed.columns).toEqual([["dashboard-web", "index.ts"]]);
-    expect(report.inside.area.columns).toEqual([["dashboard-web", "index.ts"], ["ui", "app.ts"]]);
+  test("nothing a neighbour or a closed box holds is read or drawn", () => {
+    expect(report.insideReads).toEqual({ closed: ["dashboard"], area: ["dashboard", "dashboard-web"], concept: ["dashboard", "dashboard-web", "Paging"] });
+    expect(report.inside.closed.columns).toEqual([["Area: dashboard-web", "Flow: Serving"]]);
+    expect(report.inside.area.columns).toEqual([["Area: dashboard-web", "Flow: Serving"], ["Flow: Paging"]]);
   });
 
-  test("each box opens one column further right, which comes into view, down to a file and its function", () => {
-    const { reading, area, folder, file, fn } = report.inside;
-    expect(reading).toMatchObject({ columns: [["dashboard-web", "index.ts"], []], statuses: ["Loading…", "Loading dashboard-web…"] });
+  test("each box opens one column further right, which comes into view, down to a concept's steps and their function", () => {
+    const { reading, area, concept, fn } = report.inside;
+    expect(reading).toMatchObject({ columns: [["Area: dashboard-web", "Flow: Serving"], []], statuses: ["Loading…", "Loading dashboard-web…"], scrolledTo: "Inside dashboard-web" });
     expect(area).toMatchObject({ path: [...AREA, "dashboard-web"], heading: "dashboard-web", scrolledTo: "Inside dashboard-web" });
-    expect(folder).toMatchObject({ path: [...AREA, "dashboard-web", "ui"], heading: "web/ui", scrolledTo: "Inside ui", columns: [["dashboard-web", "index.ts"], ["ui", "app.ts"], ["PageNav.tsx"]] });
-    expect(folder.open.every((text) => text.endsWith("Open"))).toBe(true);
-    expect(folder.open).toHaveLength(2);
-    expect(file.path).toEqual([...AREA, "dashboard-web", "ui", "PageNav.tsx"]);
-    expect(file.columns).toEqual([]);
-    expect(fn).toMatchObject({ path: [...AREA, "dashboard-web", "ui", "PageNav.tsx", "PageDock"], heading: "PageDock" });
+    expect(concept).toMatchObject({ path: [...AREA, "dashboard-web", "Paging"], heading: "Paging", scrolledTo: "Steps of Paging" });
+    expect(concept.columns.at(-1)).toEqual(["Function: serve in server/index.ts", "Function: PageDock in web/ui/PageNav.tsx"]);
+    expect(concept.open).toHaveLength(2);
+    expect(concept.open.every((text) => text.endsWith("Open"))).toBe(true);
+    expect(fn).toMatchObject({ path: [...AREA, "dashboard-web", "Paging", "PageDock"], heading: "PageDock", columns: [] });
   });
 
-  test("a reload and the path show the same boxes open again, and a second press on a box closes it with all to its right", () => {
-    expect(report.inside.reloaded).toEqual({ ...report.inside.fn, scrolledTo: report.inside.reloaded.scrolledTo });
-    expect(report.inside.byPath).toEqual(report.inside.folder);
-    expect(report.inside.shut).toMatchObject({ hash: "#/code?area=dashboard", path: AREA, columns: report.inside.closed.columns, open: [] });
+  test("a reload, the back button and the path show the same boxes open again, and a second press on a box closes it with all to its right", () => {
+    const { fn, concept, area, closed, ...inside } = report.inside;
+    expect(inside.reloaded).toEqual({ ...fn, scrolledTo: inside.reloaded.scrolledTo });
+    expect(inside.backOnce).toEqual(concept);
+    expect(inside.backTwice).toEqual(area);
+    expect(inside.byPath).toEqual(concept);
+    expect(inside.shut).toMatchObject({ hash: "#/code?area=dashboard", path: AREA, columns: closed.columns, open: [] });
+  });
+
+  test("a concept's connections are its own graph, one part after it in the path", () => {
+    expect(report.inside.connections).toMatchObject({ path: [...AREA, "dashboard-web", "Paging", "Connections"], heading: "Paging", columns: [] });
+  });
+
+  test("an address that names an open folder shows the smaller area it was in", () => {
+    const { columns, path, statuses } = report.inside.oldFolder;
+    expect({ columns, path, statuses }).toEqual({ columns: report.inside.area.columns, path: report.inside.area.path, statuses: report.inside.area.statuses });
   });
 
   test("a neighbour with the focus marks with a word the boxes that link to it", () => {
     expect(report.linked.map((text) => text.endsWith("Linked"))).toEqual([true, false]);
   });
 
-  test("a long column shows eight boxes and a button that shows them all in place", () => {
-    expect(report.more.before).toHaveLength(8);
-    expect(report.more.button).toBe("2 more: show all");
-    expect(report.more.after).toHaveLength(10);
+  test("a long column shows eight concepts, then 25 more, and its filter stays as it was left", () => {
+    const { before, button, after, buttonAfter, filtered, cameBack, typedAfter } = report.more;
+    expect([before.length, button, after.length, buttonAfter]).toEqual([8, "32 more: show 25", 33, "7 more: show all"]);
+    expect(filtered[0]).toBe("Part 31");
+    expect(cameBack).toEqual(filtered);
+    expect(typedAfter).toBe("part 31");
   });
 });
 
