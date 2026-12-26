@@ -464,11 +464,49 @@ describe("tests of each strategy's own", () => {
   test("a panel leaves the opened review as it was, and a reviewer's ask or a refused call writes none", async () => {
     await branchOf();
     await open("panel");
+    const held = feature();
+    expect(held).toMatchObject({ openedReview: null, panel: { commit: tip() } });
     await brief(reviewer(), { feature: FEATURE, review: "deep" });
-    await asyncRefusal(() => brief(PLANNER, { feature: FEATURE, review: "deep", approval: "yes" }));
-    expect(feature().openedReview).toBeNull();
+    expect(feature()).toEqual(held);
+    const run = store.appendRun(reviewer(), { role: "reviewer", featureId: held.id });
+    expect((await asyncRefusal(() => open("deep"))).message).toContain("cannot end");
+    expect(feature()).toEqual(held);
+    store.endRun(reviewer(), run, { outcome: "finished" });
     await open("deep");
     expect(feature()).toMatchObject({ openedReview: "deep", panel: null });
+  });
+
+  for (const review of ["standard", "deep", undefined] as const) {
+    for (const holdsPanel of [false, true]) {
+      test(`${review ?? "no review"}: a stray or blank approval changes nothing, at a tip with ${holdsPanel ? "a" : "no"} panel`, async () => {
+        await branchOf();
+        await open("panel");
+        const panel = holdsPanel ? feature().panel : null;
+        const openedBefore = review === "deep" ? "standard" : "deep";
+        /** The answer to `extra` beside the review, and the row it leaves, from the same row each time. */
+        const outcomeOf = async (extra: Record<string, unknown>) => {
+          store.updateFeature(PLANNER, feature().id, { panel, openedReview: openedBefore });
+          const answer = await brief(PLANNER, { feature: FEATURE, ...(review === undefined ? {} : { review }), ...extra });
+          const { updatedAt: _, ...row } = feature();
+          return { answer, row };
+        };
+        const without = await outcomeOf({});
+        expect(without.row).toMatchObject(review === undefined ? { panel, openedReview: openedBefore } : { panel: null, openedReview: review });
+        for (const approval of ["yes", "", " "]) expect(await outcomeOf({ approval })).toEqual(without);
+      });
+    }
+  }
+
+  test("a panel with a missing or blank approval is refused before any suite runs, and writes nothing", async () => {
+    await branchOf();
+    await brief(PLANNER);
+    const before = feature();
+    for (const extra of [{}, { approval: "" }, { approval: " " }]) {
+      expect((await asyncRefusal(() => brief(PLANNER, { feature: FEATURE, review: "panel", ...extra }))).message).toContain("ask the user first");
+      expect(feature()).toEqual(before);
+    }
+    expect(ran()).toEqual([]);
+    expect(existsSync(path.join(project, ".tmb", "pr-tests"))).toBe(false);
   });
 
   /**
