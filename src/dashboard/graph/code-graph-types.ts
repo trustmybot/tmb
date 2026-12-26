@@ -154,3 +154,54 @@ export type ConceptEntry = {
 };
 
 export type ConceptsResult = { concepts: ConceptEntry[] };
+
+/** One area on the map: `files` counts its product files and those of the areas nested in it, `concepts` the concepts with a step in them. */
+export type AreaNode = { name: string; purpose: string; files: number; status: string; concepts: number };
+
+/**
+ * The top areas and the proven edges between them, product files only: an edge counts from one area to
+ * another when each holds its own end of it and not the other. `testFiles` counts the test files left
+ * out, `unplaced` the product files in no area, and `toUpdate` the areas that are not ok and the broken concepts.
+ */
+export type AreaMapResult = { areas: AreaNode[]; links: TreeEdge[]; testFiles: number; unplaced: number; toUpdate: { areas: number; concepts: number } };
+
+/** The proven edges between an area and the files outside it that count under `area`; null for those in no area. */
+export type AreaLink = { area: string | null; calls: number; imports: number };
+
+/**
+ * One area with the product files in it or in an area nested in it. Each file outside counts under one
+ * entry of `usedBy` and `uses`: the first area beside this one that holds it, else its first top area,
+ * which may be this area's own parent, else null. The most links come first.
+ */
+export type AreaResult = {
+  name: string;
+  purpose: string;
+  parent: string | null;
+  status: string;
+  statusReason: string | null;
+  concepts: Pick<ConceptEntry, "name" | "kind" | "body" | "status">[];
+  areas: { name: string; purpose: string; files: number }[];
+  files: { path: string; functions: number }[];
+  usedBy: AreaLink[];
+  uses: AreaLink[];
+};
+
+/** A step with its symbol; both are null for a whole file and for code that is gone, which have no links. */
+export type ConceptStep = CodeAnchor & { id: number | null; kind: string | null };
+
+/**
+ * A concept's links. `calls` joins its steps by symbol id. `usedBy` and `uses` are the product code outside
+ * it that calls its steps and that its steps call: functions, and also the files, types, variables and CSS
+ * selectors at the other end of a proven call edge, each with its own `kind`. `more` counts those past the
+ * cap, and `testCallers` the test functions that call its steps.
+ */
+export type ConceptLinks = {
+  steps: ConceptStep[];
+  calls: { from: number; to: number; count: number }[];
+  usedBy: NodeRef[];
+  uses: NodeRef[];
+  more: { usedBy: number; uses: number };
+  testCallers: number;
+};
+
+export type ConceptResult = ConceptEntry & ConceptLinks;

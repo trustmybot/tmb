@@ -167,7 +167,7 @@ describe("the reads of the areas, the concepts and the search", () => {
       area(`area ${i}`, ["src/shop", "src/shop/pay/*", "src/api/routes.ts"]);
       concept(`Concept ${i}`, "flow", [["src/shop/cart.ts", "Cart.total"], ["src/api/routes.ts", "checkout"]], "docs/shop.md#paying");
     };
-    const counts = () => ({ areas: queriesOf((v) => v.areas()), concepts: queriesOf((v) => v.concepts()), search: queriesOf((v) => v.search("concept area")) });
+    const counts = () => ({ areas: queriesOf((v) => v.areas()), concepts: queriesOf((v) => v.concepts()), search: queriesOf((v) => v.search("concept area")), map: queriesOf((v) => v.areaMap()), area: queriesOf((v) => v.area("area 1")), concept: queriesOf((v) => v.concept("Concept 1")) });
     add(1);
     const one = counts();
     for (let i = 2; i <= 30; i++) add(i);
@@ -278,12 +278,27 @@ describe("the Code graph view beside the code", () => {
 });
 
 describe("the routes", () => {
+  const READS = ["areas", "concepts", "area-map", "area?name=shop", "concept?name=Checkout"];
+
+  test("of one area and one concept answer an unknown name with a 404 and the closest names, or every name", async () => {
+    seed();
+    const { get } = graphDashboard(record, heldRunner().runner);
+    const answerOf = async (route: string) => {
+      const answer = await get(`/api/graph/${route}`);
+      return [answer.status, await answer.json()];
+    };
+    expect(await answerOf("area?name=shp")).toEqual([404, expect.objectContaining({ error: "not_found", areas: ["shop"] })]);
+    expect(await answerOf("area")).toEqual([404, expect.objectContaining({ areas: expect.arrayContaining(["api", "payments", "shop"]) })]);
+    expect(await answerOf("concept?name=Chekout")).toEqual([404, expect.objectContaining({ error: "not_found", concepts: ["Checkout"] })]);
+    expect(await answerOf("concept?name=Nothing")).toEqual([404, expect.objectContaining({ concepts: expect.arrayContaining(["Checkout", "One total"]) })]);
+  });
+
   test("answer a graph behind the base branch as it is and start no build", async () => {
     seed();
     commitFiles(record.dir, { "b.txt": "b\n" }, "second");
     const { runner, calls } = heldRunner();
     const { get, buildsNow } = graphDashboard(record, runner);
-    for (const route of ["areas", "concepts"]) {
+    for (const route of READS) {
       const answer = await get(`/api/graph/${route}`);
       expect(answer.status).toBe(200);
       expect(await answer.json()).toMatchObject({ commit, baseBranch: "main" });
@@ -297,7 +312,7 @@ describe("the routes", () => {
     db.run("DELETE FROM layers");
     const { runner, calls, nextStart } = heldRunner();
     const { get } = graphDashboard(record, runner);
-    for (const route of ["areas", "concepts"]) {
+    for (const route of READS) {
       const answer = await get(`/api/graph/${route}`);
       expect(answer.status).toBe(409);
       expect(await answer.json()).toMatchObject({ error: "not_indexed" });
