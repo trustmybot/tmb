@@ -205,7 +205,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** object: `enabled`, `preset` and `mentions_from`, and one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`; in the file [dotted keys](#dotted-keys-or-tables), such as `sync.issues.state`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
 - **Set by:** the user, by the planner's cards on [issue sync](../flows/2_ONBOARD.md#issue-sync-is-the-users-choice) and [whose mentions count](../flows/2_ONBOARD.md#whose-mentions-count-is-a-second-question); the planner via `settings_set` on the user's word, which replaces the keys and the tables of the kinds it gives and keeps the others; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
-- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `enabled = false`, or every kind disabled, is called sync off below; otherwise the syncer runs. The user's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type, assignees or priority is too only while `sync.enabled` is not `false`, with `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`.
+- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `enabled = false`, or every kind disabled, is called sync off below; otherwise the syncer runs. The user's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type, assignees or priority is too only while `sync.enabled` is not `false`, with `sync.issues.direction = "bidirectional"` and `fields` in `sync.issues.push`. What is written in tmb is posted only while `sync.issues.push` names its kind.
 
 | Key | Values | Default |
 |---|---|---|
@@ -216,7 +216,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 | `sync.issues.filter` | a list of `assigned`, `authored`, `commented`, `mentioned`, `team-mentioned` | `[]` |
 | `sync.issues.state` | `open`, `closed`, `all` | `open` |
 | `sync.issues.direction` | `pull`, `bidirectional` | `pull` |
-| `sync.issues.push` | a list of `fields` | `[]` |
+| `sync.issues.push` | a list of `fields`, `issues`, `notes`, `decisions` | `[]` |
 | `sync.pull_requests.enabled` | `true`, `false` | `true` |
 | `sync.pull_requests.filter` | a list of `assigned`, `authored`, `commented`, `mentioned`, `review-requested`, `team-mentioned` | `[]` |
 | `sync.pull_requests.state` | `open`, `closed`, `all` | `all` |
@@ -236,19 +236,39 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
     - **Example.** `sync.enabled = false` stands beside `sync.preset = "participating"`. Nothing comes in. The user deletes the line, and participating is in force again.
     - **Edge case.** `sync.enabled = true` beside every kind disabled turns nothing on: the other keys still decide.
     - **Not the same as `ignore`.** `sync.preset = "ignore"` still brings in [the least](#the-presets); only `sync.enabled = false` brings in nothing with one key.
-- **`sync.issues.push`** (trustmybot/tmb#948) says what `sync.issues.direction = "bidirectional"` sends to the remote. Its one value, `fields`, lets the user change a mirrored issue's labels, type, assignees or priority from tmb ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)). Without it such a change is refused, the record is unchanged, and the refusal names what to set: both keys under `pull`, `push` alone under `bidirectional`, and `sync.enabled` first while it is `false`.
+- **`sync.issues.push`** (trustmybot/tmb#948) says what `sync.issues.direction = "bidirectional"` sends to the remote: `fields`, `issues`, `notes` and `decisions`, alone or together. `fields` lets the user change a mirrored issue's labels, type, assignees or priority from tmb ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)). Without it such a change is refused, the record is unchanged, and the refusal names what to set: both keys under `pull`, `push` alone under `bidirectional`, and `sync.enabled` first while it is `false`.
     - **It needs `bidirectional`.** A `push` that is not empty is refused, in `settings_set` and when the file is read, unless `sync.issues.direction` is `bidirectional`; a direction left out is `pull`. The refusal names both keys. An empty `push` is valid under either direction.
     - **Example.** The keys below let the user relabel a mirrored issue from tmb.
 
       ```toml
       sync.issues.direction = "bidirectional" # pull | bidirectional
-      sync.issues.push = ["fields"] # fields
+      # fields: your change to a remote issue's labels, type, assignees or priority.
+      # issues, notes, decisions: each one written in tmb from then on, by you or
+      # by an agent in its own words, is posted under the account gh is signed
+      # in as. An issue not queued, as an older one, only when you edit it, whole.
+      # RISK: a public repo shows them to anyone at once, and an @name in one
+      # notifies that person.
+      sync.issues.push = ["fields"] # fields | issues | notes | decisions
       ```
 
     - **Edge case.** `direction = "bidirectional"` with `push` empty or left out sends nothing more than `pull` does, so a change to the labels, type, assignees or priority is refused. A project that set `bidirectional` before `push` existed adds `push = ["fields"]`.
     - **An empty list reads the opposite way in `filter`.** An empty `push` sends nothing more; an empty `filter` leaves nothing out.
     - **What `fields` allows.** The change is written to the remote first, each list whole, the type by its name and the priority as the value of [GitHub's issue field `Priority`](TRAJECTORY.md#the-priority-is-a-write-of-its-own), and the record then holds what the remote answered. New labels are checked against the label list in force before anything is sent.
     - **What `fields` does not send.** Nothing else: no local issue, note or decision, and no issue field but `Priority`. An agent's change to a mirrored issue stays refused. What comes in from the remote is the same as under `pull`, and the remote stays the truth. A field changed on both sides is [merged or asked about](TRAJECTORY.md#both-sides-changes-are-merged) by the same rule for every edit.
+    - **What `issues`, `notes` and `decisions` post.** Each issue, note or decision the user or an agent writes in tmb while the setting names its kind is queued with the write, for the next sync to post under the account `gh` is signed in as, agents' words included. An issue that is not queued, such as an older one, is posted only when the user edits it, with its whole text. A public repo shows a post to anyone at once, and an `@name` in it notifies that person. The write also starts a sync in the background, at most one every two minutes, and waits for none.
+        - **`issues`:** a new local issue whose repo has a GitHub remote, and an open local issue whose title, body, type, priority, milestone, labels, assignees or state the user changes, on the dashboard. An agent's change goes up only while the issue is still queued, waiting or refused; of any other, also one queued before and dropped, the answer says that it stays in tmb, as its whole text would become public. One closed before it is posted is not posted, nor are the notes and decisions that waited with it.
+        - **`notes`, `decisions`:** one written on an issue that is on GitHub, or that is itself still to be posted. On any other issue it stays in tmb, and the answer says so.
+        - **An exempt repo posts nothing,** whatever the workspace's setting says. What was queued before the repo was exempt waits, and says why.
+        - **A kind taken out of the setting,** or `direction` set to `pull` again, drops what waits of it or was refused at the next sync, so naming the kind again does not post it. A write to such an issue, or a note on it, drops it at once, so no text written while `issues` is out of the setting is posted later. An issue's notes and decisions are dropped with it. A post being sent is settled first; when that issue is on GitHub, an edit of it that is not there yet waits for the user's answer, and its waiting notes and decisions go up while their own kind is named. So [no text of a new issue goes up without that answer](TRAJECTORY.md#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind) once `issues` left the setting. A dropped issue is queued again only by the user's edit.
+        - **Sync switched off** (`sync.enabled = false`, or `sync.issues.enabled = false`) drops nothing: what was queued waits, and says why. So it does while the repo is exempt, or while only another repo on the same remote does not name the kind. Once that is lifted it goes up, with what was written to a queued issue meanwhile. A new issue, note or decision written meanwhile is not queued.
+        - **The notes and decisions of one issue go up in the order they were written,** also after a send that failed: the later ones wait until it goes up, however often it fails. One GitHub refused for its own text does not hold them back.
+        - **One refused post holds back no other issue for good.** Where GitHub refuses access, no other post is tried in that sync, and each says why; the next sync tries the issue of the refused one last. Where only opening issues is refused, notes and decisions still go up.
+        - **What waits or was refused is told.** `tmb sync` counts it, `tmb sync pending` lists it with why, `tmb doctor` warns of what was refused or waited more than a day, and the session start names what was refused and what waits as GitHub refuses access.
+        - **It needs the remote's issues.** With `sync.issues.enabled = false` no issue is read, so tmb could not tell what it posted already: nothing is queued, and what waits says why.
+        - **What GitHub leaves out of a new issue**, such as a label it does not take, a priority or a milestone it does not have, waits as a change to that issue, in the name of whoever wrote it. `fields` still decides whether it is sent.
+        - **Never posted:** what was written before the setting named its kind, unless it is an issue the user edited since; what an agent wrote on an issue while the setting did not name `issues`, unless the user edited the issue since; a note tmb writes itself; a status that moves with a task; anything on a pull request.
+        - **Example.** `push = ["issues", "decisions"]`: an agent files an issue, then a note and a decision on it. The issue and the decision are posted; the note stays in tmb.
+        - **Two repos on one remote** must both allow it, as for [`fields`](#sync).
     - **Risk.** A change made here is public on the remote at once, under the account `gh` is signed in to, and tmb cannot take it back; a watcher of the issue may be notified.
 - **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: every preset, `ignore` included, leaves the table as it is.
 - **`authored`** matches an item one of the logins in `account` opened.

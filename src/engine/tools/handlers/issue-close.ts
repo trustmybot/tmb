@@ -9,6 +9,7 @@
 // required outcome and none unmet.
 import { type Actor, isAfterMerge, isSending, type Issue, issueWorkDone, mayHaveLanded, type MirroredRow, outcomeState, type PendingChange, REPLACED, reopenedBy, type StateWithStatus, type Store, type StoredEvent, type Task } from "../../record/index.ts";
 import { APPROVED, type BeforeSend, FAILED, IN_PROGRESS, IN_REVIEW, recordableStatus, type RemoteIssueWriter } from "./common.ts";
+import { dropClosedIssue } from "./pending-posts.ts";
 import { followOwnWrite, isSameBody, recordAnswer } from "./mirrored-issue.ts";
 
 export { issueWorkDone };
@@ -193,7 +194,10 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
       if (isKeptOpen(store, issueId)) continue;
       const row = store.mirror.rowOf("issue", issueId);
       if (row === null || row.remote_id === null) {
-        store.updateIssue(actor, issueId, { state: "closed" });
+        store.transaction(() => {
+          store.updateIssue(actor, issueId, { state: "closed" });
+          dropClosedIssue(store, actor, issueId);
+        });
         lines.push(`issue ${issueId}: its work is all on the base branch, so it is closed`);
         continue;
       }

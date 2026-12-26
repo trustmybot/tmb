@@ -134,6 +134,17 @@ export const MODEL_COUNTERPARTS: ReadonlyMap<string, { readonly family: string; 
 ]);
 
 /**
+ * agy's question tool, and what one call of it takes: one question or more, each with at least two options, every
+ * option one text. The names are those in the program of agy 1.6.4, which also numbers the options, adds a write-in
+ * option and asks for the recommended option first, with this mark before it. No real call was seen.
+ */
+export const ASK_TOOL = {
+  name: "ask_question",
+  minOptions: 2,
+  marks: { recommended: "(Recommended)", stored: "(stored now)" },
+} as const;
+
+/**
  * `agy --print`, one prompt run to its end (`agy --help`, 1.6.2). The help does not say whether the prompt is
  * the flag's value or a word after the flags, so the flag and the prompt come last, which reads as either.
  */

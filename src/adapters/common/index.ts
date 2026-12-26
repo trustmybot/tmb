@@ -1,7 +1,7 @@
 // The entry point to the helpers every host adapter shares: running a program that is a batch file, program detection, keeping files out of git, JSON files, files written whole,
 // hook lists and tmb's hook lines in them, the tmb tools hooks guard, tmb-marked files with their
 // checksums and marks, when a file was last written, a folder listing kept for one read of the record,
-// skill files, the models a host offers, the log of those the Human edited, the record's setup lines, the count of a run's tool calls, the events of a run's output, the split of a model's tokens by what a price depends on, and the search for that split in older transcripts.
+// skill files, the models a host offers, the answers of a question UI, the log of those the Human edited, the record's setup lines, the count of a run's tool calls, the events of a run's output, the split of a model's tokens by what a price depends on, and the search for that split in older transcripts.
 export { type ProgramCall, programCall } from "./batch-file.ts";
 export { type ChecksumState, checksumState, withChecksum } from "./checksum.ts";
 export { CONFLICT_LOG_SHOWN, conflictLogFiles, conflictLogLine, conflictLogPath, readConflictLog, writeConflictLog } from "./conflict-log.ts";
@@ -13,6 +13,7 @@ export { entriesIn, type HostEnv, homeFolder, hostFolder, isFileNameId, lastWrit
 export { isKeptGap, keptFile, MarkedFiles, type MarkedFilesResult } from "./marked-files.ts";
 export { modelAdviceOf } from "./model-advice.ts";
 export { oncePerRead } from "./once-per-read.ts";
+export { answersOf, idAsked, isNotHere, LEAVE_AS_IS, NOT_HERE, notHereAlone, optionNamed, pickedTexts, questionText, type ShownOption, typedTexts, unknownKey } from "./question-answers.ts";
 export { keptRecordLine, listed, setUpRecord, shown } from "./record.ts";
 export { markedSkillFileText, SkillFiles, type SkillFilesSpec } from "./skill-files.ts";
 export { CHECKSUM_LINE_PREFIX, MARKERS, TmbMark, type TmbMarkSpec } from "./tmb-mark.ts";

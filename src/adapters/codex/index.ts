@@ -17,6 +17,7 @@ import { CodexRoleFiles, commandPair, interactiveCommand, roleCommand } from "./
 import { CodexRunReader } from "./run-stream.ts";
 import { sessionReadingOf, watchThread } from "./rollout.ts";
 import { sandboxChange } from "./sandbox.ts";
+import { questionForms } from "./question-form.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 
 // A role's model on this host is one Codex knows, unless a local server serves it: a pair naming another without a server is refused where it is read or written.
@@ -88,6 +89,7 @@ export class CodexAdapter implements HostAdapter {
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
 
+  readonly askInForms = questionForms;
   readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS);
   readonly roleCommand = roleCommand;
   readonly apiKey: ApiKeyRule = {
