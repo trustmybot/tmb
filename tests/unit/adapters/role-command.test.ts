@@ -29,6 +29,21 @@ const argv = (...given: Parameters<typeof command>) => command(...given).argv;
 const CLAUDE_FLAGS = ["--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "mcp__tmb"];
 
 describe("Claude Code", () => {
+  test("a role's turn limit is on its command, hosted, on a local server, on the API and when it goes on; a role with none, and a host with no such option, name none", () => {
+    const claude = adapterById("claude-code");
+    const limitOf = (words: string[]) => (words.includes("--max-turns") ? Number(words[words.indexOf("--max-turns") + 1]) : undefined);
+    for (const [name, maxTurns] of [["worker", 200], ["reviewer", 100], ["curator", 150]] as const) {
+      const role = { name, maxTurns, capabilities: ["read-files"], permissions: [] } as const;
+      const runs = [role, { ...role, model: "local", server: "http://127.0.0.1:1234" }, { ...role, billing: "api", maxUsd: 1 } as const];
+      for (const run of runs) {
+        expect(limitOf(claude.roleCommand(run, LINE, outside).argv)).toBe(maxTurns);
+        expect(limitOf(claude.resume!.command(run, "session-1", "Go on.", outside, outside).argv)).toBe(maxTurns);
+      }
+      for (const host of ["codex", "antigravity"]) expect(limitOf(adapterById(host).roleCommand(role, LINE, outside).argv)).toBeUndefined();
+    }
+    expect(limitOf(argv("claude-code", "designer", {}))).toBeUndefined();
+  });
+
   test("runs the role's agent in print mode, on its pair, with permissions that ask nothing; the prompt comes before the list of tools, which would take it", () => {
     expect(argv("claude-code", "worker", { model: "claude-sonnet-5-5", effort: "high" })).toEqual(["claude", "-p", LINE, "--agent", "worker", "--model", "claude-sonnet-5-5", "--effort", "high", ...CLAUDE_FLAGS]);
     expect(argv("claude-code", "reviewer", { model: "claude-opus-5-5", effort: "medium" }, REVIEW)).toEqual(["claude", "-p", REVIEW, "--agent", "reviewer", "--model", "claude-opus-5-5", "--effort", "medium", ...CLAUDE_FLAGS]);

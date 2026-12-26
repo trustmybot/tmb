@@ -125,7 +125,7 @@ export const settingsSetSchema: InputSchema = {
     },
     role_hosts: {
       type: "object",
-      description: "Only when the user asks: {<role>: <host id>}, the host that runs the worker, the reviewer or a created role, a host set up in the project; replaces the map. A role left out is your own subagent.",
+      description: "Only when the user asks: {<role>: <host id>}, the host that runs the worker, the reviewer, the curator or a created role, a host set up in the project; replaces the map. A role left out is your own subagent.",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     host_billing: {

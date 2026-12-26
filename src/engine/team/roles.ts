@@ -143,12 +143,11 @@ export function roleEffort(store: Store, host: string, role: string): string | u
 
 /**
  * The grants and revokes in force: those of the roles tmb ships and of the roles the project created.
- * A role tmb ships takes none while the project's own role of that name stands, as they were made for that one.
+ * A role tmb ships takes none that were made for a project's own role of its name, whether that one stands or was deleted.
  */
 export function roleChangesInForce(store: Store): RoleChange[] {
-  const own = new Set(store.namesakes().map((role) => role.name));
-  const known = new Set([...SHIPPED_ROLES, ...store.listRoles().map((role) => role.name)].filter((role) => !own.has(role)));
-  return store.listRoleChanges().filter((change) => known.has(change.role));
+  const known = new Set<string>([...SHIPPED_ROLES, ...store.listRoles().map((role) => role.name)]);
+  return store.listChangesWithoutNamesakes().filter((change) => known.has(change.role));
 }
 
 /** Why a role tmb ships does not start or change here, in one line: the project has a role of its own by that name; null when it has none. */

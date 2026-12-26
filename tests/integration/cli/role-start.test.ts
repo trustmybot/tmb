@@ -8,7 +8,7 @@ import path from "node:path";
 import { adapterById, HOST_ADAPTERS, type HostAdapter, type HostRunReader, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
 import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { RoleStarter } from "../../../src/cli/commands/role-start.ts";
-import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, writeSetting } from "../../../src/engine/index.ts";
+import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, SUBAGENT_ROLES, writeSetting } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { appendOpenTask } from "../../unit/adapters/task-fixtures.ts";
 import { git } from "../../lib/git.ts";
@@ -169,6 +169,19 @@ describe.skipIf(!POSIX)("the curator tmb ships", () => {
     expect(stderr).toContain("task.start");
     expect(existsSync(told)).toBe(false);
     expect(withStore((store) => store.pageRuns({ role: "curator", limit: 10, offset: 0 }).runs)).toEqual([]);
+  });
+});
+
+describe.skipIf(!POSIX)("a role's turn limit on Claude Code", () => {
+  test.each(["curator", "worker"])("is on the %s's command, and a run that reaches it is recorded as stopped at max_turns and fails with one line", (role) => {
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    settings({ [role]: "claude-code" });
+    const detail = "Reached maximum number of turns (150)";
+    const output = `${JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true, num_turns: 150, session_id: hostRunSession("claude-code"), errors: [detail] })}\n`;
+    const { status, stdout, stderr, seen } = onHost(HOSTS[0]!, [role, role === "worker" ? `task_id=${task}` : `agent=${role}`], { output, exitCode: 1 }, "");
+    expect({ status, stdout, stderr }).toEqual({ status: 1, stdout: "", stderr: `tmb role start: Claude Code reported: ${detail}\n` });
+    expect(seen.args[seen.args.indexOf("--max-turns") + 1]).toBe(String(SUBAGENT_ROLES.find(({ name }) => name === role)!.maxTurns));
+    withStore((store) => expect(store.pageRuns({ role, limit: 10, offset: 0 }).runs).toMatchObject([{ outcome: "stopped", stopCause: "max_turns", stopDetail: detail }]));
   });
 });
 

@@ -142,6 +142,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | Starts no role | 1 (`tmb role start` in its session is refused) |
 | Cannot edit code | 3 |
 | Keeps to the entries its instructions name | 6 only |
+| Writes an entry only once it is checked, in batches of at most 10 | 6 only |
 
 ### Consultants
 

@@ -224,6 +224,7 @@ function localSetup(
   return { env, inlineSettings, entry, disallowed, instruction };
 }
 
+const turnLimitFlags = ({ maxTurns }: RoleRun): string[] => (maxTurns === undefined ? [] : [ROLE_RUN.maxTurns, String(maxTurns)]);
 const resumeFlags = (hostSessionId: string | undefined): string[] => (hostSessionId === undefined ? [] : [ROLE_RUN.resume, hostSessionId]);
 
 function localRoleCommand(
@@ -251,6 +252,7 @@ function localRoleCommand(
     ROLE_RUN.model,
     LOCAL_RUN.model,
     ...(role.effort === undefined ? [] : [ROLE_RUN.effort, role.effort]),
+    ...turnLimitFlags(role),
     ...(workspaceOutside && projectDir !== undefined ? [ROLE_RUN.addFolder, projectDir] : []),
     ROLE_RUN.settings,
     JSON.stringify(inlineSettings),
@@ -330,6 +332,7 @@ export function interactiveCommand(
  * the command points Claude Code at that local server with a short tool list, scrubbed credentials, and
  * the role's local instruction after a blank line on the prompt. When `role.billing` is set, the run is paid by
  * the API key its starter puts in the process's environment, up to `role.maxUsd`, and takes no other sign-in.
+ * The role's turn limit goes on the command, since Claude Code does not hold an agent file's `maxTurns` for `--agent`.
  * With `parts.resumes`, `prompt` is the next turn of that session, which holds the local instruction already.
  */
 export function roleCommand(
@@ -367,6 +370,7 @@ export function roleCommand(
     ...(model === undefined ? [] : [ROLE_RUN.model, model]),
     ...(effort === undefined ? [] : [ROLE_RUN.effort, effort]),
     ...(role.maxUsd === undefined ? [] : [ROLE_RUN.maxBudget, String(role.maxUsd)]),
+    ...turnLimitFlags(role),
     ...contextFlags,
     ...ROLE_RUN.output,
     ...ROLE_RUN.permissions,

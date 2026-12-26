@@ -454,6 +454,7 @@ export class Store {
   listSettingChanges(key?: string): SettingChange[] { return this.settingChanges.listSettingChanges(key); }
   recordRoleChange(actor: Actor, change: NewRoleChange): string { return this.roleChanges.recordRoleChange(actor, change); }
   listRoleChanges(): RoleChange[] { return this.roleChanges.listRoleChanges(); }
+  listChangesWithoutNamesakes(): RoleChange[] { return this.roleChanges.listChangesWithoutNamesakes(); }
   createRole(actor: Actor, role: NewProjectRole): string { return this.projectRoles.createRole(actor, role); }
   deleteRole(actor: Actor, id: string): void { this.projectRoles.deleteRole(actor, id); }
   listRoles(): ProjectRole[] { return this.projectRoles.listRoles(); }

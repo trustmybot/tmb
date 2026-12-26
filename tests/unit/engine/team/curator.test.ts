@@ -110,4 +110,38 @@ describe("a role named curator the project created before tmb shipped one", () =
     expect(store.openRuns("curator")).toHaveLength(1);
     expect(remove).toThrow("is a role tmb ships");
   });
+
+  /** The delete as a build before tmb's curator made it: it revoked what it had granted and gave no default back. */
+  const deleteOnOlderBuild = () => {
+    store.recordRoleChange(PLANNER, { role: "curator", permission: "task.start", change: "revoke" });
+    store.deleteRole(PLANNER, store.namesakes()[0]!.id);
+  };
+  const DEFAULTS = ["code_graph.read", "code_graph.write", "record.read"];
+  const held = (): string[] => [...effectivePermissions("curator", changesInForce(store))].sort();
+
+  test("deleted by an older build, leaves tmb's curator its defaults, in its agent file too, also when it was created and deleted twice", () => {
+    deleteOnOlderBuild();
+    expect(held()).toEqual(DEFAULTS);
+    store.createRole(PLANNER, { name: "curator", purpose: "Hangs paintings.", prompt: "You hang paintings." });
+    store.recordRoleChange(PLANNER, { role: "curator", permission: "code_graph.write", change: "revoke" });
+    deleteOnOlderBuild();
+    expect(held()).toEqual(DEFAULTS);
+    expect(subagentRolesOf(store, "host-a").find(({ name }) => name === "curator")!.permissions!.toSorted() as string[]).toEqual(DEFAULTS);
+  });
+
+  for (const [build, remove] of [
+    ["an older build", deleteOnOlderBuild],
+    ["this build", () => void OPERATIONS.team_role_delete.run(store, PLANNER, { name: "curator" }, { projectDir: project })],
+  ] as const) {
+    test(`deleted by ${build}, leaves the user's later changes to tmb's curator in force`, () => {
+      remove();
+      const change = (permission: string, change: "grant" | "revoke") => OPERATIONS.team_role_permission_set.run(store, HUMAN, { for_role: "curator", permission, change }, { projectDir: project });
+      expect(change("code_graph.write", "revoke")).toMatchObject({ changed: true });
+      expect(held()).toEqual(["code_graph.read", "record.read"]);
+      expect(change("issue.note", "grant")).toMatchObject({ changed: true });
+      expect(held()).toEqual(["code_graph.read", "issue.note", "record.read"]);
+      expect(change("code_graph.write", "grant")).toMatchObject({ changed: true });
+      expect(held()).toEqual([...DEFAULTS, "issue.note"].sort());
+    });
+  }
 });

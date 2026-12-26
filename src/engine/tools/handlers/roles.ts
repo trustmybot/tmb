@@ -169,8 +169,6 @@ export function roleDelete(store: Store, actor: Actor, input: unknown, _context?
     const held = effectivePermissions(name, store.listRoleChanges());
     const granted = [...held].filter((permission) => !defaults.has(permission));
     for (const permission of granted) store.recordRoleChange(actor, { role: name, permission, change: "revoke" });
-    // tmb's own role of the name comes into force now, with its defaults whole.
-    for (const permission of namesake === null ? [] : [...defaults].filter((each) => !held.has(each))) store.recordRoleChange(actor, { role: name, permission, change: "grant" });
     store.deleteRole(actor, role.id);
     // The agent's row is kept as removed, because its runs still name it.
     const agent = store.findExtension("agent", name, null);

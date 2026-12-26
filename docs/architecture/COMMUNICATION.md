@@ -34,7 +34,7 @@ flowchart LR
 
 ## 2. Only planner sessions have an address
 
-**A planner session sends and receives messages. A worker, a reviewer or a created role does neither, whatever host it runs on.** Its work comes from the record: a task's spec, and the answers to the questions its runs asked, which count as the spec does.
+**A planner session sends and receives messages. A worker, a reviewer, the curator or a created role does neither, whatever host it runs on.** Its work comes from the record: a task's spec, and the answers to the questions its runs asked, which count as the spec does.
 
 **A role can ask, and any planner session of the project can answer.** On a host tmb can continue it on, a role that `tmb role start` runs asks its question in the record, not by a message, and ends its turn. The planner session that answers it, or continues the role with the answer, need not be the one that started it ([A role that asks a question](ADAPTERS.md#a-role-that-asks-a-question)).
 

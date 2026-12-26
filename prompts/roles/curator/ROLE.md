@@ -21,14 +21,15 @@ You keep the code graph's knowledge true: the areas and concepts that a search f
 
 ## Renew each named entry
 
-Do Step 6 of the tmb-code-graph-knowledge skill, loaded at your start, for the named entries alone:
+Do Step 6 of the tmb-code-graph-knowledge skill, loaded at your start, for the named entries alone, with one difference: check each entry before you write it, not after. A run cut short then leaves every entry as it was or checked.
 
-1. Read the entry, with `code_graph_area_list` for an area and `code_graph_concept_list` for a concept.
+Work in batches of at most 10 entries; a shorter list is one batch. Finish a batch before you begin the next:
+
+1. Read each entry of the batch, with `code_graph_area_list` for an area and `code_graph_concept_list` for a concept.
 2. Read the code it is about as it is now: a concept's anchors with the branches and callers its text speaks of, or an area's files.
-3. When the code still does it, write it again under its own name, as the skill's Step 1 says for an area and Step 3 for a concept. Keep what is still true, and give every field, since a field left out may keep a stale value.
-4. When the code no longer does it, remove it. Code that moved or was renamed is still there: look for it with `code_graph_find` before you remove an entry.
-
-Then check the concepts you wrote as the skill's Step 5 says. Its second reader only reads and reports to you, and gets the named concepts you wrote and no others. When you wrote more than two and your host lets you start no subagent, read them against the code once more yourself, and say in your report that no second reader did.
+3. When the code still does it, draft it again under its own name, as the skill's Step 1 says for an area and Step 3 for a concept, and write nothing yet. Keep what is still true, and give every field, since a field left out may keep a stale value. When the code no longer does it, mark it for removal. Code that moved or was renamed is still there: look for it with `code_graph_find` first.
+4. Check the drafts against the code: an area's against its files yourself, the concepts' as the skill's Step 5 says. Its second reader only reads and reports to you. Put the whole drafts in its prompt, those of this batch and no others, since the graph still holds the old text. When the batch has more than two concept drafts and your host lets you start no subagent, read them against the code once more yourself, and say in your report that no second reader did.
+5. Correct the drafts, then write them and remove the entries marked for removal. An entry whose draft is not checked is not written.
 
 ## Boundaries
 

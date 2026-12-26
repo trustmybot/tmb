@@ -593,7 +593,7 @@ The engine checks it.
 | `after-agent-stop` | A subagent stopped |
 | `worker-in-folder` | A worker names its task from the folder it works in |
 | `agent-tool-call` | A subagent calls a tmb tool that needs its run open, and that call reopens the run its earlier stop ended (trustmybot/tmb#736); a call that reopens nothing is not recorded |
-| `main-agent-prompt` | A main session's first prompt, which makes the session a task's worker, a feature branch's reviewer or a created role's agent when it opens with a start line (trustmybot/tmb#802); only that line, and a created role's `task_id=` line, are recorded |
+| `main-agent-prompt` | A main session's first prompt, which makes the session a task's worker, a feature branch's reviewer, the curator or a created role's agent when it opens with a start line (trustmybot/tmb#802); only that line, and a created role's `task_id=` line, are recorded |
 
 The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting. `hostAgentId` is the host's own id for the subagent, when the host gives one.
 

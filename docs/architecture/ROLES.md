@@ -112,11 +112,12 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 |---|---|
 | **Is started by its name** | [`tmb index`](../reference/README.md#renewing-areas-and-concepts) starts it for the entries that are out of date. `tmb role start curator agent=curator <instructions>` runs it in the project folder, on the host `role_hosts` or `--host` names ([ADAPTERS.md](ADAPTERS.md#a-worker-or-reviewer-on-another-host)). Its instructions are the repo and the names of the areas and concepts to renew. Its start is not gated, and its run is recorded. |
 | **Renews the named entries alone** | It does Step 6 of the [tmb-code-graph-knowledge](../../prompts/skills/tmb-code-graph-knowledge/SKILL.md) skill for them: writes each again from the current code, or removes it when the code no longer does it. It leaves every other entry alone, and writes no first areas or concepts. Its prompt sets this limit; tmb does not check the names. |
+| **Checks before it writes** | It drafts at most 10 entries, has the drafts checked against the code, writes them, and only then begins the next. A run cut short leaves each entry as it was or checked. |
 | **Holds one permission of its own** | `code_graph.write` ([PERMISSIONS.md](PERMISSIONS.md)). Starting or closing a task, changing a setting or an issue and recording a verdict are refused. So is `tmb role start` in its session: it starts no role, itself included. |
 | **Never edits files** | It has no edit tool, like the reviewer. |
 | **Reports each entry** | What it renewed, what it removed and what it left, each with why. |
 
-- **Edge case.** A project created its own role `curator` before tmb shipped this one. tmb's agent file takes its place, the old role's grants give the curator nothing, and a start is refused with one line that says to delete the old role with `team_role_delete`, and to create it again under another name when it is still needed. After the delete, tmb's curator starts.
+- **Edge case.** A project created its own role `curator` before tmb shipped this one. tmb's agent file takes its place, the old role's grants give the curator nothing, and a start is refused with one line that says to delete the old role with `team_role_delete`, and to create it again under another name when it is still needed. After the delete, by whichever version of tmb, tmb's curator starts with its default permissions: a grant or revoke made for the old role never counts for it, and one the user makes to tmb's curator does.
 
 ## Each role hands the next a ready environment
 

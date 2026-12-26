@@ -165,6 +165,14 @@ test("Claude Code: names the source of its key once its first event does, and a 
   expect(reader.end()).toMatchObject({ report: { apiKeySource: "none", status: "error_max_budget_usd" }, stop: { cause: "max_budget", detail: "Reached maximum budget ($1)" } });
 });
 
+test.each([
+  [{ is_error: true, errors: ["Reached maximum number of turns (1)"] }, "Reached maximum number of turns (1)"],
+  [{ is_error: false }, "the run reached its turn limit"],
+])("Claude Code: a run at its turn limit is failed and names that as its stop, however its result says so (%j)", (result, detail) => {
+  const reading = readingOf("claude-code", [{ type: "result", subtype: "error_max_turns", num_turns: 1, ...result }]);
+  expect(reading).toMatchObject({ report: { status: "error_max_turns", isError: true, error: detail }, stop: { cause: "max_turns", detail } });
+});
+
 test("Codex: a script's calls of tool servers are named as elsewhere, its command is no second call, a call outside one is not nested, and a failed turn names its error", () => {
   const item = (event: string, body: object) => ({ type: `item.${event}`, item: body });
   const failed = readingOf("codex", [

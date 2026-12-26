@@ -800,7 +800,7 @@ flowchart TD
 | Comment | Notes and decisions on an issue. A decision stays in force until a later one says it replaces it, within its scope; one that conflicts with an earlier decision without saying so is settled by the user, never by date |
 | Feature branch | A branch tasks are fast-forward merged into, its base, its state and its repo |
 | Task | A spec, its kind, its state, its branch, its commit and its repo |
-| Run | One worker or reviewer on one task or one review: start, end, how it ended, its cost |
+| Run | One start of a worker, the reviewer, the curator or a created agent, on a task, a review or the work its start names: start, end, how it ended, its cost |
 | Check run | The checks run on a commit, each command and its result: start and end |
 | Review | A verdict on a commit or a feature branch, a reviewer's or the planner's ruling on a panel review, or a panel reviewer's report or answer; its findings, and the run that wrote it, if any |
 | Gate decision | Each allow and deny the engine gave at a gate, and why |
@@ -866,15 +866,16 @@ Agents, the command line and the dashboard change the record only through the en
 - **Writes stay cheap.** The database takes one writer at a time, so a record at a gate is one small insert.
 - **Reads return small pieces** ([MEMORY.md](MEMORY.md#3-load-a-page-through-an-index)).
 
-## 5. A run is one start of a worker, the reviewer or a created agent
+## 5. A run is one start of a worker, the reviewer, the curator or a created agent
 
-A run opens when the gate allows a worker's or the reviewer's start. A created agent's start, and a reviewer host's session, open one with no gate. A run ends as finished or stopped.
+A run opens when the gate allows a worker's or the reviewer's start. The curator's or a created agent's start, and a reviewer host's session, open one with no gate. A run ends as finished or stopped.
 
 ```mermaid
 stateDiagram-v2
     [*] --> running: the gate allows the start
     running --> finished: a worker's task left in progress
     running --> finished: a reviewer recorded a verdict, a panel report or an answer
+    running --> finished: the agent of a run on no task and no branch ended by itself
     running --> stopped: any other end
     running --> stopped: the host failed to make the agent
     finished --> [*]
@@ -883,7 +884,7 @@ stateDiagram-v2
 
 | A run ends as | When |
 |---|---|
-| Finished | A worker's task left in progress, or a reviewer recorded a verdict, or its report or answer in a [panel](../flows/3_WORKFLOW.md#panel-review) |
+| Finished | A worker's task left in progress, or a reviewer recorded a verdict, or its report or answer in a [panel](../flows/3_WORKFLOW.md#panel-review), or the agent of a run on no task and no feature branch, such as the curator's, ended by itself |
 | Stopped | Any other end, or the host failed to make the agent |
 
 - **Example.** A reviewer gives neither a verdict nor a panel report or answer. Its run is stopped.
@@ -910,13 +911,13 @@ stateDiagram-v2
 
 **A run names its host and its effort, and says where the effort came from.** The effort is the one the host's transcript says the run ran at. Until the stop brings it, it is the one the start asked for: the start's own, else its role's on that host. One tmb filled in later is marked `backfilled`, and an unknown one stays empty. A new run of a role on a task, or on a feature branch for a branch review, whose latest earlier run there ended stopped names that run as the one it resumes (trustmybot/tmb#256).
 
-**A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`, `max_budget`, `input_required`. An abandoned task's runs are `canceled`, with the abandonment's reason as the detail; a start the host failed to make is `not_started`, with the host's words. A run whose host [tmb started itself](ADAPTERS.md#a-worker-or-reviewer-on-another-host) is `failed` when that host failed, and `stuck` when it exited well with the task still in progress or the review with no verdict, with the agent's last words as the detail. One that reached [the most it may spend](ADAPTERS.md#a-role-on-the-users-own-api-key) is `max_budget`, with the limit in the detail. A run that ended after [its role asked a question](ADAPTERS.md#a-role-that-asks-a-question) is `input_required`, with the question as the detail. A run its host resumes loses its cause, except when a later prompt follows a run that ended `input_required`: that prompt starts a run of its own. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
+**A stopped run names its cause from a fixed list when tmb knows it:** `failed`, `max_turns`, `canceled`, `escalated`, `stuck`, `not_started`, `max_budget`, `input_required`. An abandoned task's runs are `canceled`, with the abandonment's reason as the detail; a start the host failed to make is `not_started`, with the host's words. A run whose host [tmb started itself](ADAPTERS.md#a-worker-or-reviewer-on-another-host) is `failed` when that host failed, and `stuck` when it exited well with the task still in progress or the review with no verdict, with the agent's last words as the detail. One that reached [its turn limit](ADAPTERS.md#a-worker-or-reviewer-on-another-host) on Claude Code is `max_turns`. One that reached [the most it may spend](ADAPTERS.md#a-role-on-the-users-own-api-key) is `max_budget`, with the limit in the detail. A run that ended after [its role asked a question](ADAPTERS.md#a-role-that-asks-a-question) is `input_required`, with the question as the detail. A run its host resumes loses its cause, except when a later prompt follows a run that ended `input_required`: that prompt starts a run of its own. Any other stop leaves the cause empty, and a finished run never has one: the engine refuses it.
 
 **A stop says where its usage came from:** `transcript` when the cost was read from the host's transcript, `host_report` when the host reported it some other way, `not_measured` when the stop carried none. The transcript also gives the run's tool calls, per tool with the characters of their results.
 
 ### An amount is at list prices, not the bill
 
-**A cost is stored with its amount: what its tokens come to at the list API prices of [the vendor that served the model](#whose-prices-make-an-amount), in the vendor's currency, each [part](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) of a day's usage at the price in force when that part was first used.** It is never the bill. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
+**A cost is stored with its amount: what its tokens come to at the list API prices of [the vendor that served the model](#whose-prices-make-an-amount), in the vendor's currency, each [part](#5-a-run-is-one-start-of-a-worker-the-reviewer-the-curator-or-a-created-agent) of a day's usage at the price in force when that part was first used.** It is never the bill. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
 
 **Every amount of money names its source**, so that figures of different kinds are not taken for one another (trustmybot/tmb#949):
 
@@ -1818,7 +1819,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `feature_id` | TEXT | nullable | FK → `features.id`, for a branch review |  |
 | `session_id` | TEXT | nullable | FK → `sessions.id`. The session that started the run. NULL on a run older than the session record, or started where the host gave no session id |  |
 | `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped; for a run that continues a conversation with [an answer](#questions), the run that asked. NULL on a run from before version 25 |  |
-| `role` | TEXT | NOT NULL | `worker`, `reviewer` or `curator`, or a role the project created that is not deleted, checked by the engine; the planner's turns are no run ([§5](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)). The curator's or a created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any. Its stop whose prompt names a task in the record, in any state, ends its host's one open run of it on that task, or, with none there, its one open run naming no task; a stop naming no task, and a failed start, end the one run of it its host has open. With several candidates none is ended |  |
+| `role` | TEXT | NOT NULL | `worker`, `reviewer` or `curator`, or a role the project created that is not deleted, checked by the engine; the planner's turns are no run ([§5](#5-a-run-is-one-start-of-a-worker-the-reviewer-the-curator-or-a-created-agent)). The curator's or a created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any. Its stop whose prompt names a task in the record, in any state, ends its host's one open run of it on that task, or, with none there, its one open run naming no task; a stop naming no task, and a failed start, end the one run of it its host has open. With several candidates none is ended |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
 | `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` holds only what the host reported the run ran on, exactly as reported: no list of models is consulted and no id is rewritten. It is NULL when the run opens, whatever the start asked for, and set at the run's stop to the model its transcript shows did most of the work: the one with the most output tokens, the first by name on a tie. A stop with no transcript evidence (no cost, a usage source other than `transcript`, or no models) sets nothing, so a run that ended without a transcript keeps it NULL, unless its `host_report` names one; a later stop of a reopened run applies the same rule. A message Claude Code marks `<synthetic>` names no model. Before this rule a start wrote the name it asked for here. The upgrade to version 48 corrected each ended run that held `opus`, `sonnet`, `haiku` or `fable`: `model` became the one its `cost` shows did most of the work, by the same rule whatever its usage source, or NULL when the cost names no exact model. A run still open then was left for its own stop. Both NULL on a run from before version 28 |  |
 | `requested_model` | TEXT | nullable | The model the run's start asked for, such as the Agent call's `model`, often an alias such as `sonnet`. Set when the run opens and never changed; until `model` is set it alone says which model was meant, and the dashboard shows it as "asked: sonnet". NULL where the start named none, and on a run from before version 41, unless the upgrade to version 48 moved the short name its `model` held here, by an `updated` event |  |
