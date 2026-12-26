@@ -31,6 +31,7 @@ function withSessionNames(query: ListQuery, offered: readonly Offered[]): ListQu
   return { ...query, fields, narrowing: fields };
 }
 
+const LIST_HEADING = 'threads-heading';
 const NEWEST_FIRST: TableSort = { key: 'changed_at', desc: true };
 
 const NoMessages = () => (
@@ -82,10 +83,12 @@ export function MessagesView({ id }: { id: string | undefined }) {
         return (
           <div className="tmb-card grid grid-cols-[minmax(0,1fr)] md:grid-cols-[19rem_minmax(0,1fr)]" data-messages="">
             <section
-              aria-label="Threads"
+              aria-labelledby={LIST_HEADING}
+              data-scrollspy-skip=""
               data-tour="message-threads"
               className={`${id === undefined ? 'flex' : 'hidden md:flex'} z-10 flex-col gap-3 p-3 md:sticky md:top-0 md:max-h-[calc(100dvh-var(--tmb-dock-clearance))] md:self-start`}
             >
+              <h2 id={LIST_HEADING} className="text-base font-semibold text-fg">Between sessions</h2>
               <FilterBar list={named} rows={offered} searchLabel="Search messages" searchPlaceholder="Search the text of messages" />
               <div className="min-h-0 md:overflow-y-auto">
                 {threads.length === 0 ? <FilteredEmpty list={named} noun="messages" /> : <ThreadList threads={threads} openId={openId} />}
@@ -100,7 +103,7 @@ export function MessagesView({ id }: { id: string | undefined }) {
             </section>
             <div ref={pane} className={`${id === undefined ? 'hidden md:block' : ''} min-w-0 scroll-mt-4 border-(--tmb-line) p-4 md:border-l`} data-tour="open-thread">
               <div className="mb-4 md:hidden">
-                <BackButton page="messages" params={Object.fromEntries(params)} />
+                <BackButton page="broadcast" params={Object.fromEntries(params)} />
               </div>
               {openId !== undefined && <OpenThread key={openId} id={openId} />}
             </div>

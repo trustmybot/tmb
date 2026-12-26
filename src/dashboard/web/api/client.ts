@@ -418,6 +418,9 @@ export type MessageEventKind = 'claimed' | 'taken_over' | 'handed_over' | 'withd
 /** `place` orders the thread's messages and events together, by when each was recorded. */
 export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageSession; to: MessageSession | null; why: string | null };
 
+/** `hears_at` is when its host next tells it of the message: null unless that is an active notice or a request nobody has claimed. */
+export type UnreadSession = MessageSession & { hears_at: 'turn' | 'start' | null };
+
 export type ThreadMessage = {
   id: string;
   place: number;
@@ -430,7 +433,7 @@ export type ThreadMessage = {
   changed: ChangedItem | null;
   /** The sessions it went to, but for its sender, who is told only of what others do with it. */
   read_by: MessageSession[];
-  unread_by: MessageSession[];
+  unread_by: UnreadSession[];
   events: MessageEvent[];
 };
 

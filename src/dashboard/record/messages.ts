@@ -1,7 +1,7 @@
-// The reads behind the Messages page: the threads of the messages between planner sessions, and one thread as a conversation. Who read a
+// The reads behind the Broadcast page: the threads of the messages between planner sessions, and one thread as a conversation. Who read a
 // message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
-import { type ChangeFacts, changeFacts, isHolderGone, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type SessionSigns, type Store } from "../../engine/index.ts";
+import { type ChangeFacts, changeFacts, hearsAtTurns, isHolderGone, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type SessionSigns, type Store } from "../../engine/index.ts";
 import { changeSentence } from "./change-sentences.ts";
 import { type MessageSession, MessageSessions } from "./message-sessions.ts";
 
@@ -36,6 +36,9 @@ export type MessageEventKind = "claimed" | "taken_over" | "handed_over" | "withd
 /** `place` orders the thread's messages and events together, by when each was recorded. */
 export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: MessageSession | null; why: string | null };
 
+/** `hears_at` is when its host next tells it of the message: null unless that is an active notice or a request nobody has claimed. */
+export type UnreadSession = MessageSession & { hears_at: "turn" | "start" | null };
+
 export type ThreadMessage = {
   id: string;
   place: number;
@@ -48,7 +51,7 @@ export type ThreadMessage = {
   changed: ChangedItem | null;
   /** The sessions it went to, but for its sender, who is told only of what others do with it. */
   read_by: MessageSession[];
-  unread_by: MessageSession[];
+  unread_by: UnreadSession[];
   events: MessageEvent[];
 };
 
@@ -105,6 +108,12 @@ class ThreadReader {
   /** The user where the record names no session. */
   private party(id: string | null): MessageParty {
     return id === null ? THE_USER : this.session(id);
+  }
+
+  private unread(id: string, { state }: Message): UnreadSession {
+    const session = this.session(id);
+    const isWaiting = state === "active" || state === "submitted";
+    return { ...session, hears_at: !isWaiting ? null : hearsAtTurns(session.host) ? "turn" : "start" };
   }
 
   private issue(id: string): { id: string; title: string } | null {
@@ -169,15 +178,15 @@ class ThreadReader {
       thread: this.thread(messages).thread,
       messages: acts.map(({ message, sent, steps }) => {
         const readers = readersOf(this.store, message.id);
-        const [read, unread] = [readers.read, readers.unread].map((ids) => ids.filter((id) => id !== message.fromSession).map((id) => this.session(id)));
+        const [read, unread] = [readers.read, readers.unread].map((ids) => ids.filter((id) => id !== message.fromSession));
         return {
           id: message.id,
           place: recorded.indexOf(sent),
           sender: message.fromSession === null ? THE_USER : this.sessions.writerAt(message.fromSession, message.createdAt),
           at: message.createdAt,
           ...(message.aboutEvent === null ? { text: message.body!, changed: null } : this.change(message.aboutEvent)),
-          read_by: read!,
-          unread_by: unread!,
+          read_by: read!.map((id) => this.session(id)),
+          unread_by: unread!.map((id) => this.unread(id, message)),
           events: steps.map((step) => {
             const kind = eventKind(step);
             const to = kind === "handed_over" ? (step.heldBy ?? step.to) : undefined;

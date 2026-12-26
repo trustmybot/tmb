@@ -305,9 +305,9 @@ describe("every page shows its data", () => {
     await show("#/code/databases", "Databases", "No SQL tables in this project");
   });
 
-  test("messages: one line while sessions sent none, and an address of a thread the record lacks is not found", async () => {
-    await show("#/messages", "No messages yet");
-    expect(dom().document.title).toStartWith("Messages");
+  test("broadcast: one line while sessions sent none, and an address of a thread the record lacks is not found", async () => {
+    await show("#/broadcast", "No messages yet");
+    expect(dom().document.title).toStartWith("Broadcast");
     expect((await realFetch(new URL("api/messages/01M00000000000000000000000", base))).status).toBe(404);
   });
 

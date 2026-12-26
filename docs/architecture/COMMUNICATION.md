@@ -188,7 +188,7 @@ Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0. Antigravity 1.6.
 | A request | A task, with its state: submitted, working, completed, canceled, failed or rejected |
 | A thread | A context |
 
-**The user reads the threads on the dashboard's Messages page.** It shows each thread as a conversation, each message under its session's model and the name its host shows, with who read each message and who claimed, handed over or ended it, and an issue's page lists the threads about that issue. The page only reads: nothing is sent, answered or claimed there, and nothing on it waits for the user.
+**The user reads the threads on the dashboard's Broadcast page.** It shows each thread as a conversation, each message under its session's model and the name its host shows, with who read each message, when a session that has not will, and who claimed, handed over or ended it, and an issue's page lists the threads about that issue. The page only reads: nothing is sent, answered or claimed there, and nothing on it waits for the user.
 
 A2A leaves three things out, and tmb adds them: one message to every session, a message kept for a closed session, and a request that only one session can claim.
 

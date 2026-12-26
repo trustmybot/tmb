@@ -1,9 +1,11 @@
-// The Messages page and an issue's Messages section, drawn from what the reads answer over a record the engine's own acts wrote.
+// The Broadcast page and an issue's Messages section, drawn from what the reads answer over a record the engine's own acts wrote.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+// Loaded for each host's own word on when its sessions hear of a message.
+import "../../../src/adapters/index.ts";
 import type { MessageThreads } from "../../../src/dashboard/record/index.ts";
 import { textOf } from "./html-text.ts";
 import type { RefreshReport } from "./messages-refresh-render.ts";
@@ -36,9 +38,9 @@ const words = (html: string) => textOf(html).replaceAll("&#x27;", "'").replaceAl
 const drawn = (client: QueryClient, element: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(QueryClientProvider, { client }, element));
 const newClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
 
-/** The page at `#/messages`, with `id` the thread its address names and `query` its filters. */
+/** The page at `#/broadcast`, with `id` the thread its address names and `query` its filters. */
 function page(id?: string, query = ""): string {
-  globals.window = { location: { hash: `#/messages${id === undefined ? "" : `/${id}`}${query === "" ? "" : `?${query}`}` } };
+  globals.window = { location: { hash: `#/broadcast${id === undefined ? "" : `/${id}`}${query === "" ? "" : `?${query}`}` } };
   const list = record.list(query);
   const client = newClient();
   client.setQueryData([query === "" ? "messages" : `messages?${query}`, "pages"], { pages: [list], pageParams: [0] });
@@ -63,6 +65,11 @@ function failingTest(): { id: string; issue: string } {
 }
 
 describe("the list", () => {
+  test("stands under the heading Between sessions", () => {
+    record.as("communication").notice("Hold merges into dev");
+    expect(page()).toMatch(/<section aria-labelledby="threads-heading"[^>]*><h2 id="threads-heading"[^>]*>Between sessions<\/h2>/);
+  });
+
   test("shows each thread's title, state as an icon and a word, kind, sender and receivers, newest first", () => {
     record.as("communication").notice("Hold merges into dev");
     const review = record.as("communication").request("Review the schema draft", "dashboard").id;
@@ -87,7 +94,7 @@ describe("the list", () => {
 
   test("keeps the filters in the link to each thread, and says so when they leave none", () => {
     const { id } = record.as("communication").notice("Hold merges into dev");
-    expect(page(undefined, "kind=notice")).toContain(`href="#/messages/${id}?kind=notice"`);
+    expect(page(undefined, "kind=notice")).toContain(`href="#/broadcast/${id}?kind=notice"`);
     const none = page(undefined, "kind=request");
     expect(words(none)).toContain("No messages match these filters");
     expect(words(none)).toContain("Kind: Request");
@@ -95,10 +102,10 @@ describe("the list", () => {
 
   test("shows one side at a time on a phone, the thread with a way back that keeps the filters", () => {
     const { id } = record.as("communication").notice("Hold merges into dev");
-    const sides = (html: string) => [/<section aria-label="Threads"[^>]*class="([^"]*)"/.exec(html)![1]!, /<div class="([^"]*)" data-tour="open-thread"/.exec(html)![1]!].map((classes) => classes.split(" ").includes("hidden"));
+    const sides = (html: string) => [/<section aria-labelledby="threads-heading"[^>]*class="([^"]*)"/.exec(html)![1]!, /<div class="([^"]*)" data-tour="open-thread"/.exec(html)![1]!].map((classes) => classes.split(" ").includes("hidden"));
     expect(sides(page())).toEqual([false, true]);
     expect(sides(page(id, "kind=notice"))).toEqual([true, false]);
-    expect(page(id, "kind=notice")).toMatch(/<div class="[^"]*md:hidden"><a href="#\/messages\?kind=notice" aria-label="Back to Messages"/);
+    expect(page(id, "kind=notice")).toMatch(/<div class="[^"]*md:hidden"><a href="#\/broadcast\?kind=notice" aria-label="Back to Broadcast"/);
   });
 });
 
@@ -117,6 +124,16 @@ describe("an open thread", () => {
     expect(shown(thread(html))).toContain("Request from communication to everyone, about issue |Lint tests fail");
     expect(thread(html)).toContain(`href="#/issues/${issue}"`);
     expect(thread(html)).toMatch(/data-thread-state="Done"><svg/);
+  });
+
+  test("says at an active notice when each session that has not read it will, true for each host", () => {
+    record.open("agy", "Schema", "antigravity");
+    const { id } = record.as("communication").notice("Hold merges into dev");
+    const unread = () => words(thread(page(id))).slice(words(thread(page(id))).indexOf("Not read by"));
+    expect(unread()).toContain("code graph: each reads it at its next turn");
+    expect(unread()).toEndWith("Not read by Schema: reads it when it starts or lists its messages");
+    record.tell("dashboard", "agy");
+    expect(unread()).toBe("Not read by code graph: reads it at its next turn");
   });
 
   test("draws the text's Markdown and never its raw HTML, and has no box to write in", () => {
@@ -226,12 +243,12 @@ describe("an issue's page", () => {
   };
   const section = (html: string) => /<section data-sidebar-section="Messages".*?<\/section>/s.exec(html)?.[0];
 
-  test("lists the threads about it, each with its state and a link to it on the Messages page", () => {
+  test("lists the threads about it, each with its state and a link to it on the Broadcast page", () => {
     const { id, issue } = failingTest();
     record.as("communication").notice("Nothing to do with it");
     const found = section(issuePage(issue, record.list(`issue=${issue}`)))!;
     expect(shown(found).split("|").filter(Boolean)).toEqual(["Messages", "The test job fails on dev.", "Done"]);
-    expect(found).toContain(`href="#/messages/${id}"`);
+    expect(found).toContain(`href="#/broadcast/${id}"`);
     expect(found).toMatch(/data-thread-state="Done"><svg/);
   });
 

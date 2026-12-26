@@ -10,7 +10,7 @@ const OTHER_ITEM = 'border-transparent hover:bg-(--tmb-surface-hover)';
 function ThreadItem({ thread, isOpen }: { thread: MessageThread; isOpen: boolean }) {
   const others = othersIn(thread);
   return (
-    <a href={queryHref({}, `messages/${thread.id}`)} aria-current={isOpen ? 'true' : undefined} className={`${ITEM} ${isOpen ? OPEN_ITEM : OTHER_ITEM}`}>
+    <a href={queryHref({}, `broadcast/${thread.id}`)} aria-current={isOpen ? 'true' : undefined} className={`${ITEM} ${isOpen ? OPEN_ITEM : OTHER_ITEM}`}>
       <span className={`line-clamp-2 text-sm break-words ${isOpen ? 'font-semibold' : 'font-medium'}`}>{threadTitle(thread)}</span>
       <span className="mt-0.5 block text-xs text-fg-muted">
         <ThreadState thread={thread} />

@@ -3464,7 +3464,7 @@ export class RecordQueries {
     };
   }
 
-  /** The Messages page's threads, from row `offset` on. */
+  /** The Broadcast page's threads, from row `offset` on. */
   messageThreads(signs: SessionSigns, filters: MessageFilters, offset: number): MessageThreads {
     return messageThreads(this.db, this.store, signs, filters, offset);
   }

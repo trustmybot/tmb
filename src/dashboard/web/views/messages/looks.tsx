@@ -1,4 +1,4 @@
-// How the Messages page says things in words and icons: a session, a thread's state, who a thread is between, and a time.
+// How the Broadcast page says things in words and icons: a session, a thread's state, who a thread is between, and a time.
 import type { MessageSession, MessageThread } from '../../api/index.ts';
 import { capitalized, hostWords, STATUS, toneClass } from '../../shared/index.ts';
 import { firstLine } from '../../ui/index.ts';

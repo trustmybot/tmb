@@ -1,5 +1,5 @@
 import { ArrowRightIcon, CheckCircleIcon, CircleIcon, type Icon } from '@primer/octicons-react';
-import type { MessageEvent, MessageSession, MessageThreadDetail, ThreadMessage } from '../../api/index.ts';
+import type { MessageEvent, MessageSession, MessageThreadDetail, ThreadMessage, UnreadSession } from '../../api/index.ts';
 import { ENTITY_LINK, hrefFor } from '../../shared/index.ts';
 import { Markdown } from '../../ui/index.ts';
 import { lettersOf, MessageTime, sessionList, sessionName, stateLook, threadParties, ThreadState, threadTitle, writerName } from './looks.tsx';
@@ -32,12 +32,23 @@ function EventLine({ event }: { event: MessageEvent }) {
   );
 }
 
-function Readers({ icon: ReadIcon, words, sessions }: { icon: Icon; words: string; sessions: readonly MessageSession[] }) {
+const HEARS_WORDS: Record<NonNullable<UnreadSession['hears_at']>, string> = { turn: 'at its next turn', start: 'when it starts or lists its messages' };
+
+/** The sessions that have not read a message, by when each will. */
+function NotRead({ sessions }: { sessions: readonly UnreadSession[] }) {
+  return ([null, 'turn', 'start'] as const).map((moment) => {
+    const hearing = sessions.filter(({ hears_at }) => hears_at === moment);
+    const promise = moment === null ? '' : `: ${hearing.length > 1 ? 'each ' : ''}reads it ${HEARS_WORDS[moment]}`;
+    return <Readers key={moment ?? 'none'} icon={CircleIcon} words="Not read by" sessions={hearing} then={promise} />;
+  });
+}
+
+function Readers({ icon: ReadIcon, words, sessions, then = '' }: { icon: Icon; words: string; sessions: readonly MessageSession[]; then?: string }) {
   if (sessions.length === 0) return null;
   return (
     <span className="inline-flex items-start gap-1.5">
       <ReadIcon size={14} aria-hidden="true" className="mt-px shrink-0" />
-      <span className="min-w-0 break-words">{`${words} ${sessionList(sessions)}`}</span>
+      <span className="min-w-0 break-words">{`${words} ${sessionList(sessions)}${then}`}</span>
     </span>
   );
 }
@@ -68,7 +79,7 @@ function Message({ message }: { message: ThreadMessage }) {
         )}
         <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-fg-muted empty:hidden">
           <Readers icon={CheckCircleIcon} words="Read by" sessions={message.read_by} />
-          <Readers icon={CircleIcon} words="Not read by" sessions={message.unread_by} />
+          <NotRead sessions={message.unread_by} />
         </p>
       </div>
     </li>

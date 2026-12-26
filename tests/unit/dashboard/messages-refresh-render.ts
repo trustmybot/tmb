@@ -1,4 +1,4 @@
-// Draws the Messages page in a DOM of its own process at an address that names no thread, then has it read again as a live refresh does,
+// Draws the Broadcast page in a DOM of its own process at an address that names no thread, then has it read again as a live refresh does,
 // and prints what is open before and after. It takes the reads' answers as JSON on its standard input.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
@@ -22,7 +22,7 @@ async function until<T>(what: string, read: () => T | null | undefined | false):
 
 async function main(): Promise<void> {
   const { lists, details } = (await Bun.stdin.json()) as { lists: [MessageThreads, MessageThreads]; details: Record<string, MessageThreadDetail> };
-  GlobalRegistrator.register({ url: "http://127.0.0.1/#/messages" });
+  GlobalRegistrator.register({ url: "http://127.0.0.1/#/broadcast" });
   let list = lists[0];
   globalThis.fetch = (async (input: unknown) => {
     const { pathname } = new URL(String(input), "http://127.0.0.1/");

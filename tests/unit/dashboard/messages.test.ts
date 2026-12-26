@@ -1,6 +1,7 @@
-// The Messages page's reads: the threads between planner sessions with their filters, and one thread in order with what happened to
+// The Broadcast page's reads: the threads between planner sessions with their filters, and one thread in order with what happened to
 // each message, read from a record the engine's own acts wrote.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { registerNewsAtStartOnly } from "../../../src/engine/index.ts";
 import { changeFacts } from "../../lib/record.ts";
 import { changeSentence } from "../../../src/dashboard/record/change-sentences.ts";
 import { modelWords } from "../../../src/dashboard/record/message-sessions.ts";
@@ -9,6 +10,8 @@ import { MessagesRecord } from "./messages-record.ts";
 
 setDefaultTimeout(30_000);
 
+/** A host that tells its session nothing at a turn. */
+const QUIET_HOST = "host-quiet";
 const RECORD_ID = /[0-7][0-9A-HJKMNP-TV-Z]{25}/;
 
 let record: MessagesRecord;
@@ -52,6 +55,22 @@ describe("a thread", () => {
     const own = record.as("user").notice("From the user: merge now").id;
     expect(record.thread(own).sender.is_user).toBeUndefined();
     expect(record.list("session=user").rows.map((row) => row.id)).toEqual([own]);
+  });
+
+  test("says when each session that has not read an active notice will, by the engine's rule for its host, and promises nothing once it is over", () => {
+    registerNewsAtStartOnly(QUIET_HOST);
+    record.open("delta", "delta", QUIET_HOST);
+    const hears = (id: string) => record.detail(id)!.messages.map(({ unread_by }) => unread_by.map(({ address, hears_at }) => [address, hears_at]).sort());
+    const { id } = record.as("alpha").notice("Hold merges into dev");
+    expect(hears(id)).toEqual([[["beta", "turn"], ["delta", "start"], ["gamma", "turn"]]]);
+    const request = record.as("alpha").request("Who can review this?").id;
+    expect(hears(request)).toEqual([[["beta", "turn"], ["delta", "start"], ["gamma", "turn"]]]);
+    record.as("beta").claim({ message: request });
+    expect(hears(request)).toEqual([[["delta", null], ["gamma", null]]]);
+    record.as("beta").answer(request, "Reviewed");
+    expect(hears(request)).toEqual([[], [["alpha", null]]]);
+    record.as("alpha").end(id, "The build is green");
+    expect(hears(id)).toEqual([[]]);
   });
 
   test("of a request to all has its messages and what happened to them in the order they were recorded", () => {

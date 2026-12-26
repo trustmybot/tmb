@@ -553,6 +553,21 @@ describe("the skin's reported defects stay fixed", () => {
     expect(label).toMatch(/text-wrap:\s*balance/);
   });
 
+  test.each([375, 360])("in a window %ipx wide, every tab bar name fits its tile without a break inside a word", async (width) => {
+    const { TABS } = await import(path.join(WEB, "App.tsx"));
+    const rule = (selector: string) => new RegExp(`${selector} \\{[^}]*\\}`).exec(SKIN)![0];
+    const px = (css: string, property: string) => Number(new RegExp(`${property}:[^;]*?([\\d.]+)px;`).exec(css)![1]);
+    const [nav, bar, tab] = [rule("  \\.tmb-nav"), rule("  \\.tmb-tabbar"), rule("  \\.tmb-tab")];
+    const narrow = /@media \(max-width: (\d+)px\) \{\s*\.tmb-tab \{[^}]*letter-spacing: (-[\d.]+)em/.exec(SKIN)!;
+    const spacing = width <= Number(narrow[1]) ? Number(narrow[2]) : Number(/letter-spacing: (-[\d.]+)em/.exec(tab)![1]);
+    const BAR_BORDERS = 2;
+    const tile = (width - 2 * px(nav, "padding-inline") - 2 * px(bar, "padding") - BAR_BORDERS) / TABS.length;
+    const JETBRAINS_MONO_ADVANCE = 0.6;
+    const longest = Math.max(...TABS.flatMap(([, name]: readonly [string, string]) => name.split(" ")).map((word: string) => word.length));
+    expect(tab).toContain("border-block:");
+    expect(longest * px(tab, "font-size") * (JETBRAINS_MONO_ADVANCE + spacing)).toBeLessThanOrEqual(tile);
+  });
+
   test("the language swatch takes its radius from the chip", () => {
     const swatch = /\.tmb-lang-swatch \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
     expect(swatch).toMatch(/border-radius: [^;]*var\(--radius-chip\)/);

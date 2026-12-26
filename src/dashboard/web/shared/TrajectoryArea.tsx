@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CommentDiscussionIcon, GitPullRequestIcon, type Icon, IssueOpenedIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
+import { GitPullRequestIcon, type Icon, IssueOpenedIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { type NavTab, SideNav } from '../ui/index.ts';
 import { TRAJECTORY_PAGE_NAME, type TrajectoryPage } from './help-copy.ts';
 import { pageHref } from './route.ts';
@@ -8,7 +8,7 @@ import { pageHref } from './route.ts';
 export const TRAJECTORY_TAB = 'trajectory';
 export const TRAJECTORY_NAME = 'Trajectory';
 
-const PAGE_ICON: Record<TrajectoryPage, Icon> = { issues: IssueOpenedIcon, pulls: GitPullRequestIcon, tasks: TasklistIcon, runs: PlayIcon, messages: CommentDiscussionIcon };
+const PAGE_ICON: Record<TrajectoryPage, Icon> = { issues: IssueOpenedIcon, pulls: GitPullRequestIcon, tasks: TasklistIcon, runs: PlayIcon };
 
 /** The Trajectory pages in the order the side navigation lists them. */
 export const TRAJECTORY_PAGES = (Object.keys(TRAJECTORY_PAGE_NAME) as TrajectoryPage[]).map((key) => ({ key, label: TRAJECTORY_PAGE_NAME[key], icon: PAGE_ICON[key] }));
