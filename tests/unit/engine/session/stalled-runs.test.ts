@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type ActivityProbe, handleEvent } from "../../../../src/engine/index.ts";
+import { type ActivityProbe, handleEvent, PENDING_NEWS_HEADING } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { OPEN_WORK_MAX, STALLED_RUNS_MAX, stalledRunLine, stalledRuns } from "../../../../src/engine/session/index.ts";
+import { cutNote, OPEN_WORK_HEADING, OPEN_WORK_MAX, STALLED_RUNS_MAX, stalledRunLine, stalledRuns } from "../../../../src/engine/session/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -162,7 +162,7 @@ describe("the judgment of an open run", () => {
 
 describe("the planner's session start", () => {
   const told = (activity?: ActivityProbe) => handleEvent({ type: "session-start", projectDir: project, unattended: false, activity }).context;
-  const HEADING = "Open runs that may have stalled";
+  const HEADING = "May have stalled:";
 
   test("names quiet and unknown runs in the open work, never slow ones or ones under their threshold", () => {
     const quiet = open(200, "quiet");
@@ -170,8 +170,8 @@ describe("the planner's session start", () => {
     const normal = open(5, "normal");
     const unknown = open(200, null);
     const text = told((_host, { hostAgentId }) => new Date(Date.now() - (hostAgentId === "slow" ? 1 : 90) * MINUTE));
-    expect(text).toContain(`${HEADING}, oldest first (a judgment: a long build can be quiet too):`);
-    for (const run of [quiet, unknown]) expect(text).toContain(`- run ${run} (worker)`);
+    expect(text).toContain(`\n\n${HEADING}\n\n- run ${quiet} (worker); quiet, last active `);
+    expect(text).toContain(`\n- run ${unknown} (worker); unknown: its host cannot tell when it was last active`);
     for (const run of [slow, normal]) expect(text).not.toContain(run);
   });
 
@@ -182,7 +182,7 @@ describe("the planner's session start", () => {
     expect(text).toContain("- …and 2 more; run_list with state stale shows them all.");
   });
 
-  test("shrinks with the other lists to fit the budget, and the runs left out are counted", () => {
+  test("shrinks only once the open work is down to none, and the runs left out are counted", () => {
     const issues = OPEN_WORK_MAX + 3;
     const stalled = STALLED_RUNS_MAX + 2;
     for (let count = 0; count < issues; count++) store.createIssue(actor, { title: `Issue ${count}` });
@@ -192,12 +192,43 @@ describe("the planner's session start", () => {
     let text = fittedTo();
     expect(listed(text)).toEqual([20, 5]);
     // Each budget is one character short of the text before it, so the next size is the first that fits.
-    for (const [shownIssues, shownRuns] of [[10, 2], [5, 1], [2, 0], [1, 0], [0, 0]] as const) {
+    for (const [shownIssues, shownRuns] of [[10, 5], [5, 5], [2, 5], [1, 5], [0, 5], [0, 2], [0, 1], [0, 0]] as const) {
       text = fittedTo(text.length - 1);
       expect(listed(text)).toEqual([shownIssues, shownRuns]);
       expect(text).toContain(HEADING);
       expect(text).toContain(`- …and ${stalled - shownRuns} more; run_list with state stale shows them all.`);
       expect(text).not.toContain("…cut to fit");
+    }
+  });
+
+  test("when no version fits, comes once before the news and the other lists, with as many runs as fit whole", () => {
+    const issue = store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "issue", { title: "Export", state: "open", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+    store.pendingChanges.keep({ kind: "human" }, { issueId: issue, field: "title", value: "Mine", base: "Old", baseUpdatedAt: null, askedAt: new Date().toISOString(), state: "waiting", why: null, theirs: null });
+    const runs = Array.from({ length: 3 }, (_, index) => open(200 - index));
+    const lines = runs.map((run) => `- run ${run} (worker); unknown: its host cannot tell when it was last active`);
+    const fittedTo = (budget?: number) => handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget } }).context;
+    const part = (shown: number) => [HEADING, "", ...lines.slice(0, shown), ...(shown === lines.length ? [] : [`- …and ${lines.length - shown} more; run_list with state stale shows them all.`])].join("\n");
+    const isCut = (text: string) => text.includes("…cut to fit");
+
+    // The first budget under the shortest version.
+    let budget = fittedTo().length;
+    let text = "";
+    while (!isCut(text)) text = fittedTo((budget -= 100));
+    expect(text.split(HEADING)).toHaveLength(2);
+    const places = [part(3), PENDING_NEWS_HEADING, OPEN_WORK_HEADING].map((piece) => text.indexOf(piece));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+
+    // At the budget that just holds the part with `shown` runs all of them are named; one character less names fewer.
+    const before = text.slice(0, places[0]);
+    for (const shown of [3, 2, 1, 0]) {
+      // Three digits in the note, as in each of these budgets.
+      const exact = before.length + part(shown).length + cutNote(999).length;
+      expect(exact).toBeLessThan(1_000);
+      expect(fittedTo(exact)).toBe(`${before}${part(shown)}${cutNote(exact)}`);
+      const smaller = fittedTo(exact - 1);
+      if (shown === 0) expect(smaller).not.toContain(HEADING);
+      else expect(smaller).toContain(`${before}${part(shown - 1)}`);
     }
   });
 
