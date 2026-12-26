@@ -502,6 +502,46 @@ describe("a choice made while another change of the issue is being saved", () =>
     expect((await detail(id)).issue).toMatchObject({ type: null, priority: "low", assignees: ["zax"] });
   });
 
+  describe("of a list somebody else changes meanwhile", () => {
+    const holding = (title: string, assignees: string[]) => withStore((store) => store.createIssue(HUMAN, { title, body: "", assignees }));
+    const elsewhere = (id: string, assignees: string[]): NewIssueAction => ({ issueEditedElsewhere: id, fields: { assignees } });
+    const pickMona: NewIssueAction[] = [{ menu: "Assignees", pick: "MOmona" }];
+    const listsSent = (view: NewIssueView) => view.writes.map(({ body }) => body["assignees"]);
+    const timesSent = (view: NewIssueView) => new Set(view.writes.map(({ body }) => body["updated_at"])).size;
+
+    test("is saved beside what they added and removed, with one write", async () => {
+      const id = holding("Two people at once", ["zax", "gone"]);
+      const view = (await page(id, [{ wait: "gone" }, elsewhere(id, ["zax", "ann"]), ...pickMona, { wait: "Assignees saved" }])).at(-1)!;
+      expect(listsSent(view)).toEqual([["zax", "ann", "mona"]]);
+      expect((await detail(id)).issue["assignees"]).toEqual(["zax", "ann", "mona"]);
+    });
+
+    test("is worked out again over a new read when the issue changed on the way", async () => {
+      const id = holding("Changed on the way", ["zax"]);
+      const view = (await page(id, [{ wait: "ZAzax" }, { holdWrites: true }, ...pickMona, { waitForWrites: 1 }, elsewhere(id, ["ann"]), { release: "oldest" }, { waitForWrites: 2 }, { release: "oldest" }, { wait: "Assignees saved" }])).at(-1)!;
+      expect(listsSent(view)).toEqual([["zax", "mona"], ["ann", "mona"]]);
+      expect(timesSent(view)).toBe(2);
+      expect((await detail(id)).issue["assignees"]).toEqual(["ann", "mona"]);
+    });
+
+    test("is refused after three sends that each came too late, and nothing of theirs is lost", async () => {
+      const id = holding("Changed again and again", ["zax"]);
+      const late = (sends: number, assignees: string[]): NewIssueAction[] => [{ waitForWrites: sends }, elsewhere(id, assignees), { release: "oldest" }];
+      const view = (await page(id, [{ wait: "ZAzax" }, { holdWrites: true }, ...pickMona, ...late(1, ["ann"]), ...late(2, ["ben"]), ...late(3, ["cat"]), { wait: "your choice was not saved" }])).at(-1)!;
+      expect(listsSent(view)).toEqual([["zax", "mona"], ["ann", "mona"], ["ben", "mona"]]);
+      expect(timesSent(view)).toBe(3);
+      expect(view.running).toBe(0);
+      expect((await detail(id)).issue["assignees"]).toEqual(["cat"]);
+    });
+
+    test("is not sent and counts as saved when they made the same choice", async () => {
+      const id = holding("The same choice", ["zax"]);
+      const view = (await page(id, [{ wait: "ZAzax" }, elsewhere(id, ["zax", "mona"]), ...pickMona, { wait: "Assignees saved" }])).at(-1)!;
+      expect(view.writes).toEqual([]);
+      expect(view.sections["Assignees"]).toContain("MOmona");
+    });
+  });
+
   test("Close Issue waits for it, and closes the issue it left", async () => {
     const id = issueNamed("Closed meanwhile");
     const views = await page(id, [

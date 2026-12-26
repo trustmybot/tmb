@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { keepPreviousData, notifyManager, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
-import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, type IssueFieldName, issueWrites, valuesOf, valuesToSend } from './issueWrites.ts';
+import { type Choice, type ChoiceFieldName, type FieldChoice, fieldsSetBy, isListField, type IssueFieldName, issueWrites, sameValues, valuesOf, valuesToSend } from './issueWrites.ts';
 
 export type Row = Record<string, unknown>;
 
@@ -1492,11 +1492,20 @@ export interface IssueWrite {
 /** Fields as a message names them: an issue's state goes under the sidebar's word for it and its status. */
 const fieldWords = (fields: readonly string[]) => fields.map((field) => (field === 'state' ? 'status' : field)).join(', ');
 
+/** Reads the issue now, for its page too. */
+async function readIssue(client: QueryClient, id: string): Promise<IssueDetail> {
+  const detail = await getJson<IssueDetail>(issueRead(id));
+  client.setQueryData([issueRead(id)], detail);
+  return detail;
+}
+
+/** Ends once the record is read again after a write. Once the person left the issue's page nothing shows its read, and a choice still waiting is made over it. */
+const readAfterWrite = (client: QueryClient, id: string) => Promise.all([refetchRecordReads(client), client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' })]);
+
 /** Refuses an answer to a kept change that is no longer the one the person was shown, by a read made right before the answer is sent. */
 async function refuseUnseenEdits(client: QueryClient, id: string, answers: NonNullable<IssueWrite['answers']>): Promise<void> {
   if (answers.length === 0) return;
-  const detail = await getJson<IssueDetail>(issueRead(id));
-  client.setQueryData([issueRead(id)], detail);
+  const detail = await readIssue(client, id);
   const gone = answers.filter((shown) => !detail.pending.some((change) => change.id === shown.id));
   if (gone.length > 0) throw new ApiError(409, { error: 'edit_changed', message: `Your edit changed elsewhere (${fieldWords(gone.map(({ field }) => field))}), so nothing was sent. This page now shows what waits.` });
 }
@@ -1522,8 +1531,34 @@ async function sendIssueChange(client: QueryClient, id: string, action: IssueAct
     if (answer['issue']) writes.landed(now, sets, answer['issue'] as Row);
     return answer;
   } finally {
-    // Once the person left the issue's page nothing shows its read, and a choice still waiting is made over it.
-    await Promise.all([refetchRecordReads(client), client.refetchQueries({ queryKey: [issueRead(id)], type: 'inactive' })]);
+    await readAfterWrite(client, id);
+  }
+}
+
+const MOST_LIST_SENDS = 3;
+
+/**
+ * Sends what the person added to and removed from a list, over the list the record holds now: another change to it stands beside theirs.
+ * Each send takes the list and the `updated_at` from one read of its own, so an issue that moved on in between is read and sent again.
+ * Nothing is sent where the record holds the choice already, unless a kept change of the list still asks for another one.
+ */
+async function sendListChoice(client: QueryClient, id: string, field: ChoiceFieldName, choice: Choice): Promise<void> {
+  try {
+    for (let sends = 1; ; sends += 1) {
+      const { issue, pending } = await readIssue(client, id);
+      const held = valuesOf(issue, field);
+      const change = { [field]: valuesToSend(choice, field, held) };
+      if (sameValues(change[field]!, held) && !pending.some((kept) => kept.field === field)) return;
+      try {
+        const answer = await postJson(`${issueRead(id)}/edit`, { updated_at: issue['updated_at'], ...change });
+        if (answer['issue']) issueWrites(id).landed(issue, change, answer['issue'] as Row);
+        return;
+      } catch (error) {
+        if (!isStale(error) || sends === MOST_LIST_SENDS) throw error;
+      }
+    }
+  } finally {
+    await readAfterWrite(client, id);
   }
 }
 
@@ -1545,7 +1580,7 @@ export interface IssueChoices {
   choose: (field: ChoiceFieldName, values: string[], isList: boolean) => void;
 }
 
-/** The choices made in an issue's sidebar: each is taken at once and saved in its turn, over the issue as last read. `onRefused` is as for `useIssueWrite`. */
+/** The choices made in an issue's sidebar: each is taken at once and saved in its turn, a list's over what the record holds by then. `onRefused` is as for `useIssueWrite`. */
 export function useIssueChoices(issue: Row, onRefused?: (error: Error) => void): IssueChoices {
   const client = useQueryClient();
   const id = String(issue['id']);
@@ -1556,9 +1591,9 @@ export function useIssueChoices(issue: Row, onRefused?: (error: Error) => void):
   useEffect(() => () => writes.forgetOutcomes(), [writes]);
 
   const send = async (field: ChoiceFieldName, choice: Choice) => {
-    const values = valuesToSend(choice, field, valuesOf(issueLastRead(client, id) ?? issue, field));
     try {
-      await sendIssueChange(client, id, 'edit', { over: choice.over, change: { [field]: choice.isList ? values : (values[0] ?? '') } });
+      if (isListField(field)) await sendListChoice(client, id, field, choice);
+      else await sendIssueChange(client, id, 'edit', { over: choice.over, change: { [field]: choice.values[0] ?? '' } });
     } catch (error) {
       onRefused?.(error as Error);
       throw error;

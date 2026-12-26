@@ -20,11 +20,12 @@ const ONLY: Record<Side, { sign: string; words: string }> = { mine: { sign: '+',
 const FIRST_CHOICE = '[data-keep="theirs"][data-open-question]';
 const PANE = 'min-w-0 flex-1 text-sm wrap-anywhere';
 
-function TextLines({ side, lines }: { side: Side; lines: DiffLine[] }) {
+function TextLines({ side, lines, hasBase = false }: { side: Side; lines: DiffLine[]; hasBase?: boolean }) {
   const { sign, words } = ONLY[side];
   const count = lines.filter(({ only }) => only).length;
   return (
     <>
+      {hasBase && <p className="mb-1 text-xs text-fg-muted">Your version already has GitHub's other edits: only the marked lines differ.</p>}
       <p className="mb-1 text-xs text-fg-muted">
         {count === 0 ? 'No line is only here' : `${count} ${count === 1 ? 'line' : 'lines'} ${words}, marked ${sign}`}
       </p>
@@ -79,7 +80,7 @@ function useValues({ field, mine, theirs, base }: Question) {
   return useMemo(() => {
     if (field === 'body') {
       const { left, right } = diffLines(String(mine ?? ''), String(theirs ?? ''));
-      return { mine: <TextLines side="mine" lines={left} />, theirs: <TextLines side="theirs" lines={right} /> };
+      return { mine: <TextLines side="mine" lines={left} hasBase={base !== undefined} />, theirs: <TextLines side="theirs" lines={right} /> };
     }
     if (Array.isArray(mine) || Array.isArray(theirs)) {
       const [own, held] = [itemsOf(field, mine), itemsOf(field, theirs)];

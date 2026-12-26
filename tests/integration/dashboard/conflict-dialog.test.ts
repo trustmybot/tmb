@@ -109,17 +109,23 @@ describe("a conflict", () => {
     retitledOnGitHub("Theirs");
     const { views, posts } = await onPage([
       ...edit({ title: "Mine" }),
-      { shows: DIALOG },
+      { focused: "Keep GitHub's: Title" },
       { key: "Escape" },
+      { gone: DIALOG },
+      { focused: "Choose: Title" },
       { press: "[data-waiting-change=title] button" },
+      { shows: DIALOG },
       { press: "[data-dialog] button[title^=Close]" },
+      { gone: DIALOG },
       { press: "[data-waiting-change=title] button" },
+      { shows: DIALOG },
       { press: "[data-dialog-backdrop]" },
+      { gone: DIALOG },
     ]);
-    expect(views[4]).toMatchObject({ dialog: null, form: null, focus: "Choose: Title", sync: ["Conflict"], title: "Mirrored" });
-    expect(views[4]!.waiting["title"]).toMatch(/^TitleConflictsince .*Mine/);
-    expect(views[5]!.dialog!.fields["title"]).toMatchObject({ mine: "Your valueMineKeep mine", theirs: "GitHub's valueTheirsKeep GitHub's" });
-    expect([views[6]!.dialog, views[8]!.dialog]).toEqual([null, null]);
+    expect(views[6]).toMatchObject({ dialog: null, form: null, focus: "Choose: Title", sync: ["Conflict"], title: "Mirrored" });
+    expect(views[6]!.waiting["title"]).toMatch(/^TitleConflictsince .*Mine/);
+    expect(views[8]!.dialog!.fields["title"]).toMatchObject({ mine: "Your valueMineKeep mine", theirs: "GitHub's valueTheirsKeep GitHub's" });
+    expect([views[10]!.dialog, views[14]!.dialog]).toEqual([null, null]);
     expect(posts).toHaveLength(1);
     expect(remote.sent).toEqual([]);
   });
@@ -182,6 +188,24 @@ describe("a conflict", () => {
     const { text, mine } = last.dialog!.fields["body"]!;
     expect(mine).toContain("1 line only in yours, marked +");
     expect(text).not.toContain(" by ");
+  });
+
+  test("a body merged with GitHub's says that yours has GitHub's other edits, and one with no known base says nothing of it", async () => {
+    const OTHER_EDITS = "Your version already has GitHub's other edits: only the marked lines differ.";
+    onRecord((store) => store.mirror.updateMirrored(SYNCER, "issue", issueId, { body: "One\nTwo\nThree\nFour\nFive" }));
+    remote.change({ body: "One\nTwo of theirs\nThree\nFour\nFive of theirs" });
+    const merged = await onPage([...edit({ body: "One\nTwo of mine\nThree\nFour\nFive" }), { shows: DIALOG }]);
+    const { mine, theirs } = merged.last.dialog!.fields["body"]!;
+    expect(mine).toContain(OTHER_EDITS);
+    expect(mine).toContain("Five of theirs");
+    expect(theirs).not.toContain("other edits");
+    expect(merged.last.dialog!.only).toEqual(["+only in yours: Two of mine", "−only in GitHub's: Two of theirs"]);
+
+    onRecord((store) => (issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "Never read", body: "", remote: "github.com/o/r", remote_id: "I2", remote_url: "https://github.com/o/r/issues/2" })));
+    const unread = await onPage([...edit({ body: "Mine" }), { shows: DIALOG }]);
+    expect(changesLeft()[0]!.base).toBeUndefined();
+    expect(unread.last.dialog!.fields["body"]!.mine).toContain("only in yours: Mine");
+    expect(unread.last.dialog!.help).not.toContain("other edits");
   });
 
   test("labels chosen in the sidebar open it, saying what each side added, and the field says its edit is not made", async () => {
@@ -299,13 +323,20 @@ describe("a value changed elsewhere while another field is being saved", () => {
     expect(remote.issue()).toMatchObject({ title: "Mine", body: "Ann's body" });
   });
 
-  test("a label picked in the sidebar is not sent, and its field says so and shows the new labels", async () => {
-    const pickLabel: ConflictStep[] = [{ press: "[data-choice-menu=Labels] button" }, { press: "[data-choice-menu=Labels] [role=menuitemcheckbox]", text: "area/tests" }];
-    const { last, posts } = await onPage([...pickAssignee, ...pickLabel, { shows: "[data-sidebar-section=Labels]", text: "changed elsewhere" }], annChanges({ labels: [{ name: "theirs" }] }, { labels: ["theirs"] }));
-    expect(sentFields(posts)).toEqual([["edit", ["assignees"]]]);
-    expect(last.sections["Labels"]).toContain("your choice was not saved: area/tests");
-    expect(last.sections["Labels"]).toStartWith("Labelstheirs");
-  });
+  const pickLabel: ConflictStep[] = [{ press: "[data-choice-menu=Labels] button" }, { press: "[data-choice-menu=Labels] [role=menuitemcheckbox]", text: "area/tests" }];
+  for (const { title, field, steps, before, picked, there, theirs } of [
+    { title: "Labels", field: "labels", steps: pickLabel, before: pickAssignee, picked: "area/tests", there: { labels: [{ name: "theirs" }] }, theirs: "theirs" },
+    { title: "Assignees", field: "assignees", steps: pickAssignee, before: pickLabel, picked: "mona", there: { assignees: [{ login: "ann" }] }, theirs: "ann" },
+  ]) {
+    test(`${field} picked in the sidebar are saved beside those Ann added`, async () => {
+      const { last, posts } = await onPage([...before, ...steps, { shows: `[data-sidebar-section=${title}] [role=status]`, text: `${title} saved` }], annChanges(there, { [field]: [theirs] }));
+      expect(sentFields(posts).at(-1)).toEqual(["edit", [field]]);
+      expect(posts).toHaveLength(2);
+      expect(remote.sent.at(-1)).toEqual({ [field]: [theirs, picked] });
+      expect(onRecord((store) => store.getIssue(issueId)![field as "labels" | "assignees"])).toEqual([theirs, picked]);
+      expect(last).toMatchObject({ waiting: {}, alerts: [] });
+    });
+  }
 
   test("a priority picked in the sidebar is not sent, and its field says so", async () => {
     const pickPriority: ConflictStep[] = [{ press: "[data-choice-menu=Priority] button" }, { press: "[data-choice-menu=Priority] [role^=menuitem]", text: "High" }];
@@ -339,6 +370,14 @@ describe("a newer edit of the field the dialog asks about", () => {
     expect(posts.at(-1)!.body["labels"]).toEqual(["theirs", ...both]);
     expect(remote.sent).toEqual([{ labels: ["theirs", ...both] }]);
     expect(changesLeft()).toEqual([]);
+  });
+
+  test("a pick taken off again before GitHub could take it is sent, though the record holds that list, and leaves nothing waiting", async () => {
+    const slowlyOutOfReach: RemoteIssueWriter = async (...asked) => (await Bun.sleep(500), OUT_OF_REACH(...asked));
+    const { posts, last } = await onPage([{ press: "[data-choice-menu=Labels] button" }, pickLabel("area/tests"), pickLabel("area/tests"), { shows: "[data-sidebar-section=Labels] [role=status]", text: "Labels saved" }], slowlyOutOfReach);
+    expect(posts.map(({ body }) => body["labels"])).toEqual([["area/tests"], []]);
+    expect(changesLeft()).toEqual([]);
+    expect(last.waiting).toEqual({});
   });
 
   test("one from a second tab is shown before Keep mine sends it, and a choice made on another field stays", async () => {

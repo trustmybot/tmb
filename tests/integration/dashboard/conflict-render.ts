@@ -3,11 +3,12 @@
 //
 // Usage: bun conflict-render.ts <base url> <hash> '<steps as JSON>'
 // A step presses the first element of a selector, or the first with a text, types into one, presses a key where the focus is, waits for a selector to show or to be gone,
+// or for the element of a name to have the focus,
 // or edits the issue as another tab would; `unseen`, the page's poll for a changed record never answers again, so only what it asks for shows it that edit.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { otherTabEdits: Record<string, unknown>; unseen?: true };
+export type ConflictStep = { press: string; text?: string } | { type: string; text: string } | { key: string } | { shows: string; text?: string } | { gone: string } | { focused: string } | { otherTabEdits: Record<string, unknown>; unseen?: true };
 export type ConflictView = {
   /** The dialog's fields, with each side's text; null while no dialog is open. */
   dialog: { name: string; fields: Record<string, { text: string; mine: string; theirs: string }>; keepAll: string[]; only: string[]; images: number; agentQuestion: string; help: string } | null;
@@ -72,6 +73,7 @@ async function main(): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
+  const focusName = () => dom.document.activeElement?.getAttribute("aria-label") ?? text(dom.document.activeElement);
   const act = async (step: ConflictStep): Promise<void> => {
     if ("press" in step) (await until(step.press, () => all(step.press).find((el) => !el.disabled && text(el).includes(step.text ?? "")))).click();
     else if ("type" in step) {
@@ -86,6 +88,7 @@ async function main(): Promise<void> {
       const [{ token }, { issue }] = (await Promise.all(["/api/token", at].map(async (url) => (await pageFetch(url)).json()))) as [{ token: string }, { issue: { updated_at: string } }];
       await pageFetch(`${at}/edit`, { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token }, body: JSON.stringify({ updated_at: issue.updated_at, ...step.otherTabEdits }) });
     } else if ("shows" in step) await until(`${step.shows} with ${step.text ?? "any text"}`, () => all(step.shows).some((el) => text(el).includes(step.text ?? "")));
+    else if ("focused" in step) await until(`the focus on ${step.focused}`, () => focusName() === step.focused);
     else await until(`the end of ${step.gone}`, () => body.querySelector(step.gone) === null);
     await new Promise((resolve) => setTimeout(resolve, 60));
   };
@@ -102,7 +105,7 @@ async function main(): Promise<void> {
         help: text(dialog),
         images: all("img, script", dialog).length,
       },
-      focus: dom.document.activeElement?.getAttribute("aria-label") ?? text(dom.document.activeElement),
+      focus: focusName(),
       waiting: byAttribute("data-waiting-change"),
       sync: all("[data-sidebar-section=Sync] [data-sync-status]").map(text),
       title: text(body.querySelector("main h2")),

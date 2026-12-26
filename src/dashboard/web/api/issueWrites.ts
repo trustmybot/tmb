@@ -12,6 +12,10 @@ export type ChoiceFieldName = 'assignees' | 'labels' | 'type' | 'priority' | 'mi
 export type IssueFieldName = ChoiceFieldName | 'title' | 'body' | 'state';
 
 const LISTS: readonly string[] = ['assignees', 'labels'] satisfies IssueFieldName[];
+
+/** Whether a field holds a list, whose additions and removals stand beside those made elsewhere. */
+export const isListField = (field: IssueFieldName): boolean => LISTS.includes(field);
+
 const FIELD_OF: Readonly<Record<string, IssueFieldName>> = { title: 'title', body: 'body', milestone: 'milestone', labels: 'labels', assignees: 'assignees', type: 'type', priority: 'priority', state: 'state', status: 'state' };
 
 /** The fields of the issue whose value `change` sets. */
@@ -82,7 +86,7 @@ const spelling = (values: readonly string[]) => values.map((value) => value.repl
 function valueLeft(field: IssueFieldName, change: Values, after: Values): string[] {
   const held = valuesOf(after, field);
   const sent = valuesOf(change, field);
-  return field === 'state' || LISTS.includes(field) || sameValues(spelling(sent), spelling(held)) ? held : sent;
+  return field === 'state' || isListField(field) || sameValues(spelling(sent), spelling(held)) ? held : sent;
 }
 
 /** The fields a write of `change` moves: those it sets, and on a local issue the labels with a type or a priority, as the server puts the triage mark right with them. */
