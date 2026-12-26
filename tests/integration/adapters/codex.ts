@@ -24,7 +24,7 @@ function wiredCommand(hookEvent: string): string {
 /** Codex's input for a hook, as codex-cli 0.179.0 sends it; `cwd` is the session's folder. SessionEnd names no model. */
 function input(cwd: string, hookEvent: string, fields: Record<string, unknown>): string {
   const model = hookEvent === "SessionEnd" ? {} : { model: "gpt-6-luna" };
-  return JSON.stringify({ session_id: "contract", transcript_path: null, cwd, hook_event_name: hookEvent, ...model, permission_mode: "default", ...fields });
+  return JSON.stringify({ session_id: "contract", transcript_path: "/none/rollout.jsonl", cwd, hook_event_name: hookEvent, ...model, permission_mode: "default", ...fields });
 }
 
 /** The id Codex gives the contract's one subagent, its thread id. */

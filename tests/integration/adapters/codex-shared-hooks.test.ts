@@ -59,7 +59,7 @@ function withStore<T>(use: (store: Store) => T): T {
 async function deliver(event: string, fields: object): Promise<Ran[]> {
   const files = [path.join(process.env.CODEX_HOME!, "hooks.json"), path.join(project, ".codex", "hooks.json")].filter(existsSync);
   const lines = files.flatMap((file) => ((JSON.parse(readFileSync(file, "utf8")) as HooksFile).hooks[event] ?? []).flatMap((group) => group.hooks.map((hook) => hook.command)));
-  const input = JSON.stringify({ session_id: "s1", transcript_path: null, cwd: project, hook_event_name: event, model: "gpt-6-luna", permission_mode: "default", ...fields });
+  const input = JSON.stringify({ session_id: "s1", transcript_path: "/none/rollout.jsonl", cwd: project, hook_event_name: event, model: "gpt-6-luna", permission_mode: "default", ...fields });
   return Promise.all(
     lines.map(async (line) => {
       const child = Bun.spawn(process.platform === "win32" ? ["cmd", "/d", "/s", "/c", line] : ["sh", "-c", line], {
