@@ -454,12 +454,12 @@ describe("adapter setup and remove with roles", () => {
     expect(readFileSync(file, "utf8")).toBe("The Human's own.\n");
   });
 
-  test("setup with the engine's list writes the worker in a worktree of its own and the reviewer denied the file-editing tools", () => {
+  test("setup with the engine's list writes the worker in a worktree of its own and the reviewer and the curator denied the file-editing tools", () => {
     // Claude Code cuts a subagent's worktree only from a git work tree.
     expect(spawnSync("git", ["init", "-q"], { cwd: project, timeout: 10_000 }).status).toBe(0);
     const helper = writeHumanAgent("helper", "---\nname: helper\ndescription: mine\n---\n\nHelp.\n");
     adapter.setup(project, BINARY);
-    expect(readdirSync(roleFiles.dir(project)).sort()).toEqual(["helper.md", "reviewer.md", "worker.md"]);
+    expect(readdirSync(roleFiles.dir(project)).sort()).toEqual(["curator.md", "helper.md", "reviewer.md", "worker.md"]);
 
     const worker = readFileSync(roleFiles.filePath(project, "worker"), "utf8");
     const reviewer = readFileSync(roleFiles.filePath(project, "reviewer"), "utf8");
@@ -471,6 +471,11 @@ describe("adapter setup and remove with roles", () => {
     const hostTools = (text: string) => deniedIn(text).filter((name) => !name.startsWith("mcp__"));
     expect(hostTools(worker)).toEqual([]);
     expect(hostTools(reviewer)).toEqual(["Edit", "Write", "NotebookEdit"]);
+    const curator = readFileSync(roleFiles.filePath(project, "curator"), "utf8");
+    expect(hostTools(curator)).toEqual(["Edit", "Write", "NotebookEdit"]);
+    expect(curator).toContain("# You are the curator");
+    expect(curator).toContain("tmb-code-graph-knowledge");
+    expect(curator).not.toContain("isolation:");
     expect(worker).toMatch(/^isolation: "worktree"$/m);
     expect(reviewer).not.toContain("isolation");
 

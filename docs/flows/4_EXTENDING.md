@@ -2,7 +2,7 @@
 
 What a project adds to its team: skills, published extensions, created agents and consultants. This page holds every case of flows 4.1 and 4.2 in [FLOWS.md](FLOWS.md). What each agent may do once it exists is in [ROLES.md](../architecture/ROLES.md).
 
-tmb ships three roles, planner, worker and reviewer, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the rest of published extensions (trustmybot/tmb#112): registry search, tool servers and host plugins.
+tmb ships four agent roles, planner, worker, reviewer and curator, and its own skills, one folder each in [prompts/skills/](../../prompts/skills/). Project skills, created agents, consultants and one kind of published extension, a published skill from git, work as this page says. Still **Planned**: the rest of published extensions: registry search, tool servers and host plugins.
 
 ```mermaid
 flowchart LR
@@ -257,7 +257,7 @@ Acquisition must be reversible. In one transaction, an uninstall reverses each r
 ```mermaid
 flowchart TD
     A["The planner needs a role tmb does not ship"] --> B{"Name allowed?"}
-    B -- "one of tmb's own, as planner, bro, worker or reviewer" --> X["Refused"]
+    B -- "one of tmb's own, as planner, bro, worker, reviewer or curator" --> X["Refused"]
     B -- "the project already has it" --> Y["Refused: change its permissions, or delete it first"]
     B -- new --> C{"Each permission one the planner holds and may grant?"}
     C -- no --> X
@@ -268,7 +268,7 @@ flowchart TD
 ```
 
 - **Example 1.** The planner creates `designer` with a prompt and the permission `task.close`. tmb records it, the adapter writes `designer`'s agent file, and the planner starts it on a task.
-- **Example 2.** The name is planner, bro, worker or reviewer. The create is refused: a project agent with that name would shadow the workflow backbone.
+- **Example 2.** The name is planner, bro, worker, reviewer or curator. The create is refused: a project agent with that name would shadow the workflow backbone.
 - **Example 3.** The planner gives `designer` a permission it may not grant, such as `review.record`, which it holds for its ruling on a [panel review](3_WORKFLOW.md#panel-review) only. The create is refused; the user grants such a permission with `tmb role grant`.
 - **Edge case 1.** The project already has an agent file of that name that tmb did not write. Setup leaves it alone and says so ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 - **Edge case 2.** The role is deleted while skills are attached to it. Each skill loses the role from its attachments; a skill left on no role stays installed until the user removes it.
@@ -277,7 +277,7 @@ flowchart TD
 | Rule | What it means |
 |---|---|
 | **The prompt is the planner's draft** | There is no per-role template; the planner writes who the agent is, what it does, its boundaries and how it reports |
-| **A backbone role is never copied** | Attaching a skill or a published extension to the worker or the reviewer extends that role's lists; the adapter writes the result |
+| **A backbone role is never copied** | Attaching a skill or a published extension to the worker, the reviewer or the curator extends that role's lists; the adapter writes the result |
 | **The agent's files stay local** | They stay in this checkout, and the record writes them again at every setup |
 | **tmb never touches an agent file it did not write** | Setup leaves such a file alone and says so, and replaces only its own while nobody edited it |
 

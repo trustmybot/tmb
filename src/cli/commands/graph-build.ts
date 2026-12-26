@@ -1,7 +1,8 @@
 // The build of the base branches' code graphs in a process of its own (`tmb dashboard --build-graph`, in
 // no help), which prints each repo's outcome as JSON. The dashboard starts it for one repo, and `tmb init`,
 // with a flag that builds only the repos whose graph is missing or behind, for the whole project. The
-// Human has no command for it. One such process builds at a time, under the project's claim.
+// user's command for it is `tmb index`, which starts it with that flag for one repo, then renews what the
+// graph says is out of date. One such process builds at a time, under the project's claim.
 import path from "node:path";
 import { baseGraphStanding, buildClaimed, type Claim, cleanMessageOf, GraphUnusable, HandlerError, hasNoCommit, LeftToNewerReader, openProjectStore, PROJECT_DIR_NAME, projectRootOf, type Repo, repoOfRow, type Store, waitForClaim, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import type { ProjectContext } from "./config.ts";
@@ -17,7 +18,7 @@ const CURRENT = "its graph is current";
 export const BUILD_FLAG = "--build-graph";
 /** The flag beside it that builds only the graphs that are missing or behind their base branch. */
 const BEHIND_FLAG = "--behind";
-/** What `tmb init` starts the running program with, once for the whole project, to build its graphs. */
+/** What the running program is started with to build the graphs that are missing or behind: by `tmb init` once for the whole project, by `tmb index` with `--repo` for one repo. */
 export const BUILD_BEHIND_ARGS: readonly string[] = ["dashboard", BUILD_FLAG, BEHIND_FLAG];
 
 export type GraphBuildOptions = {
@@ -65,12 +66,17 @@ export async function buildGraphs(context: ProjectContext, options: GraphBuildOp
   }
 }
 
+/** The refusal of a repo name that is none of the workspace's `working` repos. */
+export function noSuchRepo(named: string, working: readonly string[]): string {
+  return `no repo ${JSON.stringify(named)} in this workspace; its repos are ${working.join(", ")}`;
+}
+
 /** The repo of a single-repo project, a workspace's working repos or the one of them `named`; or why `named` is none. */
 function reposToBuild(projectDir: string, store: Store, named: string | undefined): Repo | Repo[] | string {
   const repos = workspaceRepos(store);
   if (repos === null) return named === undefined ? repoOfRow(store, projectDir, { repo: null }) : "this project is one repo, so --repo names none";
   const working = workingRepos(repos);
-  if (named !== undefined && !working.includes(named)) return `no repo ${JSON.stringify(named)} in this workspace; its repos are ${working.join(", ")}`;
+  if (named !== undefined && !working.includes(named)) return noSuchRepo(named, working);
   return (named === undefined ? working : [named]).map((name) => repoOfRow(store, projectDir, { repo: name }));
 }
 

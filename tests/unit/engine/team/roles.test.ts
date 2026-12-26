@@ -20,8 +20,8 @@ function role(name: string) {
 }
 
 describe("subagent roles", () => {
-  test("the list holds the worker and the reviewer, named as the record and the gate name them", () => {
-    expect(SUBAGENT_ROLES.map((entry) => entry.name)).toEqual(["worker", "reviewer"]);
+  test("the list holds the worker, the reviewer and the curator, named as the record and the gate name them", () => {
+    expect(SUBAGENT_ROLES.map((entry) => entry.name)).toEqual(["worker", "reviewer", "curator"]);
     for (const entry of SUBAGENT_ROLES) expect(ROLES as readonly string[]).toContain(entry.name);
   });
 
@@ -32,6 +32,17 @@ describe("subagent roles", () => {
   test("the reviewer can read files and run commands but cannot edit files", () => {
     expect([...role("reviewer").capabilities].sort()).toEqual(["read-files", "run-commands"]);
     expect(role("reviewer").capabilities).not.toContain("edit-files");
+  });
+
+  test("the curator reads files and runs commands but edits none, and starts with the knowledge skill on the worker's model and effort", () => {
+    expect([...role("curator").capabilities].sort()).toEqual(["read-files", "run-commands"]);
+    expect(role("curator").skills).toEqual(["tmb-code-graph-knowledge"]);
+    expect([role("curator").model, role("curator").effort]).toEqual([role("worker").model, role("worker").effort]);
+  });
+
+  test("the curator's prompt keeps it to the entries its instructions name and asks why for each in its report", () => {
+    const { prompt } = role("curator");
+    for (const rule of ["agent=curator", "Those names are your whole work", "Leave every entry your prompt does not name as it is", "Write no first areas or concepts", "Renewed:", "Removed:", "Left:"]) expect(prompt).toContain(rule);
   });
 
   test("each role uses only known capabilities, and has its one-line description and its prompt from its folder in prompts/roles/, then the rules", () => {
@@ -96,6 +107,7 @@ describe("each role's own model", () => {
     expect(roles.map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
       ["worker", "model-a", "mid"],
       ["reviewer", role("reviewer").model, role("reviewer").effort],
+      ["curator", role("curator").model, role("curator").effort],
     ]);
     expect(roles[0]!.prompt).toBe(role("worker").prompt);
     expect(roles[0]!.maxTurns).toBe(role("worker").maxTurns);
@@ -116,9 +128,10 @@ describe("each role's own model", () => {
     if (!opened.ok) throw opened.error;
     try {
       writeSetting(opened.store, HUMAN, "role_models", { "host-a": { worker: { model: "model-a", effort: "low" } }, "host-b": { worker: { model: "model-b" }, reviewer: { model: "model-c" } } });
+      const CURATOR = ["curator", role("curator").model, role("curator").effort];
       const pairs = (host: string) => subagentRolesOf(opened.store, host).map((entry) => [entry.name, entry.model, entry.effort]);
-      expect(pairs("host-a")).toEqual([["worker", "model-a", "low"], ["reviewer", role("reviewer").model, role("reviewer").effort]]);
-      expect(pairs("host-b")).toEqual([["worker", "model-b", undefined], ["reviewer", "model-c", undefined]]);
+      expect(pairs("host-a")).toEqual([["worker", "model-a", "low"], ["reviewer", role("reviewer").model, role("reviewer").effort], CURATOR]);
+      expect(pairs("host-b")).toEqual([["worker", "model-b", undefined], ["reviewer", "model-c", undefined], CURATOR]);
       // A host the setting does not name keeps every role's header pair.
       expect(pairs("host-c")).toEqual(SUBAGENT_ROLES.map((entry) => [entry.name, entry.model, entry.effort]));
     } finally {
@@ -134,11 +147,12 @@ describe("each role's own model", () => {
     if (!opened.ok) throw opened.error;
     try {
       opened.store.createRole(HUMAN, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." });
-      expect(subagentRolesOf(opened.store, "host-a").map((entry) => entry.model)).toEqual([role("worker").model, role("reviewer").model, undefined]);
+      expect(subagentRolesOf(opened.store, "host-a").map((entry) => entry.model)).toEqual([role("worker").model, role("reviewer").model, role("curator").model, undefined]);
       writeSetting(opened.store, HUMAN, "role_models", { "host-a": { reviewer: { model: "model-b", effort: "low" }, designer: { model: "model-c" } } });
       expect(subagentRolesOf(opened.store, "host-a").map((entry) => [entry.name, entry.model, entry.effort])).toEqual([
         ["worker", role("worker").model, role("worker").effort],
         ["reviewer", "model-b", "low"],
+        ["curator", role("curator").model, role("curator").effort],
         ["designer", "model-c", undefined],
       ]);
     } finally {
