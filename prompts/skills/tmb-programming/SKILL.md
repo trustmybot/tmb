@@ -59,15 +59,15 @@ Before each commit, check the change against each row; a row it breaks is a chan
 ### Phase 3: After you code, before you close
 
 #### Step 5: Write the unit tests
-One unit test or more for each success criterion, beside the tests Step 2 found. When it passes, tick the criterion and keep the test's name as its proof. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path. Where a rule takes many inputs or orders, write a property-based test with the project's own library for it.
+One unit test or more for each success criterion, in the module you change, beside the tests Step 2 found. Keep what a test needs beside it: write or change a shared test helper only when tests of several modules need it, as every test that uses it runs again. When it passes, tick the criterion and keep the test's name as its proof. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path. Where a rule takes many inputs or orders, write a property-based test with the project's own library for it.
 When an existing test fails, decide which side is wrong before you touch either: a test asserting behaviour the spec changed is stale, so update it in this task; a test asserting behaviour the spec kept means your code is wrong.
 
 #### Step 6: Run the checks
 Run `<each check command from the brief>` in the brief's project folder, one by one, then Run `<the project's test command> <each test file you touched>`.
-When the change reaches code whose tests you did not touch, pick those tests from the graph, not by running them all:
+When the change reaches code of your module whose tests you did not touch, or alters what another module gets, pick those tests from the graph, not by running them all:
 Call MCP tool: `code_graph_tests_for`
 Parameters: names (the symbols or files you changed), task_id (from Step 1)
-Wait for: the tests that cover them directly or through their callers, nearest first. Run each one.
+Wait for: the tests that cover them directly or through their callers, nearest first. Run those of your module, and of another only those that use what you altered.
 A pass exits 0. Fix every failure before you close. A failure from the environment, not the code (a dependency that does not resolve, a sandbox refusal), is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
 
 #### Step 7: Commit and check the callers
