@@ -353,6 +353,6 @@ describe("a project that reads none of the remote's issues", () => {
 
 test("the three tools say where a post goes, under whose account and when", () => {
   for (const name of ["issue_create", "issue_update", "issue_note"] as const) {
-    for (const said of ["the next sync posts", "GitHub", "under the user's own account", "public at once in a public repo", "posting", "@name", "notif", "issue_get"]) expect(OPERATIONS[name].description).toContain(said);
+    for (const said of ["the next sync posts", "GitHub", "under the account gh is signed in as", "public at once in a public repo", "posting", "@name", "notif", "issue_get"]) expect(OPERATIONS[name].description).toContain(said);
   }
 });

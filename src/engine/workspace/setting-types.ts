@@ -50,7 +50,7 @@ export type SyncKindInForce = { enabled: boolean; direction: "pull" };
 export type SyncItemsInForce = SyncKindInForce & { state: SyncState; filter: SyncFilter[] };
 /** `bidirectional` lets `push` name what more is written to the remote; by itself it sends nothing more than `pull`. */
 export type IssueSyncDirection = (typeof SYNC_VALUES)["issues"]["direction"][number];
-/** What `push` sends under `bidirectional`: `fields` is the Human's change to a mirrored issue's labels, type, assignees or priority; `issues`, `notes` and `decisions` post what is written locally, under the Human's own account. */
+/** What `push` sends under `bidirectional`: `fields` is the Human's change to a mirrored issue's labels, type, assignees or priority; `issues`, `notes` and `decisions` post what is written locally, under the account gh is signed in as. */
 export type IssueSyncPush = (typeof SYNC_VALUES)["issues"]["push"][number];
 /** `named_only`: no issue comes in by itself, only one a tool names and the open parents and blockers of a held one, as under `ignore`; no key of the file says it. */
 export type SyncIssuesInForce = Omit<SyncItemsInForce, "direction"> & { direction: IssueSyncDirection; push: IssueSyncPush[]; named_only?: true };

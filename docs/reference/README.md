@@ -284,7 +284,7 @@ For more information, try 'tmb --help'.
 
 ## Report a bug in tmb
 
-When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public issue on `trustmybot/tmb`, from your own GitHub account. Nothing is ever sent by itself: you read each report whole and say what to do with it.
+When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public issue on `trustmybot/tmb`, from the account `gh` is signed in as, or from yours when you submit the bug form yourself. Nothing is ever sent by itself: you read each report whole and say what to do with it.
 
 | Command | Does |
 |---|---|

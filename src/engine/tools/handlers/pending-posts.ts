@@ -10,7 +10,7 @@ import { kindLeft, type PostKind, postRemote } from "./fields-sent.ts";
 export type Posting = { state: PendingPostState; why: string | null };
 
 /** Said of a post the call itself queued. */
-export const AT_NEXT_SYNC = "it goes to GitHub at the next sync, under the user's own account";
+export const AT_NEXT_SYNC = "it goes to GitHub at the next sync, under the account gh is signed in as";
 
 /** Said of an agent's edit of an issue that was never queued. */
 export const OLDER_ISSUE_STAYS = "it stays in tmb: it was never queued for GitHub, and an agent's edit does not publish an older issue; the user's own edit does, with its whole text";
