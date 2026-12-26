@@ -1,27 +1,29 @@
 // `tmb sync` polls every repo's remote now, on recorded answers: it passes the floor, never a live
 // claim, prints one line per repo and exits 1 only when a remote could not be read. No network.
 import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { SyncCommand, type SyncCommandOptions } from "../../../src/cli/commands/sync.ts";
+import { Updater } from "../../../src/cli/updates/updater.ts";
+import { updaterOptions } from "../../../src/cli/updates/updater-options.ts";
 import { UnknownActionError, UsageError } from "../../../src/cli/program/command.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { Ask, GhListen } from "../../../src/syncer/index.ts";
 import { withHome } from "../../lib/agy-conversation.ts";
 import { forgetAmounts, totals, writeTranscript } from "../../lib/older-usage.ts";
 import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
-import { dir, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
+import { dir, emptySyncRow, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
 
 /** Runs `tmb sync` in the test's project with the given asks; returns its exit code and its lines. */
-async function sync(options: SyncCommandOptions, args: string[] = []): Promise<{ code: number; lines: string[] }> {
+async function sync(options: SyncCommandOptions, args: string[] = [], env: NodeJS.ProcessEnv = process.env): Promise<{ code: number; lines: string[] }> {
   let out = "";
   const ports = {
-    env: process.env,
+    env,
     stdin: { isTTY: false },
     stdout: { write: (text: string) => ((out += text), true), isTTY: false },
     stderr: { write: () => true, isTTY: false },
@@ -258,6 +260,37 @@ describe("tmb sync listen", () => {
     // No row names it, as when startListener did not spawn it: it ends at its first check.
     expect(lines).toEqual(["listener 1@test started", "listener ended (claim): its claim was cleared"]);
     withStore((store) => expect(store.mirror.syncRows(REMOTE)).toEqual([]));
+  });
+
+  test("while wake_from names someone it stays as long as a session's tool server is connected", async () => {
+    const env = { ...process.env, HOME: dir, TMB_STATE_DIR: join(dir, "state"), TMB_UPDATE_FILE: join(dir, "tmb"), TMB_NO_UPDATE: "", TMB_RELEASES_URL: "http://127.0.0.1:9", TMB_RELEASES_API: "http://127.0.0.1:9" };
+    writeFileSync(env.TMB_UPDATE_FILE, "build");
+    const updater = new Updater(updaterOptions("0.0.0", false, env));
+    const host = "claude-code";
+    const connect = (id: string): void => updater.startSession(dir, process.pid, { hostSession: { host, id } });
+    set("wake_from", ["octo"]);
+    withStore((store) => store.openSession({ host, hostSessionId: "idle-one", role: "planner" }));
+    connect("idle-one");
+    const LEASE_MS = 10 * 60_000;
+    let now = new Date("2026-12-06T10:00:00.000Z");
+    // The row as a start hook leaves it.
+    withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "listener"), claimedBy: "1@test", claimUntil: new Date(now.getTime() + LEASE_MS).toISOString(), resume: String(LEASE_MS) }));
+    let renewed: string | null | undefined;
+    const twoChecks = (_ms: number, tick: () => void): (() => void) => {
+      queueMicrotask(() => {
+        now = new Date(now.getTime() + LEASE_MS);
+        tick();
+        renewed = withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === "listener")?.claimUntil);
+        // Its server is gone and another session's runs, so the first is closed, however recent its last event.
+        connect("another");
+        now = new Date(now.getTime() + LEASE_MS);
+        tick();
+      });
+      return () => undefined;
+    };
+    const { lines } = await sync({ listener: { gh: noGh, id: "1@test", every: twoChecks, now: () => now, readComments: async () => [] } }, ["listen"], env);
+    expect(renewed).toBe("2026-12-06T10:20:00.000Z");
+    expect(lines.at(-1)).toBe("listener ended (lease): its lease ran out at 2026-12-06T10:20:00.000Z");
   });
 
   test("does nothing while sync is off", async () => {

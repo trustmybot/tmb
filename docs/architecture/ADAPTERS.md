@@ -168,6 +168,7 @@ The tool server's front also writes the session into its own lease: at its start
 - **Example 1.** The user types a prompt 20 minutes into a session. The prompt's hook renews the lease, so the listener stays.
 - **Example 2.** A listener's lease ran out while the planner waited on a long run. The run's SubagentStop hook comes from an open session, so it starts a new listener. A renew only restarts a listener from a hook of an open session, and never after the listener's stream failed, such as with no gh: then only a start hook tries again.
 - **Example 3.** Two sessions are open in one project, and one ends. Its SessionEnd hook finds the other session still open, so the listener keeps running.
+- **Example 4.** [`wake_from`](CONFIG.md#wake_from) names a login, and the only session is idle for an hour, so no hook renews the lease. The listener renews it itself, by the length the last hook gave, for as long as a planner session is open ([COMMUNICATION.md](COMMUNICATION.md#the-listener-stays-while-a-comment-may-wake-a-session)). With `wake_from` unset or empty, it ends when the lease runs out.
 - **Edge case.** A host whose adapter names no listener hooks. No listener ever runs there, and the syncer polls only.
 
 ## The planner starts every subagent

@@ -650,6 +650,166 @@ describe("runListener reading comments", () => {
   });
 });
 
+describe("runListener while wake_from names someone (trustmybot/tmb#1198)", () => {
+  const MINUTE = 60_000;
+  const at = (ms: number): Date => new Date(T0.getTime() + ms);
+  const SESSION = { host: "claude-code", hostSessionId: "idle-one" };
+
+  /**
+   * A listener that a start hook gave `leaseMs`, whose comment reads and looks at the connections are counted.
+   * One planner session is in the record; `connected` says whether its tool server is running, and nothing else can tell.
+   */
+  function listenForWake(wakeFrom: string[] | null, { leaseMs = LEASE_MS, connected = true, ...options }: Partial<RunListenerOptions> & { leaseMs?: number; connected?: boolean } = {}) {
+    if (wakeFrom !== null) set("wake_from", wakeFrom);
+    withStore((store) => store.openSession({ ...SESSION, role: "planner" }));
+    startListener(dir, { leaseMs, now: () => T0, spawn: fakeSpawn().spawn, command: ["/bin/tmb"], alive: () => true });
+    const session = { connected, looks: 0 };
+    let reads = 0;
+    const listener = listen({
+      readComments: async () => (reads++, []),
+      signs: { connections: () => (session.looks++, { sessions: session.connected ? [SESSION] : [], unnamed: false, namingHosts: [SESSION.host] }) },
+      ...options,
+    });
+    const tickAt = (ms: number): void => {
+      listener.clock.set(at(ms));
+      listener.timer.tick();
+    };
+    /** Runs the check at `ms` and waits for the comment read it starts. */
+    const readsAt = async (ms: number): Promise<void> => {
+      const before = reads;
+      tickAt(ms);
+      await until(() => reads === before + 1, `the comment read at ${ms / MINUTE} minutes`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    return { ...listener, session, tickAt, readsAt };
+  }
+
+  const noStream = () => fakeGh((child) => child.on.exit(1, "not in the preview"));
+
+  test("a lease about to run out is renewed by its own length and the comments are read on, until no session is open", async () => {
+    withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+    const listener = listenForWake(["octo"]);
+    await listener.readsAt(5 * MINUTE);
+    // Nothing would end it yet, so nobody asked which sessions are open.
+    expect(listener.session.looks).toBe(0);
+    await listener.readsAt(9 * MINUTE);
+    expect(listenerRow()).toMatchObject({ claimedBy: OWN_ID, claimUntil: at(9 * MINUTE + LEASE_MS).toISOString() });
+    await listener.readsAt(15 * MINUTE);
+    // The machine slept past the lease, and no other listener took the claim.
+    await listener.readsAt(60 * MINUTE);
+    expect(listenerRow()).toMatchObject({ claimedBy: OWN_ID, claimUntil: at(60 * MINUTE + LEASE_MS).toISOString() });
+    expect(listener.gh.children).toHaveLength(1);
+    expect(listener.gh.running()).toEqual([PR(2)]);
+
+    listener.session.connected = false;
+    await listener.readsAt(69 * MINUTE);
+    listener.tickAt(70 * MINUTE);
+    expect(await listener.run).toMatchObject({ end: "lease" });
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null });
+  });
+
+  test("a hook's renew names the lease's length from then on", async () => {
+    const listener = listenForWake(["octo"]);
+    renewListener(dir, { leaseMs: 3 * MINUTE, now: () => at(MINUTE), alive: () => true });
+    listener.tickAt(3 * MINUTE);
+    expect(listenerRow()!.claimUntil).toBe(at(6 * MINUTE).toISOString());
+    listener.stop.abort();
+    await listener.run;
+  });
+
+  test("at 24 hours it subscribes afresh, a stream that failed included, and goes on in the same process", async () => {
+    withStore((store) => {
+      featureWithPullRequest(store, "feat/first", PR(2));
+      featureWithPullRequest(store, "feat/second", PR(3));
+    });
+    const listener = listenForWake(["octo"], { leaseMs: 3 * LISTENER_MAX_MS });
+    listener.gh.children[1]!.on.exit(1, "stream closed");
+    await listener.readsAt(LISTENER_MAX_MS - 5 * MINUTE);
+    expect(listener.gh.children).toHaveLength(2);
+
+    await listener.readsAt(LISTENER_MAX_MS);
+    expect(listener.gh.children.map((child) => child.killed)).toEqual([true, false, false, false]);
+    expect(listener.gh.children.slice(2).map(listener.gh.urlOf)).toEqual([PR(2), PR(3)]);
+    expect(listenerRow()).toMatchObject({ claimedBy: OWN_ID, lastError: null });
+    // The new subscriptions last 24 hours of their own.
+    await listener.readsAt(LISTENER_MAX_MS + 5 * MINUTE);
+    expect(listener.gh.children).toHaveLength(4);
+
+    listener.session.connected = false;
+    listener.tickAt(2 * LISTENER_MAX_MS);
+    expect(await listener.run).toMatchObject({ end: "max_age" });
+    expect(listener.gh.children.slice(2).every((child) => child.killed)).toBe(true);
+  });
+
+  test("with every stream failed it reads the comments on and keeps why in its row, until wake_from is emptied", async () => {
+    withStore((store) => {
+      featureWithPullRequest(store, "feat/first", PR(2));
+      featureWithPullRequest(store, "feat/second", PR(3));
+    });
+    const gh = noStream();
+    const listener = listenForWake(["octo"], { gh: gh.gh });
+    expect(gh.children).toHaveLength(2);
+    await listener.readsAt(2 * MINUTE);
+    await listener.readsAt(4 * MINUTE);
+    expect(gh.children).toHaveLength(2);
+    expect(listenerRow()).toMatchObject({ claimedBy: OWN_ID, lastError: `${PR(3)}: not in the preview` });
+
+    set("wake_from", []);
+    listener.tickAt(5 * MINUTE);
+    expect(await listener.run).toMatchObject({ end: "no_child" });
+    expect(listenerRow()).toMatchObject({ claimedBy: null, claimUntil: null, lastError: `${PR(3)}: not in the preview` });
+  });
+
+  test("a pull request opened after every stream failed gets one, and its stream is then what keeps the listener", async () => {
+    withStore((store) => featureWithPullRequest(store, "feat/first", PR(2)));
+    const listener = listenForWake(["octo"]);
+    listener.gh.children[0]!.on.exit(1, "stream closed");
+    withStore((store) => featureWithPullRequest(store, "feat/second", PR(3)));
+    listener.tickAt(MINUTE);
+    expect(listener.gh.children.map(listener.gh.urlOf)).toEqual([PR(2), PR(3)]);
+    listener.session.connected = false;
+    listener.tickAt(2 * MINUTE);
+    expect(listener.gh.children[1]!.killed).toBe(false);
+    listener.stop.abort();
+    expect(await listener.run).toMatchObject({ end: "stopped" });
+  });
+
+  test("another listener's claim still ends it, also at 24 hours", async () => {
+    const listener = listenForWake(["octo"]);
+    const other = listenerId(5555);
+    putListenerRow({ claimedBy: other, claimUntil: at(2 * LISTENER_MAX_MS).toISOString() });
+    listener.tickAt(LISTENER_MAX_MS);
+    expect(await listener.run).toMatchObject({ end: "claim" });
+    expect(listenerRow()!.claimedBy).toBe(other);
+  });
+
+  for (const [what, wakeFrom, connected] of [
+    ["wake_from unset", null, true],
+    ["wake_from empty", [], true],
+    ["no planner session open", ["octo"], false],
+  ] as const) {
+    test(`with ${what} it ends in each of the three cases`, async () => {
+      withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
+      const given = wakeFrom === null ? null : [...wakeFrom];
+
+      const leased = listenForWake(given, { connected });
+      leased.tickAt(LEASE_MS - 1);
+      expect(listenerRow()!.claimUntil).toBe(at(LEASE_MS).toISOString());
+      leased.tickAt(LEASE_MS);
+      expect(await leased.run).toMatchObject({ end: "lease" });
+
+      const old = listenForWake(given, { connected, leaseMs: 3 * LISTENER_MAX_MS });
+      old.tickAt(LISTENER_MAX_MS);
+      expect(await old.run).toMatchObject({ end: "max_age" });
+      expect(old.gh.children).toHaveLength(1);
+
+      const streamless = listenForWake(given, { connected, gh: noStream().gh });
+      expect(await streamless.run).toMatchObject({ end: "no_child" });
+      expect(listenerRow()).toMatchObject({ claimedBy: null, lastError: `${PR(2)}: not in the preview` });
+    });
+  }
+});
+
 describe("in a workspace (trustmybot/tmb#1048)", () => {
   const FOLDERS = { web: "trustmybot/tmb", api: "trustmybot/api" };
   const repos = (web: SyncSettings, api: SyncSettings) => set("repos", { web: { base_branch: "main", sync: web }, api: { base_branch: "main", sync: api } });
