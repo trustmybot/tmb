@@ -284,7 +284,7 @@ For more information, try 'tmb --help'.
 - **It never deletes without your yes**, and never touches a file tmb did not write.
 - **It runs with a broken record.** Every check that does not need the record still runs, and the ones that do say why they were skipped. A record an older tmb wrote is upgraded by the next tmb command, not by doctor.
 - **A check that fails by itself looks like tmb's own bug.** Its line says so and names `tmb feedback`, which can put that error in a report.
-- **The planner's session start names what doctor finds**, in one line: "N things need a look: `tmb doctor`". When the record names none of the repos in a folder of repos, the line says first that the push gate is off. It also names a newer code-graph this tmb refused, with the reason. It runs only the quick checks, asks git and not GitHub, and says nothing when there is nothing to say.
+- **The planner's session start names what doctor finds**, in one line: "N things need a look: `tmb doctor` (checked <time>)". The count is from the last run of the quick checks, which use git and not GitHub: a process of its own runs them after a session start, and `tmb doctor` runs them again, so what you fixed is no longer counted. What the start reads itself comes first: that the push gate is off, when the record names none of the repos in a folder of repos; that updates have failed for a day; and a newer code-graph this tmb refused, with the reason. It says nothing when there is nothing to say.
 
 ## Report a bug in tmb
 

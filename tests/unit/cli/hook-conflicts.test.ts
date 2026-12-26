@@ -6,7 +6,6 @@ import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts"
 import { logConflicts } from "../../lib/real-host.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { wireRoleHook } from "../../lib/wired-project.ts";
-import { noPoll } from "./session-sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -46,7 +45,7 @@ async function sessionStart(): Promise<string> {
     once: () => undefined,
     exit: () => undefined,
   } as unknown as ProcessPorts;
-  expect(await new HookCommand(new Runtime(ports), noPoll).run(["session-start"])).toBe(0);
+  expect(await new HookCommand(new Runtime(ports), { spawn: () => 7 }).run(["session-start"])).toBe(0);
   return JSON.parse(out).hookSpecificOutput.additionalContext as string;
 }
 

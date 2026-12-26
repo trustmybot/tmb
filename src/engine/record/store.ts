@@ -66,6 +66,7 @@ import type { UsualDuration } from "./run-durations.ts";
 import type { HostProcess, HostRunReading } from "./host-report.ts";
 import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunAsked, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage, type StartOptions } from "./runs.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
+import { StartChecksRepository } from "./start-checks.ts";
 import { SessionWorkRepository } from "./session-work.ts";
 import type { ModelUsage } from "./usage.ts";
 import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
@@ -159,6 +160,8 @@ export class Store {
   readonly extensions: ExtensionRepository;
   /** The copied price file: its rows, its exchange days and when it was read. */
   readonly prices: PriceRepository;
+  /** The checks that run after a session start: when they were last started, and what they last found. */
+  readonly startChecks: StartChecksRepository;
 
   /** Use openStore; it checks the file and its schema version first. */
   constructor(private readonly db: Database) {
@@ -193,6 +196,7 @@ export class Store {
     this.deliveries = new DeliveryRepository(this.log);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);
+    this.startChecks = new StartChecksRepository(this.log);
   }
 
   close(): void {

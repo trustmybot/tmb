@@ -1,21 +1,24 @@
-// A session start polls the project's remote before it briefs: the state's hook waits for the poll
-// only so long, answers from the record either way, and gives up a poll still running once it has
-// answered, so nothing runs on after the hook. The role's hook only reads, and other events never poll.
+// A planner's session start waits for nothing: it answers from the record, then starts one process of its
+// own that polls the remote and runs doctor's quick checks, whose count the next start says. Every process
+// and poll is a stand-in.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { HookCommand, SESSION_START_SYNC_WAIT_MS, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
+import { AfterStartCommand } from "../../../src/cli/commands/doctor/index.ts";
+import { HookCommand, type ListenerSeams } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import type { SyncOutcome } from "../../../src/syncer/index.ts";
+import { git } from "../../lib/git.ts";
 import { existingRecord, openRecord, type TestRecord } from "../../lib/record.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 import { wireRoleHook } from "../../lib/wired-project.ts";
 
 setDefaultTimeout(30_000);
 
 const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
+const AFTER = [process.execPath, "/opt/tmb/src/cli/index.ts", "after-session-start"];
+const T0 = new Date("2026-12-26T09:00:00.000Z");
+const minutesLater = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
 let record: TestRecord;
 let project: string;
-/** What happened, in order: each poll asked for, each answer written, each poll given up. */
-let steps: string[];
 
 beforeEach(() => {
   // The host's own variable would name the project this test runs in, not the one under test.
@@ -23,7 +26,6 @@ beforeEach(() => {
   record = openRecord();
   project = record.dir;
   wireRoleHook(project);
-  steps = [];
 });
 
 afterEach(() => {
@@ -32,136 +34,140 @@ afterEach(() => {
   record.close();
 });
 
-/** Runs `tmb hook <event>` in this process with the given poll; returns its exit code and what it wrote to stdout. */
-async function hook(event: string, sync: SessionStartSync, stdin = JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: project })) {
-  let out = "";
-  const write = (text: string) => {
-    out += text;
-    steps.push("answer");
-    return true;
-  };
-  const ports = {
+function runtime(stdin: string, write: (text: string) => void): Runtime {
+  return new Runtime({
     env: process.env,
     stdin: { isTTY: false },
-    stdout: { write, isTTY: false },
+    stdout: { write: (text: string) => (write(text), true), isTTY: false },
     stderr: { write: () => true, isTTY: false },
     execPath: process.execPath,
     pid: process.pid,
     ppid: process.ppid,
     platform: process.platform,
     cwd: () => project,
-    main: Bun.main,
+    main: "/opt/tmb/src/cli/index.ts",
     readStdin: async () => stdin,
     once: () => undefined,
     exit: () => undefined,
-  } as unknown as ProcessPorts;
-  // A session start on GitHub starts the session listener too; a stand-in spawns it, so no real process runs.
-  const code = await new HookCommand(new Runtime(ports), sync, { spawn: () => 4242, alive: () => true }).run([event]);
-  return { code, context: out === "" ? "" : (JSON.parse(out).hookSpecificOutput.additionalContext as string) };
+  } as unknown as ProcessPorts);
 }
 
-/** A poll that ends, or does not, within the wait; `during` runs while the hook waits for it; `outcomes` is what it did once ended. */
-function poll(ended: boolean, during: () => void = () => undefined, outcomes: SyncOutcome[] = []): SessionStartSync {
-  return async (projectDir, waitMs) => {
-    steps.push(`poll ${projectDir} ${waitMs}`);
-    during();
-    return {
-      ended: () => ended,
-      outcomes: () => (ended ? outcomes : null),
-      giveUp: () => {
-        steps.push("give up");
-        return !ended;
-      },
-    };
+type HookFields = { now?: Date; input?: Record<string, unknown>; spawn?: ListenerSeams["spawn"] };
+
+/** Runs `tmb hook <event>` in this process; returns its exit code, its context, each process it started and what it had answered at the first. */
+async function hook(event = "session-start", { now = T0, input = {}, spawn = () => 7 }: HookFields = {}) {
+  let out = "";
+  let answeredAtSpawn: string | undefined;
+  const spawned: (readonly string[])[] = [];
+  const seams: ListenerSeams = {
+    now: () => now,
+    alive: () => true,
+    spawn: (command, options) => {
+      answeredAtSpawn ??= out;
+      spawned.push(command);
+      return spawn(command, options);
+    },
   };
+  const stdin = JSON.stringify({ hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: project, ...input });
+  const code = await new HookCommand(runtime(stdin, (text) => (out += text)), seams).run([event]);
+  return { code, spawned, answered: out !== "" && answeredAtSpawn === out, context: out === "" ? "" : (JSON.parse(out).hookSpecificOutput.additionalContext as string) };
 }
 
-function createIssue(title: string): void {
-  const opened = existingRecord(project);
-  opened.store.createIssue(PLANNER, { title });
-  opened.close();
-}
+/** Runs what a start's process runs, with `poll` for the remote. */
+const afterStart = (poll: (projectDir: string) => Promise<unknown> = async () => []) => new AfterStartCommand(runtime("", () => undefined), poll).run([]);
 
-test("the state's hook polls the session's project first, and briefs with what the poll brought in", async () => {
-  const { code, context } = await hook("session-start", poll(true, () => createIssue("Opened on the remote")));
-  expect(code).toBe(0);
-  expect(context).toContain("Opened on the remote");
-  expect(steps).toEqual([`poll ${project} ${SESSION_START_SYNC_WAIT_MS}`, "answer", "give up"]);
-});
+const createIssue = (title: string) => record.store.createIssue(PLANNER, { title });
 
-test("a poll still running at the wait is given up after the brief from the record as it is", async () => {
+test("a session start whose poll never ends still answers, and only then starts the one process that polls", async () => {
   createIssue("Already in the record");
-  const { code, context } = await hook("session-start", poll(false));
-  expect(code).toBe(0);
-  expect(context).toContain("Already in the record");
-  expect(steps).toEqual([`poll ${project} ${SESSION_START_SYNC_WAIT_MS}`, "answer", "give up"]);
+  let polled = 0;
+  const neverEnds = () => (polled++, new Promise<never>(() => {}));
+  const started = await hook("session-start", { spawn: () => (void afterStart(neverEnds), 7) });
+  expect(started).toMatchObject({ code: 0, answered: true, spawned: [AFTER] });
+  expect(started.context).toContain("Already in the record");
+  await Bun.sleep(0);
+  expect(polled).toBe(1);
 });
 
-test("a poll that cannot start never fails the session start", async () => {
-  createIssue("Already in the record");
-  const { code, context } = await hook("session-start", async () => {
-    throw new Error("no syncer");
-  });
-  expect(code).toBe(0);
-  expect(context).toContain("Already in the record");
+test("a start close behind starts none, and one two minutes later does", async () => {
+  expect((await hook()).spawned).toEqual([AFTER]);
+  expect((await hook("session-start", { now: minutesLater(1), input: { session_id: "s2" } })).spawned).toEqual([]);
+  expect((await hook("session-start", { now: minutesLater(2) })).spawned).toEqual([AFTER]);
 });
 
-test("the role's hook only reads, and no other event polls", async () => {
-  expect((await hook("session-start-role", poll(true))).context).not.toBe("");
-  await hook("user-prompt-submit", poll(true), JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: project }));
-  await hook("session-end", poll(true), JSON.stringify({ hook_event_name: "SessionEnd", cwd: project }));
-  expect(steps.filter((step) => step !== "answer")).toEqual([]);
+test("one that cannot start changes neither the answer nor the exit code, and holds the next start's back no longer", async () => {
+  const thrown = await hook("session-start", { spawn: () => { throw new Error("spawn exploded"); } });
+  expect(thrown).toMatchObject({ code: 0, answered: true, spawned: [AFTER] });
+  expect((await hook("session-start", { spawn: () => null })).spawned).toEqual([AFTER]);
+  expect((await hook()).spawned).toEqual([AFTER]);
+});
+
+test("the role's hook and every other event start none", async () => {
+  expect((await hook("session-start-role")).context).not.toBe("");
+  const others = [await hook("session-start-role"), await hook("user-prompt-submit", { input: { hook_event_name: "UserPromptSubmit" } }), await hook("session-end", { input: { hook_event_name: "SessionEnd" } })];
+  expect(others.flatMap(({ spawned }) => spawned)).toEqual([]);
+});
+
+test("the start runs no check, and the next one says what the process found, with its time", async () => {
+  // An unattended kind of work doctor counts: a task in progress that no run is on.
+  record.store.appendTask(PLANNER, { issueId: createIssue("An issue"), title: "Nobody runs it", state: "in_progress", kind: "code" });
+  expect((await hook()).context).not.toContain("a look: ");
+  const order: string[] = [];
+  expect(await afterStart(async (projectDir) => void order.push(projectDir, String(record.store.startChecks.state().found)))).toBe(0);
+  // Polled first, so the checks read what it brought.
+  expect(order).toEqual([project, "null"]);
+  const { at, things } = record.store.startChecks.state().found!;
+  expect(things).toBeGreaterThan(0);
+  expect((await hook()).context).toMatch(new RegExp(`${things} things? needs? a look: \`\\S+ doctor\` \\(checked ${at}\\)`));
+});
+
+test("a poll that throws still leaves the checks to run", async () => {
+  expect(await afterStart(() => Promise.reject(new Error("no syncer")))).toBe(0);
+  expect(record.store.startChecks.state().found).not.toBeNull();
+});
+
+test("the session that started, and one opened meanwhile, are not counted as left open", async () => {
+  await afterStart();
+  const before = record.store.startChecks.state().found!.things;
+  await hook("session-start", { now: new Date(Date.now() - 1_000) });
+  expect(record.store.startChecks.state().startingSession).toBe(record.store.sessionOf("claude-code", "s1")!.id);
+  record.store.openSession({ host: "claude-code", hostSessionId: "s2", role: "planner" });
+  await afterStart();
+  expect(record.store.startChecks.state().found!.things).toBe(before);
 });
 
 const REMOTE = "github.com/trustmybot/tmb";
 const UNREAD = "The remote could not be read";
+const LISTS = ["issues", "comments", "review_comments", "pull_requests", "milestones", "releases", "tags"];
 
-function syncedAt(at: string): void {
-  record.putSyncRow(REMOTE, "issues", { syncedAt: at });
+/** Gives the project a GitHub origin whose last poll kept `lastError` on every list. */
+function lastPoll(lastError: string | null, syncedAt: string | null = null): void {
+  git(project, "init", "-q");
+  git(project, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git");
+  for (const list of LISTS) record.putSyncRow(REMOTE, list, { lastError, syncedAt, claimUntil: "2026-12-26T08:02:00.000Z" });
 }
 
-test("a poll that could not reach the remote adds one line naming the reason and the last sync", async () => {
-  syncedAt("2026-11-29T08:00:00.000Z");
-  const noNetwork: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_network", why: "could not reach api.github.com" };
-  const { code, context } = await hook("session-start", poll(true, () => undefined, [noNetwork]));
-  expect(code).toBe(0);
-  const lines = context.split("\n").filter((line) => line.includes(UNREAD));
-  expect(lines).toHaveLength(1);
-  expect(lines[0]).toContain("no_network: could not reach api.github.com");
-  expect(lines[0]).toContain("last synced 2026-11-29T08:00:00.000Z");
-});
+const unreadLines = async () => (await hook()).context.split("\n").filter((line) => line.includes(UNREAD));
 
-test("the session listener's start is not the last sync in the unread-remote line", async () => {
-  syncedAt("2026-11-29T08:00:00.000Z");
-  // The session listener's own row.
+test("a last poll that could not reach the remote adds one line naming the reason and the last sync, not the listener's start", async () => {
+  lastPoll("no_network: could not reach api.github.com", "2026-11-29T08:00:00.000Z");
   record.putSyncRow(REMOTE, "listener", { syncedAt: "2026-11-30T09:00:00.000Z" });
-  const noNetwork: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_network", why: "offline" };
-  const { context } = await hook("session-start", poll(true, () => undefined, [noNetwork]));
-  expect(context).toContain("last synced 2026-11-29T08:00:00.000Z");
-  expect(context).not.toContain("2026-11-30T09:00:00.000Z");
-});
-
-test("a poll that ended as failed adds its line too", async () => {
-  const failed: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "failed", why: "the remote answered nonsense" };
-  const { code, context } = await hook("session-start", poll(true, () => undefined, [failed]));
-  expect(code).toBe(0);
-  expect(context).toContain(`${UNREAD}, so this brief is from the record as it is: ${REMOTE} (failed: the remote answered nonsense; never synced).`);
+  expect(await unreadLines()).toEqual([`${UNREAD} at the last try, so this brief is from the record as it is: ${REMOTE} (no_network: could not reach api.github.com; last synced 2026-11-29T08:00:00.000Z).`]);
 });
 
 test("a remote never synced is said to be never synced", async () => {
-  const noSignIn: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_sign_in", why: "gh is not signed in" };
-  const { context } = await hook("session-start", poll(true, () => undefined, [noSignIn]));
-  expect(context).toContain(`${UNREAD}, so this brief is from the record as it is: ${REMOTE} (no_sign_in: gh is not signed in; never synced).`);
+  lastPoll("no_sign_in: gh is not signed in");
+  expect(await unreadLines()).toEqual([expect.stringContaining(`${REMOTE} (no_sign_in: gh is not signed in; never synced).`)]);
 });
 
-test("a poll that read, was held, is off, met an origin not on GitHub or did not end adds no line", async () => {
-  const outcomes: SyncOutcome[][] = [
-    [{ repo: ".", remote: REMOTE, ok: true, changed: true, count: { created: 1, updated: 0, skipped: 0 }, incomplete: [], fullPass: false }],
-    [{ repo: ".", remote: REMOTE, ok: false, cannot: "held", why: "claimed until later", until: "2026-11-30T00:02:00.000Z" }],
-    [{ repo: ".", remote: null, ok: false, cannot: "off", why: "sync is off" }],
-    [{ repo: ".", remote: null, ok: false, cannot: "not_github", why: "origin names no GitHub repository" }],
-  ];
-  for (const done of outcomes) expect((await hook("session-start", poll(true, () => undefined, done))).context).not.toContain(UNREAD);
-  const noNetwork: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_network", why: "offline" };
-  expect((await hook("session-start", poll(false, () => undefined, [noNetwork]))).context).not.toContain(UNREAD);
+test("a last poll that read, sync turned off or no GitHub origin adds no line", async () => {
+  expect(await unreadLines()).toEqual([]);
+  lastPoll(null, "2026-12-26T08:00:00.000Z");
+  expect(await unreadLines()).toEqual([]);
+  for (const list of LISTS) record.putSyncRow(REMOTE, list, { lastError: "no_network: offline" });
+  expect(await unreadLines()).toHaveLength(1);
+  const opened = existingRecord(project);
+  opened.set("sync", SYNC_OFF);
+  opened.close();
+  expect(await unreadLines()).toEqual([]);
 });

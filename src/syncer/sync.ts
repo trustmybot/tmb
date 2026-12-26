@@ -68,7 +68,7 @@ const FULL_PASS_LISTS: readonly ListName[] = ["issues", "pull_requests", "milest
  * list, but where a failed fetch's error is kept, so tmb doctor shows it.
  */
 export const FETCH_ROW = "fetch";
-/** How long the fetch after a merge may run before git is stopped: short, so a session start or a trigger never waits long on it. */
+/** How long the fetch after a merge may run before git is stopped: short, so a trigger never waits long on it. */
 export const FETCH_TIMEOUT_MS = 15_000;
 /**
  * The sync_state row of what was in force at the last poll: not a list, but the `sync` values and
@@ -516,9 +516,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   } catch (error) {
     lastError = `failed: ${error instanceof Error ? error.message : String(error)}`;
   }
-  // The folded lists are kept before any ask after the fold, so a poll given up during it keeps
-  // them. The claim is held through that ask: no other poll overlaps it, and a poll given up during
-  // it gives the claim back with no floor left, so the next read polls at once.
+  // The folded lists are kept before any ask after the fold, so a poll whose process ends during it
+  // keeps them. The claim is held through that ask, so no other poll overlaps it; one left behind runs out by itself.
   const lookupHeld = lookupRefused !== null && lookupRefused.waitUntil !== null;
   keepLists(store, remote, byList, lists, subset && folder.count.skipped > 0, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
@@ -610,7 +609,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     if (!lookupHeld && !waiting()) await followLists(store, remote, repo, ask, clock(), sync.labels.enabled, wider.labels);
     // After the settings row kept the teams this poll counted, so a team read now is a change to the next poll.
     if (!lookupHeld && !waiting()) await followTeams(store, remote, repo, ask, clock(), settings);
-    // Last, since many unread logs can outlast a session start: a poll given up here has done all the rest.
+    // Last, since many unread logs can take long: a poll given up here has done all the rest.
     if (pulls) await askFailures({ store, repo, ask, clock });
   } catch (error) {
     const failed = `failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -620,7 +619,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // The claim is given back, and its end stays as the floor.
   for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
   // A lookup refused with no wait leaves the poll ok: the remote was read and the full pass is
-  // recorded, so the session start must not say it was unread; the refusal stays in lastError.
+  // recorded, so the session start must not say it was unread (unreadReason); the refusal stays in lastError.
   if (lookupHeld && lookupRefused !== null) return { repo: path, remote, ok: false, cannot: lookupRefused.cannot, why: lookupRefused.why };
   return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass, ...(posted === 0 ? {} : { posted }), ...(postedComments === 0 ? {} : { postedComments }) };
 }
@@ -892,6 +891,18 @@ function keepLists(
 }
 
 /**
+ * Why the last poll could not read the remote, from the rows of the `lists` it polls, as `<reason>: <text>`; null when
+ * it read them. A poll that read them and was then refused one ask keeps that error too, but its lists were
+ * synced no earlier than the floor it left began. One list's own read, such as the listener's, is no poll.
+ */
+export function unreadReason(rows: readonly SyncRow[], lists: readonly ListName[]): string | null {
+  const polled = lists.map((list) => rows.find((row) => row.list === list));
+  const unread = (row: SyncRow | undefined): boolean =>
+    row !== undefined && row.lastError !== null && (row.syncedAt === null || row.claimUntil === null || Date.parse(row.syncedAt) < Date.parse(row.claimUntil) - FLOOR_MS);
+  return polled.length > 0 && polled.every(unread) ? polled[0]!.lastError : null;
+}
+
+/**
  * Keeps what the batched ask missed, with its error and wait, on its own sync_state row, so a
  * failed or held ask never undoes the fold and the next read asks again. An id the remote rejected
  * even alone is not kept: its error names it. An item the row holds that this poll did not ask
@@ -991,61 +1002,5 @@ export function syncTrigger(options: SyncOptions = {}): (projectDir: string) => 
         running = null;
       });
     return running;
-  };
-}
-
-/** A poll a short-lived process waited for: whether it has ended, and how to give it up. */
-export type BriefSync = {
-  /** True once the poll ended, whatever it found. */
-  readonly ended: () => boolean;
-  /** What the poll did for each repo once it ended; null while it runs or when it failed to start. */
-  readonly outcomes: () => readonly SyncOutcome[] | null;
-  /**
-   * Gives up a poll that has not ended: stops its ask of the remote and gives its claim back, so
-   * the next trigger polls at once. Returns false, and does nothing, when the poll had ended. Never throws.
-   */
-  readonly giveUp: () => boolean;
-};
-
-/**
- * One poll for a process that ends soon, such as a hook: under the same floor and claim as any
- * other, waited for `waitMs` at most. The caller gives up one still running before it ends itself,
- * so nothing runs on after it. Never throws.
- */
-export async function syncBriefly(projectDir: string, waitMs: number, options: SyncOptions = {}): Promise<BriefSync> {
-  const stop = new AbortController();
-  const by = options.by ?? `${process.pid}@${os.hostname()}`;
-  let ended = false;
-  let outcomes: SyncOutcome[] | null = null;
-  const poll = syncProject(projectDir, { askFor: (repoDir) => askThroughGh(repoDir, stop.signal), ...options, by }).then(
-    (done) => {
-      outcomes = done;
-      ended = true;
-    },
-    () => void (ended = true),
-  );
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([poll, new Promise<void>((resolve) => void (timer = setTimeout(resolve, waitMs)))]);
-  clearTimeout(timer);
-  return {
-    ended: () => ended,
-    outcomes: () => outcomes,
-    giveUp: () => {
-      if (ended) return false;
-      stop.abort();
-      try {
-        const opened = openProjectStore(projectDir, { create: false });
-        if (opened.ok) {
-          try {
-            opened.store.mirror.releaseClaims(by);
-          } finally {
-            opened.store.close();
-          }
-        }
-      } catch {
-        // A claim left behind runs out by itself.
-      }
-      return true;
-    },
   };
 }

@@ -24,7 +24,7 @@ import {
   stopListener,
   type SyncOutcome,
 } from "../../../src/syncer/index.ts";
-import { changes, dir, graphqlStandIn, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, set } from "./sync-fixtures.ts";
+import { changes, dir, graphqlStandIn, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, endClaims, set } from "./sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 import { syncRowOf } from "../../lib/record.ts";
 
@@ -314,7 +314,7 @@ describe("runListener", () => {
     withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "details"), waitUntil: wait }));
     // A poll just ran: its floor holds the lists, and an event still asks.
     withStore((store) => store.mirror.claim(REMOTE, ["issues"], "poll", new Date(T0.getTime() + 120_000).toISOString(), T0.toISOString(), false));
-    withStore((store) => store.mirror.releaseClaims("poll"));
+    endClaims("poll");
     const listener = listen({ answers: [["pulls/2", () => pullAnswer(2, "open")]] });
     listener.gh.children[0]!.on.event("{}");
     await until(() => listener.logs.some((line) => line.includes("asked, open")), "the ask");

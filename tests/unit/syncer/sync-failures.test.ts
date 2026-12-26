@@ -5,12 +5,12 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { NewFailedCheck } from "../../../src/engine/index.ts";
-import { type Answer, type Ask, foldPullRequest, keepRemoteLists, keptRemoteLists, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
+import { type Answer, type Ask, foldPullRequest, keepRemoteLists, keptRemoteLists, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ROW } from "../../../src/syncer/failed-checks.ts";
 import { askFailures, failedTestsIn, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, FAILURES_ASKS_MAX, FAILURES_ROW } from "../../../src/syncer/failures.ts";
 import { jobLogPath } from "../../../src/syncer/github.ts";
 import { askThroughGh, ghArgs } from "../../../src/syncer/transport.ts";
-import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pollGivenUp, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -298,8 +298,7 @@ describe("in a poll", () => {
   test("a poll given up during a log keeps what was read by then, and the next asks for the rest", async () => {
     let asked = 0;
     const slow = remote(() => (++asked === 1 ? log(BUN_LOG) : new Promise<Answer>(() => {})));
-    const brief = await syncBriefly(dir, 500, { askFor: () => slow, force: true, now: () => NOW, by: "hook" });
-    expect(brief.giveUp()).toBe(true);
+    await pollGivenUp(500, { askFor: () => slow, now: () => NOW });
     expect(asked).toBe(2);
     expect(Object.values(names()).filter((each) => each === null)).toHaveLength(1);
     const left = Object.entries(names()).find(([, each]) => each === null)![0];
@@ -323,8 +322,7 @@ describe("in a poll", () => {
       keepOldLists();
       let asked = 0;
       const slow = withLists(() => (asked++, new Promise<Answer>(() => {})), listsAnswer);
-      const brief = await syncBriefly(dir, 500, { askFor: () => slow, force: true, now: () => NOW, by: "hook" });
-      expect(brief.giveUp()).toBe(true);
+      await pollGivenUp(500, { askFor: () => slow, now: () => NOW });
       expect(asked).toBe(1);
       expect(labels()).toEqual(["area/api"]);
     });

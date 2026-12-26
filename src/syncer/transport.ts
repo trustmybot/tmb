@@ -52,7 +52,7 @@ export function ghArgs(request: Request): string[] {
   return args;
 }
 
-/** `stop` ends the `gh` an ask is waiting on; that ask then never answers, as its poll was given up. */
+/** `stop` ends the `gh` an ask is waiting on; that ask then never answers, as its lookup was given up. */
 export function askThroughGh(cwd: string, stop?: AbortSignal): Ask {
   return (request) => runGh(cwd, ghArgs(request), request.graphql === undefined ? undefined : JSON.stringify(request.graphql), stop, request.log);
 }
