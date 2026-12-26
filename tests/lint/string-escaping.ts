@@ -1,12 +1,16 @@
 // The reader behind string-escaping.test.ts: the faults of string replacement and of regular
 // expressions over HTML that GitHub's code scan (CodeQL) fails a pull request on, found in the
 // syntax tree. A pattern is read when it is a string or a regular expression written out in the
-// call, or a const of the same file; it is run on short samples rather than taken apart.
+// call, or a name the same file sets to one; it is run on short samples rather than taken apart.
 //
 // As the scan does, it lets replaceAll with a string pass where it escapes without the backslash or
-// strips a tag. What it cannot see: a pattern built with `new RegExp`, imported, or passed as a parameter; a
-// replacement made by a function; a value that reaches the next replace other than in one chain or
-// through a const; event-handler attributes; and which capture group reads a comment's end.
+// strips a tag. It follows a value from one replace to the next in a chain, through a name set once
+// and through the steps of one block. Where a name's earlier steps are elsewhere, as in a branch or a
+// loop, or a function makes the replacement of a backslash, it takes the backslash as escaped.
+//
+// What it cannot see: a pattern built with `new RegExp`, imported, or passed as a parameter; what a
+// function makes of a match; event-handler attributes; which capture group reads a comment's end; and
+// a fault in a file that shows none of the signs of WORTH_PARSING.
 import ts from "typescript5";
 
 export type Kind = "first match only" | "backslash not escaped" | "one pass" | "tag filter" | "escaped twice" | "replaced by itself";
@@ -56,6 +60,9 @@ function regexParts(node: ts.RegularExpressionLiteral): { source: string; flags:
   return { source: node.text.slice(1, end), flags: node.text.slice(end + 1) };
 }
 
+/** It, to be run on one sample at a time. */
+const patternOf = ({ source, flags }: { source: string; flags: string }) => new RegExp(source, flags.replace(/[gy]/g, ""));
+
 const CONTROL: Record<string, string> = { n: "\n", r: "\r", t: "\t" };
 const unescaped = (text: string) => text.replace(/\\(.)/gs, (_, char: string) => CONTROL[char] ?? char);
 
@@ -82,10 +89,15 @@ const WORTH_PARSING = [
   /\.replace\(\s*\/(?:\\\W|\\[nrt]|[^\\\n/+*?^$.]){1,20}\/(?![a-z]*g)/,
   // A replacement that starts an escape, or that strips a "<" or "..".
   /\.replace(?:All)?\([^\n]*?,\s*["'`](?:\\[^nrt]|[%&])/,
-  /\.replace(?:All)?\(\s*\/[^\n]*(?:<|\.\\)[^\n]*,\s*(?:""|'')/,
+  /\.replace(?:All)?\(\s*\/[^\n]*[<.][^\n]*,\s*(?:""|'')/,
   // A regular expression with a script or style tag or a comment's mark.
   /\/[^\n]*(?:--!?>|<!-|<[^\s>]{0,40}(?:script|style))[^\n]*\/[a-z]*[\s.,;)\]]/i,
 ];
+
+const isScope = (node: ts.Node) =>
+  ts.isBlock(node) || ts.isSourceFile(node) || ts.isModuleBlock(node) || ts.isCaseBlock(node) || ts.isCatchClause(node) || ts.isIterationStatement(node, false) || ts.isFunctionLike(node);
+
+type Declared = ts.VariableDeclaration | ts.ParameterDeclaration | ts.BindingElement;
 
 /** The faults of `source`, the text of `file`, in the order they are written. */
 export function escapingFaults(file: string, source: string): Fault[] {
@@ -93,22 +105,56 @@ export function escapingFaults(file: string, source: string): Fault[] {
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const calls: ts.CallExpression[] = [];
   const regexes: ts.RegularExpressionLiteral[] = [];
-  /** Each name's value; null for a name that is bound twice or is no const. */
-  const constants = new Map<string, ts.Expression | null>();
+  const declared = new Map<ts.Node, Map<string, Declared>>();
+  /** The assignments to a name or a property, by its text, in the order they are written. */
+  const assigned = new Map<string, ts.BinaryExpression[]>();
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) calls.push(node);
     else if (ts.isRegularExpressionLiteral(node)) regexes.push(node);
     else if ((ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node)) && ts.isIdentifier(node.name)) {
-      const isConst = ts.isVariableDeclaration(node) && (node.parent.flags & ts.NodeFlags.Const) !== 0;
-      constants.set(node.name.text, isConst && !constants.has(node.name.text) ? (node.initializer ?? null) : null);
+      let scope: ts.Node = node.parent;
+      while (!isScope(scope)) scope = scope.parent;
+      declared.set(scope, (declared.get(scope) ?? new Map<string, Declared>()).set(node.name.text, node));
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+      const name = node.left.getText(tree);
+      assigned.set(name, [...(assigned.get(name) ?? []), node]);
     }
     ts.forEachChild(node, visit);
   };
   visit(tree);
 
+  const declarationOf = (name: ts.Node): Declared | undefined => {
+    for (let scope = name.parent; scope !== undefined; scope = scope.parent) {
+      const found = declared.get(scope)?.get(name.getText(tree));
+      if (found) return found;
+    }
+    return undefined;
+  };
+
+  /** What the name or property `use` was last set to; undefined when nothing here sets it, and "elsewhere" when a step outside its block may have. */
+  const valueOf = (use: ts.Node): ts.Expression | "elsewhere" | undefined => {
+    const declaration = declarationOf(use);
+    const first = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer ? declaration : undefined;
+    const steps = (assigned.get(use.getText(tree)) ?? []).filter((step) => declarationOf(step.left) === declaration);
+    if (steps.length === 0) return first?.initializer;
+    let statement = use;
+    while (!ts.isBlock(statement.parent) && !ts.isSourceFile(statement.parent) && !ts.isCaseOrDefaultClause(statement.parent)) {
+      statement = statement.parent;
+      if (ts.isFunctionLike(statement)) return "elsewhere";
+    }
+    const last = [...(first ? [first] : []), ...steps].filter((step) => step.end <= statement.pos).at(-1);
+    if (last === undefined) return "elsewhere";
+    if (ts.isVariableDeclaration(last)) return last.parent.parent.parent === statement.parent ? last.initializer : "elsewhere";
+    const isStep = last.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isExpressionStatement(last.parent) && last.parent.parent === statement.parent;
+    return isStep ? last.right : "elsewhere";
+  };
+
+  const isName = (node: ts.Node) => ts.isIdentifier(node) || ts.isPropertyAccessExpression(node);
+  /** What `node` stands for, through the names set to it. */
   const resolved = (node: ts.Expression): ts.Expression => {
     if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)) return resolved(node.expression);
-    return (ts.isIdentifier(node) && constants.get(node.text)) || node;
+    const value = isName(node) ? valueOf(node) : undefined;
+    return value === undefined || value === "elsewhere" ? node : resolved(value);
   };
 
   const readReplace = (node: ts.Node): Replace | null => {
@@ -180,10 +226,12 @@ export function escapingFaults(file: string, source: string): Fault[] {
   const addsBackslash = ({ global, to, fixed }: Replace) => global && to !== null && (/^\\\$[&1-9]/.test(to) || (fixed ?? []).some((from) => to === `\\${from}`));
   const hasBackslashEscaped = (value: ts.Expression): boolean => {
     const node = resolved(value);
+    if (isName(node) && valueOf(node) === "elsewhere") return true;
     if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
     if (node.expression.getText(tree) === "JSON.stringify") return true;
     const replace = replaces.get(node);
     if (replace && addsBackslash(replace) && (replace.fixed?.includes("\\") ?? true)) return true;
+    if (replace?.global && replace.regex && replace.to === null && patternOf(replace.regex).test("\\")) return true;
     return KEEPS_ESCAPES.has(node.expression.name.text) && hasBackslashEscaped(node.expression.expression);
   };
 
@@ -194,8 +242,10 @@ export function escapingFaults(file: string, source: string): Fault[] {
     if (fixed !== null) return STRIPPED.some(([, start]) => fixed.includes(start));
     const named = unescaped(regex.source.replace(/\(\?<?[=!]/g, ""));
     if (/[\^$]/.test(regex.source.replace(/\\.|\[(?:\\.|[^\]\\])*\]/gs, ""))) return false;
-    const pattern = new RegExp(regex.source, regex.flags.replace(/[gy]/g, ""));
-    return STRIPPED.some(([sample, start]) => [...new Set(start.replace(/[^<./]/g, ""))].every((char) => named.includes(char)) && pattern.exec(sample)?.[0].startsWith(start));
+    const pattern = patternOf(regex);
+    // A repeated class, such as /[./]+/, takes each character by itself, so nothing is left to join.
+    const leavesPart = (start: string) => [...start].some((char) => !pattern.test(char));
+    return STRIPPED.some(([sample, start]) => [...new Set(start.replace(/[^<./]/g, ""))].every((char) => named.includes(char)) && pattern.exec(sample)?.[0].startsWith(start) && leavesPart(start));
   };
 
   for (const replace of replaces.values()) {
@@ -216,10 +266,10 @@ export function escapingFaults(file: string, source: string): Fault[] {
   }
 
   for (const node of regexes) {
-    const { source: written, flags } = regexParts(node);
-    const named = unescaped(written.replace(/\(\?<(?:[=!]|\w+>)/g, ""));
+    const parts = regexParts(node);
+    const named = unescaped(parts.source.replace(/\(\?<(?:[=!]|\w+>)/g, ""));
     if (!named.includes("-->") && !(named.includes("<") && named.includes(">"))) continue;
-    const pattern = new RegExp(written, flags.replace(/[gy]/g, ""));
+    const pattern = patternOf(parts);
     const matches = (sample: string) => pattern.test(sample);
     if (ALL_TAG_CHECKS.some(({ reads, leaves, needs }) => reads.every(matches) && !leaves.some(matches) && !needs.every(matches))) add("tag filter", node);
   }

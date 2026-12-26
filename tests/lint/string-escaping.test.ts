@@ -38,12 +38,19 @@ describe("the lint of string escaping", () => {
       right: [`s.replaceAll("&", "?");`, `s.replace(/"/g, "'");`, `s.replace("a", "b");`, `s.replace("[", "").replace("]", "");`, `s.replace("\\n", "");`, `while (s.includes("&")) s = s.replace("&", "+");`],
     }],
     ["backslash not escaped", {
-      wrong: [String.raw`s.replace(/\|/g, "\\|");`, String.raw`s.replace(/['"]/g, "\\$&");`, String.raw`const DOT = /\./g; s.replace(DOT, "\\.");`],
-      right: [String.raw`s.replace(/[\\|]/g, "\\$&");`, String.raw`s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");`, String.raw`const t = JSON.stringify(s); t.slice(1).replace(/'/g, "\\'");`, String.raw`s.replace(/\|/g, "/");`],
+      wrong: [String.raw`s.replace(/\|/g, "\\|");`, String.raw`s.replace(/['"]/g, "\\$&");`, String.raw`const DOT = /\./g; s.replace(DOT, "\\.");`,
+        String.raw`let t = s.trim(); t = t.replace(/"/g, '\\"');`,
+        String.raw`function f(t) { return t.replace(/"/g, '\\"'); } function g(t) { t = t.trim(); return t; }`],
+      right: [String.raw`s.replace(/[\\|]/g, "\\$&");`, String.raw`s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");`, String.raw`const t = JSON.stringify(s); t.slice(1).replace(/'/g, "\\'");`, String.raw`s.replace(/\|/g, "/");`,
+        String.raw`let t = s.replace(/\\/g, "\\\\"); t = t.replace(/"/g, '\\"');`,
+        String.raw`function f(t) { t = t.replace(/\\/g, "\\\\"); t = t.trim(); return t.replace(/"/g, '\\"'); }`,
+        String.raw`let t = s; if (raw) t = t.replace(/\\/g, "\\\\"); t = t.replace(/"/g, '\\"');`,
+        String.raw`let t = ""; for (const c of s) t += c; t = t.replace(/"/g, '\\"');`,
+        String.raw`s.replace(/[\\\n]/g, (c) => codes[c]).replace(/"/g, '\\"');`],
     }],
     ["one pass", {
-      wrong: [`s.replace(/<[^>]+>/g, "");`, `s.replace(/<!--[\\s\\S]*?-->/g, "");`, `s.replace(/\\.\\.\\//g, "");`, `s.replace(/<script\\b[^>]*>/gi, "");`],
-      right: [`do { was = s; s = s.replace(/<[^>]+>/g, ""); } while (s !== was);`, `s.replace(/<[^>]+>/g, " ");`, `s.replace(/<b[^>]*>/g, "");`, `s.replace(/<!-- -->/g, "");`, `s.replace(/[./]/g, "");`],
+      wrong: [`s.replace(/<[^>]+>/g, "");`, `s.replace(/<!--[\\s\\S]*?-->/g, "");`, `s.replace(/\\.\\.\\//g, "");`, `s.replace(/(?:[.][.][/])+/g, "");`, `s.replace(/<script\\b[^>]*>/gi, "");`],
+      right: [`do { was = s; s = s.replace(/<[^>]+>/g, ""); } while (s !== was);`, `s.replace(/<[^>]+>/g, " ");`, `s.replace(/<b[^>]*>/g, "");`, `s.replace(/<!-- -->/g, "");`, `s.replace(/[./]/g, "");`, `s.replace(/[./]+/g, "");`, String.raw`s.replace(/[\s\.\/_-]+/g, "");`],
     }],
     ["tag filter", {
       wrong: [String.raw`/<script>([\s\S]*?)<\/script>/;`, String.raw`/<script[^>]*>([\s\S]*?)<\/script>/i;`, String.raw`/<style[^>]*>([^]*?)<\/style\b[^>]*>/;`, `/<!--.*--!?>/;`, `/-->/;`],
@@ -59,9 +66,12 @@ describe("the lint of string escaping", () => {
     }],
   ];
 
-  test.each(SAMPLES)("%s: fails the wrong code and passes the right code beside it", (kind, { wrong, right }) => {
-    expect(wrong.map((code) => [code, kinds(code)])).toEqual(wrong.map((code) => [code, [kind]]));
-    expect(right.map((code) => [code, kinds(code)])).toEqual(right.map((code) => [code, []]));
+  // Beside a replace whose pattern is a name, a file is always parsed; alone, only when it shows a sign.
+  test.each(SAMPLES)("%s: fails the wrong code and passes the right code, alone and beside another replace", (kind, { wrong, right }) => {
+    for (const beside of ["", "\nother.replace(NAME, more);"]) {
+      expect(wrong.map((code) => [code, kinds(code + beside)])).toEqual(wrong.map((code) => [code, [kind]]));
+      expect(right.map((code) => [code, kinds(code + beside)])).toEqual(right.map((code) => [code, []]));
+    }
   });
 
   test("names the line of the replace, not of its chain, its code and what to write instead", () => {
