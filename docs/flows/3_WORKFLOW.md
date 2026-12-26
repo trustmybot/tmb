@@ -124,7 +124,7 @@ flowchart TD
 
 | Strategy | tmb runs, once per commit | Agents write, run or judge |
 |---|---|---|
-| None: every code task, reviewed or not | The task's checks, at its close. **Planned:** faults planted in the changed lines, reporting those no test caught | Worker: the tests the code graph links to the change; a failing test first for a bug; a property-based test where a rule has many inputs or orders; a few unit tests for tricky logic |
+| None: every code task, reviewed or not | The task's checks, at its close. **Planned:** faults planted in the changed lines, reporting those no test caught | Worker: the unit tests of the modules it changes that the code graph links to the change, and another module's only when the change alters what that module gets; a failing test first for a bug; a property-based test where a rule has many inputs or orders; a few unit tests for tricky logic |
 | Standard | `command` of `pr_tests` | Reviewer: throwaway tests that try to break the change and its direct callers, never committed |
 | Deep | `deep` of `pr_tests`, meant for the unit tests of every module the change reaches and the end-to-end tests of the flows it touches. **Planned:** faults planted in the changed modules | Reviewer: throwaway tests at any depth, and where the branch's tasks meet |
 | Panel | `panel` of `pr_tests`, meant for the full suite, every end-to-end test, long property-based runs, fuzzing of parsers and checks against the real remote | Each reviewer: its own reading, reasoning and small probes |
