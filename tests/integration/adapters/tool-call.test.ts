@@ -1,25 +1,31 @@
 // tool_call: a planner's session on a local model reaches every tool its role may use by exact name,
 // with the answers and refusals of a direct call (trustmybot/tmb#1123). No model runs.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Tool } from "@modelcontextprotocol/server";
 import { adapterById } from "../../../src/adapters/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
-import { defaultPermissions, localRoleTools, toolsByToolCall, toolsOutOfReach } from "../../../src/engine/index.ts";
+import { defaultPermissions, localRoleTools, localSessionEnvironment, toolsByToolCall, toolsOutOfReach } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { TOOL_ANSWER_CAP } from "../../../src/engine/tools/index.ts";
 import { listTools, ToolSession } from "../../../src/engine/tools/server.ts";
 import { formClient, modernClient, PROTOCOLS } from "../../lib/form-client.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
 import { readSessionId } from "../../lib/session-meta.ts";
+import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 
 setDefaultTimeout(30_000);
 
 const LOCAL = { server: "http://127.0.0.1:9", model: "gpt-oss:20b" };
 const HOSTS = ["claude-code", "codex"] as const;
 type Kind = "planner" | "worker" | "hosted";
+
+const processes = tmbProcesses("tmb-by-name-cli-");
+afterAll(() => processes.cleanup());
 
 let project: string;
 let store: Store;
@@ -184,4 +190,22 @@ test("Claude Code's command gives the planner the names in its instruction, and 
   expect(argv[argv.indexOf("--append-system-prompt") + 1]).toContain(`with mcp__tmb__tool_call: ${toolsByToolCall(project).join(", ")}.`);
   expect(argv[argv.indexOf("--disallowedTools") + 1]!.split(",")).not.toContain("mcp__tmb__tool_call");
   expect(codex.namesInToolCall).toBe(true);
+});
+
+test("a local planner's own `tmb mcp` serves tool_call through the front, with the names on Codex alone, and a hosted one does not", async () => {
+  const served = processes.setUpProject("true");
+  for (const [host, local, named] of [["codex", true, true], ["claude-code", true, false], ["codex", false, false]] as const) {
+    const client = new Client({ name: "by-name", version: "1" });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, "mcp", "--host", host, "--project", served], env: { ...processes.env, ...(local ? localSessionEnvironment(LOCAL) : {}) } as Record<string, string>, stderr: "pipe" }));
+    try {
+      const toolCall = (await client.listTools()).tools.find(({ name }) => name === "tool_call");
+      expect(toolCall !== undefined).toBe(local);
+      if (!local) continue;
+      expect(toolCall!.description!.includes("The names: ")).toBe(named);
+      const direct = await client.callTool({ name: "team_role_list", arguments: { role: "planner" } });
+      expect(await client.callTool({ name: "tool_call", arguments: { name: "team_role_list", input: {}, role: "planner" } })).toEqual(direct);
+    } finally {
+      await client.close();
+    }
+  }
 });
