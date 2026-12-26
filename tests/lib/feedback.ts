@@ -4,13 +4,17 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { builtInBugForm, type FeedbackEnv, type FeedbackGithub, type FoundIssue } from "../../src/engine/feedback/index.ts";
+import { builtInBugForm, type FeedbackEnv, type FeedbackGithub, type FoundIssue, readDraft } from "../../src/engine/feedback/index.ts";
 import type { Program } from "../../src/engine/platform/program.ts";
 import type { Actor, Store } from "../../src/engine/record/index.ts";
+import { feedbackQuestionnaire, questionnaireText } from "../../src/engine/session/index.ts";
 import { REPO_ROOT } from "./paths.ts";
 import { openCopiedProjectStore } from "./record.ts";
 
 export { feedbackStatus, keepLastError, readFeedbackState } from "../../src/engine/feedback/index.ts";
+
+/** The numbered text of a kept draft's question. */
+export const questionTextOf = (env: FeedbackEnv, draftId: string): string => questionnaireText(feedbackQuestionnaire(env, readDraft(env.stateDir, draftId)!));
 
 export const ROOT = REPO_ROOT;
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };

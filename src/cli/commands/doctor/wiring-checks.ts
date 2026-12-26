@@ -99,6 +99,11 @@ export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { sto
             : {
                 say: `\`${env.program.name} init --add-push-gate\`, which adds tmb's one line to each such shell hook`,
                 ask: `Add tmb's one line to ${shell.map((hook) => hook.file).join(", ")}, so every push there asks tmb first?`,
+                about: "push-gate",
+                label: `The push gate in ${shell.length === 1 ? "another tool's hook" : `${shell.length} hooks of other tools`}`,
+                detail: "Add tmb's one line first, so every push there asks tmb; the rest of the hook runs as before",
+                where: shell.map((hook) => hook.file).join(", "),
+                touches: shell.map((hook) => hook.file),
                 apply: () => shell.map((hook) => addToForeignHook(hook, program, projectDir)).join(" "),
               },
       }),

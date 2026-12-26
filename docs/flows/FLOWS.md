@@ -212,10 +212,11 @@ flowchart LR
     O -- no --> N["No offer"]
     O -- yes --> B["Cleaned draft"]
     B --> C["User reads the full draft"]
-    C -- no --> R["Dropped"]
-    C -- yes --> D{"GitHub CLI signed in?"}
-    D -- yes --> E["Filed to tmb's repo and recorded"]
-    D -- no --> S["Bug form opens filled in; the user submits; recorded as opened"]
+    C --> Q{"What to do with this report?"}
+    Q -- "send nothing" --> R["Nothing is sent"]
+    Q -- "a new report, or add to a match" --> D{"GitHub CLI signed in?"}
+    D -- yes --> E["Filed to tmb's repo, or added to the match as a comment, and recorded"]
+    D -- no --> S["Bug form or the match opens; the user submits; recorded as opened"]
 ```
 
 ### 6.1 Paper review

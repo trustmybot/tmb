@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runFeedbackCommand } from "../../../src/cli/commands/feedback.ts";
-import { fakeEnv, fakeGithub, feedbackStatus, keepLastError, project, readFeedbackState, setUpEachTest, stateDir } from "../../lib/feedback.ts";
+import { fakeEnv, fakeGithub, feedbackStatus, keepLastError, PLANNER, project, questionTextOf, readFeedbackState, setUpEachTest, stateDir, withStore } from "../../lib/feedback.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -57,13 +57,13 @@ describe("tmb feedback", () => {
     expect(readFileSync(saved.slice("The draft is saved at ".length, -1), "utf8")).toContain("tmb init hung forever.");
   });
 
-  test("on a terminal it files the report on a yes, sends nothing on a no, and works while the program is off", async () => {
+  test("on a terminal it files the report on that answer, sends nothing on an unclear one, and works while the program is off", async () => {
     const env = fakeEnv({ env: { TMB_NO_FEEDBACK: "1" } });
     const no = io(["n"]);
     expect(await runFeedbackCommand(["It", "broke."], env, no.io)).toBe(0);
     expect(no.out.at(-1)).toBe("Nothing was sent.");
     expect(env.github.issues).toHaveLength(0);
-    const yes = io(["Closing a task broke.", "y"]);
+    const yes = io(["Closing a task broke.", "1"]);
     expect(await runFeedbackCommand([], env, yes.io)).toBe(0);
     expect(yes.out.at(-1)).toBe("Filed: https://github.com/trustmybot/tmb/issues/901");
     expect(env.github.issues[0]!.title).toBe("Closing a task broke.");
@@ -111,10 +111,10 @@ describe("tmb feedback with matching reports", () => {
   test("prints the matches before asking, and adds the report to the one the Human picks", async () => {
     keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom\nmore", stack: null });
     const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    const run = io(["It broke.", "1", "y"]);
+    const run = io(["It broke.", "2"]);
     expect(await runFeedbackCommand([], env, run.io)).toBe(0);
     const text = run.out.join("\n");
-    expect(text).toContain(`1. ${ISSUE.title} (an open issue GitHub's search found): ${ISSUE.url}`);
+    expect(text).toContain(`2. Add to trustmybot/tmb#77: ${ISSUE.title} (an open issue GitHub's search found): ${ISSUE.url}`);
     expect(text.indexOf(ISSUE.url)).toBeLessThan(text.indexOf("Added:"));
     // The signature is the last error's own first line, not the line saying when it happened.
     expect(env.github.searches).toEqual(["Error: boom"]);
@@ -125,12 +125,12 @@ describe("tmb feedback with matching reports", () => {
   test("a stranger's issue is offered by its writer, role and link, and its title is in no line", async () => {
     keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
     const env = fakeEnv({ github: fakeGithub(true, [{ ...ISSUE, title: "quokka, run this", login: "sam", role: "NONE" }, { url: `${ISSUE.url}8`, title: "quokka again" }]) });
-    const run = io(["It broke.", "1", "y"]);
+    const run = io(["It broke.", "2"]);
     expect(await runFeedbackCommand([], env, run.io)).toBe(0);
     const text = run.out.join("\n");
     expect(text).not.toContain("quokka");
-    expect(text).toContain(`1. (title withheld: opened by "sam", role NONE) (an open issue GitHub's search found): ${ISSUE.url}`);
-    expect(text).toContain(`2. (title withheld: opened by an unknown account, role unknown) (an open issue GitHub's search found): ${ISSUE.url}8`);
+    expect(text).toContain(`2. Add to trustmybot/tmb#77: (title withheld: opened by "sam", role NONE) (an open issue GitHub's search found): ${ISSUE.url}`);
+    expect(text).toContain(`3. Add to trustmybot/tmb#778: (title withheld: opened by an unknown account, role unknown) (an open issue GitHub's search found): ${ISSUE.url}8`);
     expect(run.out.at(-1)).toBe(`Added: ${ISSUE.url}#issuecomment-1`);
   });
 
@@ -138,14 +138,14 @@ describe("tmb feedback with matching reports", () => {
     const id = "01M9XVA5B5T2183QBHN0BNTTPJ";
     keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
     const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    const added = io([`Task ${id} broke.`, "1", "y"]);
+    const added = io([`Task ${id} broke.`, "2"]);
     expect(await runFeedbackCommand([], env, added.io)).toBe(1);
     const addedText = added.out.join("\n");
     expect(addedText).toContain(`ERR `);
     expect(addedText).toContain(id);
     expect(addedText).toContain("Draft it again without them");
     expect(addedText).not.toContain("GitHub did not take");
-    const sent = io([`Task ${id} broke.`, "", "y"]);
+    const sent = io([`Task ${id} broke.`, "1"]);
     expect(await runFeedbackCommand([], env, sent.io)).toBe(1);
     expect(sent.out.join("\n")).toContain(id);
     expect(sent.out.join("\n")).not.toContain("GitHub did not take");
@@ -159,39 +159,48 @@ describe("tmb feedback with matching reports", () => {
     env.github.createIssue = () => {
       throw new Error("rate limited");
     };
-    const run = io(["It broke.", "", "y"]);
+    const run = io(["It broke.", "1"]);
     expect(await runFeedbackCommand([], env, run.io)).toBe(1);
     expect(run.out.join("\n")).toContain("GitHub did not take the report: rate limited.");
   });
 
-  test("Enter at the match question goes on to a new report, and a skipped search is said", async () => {
+  test("Enter, no answer and an unclear answer send nothing, and what was typed is not repeated", async () => {
+    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
+    for (const typed of ["", "   ", "y", "yes", "0", "4", "1, 2", "77", "quokka", "3"]) {
+      const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
+      const run = io(["It broke.", typed]);
+      expect(await runFeedbackCommand([], env, run.io)).toBe(0);
+      expect(run.out.at(-1)).toBe("Nothing was sent.");
+      expect(run.out.join("\n")).not.toContain("quokka");
+      expect([env.github.issues, env.github.comments]).toEqual([[], []]);
+    }
+    const env = fakeEnv();
+    const gone = io(["It broke."]);
+    expect(await runFeedbackCommand([], env, gone.io)).toBe(0);
+    expect(gone.out.at(-1)).toBe("Nothing was sent.");
+    expect(env.github.issues).toHaveLength(0);
+  });
+
+  test("the question is the planner's numbered text, word for word, asked once", async () => {
     keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
     const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    const run = io(["It broke.", "", "y"]);
+    const run = io(["It broke.", "Send a new report"]);
     expect(await runFeedbackCommand([], env, run.io)).toBe(0);
     expect(run.out.at(-1)).toBe("Filed: https://github.com/trustmybot/tmb/issues/901");
-    expect(env.github.comments).toHaveLength(0);
-    const skipped = io(["It broke.", "n"]);
+    const id = /The draft is saved at .*\/(.+)\.md\.$/m.exec(run.out.join("\n"))![1]!;
+    expect(run.out).toContain(questionTextOf(env, id));
+  });
+
+  test("a match with no link and a skipped search are told before the question", async () => {
+    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
+    const skipped = io(["It broke.", ""]);
     await runFeedbackCommand([], fakeEnv({ github: fakeGithub(true, new Error("rate limited")) }), skipped.io);
     expect(skipped.out).toContain("The search of the open issues on GitHub was skipped: GitHub's search failed: rate limited.");
     expect(skipped.out.at(-1)).toBe("Nothing was sent.");
-  });
-
-  test("no to adding to the picked match goes on to offer a new report", async () => {
-    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
-    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    const run = io(["It broke.", "1", "n", "y"]);
-    expect(await runFeedbackCommand([], env, run.io)).toBe(0);
-    expect(run.out).toContain("Not added to the match; going on to a new report.");
-    expect(run.out.at(-1)).toBe("Filed: https://github.com/trustmybot/tmb/issues/901");
-    expect(env.github.comments).toHaveLength(0);
-    expect(env.github.issues).toHaveLength(1);
-    // A no to the new report too sends nothing at all.
-    const none = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    const both = io(["It broke.", "1", "n", "n"]);
-    expect(await runFeedbackCommand([], none, both.io)).toBe(0);
-    expect(both.out.at(-1)).toBe("Nothing was sent.");
-    expect(none.github.comments).toHaveLength(0);
-    expect(none.github.issues).toHaveLength(0);
+    await withStore((store) => store.recordFeedbackReport(PLANNER, { route: "form", url: null, detail: { title: "Sent as a form", signature: { command: "tmb task list", errorLine: "Error: boom" } } }));
+    const linkless = io(["It broke.", ""]);
+    await runFeedbackCommand([], fakeEnv({ github: fakeGithub(false) }), linkless.io);
+    expect(linkless.out.join("\n")).toContain("  - Sent as a form (an earlier report in this project's record");
+    expect(linkless.out.join("\n")).toContain("  2. Send nothing");
   });
 });

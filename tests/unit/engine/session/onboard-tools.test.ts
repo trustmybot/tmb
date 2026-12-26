@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { keepBackfillAccount, type Question, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
+import { keepBackfillAccount, type Question, type TextLayout, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
 import { emptyRepo } from "../../../lib/project.ts";
 import { registerHostModels } from "../../../../src/engine/workspace/index.ts";
 import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
@@ -31,7 +31,10 @@ describe("settings_questions", () => {
 
   test("with no question UI, gives the questions as tmb words them, answered by id", async () => {
     const result = await onboardQuestions(store, PLANNER, {}, context({ ui: false }));
-    expect((result.ask as Question[]).map((question) => question.id)).toEqual(["issue_sync"]);
+    const { how, text, ids } = result.ask as TextLayout;
+    expect(how).toBe("Show the user the text as it is.");
+    expect(Object.values(ids)).toEqual(["issue_sync"]);
+    expect(text).toContain("  1. All activity");
     expect(result.then).toContain("each under its question's id");
   });
 
@@ -53,8 +56,8 @@ describe("settings_questions", () => {
     for (const [where, text] of Object.entries(texts)) expect(CARDS.filter((card) => !card.test(text)).map(String), where).toEqual([]);
   });
 
-  test("takes no recommend and no repos: its schema is empty and closed", async () => {
-    expect(Object.keys(OPERATIONS.settings_questions.inputSchema.properties ?? {})).toEqual([]);
+  test("takes as_text alone: no recommend and no repos", async () => {
+    expect(Object.keys(OPERATIONS.settings_questions.inputSchema.properties ?? {})).toEqual(["as_text"]);
     await expect(onboardQuestions(store, PLANNER, { recommend: { workflow: { preset: "one-per-task", why: "x" } } }, context())).rejects.toMatchObject({ code: "invalid_input" });
     await expect(onboardQuestions(store, PLANNER, { repos: ["api"] }, context())).rejects.toMatchObject({ code: "invalid_input" });
   });
@@ -144,7 +147,7 @@ describe("how much of the remote comes in", () => {
   const plain = () => context({ ui: false });
   const answer = (answers: Record<string, string>, more: { unattended?: boolean } = {}) => onboardAnswer(store, PLANNER, { answers }, context({ ui: false, ...more }));
   const sync = () => readSettings(store).sync;
-  const ids = async () => ((await onboardQuestions(store, PLANNER, {}, plain())).ask as Question[]).map((question) => question.id);
+  const ids = async () => ((await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given" }))).ask as Question[]).map((question) => question.id);
 
   test("a named preset is stored as settings_set stores it: the covered keys go, the separate ones stay", () => {
     const before = { mentions_from: "members", issues: { enabled: false, filter: ["assigned"], state: "all" }, labels: { enabled: false }, releases: { enabled: true } } as const;
@@ -250,7 +253,7 @@ describe("whose mentions tmb recommends", () => {
     store.accounts.recordSeen(HUMAN, store.mirror.repoId(HUMAN, repo), [{ login, role, at: "2026-12-01T00:00:00Z", readAt: "2026-12-01T00:00:00Z", news: true }], null);
   /** The recommended answer, and what the planner is told of it; `viewer` is the sign-in the lists' read names. */
   async function recommended(viewer?: RemoteLists["viewer"]) {
-    const result = await onboardQuestions(store, PLANNER, {}, { ...context({ ui: false }), remoteLists: async () => ({ ok: true, lists: { ...LISTS, ...(viewer === undefined ? {} : { viewer }) } }) });
+    const result = await onboardQuestions(store, PLANNER, {}, { ...context({ ui: "as-given" }), remoteLists: async () => ({ ok: true, lists: { ...LISTS, ...(viewer === undefined ? {} : { viewer }) } }) });
     const option = (result.ask as Question[]).find((question) => question.id === "mentions_from")!.options.find((each) => each.recommended)!;
     expect(result.then).toContain(`tmb recommends ${option.value} for whose mentions count, because ${option.reason}.`);
     return [option.value, option.reason];
@@ -320,7 +323,7 @@ describe("in a workspace", () => {
 
   test("settings_questions gives no repos card and no repo's workflow card", async () => {
     workspace();
-    const result = await onboardQuestions(store, PLANNER, {}, context({ ui: false }));
+    const result = await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given" }));
     expect((result.ask as Question[]).map((question) => question.id)).toEqual(["issue_sync"]);
     expect(result.no_question).toBeUndefined();
   });
@@ -328,7 +331,7 @@ describe("in a workspace", () => {
 
 describe("how each host is billed (trustmybot/tmb#838)", () => {
   const setUp = (...hosts: string[]) => writeSetting(store, HUMAN, "host_roles", Object.fromEntries(hosts.map((host) => [host, "planner"])));
-  const asked = async () => ((await onboardQuestions(store, PLANNER, {}, context({ ui: false }))).ask as Question[]).filter((question) => question.topic === "Billing");
+  const asked = async () => ((await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given" }))).ask as Question[]).filter((question) => question.topic === "Billing");
   const answer = (answers: Record<string, string>, more: { unattended?: boolean } = {}) => onboardAnswer(store, PLANNER, { answers }, context({ ui: false, ...more }));
 
   test("asks once for each host set up, with Subscription, API key and Not sure and none recommended", async () => {
@@ -394,7 +397,7 @@ describe("the account card", () => {
     execFileSync("git", ["-C", repo, "remote", "add", "origin", `https://github.com/${remote}.git`]);
     keepBackfillAccount(store, `github.com/${remote}`, login);
   }
-  const asked = async (more: { unattended?: boolean } = {}) => (await onboardQuestions(store, PLANNER, {}, context({ ui: false, ...more }))).ask as Question[];
+  const asked = async (more: { unattended?: boolean } = {}) => (await onboardQuestions(store, PLANNER, {}, context({ ui: "as-given", ...more }))).ask as Question[];
   const accountCard = async () => (await asked()).find((question) => question.id === "account");
 
   test("is not asked while no login is known", async () => {
@@ -406,7 +409,7 @@ describe("the account card", () => {
     execFileSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/octo/shop.git"]);
     const lists: RemoteLists = { labels: [], types: null, fields: null, openMilestone: null };
     const first = async (viewer?: RemoteLists["viewer"]) => {
-      const result = await onboardQuestions(store, PLANNER, {}, { ...context({ ui: false }), remoteLists: async () => ({ ok: true, lists: { ...lists, ...(viewer === undefined ? {} : { viewer }) } }) });
+      const result = await onboardQuestions(store, PLANNER, {}, { ...context({ ui: "as-given" }), remoteLists: async () => ({ ok: true, lists: { ...lists, ...(viewer === undefined ? {} : { viewer }) } }) });
       return (result.ask as Question[]).find((question) => question.id === "account")?.options.map((option) => option.value);
     };
     expect(await first()).toBeUndefined();

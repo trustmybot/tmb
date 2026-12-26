@@ -71,6 +71,12 @@ export function recordCheck(env: DoctorEnv, projectDir: string): { finding: Find
   const moveFix = {
     say: `move it away to keep it, then \`${name} init\` makes a new record`,
     ask: `Move the record aside, so \`${name} init\` can make a new one?`,
+    about: "move-aside",
+    label: "Move the record aside",
+    detail: `Keep the unreadable record under another name, so \`${name} init\` can make a new one`,
+    where: dbPath,
+    touches: [dbPath],
+    rewritesRecord: true as const,
     apply: () => `Moved the record to ${moveAside(dbPath, `broken-${stamp(env.now())}`)}. Run \`${name} init\` to make a new one.`,
   };
   // A record tmb may not write is healthy, so it is never offered to be moved aside.
@@ -129,6 +135,12 @@ export function recordCheck(env: DoctorEnv, projectDir: string): { finding: Find
     return broken(`the record is damaged: ${check}`, {
       say: `repair it with \`${name} doctor --fix\``,
       ask: "Repair the record? tmb copies what SQLite can read into a new file and keeps the damaged one beside it.",
+      about: "repair",
+      label: "Repair the record",
+      detail: "Copy what SQLite can read into a new file and keep the damaged one beside it",
+      where: dbPath,
+      touches: [dbPath],
+      rewritesRecord: true,
       apply: () => repairRecord(dbPath, env.now()),
     });
   }
