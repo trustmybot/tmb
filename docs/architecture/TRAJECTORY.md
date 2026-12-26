@@ -949,6 +949,7 @@ What holds for tmb's own figure, whichever its source:
 
 | `provider` | The vendor whose rows price it |
 |---|---|
+| `alibaba` | `alibaba` |
 | `anthropic`, `firstParty` | `anthropic` |
 | `cerebras` | `cerebras` |
 | `deepinfra` | `deepinfra` |
@@ -957,6 +958,8 @@ What holds for tmb's own figure, whichever its source:
 | `google`, `gemini` | `google` |
 | `groq` | `groq` |
 | `minimax` | `minimax` |
+| `mistral` | `mistral` |
+| `moonshot` | `moonshot` |
 | `openai` | `openai` |
 | `openrouter` | `openrouter` |
 | `together`, `togetherai` | `together` |

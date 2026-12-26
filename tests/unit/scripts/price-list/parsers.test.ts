@@ -13,11 +13,15 @@ import { parseGroq } from "../../../../scripts/price-list/groq.ts";
 import { parseTogether } from "../../../../scripts/price-list/together.ts";
 import { parseDeepSeek } from "../../../../scripts/price-list/deepseek.ts";
 import { parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
+import { parseAlibaba } from "../../../../scripts/price-list/alibaba.ts";
+import { parseMistral, readMistral } from "../../../../scripts/price-list/mistral.ts";
+import { parseMoonshot } from "../../../../scripts/price-list/moonshot.ts";
 import { parseXai } from "../../../../scripts/price-list/xai.ts";
 import { parseZai } from "../../../../scripts/price-list/zai.ts";
 import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
 import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, googleTemplateTab, openRouterModels, DEEPSEEK_PRICING, MINIMAX_PRICING, XAI_PRICING, ZAI_PRICING, ZAI_REFERENCE, zaiReference } from "./fixtures.ts";
 import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_US, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel } from "./fixtures.ts";
+import { ALIBABA_PRICING, MISTRAL_LARGE_URL, MISTRAL_PAGES, MISTRAL_SMALL_URL, MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER, MOONSHOT_SOURCE, mistralPage, mistralPrices, moonshotPage } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -717,5 +721,173 @@ describe("deepinfra", () => {
     expect(() => one({ discount: 20 })).toThrow(/not a fraction/);
     expect(() => one({ rate_per_explicit_cache_write_token: { "2h": 2 } })).toThrow(/unknown cache lifetime "2h"/);
     expect(() => one({}, { deprecated: "soon" })).toThrow(/a\/b deprecated is not/);
+  });
+});
+
+describe("mistral", () => {
+  const readPages = (over: Record<string, string> = {}): Promise<ParsedVendor> => {
+    const pages = { ...MISTRAL_PAGES, ...over };
+    return readMistral(async (url) => {
+      const page = pages[url];
+      if (page === undefined) throw new Error(`${url} answered 404`);
+      return page;
+    });
+  };
+
+  test("every id a model's page names gets its dollar prices", async () => {
+    const parsed = await readPages();
+    expect(modelsOf(parsed)).toEqual(["mistral-large-4", "mistral-large-latest", "mistral-small-2603", "zai-glm-5-4"]);
+    for (const model of ["mistral-large-4", "mistral-large-latest"]) {
+      expect(amount(parsed, { model, kind: "input", tier: "standard" })).toBe(0.7);
+      expect(amount(parsed, { model, kind: "cache_read", tier: "standard" })).toBe(0.07);
+      expect(amount(parsed, { model, kind: "output", tier: "standard" })).toBe(2.1);
+    }
+    expect(amount(parsed, { model: "zai-glm-5-4", kind: "cache_read", tier: "standard" })).toBe(0.18);
+    expect(steps(parsed, { model: "mistral-small-2603", kind: "cache_read", tier: "standard" })).toBeUndefined();
+  });
+
+  test("a model with no price, no id of the API or no text in and out is skipped with the reason", async () => {
+    expect((await readPages()).skipped).toEqual([
+      { model: "Mistral 7B", reason: "its page names no id of the API" },
+      { model: "Codestral Embed", reason: "not a text model: Text in, Embeddings out" },
+      { model: "Mistral Saba", reason: "its page has no price" },
+    ]);
+  });
+
+  test("an id two pages give different prices is skipped, and one they agree on is kept", () => {
+    const page = (name: string, ids: string, input: string) => ({ url: name, text: mistralPage(name, ids, mistralPrices(`| Input | ${input} | 1€ | /M Tokens |`, "| Output | $2 | 2€ | /M Tokens |")) });
+    const parsed = parseMistral([page("One", "`one`, `a-latest`, `same`", "$1"), page("Two", "`two`, `a-latest`", "$1.5"), page("Three", "`same`", "$1")]);
+    expect(modelsOf(parsed)).toEqual(["one", "same", "two"]);
+    expect(parsed.skipped).toEqual([{ model: "a-latest", reason: "the pages of One and Two give it different prices" }]);
+  });
+
+  test("a model page that cannot be read fails the whole read", async () => {
+    const large = MISTRAL_PAGES[MISTRAL_LARGE_URL]!;
+    await expect(readMistral(async (url) => { if (url === MISTRAL_SMALL_URL) throw new Error(`${url} answered 503`); return MISTRAL_PAGES[url]!; })).rejects.toThrow(/mistral-small.* answered 503/);
+    for (const [from, to, why] of [
+      [large, "<html>moved</html>", /is not a model page we know/],
+      ["| Type | USD |", "| Type | Dollars |", /unknown table shape/],
+      ["| Cached input |", "| Cached write |", /unknown price type "Cached write"/],
+      ["| Cached input |", "| Output |", /second price type "Output"/],
+      ["0.595€ | /M Tokens", "0.595€ | /K Tokens", /the unit is "\/K Tokens"/],
+      ["| $0.7 |", "| from $0.7 |", /cannot read a price from "from \$0.7"/],
+      ["`mistral-large-4`,", "Mistral Large 4,", /cannot read a model id from "Mistral Large 4"/],
+      ["- **Input modalities:** Text, Image\n", "", /does not say what goes in and out/],
+      [/\| Type[\s\S]*Tokens \|/, "Ask us.", /no price table/],
+    ] as const) await expect(readPages({ [MISTRAL_LARGE_URL]: large.replace(from, to) })).rejects.toThrow(why);
+    await expect(readPages({ "https://docs.mistral.ai/models.md": "# Models\n" })).rejects.toThrow(/links no model page/);
+  });
+
+  test("a few pages are read at a time", async () => {
+    let open = 0;
+    let most = 0;
+    const list = Array.from({ length: 23 }, (_, i) => `- [M](/models/m-${i}.md)`).join("\n");
+    const parsed = await readMistral(async (url) => {
+      if (url.endsWith("/models.md")) return list;
+      most = Math.max(most, ++open);
+      await Bun.sleep(1);
+      open--;
+      return mistralPage("M", `\`${/m-\d+/.exec(url)![0]}\``, mistralPrices("| Input | $1 | 1€ | /M Tokens |", "| Output | $2 | 2€ | /M Tokens |"));
+    });
+    expect(modelsOf(parsed)).toHaveLength(23);
+    expect(most).toBe(5);
+  });
+});
+
+describe("alibaba", () => {
+  const parsed = parseAlibaba(ALIBABA_PRICING);
+
+  test("the International scope of the Singapore tab is the default region, with the prompt sizes of spanning rows as limits", () => {
+    expect(amount(parsed, { model: "qwen3.7-plus", kind: "input", tier: "standard", prompt_up_to: 256_000 })).toBe(0.4);
+    expect(amount(parsed, { model: "qwen3.7-plus", kind: "output", tier: "standard", prompt_over: 256_000, prompt_up_to: 1_000_000 })).toBe(4.8);
+    expect(amount(parsed, { model: "qwen-plus-2025-01-25", kind: "output", tier: "standard" })).toBe(1.2);
+    expect(amount(parsed, { model: "qwen4-35b-a3b", kind: "input", tier: "standard" })).toBe(0.06);
+  });
+
+  test("the scope United States is the us region, and every other region and scope is skipped", () => {
+    expect(amount(parsed, { model: "qwen3.8-max", kind: "input", tier: "standard", prompt_up_to: 1_000_000, region: "us" })).toBe(2);
+    expect(parsed.listed.filter((l) => l.key.region === "us").map((l) => l.key.model)).toEqual(["qwen3.8-max", "qwen3.8-max"]);
+    for (const skipped of [
+      { model: "qwen3.7-plus (Singapore, Global)", reason: "a row has no value for this scope" },
+      { model: "qwen4-max (United States (Virginia), Virginia)", reason: "a row has no value for this scope" },
+      { model: "China (Beijing)", reason: "a row has no value for this region" },
+    ]) expect(parsed.skipped).toContainEqual(skipped);
+    expect(modelsOf(parsed)).not.toContain("qwen4-max");
+  });
+
+  test("a batch or cache price is read only where the page states it for the model", () => {
+    expect(amount(parsed, { model: "qwen3.7-flash", kind: "output", tier: "batch", prompt_up_to: 32_000 })).toBe(0.065);
+    expect([...new Set(parsed.listed.filter((l) => l.key.tier === "batch").map((l) => l.key.model))]).toEqual(["qwen3.7-flash"]);
+    expect(amount(parsed, { model: "qwen3.8-omni-flash", kind: "cache_read", tier: "standard" })).toBe(0.016);
+    expect(amount(parsed, { model: "kimi-k3.1-pro", kind: "cache_read", tier: "standard" })).toBe(0.2);
+    expect(parsed.listed.filter((l) => l.key.kind === "cache_read")).toHaveLength(2);
+  });
+
+  test("peak and off-peak prices are tiers of their own", () => {
+    expect(amount(parsed, { model: "deepseek-v4.1-flash", kind: "input", tier: "peak" })).toBe(0.3);
+    expect(amount(parsed, { model: "deepseek-v4.1-flash", kind: "output", tier: "off_peak" })).toBe(0.6);
+    expect(steps(parsed, { model: "deepseek-v4.1-flash", kind: "input", tier: "standard" })).toBeUndefined();
+  });
+
+  test("a model priced by its mode at any prompt size, or by the kind of its input, gets no row", () => {
+    for (const model of ["qwen-plus", "qwen3.5-omni-plus"]) expect(modelsOf(parsed)).not.toContain(model);
+    expect(parsed.skipped).toContainEqual({ model: "qwen-plus", reason: "its output price depends on the thinking mode, which a row cannot say" });
+    expect(parsed.skipped).toContainEqual({ model: "qwen3.5-omni-plus", reason: "priced by the kind of its input and output, such as audio" });
+  });
+
+  test("a changed shape throws", () => {
+    for (const [from, to, why] of [
+      ["<td rowSpan={2} style", "<td rowSpan={3} style", /fills \d of 7 columns|overlap/],
+      ["<td>\\$4.8</td>\n        </tr>", "</tr>", /fills 5 of 7 columns/],
+      ["<tr><td><p>qwen4-35b-a3b", '<tr><td rowSpan={2}><p>qwen4-35b-a3b', /reaches below the last row/],
+      ["<th rowSpan={2}><strong>Input token range per request", "<th rowSpan={2}><strong>Input tokens", /unknown table shape/],
+      ["Service Deployment Scope</strong></th>", "Free quota</strong></th>", /unknown table shape/],
+      ["0\\<Token≤32K", "up to 32K", /cannot read prompt sizes/],
+      ["(limited-time 20% discount)", "(20% off)", /cannot read a price/],
+      ["at half price", "at 40% of the price", /unknown note/],
+      ["<p>qwen4-35b-a3b</p>", "<p>Qwen4 35B</p>", /cannot read a model id/],
+      ["## Text Generation-Third-Party Models", "## Text Generation-Partners", /unknown section/],
+      ["## Text Generation-Third-Party Models", "## Partners", /no International price under "Text Generation-Third-Party Models"/],
+      ['<Tab title="Singapore">\n    <table style', "<table style", /in no region's tab/],
+    ] as const) {
+      const changed = ALIBABA_PRICING.replace(from, () => to);
+      expect(changed).not.toBe(ALIBABA_PRICING);
+      expect(() => parseAlibaba(changed)).toThrow(why);
+    }
+  });
+});
+
+describe("moonshot", () => {
+  test("the tables in the page's compiled source are read as data, with both cache write lifetimes", () => {
+    const parsed = parseMoonshot(MOONSHOT_PRICING);
+    expect(modelsOf(parsed)).toEqual(["kimi-k3", "kimi-k2.6"]);
+    expect(amount(parsed, { model: "kimi-k3", kind: "input", tier: "standard" })).toBe(3);
+    expect(amount(parsed, { model: "kimi-k3", kind: "cache_write", cache_ttl: "5m", tier: "standard" })).toBe(3);
+    expect(amount(parsed, { model: "kimi-k3", kind: "cache_write", cache_ttl: "1h", tier: "standard" })).toBe(6);
+    expect(amount(parsed, { model: "kimi-k2.6", kind: "cache_read", tier: "standard" })).toBe(0.16);
+    expect(parsed.listed).toHaveLength(8);
+  });
+
+  test("a changed shape, or a value that is code, throws", () => {
+    for (const [from, to, why] of [
+      ["`$3.00 / MTok`", "price(3)", /more than plain data, at "price\(3\)/],
+      ["`$3.00 / MTok`", "`${price} / MTok`", /more than plain data/],
+      ["`$3.00 / MTok`", "`$3.00`", /cannot read a price from "\$3.00"/],
+      ["`$3.00 / MTok`,", "", /does not fit the 6 columns/],
+      ["`5m writes`", "`30m writes`", /unknown table shape/],
+      ["{title:`Output`},{title:`Cached Input`}", "{title:`Output`},{title:`Unit`}", /lacks a column/],
+      ["children:`kimi-k3`", "children:`Kimi K3`", /cannot read a model id/],
+      ["rows:[[`kimi-k2.6`", "data:[[`kimi-k2.6`", /no columns or no rows/],
+    ] as const) expect(() => parseMoonshot(moonshotPage(MOONSHOT_SOURCE.replace(from, () => to)))).toThrow(why);
+    expect(() => parseMoonshot("<html>moved</html>")).toThrow(/no price table/);
+  });
+
+  test("the older form of the page gives the same prices, and another unit throws", () => {
+    const parsed = parseMoonshot(MOONSHOT_PRICING_SEPTEMBER);
+    const k3 = (from: ParsedVendor) => from.listed.filter((l) => l.key.model === "kimi-k3");
+    expect(k3(parsed)).toEqual(k3(parseMoonshot(MOONSHOT_PRICING)));
+    expect(amount(parsed, { model: "kimi-k2.6", kind: "input", tier: "standard" })).toBe(0.8);
+    expect(amount(parsed, { model: "kimi-k2.6", kind: "cache_read", tier: "standard" })).toBe(0.16);
+    expect(() => parseMoonshot(MOONSHOT_PRICING_SEPTEMBER.replace("1M tokens", "1K tokens"))).toThrow(/the unit is "1K tokens"/);
   });
 });

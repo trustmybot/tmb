@@ -72,6 +72,7 @@ A published date without a time starts at 00:00 UTC.
 
 | Source | Name | Read from |
 |---|---|---|
+| Alibaba Cloud Model Studio (Qwen) | `alibaba` | [Model invocation price](https://www.alibabacloud.com/help/en/model-studio/model-pricing.md) |
 | Anthropic | `anthropic` | [Pricing](https://platform.claude.com/docs/en/about-claude/pricing.md), and the exact ids from [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations.md) |
 | Cerebras | `cerebras` | [Model catalog](https://inference-docs.cerebras.ai/models/overview.md), and the page of each model it lists |
 | DeepInfra | `deepinfra` | [Models API](https://api.deepinfra.com/models/list) |
@@ -80,6 +81,8 @@ A published date without a time starts at 00:00 UTC.
 | Google | `google` | [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing.md) |
 | Groq | `groq` | [Supported models](https://console.groq.com/docs/models.md) |
 | MiniMax | `minimax` | [Pricing overview](https://platform.minimax.io/docs/pricing/overview.md) |
+| Mistral | `mistral` | [The list of models](https://docs.mistral.ai/models.md), and the page of each model it links |
+| Moonshot AI (Kimi) | `moonshot` | [Pricing](https://platform.kimi.ai/docs/pricing/chat), the HTML page: its markdown copy lost the tables |
 | OpenAI | `openai` | [Pricing](https://developers.openai.com/api/docs/pricing.md) |
 | OpenRouter | `openrouter` | [Models API](https://openrouter.ai/api/v1/models) |
 | Together | `together` | [Available models](https://docs.together.ai/docs/serverless/models.md) |
@@ -93,7 +96,7 @@ A published date without a time starts at 00:00 UTC.
 
 ## 6. An earlier start, from archived pages
 
-**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the pages of Anthropic, Fireworks, Google, OpenAI, OpenRouter and Together in [section 5](#5-the-daily-job) since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
+**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the pages of Anthropic, Fireworks, Google, Moonshot, OpenAI, OpenRouter and Together in [section 5](#5-the-daily-job) since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
 
 From the newest copy back, it stops at the first one that shows another amount or lacks the price. The row starts at the oldest copy that agreed.
 
@@ -101,15 +104,18 @@ Anthropic's [HTML pricing page](https://platform.claude.com/docs/en/about-claude
 
 Google's page was at [another address](https://ai.google.dev/gemini-api/docs/pricing.md.txt) before, so the copies of that one are read too. The copies of both count as one series, by time.
 
-Whether the job reads archived copies of a host of open models, looked up from January 1, 2026 on:
+Whether the job reads the archived copies of these vendors, looked up from January 1, 2026 on:
 
-| Host | Archived copies |
+| Vendor | Archived copies |
 |---|---|
 | Fireworks | Read, from August 2026. The copy of May has a layout the reader refuses. The ids of its Fast, Ultra-fast, Flex and US rows are today's |
 | Together | Read, from May 2026 |
 | Groq | Not read. Only its HTML page is archived, and the job reads the markdown one |
 | Cerebras | Not read. Neither its catalog nor its models' markdown pages are archived |
 | DeepInfra | Not read. Its models API is not archived |
+| Moonshot | Read, from September 2026. Older copies have no prices |
+| Alibaba | Not read. Only its HTML page is archived, and the job reads the markdown one |
+| Mistral | Not read. Its prices are on a page per model, and the job reads one page of a copy |
 
 - **Example.** Copies of December 1, 6 and 11 all list $4. One row is added, valid from the copy of December 1.
 - **Edge case 1.** The copy of December 1 lists $5 instead. The row starts at the copy of December 6.
@@ -146,6 +152,11 @@ Whether the job reads archived copies of a host of open models, looked up from J
 - The hours of DeepSeek's `peak` and `off_peak`: they leave out Chinese public holidays. [TRAJECTORY.md](../architecture/TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) says what a run's amount is then.
 - DeepSeek's old model names, when its page does not say in the known form which model's prices they have.
 - xAI's batch, priority and US prices, which its page gives as multipliers, and Grok 4.7 Fast, which its public API does not serve.
+- Alibaba's regions and scopes other than the Singapore tab's International and the Virginia tab's United States.
+- An Alibaba model whose output price depends on the thinking mode, such as `qwen-plus`, or whose prices depend on the kind of input, such as `qwen3.5-omni-plus`.
+- Alibaba's cache prices, but for the few models its page gives an amount for: its share of the input price is an example, not a price per model. Its time-limited discounts: the row holds the list price beside them.
+- A Mistral model whose page has no price or names no id of the API, its audio, OCR, embedding and moderation models, and an id that two pages give different prices.
+- Moonshot's batch prices, which its page gives as a share of the standard price.
 - At Fireworks, Flex and Spot at once, which a row cannot state; a Fast, Ultra-fast, Flex or US row whose id its pages do not list, such as DeepSeek V4.1 Flash 1214 Ultra-fast; and the models it prices by size only, its decision model and its LoRA adapters.
 - Together's US-only prices: their table names no ids.
 - Cached input at Groq and Cerebras: the pages read do not give its price.

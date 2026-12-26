@@ -198,8 +198,8 @@ describe("the vendor that served the model", () => {
     for (const [provider, amount, id] of words) expect(amountAt("a", provider, own)).toEqual(priced(line(amount, [id])));
   });
 
-  test("of DeepSeek, MiniMax, xAI or Z.ai prices with its own rows alone, never with another vendor's of an equal id", () => {
-    const vendors = ["deepseek", "minimax", "xai", "zai"];
+  test("of Alibaba, DeepSeek, MiniMax, Mistral, Moonshot, xAI or Z.ai prices with its own rows alone, never with another vendor's of an equal id", () => {
+    const vendors = ["alibaba", "deepseek", "minimax", "mistral", "moonshot", "xai", "zai"];
     const rows = vendors.map((vendor, i) => row(i + 1, "input", i + 1, { vendor }));
     for (const [i, vendor] of vendors.entries()) {
       for (const word of [vendor, vendor.toUpperCase()]) expect(amountAt("a", word, [...rows, ...own.map((r) => ({ ...r, id: r.id + 10 }))])).toEqual(priced(line(i + 1, [i + 1])));

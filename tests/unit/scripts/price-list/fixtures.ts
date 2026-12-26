@@ -719,8 +719,251 @@ export const DEEPINFRA_MODELS = JSON.stringify([
   { model_name: "BAAI/bge-m3", type: "embeddings", deprecated: null, pricing: { type: "input_tokens", cents_per_input_token: 1e-6 } },
 ]);
 
+/** A model page of Mistral's documentation; `pricing` is the text under its "Pricing" heading, or null when it has none. */
+export const mistralPage = (name: string, ids: string | null, pricing: string | null, modalities: [string, string] | null = ["Text, Image", "Reasoning, Text"]): string => `# ${name}
+
+Source: /models/a-page
+
+> What the model is for.
+
+## Overview
+
+- **Version:** \`v26.10\`
+- **Status:** GA
+${ids === null ? "" : `- **API model IDs:** ${ids}\n- **Aliases:** \`a-page\`\n`}- **Released:** 2026-10-05
+${modalities === null ? "" : `- **Input modalities:** ${modalities[0]}\n- **Output modalities:** ${modalities[1]}\n`}${pricing === null ? "" : `\n## Pricing\n\n${pricing}\n`}
+## Features
+
+- Structured Outputs
+`;
+export const mistralPrices = (...rows: string[]): string => `| Type | USD | EUR | Unit |
+| --- | --- | --- | --- |
+${rows.join("\n")}`;
+
+export const MISTRAL_MODELS = `# Models
+
+Source: /models
+
+## Featured models
+
+- [Mistral Large 4](/models/mistral-large-4-0.md) (v26.10 · \`mistral-large-4\`, \`mistral-large-latest\` · 1M context): Our most capable model.
+- [Mistral Small 4](/models/mistral-small-4-0-26-03.md) (v26.03 · \`mistral-small-2603\` · 256K context): Hybrid model.
+
+## Generalist models
+
+- [Mistral Large 4](/models/mistral-large-4-0.md) (v26.10 · \`mistral-large-4\`, \`mistral-large-latest\` · 1M context): Our most capable model.
+- [GLM-5.4](/models/zai-glm-5-4.md) (v5.4 · \`zai-glm-5-4\` · 1M context): A third-party model from Z.ai.
+- [Mistral 7B](/models/mistral-7b.md): A 7B transformer model.
+
+## Embedding models
+
+- [Codestral Embed](/models/codestral-embed-25-05.md) (v25.05 · \`codestral-embed\`): Embeddings for code.
+
+## Deprecated & retired models
+
+| Model | Version | API | Deprecation | Retirement | Alternative |
+| --- | --- | --- | --- | --- | --- |
+| [Mistral Saba](/models/mistral-saba-25-02.md) | \`25.02\` | \`mistral-saba-2502\` | 2025-06-10 | 2025-09-30 | [Mistral Small 4](/models/mistral-small-4-0-26-03.md) |
+`;
+const MISTRAL_MODEL = "https://docs.mistral.ai/models";
+export const MISTRAL_LARGE_URL = `${MISTRAL_MODEL}/mistral-large-4-0.md`;
+export const MISTRAL_SMALL_URL = `${MISTRAL_MODEL}/mistral-small-4-0-26-03.md`;
+export const MISTRAL_LARGE = mistralPage("Mistral Large 4", "`mistral-large-4`, `mistral-large-latest`", mistralPrices("| Input | $0.7 | 0.595€ | /M Tokens |", "| Cached input | $0.07 | 0.0595€ | /M Tokens |", "| Output | $2.1 | 1.785€ | /M Tokens |"));
+export const MISTRAL_PAGES: Record<string, string> = {
+  "https://docs.mistral.ai/models.md": MISTRAL_MODELS,
+  [MISTRAL_LARGE_URL]: MISTRAL_LARGE,
+  [MISTRAL_SMALL_URL]: mistralPage("Mistral Small 4", "`mistral-small-2603`", mistralPrices("| Input | $0.15 | 0.1275€ | /M Tokens |", "| Output | $0.6 | 0.51€ | /M Tokens |")),
+  [`${MISTRAL_MODEL}/zai-glm-5-4.md`]: mistralPage("GLM-5.4", "`zai-glm-5-4`", mistralPrices("| Input | $1.4 | 1.19€ | /M Tokens |", "| Cached | $0.18 | 0.153€ | /M Tokens |", "| Output | $4.4 | 3.74€ | /M Tokens |")),
+  [`${MISTRAL_MODEL}/mistral-7b.md`]: mistralPage("Mistral 7B", null, mistralPrices("| Input (/M tokens) | $0.25 | 0.2€ | /M Tokens |", "| Output (/M tokens) | $0.25 | 0.2€ | /M Tokens |"), null),
+  [`${MISTRAL_MODEL}/codestral-embed-25-05.md`]: mistralPage("Codestral Embed", "`codestral-embed`", mistralPrices("| Input | $0.15 | 0.1275€ | /M Tokens |"), ["Text", "Embeddings"]),
+  [`${MISTRAL_MODEL}/mistral-saba-25-02.md`]: mistralPage("Mistral Saba", "`mistral-saba-2502`", null, ["Text", "Text"]),
+};
+
+/** An excerpt of Alibaba's page: a table of each shape, with the attributes that matter. The page also spreads a cell over several lines. */
+export const ALIBABA_PRICING = `# Model invocation price
+
+## Tiered billing rules <span id="d3be061317ozi" />
+
+In billing ranges, K indicates 1,000 and M indicates 1,000,000.
+
+## Text Generation - Qwen <span id="52500fd0880my" />
+
+### Qwen Plus <span id="3ca9f7fa60u88" />
+
+<Tabs>
+  <Tab title="Singapore">
+    <table style={{ display: "table", width: "100%" }}>
+      <colgroup>
+        <col style={{ width: "14.285714%" }} />
+      </colgroup>
+
+      <thead>
+        <tr>
+          <th rowSpan={2} style={{ verticalAlign: "top" }}>
+            <strong>Model ID</strong>
+          </th>
+
+          <th rowSpan={2}><strong>Service Deployment Scope</strong></th>
+          <th rowSpan={2}><strong>Input token range per request</strong></th>
+          <th rowSpan={2}><strong>Input unit price (per million tokens)</strong></th>
+          <th colSpan={2}><strong>Output unit price (per million tokens)</strong></th>
+          <th rowSpan={2}>
+            <strong>Free quota</strong>[(Note)](/help/en/model-studio/new-free-quota)
+
+            <sup>Validity: within 90 days</sup>
+          </th>
+        </tr>
+
+        <tr>
+          <th><strong>Non-thinking mode</strong></th>
+          <th><strong>Thinking mode (chain-of-thought + response)</strong></th>
+        </tr>
+      </thead>
+
+      <tbody>
+        <tr>
+          <td rowSpan={2} style={{ verticalAlign: "top" }}>
+            qwen3.7-plus
+
+            > The current capabilities are equivalent to qwen3.7-plus-2026-05-26
+
+            > [Context cache](/help/en/model-studio/context-cache) enjoys discounts
+          </td>
+
+          <td rowSpan={2}>
+            International
+          </td>
+
+          <td>
+            0\\<Token≤256K
+          </td>
+
+          <td>
+            Original \\$0.4<strong>(limited-time 20% discount)</strong>
+          </td>
+
+          <td>Original \\$1.6<strong>(limited-time 20% discount)</strong></td>
+          <td>Original \\$1.6<strong>(limited-time 20% discount)</strong></td>
+          <td rowSpan={2}><p>No free quota</p></td>
+        </tr>
+
+        <tr>
+          <td>256K\\<Token≤1M</td>
+          <td>\\$1.2</td>
+          <td>\\$4.8</td>
+          <td>\\$4.8</td>
+        </tr>
+
+        <tr><td>qwen3.7-plus</td><td>Global</td><td>0\\<Token≤256K</td><td>\\$0.276</td><td>\\$1.101</td><td>\\$1.101</td><td>-</td></tr>
+        <tr><td rowSpan={2}>qwen-plus</td><td rowSpan={2}>International</td><td>0\\<Token≤256K</td><td>\\$0.4</td><td>\\$1.2</td><td>\\$1.2</td><td rowSpan={2}><p>None</p></td></tr>
+        <tr><td>256K\\<Token≤1M</td><td>\\$1.2</td><td>\\$3.6</td><td>\\$12</td></tr>
+        <tr><td>qwen-plus-2025-01-25</td><td>International</td><td>No tiered pricing</td><td>\\$0.4</td><td>\\$1.2</td><td>-</td><td>1 million tokens</td></tr>
+      </tbody>
+    </table>
+  </Tab>
+
+  <Tab title="China (Beijing)">
+    <table><thead><tr><th>Model ID</th><th>Input unit price (per million tokens)</th></tr></thead><tbody><tr><td>qwen3.7-plus</td><td>\\$0.276</td></tr></tbody></table>
+  </Tab>
+
+  <Tab title="United States (Virginia)">
+    <table><thead><tr><th>Model ID</th><th>Service Deployment Scope</th><th>Mode</th><th>Number of input tokens per request</th><th>Input unit price (per million tokens)</th><th><strong>Output unit price (per million tokens)</strong>
+
+            > <strong>Chain-of-thought + response</strong></th></tr></thead><tbody>
+        <tr><td>qwen3.8-max</td><td>United States</td><td>Non-thinking and thinking modes</td><td>0\\<Token≤1M</td><td>\\$2</td><td>\\$6</td></tr>
+        <tr><td>qwen4-max</td><td>Virginia</td><td>Non-thinking and thinking modes</td><td>0\\<Token≤1M</td><td>\\$1.5</td><td>\\$4.5</td></tr></tbody></table>
+  </Tab>
+</Tabs>
+
+### Qwen Flash <span id="abf36317c47td" />
+
+<Tabs>
+  <Tab title="Singapore">
+    <table><thead><tr><th>Model ID</th><th>Service Deployment Scope</th><th>Input token range per request</th><th>Input unit price (per million tokens)</th><th>Output unit price (per million tokens)</th></tr></thead><tbody>
+        <tr><td>
+            qwen3.7-flash
+
+            > [Batch calls](/help/en/model-studio/batch) at half price
+          </td><td>International</td><td>0\\<Token≤32K</td><td>\\$0.030</td><td>\\$0.130</td></tr></tbody></table>
+  </Tab>
+</Tabs>
+
+### Qwen Omni <span id="ea2cc071fdn3e" />
+
+<Tabs>
+  <Tab title="Singapore">
+| **Model ID**         | **Service Deployment Scope** | **Input unit price (per million tokens)** | **Cache hit input unit price (per million tokens)** | **Output unit price (per million tokens)** | **Free quota**[(note)](/help)<br /><sup>Validity</sup> |
+| -------------------- | ---------------------------- | ----------------------------------------- | --------------------------------------------------- | ------------------------------------------ | --- |
+| \`qwen3.8-omni-flash\` | International                | \\$0.15                                    | \\$0.016                                             | \\$0.47                                     | 1 million tokens |
+
+    <table><thead><tr><th rowSpan={2}>Model ID</th><th rowSpan={2}>Service Deployment Scope</th><th colSpan={2}>Input unit price (per million tokens)</th><th>Output unit price (per million tokens)</th></tr><tr><th>Text/Image/Video</th><th>Audio</th><th>Text</th></tr></thead><tbody>
+        <tr><td>qwen3.5-omni-plus</td><td>International</td><td>\\$1.4</td><td>\\$11</td><td>\\$8.3</td></tr></tbody></table>
+  </Tab>
+</Tabs>
+
+## Text Generation-Qwen-Open Source Edition <span id="bf0cd1659fhye" />
+
+### Qwen4 <span id="qwen4-open-source" />
+
+<Tabs>
+  <Tab title="Singapore">
+    <table><thead><tr><th>Model ID</th><th>Service Deployment Scope</th><th>Input unit price (per million tokens)</th><th>Output unit price (per million tokens)</th></tr></thead><tbody>
+        <tr><td><p>qwen4-35b-a3b</p></td><td><p>International</p></td><td><p>\\$0.06</p></td><td><p>\\$0.36</p></td></tr></tbody></table>
+  </Tab>
+</Tabs>
+
+## Text Generation-Third-Party Models <span id="9d81c3caebvd7" />
+
+### DeepSeek <span id="c0a8e2d7ces76" />
+
+<Tabs>
+  <Tab title="Singapore">
+    <table><thead><tr><th>Model ID</th><th>Service Deployment Scope</th><th>Input unit price (per million tokens)</th><th>Output unit price (per million tokens)</th></tr></thead><tbody>
+        <tr><td>deepseek-v4.1-flash</td><td>International</td><td>
+            Peak \\$0.3
+
+            Off-peak \\$0.15
+          </td><td>
+            Peak \\$1.2
+
+            Off-peak \\$0.6
+          </td></tr>
+        <tr><td>kimi-k3.1-pro</td><td>International</td><td>
+            \\$2
+
+            Cache hit input: \\$0.2
+          </td><td>\\$10</td></tr></tbody></table>
+  </Tab>
+</Tabs>
+
+## Image Generation <span id="bd4fe01684jgj" />
+
+<table><tr><th>Model ID</th><th>Price per image</th></tr><tr><td>qwen-image</td><td>\\$0.03</td></tr></table>
+`;
+
+/** The tables of Moonshot's page as its compiled source writes them. */
+export const MOONSHOT_SOURCE = [
+  "\"use strict\";const DocTable=({columns,rows})=>_jsx(`table`,{children:rows});",
+  "_jsx(DocTable,{className:`doc-table-bordered`,corner:{top:`Model`,bottom:`Name`},groups:[{title:`Base tokens`,span:2},{title:`Prompt caching`,span:3}],",
+  "columns:[{title:`Model`,width:`25%`},{title:`Input`,width:`15%`},{title:`Output`,width:`15%`},{title:_jsx(Tooltip,{tip:`Each hit refreshes the entry's TTL.`,children:`Cached Input`}),width:`15%`},{title:_jsx(Tooltip,{tip:`5 minutes.`,children:`5m writes`}),width:`15%`},{title:_jsx(Tooltip,{tip:`1 hour.`,children:`1h writes`}),width:`15%`}],",
+  "rows:[[_jsx(_components.a,{href:`/guide/kimi-k3-quickstart`,children:`kimi-k3`}),`$3.00 / MTok`,`$15.00 / MTok`,`$0.30 / MTok`,`$3.00 / MTok`,`$6.00 / MTok`]]}),`\\n`,",
+  "_jsx(DocTable,{columns:[{title:`Model`},{title:`Input`},{title:`Output`},{title:`Cached Input`}],rows:[[`kimi-k2.6`,`$0.95 / MTok`,`$4.00 / MTok`,`$0.16 / MTok`]]})",
+].join("");
+/** The page around that source, which it carries twice. */
+export const moonshotPage = (source: string): string => `<!DOCTYPE html><title>Pricing</title><script type="application/json">{"mdx":{"mdxSource":{"compiledSource":${JSON.stringify(source)}}},"panel":{"compiledSource":"const a=1;"},"again":{"compiledSource":${JSON.stringify(source)}}}</script>`;
+export const MOONSHOT_PRICING = moonshotPage(MOONSHOT_SOURCE);
+/** The form of the copies archived in September and October 2026: longer headers, a unit column, and the source in a chunk its framework streams, beside one with no rows. */
+export const MOONSHOT_PRICING_SEPTEMBER = `<!DOCTYPE html><title>Pricing</title><script>self.__next_f.push([1,${JSON.stringify(
+  [
+    "57:T1234,_jsx(DocTable,{columns:[{title:`Model`,width:`12%`},{title:`Unit`,width:`10%`},{title:`Cache Write Price (TTL 5min)`},{title:`Cache Write Price (TTL 1h)`},{title:`Cached Input Price`},{title:`Input Price`},{title:`Output Price`},{title:`Context Window`}],",
+    "rows:[[`kimi-k3`,`1M tokens`,_jsxs(_Fragment,{children:[`$`,`3.00`]}),_jsxs(_Fragment,{children:[`$`,`6.00`]}),_jsxs(_Fragment,{children:[`$`,`0.30`]}),_jsxs(_Fragment,{children:[`$`,`3.00`]}),_jsxs(_Fragment,{children:[`$`,`15.00`]}),`1,048,576 tokens`]]}),",
+    "_jsx(DocTable,{columns:[{title:`Model`},{title:`Unit`},{title:`Input Price (Cache Hit)`},{title:`Input Price (Cache Miss)`},{title:`Output Price`},{title:`Context Window`}],rows:[[`kimi-k2.6`,`1M tokens`,_jsxs(_Fragment,{children:[`$`,`0.16`]}),_jsxs(_Fragment,{children:[`$`,`0.80`]}),_jsxs(_Fragment,{children:[`$`,`4.00`]}),`262,144 tokens`]]})",
+  ].join(""),
+)}])</script><script>self.__next_f.push([1,"58:T99,_jsx(DocTable,{columns:[{title:\`Model\`},{title:\`Unit\`}]})"])</script>`;
+
 /** Every page the daily read asks for, by address. */
 export const SAVED_PAGES: Record<string, string> = {
+  "https://www.alibabacloud.com/help/en/model-studio/model-pricing.md": ALIBABA_PRICING,
   "https://platform.claude.com/docs/en/about-claude/pricing.md": ANTHROPIC_PRICING,
   "https://platform.claude.com/docs/en/about-claude/model-deprecations.md": ANTHROPIC_DEPRECATIONS,
   "https://inference-docs.cerebras.ai/models/overview.md": CEREBRAS_CATALOG,
@@ -734,6 +977,8 @@ export const SAVED_PAGES: Record<string, string> = {
   "https://aistudio.google.com/docs/pricing.md": GOOGLE_PRICING,
   "https://console.groq.com/docs/models.md": GROQ_MODELS,
   "https://platform.minimax.io/docs/pricing/overview.md": MINIMAX_PRICING,
+  ...MISTRAL_PAGES,
+  "https://platform.kimi.ai/docs/pricing/chat": MOONSHOT_PRICING,
   "https://developers.openai.com/api/docs/pricing.md": OPENAI_PRICING,
   "https://openrouter.ai/api/v1/models": OPENROUTER_MODELS,
   "https://docs.together.ai/docs/serverless/models.md": TOGETHER_MODELS,

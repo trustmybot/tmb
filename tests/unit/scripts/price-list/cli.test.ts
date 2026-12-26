@@ -8,6 +8,7 @@ import { SOURCE_NAMES } from "../../../../scripts/price-list/sources.ts";
 import { VENDORS, VENDOR_SOURCES } from "../../../../scripts/price-list/vendors.ts";
 import { DEEPINFRA_MODELS, FIREWORKS_PRICING, GROQ_MODELS, TOGETHER_MODELS, cerebrasModel } from "./fixtures.ts";
 import { ANTHROPIC_PRICING, DEEPSEEK_PRICING, ECB_FEED, GOOGLE_PRICING, MINIMAX_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, SAVED_PAGES, XAI_PRICING, ZAI_PRICING } from "./fixtures.ts";
+import { ALIBABA_PRICING, MISTRAL_LARGE, MISTRAL_LARGE_URL, MOONSHOT_PRICING } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -336,6 +337,9 @@ describe("one price that jumps on another vendor's page", () => {
     ["groq", "https://console.groq.com/docs/models.md", GROQ_MODELS, GROQ_MODELS.replace("$0.33 input", "$3.63 input")],
     ["together", "https://docs.together.ai/docs/serverless/models.md", TOGETHER_MODELS, TOGETHER_MODELS.replace("\\$0.006", "\\$0.066")],
     ["minimax", "https://platform.minimax.io/docs/pricing/overview.md", MINIMAX_PRICING, MINIMAX_PRICING.replace("$0.80", "$8.80")],
+    ["alibaba", "https://www.alibabacloud.com/help/en/model-studio/model-pricing.md", ALIBABA_PRICING, ALIBABA_PRICING.replace("\\$0.06<", "\\$6.06<")],
+    ["mistral", MISTRAL_LARGE_URL, MISTRAL_LARGE, MISTRAL_LARGE.replace("| $0.7 |", "| $7.7 |")],
+    ["moonshot", "https://platform.kimi.ai/docs/pricing/chat", MOONSHOT_PRICING, MOONSHOT_PRICING.replace("$15.00", "$155.00").replace("$15.00", "$155.00")],
     ["xai", "https://docs.x.ai/developers/pricing.md", XAI_PRICING, XAI_PRICING.replace("| 500k | $2.00 |", "| 500k | $22.00 |")],
     ["zai", "https://docs.z.ai/guides/overview/pricing.md", ZAI_PRICING, ZAI_PRICING.replace("$1.4 ", "$14.4 ")],
   ];

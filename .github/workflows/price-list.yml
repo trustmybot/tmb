@@ -20,6 +20,7 @@ on:
         # "none", then the source names of scripts/price-list/ in its order; a test compares them.
         options:
           - none
+          - alibaba
           - anthropic
           - cerebras
           - deepinfra
@@ -28,6 +29,8 @@ on:
           - google
           - groq
           - minimax
+          - mistral
+          - moonshot
           - openai
           - openrouter
           - together

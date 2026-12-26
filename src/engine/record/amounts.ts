@@ -148,6 +148,7 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  * provider in its own words, one of them in two, so they are matched here and stored as given.
  */
 const VENDOR_OF_PROVIDER: ReadonlyMap<string, string> = new Map([
+  ["alibaba", "alibaba"],
   ["anthropic", "anthropic"],
   ["firstparty", "anthropic"],
   ["cerebras", "cerebras"],
@@ -159,6 +160,8 @@ const VENDOR_OF_PROVIDER: ReadonlyMap<string, string> = new Map([
   ["gemini", "google"],
   ["groq", "groq"],
   ["minimax", "minimax"],
+  ["mistral", "mistral"],
+  ["moonshot", "moonshot"],
   ["openai", "openai"],
   ["openrouter", "openrouter"],
   ["together", "together"],

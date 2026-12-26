@@ -10,6 +10,7 @@ import { main, type Io } from "../../../../scripts/price-list/index.ts";
 import type { Row } from "../../../../scripts/price-list/types.ts";
 import { FIREWORKS_PRICING_AUGUST, TOGETHER_MODELS } from "./fixtures.ts";
 import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, SAVED_PAGES } from "./fixtures.ts";
+import { MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -225,6 +226,17 @@ describe("--history-since", () => {
     const { added } = await backfill({ [OPENROUTER]: { "20261201000000": JSON.stringify(all) } });
     expect(inputOf(added, "filler/m0").map((r) => r.valid_from)).toEqual(["2026-12-01T00:00:00.000Z"]);
     expect(inputOf(added, "anthropic/claude-opus-5")).toEqual([]);
+  });
+
+  test("Moonshot's unchanged prices start at the oldest agreeing copy, in either form of its page, and one that changed at the newer form", async () => {
+    await firstRead();
+    const page = "https://platform.kimi.ai/docs/pricing/chat";
+    const copies = { "20260901064026": HTML, "20260920103132": MOONSHOT_PRICING_SEPTEMBER, "20261106113611": MOONSHOT_PRICING };
+    const { added, code } = await backfill({ [page]: copies }, "2026-01-01");
+    expect(code).toBe(0);
+    expect(inputOf(added, "kimi-k3")).toEqual([expect.objectContaining({ vendor: "moonshot", amount: 3, valid_from: "2026-09-20T10:31:32.000Z", source: link(page, "20260920103132") })]);
+    expect(inputOf(added, "kimi-k2.6")).toEqual([expect.objectContaining({ amount: 0.95, valid_from: "2026-11-06T11:36:11.000Z", source: link(page, "20261106113611") })]);
+    expect(out.some((line) => line.includes(`moonshot: skipped the copy ${link(page, "20260901064026")}`))).toBe(true);
   });
 
   test("a copy that announced a price step starts a price only when the step comes after the first read", async () => {
