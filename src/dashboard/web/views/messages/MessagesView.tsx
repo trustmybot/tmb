@@ -20,7 +20,7 @@ const SESSION = 'session';
 const STATES = ['submitted', 'working', 'completed', 'canceled', 'rejected', 'failed', 'active', 'lifted'] as const satisfies readonly MessageThread['state'][];
 
 export const MESSAGE_FILTERS: readonly FilterField[] = [
-  { key: SESSION, label: 'Session', icon: PersonIcon, values: (row) => sessionsIn(row as Offered).map(sessionValue), name: (value) => (value.startsWith(HOST_PREFIX) ? hostWords(value.slice(HOST_PREFIX.length)) : addressWords(value)) },
+  { key: SESSION, label: 'Bro', icon: PersonIcon, values: (row) => sessionsIn(row as Offered).map(sessionValue), name: (value) => (value.startsWith(HOST_PREFIX) ? hostWords(value.slice(HOST_PREFIX.length)) : addressWords(value)) },
   { key: 'kind', label: 'Kind', icon: StackIcon, values: ({ kind }) => [String(kind)], name: (value) => KIND_NAME[value as MessageThread['kind']] ?? value, order: Object.keys(KIND_NAME) },
   { key: 'state', label: 'State', icon: VerifiedIcon, values: ({ state }) => [String(state)], name: (value) => ((STATES as readonly string[]).includes(value) ? stateName(value as MessageThread['state']) : value), order: STATES },
 ];
@@ -41,7 +41,7 @@ const NEWEST_FIRST: TableSort = { key: 'changed_at', desc: true };
 const NoMessages = () => (
   <p className="flex items-center gap-2 text-sm text-fg-muted" data-no-messages="">
     <CommentDiscussionIcon size={16} aria-hidden="true" className="shrink-0" />
-    No messages yet. Messages are the notices, requests and answers that sessions send each other, and what you send to all of them.
+    No messages yet. Messages are the notices, requests and answers that bros send each other, and what you send to all of them.
   </p>
 );
 
@@ -134,8 +134,8 @@ export function MessagesView({ id }: { id: string | undefined }) {
                     </section>
                   )}
                   <section aria-labelledby={LIST_HEADING} data-tour="message-threads">
-                    <h2 id={LIST_HEADING} className={SECTION_HEADING}>Between sessions</h2>
-                    {threads.length === 0 ? <FilteredEmpty list={named} noun={fromUser.length === 0 ? 'messages' : 'messages between sessions'} /> : <ThreadList threads={threads} openId={openId} />}
+                    <h2 id={LIST_HEADING} className={SECTION_HEADING}>Between bros</h2>
+                    {threads.length === 0 ? <FilteredEmpty list={named} noun={fromUser.length === 0 ? 'messages' : 'messages between bros'} /> : <ThreadList threads={threads} openId={openId} />}
                     {list.hasNextPage && (
                       <div className="mt-3 flex justify-center">
                         <Button data-show-more="" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage || list.isPlaceholderData}>

@@ -11,7 +11,7 @@ const LINK = `${ENTITY_LINK} underline`;
 const EVENT: Record<MessageEvent['kind'], { icon: Icon; words: (event: MessageEvent) => string }> = {
   claimed: { icon: stateLook('working').icon, words: () => 'claimed this' },
   taken_over: { icon: stateLook('working').icon, words: () => 'took this over' },
-  handed_over: { icon: ArrowRightIcon, words: ({ to }) => `handed this to ${to === null ? 'another session' : sessionName(to)}` },
+  handed_over: { icon: ArrowRightIcon, words: ({ to }) => `handed this to ${to === null ? 'another bro' : sessionName(to)}` },
   withdrawn: { icon: stateLook('canceled').icon, words: () => 'withdrew this' },
   declined: { icon: stateLook('rejected').icon, words: () => 'declined this' },
   given_up: { icon: stateLook('failed').icon, words: () => 'gave this up' },

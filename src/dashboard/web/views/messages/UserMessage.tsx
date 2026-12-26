@@ -11,7 +11,7 @@ const READER_ICON = 'mt-0.5 shrink-0 text-fg-muted';
 
 function WhoHasRead({ message: { read_by, unread_by }, isActive }: { message: ThreadMessage; isActive: boolean }) {
   if (read_by.length + unread_by.length === 0) {
-    return <p className="text-sm text-fg-muted">{isActive ? 'No session has it yet. Each one that opens while it is active gets it.' : 'No session read it before it ended.'}</p>;
+    return <p className="text-sm text-fg-muted">{isActive ? 'No bro has it yet. Each one that opens while it is active gets it.' : 'No bro read it before it ended.'}</p>;
   }
   const inOrder = [...read_by].sort((a, b) => a.read_at.localeCompare(b.read_at));
   return (

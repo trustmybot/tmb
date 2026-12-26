@@ -83,8 +83,8 @@ export const hearsWords = (moment: NonNullable<UnreadSession['hears_at']>): stri
 
 /** How many have read a message of the user's: "Read by 3 of 5" while it is active, and its readers alone once it has ended. */
 export function readersWords({ state, readers: { read, of } }: UserThread): string {
-  if (state !== 'active') return read === 0 ? 'Read by no session' : `Read by ${read}`;
-  return of === 0 ? 'No session has it yet' : `Read by ${read} of ${of}`;
+  if (state !== 'active') return read === 0 ? 'Read by no bro' : `Read by ${read}`;
+  return of === 0 ? 'No bro has it yet' : `Read by ${read} of ${of}`;
 }
 
 /** The thread's state as its icon and its words. */

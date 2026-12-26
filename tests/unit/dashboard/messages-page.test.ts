@@ -64,9 +64,9 @@ function failingTest(): { id: string; issue: string } {
 }
 
 describe("the list", () => {
-  test("stands under the heading Between sessions", () => {
+  test("stands under the heading Between bros", () => {
     record.as("communication").notice("Hold merges into dev");
-    expect(page()).toMatch(/<section aria-labelledby="threads-heading"[^>]*><h2 id="threads-heading"[^>]*>Between sessions<\/h2>/);
+    expect(page()).toMatch(/<section aria-labelledby="threads-heading"[^>]*><h2 id="threads-heading"[^>]*>Between bros<\/h2>/);
   });
 
   test("shows each thread's title, state as an icon and a word, kind, sender and receivers, newest first", () => {
@@ -122,7 +122,7 @@ describe("the user's messages", () => {
     record.user.notice("Stop starting **tasks**");
     record.tell("dashboard");
     const html = page();
-    expect([...html.matchAll(/<h2 id[^>]*>(.*?)<\/h2>/g)].map(([, heading]) => heading)).toEqual(["To all bros", "Between sessions"]);
+    expect([...html.matchAll(/<h2 id[^>]*>(.*?)<\/h2>/g)].map(([, heading]) => heading)).toEqual(["To all bros", "Between bros"]);
     expect(items(html, "Your messages").map((item) => shown(item).split("|").filter(Boolean))).toEqual([
       ["Stop starting tasks", "Active", "Read by 1 of 3"],
       ["Read the plan", "Ended", "Read by 1"],
@@ -131,7 +131,7 @@ describe("the user's messages", () => {
     expect(items(html)).toHaveLength(1);
     const filtered = page(undefined, "state=lifted");
     expect(items(filtered, "Your messages")).toHaveLength(1);
-    expect(words(filtered)).toContain("No messages between sessions match these filters");
+    expect(words(filtered)).toContain("No messages between bros match these filters");
   });
 
   test("open as from You to @all, with who has read it and when, and when each other session will, and no field to answer in", () => {
@@ -170,7 +170,7 @@ describe("the user's messages", () => {
     expect(words(open)).not.toContain("Not read yet");
     const unheard = record.user.notice("Never mind").id;
     record.user.end(unheard);
-    expect(words(thread(page(unheard)))).toEndWith("No session read it before it ended.");
+    expect(words(thread(page(unheard)))).toEndWith("No bro read it before it ended.");
   });
 });
 
@@ -276,8 +276,8 @@ describe("a session's name", () => {
     expect(words(items(page())[1]!)).toContain("Notice from Claude Code to everyone");
     const filtered = page(undefined, "session=code-graph");
     expect(items(filtered)).toHaveLength(1);
-    expect(words(filtered)).toContain("Session: code graph");
-    expect(words(page(undefined, "session=nobody-here"))).toContain("Session: Nobody Here");
+    expect(words(filtered)).toContain("Bro: code graph");
+    expect(words(page(undefined, "session=nobody-here"))).toContain("Bro: Nobody Here");
   });
 });
 
@@ -298,7 +298,7 @@ describe("words", () => {
 
 test("with no messages the page is one line that says so", () => {
   const html = page();
-  expect(words(html)).toBe("Message all brosNo messages yet. Messages are the notices, requests and answers that sessions send each other, and what you send to all of them.");
+  expect(words(html)).toBe("Message all brosNo messages yet. Messages are the notices, requests and answers that bros send each other, and what you send to all of them.");
   expect(html).not.toMatch(/<h2|<section/);
 });
 

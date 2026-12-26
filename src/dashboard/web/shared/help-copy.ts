@@ -103,9 +103,9 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     trajectoryStep('runs'),
   ],
   messages: [
-    { target: 'message-all', title: 'Tell every session', text: '[Message all bros] sends one message to every open session, and to each that opens while it is active. Open it to see who has read it, to [Replace] it or to [End] it.' },
-    { target: 'message-threads', title: 'What sessions tell each other', text: 'Under [Between sessions], each entry is a notice, or a request with its answers, with its state and the sessions in it. Press one to read it from the first message on.' },
-    { target: 'filter-state', title: 'Where a request stands', text: '[State] tells apart the requests that are [Not claimed], those a session has [Claimed], and those that are [Done].' },
+    { target: 'message-all', title: 'Tell every bro', text: '[Message all bros] sends one message to every open bro, a planner session, and to each that opens while it is active. Open it to see who has read it, to [Replace] it or to [End] it.' },
+    { target: 'message-threads', title: 'What bros tell each other', text: 'Under [Between bros], each entry is a notice, or a request with its answers, with its state and the bros in it. Press one to read it from the first message on.' },
+    { target: 'filter-state', title: 'Where a request stands', text: '[State] tells apart the requests that are [Not claimed], those a bro has [Claimed], and those that are [Done].' },
     { target: 'open-thread', title: 'A record to read', text: 'Under each message stands who read it, who has not and when they will, and between the messages who claimed the request or handed it on. Nothing here waits for you.' },
   ],
   insights: [
