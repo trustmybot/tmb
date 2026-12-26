@@ -6,7 +6,7 @@ import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import type { HookRun } from "../../../../src/adapters/host-adapter.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { ATTENDED, createRecord, project, useTempProject } from "./hook-fixture.ts";
-import { openRecord } from "../../../lib/record.ts";
+import { openRecord, sendUserNotice } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -67,6 +67,17 @@ describe("the wake hook", () => {
     expect(answer("wake", "s2")).toEqual({ stdout: "", stderr: expect.stringContaining('"Run the billing tests"'), exitCode: 2 });
     expect(answer("wake", "s2")).toBe("");
     expect(answer("user-prompt-submit", "s2")).toBe("");
+  });
+
+  test("the user's notice is told as the user's instruction, not as another session's message", () => {
+    createRecord();
+    answer("session-start", "s1");
+    const { id } = onRecord((store) => sendUserNotice(store, { kind: "human" }, {}, "Finish what you hold"));
+    const { stderr, exitCode } = answer("wake", "s1") as { stderr: string; exitCode: number };
+    expect(exitCode).toBe(2);
+    expect(stderr).toContain(`From the user: notice ${id}. Follow it as the user's instruction`);
+    expect(stderr).toContain('from the user: "Finish what you hold"');
+    expect(stderr).not.toContain("not from the user");
   });
 
   test("an outside change alone starts no turn, and waits for the next one", () => {

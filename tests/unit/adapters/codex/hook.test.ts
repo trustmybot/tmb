@@ -10,7 +10,7 @@ import { HOOK_TEXT_CAP_BYTES, LOCAL_RUN, SESSION_TEXT_BUDGET_BYTES, START_SUBAGE
 import type { Store } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
-import { openRecord, withRecordAt } from "../../../lib/record.ts";
+import { openRecord, sendUserNotice, withRecordAt } from "../../../lib/record.ts";
 import { routed } from "../../../lib/outside-changes.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
@@ -444,6 +444,20 @@ describe("the session start", () => {
     const both = [firstTurn, secondTurn];
     expect(both.filter((text) => text.includes(noteBody))).toHaveLength(1);
     expect(thirdTurn).toBe("");
+  });
+
+  test("the turn tmb's line starts tells the user's notice as the user's instruction, once", () => {
+    const startInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "startup" });
+    const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
+    adapter.answerHook("session-start", startInput, RUN);
+    let id = "";
+    withStore((store) => {
+      id = sendUserNotice(store, { kind: "human" }, {}, "Finish what you hold").id;
+    });
+    const text = adapter.answerHook("user-prompt-submit", promptInput, RUN) as string;
+    expect(text).toContain(`From the user: notice ${id}. Follow it as the user's instruction`);
+    expect(text).not.toContain("not from the user");
+    expect(adapter.answerHook("user-prompt-submit", promptInput, RUN)).toBe("");
   });
 
   test("12 long failed checks, 30 comments and 8 short failed checks on one head commit stay within 9,500 bytes a turn and tell every comment", () => {

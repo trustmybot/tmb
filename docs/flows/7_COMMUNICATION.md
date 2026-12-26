@@ -2,7 +2,7 @@
 
 How a change on GitHub reaches the right planner session, and how planner sessions send each other notices and requests. This page holds every case of flows 7.1, 7.2 and 7.3 in [FLOWS.md](FLOWS.md). Who decides, and by which rules, is in [COMMUNICATION.md](../architecture/COMMUNICATION.md).
 
-All three flows are built. Of the messages between sessions, only a request, and its final outcome for the session that sent it, wake an idle session. The user's own message to every session wakes each idle one. **Planned (trustmybot/tmb#1160):** sending that message from the dashboard. Waking is built on Claude Code and Codex. On Claude Code it is tried only in throwaway sessions that another program drives, not yet in the interactive terminal or the desktop app. On Codex it is tried with the session open in the desktop app, not yet in the terminal program or with every Codex program closed, where the line that wakes it waits. **Planned (trustmybot/tmb#1146):** waking one on Antigravity.
+All three flows are built. Of the messages between sessions, only a request, and its final outcome for the session that sent it, wake an idle session. The user's own message to every session, sent from the dashboard, wakes each idle one. Waking is built on Claude Code and Codex. On Claude Code it is tried only in throwaway sessions that another program drives, not yet in the interactive terminal or the desktop app. On Codex it is tried with the session open in the desktop app, not yet in the terminal program or with every Codex program closed, where the line that wakes it waits. **Planned (trustmybot/tmb#1146):** waking one on Antigravity.
 
 ```mermaid
 flowchart LR
@@ -69,7 +69,7 @@ sequenceDiagram
 - **Edge case 2.** The sender's session ended. The notice stays active, and another planner session lifts it on the user's word.
 - **Edge case 3.** The user sent the notice. No session lifts it, open or not: the user ends it on the dashboard, or replaces it there: a session that read the old one is told of its end, then of the new one.
 - **Edge case 4.** A session reads the notice in the middle of a step it forbids. It stops where that is safe, and tells the user what is half done.
-- **Edge case 5.** A session is idle. Another session's notice does not wake it: it reads the notice at its next turn. **Planned (trustmybot/tmb#1160):** the user sends a message to every session from the dashboard, and [each idle one is woken](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered) where its host has a way. Any other hears at its next turn, or on Antigravity at its start or when it lists its messages.
+- **Edge case 5.** A session is idle. Another session's notice does not wake it: it reads the notice at its next turn. The user's own, sent from the dashboard, [wakes each idle one](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered) where its host has a way; any other hears at its next turn, or on Antigravity at its start or when it lists its messages.
 
 ## A request that one session claims
 

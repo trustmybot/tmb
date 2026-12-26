@@ -131,12 +131,13 @@ What a change's line holds, and what the planner may do with a post, depend on w
 
 **The user's own notice goes through the dashboard's server, and only the user ends it.** On the Messages page, **Message all bros** sends one, with no choice of receivers. An active one can be ended there, or replaced: the old one ends and the new one is sent in one write, so neither happens alone. An ended one can be sent again as a new one. `POST /api/broadcasts` with `{"text": "..."}` sends one, and with `"replaces": "<id>"` too it replaces that one; `POST /api/broadcasts/<id>/end` with `{}` ends one. Each answers with the notice's `id` and `state`, and takes the token the dashboard's page is given, as every change there does. `GET /api/broadcasts` answers the most characters a notice may have. No tool an agent has sends, replaces or ends one.
 
-- **Example.** The user announces "Finish what you hold, then stop starting tasks". Every open session reads it at its next turn as the user's instruction, and so does one opened the next day, until the user ends it.
+- **Example.** The user announces "Finish what you hold, then stop starting tasks". Every open session reads it as the user's instruction: an idle one [is woken](#7-a-message-is-saved-first-then-delivered) for it where its host has a way, and any other reads it at its next turn. So does one opened the next day, until the user ends it.
 - **Edge case 1.** A session tries to end or answer it. It is refused, and told that the user ends it on the dashboard.
 - **Edge case 2.** The user tries to end a session's notice there. It is refused: a session ends it.
 - **Edge case 3.** The user replaces a notice. A session that read the old one is told of both, the end first, and one that did not is told of the new one alone.
-- **Edge case 4.** The user replaces a notice that is over already. It is refused and nothing is sent; the page keeps the text, to send as a new one.
-- **Edge case 5.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id.
+- **Edge case 4.** The user ends a notice. That wakes nobody: a session that read it is told at its next turn.
+- **Edge case 5.** The user replaces a notice that is over already. It is refused and nothing is sent; the page keeps the text, to send as a new one.
+- **Edge case 6.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id.
 
 ## 6. A request is claimed by one session
 
@@ -161,7 +162,7 @@ A session gets its messages at two moments:
 | Moment | How |
 |---|---|
 | At work, or at its next turn | The host's hook adds the message to the turn |
-| Idle | It waits for the next turn, but for three things that wake the session, where the host has a supported way: a request for it, the final outcome of a request it sent, and the user's own message to every session. No other message does. **Planned (trustmybot/tmb#1160):** sending the user's message from the dashboard |
+| Idle | It waits for the next turn, but for three things that wake the session, where the host has a supported way: a request for it, the final outcome of a request it sent, and the user's own message to every session. No other message does. |
 
 | Host | At work or at its next turn | Waking an idle session |
 |---|---|---|
@@ -188,8 +189,8 @@ A session gets its messages at two moments:
 | A request to a named session, a hand-over | That session, if it is open |
 | A request to everyone | One: of the other open sessions that can be woken, the one active last, whether it is idle or at work |
 | A request's final outcome: its holder completes it with an answer or gives it up, or the named session declines it | The session that sent it, once, if it is open |
-| The user's own message to every session. **Planned (trustmybot/tmb#1160):** sending one from the dashboard | Every open session that can be woken and was not told of it |
-| A session's notice or its end, a claim, any other answer, a withdrawal, news | Nobody |
+| The user's own message to every session, sent from the dashboard | Every open session that can be woken and was not told of it |
+| A session's notice, the end of any notice, a claim, any other answer, a withdrawal, news | Nobody |
 
 - **Example 1.** A planner asks the idle session "Schema" for a review. "Schema" starts a turn, reads the request and claims it.
 - **Example 2.** A request goes to everyone. "Schema" was active a minute ago, the others hours ago. "Schema" alone is woken, and each other session reads the request at its next turn.

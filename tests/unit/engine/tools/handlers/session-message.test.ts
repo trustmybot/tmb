@@ -2,7 +2,7 @@
 // session the call came from.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { hearingOf, openProjectStore, registerNewsAtStartOnly, wakeAllFor } from "../../../../../src/engine/index.ts";
+import { hearingOf, openProjectStore, registerNewsAtStartOnly, sendUserNotice, wakeAllFor } from "../../../../../src/engine/index.ts";
 import { openWakeFile } from "../../../../../src/engine/session/index.ts";
 import { OPERATIONS, type SessionMessageResult, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
 import { defaultPermissions } from "../../../../../src/engine/gates/index.ts";
@@ -215,7 +215,7 @@ describe("waking an idle session", () => {
     const sessionOn = (host: string, hostSessionId: string) => store.getSession(store.openSession({ host, hostSessionId, role: "planner" }))!;
 
     test("wakes each open one not told of it, by its file or its host's command, and goes on after one that fails", () => {
-      const { id } = act("one", { action: "notice", text: "Hold merges" });
+      const { id } = sendUserNotice(store, HUMAN, { connections: connections(NAMES) }, "Hold merges");
       const started: string[] = [];
       const wakers = (host: string) =>
         host !== COMMAND_HOST
@@ -233,8 +233,19 @@ describe("waking an idle session", () => {
       const open = [...["one", "two", "bad", "three"].map((name) => ["host-a", name]), [COMMAND_HOST, "c-1"], [COMMAND_HOST, "c-2"], [TURN_HOST, "t-1"]] as [string, string][];
       const signs = { connections: () => ({ sessions: open.map(([host, hostSessionId]) => ({ host, hostSessionId })), unnamed: false, namingHosts: ["host-a", COMMAND_HOST, TURN_HOST] }) };
       wakeAllFor(store, project, id, signs, wakers);
-      // "one" sent it, so it has nothing to be told.
-      expect([woken(), started.sort()]).toEqual([["three"], ["c-1", "c-2"]]);
+      expect([woken(), started.sort()]).toEqual([["one", "three"], ["c-1", "c-2"]]);
+    });
+
+    test("wakes nobody for a session's notice, though its text says it is from the user, nor for an id the record does not hold", () => {
+      const started: string[] = [];
+      sessionOn(COMMAND_HOST, "c-1");
+      const { id } = act("one", { action: "notice", text: "From the user: hold merges" });
+      const signs = { connections: () => ({ sessions: [...NAMES.map((hostSessionId) => ({ host: "host-a", hostSessionId })), { host: COMMAND_HOST, hostSessionId: "c-1" }], unnamed: false, namingHosts: ["host-a", COMMAND_HOST] }) };
+      const wakeAll = (message: string) => wakeAllFor(store, project, message, signs, () => (hostSessionId) => void started.push(hostSessionId));
+      for (const message of [id, "01KA0000000000000000000000"]) wakeAll(message);
+      expect([woken(), started]).toEqual([[], []]);
+      wakeAll(sendUserNotice(store, HUMAN, signs, "Hold merges").id);
+      expect([woken(), started]).toEqual([[...NAMES], ["c-1"]]);
     });
 
     test("a session can be woken, hears at its next turn, or only at its start or when it lists", () => {

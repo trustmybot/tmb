@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
-import type { Session, Store } from "../record/index.ts";
+import { isFromUser, type Session, type Store } from "../record/index.ts";
 import { hearsAtTurns } from "../workspace/index.ts";
 import { isUntoldOf } from "./message-news.ts";
 import { plannerSessionsNow, type SessionSigns } from "./open-sessions.ts";
@@ -69,12 +69,14 @@ export function wakeFor(store: Store, projectDir: string, id: string, caller: st
 }
 
 /**
- * Wakes every open planner session that was not told of message `id` and can be woken, at work or idle. Only the user's own message to
- * every session calls it: no session's act does, as a session's notice wakes nobody. Call it once the message is committed.
+ * Wakes every open planner session that was not told of message `id` and can be woken, at work or idle. Only the user's own
+ * message does that: for a session's it wakes nobody, whoever calls. Call it once the message is committed.
  * Never waits and never throws: one session that cannot be woken leaves the others to be, and hears at its next turn.
  */
 export function wakeAllFor(store: Store, projectDir: string, id: string, signs: SessionSigns, wakers?: SessionWakers): void {
   try {
+    const message = store.messages.get(id);
+    if (message === null || !isFromUser(message)) return;
     for (const session of plannerSessionsNow(store, null, signs).open) {
       try {
         if (isUntoldOf(store, session.id, id)) wayToWake(projectDir, session, wakers)?.();

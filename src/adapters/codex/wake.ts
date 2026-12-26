@@ -7,7 +7,7 @@ import { HOST_COMMAND } from "./host.ts";
 
 /** Shows in the chat like a typed prompt, so it says who sent it, and holds nothing of a message. */
 export const WAKE_LINE =
-  "Sent by tmb, not typed by the user: a message from another planner session waits for you. Handle the new messages tmb adds to this turn. If there are none, end the turn at once, with no tool call and no reply.";
+  "Sent by tmb, not typed by the user: a message waits for you in tmb, sent by the user from the dashboard or by another planner session. The text tmb adds to this turn says which. Handle the new messages there. If there are none, end the turn at once, with no tool call and no reply.";
 
 /** Starts the command in a process of its own that nobody waits for. Never throws: the message then waits for the session's next turn. */
 export function wakeSession(hostSessionId: string, env: NodeJS.ProcessEnv = process.env): void {
