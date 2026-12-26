@@ -5,9 +5,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { buildGraphs } from "../../../src/cli/commands/graph-build.ts";
+import { BUILD_BEHIND_ARGS, buildGraphs } from "../../../src/cli/commands/graph-build.ts";
 import { git } from "../../lib/git.ts";
-import { REPO_ROOT } from "../../lib/paths.ts";
+import { CLI_ENTRY, REPO_ROOT } from "../../lib/paths.ts";
 import { commitFiles, RECORD_IGNORE } from "../../lib/project.ts";
 import { openRecord } from "../../lib/record.ts";
 import { spyOnBuildLayer } from "../../lib/spy-build.ts";
@@ -95,6 +95,39 @@ describe("a build of a layer a newer reader wrote", () => {
     const { code, answer, err } = await build(dir);
     expect({ code, err }).toEqual({ code: 0, err: [] });
     expect((answer as { repo: null; skipped: string }).skipped).toStartWith(`Left the code graph of main at ${git(dir, "rev-parse", "HEAD").slice(0, 12)} as it is. A newer `);
+  });
+});
+
+describe("a build of the graphs behind, as tmb init starts it", () => {
+  /** Builds with the real hidden command; the exit code and the parsed answer. */
+  const buildBehind = (dir: string) => {
+    const result = spawnSync(process.execPath, [CLI_ENTRY, ...BUILD_BEHIND_ARGS], { cwd: dir, encoding: "utf8", env: process.env });
+    return { code: result.status, answer: JSON.parse(result.stdout) as unknown };
+  };
+
+  test("builds the repo whose graph is behind, and neither a current one nor one with no graph", async () => {
+    const dir = emptyFolder();
+    for (const name of ["api", "web", "new"]) repo(path.join(dir, name), true);
+    const policy = { base_branch: "main", checks: [] };
+    const record = openRecord({ repos: { api: policy, web: policy } }, dir);
+    expect((await build(dir)).code).toBe(0);
+    record.set("repos", { api: policy, web: policy, new: policy });
+    record.close();
+    const head = commitFiles(path.join(dir, "api"), { "b.ts": "export const b = 1;\n" }, "second");
+
+    const skipped = "its graph is not behind";
+    expect(buildBehind(dir)).toMatchObject({ code: 0, answer: [{ repo: "api", commit: head, files: 2 }, { repo: "new", skipped }, { repo: "web", skipped }] });
+    expect(existsSync(record.graphFile("new"))).toBe(false);
+  });
+
+  test("in a project of one repo, builds it only when it is behind", async () => {
+    const dir = project();
+    const skipped = { code: 0, answer: { repo: null, skipped: "its graph is not behind" } };
+    expect(buildBehind(dir)).toEqual(skipped);
+    expect((await build(dir)).code).toBe(0);
+    expect(buildBehind(dir)).toEqual(skipped);
+    const head = commitFiles(dir, { "b.ts": "export const b = 1;\n" }, "second");
+    expect(buildBehind(dir)).toMatchObject({ code: 0, answer: { repo: null, commit: head } });
   });
 });
 

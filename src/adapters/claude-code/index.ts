@@ -4,10 +4,10 @@ import path from "node:path";
 import { type ActivityTarget, type HostCommand, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, releaseFromGit, type RoleRun, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, LISTENER_LEASE_MS } from "../common/index.ts";
 import type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
-import { lastActivityOf } from "./activity.ts";
+import { lastActivityOf, transcriptOf } from "./activity.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
-import { FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
+import { API_KEY, FILES, FULL_MODEL_ID_PREFIX, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, MODEL_FAMILY, MODELS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
 import { commandPair, interactiveCommand, isTmbFile, RoleFiles, roleCommand } from "./role-files.ts";
 import { ClaudeRunReader } from "./run-stream.ts";
@@ -21,7 +21,7 @@ import { providerOfTranscriptFile, sessionTranscriptFile, subagentTranscriptFile
 import { WorktreeLinks } from "./worktree-links.ts";
 
 // A role_models of roles straight to pairs is the shape this host's files had before one table per host; it names no model list, as Claude Code takes a full ID or an alias.
-registerHostModels(HOST_ID, { readsOldRoleModels: true, takesServer: true, efforts: MODELS.efforts, isFullModelId: (model) => model.startsWith(FULL_MODEL_ID_PREFIX) });
+registerHostModels(HOST_ID, { readsOldRoleModels: true, takesServer: true, takesApiKey: true, efforts: MODELS.efforts, isFullModelId: (model) => model.startsWith(FULL_MODEL_ID_PREFIX) });
 registerCommandPair(HOST_ID, commandPair);
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */
@@ -89,21 +89,29 @@ export class ClaudeCodeAdapter implements HostAdapter {
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
 
+  readonly sessionIdVariable = "CLAUDE_CODE_SESSION_ID";
+
   /**
    * Claude Code sets CLAUDE_CODE_SESSION_ID in the stdio servers it starts. It is the id at spawn
    * time: after a /clear the server keeps naming the earlier session.
    */
   toolServerSessionId(env: Readonly<Record<string, string | undefined>>): string | null {
-    const id = env.CLAUDE_CODE_SESSION_ID?.trim();
+    const id = env[this.sessionIdVariable]?.trim();
     return id === undefined || id === "" ? null : id;
   }
 
   /** Claude Code sets CLAUDE_PROJECT_DIR for the tool server to the real project; a check runs in a task's worktree. */
+  readonly apiKey = API_KEY;
   readonly checkHiddenVariables: readonly string[] = ["CLAUDE_PROJECT_DIR"];
 
   readonly roleCommand = (role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand => roleCommand(role, prompt, folder, projectDir, this.parts);
   readonly interactiveCommand = (role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand => interactiveCommand(role, prompt, folder, projectDir, this.parts);
-  readonly runReader = () => new ClaudeRunReader();
+  readonly resume: NonNullable<HostAdapter["resume"]> = {
+    command: (role, hostSessionId, prompt, folder, projectDir) => roleCommand(role, prompt, folder, projectDir, { ...this.parts, resumes: hostSessionId }),
+    holds: (hostSessionId) => transcriptOf(hostSessionId) !== undefined,
+    readSession: (hostSessionId, since) => this.parts.hooks.readingOf(transcriptOf(hostSessionId), since),
+  };
+  readonly runReader = (continues?: boolean) => new ClaudeRunReader(continues);
 
   /** Runs `claude --version`, with no shell except `cmd.exe` for a Windows batch file, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {

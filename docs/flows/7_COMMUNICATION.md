@@ -2,7 +2,7 @@
 
 How a change on GitHub reaches the right planner session, and how planner sessions send each other notices and requests. This page holds every case of flows 7.1, 7.2 and 7.3 in [FLOWS.md](FLOWS.md). Who decides, and by which rules, is in [COMMUNICATION.md](../architecture/COMMUNICATION.md).
 
-All three flows are built. Only a request, and its final outcome for the session that sent it, wake an idle session. That is built on Claude Code and Codex. On Claude Code it is tried only in throwaway sessions that another program drives, not yet in the interactive terminal or the desktop app. On Codex it is tried with the session open in the desktop app, not yet in the terminal program or with every Codex program closed, where the line that wakes it waits. **Planned (trustmybot/tmb#1146):** waking one on Antigravity.
+All three flows are built. Of the messages, only a request, and its final outcome for the session that sent it, wake an idle session. That is built on Claude Code and Codex. On Claude Code it is tried only in throwaway sessions that another program drives, not yet in the interactive terminal or the desktop app. On Codex it is tried with the session open in the desktop app, not yet in the terminal program or with every Codex program closed, where the line that wakes it waits. **Planned (trustmybot/tmb#1146):** waking one on Antigravity.
 
 ```mermaid
 flowchart LR

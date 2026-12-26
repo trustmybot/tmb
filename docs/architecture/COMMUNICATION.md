@@ -34,10 +34,12 @@ flowchart LR
 
 ## 2. Only planner sessions have an address
 
-**A planner session sends and receives. A worker or a reviewer does neither, whatever host it runs on: it talks only to the planner that started it.** So a task has one source of instructions, its spec.
+**A planner session sends and receives messages. A worker, a reviewer or a created role does neither, whatever host it runs on.** Its work comes from the record: a task's spec, and the answers to the questions its runs asked, which count as the spec does.
+
+**A role can ask, and any planner session of the project can answer.** On a host tmb can continue it on, a role that `tmb role start` runs asks its question in the record, not by a message, and ends its turn. The planner session that answers it, or continues the role with the answer, need not be the one that started it ([A role that asks a question](ADAPTERS.md#a-role-that-asks-a-question)).
 
 - **Example.** A Claude Code planner starts a worker on Codex with [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host). The worker reads its task from the record and closes it. No message is sent, because starting an agent is not a conversation.
-- **Edge case 1.** Another planner has something to say about that worker's task. It tells the planner that owns the task.
+- **Edge case 1.** Another planner has something to say about that worker's task that the worker did not ask. It tells the planner that owns the task.
 - **Edge case 2.** Sessions of two projects are open on one computer. Each hears only of its own project.
 - **Edge case 3.** Someone opens a session by hand in a task's or a review's worktree. It has no address either, whatever role the record gives it.
 
@@ -150,7 +152,7 @@ A session gets its messages at two moments:
 | Moment | How |
 |---|---|
 | At work, or at its next turn | The host's hook adds the message to the turn |
-| Idle | It waits for the next turn, but for two things that wake the session, where the host has a supported way: a request for it, and the final outcome of a request it sent. Nothing else does |
+| Idle | It waits for the next turn, but for two things that wake the session, where the host has a supported way: a request for it, and the final outcome of a request it sent. No other message does |
 
 | Host | At work or at its next turn | Waking an idle session |
 |---|---|---|

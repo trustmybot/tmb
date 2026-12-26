@@ -1,8 +1,8 @@
 // The entry point to the engine's hook entry points: what answers the host's hooks and git's pre-push hook.
 // hooks/ is the top engine layer; only the engine's entry, src/engine/index.ts, imports it, and only through this file.
 export { type Decision, decide, decideClaimed, MAIN_AGENT, TMB_EVENT_TYPES, type TmbEvent, type TmbEventType, UNNAMED_AGENT } from "./decide.ts";
-export { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReading, sessionWake, sessionWakeFile, startsRole } from "./main-session.ts";
-export { inLocalRoleStart, recordHostRun, ROLE_START_VARIABLES, roleStartEnvironment, roleStartOf, roleStartProjectOf, withoutRoleStartVariables } from "./host-run.ts";
+export { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReader, type SessionReading, sessionWake, sessionWakeFile, startsRole } from "./main-session.ts";
+export { endLostStart, inLocalRoleStart, keepStartProcesses, recordHostRun, ROLE_START_VARIABLES, roleStartEnvironment, roleStartOf, roleStartProjectOf, withoutRoleStartVariables } from "./host-run.ts";
 export { type SpawnCandidate, startableSpawns } from "./spawn-candidates.ts";
 export { judgePush, NO_RECORD, parsePushRefs, type PushRef } from "./push-gate.ts";
 export {

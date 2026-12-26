@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // tmb's entry: builds the running tmb from this process, and runs the call by the command table.
 import { cleanMessageOf, codeGraphLoadFailure, keepLastError, messageOf, stackOf } from "../engine/index.ts";
+import { HOST_ADAPTERS, takeApiKeys } from "../adapters/index.ts";
 import { answerWithoutCodeGraph, takeRunAgainMark } from "./code-graph-command/index.ts";
 import { CommandLine, CommandTable } from "./dispatch/index.ts";
 import { type ProcessPorts, Runtime } from "./program/index.ts";
@@ -22,8 +23,11 @@ if (codeGraphLoadFailure !== null) {
   if (exitCode !== null) process.exit(exitCode);
 }
 
+// After a call that runs again, which reads them itself, and before anything else can start a program.
+const apiKeys = takeApiKeys(process.env, HOST_ADAPTERS);
 const ports: ProcessPorts = {
   env: process.env,
+  apiKeys,
   stdin: process.stdin,
   stdout: process.stdout,
   stderr: process.stderr,

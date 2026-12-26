@@ -6,13 +6,13 @@ import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
 import { type ActivityProbe, endWakeFile, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, takeMessages, textSize, type TextUnit } from "../session/index.ts";
-import { billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
-import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type Store, type ToolUse } from "../record/index.ts";
-import { decideClaimed, decideOn, startLineInRecord, startLineRole } from "./decide.ts";
+import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
+import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse } from "../record/index.ts";
+import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, type TmbEvent } from "./decide.ts";
 import { openTaskHolding, reviewHolding } from "./task-folder.ts";
 
-/** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), the model and effort asked for this start alone, and `local` when a local server serves its model. */
-export type RoleStart = { readonly line: string; readonly id: string; readonly requestedModel?: string; readonly effort?: string; readonly local?: true };
+/** The start of a role by tmb: the line that names its work, an id of this one start (which one session may claim), the model and effort asked for this start alone, `local` when a local server serves its model, `billing` when the user's own API key pays for it, `options` how its host's command was built, `resumes` the question whose answer it goes on with, in the conversation that asked it, and `parent` the record's id of the session it was started from. */
+export type RoleStart = { readonly line: string; readonly id: string; readonly requestedModel?: string; readonly effort?: string; readonly local?: true; readonly billing?: typeof API_BILLING; readonly options?: StartOptions; readonly resumes?: string; readonly parent?: string };
 /**
  * The main session an event came from: its host, the host's own id for it, the folder it works in, and the start its environment names,
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
@@ -22,6 +22,9 @@ export type MainSession = { projectDir: string; host?: string; hostSessionId?: s
 export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; activity?: ActivityProbe; connections?: ProjectConnections; sessionTitle?: string; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
 /** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838). */
 export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null };
+
+/** Reads a main session's transcript, from `since` on when it is given: a session that goes on with an answer holds an earlier run's turns before that. */
+export type SessionReader = (since?: string) => SessionReading;
 
 /** Runs `use` on the project's record; `otherwise` when it has none that opens, or `use` fails, as a session's hook must not. */
 function onRecord<T>(projectDir: string, otherwise: T, use: (store: Store) => T): T {
@@ -82,8 +85,15 @@ function ownStart(store: Store, session: MainSession): RoleStart | null {
   const { start } = session;
   if (start === undefined) return null;
   const claimed = store.runOfStart(start.id);
-  const own = claimed === null ? runOf(store, session) === null && startLineInRecord(store, start.line) : claimed.id === runOf(store, session)?.id;
+  const held = runOf(store, session);
+  const free = start.resumes === undefined ? held === null : held !== null && held.id === answeredRunOf(store, start.resumes, start.id);
+  const own = claimed === null ? free && startLineInRecord(store, start.line) : claimed.id === held?.id;
   return own ? start : null;
+}
+
+/** The start of a session that was to go on with an answer while it has claimed no run for it; undefined for any other session. */
+function unclaimedContinuation(store: Store, { start }: MainSession): RoleStart | undefined {
+  return start?.resumes !== undefined && store.runOfStart(start.id) === null ? start : undefined;
 }
 
 /** Whether tmb started this session's host for a role, so its start is not a planner's. Reads only; never throws. */
@@ -128,12 +138,38 @@ function worktreeText(store: Store, started: StartedIn): string {
 
 /** The text of a session that is not the planner's, or null for any other session; `why` is why its start line opened no run. */
 function ownText(store: Store, session: MainSession, why?: string): string | null {
+  const continuation = unclaimedContinuation(store, session);
+  if (continuation !== undefined) return unclaimedText(continuation, why);
   const run = runOf(store, session);
   if (run !== null) return claimedText(store, session.projectDir, session.host!, run);
   const start = ownStart(store, session);
   if (start !== null) return unclaimedText(start, why);
   const started = startedIn(store, session);
   return started === null ? null : worktreeText(store, started);
+}
+
+/** The session a start was made from; null when it names none, or one this record does not hold. */
+function parentOf(store: Store, start: RoleStart | null): string | null {
+  return start?.parent === undefined ? null : (store.getSession(start.parent)?.id ?? null);
+}
+
+/** What tmb's own start says of its session and of the run that session claims; the question it goes on from only until that claim. */
+function startFacts(store: Store, start: RoleStart): Pick<TmbEvent, "startId" | "startedFrom" | "billing" | "startOptions" | "resumes"> {
+  const { id, billing, options, resumes } = start;
+  const parent = parentOf(store, start);
+  return {
+    startId: id,
+    ...(parent === null ? {} : { startedFrom: parent }),
+    ...(billing === undefined ? {} : { billing }),
+    ...(options === undefined ? {} : { startOptions: options }),
+    ...(resumes === undefined || store.runOfStart(id) !== null ? {} : { resumes }),
+  };
+}
+
+/** What a session that goes on with an answer is told: its conversation holds its role already, and its prompt the answer. */
+function continuedText(store: Store, session: MainSession): string {
+  const run = runOf(store, session)!;
+  return `${startLineOfRun(store, run)}\n\ntmb goes on with this session as the ${run.role} of the line above: the prompt is the answer to the question it asked.`;
 }
 
 /** Judges the line tmb started the session with, else its prompt; `claimed` when it made the session a worker's, a reviewer's or a created role's. */
@@ -145,7 +181,7 @@ function judged(store: Store, session: MainSession, { prompt, requestedModel, ru
   // A start that names a model or an effort for itself alone carries them in the environment, winning over the prompt, setting and role header.
   const named = start?.requestedModel !== undefined || start?.effort !== undefined;
   const asked = named ? { requestedModel: start.requestedModel ?? requestedModel, effort: start.effort ?? null } : { requestedModel };
-  const answer = decideOn(store, { type: "main-agent-prompt", projectDir, host, hostSessionId, role: MAIN_AGENT, action, folder, ...asked, runner, cost, ...(start === null ? {} : { startId: start.id }) });
+  const answer = decideOn(store, { type: "main-agent-prompt", projectDir, host, hostSessionId, role: MAIN_AGENT, action, folder, ...asked, runner, cost, ...(start === null ? {} : startFacts(store, start)) });
   return { claimed: answer.decision === "allow" && answer.claimed === true, reason: answer.reason };
 }
 
@@ -163,8 +199,9 @@ function openOwnSession(store: Store, session: MainSession): void {
   const { host, hostSessionId } = session;
   try {
     if (host === undefined || hostSessionId === undefined) return;
-    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), launchFolder: launchFolderOf(session), billing: billingOf(store, host), starting: true, ...startedIn(store, session) });
-    if (session.localSession !== undefined || ownStart(store, session)?.local === true) saveProvider(store, session, LOCAL_PROVIDER);
+    const start = ownStart(store, session);
+    store.openSession({ host, hostSessionId, role: openingRole(store, { ...session, host }), parentId: parentOf(store, start), launchFolder: launchFolderOf(session), billing: start?.billing ?? billingOf(store, host), starting: true, ...startedIn(store, session) });
+    if (session.localSession !== undefined || start?.local === true) saveProvider(store, session, LOCAL_PROVIDER);
   } catch {
     // The claim below opens the row itself.
   }
@@ -178,8 +215,8 @@ function openOwnSession(store: Store, session: MainSession): void {
 export function ownSessionStart(session: MainSession, prompt: MainPrompt): string | null {
   return onRecord(session.projectDir, null, (store) => {
     openOwnSession(store, session);
-    const { reason } = judged(store, session, prompt);
-    return ownText(store, session, reason);
+    const { claimed, reason } = judged(store, session, prompt);
+    return claimed && session.start?.resumes !== undefined ? continuedText(store, session) : ownText(store, session, reason);
   });
 }
 
@@ -272,7 +309,7 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
   return onRecord(session.projectDir, "", (store) => {
     const { claimed } = judged(store, session, prompt);
     saveProvider(store, session, localProviderOf(prompt.provider, session.localSession));
-    if (claimed) return ownText(store, session) ?? "";
+    if (claimed) return session.start?.resumes !== undefined ? continuedText(store, session) : (ownText(store, session) ?? "");
     saveTurnUsage(store, session, localCostOf(prompt.cost, session.localSession));
     if (ownText(store, session) !== null) return "";
     // A session a person started as one of tmb's agents, with no line that names its work, is no planner's either.
@@ -287,11 +324,23 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
   });
 }
 
+/** The part of the session's transcript that is of the run it claimed: from `since` on when it is given, else all of it; null when it claimed none. */
+function claimedPart(session: MainSession): { since?: string } | null {
+  return onRecord(session.projectDir, null, (store) => {
+    const run = runOf(store, session);
+    if (run === null) return null;
+    const since = store.runs.continuedAt(run);
+    return since === null ? {} : { since };
+  });
+}
+
 /** Ends the run the session claimed, with what its transcript holds; nothing for a session that claimed none, whose transcript is then not read. */
-export function mainAgentStop(session: MainSession, read: () => SessionReading): void {
+export function mainAgentStop(session: MainSession, read: SessionReader): void {
   const { projectDir, host, hostSessionId } = session;
-  if (host === undefined || hostSessionId === undefined || !onRecord(projectDir, false, (store) => runOf(store, session) !== null)) return;
-  const { cost, effort, toolCalls, tools, provider } = read();
+  if (host === undefined || hostSessionId === undefined) return;
+  const claimed = claimedPart(session);
+  if (claimed === null) return;
+  const { cost, effort, toolCalls, tools, provider } = read(claimed.since);
   decideClaimed({
     type: "after-agent-stop",
     projectDir,
@@ -316,7 +365,7 @@ export function mainAgentStop(session: MainSession, read: () => SessionReading):
  * session; one that claimed a run has no such run, and one that started in a task's or a review's worktree only the
  * one its own feature_brief opened. `cleared` says that a clear ended it. Never throws, unless `read` does.
  */
-export function mainSessionEnd(session: MainSession & { host: string }, read: () => SessionReading, cleared = false): void {
+export function mainSessionEnd(session: MainSession & { host: string }, read: SessionReader, cleared = false): void {
   const { projectDir, host, hostSessionId } = session;
   onRecord(projectDir, undefined, (store) => {
     // The session stays without an end when this fails, which a later start or resume of it clears.
@@ -330,7 +379,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: ()
     // When this fails, the run stays open, and an open run is a finding.
     if (own !== null) endHostReviewerRun(store, host, NO_VERDICT, own?.id, held?.id);
   });
-  const reading = read();
+  const reading = read(claimedPart(session)?.since);
   mainAgentStop(session, () => reading);
   onRecord(projectDir, undefined, (store) => {
     saveProvider(store, session, localProviderOf(reading.provider, session.localSession));
