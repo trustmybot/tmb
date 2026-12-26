@@ -1806,7 +1806,7 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 
 - **Example.** The user answers `subscription` for Claude Code and `api` for Codex. A planner on Claude Code starts a worker on Codex: its session holds `subscription`, and the worker's run and session hold `api`.
 - **Example.** The user changes Codex's answer to `subscription`. The next run holds it; every earlier one keeps `api`.
-- **Example.** The worker's pair in `role_models` has `billing = "api"`, and the user answered `subscription` for its host. The worker's run and session hold `api`; the planner's session holds `subscription`.
+- **Example.** The worker's pair in `role_models` has `billing = "api"`, and the user answered `subscription` for its host. The worker's run and session hold `api`; the planner's session holds `subscription`. A subagent that this worker starts inside its session is paid by the same key, so its run holds `api` too.
 - **Edge case.** The settings cannot be read when a run starts. It starts, with `billing` NULL.
 
 ##### Examples and edge cases of a run
@@ -1832,6 +1832,8 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |  |
 
 A question waits until its run was continued with the answer. It waits for nothing any more once its task left `in_progress`, its feature branch closed, a verdict or a waiver was recorded on that branch after it was asked, or a newer run of the role took the same task or branch over. That is worked out when it is read and never stored.
+
+Which start goes on with an answer is in the question's events, not in a column: `reserved_by` holds the start's id and its processes, each `{pid, startedAt}`. A run that tmb started names its processes the same way, in `start_processes` of its events. [How they are used](ADAPTERS.md#a-role-that-asks-a-question).
 
 - **Example.** A worker asks which of two names to use and ends its turn. The planner answers, and the worker's conversation goes on in a second run, linked to the first.
 - **Edge case.** The planner starts a new worker on the task instead. The question is over, though it has no answer.

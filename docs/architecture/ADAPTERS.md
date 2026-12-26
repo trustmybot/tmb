@@ -241,6 +241,8 @@ The rule of [the section above](#the-planner-starts-every-subagent) stays: the p
 
 **The session that started it.** A command that an agent runs has its host's session in the environment, where the host names it there: Claude Code sets `CLAUDE_CODE_SESSION_ID`. When the project's record holds that session, `tmb role start` hands its record id on as `TMB_START_PARENT`, and the started session's row names it in [`parent_id`](TRAJECTORY.md#sessions), on whichever host it runs. A start typed on a terminal has none, and neither does one from a host that does not name its session there, as tmb knows of no such variable on Codex and Antigravity. The host's own variable is taken out of the started host's environment, so no session takes the planner's id for its own.
 
+**Who may start a role.** `tmb role start` takes the permission [`task.start`](PERMISSIONS.md), which the planner holds. The session it runs in is the one above, or, on a host that names none, the run of the start whose `TMB_START_ID` is in the environment. When the record holds it as a worker's, a reviewer's or a created role's, the command exits 1 with one line and starts nothing, so no role starts its own reviewer. A start typed on a terminal is not refused.
+
 tmb makes a main session a worker only when all of these hold:
 
 - The start line is in its environment, or is the first line of the session's first prompt.
@@ -364,7 +366,7 @@ Whole runs through `tmb role start`, each on its host's cheapest model (2026-12-
 - **Which sign-in was used.** Claude Code's first event names its `apiKeySource`. On anything but `ANTHROPIC_API_KEY`, tmb ends the host at once, exits 1 with one line, and records the run as stopped, `failed`, with that line. A host that ends well and names no source is treated the same. The check does not prove which sign-in pays: in those refused runs Claude Code still named `ANTHROPIC_API_KEY`. So the environment is cleared first.
 - **The limit** is Claude Code's `--max-budget-usd`, which counts by its own estimate and may be passed by the last answer. A run that reaches it is stopped with the cause `max_budget`, its detail naming the limit. A run that ends in an error of the API, such as an account with no credit, is stopped as `failed` with the API's words.
 - **Permissions.** `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` makes Claude Code keep the key from the commands, hooks and tool servers it starts. It also makes Claude Code ignore `--permission-mode acceptEdits`, so the command allows `Edit(**)`, edits in the role's folder; the agent file still denies them to a role that may not edit.
-- **Record.** The run and its session hold `billing` `api`, whatever [`host_billing`](CONFIG.md#host_billing) says, so the run's amount is [`computed`](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill). The planner's session keeps its own.
+- **Record.** The run and its session hold `billing` `api`, whatever [`host_billing`](CONFIG.md#host_billing) says, so the run's amount is [`computed`](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill). So does the run of a subagent started inside that session. The planner's session keeps its own.
 
 ## A role that asks a question
 
@@ -389,12 +391,16 @@ sequenceDiagram
 3. **Answer.** The planner calls `question_answer` with the answer and whose it is, `planner` or `user`. It returns the folder and the command that continues the role. In an unattended run the planner answers by its own recommendation and marks it as its own.
 4. **Go on.** `tmb role start <role> --resume <question>` runs the host's command for the same conversation with the answer as the prompt. The host, the folder, the start line, the model, the effort, the server or the billing, and the limit are those of the run that asked. Only `--max-usd` may be passed beside it. A limit counts anew for each start.
 
+- **A question goes on once.** Before the host starts, tmb keeps the question for this start, in the transaction that checks that it still waits: the question's event names the start and its processes, `tmb role start` and then its host, each by its id and start time. A second `--resume` meanwhile is refused in one line, exits 1 and starts no host. Once the new run is claimed, that run keeps the question. A start that ended before its claim keeps nothing, since its processes are gone.
+- **The start that asked was killed.** The run then has no end. Its events name the same two processes, so `--resume` finds them gone, ends the run as `input_required` with the usage in its transcript, and goes on. While one still runs, `--resume` is refused. When the record names no process, or the system does not say when one started, tmb cannot tell, and the refusal names the ordinary start of the work: the new run ends the old one, and its brief shows the question with its answer.
+
 - **The new run is one of its own.** It names the run that asked in `resumed_from`, in the same row of `sessions`, which is active again. The conversation's transcript also holds the earlier turns, so tmb counts only what was written since the new run started. Its limit, cost and `host_report` are its own.
 - **How a start is kept.** The run's claim event holds the model, effort, server, billing, limit and review its host was started with, and never a key. The key is read from the environment at each start.
 - **Where a question shows.** It is in `task_brief` or `feature_brief`, in `run_list`, and first under "Needs attention" at the planner's session start, until its role goes on. Nothing starts that work again by itself. An answered question of a task stays in the record's reads after that: on the task's group in `feature_brief`, with whose answer it is, since the reviewer judges the task by its answers as by its spec; and in `task_history`, which shows every question of the task, answered or not, with when it was asked and answered.
+- **A long question or answer** is cut in these reads, so it pushes nothing else out, and `cut` beside it says so. `task_history` with the question's id gives the whole text, in parts by `offset` when it is too long for one answer.
 - **Once the work moved on** the question waits no more: its task ended, its feature branch was reviewed or closed, or a newer run took the work over. `question_answer` and `--resume` are then refused, and say what to do. An answer that never reached its conversation shows in the brief of the newer run.
 - **Edge case: the host lost the conversation.** Claude Code deletes old transcripts. `--resume` is refused before the host starts, with the ordinary start command to run, the answer going with it.
-- **What an adapter gives:** the optional `resume`, the command that goes on with a session and whether the host still has it. A host whose adapter has none refuses `question_ask`.
+- **What an adapter gives:** the optional `resume`, the command that goes on with a session whether the host still has it, and what its files say of it. A host whose adapter has none refuses `question_ask`.
 
 ## Cold start
 
