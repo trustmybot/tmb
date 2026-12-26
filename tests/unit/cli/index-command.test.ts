@@ -5,14 +5,14 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type IndexLine, type IndexOutcome, processMarkOf, runTool } from "../../../src/engine/index.ts";
-import { BASE_LAYER, layerRow, listAreas, listConcepts } from "../../../src/engine/graph/index.ts";
+import type { IndexLine, IndexOutcome } from "../../../src/engine/index.ts";
 import { buildFirstGraph } from "../../lib/first-graph.ts";
 import { git } from "../../lib/git.ts";
+import { knowledgeOf } from "../../lib/graph-knowledge.ts";
 import { hostRunFile, hostRunSession } from "../../lib/host-runs/index.ts";
 import { CLI_ENTRY } from "../../lib/paths.ts";
 import { commitFiles, RECORD_IGNORE } from "../../lib/project.ts";
-import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { openRecord, runTool, type TestRecord } from "../../lib/record.ts";
 import { type Replay, type ReplayedStart, withReplayingHost } from "../../lib/replaying-host.ts";
 import { until } from "../../lib/stand-in-process.ts";
 
@@ -102,16 +102,7 @@ const curatorRuns = () => record.store.pageRuns({ role: "curator", limit: 10, of
 const outcome = (over: Partial<IndexOutcome>): IndexOutcome => ({ event: "outcome", state: "done", nothingOutOfDate: false, renewed: 0, removed: 0, left: 0, leftNames: { areas: [], concepts: [] }, failedStep: null, reason: null, ...over });
 const UNTOUCHED = { left: 4, leftNames: { areas: ["billing", "shop"], concepts: expect.arrayContaining(["Old rule", "Price rule"]) as unknown as string[] } };
 
-/** The graph as it stands: its commit, and each entry with its state. */
-function graphNow(repo?: string) {
-  const db = record.openGraph(repo);
-  try {
-    const states = (entries: readonly { name: string; status: string }[]) => Object.fromEntries(entries.map(({ name, status }) => [name, status]));
-    return { commit: layerRow(db, BASE_LAYER)?.commit_sha, areas: states(listAreas(db)), concepts: states(listConcepts(db)) };
-  } finally {
-    db.close();
-  }
-}
+const graphNow = (repo?: string) => knowledgeOf(record, repo);
 
 describe("nothing out of date", () => {
   test("a graph that is behind is built, and no agent starts", async () => {
@@ -284,7 +275,7 @@ describe.skipIf(!POSIX)("a curator that runs already", () => {
     await single({ role_hosts: { curator: HOST } });
     moveOn(project);
     const run = openRun();
-    record.store.runs.setStartProcesses(LIFECYCLE, run, [processMarkOf(process.pid)]);
+    record.store.runs.setStartProcesses(LIFECYCLE, run, [{ pid: process.pid, startedAt: performance.timeOrigin }]);
     const refused = index(["--json"]);
     expect(refused.status).toBe(1);
     expect(linesOf(refused.stdout).at(-1)).toEqual(outcome({ state: "failed", ...UNTOUCHED, failedStep: "writing", reason: `a curator is running in this project already, run ${run}; run this again once it ended` }));

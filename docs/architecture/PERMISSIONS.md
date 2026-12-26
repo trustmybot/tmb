@@ -59,7 +59,7 @@ flowchart LR
 
 - **Example 1.** The user closes an issue on the dashboard. The user holds the permission, so the close runs and the record names the user. The planner is told before its next turn ([ENGINE.md](ENGINE.md#tmbs-own-events)).
 - **Example 2.** The user wants a task abandoned. There is no way to abandon it from the dashboard; they tell the planner, which abandons it and knows why.
-- **Example 3.** The user indexes a repo's code graph from the dashboard's Code Graph page. The index changes no knowledge of the graph, only brings it up to date as any lookup does, so it runs as the user's own step and the code graph's knowledge stays the planner's.
+- **Example 3.** The user indexes a repo's code graph from the dashboard's Code Graph page. The index changes no knowledge of the graph, only brings it up to date as any lookup does, so it runs as the user's own step and the code graph's knowledge stays the planner's. `tmb index` also renews areas and concepts, through a [curator](ROLES.md#curator), so an agent that runs it needs `task.start`.
 - **Example 4.** The user pins a task on the dashboard's Tasks list. A pin marks the row for the user's own view and changes nothing in the task, so it is the user's alone: no agent pins or unpins a row.
 - **Example 5.** The user types `tmb feature waive feat/signup --reason "typo fix"`. A waiver is the user's call about a review, not a change to the work, and the command runs once the user types yes on the terminal. Waivers are the user's alone: no agent holds them (§3).
 - **Edge case.** The user runs `tmb role grant human task.close`. It is refused: the user's own permissions are not granted or revoked.

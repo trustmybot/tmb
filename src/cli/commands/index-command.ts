@@ -24,7 +24,7 @@ type IndexOptions = { readonly repo: string | undefined; readonly json: boolean 
 
 /** What of an outcome a step gives; the rest is as for a run that changed nothing. */
 type Ended = Pick<IndexOutcome, "state"> & Partial<IndexOutcome>;
-const outcomeOf = (ended: Ended): IndexOutcome => ({ event: "outcome", nothingOutOfDate: false, renewed: 0, removed: 0, left: 0, leftNames: NO_NAMES, failedStep: null, reason: null, ...ended });
+const outcomeOf = (ended: Ended): IndexOutcome => ({ event: "outcome", state: ended.state, nothingOutOfDate: false, renewed: 0, removed: 0, left: 0, leftNames: NO_NAMES, failedStep: null, reason: null, ...ended });
 
 export class IndexCommand extends ParsedCommand<IndexOptions> {
   readonly name = "index";

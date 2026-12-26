@@ -40,7 +40,7 @@ describe("the code graph from the dashboard's build", () => {
       await client.close();
     }
 
-    expect(run(["index"], project).status).toBe(1);
+    expect(run(["index"], project)).toMatchObject({ status: 0, stdout: expect.stringContaining("No area or concept is out of date.") });
   });
 });
 
