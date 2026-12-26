@@ -199,6 +199,8 @@ A session gets its messages at two moments:
 | A new comment on GitHub by a login in `wake_from` that mentions the project's account or names a session | [The open sessions it is for](#a-comment-wakes-a-session) |
 | A session's notice, the end of any notice, a claim, any other answer, a withdrawal, any other news | Nobody |
 
+**The Messages page says how each session that has not read a waiting message will hear of it:** tmb wakes it if it is idle, or it reads the message at its next turn, or only when it starts or lists its messages. Of a request to everyone it names no session as woken, as the record does not say which one was.
+
 - **Example 1.** A planner asks the idle session "Schema" for a review. "Schema" starts a turn, reads the request and claims it.
 - **Example 2.** A request goes to everyone. "Schema" was active a minute ago, the others hours ago. "Schema" alone is woken, and each other session reads the request at its next turn.
 - **Example 3.** "Schema" answers the request, which completes it. The planner that asked has gone idle, and starts a turn with the answer. Its "thanks" in the thread wakes nobody.

@@ -85,8 +85,8 @@ describe("install:local", () => {
     expect(install.stdout).toMatch(/the install is not complete: code-graph, which tmb-local needs, was not installed: could not read the versions .+\. Run `tmb-local update` to complete it\./);
     const state = path.join(scratch, "state");
     const run = spawnSync(file, ["--version"], { encoding: "utf8", timeout: 30_000, env: { ...process.env, TMB_STATE_DIR: state, TMB_NO_UPDATE: "1", TMB_NO_FEEDBACK: "1" } });
-    expect(run.stdout).toMatch(new RegExp(`^tmb-local ${expected.replace(/\./g, "\\.")} \\(`));
-    expect(expected).toMatch(new RegExp(`^${pkg.version.replace(/\./g, "\\.")}-local\\.[0-9a-f]+(\\.dirty)?$`));
+    expect(run.stdout).toMatch(new RegExp(`^tmb-local ${RegExp.escape(expected)} \\(`));
+    expect(expected).toMatch(new RegExp(`^${RegExp.escape(pkg.version)}-local\\.[0-9a-f]+(\\.dirty)?$`));
     expect(existsSync(path.join(REPO_ROOT, LOCAL_OUTFILE))).toBe(true);
   }, 180_000);
 
