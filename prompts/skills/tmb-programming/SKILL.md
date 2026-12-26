@@ -18,8 +18,9 @@ Beside the task's own checklist, copy this list into your working notes and tick
 - [ ] Reuse looked for before new code (Step 2)
 - [ ] A defect: a test that failed first for the brief's reason (Step 3)
 - [ ] The change checked against each rule (Step 4)
-- [ ] Each criterion has a unit test (Step 5); the checks and the covering tests pass (Step 6)
+- [ ] The tests the brief names are written (Step 5); they and the checks pass (Step 6)
 - [ ] Committed, and each caller of a changed symbol checked (Step 7)
+- [ ] Code within the task's scope, tests within the test scope, or raised to the planner (Step 8)
 ```
 
 ### Phase 1: Before you code
@@ -27,7 +28,7 @@ Beside the task's own checklist, copy this list into your working notes and tick
 #### Step 1: Read the brief
 Call MCP tool: `task_brief`
 Parameters: id (the `task_id=` line at the head of your prompt)
-Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: each becomes a unit test in Step 5 and a mark in Step 8. Verify first that each is actionable: one that is unclear, or that no test could prove, you mark not done with why at Step 8 before you write any code, then report it.
+Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: the code items first, then the tests to write, each part ending with its scope. Each gets a mark in Step 8. The planner set both scopes with the full context: keep to them, and never widen one yourself. Verify first that each is actionable: one that is unclear, or that no test could prove, you mark not done with why at Step 8 before you write any code, then report it.
 
 #### Step 2: Find what already does part of the work
 Call MCP tool: `code_graph_find`
@@ -59,15 +60,11 @@ Before each commit, check the change against each row; a row it breaks is a chan
 ### Phase 3: After you code, before you close
 
 #### Step 5: Write the unit tests
-One unit test or more for each success criterion, in the module it changes, beside the tests Step 2 found. Keep what a test needs beside it: write or change a shared test helper only when tests of several modules need it, as a change to it reaches the tests of all of them. When it passes, tick the criterion and keep the test's name as its proof. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path. Where a rule takes many inputs or orders, write a property-based test with the project's own library for it.
+Write and change the tests the checklist names, and no others; a brief that names none leaves you one unit test or more for each success criterion, in the module it changes. Keep what a test needs beside it: a shared test helper changes only when the test scope names it, as a change to it reaches the tests of all its users. When a criterion's test passes, tick the criterion and keep the test's name as its proof. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path. Where a rule takes many inputs or orders, write a property-based test with the project's own library for it.
 When an existing test fails, decide which side is wrong before you touch either: a test asserting behaviour the spec changed is stale, so update it in this task; a test asserting behaviour the spec kept means your code is wrong.
 
 #### Step 6: Run the checks
-Run `<each check command from the brief>` in the brief's project folder, one by one, then Run `<the project's test command> <each test file you touched>`.
-When the change reaches code of your module whose tests you did not touch, or alters what another module gets, pick those tests from the graph, not by running them all:
-Call MCP tool: `code_graph_tests_for`
-Parameters: names (the symbols or files you changed), task_id (from Step 1)
-Wait for: the tests that cover them directly or through their callers, nearest first. Run those of your module, and of another only those that use what you altered.
+Run `<each check command from the brief>` in the brief's project folder, one by one, then Run `<the project's test command> <each test file the checklist names>`. Run no test outside the test scope.
 A pass exits 0. Fix every failure before you close. A failure from the environment, not the code (a dependency that does not resolve, a sandbox refusal), is not yours to work around: call `task_close` with `failed` `environment_broken` and a `detail` naming what failed, then report. Never weaken a test to get past it.
 
 #### Step 7: Commit and check the callers
@@ -76,7 +73,7 @@ Then, once:
 Call MCP tool: `code_graph_diff`
 Parameters: task_id (from Step 1)
 Wait for: the symbols your commit added, removed and changed, each removed or changed one with its callers and tests
-Each caller must still work and be covered by a test. For a symbol whose signature or behaviour changed, or to see its importers:
+Each caller must still work. One that needs a change or a test outside your scopes is the planner's to decide: raise it at Step 8. For a symbol whose signature or behaviour changed, or to see its importers:
 Call MCP tool: `code_graph_symbol`
 Parameters: name (the symbol or file), task_id (from Step 1)
 Wait for: its callers, importers and tests, and the count of its unresolved references
@@ -90,7 +87,7 @@ Wait for: its callers at every depth, nearest first, and the tests that cover th
 Call MCP tool: `task_close`
 Parameters: id (from Step 1), checklist (one entry per criterion: item, its number; done, true or false; note, one line: the test or output that proves it, or why it could not be finished)
 Wait for: the checks to pass and the task to land: fast-forward merged into the feature branch
-A refusal is yours: read it (see Troubleshooting), fix, commit and close again. An item marked not done keeps the task in progress with your marks: report it to the planner instead of closing again. Then report what changed, any file the close names outside the spec and why, and what you did not verify.
+A refusal is yours: read it (see Troubleshooting), fix, commit and close again. Before you tick a scope item, compare `git diff --name-only <the brief's base commit>` with it. When the work needs a file or a test outside a scope, do not touch it: commit what is within, mark that scope's item not done, and name in the note what is needed and why. An item marked not done keeps the task in progress with your marks: report it to the planner, who answers or changes the spec, instead of closing again. Then report what changed, any file the close names outside the spec and why, and what you did not verify.
 
 ## Examples
 

@@ -19,7 +19,17 @@ Each item says what someone can see or run to tell it is met, never the work to 
 - **Recorded, not verified.** A ticked box is a record; the product check still looks at the evidence. tmb keeps the issue open while any item in any such section is unticked, and flags a second section: keep one.
 
 ## The task's checklist
-It is the spec's `criteria`, written at Step 5. Whoever closes the task marks each item done, with one line of proof, or not done, with why.
+It is the spec's `criteria`, written at Step 5. You set the task's scope and its test scope in advance, as only you have the full context: your judgment and the code graph say what the change needs. The worker keeps to both and asks you when they do not fit. The list has two parts, in this order:
+
+| Part | Its items | Its last item |
+|---|---|---|
+| Code | What the change must do, each with its source | "Scope: only <the spec's files that are no tests> changed" |
+| Tests | "Tests: <test file>: <the cases to write or change>", one item per file or module, or "Tests: none", with why | "Test scope: only <test files or folders> written, changed or run" |
+
+- **Draw the test scope from the graph.** Start with the unit tests of the modules the task changes, narrowed to the files `code_graph_scope` and `code_graph_tests_for` name. Add another module's test only when the change alters what that module gets, and say why in the item. A shared test helper is in scope only when tests of several modules need the change, as it reaches the tests of all of them.
+- **What the review runs is not the task's.** Leave the wider tests to the review's own (`pr_tests`).
+
+Whoever closes the task marks each item done, with one line of proof, or not done, with why.
 
 - **All done.** The task is done, and nobody questions its list. Go on to the issue's checklist.
 - **An item not actionable, or not done.** The worker marks either one not done with `task_close`, the first before it codes. Either way nothing was merged and the task stays in progress. Judge the reason:
@@ -28,6 +38,7 @@ It is the spec's `criteria`, written at Step 5. Whoever closes the task marks ea
 |---|---|
 | The item is unclear, or nothing could show it is done | Rewrite it so both are plain |
 | The item is wrong, impossible or not needed | Change or remove it |
+| The code or a test it needs lies outside the scope | Widen that scope, or give the work to another task |
 | The item belongs to other work | Remove it here and give it to another task |
 | Only that it is hard or was left out | Keep it, and write how to do it into the item or the intent: the next worker reads the spec, not the note |
 
