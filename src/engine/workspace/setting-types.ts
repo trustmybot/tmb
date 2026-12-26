@@ -244,7 +244,7 @@ export type SettingValues = {
   issue_remote: string;
   /** Who merges a feature branch's pull request; unset, the Human. */
   pr_merger: PrMerger;
-  /** The test suite a pass or a waiver runs on the tip and the base; unset, none runs. */
+  /** The test suite a pass or a waiver runs on the tip and, when that run is not clean, the base; unset, none runs. */
   pr_tests: PrTests;
   /** Whether tmb's agent and skill files stay out of git or show to it; unset, private. */
   tmb_files: TmbFiles;
