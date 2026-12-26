@@ -106,13 +106,14 @@ flowchart LR
 
 | Review | For | Who picks it |
 |---|---|---|
-| Standard | A bug fix, a docs change, an established pattern | The planner, without asking |
-| Deep | A long-lived feature branch, a risky change, or any change to tmb's workflow or core design, however small. It adds a doc review and a system review. | The planner, without asking |
+| [Doc review alone](../flows/3_WORKFLOW.md#feature-branch-review) | A branch that changes only docs, prompts, skills or images | Nobody: tmb reads it from the diff |
+| Standard | A bug fix, an established pattern | The planner, without asking |
+| Deep | A long-lived feature branch, a risky change, or any change to the code of tmb's workflow or core design, however small. It adds a doc review and a system review. | The planner, without asking |
 | [Panel](../flows/3_WORKFLOW.md#panel-review) | A release candidate only, which a panel cannot judge yet (planned, trustmybot/tmb#902): one reviewer from each model family, each answering the others, then the planner's ruling | Only with the maintainer's approval |
 
 What each review reads, and the risks that call for a deep one, are in [the review strategy](../../prompts/skills/tmb-planning/references/review-strategy.md).
 
-- **Example.** A fix to one dashboard page gets a standard review. A reworded rule in a planner's skill gets a deep one, since it changes the workflow.
+- **Example.** A fix to one dashboard page gets a standard review. A change to the close's gate gets a deep one, since it changes the workflow. A reworded rule in a planner's skill, alone on its branch, gets the doc review.
 - **Edge case.** A reviewer reads the test results recorded for the commit and does not run those tests again.
 
 ## Testing a branch on your machine

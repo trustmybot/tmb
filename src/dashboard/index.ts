@@ -59,12 +59,13 @@ export function startDashboard(options: {
   const db = new Database(projectDbPath(options.projectDir), { readonly: true });
   db.run(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
   const guard = new RequestGuard();
+  const graph = new GraphReads(options.projectDir, store, guard);
   const routes = new DashboardRoutes(
     store,
     HUMAN,
     new RecordQueries(db),
     guard,
-    new GraphReads(options.projectDir, store, guard),
+    graph,
     new PullRequestRefresher(store, HUMAN, options.projectDir),
     { projectDir: options.projectDir, remoteIssues: options.remoteIssues, activity: options.activity, sessionWakers: options.sessionWakers },
     options.onRecordRead,
@@ -96,6 +97,7 @@ export function startDashboard(options: {
     port: server.port!,
     async stop() {
       await server.stop(true);
+      await graph.updates.close();
       db.close();
       store.close();
     },

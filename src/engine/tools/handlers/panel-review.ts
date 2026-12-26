@@ -10,7 +10,7 @@ import { hostsSetUp, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type AskedReview, type OperationContext, PANEL_REVIEW } from "./common.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
-import { behindBase, openReviewWorktree, refuseReviewWithOpenTasks, requireTipHoldsBase, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
+import { behindBase, docsOnlyAt, openReviewWorktree, refuseReviewWithOpenTasks, requireTipHoldsBase, reviewLine, reviewWorktreePath, takesReview } from "./review-brief.ts";
 import { answeredBy, firstReviewItems, type ReviewItem, reviewItemsOf } from "./review-checklist.ts";
 import { type Finding, findingsOf, type MissingReport, type PanelNote, type PanelPart, type PanelReplacement, type PanelReportCount, type PanelRole, type PanelStart, type PanelStatus, type ReportedFinding } from "./review-inputs.ts";
 import { requireTipTmbMade, type TipRefusal } from "./review-tree.ts";
@@ -287,9 +287,9 @@ export function panelRunOf(store: Store, feature: Feature, host: string): Run | 
   return open.findLast((run) => run.featureId === feature.id) ?? open.findLast((run) => run.featureId === null && run.taskId === null);
 }
 
-/** The checklist of one part: a first review's for a report, which carries nothing of an earlier round, and for an answer what the other hosts reported. */
-export function panelItemsOf(store: Store, state: PanelState, part: PanelPart, host: string): ReviewItem[] {
-  if (part === "report") return firstReviewItems();
+/** The checklist of one part, `dir` being its repo's folder: a first review's for a report, which carries nothing of an earlier round, and for an answer what the other hosts reported. */
+export function panelItemsOf(store: Store, dir: string, state: PanelState, part: PanelPart, host: string): ReviewItem[] {
+  if (part === "report") return firstReviewItems(docsOnlyAt(store, dir, state.feature, state.panel.commit));
   const others = state.reports.filter((report) => report.host !== host);
   return [true, false].flatMap((blocking) =>
     others.flatMap(({ review }) => panelFindingsOf(store, review, (finding) => finding.blocking === blocking && answerable(finding))).map(({ reported, review }) => ({
