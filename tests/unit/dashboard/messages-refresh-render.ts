@@ -1,14 +1,54 @@
-// Draws the Broadcast page in a DOM of its own process at an address that names no thread, then has it read again as a live refresh does,
-// and prints what is open before and after. It takes the reads' answers as JSON on its standard input.
+// Draws the Messages page in a DOM of its own process and prints what a person sees, as JSON. With no `dialog` it opens an address that
+// names no thread and reads the page again as a live refresh does; with one it goes through the dialog that sends the user's messages.
+// It takes the reads' answers as JSON on its standard input.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
-import type { MessageThreadDetail, MessageThreads } from "../../../src/dashboard/record/index.ts";
+import type { MessageThreadDetail, MessageThreads, NoticeReach } from "../../../src/dashboard/record/index.ts";
 
 type Shown = { threads: number; open: string | undefined; /** Whether the open thread is still the element first drawn, so its scroll stands. */ sameThread: boolean };
 export type RefreshReport = { before: Shown; after: Shown };
 
-type El = { textContent: string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El> };
-type Dom = { document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El } };
+export type Scenario = {
+  /** What the list answers at first, and from the refresh on. */
+  lists: [MessageThreads, MessageThreads];
+  details: Record<string, MessageThreadDetail>;
+  /** The user's active message `id` as it reads once it has `ended`, and the message a send that is taken makes. */
+  dialog?: { id: string; ended: MessageThreadDetail; sentAs: string; reach: NoticeReach };
+};
+
+type DialogView = { label: string | undefined; text: string; isTextFocused: boolean; alert: string | null; dialogs: number };
+export type DialogReport = {
+  opened: DialogView;
+  refused: DialogView;
+  refreshed: DialogView & { threads: number };
+  ended: DialogView;
+  sent: unknown[];
+  after: { dialogs: number; hash: string; isPageFocused: boolean };
+  empty: { label: string | undefined; text: string; canSend: boolean; reach: string | null | undefined };
+  lengths: [number, string | null, boolean][];
+  escaped: { dialogs: number; focused: string | null | undefined };
+  endedBy: string[];
+};
+
+type El = {
+  textContent: string | null;
+  value: string;
+  disabled: boolean;
+  querySelector(selector: string): El | null;
+  querySelectorAll(selector: string): ArrayLike<El>;
+  contains(other: El | null): boolean;
+  dispatchEvent(event: unknown): boolean;
+  focus(): void;
+  click(): void;
+};
+type Dom = {
+  document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El; activeElement: El | null; dispatchEvent(event: unknown): boolean };
+  location: { hash: string };
+  HTMLTextAreaElement: { prototype: object };
+  Event: new (type: string, init: object) => unknown;
+  KeyboardEvent: new (type: string, init: object) => unknown;
+};
+type Client = { refetchQueries(): Promise<unknown> };
 
 async function until<T>(what: string, read: () => T | null | undefined | false): Promise<T> {
   const deadline = Date.now() + 20_000;
@@ -20,30 +60,117 @@ async function until<T>(what: string, read: () => T | null | undefined | false):
   throw new Error(`the page never showed ${what}`);
 }
 
-async function main(): Promise<void> {
-  const { lists, details } = (await Bun.stdin.json()) as { lists: [MessageThreads, MessageThreads]; details: Record<string, MessageThreadDetail> };
-  GlobalRegistrator.register({ url: "http://127.0.0.1/#/broadcast" });
-  let list = lists[0];
-  globalThis.fetch = (async (input: unknown) => {
-    const { pathname } = new URL(String(input), "http://127.0.0.1/");
-    const id = /\/messages\/(\w+)$/.exec(pathname)?.[1];
-    return Response.json(id === undefined ? list : details[id]);
-  }) as unknown as typeof fetch;
-  const page = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "messages", "index.ts");
-  const [{ MessagesView }, { createRoot }, { QueryClient, QueryClientProvider }, { createElement }] = await Promise.all([import(page), import("react-dom/client"), import("@tanstack/react-query"), import("react")]);
-  const { document } = globalThis as unknown as Dom;
-  const root = document.createElement("div");
-  document.body.appendChild(root);
-  const client = new QueryClient();
-  createRoot(root as never).render(createElement(QueryClientProvider, { client }, createElement(MessagesView, { id: undefined })));
+const dom = globalThis as unknown as Dom;
+
+async function refresh(root: El, client: Client, showNewer: () => void): Promise<RefreshReport> {
   const threads = () => root.querySelectorAll('[aria-label="Threads"] li').length;
   const first = await until("a thread", () => root.querySelector("article"));
   const shown = (): Shown => ({ threads: threads(), open: root.querySelector("article h2")?.textContent ?? undefined, sameThread: root.querySelector("article") === first });
   const before = shown();
-  list = lists[1];
+  showNewer();
   await client.refetchQueries();
   await until("the newer thread", () => threads() === 2);
-  process.stdout.write(JSON.stringify({ before, after: shown() } satisfies RefreshReport));
+  return { before, after: shown() };
+}
+
+async function throughDialog(root: El, client: Client, { details, dialog }: Required<Scenario>, showNewer: () => void, posts: Posts): Promise<DialogReport> {
+  const all = () => dom.document.body.querySelectorAll("[data-dialog]");
+  const panel = () => dom.document.body.querySelector("[data-dialog]");
+  const field = () => panel()!.querySelector("textarea")!;
+  const named = (within: El, name: string) => Array.from(within.querySelectorAll("button")).find(({ textContent }) => textContent === name);
+  const press = async (within: () => El | null, name: string) => {
+    const button = await until(`the button ${name}`, () => within() && named(within()!, name));
+    button.focus();
+    button.click();
+  };
+  const type = async (text: string) => {
+    // React ignores a value set through the element's own setter, which it tracks.
+    Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(field(), text);
+    field().dispatchEvent(new dom.Event("input", { bubbles: true }));
+  };
+  const label = () => panel()?.querySelector("h2")?.textContent ?? undefined;
+  const alert = () => panel()?.querySelector('[role="alert"]')?.textContent ?? null;
+  const view = (): DialogView => ({ label: label(), text: field().value, isTextFocused: dom.document.activeElement === field(), alert: alert(), dialogs: all().length });
+  const reachLine = () => panel()?.querySelector('p[id$="-reach"]')?.textContent;
+  const draft = "Finish what you hold";
+
+  await press(() => root, "Replace");
+  await until("the dialog", panel);
+  const opened = view();
+  await type(draft);
+  await press(panel, "Send");
+  await until("the refusal", alert);
+  const refused = view();
+  showNewer();
+  await client.refetchQueries();
+  const threads = () => root.querySelectorAll('[aria-label="Threads"] li').length;
+  await until("the newer thread", () => threads() === 1);
+  const refreshed = { ...view(), threads: threads() };
+  details[dialog.id] = dialog.ended;
+  await client.refetchQueries();
+  await until("the end of the old message", () => label() === "Send message again");
+  const ended = view();
+  posts.isTaken = true;
+  await press(panel, "Send");
+  await until("the new message", () => all().length === 0 && root.querySelector("article"));
+  const after = { dialogs: all().length, hash: dom.location.hash, isPageFocused: dom.document.activeElement !== dom.document.body && dom.document.activeElement!.contains(root.querySelector("article")) };
+
+  await press(() => root, "Message all bros");
+  await until("how many it reaches", () => /\d/.test(reachLine() ?? ""));
+  const canSend = () => !named(panel()!, "Send")!.disabled;
+  const empty = { label: label(), text: field().value, canSend: canSend(), reach: reachLine() };
+  const lengths: DialogReport["lengths"] = [];
+  const counted = () => panel()!.querySelector("[data-message-length]")?.textContent ?? null;
+  for (const length of [3_799, 3_800, 4_000, 4_001]) {
+    await type("x".repeat(length));
+    await until(`${length} characters counted`, () => (length < 3_800 ? canSend() : counted()?.startsWith(length.toLocaleString("en-US"))));
+    lengths.push([length, counted(), canSend()]);
+  }
+  dom.document.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await until("the dialog closed", () => all().length === 0);
+  const escaped = { dialogs: all().length, focused: dom.document.activeElement?.textContent };
+  await press(() => root, "End");
+  await until("the end sent", () => posts.ended.length > 0);
+  return { opened, refused, refreshed, ended, sent: posts.sent, after, empty, lengths, escaped, endedBy: posts.ended };
+}
+
+type Posts = { isTaken: boolean; sent: unknown[]; ended: string[] };
+
+async function main(): Promise<void> {
+  const scenario = (await Bun.stdin.json()) as Scenario;
+  const { lists, details, dialog } = scenario;
+  GlobalRegistrator.register({ url: `http://127.0.0.1/#/messages${dialog === undefined ? "" : `/${dialog.id}`}` });
+  let list = lists[0];
+  const posts: Posts = { isTaken: false, sent: [], ended: [] };
+  globalThis.fetch = (async (input: unknown, init?: { method?: string; body?: string }) => {
+    const { pathname } = new URL(String(input), "http://127.0.0.1/");
+    if (pathname === "/api/token") return Response.json({ token: "t" });
+    if (init?.method === "POST" && pathname.endsWith("/end")) {
+      posts.ended.push(pathname);
+      return Response.json({});
+    }
+    if (init?.method === "POST") {
+      posts.sent.push(JSON.parse(init.body!));
+      return posts.isTaken ? Response.json({ id: dialog!.sentAs, state: "active" }) : Response.json({ error: "refused", message: "notice X could not be ended" }, { status: 409 });
+    }
+    if (pathname === "/api/broadcasts") return Response.json(dialog!.reach);
+    const id = /\/messages\/(\w+)$/.exec(pathname)?.[1];
+    return Response.json(id === undefined ? list : details[id]);
+  }) as unknown as typeof fetch;
+  const page = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "messages", "index.ts");
+  const [{ MessagesView }, { createRoot }, { QueryClient, QueryClientProvider }, { createElement, useSyncExternalStore }] = await Promise.all([import(page), import("react-dom/client"), import("@tanstack/react-query"), import("react")]);
+  const root = dom.document.createElement("div");
+  dom.document.body.appendChild(root);
+  const onHash = (listener: () => void) => {
+    globalThis.addEventListener("hashchange", listener);
+    return () => globalThis.removeEventListener("hashchange", listener);
+  };
+  const Routed = () => createElement(MessagesView, { id: useSyncExternalStore(onHash, () => dom.location.hash.split("/")[2]) });
+  const client = new QueryClient();
+  createRoot(root as never).render(createElement(QueryClientProvider, { client }, createElement(Routed)));
+  const showNewer = () => void (list = lists[1]);
+  const report = dialog === undefined ? await refresh(root, client, showNewer) : await throughDialog(root, client, { lists, details, dialog }, showNewer, posts);
+  process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }
 

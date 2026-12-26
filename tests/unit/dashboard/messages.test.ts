@@ -1,4 +1,4 @@
-// The Broadcast page's reads: the threads between planner sessions with their filters, and one thread in order with what happened to
+// The Messages page's reads: the threads between planner sessions with their filters, and one thread in order with what happened to
 // each message, read from a record the engine's own acts wrote.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { changeFacts, registerNewsAtStartOnly } from "../../lib/record.ts";
@@ -48,6 +48,7 @@ describe("a thread", () => {
     record.user.end(id);
     const theUser = { is_user: true, address: null, host: null, name: null, model: null, told_by: null };
     const { thread, messages } = record.detail(id)!;
+    expect(messages[0]!.read_by[0]!.read_at <= messages[0]!.events[0]!.at).toBe(true);
     expect(thread).toMatchObject({ title: "Stop starting tasks", kind: "notice", state: "lifted", sender: theUser, to: null, sessions: [] });
     expect(messages).toMatchObject([{ sender: theUser, events: [{ kind: "lifted", by: theUser }] }]);
     expect(names(messages[0]!.read_by)).toEqual(["beta"]);
@@ -138,7 +139,7 @@ describe("a thread", () => {
     const { id } = record.as("alpha").notice("Hold merges");
     record.open("nameless", null, "codex");
     record.tell("nameless");
-    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex", name: null, model: null, told_by: "name" }]);
+    expect(record.detail(id)!.messages[0]!.read_by).toEqual([{ address: null, host: "codex", name: null, model: null, told_by: "name", read_at: expect.any(String) as unknown as string }]);
   });
 
   test("the record does not hold is null, and an answer's id names no thread", () => {
@@ -310,6 +311,24 @@ describe("the list", () => {
     expect(record.list("q=needle&kind=notice").offered).toHaveLength(1);
   });
 
+  test("has the user's messages apart, active first and then newest, each with how many have read it, under the same search and filters", () => {
+    const old = record.user.notice("Hold the needle").id;
+    record.tell("beta");
+    record.user.end(old);
+    const first = record.user.notice("Stop starting tasks").id;
+    record.tell("alpha", "beta");
+    const second = record.user.notice("Read the plan").id;
+    record.user.end(second);
+    const mine = (query?: string) => record.list(query).from_user.map(({ id, readers }) => [id, readers.read, readers.of]);
+    expect(mine()).toEqual([[first, 2, 3], [second, 0, 0], [old, 1, 1]]);
+    expect(titles()).toEqual(["Review the schema draft", "Fix the lint tests", "Hold merges into dev"]);
+    expect(record.list()).toMatchObject({ matching: 3, total: 6 });
+    expect(mine("q=needle")).toEqual([[old, 1, 1]]);
+    expect(titles("q=needle")).toEqual(["Fix the lint tests"]);
+    expect(mine("state=active").map(([id]) => id)).toEqual([first]);
+    expect(mine("kind=request")).toEqual([]);
+  });
+
   test("comes in pages", () => {
     const { rows } = record.list("", 2);
     expect(rows.map(({ title }) => title)).toEqual(["Hold merges into dev"]);
@@ -317,5 +336,5 @@ describe("the list", () => {
 });
 
 test("a record with no messages has no threads", () => {
-  expect(record.list()).toEqual({ rows: [], matching: 0, total: 0, offered: [] });
+  expect(record.list()).toEqual({ rows: [], from_user: [], matching: 0, total: 0, offered: [] });
 });

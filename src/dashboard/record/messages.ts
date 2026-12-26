@@ -1,7 +1,7 @@
-// The reads behind the Broadcast page: the threads of the messages between planner sessions, and one thread as a conversation. Who read a
+// The reads behind the Messages page: the threads of the messages between planner sessions, the user's own to all of them, and one thread as a conversation. Who read a
 // message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
-import { type ChangeFacts, changeFacts, hearsAtTurns, isHolderGone, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type SessionSigns, type Store } from "../../engine/index.ts";
+import { type ChangeFacts, changeFacts, hearsAtTurns, isHolderGone, MESSAGE_TEXT_MAX, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type SessionSigns, type Store } from "../../engine/index.ts";
 import { changeSentence } from "./change-sentences.ts";
 import { type MessageSession, MessageSessions } from "./message-sessions.ts";
 
@@ -31,6 +31,9 @@ export type MessageThread = {
   changed_at: string;
 };
 
+/** A message of the user's to every session: how many of the sessions it went to have read it. Once it has ended, it is held to have gone to its readers alone. */
+export type UserThread = MessageThread & { readers: { read: number; of: number } };
+
 /** What a session did to a message after it was sent; `taken_over` is a claim of what a session that is gone held. */
 export type MessageEventKind = "claimed" | "taken_over" | "handed_over" | "withdrawn" | "declined" | "given_up" | "done" | "lifted";
 /** `place` orders the thread's messages and events together, by when each was recorded. */
@@ -38,6 +41,8 @@ export type MessageEvent = { place: number; kind: MessageEventKind; at: string; 
 
 /** `hears_at` is when its host next tells it of the message: null unless that is an active notice or a request nobody has claimed. */
 export type UnreadSession = MessageSession & { hears_at: "turn" | "start" | null };
+
+export type ReadSession = MessageSession & { read_at: string };
 
 export type ThreadMessage = {
   id: string;
@@ -50,7 +55,7 @@ export type ThreadMessage = {
   /** What a request that claims an outside change is about; null for a message with a text of its own. */
   changed: ChangedItem | null;
   /** The sessions it went to, but for its sender, who is told only of what others do with it. */
-  read_by: MessageSession[];
+  read_by: ReadSession[];
   unread_by: UnreadSession[];
   events: MessageEvent[];
 };
@@ -58,8 +63,15 @@ export type ThreadMessage = {
 /** GET /api/messages/:id. */
 export type MessageThreadDetail = { thread: MessageThread; messages: ThreadMessage[] };
 
-/** GET /api/messages: `offered` has the values of each thread the search and the issue leave, for the menus to count. */
-export type MessageThreads = { rows: MessageThread[]; matching: number; total: number; offered: Array<Pick<MessageThread, "kind" | "state" | "to" | "sessions">> };
+/**
+ * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `from_user` every message of the user's
+ * that the filters keep, the active ones first, then the newest. `total` counts both, and `offered` has the values of each that the search
+ * and the issue leave, for the menus to count.
+ */
+export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: Array<Pick<MessageThread, "kind" | "state" | "to" | "sessions">> };
+
+/** GET /api/broadcasts: the open planner sessions a message of the user's would go to now, and the most characters it may have. */
+export type NoticeReach = { open_sessions: number; text_max: number };
 
 export type MessageFilters = { session: string[]; kind: string[]; state: string[]; issue: string[]; search: string };
 
@@ -170,6 +182,11 @@ class ThreadReader {
     return { thread, searched: [title, ...messages.map(({ body }) => body ?? "")].join("\n").toLowerCase() };
   }
 
+  userThread(thread: MessageThread): UserThread {
+    const { read, unread } = readersOf(this.store, thread.id);
+    return { ...thread, readers: { read: read.length, of: read.length + unread.length } };
+  }
+
   detail(messages: readonly Message[]): MessageThreadDetail {
     const acts = messages.map((message) => ({ message, sent: this.store.history(message.id)[0]!.id, steps: this.steps(message) }));
     // A change's request is claimed by the event that sends it, so its message and that event share a place, the message first.
@@ -185,7 +202,7 @@ class ThreadReader {
           sender: message.fromSession === null ? THE_USER : this.sessions.writerAt(message.fromSession, message.createdAt),
           at: message.createdAt,
           ...(message.aboutEvent === null ? { text: message.body!, changed: null } : this.change(message.aboutEvent)),
-          read_by: read!.map((id) => this.session(id)),
+          read_by: read!.map((id) => ({ ...this.session(id), read_at: readers.readAt.get(id)! })),
           unread_by: unread!.map((id) => this.unread(id, message)),
           events: steps.map((step) => {
             const kind = eventKind(step);
@@ -200,6 +217,9 @@ class ThreadReader {
 
 const isIn = (chosen: readonly string[], values: readonly string[]): boolean => chosen.length === 0 || values.some((value) => chosen.includes(value));
 
+/** What the page tells the user before a message of theirs is sent. */
+export const noticeReach = (store: Store, signs: SessionSigns): NoticeReach => ({ open_sessions: plannerSessionsNow(store, null, signs).open.length, text_max: MESSAGE_TEXT_MAX });
+
 /** The page of threads from row `offset` on, the one with the newest message or change first. A session finds the threads it wrote in, claimed or was sent. */
 export function messageThreads(db: Database, store: Store, signs: SessionSigns, filters: MessageFilters, offset: number): MessageThreads {
   const ids = db.query("SELECT thread_id AS id FROM messages GROUP BY thread_id ORDER BY max(updated_at) DESC, thread_id DESC").all() as { id: string }[];
@@ -210,9 +230,12 @@ export function messageThreads(db: Database, store: Store, signs: SessionSigns, 
     .filter(({ thread, searched }) => searched.includes(filters.search) && isIn(filters.issue, thread.issue === null ? [] : [thread.issue.id]))
     .map(({ thread }) => thread);
   const kept = found.filter(({ kind, state, sessions, to }) => isIn(filters.kind, [kind]) && isIn(filters.state, [state]) && isIn(filters.session, [...sessions, ...(to === null ? [] : [to])].map(filterValue)));
+  const { user = [], sessions: between = [] } = Object.groupBy(kept, ({ sender }) => (sender.is_user ? "user" : "sessions"));
+  const isActive = ({ state }: MessageThread): number => (state === "active" ? 1 : 0);
   return {
-    rows: kept.slice(offset, offset + PAGE_SIZE),
-    matching: kept.length,
+    rows: between.slice(offset, offset + PAGE_SIZE),
+    from_user: user.sort((a, b) => isActive(b) - isActive(a) || (a.id < b.id ? 1 : -1)).map((thread) => reader.userThread(thread)),
+    matching: between.length,
     total: threads.length,
     offered: found.map(({ kind, state, to, sessions }) => ({ kind, state, to, sessions })),
   };

@@ -205,7 +205,7 @@ describe("the Milestones card and a milestone's page", () => {
     const selectors = [`${DOCK} a`, current, entry, 'nav[aria-label="Pages"] a', opening("#/issues"), ...pages.map(([hash]) => opening(hash))];
     const [first, ...rest] = await render([{ hash: "#/overview", texts: [], selectors }, ...pages.map(([hash]) => ({ hash, texts: [], selectors })), { hash: "#/code", texts: [], selectors }]);
     const shown = rest.slice(0, pages.length);
-    expect(first!.found['nav[aria-label="Pages"] a']).toEqual(["Overview", "Live", "Broadcast", "Insights", "Trajectory", "Code Graph"]);
+    expect(first!.found['nav[aria-label="Pages"] a']).toEqual(["Overview", "Live", "Messages", "Insights", "Trajectory", "Code Graph"]);
     expect(first!.found[opening("#/issues")]).toEqual(["Trajectory"]);
     expect(first!.found[`${DOCK} a`]).toEqual([]);
     for (const step of shown) expect(step.found[`${DOCK} a`]).toEqual(["Issues", "Pull Requests", "Tasks", "Runs & Gates"]);

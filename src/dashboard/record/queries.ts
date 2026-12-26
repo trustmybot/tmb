@@ -165,7 +165,7 @@ import {
   type WorkRun,
 } from "./insights.ts";
 import { latestModel, type LiveRun, type LiveSession, type LiveTask, type LiveWork } from "./live-work.ts";
-import { type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads } from "./messages.ts";
+import { type MessageFilters, messageThread, type MessageThreadDetail, messageThreads, type MessageThreads, noticeReach, type NoticeReach } from "./messages.ts";
 import { type BoundPullRequest, closedIssuesByPullRequest, closingPullRequests, type IssueOfPullRequest, MERGED_ON_FEATURE_SQL, PULL_REQUEST_STATE_SQL, type PullRequestDetail, pullRequestDetail, type PullRequestRow, type PullRequestTask, pullRequestRows, taskBindings, type TaskGroup, type TasksUsage } from "./pull-request-reads.ts";
 import { type Delivery, deliveryOf } from "./deliveries.ts";
 import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
@@ -3464,9 +3464,13 @@ export class RecordQueries {
     };
   }
 
-  /** The Broadcast page's threads, from row `offset` on. */
+  /** The Messages page's threads, from row `offset` on. */
   messageThreads(signs: SessionSigns, filters: MessageFilters, offset: number): MessageThreads {
     return messageThreads(this.db, this.store, signs, filters, offset);
+  }
+
+  noticeReach(signs: SessionSigns): NoticeReach {
+    return noticeReach(this.store, signs);
   }
 
   messageThread(signs: SessionSigns, id: string): MessageThreadDetail | null {

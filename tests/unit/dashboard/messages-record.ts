@@ -1,4 +1,4 @@
-// A record of messages between planner sessions, made through the engine's own acts, for the tests of the Broadcast page and its reads.
+// A record of messages between planner sessions, made through the engine's own acts, for the tests of the Messages page and its reads.
 import { Database } from "bun:sqlite";
 import { type MessageFilters, type MessageThread, type MessageThreadDetail, type MessageThreads, parseMessageFilters, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
@@ -66,6 +66,10 @@ export class MessagesRecord {
     notice: (text: string) => sendUserNotice(this.store, { kind: "human" }, this.signs, text),
     end: (id: string) => endUserNotice(this.store, { kind: "human" }, id),
   };
+
+  reach() {
+    return this.queries.noticeReach(this.signs);
+  }
 
   /** Tells each session what waits for it, as its next turn does. */
   tell(...sessions: string[]): void {

@@ -2,7 +2,8 @@ import { ArrowRightIcon, CheckCircleIcon, CircleIcon, type Icon } from '@primer/
 import type { MessageEvent, MessageSession, MessageThreadDetail, ThreadMessage, UnreadSession } from '../../api/index.ts';
 import { ENTITY_LINK, hrefFor } from '../../shared/index.ts';
 import { Markdown } from '../../ui/index.ts';
-import { lettersOf, MessageTime, sessionList, sessionName, stateLook, threadParties, ThreadState, threadTitle, writerName } from './looks.tsx';
+import { hearsWords, MessageTime, partyName, sessionList, sessionName, stateLook, threadParties, ThreadState, threadTitle } from './looks.tsx';
+import { MessageFrame } from './MessageFrame.tsx';
 
 const LINK = `${ENTITY_LINK} underline`;
 
@@ -24,7 +25,7 @@ function EventLine({ event }: { event: MessageEvent }) {
     <li className="ml-10 flex items-start gap-2 text-xs text-fg-muted" data-message-event={event.kind}>
       <EventIcon size={14} aria-hidden="true" className="mt-px shrink-0" />
       <span className="min-w-0 break-words">
-        {`${sessionName(event.by)} ${words(event)}, `}
+        {`${partyName(event.by)} ${words(event)}, `}
         <MessageTime at={event.at} />
         {event.why !== null && `: ${event.why}`}
       </span>
@@ -32,13 +33,11 @@ function EventLine({ event }: { event: MessageEvent }) {
   );
 }
 
-const HEARS_WORDS: Record<NonNullable<UnreadSession['hears_at']>, string> = { turn: 'at its next turn', start: 'when it starts or lists its messages' };
-
 /** The sessions that have not read a message, by when each will. */
 function NotRead({ sessions }: { sessions: readonly UnreadSession[] }) {
   return ([null, 'turn', 'start'] as const).map((moment) => {
     const hearing = sessions.filter(({ hears_at }) => hears_at === moment);
-    const promise = moment === null ? '' : `: ${hearing.length > 1 ? 'each ' : ''}reads it ${HEARS_WORDS[moment]}`;
+    const promise = moment === null ? '' : `: ${hearing.length > 1 ? 'each ' : ''}reads it ${hearsWords(moment)}`;
     return <Readers key={moment ?? 'none'} icon={CircleIcon} words="Not read by" sessions={hearing} then={promise} />;
   });
 }
@@ -56,17 +55,8 @@ function Readers({ icon: ReadIcon, words, sessions, then = '' }: { icon: Icon; w
 function Message({ message }: { message: ThreadMessage }) {
   const { sender, changed } = message;
   return (
-    <li className="flex gap-2.5" data-message="">
-      <span aria-hidden="true" className="tmb-tinted tmb-tone-neutral grid size-[30px] shrink-0 place-items-center rounded-inner text-xs font-medium text-fg">
-        {lettersOf(sender)}
-      </span>
-      <div className="min-w-0 flex-1 space-y-1">
-        <p className="break-words">
-          <strong className="font-semibold text-fg">{writerName(sender)}</strong>{' '}
-          <span className="text-xs text-fg-muted">
-            <MessageTime at={message.at} />
-          </span>
-        </p>
+    <li data-message="">
+      <MessageFrame sender={sender} at={message.at}>
         {changed === null ? (
           <Markdown>{message.text}</Markdown>
         ) : (
@@ -81,7 +71,7 @@ function Message({ message }: { message: ThreadMessage }) {
           <Readers icon={CheckCircleIcon} words="Read by" sessions={message.read_by} />
           <NotRead sessions={message.unread_by} />
         </p>
-      </div>
+      </MessageFrame>
     </li>
   );
 }

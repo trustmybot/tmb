@@ -283,6 +283,41 @@ describe("the user's notice", () => {
     expect(acts(b).thread(id)).toMatchObject({ note: `Ended by the user: notice ${id}. It holds no more.`, messages: [{ from: "the user", steps: [{ by: "the user", state: "lifted" }] }] });
   });
 
+  test("that replaces another ends it in the same write: who read the old one is told its end first, and who did not only the new one", () => {
+    const old = send("Hold merges").id;
+    told(a);
+    const { id, state } = sendUserNotice(store, HUMAN, signs, "Merge again", old);
+    expect(state).toBe("active");
+    expect(store.messages.get(old)!.state).toBe("lifted");
+    expect(store.messages.activeNotices().map((notice) => notice.id)).toEqual([id]);
+    expect(told(a)).toEqual([expect.stringContaining(`The user ended notice ${old}`), expect.stringContaining(`Notice ${id} from the user: "Merge again"`)]);
+    expect(told(b)).toEqual([expect.stringContaining(`Notice ${id} from the user: "Merge again"`)]);
+  });
+
+  test("whose replacement is refused stays active, and nothing is sent", () => {
+    const { id } = send("Hold merges");
+    const own = acts(a).notice("Mine").id;
+    const active = store.messages.activeNotices();
+    const replace = (text: unknown, replaces: unknown) => () => sendUserNotice(store, HUMAN, signs, text, replaces);
+    expect(replace(" ", id)).toThrow("a notice needs a text");
+    expect(replace("x".repeat(MESSAGE_TEXT_MAX + 1), id)).toThrow(`at most ${MESSAGE_TEXT_MAX}`);
+    expect(replace("New", 7)).toThrow("replaces takes the id");
+    expect(replace("New", own)).toThrow("is a session's, not the user's");
+    const { create } = store.messages;
+    store.messages.create = () => {
+      throw new Error("the disk is full");
+    };
+    try {
+      expect(replace("New", id)).toThrow("the disk is full");
+    } finally {
+      store.messages.create = create;
+    }
+    expect(store.messages.activeNotices()).toEqual(active);
+    endUserNotice(store, HUMAN, id);
+    expect(replace("New", id)).toThrow("is over already");
+    expect(store.messages.activeNotices().map((notice) => notice.id)).toEqual([own]);
+  });
+
   test("with no text, a blank one or one too long is refused, and nothing is written", () => {
     for (const text of [null, 7, "", " \n"]) expect(() => send(text)).toThrow("a notice needs a text");
     expect(() => send("x".repeat(MESSAGE_TEXT_MAX + 1))).toThrow(`at most ${MESSAGE_TEXT_MAX}`);

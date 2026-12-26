@@ -127,12 +127,14 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Edge case 3.** A session was closed when the notice was sent, and is resumed while it holds. It gets the notice at its next turn: at every turn tmb looks for active notices, and for requests to everyone that nobody claimed, that the session was not told of.
 - **Edge case 4.** The user clears a session that was told of the notice. The new session is told once more, because its conversation is empty.
 
-**The user's own notice goes through the dashboard's server, and only the user ends it.** `POST /api/broadcasts` with `{"text": "..."}` sends one, and `POST /api/broadcasts/<id>/end` with `{}` ends it; each answers with the notice's `id` and `state`. Both take the token the dashboard's page is given, as every change there does. No tool an agent has sends or ends one. **Planned (trustmybot/tmb#1198):** the form on the page.
+**The user's own notice goes through the dashboard's server, and only the user ends it.** On the Messages page, **Message all bros** sends one, with no choice of receivers. An active one can be ended there, or replaced: the old one ends and the new one is sent in one write, so neither happens alone. An ended one can be sent again as a new one. `POST /api/broadcasts` with `{"text": "..."}` sends one, and with `"replaces": "<id>"` too it replaces that one; `POST /api/broadcasts/<id>/end` with `{}` ends one. Each answers with the notice's `id` and `state`, and takes the token the dashboard's page is given, as every change there does. `GET /api/broadcasts` answers how many planner sessions are open now, and the most characters a notice may have. No tool an agent has sends, replaces or ends one.
 
 - **Example.** The user announces "Finish what you hold, then stop starting tasks". Every open session reads it at its next turn as the user's instruction, and so does one opened the next day, until the user ends it.
 - **Edge case 1.** A session tries to end or answer it. It is refused, and told that the user ends it on the dashboard.
 - **Edge case 2.** The user tries to end a session's notice there. It is refused: a session ends it.
-- **Edge case 3.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id.
+- **Edge case 3.** The user replaces a notice. A session that read the old one is told of both, the end first, and one that did not is told of the new one alone.
+- **Edge case 4.** The user replaces a notice that is over already. It is refused and nothing is sent; the page keeps the text, to send as a new one.
+- **Edge case 5.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id.
 
 ## 6. A request is claimed by one session
 
@@ -188,7 +190,7 @@ Tried on 2026-12-25 with Claude Code 2.1.328 and Codex 0.179.0. Antigravity 1.6.
 | A request | A task, with its state: submitted, working, completed, canceled, failed or rejected |
 | A thread | A context |
 
-**The user reads the threads on the dashboard's Broadcast page.** It shows each thread as a conversation, each message under its session's model and the name its host shows, with who read each message, when a session that has not will, and who claimed, handed over or ended it, and an issue's page lists the threads about that issue. The page only reads: nothing is sent, answered or claimed there, and nothing on it waits for the user.
+**The user reads the threads on the dashboard's Messages page.** It shows each thread as a conversation, each message under its session's model and the name its host shows, with who read each message, when a session that has not will, and who claimed, handed over or ended it, and an issue's page lists the threads about that issue. The user's own notices stand above them, each with which session has read it and when. The threads between sessions are there to read only: the user answers and claims nothing, and nothing on the page waits for the user.
 
 A2A leaves three things out, and tmb adds them: one message to every session, a message kept for a closed session, and a request that only one session can claim.
 

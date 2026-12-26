@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CodeIcon, GraphIcon, HomeIcon, MegaphoneIcon, PulseIcon, WorkflowIcon } from '@primer/octicons-react';
+import { CodeIcon, CommentDiscussionIcon, GraphIcon, HomeIcon, PulseIcon, WorkflowIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
 import { ACCOUNT_PARAM, helpKey, lastTrajectoryPage, PAGE_NAME, PageHelp, pageHref, ProjectIdentity, rememberTrajectoryPage, REPO_PARAM, RepoFilter, TRAJECTORY_NAME, TRAJECTORY_TAB, TrajectoryArea, trajectoryPageOf, tourAt, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
@@ -8,7 +8,7 @@ import { CodeView, InsightsView, IssuesView, IssueView, LiveView, ManageDrawer, 
 export const TABS: readonly NavTab[] = [
   ['overview', PAGE_NAME.overview, HomeIcon],
   ['live', PAGE_NAME.live, PulseIcon],
-  ['broadcast', PAGE_NAME.broadcast, MegaphoneIcon],
+  ['messages', PAGE_NAME.messages, CommentDiscussionIcon],
   ['insights', PAGE_NAME.insights, GraphIcon],
   [TRAJECTORY_TAB, TRAJECTORY_NAME, WorkflowIcon],
   ['code', PAGE_NAME.code, CodeIcon],
@@ -88,7 +88,7 @@ function TabView({ tab, id }: { tab: string; id: string | undefined }) {
     case 'pulls': return <TrajectoryArea page="pulls"><PullRequestsView /></TrajectoryArea>;
     case 'tasks': return <TrajectoryArea page="tasks"><TasksView /></TrajectoryArea>;
     case 'runs': return <TrajectoryArea page="runs"><RunsView /></TrajectoryArea>;
-    case 'broadcast': return <MessagesView id={id} />;
+    case 'messages': return <MessagesView id={id} />;
     case 'insights': return <InsightsView section={id} />;
     case 'code': return <CodeView part={id} />;
     default: return <OverviewView />;

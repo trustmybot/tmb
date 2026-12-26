@@ -390,6 +390,8 @@ export interface FailedRemoteCheck {
  * `told_by` is what tells it from the project's other sessions: its name, or beside it its model, or its address too.
  */
 export type MessageSession = { address: string | null; host: string; name: string | null; model: string | null; told_by: 'name' | 'model' | 'address' };
+/** Who wrote a message or acted on it: a session, or the user, for whom all that names a session is null. */
+export type MessageParty = (MessageSession & { is_user?: undefined }) | ({ is_user: true } & Record<keyof MessageSession, null>);
 /** The issue or the pull request an outside change was made to. */
 export type ChangedItem = { kind: 'issue' | 'pull_request'; id: string; title: string };
 
@@ -402,37 +404,42 @@ export type MessageThread = {
   holder: MessageSession | null;
   /** Whether it is claimed by a session that is no longer open. */
   holder_gone: boolean;
-  sender: MessageSession;
+  sender: MessageParty;
   /** Null for every session. */
   to: MessageSession | null;
   /** Whether it is the claim of a change on the remote, which was sent to no session. */
   about_change: boolean;
-  /** Every session that wrote in it or claimed it, the sender first. */
+  /** Every session that wrote in it or claimed it, the sender first; the user is none. */
   sessions: MessageSession[];
   issue: { id: string; title: string } | null;
   changed_at: string;
 };
 
+/** A message of the user's to every session: how many of the sessions it went to have read it. Once it has ended, it is held to have gone to its readers alone. */
+export type UserThread = MessageThread & { readers: { read: number; of: number } };
+
 /** What a session did to a message after it was sent; `taken_over` is a claim of what a session that is gone held. */
 export type MessageEventKind = 'claimed' | 'taken_over' | 'handed_over' | 'withdrawn' | 'declined' | 'given_up' | 'done' | 'lifted';
 /** `place` orders the thread's messages and events together, by when each was recorded. */
-export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageSession; to: MessageSession | null; why: string | null };
+export type MessageEvent = { place: number; kind: MessageEventKind; at: string; by: MessageParty; to: MessageSession | null; why: string | null };
 
 /** `hears_at` is when its host next tells it of the message: null unless that is an active notice or a request nobody has claimed. */
 export type UnreadSession = MessageSession & { hears_at: 'turn' | 'start' | null };
+
+export type ReadSession = MessageSession & { read_at: string };
 
 export type ThreadMessage = {
   id: string;
   place: number;
   /** With the model it used by then, where the record tells. */
-  sender: MessageSession;
+  sender: MessageParty;
   at: string;
   /** Its Markdown; for a claimed change, who did what as plain text, which the title of what it was done to ends. */
   text: string;
   /** What a request that claims an outside change is about; null for a message with a text of its own. */
   changed: ChangedItem | null;
   /** The sessions it went to, but for its sender, who is told only of what others do with it. */
-  read_by: MessageSession[];
+  read_by: ReadSession[];
   unread_by: UnreadSession[];
   events: MessageEvent[];
 };
@@ -440,8 +447,12 @@ export type ThreadMessage = {
 /** GET /api/messages/:id. */
 export type MessageThreadDetail = { thread: MessageThread; messages: ThreadMessage[] };
 
-/** GET /api/messages: `offered` has the values of each thread the search and the issue leave, for the menus to count. */
-export type MessageThreads = { rows: MessageThread[]; matching: number; total: number; offered: Array<Pick<MessageThread, 'kind' | 'state' | 'to' | 'sessions'>> };
+/**
+ * GET /api/messages: `rows` and `matching` are the threads between sessions, a page at a time, and `from_user` every message of the user's
+ * that the filters keep, the active ones first, then the newest. `total` counts both, and `offered` has the values of each that the search
+ * and the issue leave, for the menus to count.
+ */
+export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: Array<Pick<MessageThread, 'kind' | 'state' | 'to' | 'sessions'>> };
 
 /** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, sorted over the whole record. */
 export interface RunListPage {
@@ -1500,6 +1511,32 @@ async function postJson(path: string, body: Row): Promise<Row> {
     if (token === held) token = null;
     return postWith(await writeToken(), path, body);
   }
+}
+
+/** GET /api/broadcasts: the open planner sessions a message of the user's would go to now, and the most characters it may have. */
+export type NoticeReach = { open_sessions: number; text_max: number };
+
+const NOTICES = 'broadcasts';
+
+/** Read again each time it is asked for: a session that closes changes nothing in the record. */
+export const useNoticeReach = () => useQuery({ ...readOptions<NoticeReach>(NOTICES), refetchOnMount: 'always' });
+
+/** Sends a message of the user's to every session; with `replaces`, the active one it takes the place of ends in the same write. */
+export function useNoticeSend() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (message: { text: string; replaces?: string }) => postJson(NOTICES, message),
+    onSettled: () => void refetchRecordReads(client),
+  });
+}
+
+/** Ends an active message of the user's. */
+export function useNoticeEnd() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => postJson(`${NOTICES}/${id}/end`, {}),
+    onSettled: () => void refetchRecordReads(client),
+  });
 }
 
 /** One field of an issue form, as the engine's issue_form_list gives it. */

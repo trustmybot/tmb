@@ -1,5 +1,5 @@
-// How the Broadcast page says things in words and icons: a session, a thread's state, who a thread is between, and a time.
-import type { MessageSession, MessageThread } from '../../api/index.ts';
+// How the Messages page says things in words and icons: a session, a thread's state, who a thread is between, and a time.
+import type { MessageParty, MessageSession, MessageThread, UnreadSession, UserThread } from '../../api/index.ts';
 import { capitalized, hostWords, STATUS, toneClass } from '../../shared/index.ts';
 import { firstLine } from '../../ui/index.ts';
 
@@ -14,6 +14,11 @@ const STATE_STATUS = {
   failed: 'message_given_up',
   rejected: 'message_declined',
 } as const satisfies Record<MessageThread['state'], string>;
+
+/** A thread's place in the page's address and in the API alike. */
+export const threadPath = (id: string): string => `messages/${encodeURIComponent(id)}`;
+
+const YOU = 'You';
 
 export const KIND_NAME: Record<MessageThread['kind'], string> = { notice: 'Notice', request: 'Request' };
 
@@ -35,8 +40,12 @@ const named = (name: string, beside: readonly string[]): string => {
 export const sessionName = (session: MessageSession): string =>
   named(shownName(session), session.told_by === 'name' ? [] : [modelOrHost(session), ...(session.told_by === 'address' && session.address !== null ? [session.address] : [])]);
 
-/** A session at the head of its message: "Opus 5.6 · Dashboard". */
-export function writerName(session: MessageSession): string {
+/** Who acted, in a small line. */
+export const partyName = (party: MessageParty): string => (party.is_user ? YOU : sessionName(party));
+
+/** A message's writer at its head: "Opus 5.6 · Dashboard", or "You". */
+export function writerName(session: MessageParty): string {
+  if (session.is_user) return YOU;
   const [name, model] = [shownName(session), modelOrHost(session)];
   const told = named(name, session.told_by === 'address' && session.address !== null ? [session.address] : []);
   return model === name ? told : `${model} · ${told}`;
@@ -58,16 +67,25 @@ export function sessionList(sessions: readonly MessageSession[]): string {
 /** The thread's title without the marks of its Markdown; a claimed change's is plain text already. */
 export const threadTitle = ({ title, about_change }: MessageThread): string => (about_change ? title : firstLine(title) || title);
 
-const isSame = (a: MessageSession, b: MessageSession) => a.address === b.address && a.host === b.host;
+const isSame = (a: MessageParty, b: MessageParty) => a.address === b.address && a.host === b.host;
 
 /** "Request from Alpha to everyone": a claimed change was sent to no one, so its request says what it is about. */
 export function threadParties({ kind, sender, to, about_change }: MessageThread): string {
   const receivers = to !== null ? ` to ${sessionName(to)}` : about_change ? ' about a change on GitHub' : ' to everyone';
-  return `${KIND_NAME[kind]} from ${sessionName(sender)}${receivers}`;
+  return `${KIND_NAME[kind]} from ${partyName(sender)}${receivers}`;
 }
 
 /** The sessions that wrote in the thread or claimed it, but for those threadParties names. */
 export const othersIn = ({ sessions, sender, to }: MessageThread): MessageSession[] => sessions.filter((session) => !isSame(session, sender) && (to === null || !isSame(session, to)));
+
+const HEARS_WORDS: Record<NonNullable<UnreadSession['hears_at']>, string> = { turn: 'at its next turn', start: 'when it starts or lists its messages' };
+export const hearsWords = (moment: NonNullable<UnreadSession['hears_at']>): string => HEARS_WORDS[moment];
+
+/** How many have read a message of the user's: "Read by 3 of 5" while it is active, and its readers alone once it has ended. */
+export function readersWords({ state, readers: { read, of } }: UserThread): string {
+  if (state !== 'active') return read === 0 ? 'Read by no session' : `Read by ${read}`;
+  return of === 0 ? 'No session has it yet' : `Read by ${read} of ${of}`;
+}
 
 /** The thread's state as its icon and its words. */
 export function ThreadState({ thread: { state, holder, holder_gone } }: { thread: MessageThread }) {

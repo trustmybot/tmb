@@ -10,11 +10,17 @@ export const sessionsNow = (store: Store, named: readonly { sessionId: string | 
   ...new Set(named.flatMap(({ sessionId }) => (sessionId === null ? [] : [store.sessions.newestOf(sessionId)]))),
 ];
 
-/** The sessions the message was delivered to: those told of it, and those not told yet. */
-export function readersOf(store: Store, messageId: string): { read: string[]; unread: string[] } {
+/** The sessions the message was delivered to: those told of it, with when each first was, and those not told yet. */
+export function readersOf(store: Store, messageId: string): { read: string[]; readAt: ReadonlyMap<string, string>; unread: string[] } {
   const deliveries = store.deliveries.ofMessage(messageId);
-  const read = sessionsNow(store, deliveries.filter(({ toldAt }) => toldAt !== null));
-  return { read, unread: sessionsNow(store, deliveries).filter((session) => !read.includes(session)) };
+  const readAt = new Map<string, string>();
+  for (const { sessionId, toldAt } of deliveries) {
+    if (toldAt === null) continue;
+    const session = store.sessions.newestOf(sessionId);
+    const held = readAt.get(session);
+    if (held === undefined || toldAt < held) readAt.set(session, toldAt);
+  }
+  return { read: [...readAt.keys()], readAt, unread: sessionsNow(store, deliveries).filter((session) => !readAt.has(session)) };
 }
 
 /** Whether the request is claimed by a session that is no longer open. */

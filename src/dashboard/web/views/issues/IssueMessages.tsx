@@ -13,7 +13,7 @@ export function IssueMessages({ issueId }: { issueId: string }) {
       <ul className="space-y-2.5">
         {rows.map((thread) => (
           <li key={thread.id}>
-            <a href={pageHref(`broadcast/${thread.id}`)} className={`${ENTITY_LINK} line-clamp-2 break-words text-fg`}>
+            <a href={pageHref(`messages/${thread.id}`)} className={`${ENTITY_LINK} line-clamp-2 break-words text-fg`}>
               {threadTitle(thread)}
             </a>
             <span className="mt-0.5 block text-fg-muted">

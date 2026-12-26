@@ -1,11 +1,13 @@
-import { CommentDiscussionIcon, PersonIcon, StackIcon, VerifiedIcon } from '@primer/octicons-react';
+import { CommentDiscussionIcon, PaperAirplaneIcon, PersonIcon, StackIcon, VerifiedIcon } from '@primer/octicons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type MessageSession, type MessageThread, type MessageThreadDetail, type MessageThreads, useApi, useApiPages } from '../../api/index.ts';
-import { BackButton, fieldParams, FilterBar, FilteredEmpty, type FilterField, hostWords, type ListField, type ListQuery, Loading, type TableSort, useListParams, useListQuery, valueName } from '../../shared/index.ts';
+import { BackButton, fieldParams, FilterBar, FilteredEmpty, type FilterField, hostWords, type ListField, type ListQuery, Loading, queryHref, type TableSort, useListParams, useListQuery, valueName } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
-import { addressWords, KIND_NAME, sessionName, stateName } from './looks.tsx';
+import { addressWords, KIND_NAME, sessionName, stateName, threadPath } from './looks.tsx';
+import { MessageDialog, type Source } from './MessageDialog.tsx';
 import { Thread } from './Thread.tsx';
-import { ThreadList } from './ThreadList.tsx';
+import { ThreadList, UserMessageList } from './ThreadList.tsx';
+import { UserMessage } from './UserMessage.tsx';
 
 const HOST_PREFIX = 'host:';
 /** The value the read takes for a session: its address, or its host while it has none. */
@@ -32,12 +34,14 @@ function withSessionNames(query: ListQuery, offered: readonly Offered[]): ListQu
 }
 
 const LIST_HEADING = 'threads-heading';
+const USER_HEADING = 'user-messages-heading';
+const SECTION_HEADING = 'mb-2 text-base font-semibold text-fg';
 const NEWEST_FIRST: TableSort = { key: 'changed_at', desc: true };
 
 const NoMessages = () => (
   <p className="flex items-center gap-2 text-sm text-fg-muted" data-no-messages="">
     <CommentDiscussionIcon size={16} aria-hidden="true" className="shrink-0" />
-    No messages yet. Messages are the notices, requests and answers that sessions send each other.
+    No messages yet. Messages are the notices, requests and answers that sessions send each other, and what you send to all of them.
   </p>
 );
 
@@ -53,9 +57,21 @@ function useOpenThread(id: string | undefined, list: string, newest: string | un
   return newest;
 }
 
-function OpenThread({ id }: { id: string }) {
-  return <Loading q={useApi<MessageThreadDetail>(`messages/${encodeURIComponent(id)}`)}>{(detail) => <Thread detail={detail} />}</Loading>;
+function OpenThread({ id, onCompose }: { id: string; onCompose: (from: Source) => void }) {
+  return (
+    <Loading q={useApi<MessageThreadDetail>(threadPath(id))}>
+      {(detail) => (detail.thread.sender.is_user ? <UserMessage thread={detail.thread} message={detail.messages[0]!} onCompose={onCompose} /> : <Thread detail={detail} />)}
+    </Loading>
+  );
 }
+
+const MessageAll = ({ onPress }: { onPress: () => void }) => (
+  <Button variant="primary" leadingVisual={PaperAirplaneIcon} className="self-start" data-tour="message-all" onClick={onPress}>
+    Message all bros
+  </Button>
+);
+
+const changedLast = (threads: readonly MessageThread[]): MessageThread | undefined => [...threads].sort((a, b) => b.changed_at.localeCompare(a.changed_at))[0];
 
 export function MessagesView({ id }: { id: string | undefined }) {
   const params = useListParams();
@@ -66,7 +82,7 @@ export function MessagesView({ id }: { id: string | undefined }) {
   const pages = list.data?.pages;
   // A thread that changes between two reads moves up, so the next page can hold one already shown.
   const threads = useMemo(() => [...new Map((pages ?? []).flatMap((page) => page.rows).map((thread) => [thread.id, thread])).values()], [pages]);
-  const openId = useOpenThread(id, path, list.isPlaceholderData ? undefined : threads[0]?.id);
+  const openId = useOpenThread(id, path, list.isPlaceholderData ? undefined : changedLast([...(pages?.at(-1)?.from_user ?? []), ...threads.slice(0, 1)])?.id);
   const pane = useRef<HTMLDivElement>(null);
   const shownId = useRef(id);
   useEffect(() => {
@@ -74,42 +90,73 @@ export function MessagesView({ id }: { id: string | undefined }) {
     shownId.current = id;
     if (id !== undefined && pane.current && pane.current.getBoundingClientRect().top < 0) pane.current.scrollIntoView({ block: 'start' });
   }, [id]);
+  const root = useRef<HTMLDivElement>(null);
+  const focusNext = useRef<HTMLElement | null>(null);
+  const [composing, setComposing] = useState<{ from: Source | null } | null>(null);
+  const compose = (from: Source | null) => {
+    focusNext.current = document.activeElement as HTMLElement | null;
+    setComposing({ from });
+  };
+  const showSent = (sent: string) => {
+    // What opened the dialog may go with the message it stood on.
+    focusNext.current = root.current;
+    setComposing(null);
+    window.location.hash = queryHref({}, threadPath(sent));
+  };
   return (
-    <Loading q={list}>
-      {({ pages: read }) => {
-        const { total, offered } = read.at(-1)!;
-        if (total === 0) return <NoMessages />;
-        const named = withSessionNames(query, offered);
-        return (
-          <div className="tmb-card grid grid-cols-[minmax(0,1fr)] md:grid-cols-[19rem_minmax(0,1fr)]" data-messages="">
-            <section
-              aria-labelledby={LIST_HEADING}
-              data-scrollspy-skip=""
-              data-tour="message-threads"
-              className={`${id === undefined ? 'flex' : 'hidden md:flex'} z-10 flex-col gap-3 p-3 md:sticky md:top-0 md:max-h-[calc(100dvh-var(--tmb-dock-clearance))] md:self-start`}
-            >
-              <h2 id={LIST_HEADING} className="text-base font-semibold text-fg">Between sessions</h2>
-              <FilterBar list={named} rows={offered} searchLabel="Search messages" searchPlaceholder="Search the text of messages" />
-              <div className="min-h-0 md:overflow-y-auto">
-                {threads.length === 0 ? <FilteredEmpty list={named} noun="messages" /> : <ThreadList threads={threads} openId={openId} />}
-                {list.hasNextPage && (
-                  <div className="mt-3 flex justify-center">
-                    <Button data-show-more="" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage || list.isPlaceholderData}>
-                      Show more
-                    </Button>
-                  </div>
-                )}
+    <div ref={root} tabIndex={-1} className="outline-none">
+      <Loading q={list}>
+        {({ pages: read }) => {
+          const { total, offered, from_user: fromUser } = read.at(-1)!;
+          if (total === 0) {
+            return (
+              <div className="flex flex-col gap-3">
+                <MessageAll onPress={() => compose(null)} />
+                <NoMessages />
               </div>
-            </section>
-            <div ref={pane} className={`${id === undefined ? 'hidden md:block' : ''} min-w-0 scroll-mt-4 border-(--tmb-line) p-4 md:border-l`} data-tour="open-thread">
-              <div className="mb-4 md:hidden">
-                <BackButton page="broadcast" params={Object.fromEntries(params)} />
+            );
+          }
+          const named = withSessionNames(query, offered);
+          return (
+            <div className="tmb-card grid grid-cols-[minmax(0,1fr)] md:grid-cols-[19rem_minmax(0,1fr)]" data-messages="">
+              <div
+                data-scrollspy-skip=""
+                data-message-lists=""
+                className={`${id === undefined ? 'flex' : 'hidden md:flex'} z-10 flex-col gap-3 p-3 md:sticky md:top-0 md:max-h-[calc(100dvh-var(--tmb-dock-clearance))] md:self-start`}
+              >
+                <MessageAll onPress={() => compose(null)} />
+                <FilterBar list={named} rows={offered} searchLabel="Search messages" searchPlaceholder="Search the text of messages" />
+                <div className="min-h-0 space-y-4 md:overflow-y-auto">
+                  {fromUser.length > 0 && (
+                    <section aria-labelledby={USER_HEADING}>
+                      <h2 id={USER_HEADING} className={SECTION_HEADING}>To all bros</h2>
+                      <UserMessageList threads={fromUser} openId={openId} />
+                    </section>
+                  )}
+                  <section aria-labelledby={LIST_HEADING} data-tour="message-threads">
+                    <h2 id={LIST_HEADING} className={SECTION_HEADING}>Between sessions</h2>
+                    {threads.length === 0 ? <FilteredEmpty list={named} noun={fromUser.length === 0 ? 'messages' : 'messages between sessions'} /> : <ThreadList threads={threads} openId={openId} />}
+                    {list.hasNextPage && (
+                      <div className="mt-3 flex justify-center">
+                        <Button data-show-more="" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage || list.isPlaceholderData}>
+                          Show more
+                        </Button>
+                      </div>
+                    )}
+                  </section>
+                </div>
               </div>
-              {openId !== undefined && <OpenThread key={openId} id={openId} />}
+              <div ref={pane} className={`${id === undefined ? 'hidden md:block' : ''} min-w-0 scroll-mt-4 border-(--tmb-line) p-4 md:border-l`} data-tour="open-thread">
+                <div className="mb-4 md:hidden">
+                  <BackButton page="messages" params={Object.fromEntries(params)} />
+                </div>
+                {openId !== undefined && <OpenThread key={openId} id={openId} onCompose={compose} />}
+              </div>
             </div>
-          </div>
-        );
-      }}
-    </Loading>
+          );
+        }}
+      </Loading>
+      {composing !== null && <MessageDialog from={composing.from} onClose={() => setComposing(null)} onSent={showSent} returnFocus={() => focusNext.current} />}
+    </div>
   );
 }

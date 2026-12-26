@@ -1,6 +1,6 @@
 import { MAX_PERIODS } from '../../../compare-periods.ts';
 
-export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull' | 'broadcast';
+export type HelpKey = 'overview' | 'live' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task' | 'pulls' | 'pull' | 'messages';
 
 /** One step of a page's product tour, for a feature that is tmb's own or hard to find, never a common pattern. */
 export interface HelpStep {
@@ -102,8 +102,9 @@ export const HELP: Record<Exclude<HelpKey, UntouredPage>, readonly HelpStep[]> =
     { target: 'gate-decisions', title: 'What tmb allowed', text: '[Gate Decisions] shows what tmb decided when an agent tried to use a tool, and the reason.' },
     trajectoryStep('runs'),
   ],
-  broadcast: [
-    { target: 'message-threads', title: 'What sessions tell each other', text: 'Each entry is a notice, or a request with its answers, with its state and the sessions in it. Press one to read it from the first message on.' },
+  messages: [
+    { target: 'message-all', title: 'Tell every session', text: '[Message all bros] sends one message to every open session, and to each that opens while it is active. Open it to see who has read it, to [Replace] it or to [End] it.' },
+    { target: 'message-threads', title: 'What sessions tell each other', text: 'Under [Between sessions], each entry is a notice, or a request with its answers, with its state and the sessions in it. Press one to read it from the first message on.' },
     { target: 'filter-state', title: 'Where a request stands', text: '[State] tells apart the requests that are [Not claimed], those a session has [Claimed], and those that are [Done].' },
     { target: 'open-thread', title: 'A record to read', text: 'Under each message stands who read it, who has not and when they will, and between the messages who claimed the request or handed it on. Nothing here waits for you.' },
   ],
@@ -140,7 +141,7 @@ export const DETAIL_PAGE: Record<'issue' | 'task' | 'pull', string> = { issue: '
 export const PAGE_NAME: Record<HelpKey, string> = {
   overview: 'Overview',
   live: 'Live',
-  broadcast: 'Broadcast',
+  messages: 'Messages',
   ...TRAJECTORY_PAGE_NAME,
   milestones: 'Milestones',
   labels: 'Labels',

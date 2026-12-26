@@ -305,9 +305,9 @@ describe("every page shows its data", () => {
     await show("#/code/databases", "Databases", "No SQL tables in this project");
   });
 
-  test("broadcast: one line while sessions sent none, and an address of a thread the record lacks is not found", async () => {
-    await show("#/broadcast", "No messages yet");
-    expect(dom().document.title).toStartWith("Broadcast");
+  test("messages: one line while sessions sent none, and an address of a thread the record lacks is not found", async () => {
+    await show("#/messages", "No messages yet");
+    expect(dom().document.title).toStartWith("Messages");
     expect((await realFetch(new URL("api/messages/01M00000000000000000000000", base))).status).toBe(404);
   });
 
@@ -362,6 +362,20 @@ describe("the user's notice", () => {
       expect(await failed(await post(`broadcasts/${id}/end`, {}, t))).toEqual([409, "refused"]);
       expect(await failed(await post("broadcasts/missing/end", {}, t))).toEqual([404, "not_found"]);
       expect(takeMessages(store, first)).toContain(`The user ended notice ${id}`);
+
+      const { id: old } = (await (await post("broadcasts", { text: "Hold merges" }, t)).json()) as { id: string };
+      for (const [body, answer] of [
+        [{ text: " ", replaces: old }, [400, "invalid_input"]],
+        [{ text: "x".repeat(4_001), replaces: old }, [400, "invalid_input"]],
+        [{ text: "Merge again", replaces: 7 }, [400, "invalid_input"]],
+        [{ text: "Merge again", replaces: id }, [409, "refused"]],
+        [{ text: "Merge again", replaces: "missing" }, [404, "not_found"]],
+      ] as const) expect(await failed(await post("broadcasts", body, t))).toEqual([...answer]);
+      expect(store.messages.activeNotices().map((notice) => notice.id)).toEqual([old]);
+      const replaced = (await (await post("broadcasts", { text: "Merge again", replaces: old }, t)).json()) as { id: string };
+      expect(store.messages.activeNotices().map((notice) => notice.id)).toEqual([replaced.id]);
+      expect(await api<object>("messages")).toMatchObject({ from_user: [{ id: replaced.id, state: "active" }, { id: old, state: "lifted" }, { id, state: "lifted" }] });
+      expect(await api<object>("broadcasts")).toEqual({ open_sessions: 2, text_max: 4_000 });
     } finally {
       store.close();
     }

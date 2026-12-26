@@ -47,7 +47,7 @@ const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", SIDE_NAV, ...LIST], composed: TRAJECTORY_NAMES },
   task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx", CONTAINER], composed: [TRAJECTORY_PAGE_NAME.runs] },
   runs: { source: ["views/runs", SIDE_NAV, ...LIST], composed: [...TRAJECTORY_NAMES, MODEL_BUTTON, ...valueNames(RUN_FILTERS.find((f: { key: string }) => f.key === "kind"))] },
-  broadcast: { source: ["views/messages", ...LIST], composed: [...valueNames(MESSAGE_FILTERS.find((f: { key: string }) => f.key === "state"))] },
+  messages: { source: ["views/messages", ...LIST], composed: [...valueNames(MESSAGE_FILTERS.find((f: { key: string }) => f.key === "state"))] },
   insights: { source: ["ui/ThemeMenu.tsx", "ui/Dock.tsx", "ui/SideNav.tsx", "ui/SettingsMenu.tsx", "views/insights", "ui/RangeCalendar.tsx", "ui/charts/ChartCard.tsx", "shared/filters"], composed: [MODEL_BUTTON, ...PRESET_GROUPS] },
   code: { source: ["views/code", "ui/ExpandingSearch.tsx"] },
 };

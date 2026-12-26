@@ -17,8 +17,8 @@ const { PageDock, PageTabBar, SideDock, SideTabRow, AppHeader, clockText } = awa
 const { SLOGAN } = await import(path.join(WEB, "ui", "AppHeader.tsx"));
 const { HELP, PAGE_NAME } = await import(path.join(WEB, "shared", "index.ts"));
 
-const ROUTES = ["overview", "live", "broadcast", "insights", "trajectory", "code"];
-const LABELS = ["Overview", "Live", "Broadcast", "Insights", "Trajectory", "Code Graph"];
+const ROUTES = ["overview", "live", "messages", "insights", "trajectory", "code"];
+const LABELS = ["Overview", "Live", "Messages", "Insights", "Trajectory", "Code Graph"];
 
 type Link = { href: string; current: boolean; html: string };
 

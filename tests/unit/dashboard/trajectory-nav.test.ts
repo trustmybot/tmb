@@ -50,15 +50,15 @@ describe("the bottom navigation", () => {
     const entries = TABS.map(([key, label]: readonly [string, string]) => [key, label]);
     expect(entries).toContainEqual([TRAJECTORY_TAB, "Trajectory"]);
     expect(entries.filter(([key, label]: string[]) => PAGES.includes(key!) || NAMES.includes(label!))).toEqual([]);
-    expect(entries.map(([key]: string[]) => key)).toEqual(["overview", "live", "broadcast", "insights", TRAJECTORY_TAB, "code"]);
+    expect(entries.map(([key]: string[]) => key)).toEqual(["overview", "live", "messages", "insights", TRAJECTORY_TAB, "code"]);
   });
 
-  test.each(["#/broadcast", "#/broadcast/01M"])("lights Broadcast at %s and draws no Trajectory navigation there", (hash) => {
+  test.each(["#/messages", "#/messages/01M"])("lights Messages at %s and draws no Trajectory navigation there", (hash) => {
     withStorage({ "tmb-trajectory-page": "messages" });
     (globals.window as { location: { hash: string } }).location.hash = hash;
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(App)));
     const entries = links(/<nav aria-label="Pages".*?<\/nav>/s.exec(html)![0]);
-    expect(entries.filter(({ current }) => current).map(({ href, name }) => [href, name])).toEqual([["#/broadcast", "Broadcast"]]);
+    expect(entries.filter(({ current }) => current).map(({ href, name }) => [href, name])).toEqual([["#/messages", "Messages"]]);
     expect(entries.find(({ name }) => name === "Trajectory")!.href).toBe("#/issues");
     expect(html).not.toContain("Trajectory pages");
   });
@@ -69,7 +69,7 @@ describe("the bottom navigation", () => {
 
   test("counts the Issues sub-pages as Issues, and no other page as a Trajectory page", () => {
     expect(["milestones", "labels", "types"].map(trajectoryPageOf)).toEqual(["issues", "issues", "issues"]);
-    expect(["overview", "live", "broadcast", "messages", "insights", "code", "trajectory", "toString", ""].map(trajectoryPageOf)).toEqual(Array(9).fill(undefined));
+    expect(["overview", "live", "messages", "insights", "code", "trajectory", "toString", ""].map(trajectoryPageOf)).toEqual(Array(8).fill(undefined));
   });
 });
 
@@ -114,7 +114,7 @@ describe("the page the Trajectory entry opens", () => {
   });
 
   test("is Issues when what the browser kept names no Trajectory page, or its storage refuses", () => {
-    for (const stored of ["overview", "messages", "broadcast"]) {
+    for (const stored of ["overview", "messages"]) {
       withStorage({ "tmb-trajectory-page": stored });
       expect(lastTrajectoryPage()).toBe("issues");
     }

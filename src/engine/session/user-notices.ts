@@ -12,12 +12,17 @@ function requireUser(actor: Actor): void {
   if (actor.kind !== "human") throw new HandlerError("refused", "only the user sends or ends the user's notices, on the dashboard; a session sends its own with session_message");
 }
 
-/** Saves the notice and delivers it to every open planner session; one opened while it is active hears of it as of any notice. */
-export function sendUserNotice(store: Store, actor: Actor, signs: SessionSigns, text: unknown): UserNotice {
+/**
+ * Saves the notice and delivers it to every open planner session; one opened while it is active hears of it as of any notice. With
+ * `replaces`, the id of an active notice of the user's, that one ends in the same write, so neither happens alone.
+ */
+export function sendUserNotice(store: Store, actor: Actor, signs: SessionSigns, text: unknown, replaces?: unknown): UserNotice {
   requireUser(actor);
   if (typeof text !== "string" || text.trim() === "") throw new HandlerError("invalid_input", "a notice needs a text: send what every session is to be told as text");
+  if (replaces !== undefined && typeof replaces !== "string") throw new HandlerError("invalid_input", "replaces takes the id of the notice that this one replaces, as text");
   const body = checkedText(text);
   return store.transaction(() => {
+    if (replaces !== undefined) endUserNotice(store, actor, replaces);
     const { open } = plannerSessionsNow(store, null, signs);
     const { id, state } = store.messages.create(actor, { kind: "notice", fromSession: null, body });
     deliverNewest(store, id, open.map((session) => session.id));

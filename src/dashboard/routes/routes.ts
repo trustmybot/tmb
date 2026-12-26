@@ -178,7 +178,10 @@ export class DashboardRoutes {
       "/api/messages": this.read((req) => q.messageThreads(this.sessionSigns(), parseMessageFilters(new URL(req.url).searchParams), offsetOf(req)), "none"),
       "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), req.params.id!), "none"),
       // The user's notice to every planner session, and its end.
-      "/api/broadcasts": { POST: this.write((_, body) => sendUserNotice(this.store, this.actor, this.sessionSigns(), body.text), { create: true }) },
+      "/api/broadcasts": {
+        GET: this.read(() => q.noticeReach(this.sessionSigns()), "none"),
+        POST: this.write((_, body) => sendUserNotice(this.store, this.actor, this.sessionSigns(), body.text, body.replaces), { create: true }),
+      },
       "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
