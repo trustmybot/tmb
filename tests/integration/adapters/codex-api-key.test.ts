@@ -288,6 +288,7 @@ describe.skipIf(process.platform === "win32")("a role on Codex on the user's own
     async function startCopying(answers: (Parameters<typeof priceFetch>[0])[]) {
       const err: string[] = [];
       let asked = 0;
+      const waits: number[] = [];
       newThread();
       const fetch = ((...args: Parameters<typeof globalThis.fetch>) => priceFetch(answers[asked++]!)(...args)) as typeof globalThis.fetch;
       const env = envOf({ responses: [{ input: 10 }] }, { [VARIABLE]: undefined });
@@ -295,23 +296,23 @@ describe.skipIf(process.platform === "win32")("a role on Codex on the user's own
         { out: () => {}, err: (line) => err.push(line) },
         HOST_ADAPTERS,
         { env, apiKeys: new Map([["codex", MADE_UP]]), stdin: {}, readStdin: async () => "", once: () => {} },
-        { copiesPrices: true, ownCommand: () => ["tmb"], spawn: () => 7, copy: { fetch, retryMs: 1 } },
+        { copiesPrices: true, ownCommand: () => ["tmb"], spawn: () => 7, copy: { fetch, wait: async (ms) => void waits.push(ms) } },
       );
       const status = await starter.start(project, { role: "worker", prompt: `task_id=${task}`, host: "codex", billing: "api", model: OTHER_MODEL });
-      return { status, err, asked };
+      return { status, err, asked, waits };
     }
 
-    test("copies them before Codex starts, asking again when the file cannot be read", async () => {
-      expect(await startCopying([null, null, { prices: published(OTHER_MODEL) }])).toEqual({ status: 0, err: [], asked: 3 });
+    test("runs one copy before Codex starts, whose reader asks again after a server error", async () => {
+      expect(await startCopying([null, null, { prices: published(OTHER_MODEL) }])).toEqual({ status: 0, err: [], asked: 3, waits: [2_000, 4_000] });
       expect(lastRun()).toMatchObject({ billing: "api", model: OTHER_MODEL });
       expect(store.prices.copyState().wanted).toBeUndefined();
     });
 
-    test("is refused after three tries, and at once when the file holds none for it", async () => {
-      const down = await startCopying([null, null, null]);
-      expect(down).toMatchObject({ status: 1, asked: 3 });
+    test("is refused with the reason of the one copy that failed, and at once when the file holds none for it", async () => {
+      const down = await startCopying([null, null, null, null]);
+      expect(down).toMatchObject({ status: 1, asked: 4, waits: [2_000, 4_000, 8_000] });
       expect(down.err).toEqual([expect.stringMatching(new RegExp(`no OpenAI price for ${OTHER_MODEL}.*the answer was 503.*sync prices`, "u"))]);
-      expect(await startCopying([{ prices: PRICES }])).toMatchObject({ status: 1, asked: 1, err: [expect.stringContaining(OTHER_MODEL)] });
+      expect(await startCopying([{ prices: PRICES }])).toMatchObject({ status: 1, asked: 1, waits: [], err: [expect.stringContaining(OTHER_MODEL)] });
       expect(existsSync(seenFile())).toBe(false);
     });
   });

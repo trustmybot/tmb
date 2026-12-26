@@ -12,11 +12,8 @@ export const WATCH_EVERY_MS = 1_000;
 /** How long a run may go on while tmb can read no session of it that says who serves it: its limit then sees nothing. */
 const UNSEEN_MAX_MS = 60_000;
 
-const COPY_TRIES = 3;
-const COPY_RETRY_MS = 3_000;
-
-/** How a start copies the prices it needs; `retryMs` stands in for the wait between two tries. */
-export type NeededPrices = { readonly copiesPrices: boolean; readonly copy?: CopyPricesOptions & { readonly retryMs?: number } };
+/** How a start copies the prices it needs. */
+export type NeededPrices = { readonly copiesPrices: boolean; readonly copy?: CopyPricesOptions };
 
 const dollars = (usd: number): string => `$${Number(usd.toFixed(6))}`;
 
@@ -44,7 +41,7 @@ function wantPrices(projectDir: string, model: string, provider: string): void {
 
 /**
  * Why a run on `model` cannot start with a limit tmb keeps; null when the project holds its prices, copied now where this
- * build copies them. GitHub's first answer is sometimes a 503, so a file that could not be read is asked for again.
+ * build copies them.
  */
 export async function noPriceRefusal(projectDir: string, host: string, { provider, vendor }: SpendingWatch, model: string | undefined, prices?: NeededPrices): Promise<string | null> {
   if (model === undefined) return `the role names no model on ${host}, so nothing could price its run and keep its limit; name one with --model or in the role's pair in role_models`;
@@ -53,14 +50,9 @@ export async function noPriceRefusal(projectDir: string, host: string, { provide
   wantPrices(projectDir, model, provider);
   let failure = "";
   if (prices?.copiesPrices) {
-    const { retryMs = COPY_RETRY_MS, ...copy } = prices.copy ?? {};
-    for (let tries = 1; ; tries += 1) {
-      const copied = await copyPrices(projectDir, copy);
-      if (isPriced()) return null;
-      failure = copied.ok ? "" : ` (${copied.why})`;
-      if (copied.ok || tries === COPY_TRIES) break;
-      await Bun.sleep(retryMs);
-    }
+    const copied = await copyPrices(projectDir, prices.copy);
+    if (isPriced()) return null;
+    if (!copied.ok) failure = ` (${copied.why})`;
   }
   return `this project holds no ${vendor} price for ${model}, so nothing could keep the run's limit and ${host} was not started${failure}; run \`${runningName()} sync prices\`, then start it again`;
 }
