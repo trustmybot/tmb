@@ -30,7 +30,7 @@ export interface PinShape {
 
 const keyOfRef = (ref: PinRef) => `${ref.kind}:${ref.id}`;
 
-/** A list's pins for its DataTable, read for the chosen repo, with the Human's pin and unpin. */
+/** A list's pins for its DataTable, read for the chosen repo, with the user's pin and unpin. */
 export function useListPins(list: PinList, shape: PinShape): TablePins {
   const read = useRepoRead<ListPins>(`pins/${list}`);
   const write = usePinWrite(list);

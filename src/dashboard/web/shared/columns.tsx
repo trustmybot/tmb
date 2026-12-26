@@ -26,12 +26,17 @@ export function hrefFor(kind: EntityKind, id: unknown): string {
   }
 }
 
-/** Who made a record, as the pages name it: the Human, or the agent's role on its host. */
+const USER_NAME = 'User';
+
+/** An author or a role as the pages name it: the user's stored `human` in words, any other name as it is. */
+export const authorName = (author: string) => (author === 'human' ? USER_NAME : author);
+
+/** Who made a record, as the pages name it: the user, or the agent's role on its host. */
 export function actorText(actor: unknown): string {
   const a = actor as Actor | null | undefined;
   if (!a) return '—';
   if (a.kind === 'tmb') return `tmb's ${a.source}`;
-  return a.kind === 'human' ? 'Human' : `${a.role} on ${a.host}`;
+  return a.kind === 'human' ? USER_NAME : `${a.role} on ${a.host}`;
 }
 
 export const authorCell = (r: Row) => {
@@ -39,7 +44,7 @@ export const authorCell = (r: Row) => {
   return name ? (
     <span className="inline-flex items-center gap-1.5" title={actorText(r['created_by'])}>
       <Avatar author={name} size="small" />
-      {name}
+      {authorName(name)}
     </span>
   ) : (
     <span className="text-fg-muted">—</span>

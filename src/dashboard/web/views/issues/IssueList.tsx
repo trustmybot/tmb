@@ -3,6 +3,7 @@ import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, SyncIcon, TagIc
 import type { Row } from '../../api/index.ts';
 import {
   applyFilters,
+  authorName,
   DataTable,
   FilterBar,
   FilteredEmpty,
@@ -48,7 +49,7 @@ const startingAssignees = (rows: readonly Row[], account: string): readonly stri
 
 const issueFilters = (rows: readonly Row[], account: string | null): readonly FilterField[] => [
   { key: 'status', label: 'Status', icon: IssueOpenedIcon, values: textValues('status'), name: words, order: ISSUE_STATUS_ORDER, noneLabel: 'No status' },
-  { key: 'author', label: 'Author', icon: PersonIcon, values: textValues('author') },
+  { key: 'author', label: 'Author', icon: PersonIcon, values: textValues('author'), name: authorName },
   { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone' },
   intentField(intentsIn(rows)),
   { key: 'type', label: 'Type', icon: TypographyIcon, values: textValues('type'), noneLabel: 'No type' },

@@ -9,7 +9,7 @@ import { openRecord } from "../../lib/record.ts";
 setDefaultTimeout(30_000);
 
 const ISSUES = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "issues");
-const { answer, askAgain, askedBy, askedNow, askedOf } = await import(path.join(ISSUES, "conflicts.ts"));
+const { agentQuestion, answer, askAgain, askedBy, askedNow, askedOf } = await import(path.join(ISSUES, "conflicts.ts"));
 const { diffLines } = await import(path.join(ISSUES, "lineDiff.ts"));
 const { ApiError } = await import(path.join(ISSUES, "..", "..", "api", "index.ts"));
 
@@ -17,6 +17,34 @@ const conflict = (field: string, token: string) => ({ field, mine: `my ${field}`
 const waiting = (field: string, value: unknown, base: unknown) => ({ id: field, field, value, base, state: "waiting", askedAt: "2026-12-25T00:00:00Z" });
 const refusal = (conflicts: unknown[], pending: unknown[] = []) => new ApiError(409, { error: "refused", conflicts, pending });
 const ISSUE = { updated_at: "now", title: "Old", body: "Old", milestone: null };
+
+describe("the question for the agent", () => {
+  const issue = { ...ISSUE, title: "Export as CSV", remote_url: "https://github.com/owner/repo/issues/12" };
+  const about = (...fields: string[]) => askedBy(refusal(fields.map((field) => conflict(field, field)))).questions;
+
+  test.each([
+    [["body"], "the body"],
+    [["title", "labels"], "the title and the labels"],
+    [["title", "labels", "priority"], "the title, the labels and the priority"],
+    [["state"], "the status"],
+  ])("names %p in the order shown, and none of their values", (fields, named) => {
+    expect(agentQuestion(issue, about(...fields))).toBe(`@bro What is the conflict on ${named} of "Export as CSV" (owner/repo#12)?`);
+  });
+
+  test("leaves out a field already chosen, until every one shown is", () => {
+    const [title, labels] = about("title", "labels");
+    expect(agentQuestion(issue, [{ ...title, keepsMine: true }, labels])).toContain("on the labels of");
+    expect(agentQuestion(issue, [{ ...title, keepsMine: true }])).toContain("on the title of");
+  });
+
+  test("has no brackets for an issue with no address on GitHub", () => {
+    expect(agentQuestion({ ...issue, remote_url: null }, about("title"))).toBe('@bro What is the conflict on the title of "Export as CSV"?');
+  });
+
+  test("stays one line with one pair of double quotes whatever the title holds", () => {
+    expect(agentQuestion({ ...issue, title: 'Say "hi"\r\n\u2028to all ' }, about("title"))).toBe(`@bro What is the conflict on the title of "Say 'hi' to all" (owner/repo#12)?`);
+  });
+});
 
 describe("an answer to a conflict", () => {
   const beside = [waiting("milestone", "v2", null)];

@@ -71,11 +71,11 @@ describe("Needs attention", () => {
     for (const html of [pullRequest, waiting]) expect(html).not.toMatch(/feature|feat\/one/i);
   });
 
-  test("a decision that waits for the Human is a row that says so in words, links to its issue page and is counted", () => {
-    const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), { ...entry("issue", "decision_waits", "I9"), resolved_by: "the Human's decision" }], error: null } }));
+  test("a decision that waits for the user is a row that says so in words, links to its issue page and is counted", () => {
+    const html = renderToStaticMarkup(createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), { ...entry("issue", "decision_waits", "I9"), resolved_by: "the user's decision" }], error: null } }));
     const row = html.slice(html.indexOf('data-attention="decision_waits"'));
     expect(row).toContain('href="#/issues/I9"');
-    expect(textOf(html)).toContain("decision waits for the Human");
+    expect(textOf(html)).toContain("decision waits for the user");
     expect(row).toContain("issue I9");
     expect(row).toContain("<svg");
     expect(textOf(html)).toMatch(/Needs Attention\s*2/);

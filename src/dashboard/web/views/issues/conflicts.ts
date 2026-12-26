@@ -1,6 +1,10 @@
 // What the conflict dialog asks and what each answer sends. A change goes out only for a field the person chose to keep, with the
 // token the server gave for the value on GitHub they were shown, or for one that waited beside it and whose value in the record is still the one it was made over.
 import { conflictsIn, type FieldConflict, type IssueWrite, keptIn, type PendingChange, type PendingValue, type Row } from '../../api/index.ts';
+import { fieldName } from './changeWords.ts';
+import { remoteName, remoteUrl } from './remote.tsx';
+
+const LIST = new Intl.ListFormat('en-GB');
 
 /** One field in conflict, as the dialog shows it. */
 export interface Question extends FieldConflict {
@@ -65,6 +69,21 @@ export function askedNow(questions: readonly Question[], pending: readonly Pendi
       return mineChanged || asksAgain ? { ...newer, mineChanged, asksAgain } : { ...question, changeId: now.id };
     });
   });
+}
+
+/** The fields that still need a choice; every one shown when each was chosen already but none could be sent. */
+function openFields(questions: readonly Question[]): string[] {
+  const open = questions.filter(({ keepsMine }) => !keepsMine);
+  return (open.length > 0 ? open : questions).map(({ field }) => field);
+}
+
+const onOneLine = (title: string) => title.replace(/\s+/g, ' ').trim().replaceAll('"', "'");
+
+/** What a person can ask their agent about the conflict, on one line. It names the fields and never their values, which may be anyone's text. */
+export function agentQuestion(issue: Row, questions: readonly Question[]): string {
+  const fields = LIST.format(openFields(questions).map((field) => `the ${fieldName(field).toLowerCase()}`));
+  const url = remoteUrl(issue);
+  return `@bro What is the conflict on ${fields} of "${onOneLine(String(issue['title'] ?? ''))}"${url === null ? '' : ` (${remoteName(url)})`}?`;
 }
 
 /** The changes that waited beside the conflict and may go out with it: a value somebody changed since is not replaced unasked. */

@@ -1,4 +1,4 @@
-// The Human's unsaved edit of the label list: what changed, the whole list a save sends, and which
+// The user's unsaved edit of the label list: what changed, the whole list a save sends, and which
 // labels that open issues carry the save would take out of the list.
 import { AREA_GROUP, type LabelList, type ProjectLabels } from '../../api/index.ts';
 

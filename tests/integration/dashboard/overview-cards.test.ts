@@ -45,7 +45,7 @@ describe("Needs attention", () => {
     expect(engineEntries()).toEqual([]);
     expect(await api<AttentionEntry[]>("needs-attention")).toEqual([]);
     const [shown] = render([{ hash: "#/overview", texts: ["Needs Attention", EMPTY_TEXT, "Live Activity"] }]);
-    expect(shown!.text).toContain("No failed task or review, stale review, unmet or missing outcome, missed close, or decision that waits for the Human.");
+    expect(shown!.text).toContain("No failed task or review, stale review, unmet or missing outcome, missed close, or decision that waits for the user.");
   });
 
   test("a failed task appears as the engine's entry, with its cause and the task it links to", async () => {
@@ -75,7 +75,7 @@ describe("Needs attention", () => {
   });
 });
 
-describe("Needs attention's decisions that wait for the Human", () => {
+describe("Needs attention's decisions that wait for the user", () => {
   const HUMAN = { kind: "human" } as const;
   const waiting = async (query = "") => (await api<AttentionEntry[]>(`needs-attention${query}`)).filter((e) => e.cause === DECISION_WAITS);
   let older: string;
@@ -102,14 +102,14 @@ describe("Needs attention's decisions that wait for the Human", () => {
       [newer, DECISION_WAITS],
       [older, DECISION_WAITS],
     ]);
-    expect(entries[1]).toEqual(expect.objectContaining({ work_name: "Choose the export's format", work_kind: "issue", resolved_by: "the Human's decision" }));
+    expect(entries[1]).toEqual(expect.objectContaining({ work_name: "Choose the export's format", work_kind: "issue", resolved_by: "the user's decision" }));
     expect(Date.parse(entries[1]!.at!)).not.toBeNaN();
     withStore((store) => store.updateTask(PLANNER, failedTask, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "not needed" } }));
   });
 
   test("the page shows each as a row that links to its issue and says it waits, and counts them", () => {
     const row = `[data-attention="${DECISION_WAITS}"]`;
-    const [shown] = render([{ hash: "#/overview", texts: ["Choose the export's format", "decision waits for the Human"], selectors: [row, `${row} a[href="#/issues/${newer}"]`, '[data-tour="needs-attention"]'] }]);
+    const [shown] = render([{ hash: "#/overview", texts: ["Choose the export's format", "decision waits for the user"], selectors: [row, `${row} a[href="#/issues/${newer}"]`, '[data-tour="needs-attention"]'] }]);
     expect(shown!.found[row]).toHaveLength(2);
     expect(shown!.found[`${row} a[href="#/issues/${newer}"]`]).toHaveLength(1);
     expect(shown!.found['[data-tour="needs-attention"]']).toHaveLength(1);
@@ -174,4 +174,13 @@ describe("Live activity", () => {
     expect(shown!.found['[data-running="true"]']![0]).toContain(SEED.taskTitle);
     expect(shown!.found['[data-running="true"]']![0]).toContain("running");
   });
+});
+
+test("an issue's page and an old filtered link name the user User, never by the stored kind", () => {
+  const [issue, list] = render([
+    { hash: `#/issues/${ids.issueId}`, texts: ["recorded a decision", "Participants"], selectors: ["[data-comment]"] },
+    { hash: "#/issues?state=closed&author=human", texts: ["Fix the login typo", "User"] },
+  ]);
+  expect(issue!.found["[data-comment]"]!.some((text) => text.includes("Userrecorded a decision"))).toBe(true);
+  for (const { text } of [issue!, list!]) expect(text.replaceAll("needs-human", "")).not.toMatch(/human/i);
 });

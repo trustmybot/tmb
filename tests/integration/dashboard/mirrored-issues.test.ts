@@ -1,4 +1,4 @@
-// The Human closes a mirrored issue or picks its milestone on the dashboard: the remote takes it first, or the change is
+// The user closes a mirrored issue or picks its milestone on the dashboard: the remote takes it first, or the change is
 // refused with the reason and the record is unchanged. The remote here is a stand-in: no network.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -54,7 +54,7 @@ function recorded(): { state: string; actor: Actor; events: number } {
   });
 }
 
-test("a close the remote took is recorded as the Human's", async () => {
+test("a close the remote took is recorded as the user's", async () => {
   const answer: RemoteIssueAnswer = {
     ok: true,
     issue: { title: "Mirrored", body: "", state: "closed", stateReason: "completed", status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-11-28T00:00:00Z" },
@@ -87,7 +87,7 @@ function onRecord<T>(work: (store: Store) => T): T {
 const sync = (remote: ReturnType<typeof github>, began = new Date(Date.now() + 1).toISOString()) => onRecord((store) => void new Folder(store, ".", false, null, () => began).fold({ issues: [toIssue(remote.issue(), "github.com/o/r")], comments: [], pullRequests: [], milestones: [] }));
 const held = () => onRecord((store) => ({ issue: store.getIssue(issueId)!, remoteUpdatedAt: store.mirror.rowOf("issue", issueId)!.remote_updated_at }));
 
-/** Sends the issue page's change to `route` as the Human makes it, over the issue as the page reads it now. */
+/** Sends the issue page's change to `route` as the user makes it, over the issue as the page reads it now. */
 async function save(route: "edit" | "close" | "reopen", change: Record<string, unknown>): Promise<{ status: number; body: any }> {
   const api = (path: string, init?: RequestInit) => fetch(new URL(`api/${path}`, dashboard!.url), init);
   const token = ((await (await api("token")).json()) as any).token as string;
