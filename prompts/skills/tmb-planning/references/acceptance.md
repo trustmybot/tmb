@@ -41,6 +41,7 @@ What the issue's checklist still needs of a changed or removed item stays owed: 
 Every delivery path runs it before the planner reports a goal met: this skill's Step 12, and after a review the user waived; a waiver covers the review, never an outcome.
 - **When.** Once at the first stable slice that shows an outcome, so a wrong assumption surfaces early, and again before reporting completion.
 - **What.** Go down the issue's checklist, its Required outcomes: each item has current evidence that it is met, or the user has removed it. Ticked tasks do not tick it: a task's checklist is a part of the issue's, and only this check sees the parts together. Reuse the evidence workers and check runs recorded while it still applies to the commit; run only the product check it lacks, such as a representative run or a benchmark.
+- **Ticking on the remote.** Read the body again right before you write it with the tick. The remote takes a body whole, so one written from an older copy undoes what the user changed since, and nobody is asked.
 - **An intermediate pull request** delivers a slice. Say which outcomes it leaves open: it claims no goal met, and open outcomes do not hold it back.
 - **On a failure.** An unmet outcome goes to the user before you report completion, as what is unmet and why; its fix is a new task, like a review fail. An outcome failing while every unit test passes calls for a deep review (`references/review-strategy.md`): explain the gap before you expand the work.
 

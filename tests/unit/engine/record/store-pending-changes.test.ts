@@ -235,3 +235,19 @@ test("a state that is on no list is refused", () => {
   const issue = mirroredIssue(store);
   expect(() => store!.pendingChanges.keep(HUMAN, change(issue, { state: "sent" as "waiting" }))).toThrow("state");
 });
+
+test("the versions of a change are what each of its events left, the one it was typed as first", () => {
+  store = openTestStore();
+  const issue = mirroredIssue(store);
+  const { id } = store.pendingChanges.keep(HUMAN, change(issue, { field: "labels", value: ["a", "mine"], base: ["a"] }));
+  store.pendingChanges.update(HUMAN, id, { value: ["a", "theirs", "mine"], base: ["a", "theirs"] });
+  store.pendingChanges.update(HUMAN, id, { state: "applied", why: null });
+  const versions = store.pendingChanges.versions(id);
+  expect(versions.map(({ change: { value, base, state } }) => ({ value, base, state }))).toEqual([
+    { value: ["a", "mine"], base: ["a"], state: "waiting" },
+    { value: ["a", "theirs", "mine"], base: ["a", "theirs"], state: "waiting" },
+    { value: ["a", "theirs", "mine"], base: ["a", "theirs"], state: "applied" },
+  ]);
+  expect(versions.at(-1)!.change).toEqual(store.pendingChanges.get(id)!);
+  expect(versions.map(({ eventId }) => eventId)).toEqual(store.history(id).map((event) => event.id));
+});

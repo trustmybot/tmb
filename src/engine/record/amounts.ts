@@ -150,14 +150,21 @@ const dashed = (id: string): string => id.replaceAll(".", "-");
 /** An OpenRouter id without its maker's prefix. */
 const withoutMaker = (id: string): string => id.slice(id.indexOf("/") + 1);
 
+/** The effort Antigravity writes at the end of a model's name; Google's price list names the model without it. */
+const EFFORT_ENDING = /-(?:low|medium|high|xhigh)$/;
+
 /**
  * The rows that may price a model its provider served (docs/architecture/TRAJECTORY.md, "Whose prices make
  * an amount"). Rows of more than one vendor or model id are a match nothing decides, so they price nothing.
  */
 export function rowsServing<Row extends Pick<PriceRow, "vendor" | "model">>(rows: readonly Row[], model: string, provider: string | null): Row[] {
   const exact = rows.filter((row) => row.model === model);
-  if (provider === null) return exact;
-  const vendor = VENDOR_OF_PROVIDER.get(provider.toLowerCase());
+  const vendor = provider === null ? null : VENDOR_OF_PROVIDER.get(provider.toLowerCase());
+  if (exact.length === 0 && (vendor === null || vendor === "google")) {
+    const withoutEffort = model.replace(EFFORT_ENDING, "");
+    return rows.filter((row) => row.vendor === "google" && row.model === withoutEffort);
+  }
+  if (vendor === null) return exact;
   const own = exact.filter((row) => row.vendor === vendor);
   if (own.length > 0 || vendor !== "openrouter") return own;
   return rows.filter((row) => row.vendor === vendor && dashed(withoutMaker(row.model)) === dashed(model));

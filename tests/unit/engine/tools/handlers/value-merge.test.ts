@@ -1,6 +1,6 @@
 // The three-way merge of a list and of a body, with no record and no GitHub (docs/architecture/TRAJECTORY.md, "Both sides' changes are merged").
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mergeValue } from "../../../../../src/engine/tools/handlers/value-merge.ts";
+import { mergeValue, putOn, showsChange } from "../../../../../src/engine/tools/handlers/value-merge.ts";
 
 setDefaultTimeout(30_000);
 
@@ -107,4 +107,40 @@ test.each<[string, string, unknown, unknown, unknown]>([
   ["a title, which is one value", "title", "Old", "Mine", "Theirs"],
 ])("%s is not merged", (_what, field, base, mine, theirs) => {
   expect(mergeValue(field, base as string, mine as string, theirs as string)).toBeNull();
+});
+
+describe("the user's own change put on a value that may show it already", () => {
+  const lines = (...all: string[]) => all.join("\n");
+  const BASE = lines("One", "same", "", "same", "End", "same", "", "same");
+  const MINE = lines("One", "same", "", "same", "End", "same", "", "Mine", "same", "", "same");
+
+  test.each([
+    ["a line it added, beside one of somebody else's", lines("a", "z"), lines("a", "mine", "z"), lines("a", "mine", "theirs", "z")],
+    ["a line it took off, where somebody else added one", lines("a", "b", "z"), lines("a", "z"), lines("a", "theirs", "z")],
+    ["a line it added among repeated ones, once somebody reworded the one before", BASE, MINE, MINE.replace("End", "Their end")],
+  ])("shows %s", (_what, base, mine, held) => {
+    expect(showsChange("body", base, mine, held)).toBeTrue();
+  });
+
+  test.each([
+    ["nothing of it", lines("a", "z"), lines("a", "mine", "z"), lines("a", "z")],
+    ["another line in its place", lines("a", "z"), lines("a", "mine", "z"), lines("a", "theirs", "z")],
+    ["the line it took off, beside one of somebody else's", lines("a", "b", "z"), lines("a", "z"), lines("a", "b", "theirs", "z")],
+    ["the line it took off, among repeated ones", MINE, BASE, MINE.replace("End", "Their end")],
+  ])("does not show it where it holds %s", (_what, base, mine, held) => {
+    expect(showsChange("body", base, mine, held)).toBeFalse();
+  });
+
+  test("leaves the value as it is where it shows the change, and is in conflict where it does not", () => {
+    const [base, mine, held] = [lines("a", "z"), lines("a", "mine", "z"), lines("a", "mine", "theirs", "z")];
+    expect(putOn("body", base, mine, held)).toEqual({ value: held, isConflict: false });
+    expect(putOn("body", base, mine, lines("a", "theirs", "z"))?.isConflict).toBeTrue();
+  });
+
+  test("shows a name added or taken off, whatever the letter case", () => {
+    expect(showsChange("labels", ["a"], ["a", "b"], ["x"])).toBeFalse();
+    expect(showsChange("labels", ["a"], ["a", "b"], ["A", "B", "x"])).toBeTrue();
+    expect(showsChange("labels", ["a", "b"], ["a"], ["a", "x"])).toBeTrue();
+    expect(showsChange("labels", ["a", "b"], ["a"], ["a", "b"])).toBeFalse();
+  });
 });

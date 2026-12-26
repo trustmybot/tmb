@@ -227,33 +227,30 @@ export const CACHE_TTLS: readonly string[] = ["5m", "1h"];
 export type ModelOffer = { model: string; effort: string; label: string; detail: string; reason?: string };
 
 /**
- * The pairs onboarding offers for the worker and the reviewer, the recommended one first. Each
+ * The pairs onboarding offers for the worker and the reviewer, the recommended one first, which init writes. Each
  * card question holds at most four options (ASK_TOOL), and the engine adds "same as the session".
  */
 export const MODEL_OFFERS: readonly ModelOffer[] = [
   {
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     effort: "medium",
     label: "Opus, medium effort",
     detail: "Careful work for a fair number of tokens",
     reason: "it does a task or a review well without the tokens a higher effort or a session on the dearest model spends",
   },
   {
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     effort: "high",
     label: "Opus, high effort",
     detail: "Better on hard work, more tokens per task",
   },
   {
-    model: "claude-sonnet-5-5",
+    model: "claude-sonnet-5-6",
     effort: "medium",
     label: "Sonnet, medium effort",
     detail: "Fewest tokens, may miss more on hard work",
   },
 ];
-
-/** The roles onboarding offers the pairs for. */
-export const MODEL_OFFER_ROLES: readonly string[] = ["worker", "reviewer"];
 
 /**
  * `claude plugin eval` as skill_eval runs it (trustmybot/tmb#614): two throwaway plugins of one

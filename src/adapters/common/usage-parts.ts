@@ -1,9 +1,12 @@
 // One model's requests, as an adapter reads them from its host's log, summed into the parts of its
 // usage: the tokens split by what a price depends on.
-import type { UsagePart } from "../../engine/index.ts";
+import type { ModelUsage, UsagePart } from "../../engine/index.ts";
 
 /** One request's tokens under the conditions it ran in; a null time when the log gives none. */
 export type RequestUsage = Omit<UsagePart, "firstUsedAt"> & { firstUsedAt: string | null };
+
+/** One request a model answered: its id in its log, its tokens, and the time of its last line; null when the log gives none. */
+export type ModelRequest = { id: string; model: string; request: RequestUsage; last: string | null };
 
 /** The range between two neighbouring limits that holds a request's whole prompt; both ends null when its size is not known. */
 export function promptRange(promptTokens: number | null, limits: readonly number[]): Pick<UsagePart, "promptOver" | "promptUpTo"> {
@@ -39,4 +42,30 @@ export function usageParts(requests: readonly RequestUsage[]): UsagePart[] | und
   }
   if (parts.size === 0) return undefined;
   return [...parts.values()].sort((a, b) => (orderOf(a) < orderOf(b) ? -1 : 1));
+}
+
+/** The tokens per model of these requests; null when there are none. */
+export function usageOf(answered: readonly ModelRequest[]): ModelUsage[] | null {
+  if (answered.length === 0) return null;
+  const perModel = new Map<string, ModelUsage>();
+  const requests = new Map<string, RequestUsage[]>();
+  for (const { model, request, last } of answered) {
+    const first = request.firstUsedAt;
+    const sum = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    sum.inputTokens += request.inputTokens;
+    sum.outputTokens += request.outputTokens;
+    sum.cacheReadTokens += request.cacheReadTokens;
+    sum.cacheWriteTokens += request.cacheWriteTokens;
+    if (first !== null && (sum.firstUsedAt === undefined || first < sum.firstUsedAt)) sum.firstUsedAt = first;
+    if (last !== null && (sum.lastUsedAt === undefined || last > sum.lastUsedAt)) sum.lastUsedAt = last;
+    perModel.set(model, sum);
+    const held = requests.get(model);
+    if (held === undefined) requests.set(model, [request]);
+    else held.push(request);
+  }
+  for (const [model, sum] of perModel) {
+    const parts = usageParts(requests.get(model) ?? []);
+    if (parts !== undefined) sum.parts = parts;
+  }
+  return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
 }

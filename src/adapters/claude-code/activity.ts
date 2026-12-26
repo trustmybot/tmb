@@ -3,10 +3,7 @@
 // each of its subagents' as <session id>/subagents/agent-<agent id>.jsonl beside it.
 import path from "node:path";
 import type { ActivityTarget } from "../../engine/index.ts";
-import { entriesIn, type HostEnv, hostFolder, isFileNameId, lastWrite, oncePerRead } from "../common/index.ts";
-
-/** A session's id as the listing keys it: in lower case, because some file systems ignore case. The file read decides. */
-export const sessionKey = (hostSessionId: string): string => hostSessionId.toLowerCase();
+import { entriesIn, type HostEnv, hostFolder, isFileNameId, lastWrite, oncePerRead, sessionKey } from "../common/index.ts";
 
 /** The folder of the projects' folders. */
 export const projectsFolder = (env: HostEnv): string => path.join(hostFolder(env, "CLAUDE_CONFIG_DIR", ".claude"), "projects");

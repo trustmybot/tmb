@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { type ChoiceFieldName, isStale, type IssueChoices, keptIn, type PendingChange, type Row, valuesOf } from '../../api/index.ts';
+import { type ChoiceFieldName, isRefusal, isStale, type IssueChoices, type PendingChange, type Row, valuesOf } from '../../api/index.ts';
 import { type Choice, ChoiceMenu, Flash } from '../../ui/index.ts';
 import { ChangedOnGitHub } from './remote.tsx';
 import { None, Section } from './Section.tsx';
@@ -28,11 +28,10 @@ export function ChoiceField({ title, field, issue, changedOnRemote, made, pendin
   const saved = valuesOf(issue, field);
   const { wanted, outcome } = made.of(field);
   const stale = outcome !== null && isStale(outcome.error);
-  const refused = outcome !== null && !stale && keptIn(outcome.error).length === 0 ? outcome.error : null;
+  const refused = outcome?.error && isRefusal(outcome.error) ? outcome.error : null;
   const saving = wanted !== null;
   const shown = wanted ?? saved;
-  // A refused list stays in the menu, so it can be put right one value at a time.
-  const chosen = wanted ?? (multi && refused ? outcome!.values : saved);
+  const chosen = made.chosen(field);
   const nameOf = (value: string) => choices?.find((choice) => choice.value === value)?.name ?? value;
   const named = (values: readonly string[]) => values.map(nameOf).join(', ') || 'None';
 

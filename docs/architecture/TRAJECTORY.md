@@ -254,7 +254,7 @@ flowchart LR
 
 ### Prices are copied once a day
 
-**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. A model used through OpenRouter also brings the rows of [the ids that fit it there](#whose-prices-make-an-amount). Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
+**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. A model whose host spells its id in another way than the price list brings the rows of [the id that fits it](#whose-prices-make-an-amount). Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-at-list-prices-not-the-bill) that used its model again.
 
 - **What it does first.** It [looks for the split](#an-amount-is-at-list-prices-not-the-bill) of older usage stored as totals only, so that the prices of those models are copied too.
 - **When it starts.** After the session start has given its answer, when a model was used with its usage split or some older usage still waits for that search, the last good read is over 24 hours old and the last try over 1 hour old. The try is noted first, so sessions that start together start one copy.
@@ -441,7 +441,7 @@ flowchart LR
 
 | The edit | Its base |
 |---|---|
-| Has no token | The value the record held when it was made |
+| Has no token | The value the record held when it was made, also once an older `base` it names was merged with that value. Where that merge is in conflict, the `base`, or, where that is the user's own change, the value the change replaced |
 | Has a token | The value of GitHub's which that token was shown for, found in the history of the issue's changes, also once GitHub's value or the change that waits has moved on |
 | Was made while another edit of the value was being sent, which landed | The same, merged with what that send found on GitHub; it then replaces what that send left |
 
@@ -449,10 +449,36 @@ flowchart LR
 - **Only a lost send leaves a doubt.** Once a conflict was shown and no send is in doubt, an edit whose merge is what GitHub holds is made, with nothing to ask.
 - **Example, a lost send.** Over `a`, the user adds `b`, GitHub takes it and the answer is lost; `ann` adds `x`. The user sets `a, c`, is asked, and keeps theirs, `a, x, c`. While that is being sent they set `a`. The next sync sends `a, x`.
 - **Example, an older token.** Both reword the first line and the user is asked. `ann` adds a last line, and a sync reads it. The user answers from a dialog opened before, with the token it showed. They are asked again, and theirs holds their first line and her last one.
+- **An edit can name the older value it was typed over,** as one from a page that stayed open while the issue changed. `issue_update` takes `base`, an object with any of `body`, `labels` and `assignees`. Each named value is the base of a first merge, with what the record holds now as the other side.
+
+  | That merge | A mirrored issue | A local issue |
+  |---|---|---|
+  | No conflict | The merged value is the edit, made over the record's value; from there every rule here holds as for an edit with no `base` | It is recorded |
+  | Both changed the same lines of the body, or git does not run | The text as typed is kept over the base given, or, where that is the user's own change, over the value the change replaced, so what it asked for is not lost. The comparison with GitHub then asks: at once, or at the next sync for an edit made offline | Refused with `field`, `mine`, `theirs` and `changedAt` in `conflicts`, no `token`, and `changedBy` null. Nothing is written. To keep their own text, the user sends the one shown as `mine`, with `base` set to the one shown as `theirs` |
+
+  - **Example, merged.** The user opens a description. An agent rewords its last line, and the user then saves a new first line. Both lines stand. With no `base`, the last line would be set back.
+  - **Example, a label.** The page shows `bug`, and a sync brings in `api`. The user picks `ui`. With the base `bug`, `bug, api, ui` is sent.
+  - **Example, the same line.** The user and `ann` both reword the first line, and a sync reads hers before the user saves. The user is asked, as if no sync had come between.
+  - **Edge case.** The base is the record's value: the edit is as one with no `base`. The merge changes nothing of the record's value: that value is set again, which [takes back a change that waits](#a-change-the-remote-did-not-take-yet-is-kept).
+  - **The base is the user's own change** when it is a value that change held at any time, as it was typed or as a merge left it. This holds while the change waits, is in conflict or is being sent, and once it landed or a newer edit took its place. What the record has not shown of that change is first put on the record's value, so it stands in the new edit too. Several changes may have held the value; the newest counts. A change taken back or refused is not the user's wish any more, so what only it asked for is left out. Any other base leaves a waiting change out, as an edit with no `base` does: the new edit takes its place.
+  - **How the typed value is known.** The events of a pending change hold each value it had and the value it replaced. The first is the edit as typed, over the base given. The value it is kept over and the merged value follow, where they are others, in the same transaction.
+  - **What the record showed since and lacks now** was changed on purpose and stays so, with one exception: the user's own newer edit took it out and was typed over a value without it, as one from another old page. Then it is put back, as an edit with no `base` would. Each name of a list is judged by itself, a body's change as a whole.
+  - **Example, typed on.** GitHub and the record hold `ann, bo`, and the page still shows `ann`. The user adds `me1`, then `me2` with the base `ann, me1`. `ann, bo, me1, me2` is sent, also where the first edit is still being sent.
+  - **Example, taken off since.** `me1` landed and was recorded, and `ann` then takes it off. The page still shows `ann, me1`, and the user adds `me2`. `me1` stays off.
+  - **Edge case.** The value changes between the merge and the write. A local issue's edit is merged again; a mirrored issue's is merged with GitHub's value as ever.
+  - **Refused, with nothing written:** an agent's `base`; one of a field with no new value in the call, or of any other field; and one beside the token of `replace_remote` for that field, which names its base already.
+  - **Limit.** Where the base shows something of GitHub's that the record does not hold, as something taken off and set again there since, and the user's edit undoes it, the record's value says so already. That part of the edit is not made, and the next sync shows it still there. The mirror case is the same: the user adds a name that the record holds and GitHub has lost since, and the add is not made.
+  - **Limit.** A base that is neither a value the record held nor one a change of the user's held reads as changed back by the record. What only such a base holds is left out.
+  - **Limit.** Only the change that held the base is looked at, not the older changes it was typed over. Once the record showed one of those and the user's own edit from another old page took it out, it stays out.
+  - **Limit.** A body's change is one whole. Where a part of it was changed on purpose and the user's own edit from another old page took out the rest, both parts come back or neither does. An edit of the user's from an old page can so bring back what they took off themselves, as one with no `base` does.
 - **A token no conflict showed** names no base, so an edit of a list or a body with one is refused, nothing is sent, and the change that waits stays as it was.
 - **Limit.** A name somebody sets, or a whole body, that is just what the user's own older edit asked for, whose send got no answer, cannot be told from that edit and may be replaced.
 - **Limit.** Where both sides inserted or deleted beside the same lines, or GitHub already holds the edit from a send that got no answer, the merged text a question shows can hold a line twice, or lack a removal. The question shows it before anything is sent.
 - **Limit.** Git reads lines moved within a body as removed in one place and added in another. Where the user deletes a paragraph that somebody moved, it stays at its new place, and nothing is asked.
+- **Limit.** GitHub takes a body whole. A person or a tool that writes back a whole body read earlier undoes what landed in between, the user's edit too. tmb reads that as their change, and asks nothing.
+- **A label group's `at_most`, where each side adds another label of a group that allows one,** is checked before anything is sent, on the labels as the record knows them. An edit with a `base` is merged with the record's labels first and checked after.
+  - **The record has read the other label.** An edit with a `base` holds both labels, so it is refused and nothing is written. One with no `base` replaces the record's labels, so it holds the user's alone and is sent.
+  - **Limit. The record has not read it yet.** The check sees the user's label alone. The merge with GitHub's value then adds the other, the issue carries both, and the next edit that leaves both is refused.
 - **Limit.** Of two overlapping calls, the older may record the value it read before the newer one's write, until the next sync. An edit made over that value does not take off what the newer one added.
 
 **The comparison, the answers and what they leave open:**
@@ -852,7 +878,7 @@ What holds for tmb's own figure, whichever its source:
 
 - **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply.
 - **Written with the cost, computed again later.** The event that writes a run's or session's cost writes its amount. When a [price copy](#prices-are-copied-once-a-day) adds a row for a model, late or corrected, tmb computes the amounts that used it again, still at the prices of the time of use, and writes an event where one changed.
-- **Older usage gets its split from the host's transcript.** The [price copy](#prices-are-copied-once-a-day) looks for an ended run or session with totals only in the transcripts its host still keeps: today Claude Code's. A run that names its session looks only in that session's transcripts. The parts and the amount are then written in one event, and the totals never change. With no fit the cost stays as it is and the amount says `not_split`.
+- **Older usage gets its split from the host's transcript.** The [price copy](#prices-are-copied-once-a-day) looks for an ended run or session with totals only in the transcripts its host still keeps: today Claude Code's and Antigravity's. On Claude Code a run that names its session looks only in that session's transcripts. On Antigravity a subagent's conversation is kept beside its session's and does not name it, so a run looks in every conversation, and a session only in its own, in [the folders of agy and of the desktop app](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from). A conversation in both counts once. The parts and the amount are then written in one event, and the totals never change. With no fit the cost stays as it is and the amount says `not_split`.
   - **A whole transcript fits** when its totals are exactly the same for every model that used a token, and all its usage lies between the start and the end, give or take two minutes. It goes first.
   - **A stretch of a resumed agent's transcript fits** a run when the requests between the run's start and end have exactly its totals. Runs share a transcript only when their stretches share no request.
   - **Each is looked for once per number of the search.** The number is a constant in the code, raised when a host's reader can find more. A record whose [`meta`](#meta) holds a lower one looks once more for all that says `not_split`, then stores the new number.
@@ -882,10 +908,13 @@ What holds for tmb's own figure, whichever its source:
 | `google`, `gemini` | `google` |
 | `openrouter` | `openrouter` |
 | Any other word, such as a cloud or a name the user configured | None: `no_price` |
-| NULL | The one vendor with rows of the exact model id. With rows of two, `no_price` |
+| NULL | The one vendor with rows of the exact model id. With rows of two, `no_price`. With none, Google when the id ends in an effort, below |
 
-- **The model's exact id decides.** A vendor with no row of it gives `no_price`.
+- **The model's exact id decides.** A vendor with no row of it gives `no_price`, but for the two spellings below.
 - **OpenRouter spells ids its own way**, `anthropic/claude-opus-5.6` where a host writes `claude-opus-5-6`. With no row of the exact id there, the id fits that is the same without its maker's prefix and with each `.` as `-`. When two ids fit, such as two makers' models of one name, it is `no_price`. A variant such as `:free` fits only a model whose own name has it.
+- **Antigravity ends a model's name with the effort it ran at**, `gemini-helium-medium` where Google's price list has `gemini-helium`. With no row of the exact id at any vendor, and the provider `google`, `gemini` or NULL, Google's rows of the id without its last `-low`, `-medium`, `-high` or `-xhigh` price it. Any other ending is `no_price`. The run keeps the name as Antigravity wrote it.
+  - **Example.** Google lists `gemini-helium` at $2 per million input tokens. A run used 1,000,000 of `gemini-helium-medium`: $2, on a line that names `gemini-helium-medium`.
+  - **Edge case.** Google later lists `gemini-helium-medium` itself. Its exact id wins, and the run's amount is computed again at that row, or is `before_first_price` when the run is older than it.
 - **The order of the events does not matter.** A cost is priced for the provider held, and a provider stored after the cost computes the amount again, in the event that stores it.
 
 - **Example.** A model costs $3 per million input tokens at Anthropic and $4 at OpenRouter. A run used 1,000,000 with the provider `firstParty`: $3. The same run with `openrouter` is $4, and with a cloud's name `no_price`.
