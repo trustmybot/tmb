@@ -638,7 +638,10 @@ In each **Standard**, **Priority**, or **Spot** cell, prices are **input / cache
 | [Rune 26B-A4B](https://app.fireworks.ai/models/fireworks/rune) | \\$0.042 / \\$0.0084 / \\$0.00 | — |
 `;
 
-/** As archived on 2026-08-19: no Spot column, US without parentheses, and another US price. */
+/** How the page words the order of the prices for a table without a Spot column. Today it stands above its table of LoRA adapters. */
+export const FIREWORKS_ORDER_TWO_TIERS = "In each **Standard** or **Priority** cell, prices are **input / cached input / output** (USD per 1M tokens), in that order.";
+
+/** As archived on 2026-08-19, without the text above the table: no Spot column, US without parentheses, and another US price. */
 export const FIREWORKS_PRICING_AUGUST = `# Serverless pricing
 
 ## Text and vision models

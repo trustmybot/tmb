@@ -108,9 +108,9 @@ Whether the job reads the archived copies of these vendors, looked up from Janua
 
 | Vendor | Archived copies |
 |---|---|
-| Fireworks | Read, from August 2026. The copy of May has a layout the reader refuses. The ids of its variants are today's |
+| Fireworks | Read, from August 2026, where a copy states the order of the three prices in a cell. The copy of May has a layout the reader refuses. The ids of its variants are today's |
 | Together | Read, from May 2026 |
-| Groq | Read, from its [HTML page](https://console.groq.com/docs/models), the only form archived. It gives no price of cached input, so that one starts at the job's first read |
+| Groq | Read, in markdown and from its [HTML page](https://console.groq.com/docs/models). Neither form gives a price of cached input, and today's discount is no evidence of an earlier one, so that price starts at the job's first read |
 | Cerebras | Not read. Neither its catalog nor its models' markdown pages are archived |
 | DeepInfra | Not read. Its models API is not archived |
 | Moonshot | Read, from September 2026. Older copies have no prices |
@@ -127,6 +127,7 @@ Copies of these vendors' pages count as one series in the same way, whatever the
 
 - **Older layouts.** Their readers also know the layouts the copies had before. xAI's HTML until July 2026 held the prices in its data, where the higher price of a long prompt stands as well.
 - **No evidence.** An xAI copy that does not state a multiplier in today's words says nothing of those prices, as long as it shows the standard price they are worked out from at today's amount. xAI's HTML says nothing of a model it leaves out. Neither ends the walk back.
+- **Partly readable.** Where the data in xAI's older HTML shows a model but one of its text prices cannot be read, the copy may show another price: it ends the walk back for all of that model's prices.
 - **Another standard price.** An xAI copy that shows another standard price ends the walk back for its batch, priority and US prices too, whatever it says of the multipliers.
 - **Z.ai's ids.** They are today's, also for an old copy: a price counts only where it matches a row the file already has.
 
@@ -148,10 +149,12 @@ Copies of these vendors' pages count as one series in the same way, whatever the
 | A price of a model still on Google's page that the job can no longer read | Any |
 
 - **Example 1.** A page renames a column. The run is red and names the source: fix its reader in `scripts/price-list/`.
-- **Example 2.** A vendor really did retire many models. Check the page, then start the workflow by hand from the Actions tab with that vendor as `accept`.
-- **Example 3.** Another provider becomes the cheapest for one OpenRouter model, and its input price goes from $0.10 to $2. The model gets no row, and all its prices stay as the file has them, because they come from one provider. The run names the jump; it stays red until the price moves back or you start the workflow with `openrouter` as `accept`.
+- **Example 2.** Fireworks' page no longer says that a cell is input, cached input and output, in that order. The run is red: the numbers alone do not show a swap.
+- **Example 3.** A vendor really did retire many models. Check the page, then start the workflow by hand from the Actions tab with that vendor as `accept`.
+- **Example 4.** Another provider becomes the cheapest for one OpenRouter model, and its input price goes from $0.10 to $2. The model gets no row, and all its prices stay as the file has them, because they come from one provider. The run names the jump; it stays red until the price moves back or you start the workflow with `openrouter` as `accept`.
 - **Edge case 1.** More than 1% of OpenRouter's prices jump at once. The whole page is refused, as for any other vendor.
 - **Edge case 2.** `accept` skips the limits above, never a page that cannot be read.
+- **Known limit.** A Mistral model page cut off before its `## Pricing` heading is skipped as one without a price, so its model gets no row, or its prices end. The run is red only when that makes more than 20% of Mistral's prices go. The only whole model page saved to build the reader has a price, so no mark is proven to tell a whole page without one from a cut-off page.
 
 ## 8. What has no row
 

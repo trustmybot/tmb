@@ -1,7 +1,9 @@
 // Groq's model page (markdown): the production and preview tables, and the discount on cached input that the prompt
-// caching page gives for the models it names. Only the HTML form of the model page is archived; it is read as well.
+// caching page gives for the models it names. An archived copy of the model page, in markdown or as HTML, is read without
+// cached input: the page does not state it, and today's caching page does not say what it cost then.
 import { parseDollars, round } from "./amounts.ts";
 import { textsIn } from "./anthropic-html.ts";
+import { isHtml } from "./html.ts";
 import { cellText, columns, tableUnder } from "./markdown.ts";
 import { Collector, type ParsedVendor } from "./types.ts";
 
@@ -41,8 +43,10 @@ function addPrices(out: Collector, model: string, cell: string): number | null {
   return input;
 }
 
-/** The share of the input price that cached input costs, and the models it holds for. */
-function readCaching(text: string): { rate: number; models: Set<string> } {
+/** `rate`: the share of the input price that cached input costs; `models`: those it holds for. */
+type Caching = { rate: number; models: ReadonlySet<string> };
+
+function readCaching(text: string): Caching {
   const discount = /^Prompt caching is provided at no additional cost\. There is a (\d{1,2})% discount for cached input tokens\.$/m.exec(text);
   if (!discount) throw new Error("the prompt caching page does not state the discount in the form we know");
   if (!text.includes("\nPrompt caching is currently only supported for the following models:\n")) throw new Error("the prompt caching page does not say which models it covers in the form we know");
@@ -52,8 +56,8 @@ function readCaching(text: string): { rate: number; models: Set<string> } {
   return { rate: 1 - Number(discount[1]) / 100, models: new Set(table.rows.map((row) => cellText(row[at["model id"]!]!))) };
 }
 
-export function parseGroq(text: string, caching: string): ParsedVendor {
-  const cached = readCaching(caching);
+/** The model page in markdown; without `cached`, no price of cached input. */
+function readModels(text: string, cached: Caching | null): ParsedVendor {
   const out = new Collector();
   for (const heading of HEADINGS) {
     const table = tableUnder(text, heading);
@@ -63,13 +67,22 @@ export function parseGroq(text: string, caching: string): ParsedVendor {
       const model = readId(row[at["model id"]!]!);
       const cell = cellText(row[at[PRICE]!]!);
       const input = addPrices(out, model, cell);
-      if (input !== null && cached.models.has(model)) out.add({ model, kind: "cache_read", tier: "standard" }, [{ from: null, amount: round(input * cached.rate) }]);
+      if (input !== null && cached?.models.has(model)) out.add({ model, kind: "cache_read", tier: "standard" }, [{ from: null, amount: round(input * cached.rate) }]);
     }
   }
   return out.result();
 }
 
-/** The model page as HTML, for archived copies. It lists no cached input: no copy says what it cost then. */
+export function parseGroq(text: string, caching: string): ParsedVendor {
+  return readModels(text, readCaching(caching));
+}
+
+/** An archived copy of the model page, in either form. */
+export function parseArchivedGroq(page: string): ParsedVendor {
+  return isHtml(page) ? parseGroqHtml(page) : readModels(page, null);
+}
+
+/** The model page as HTML, which only archived copies are read in. */
 export function parseGroqHtml(html: string): ParsedVendor {
   const out = new Collector();
   for (const [table] of html.matchAll(/<table[\s>][\s\S]*?<\/table>/g)) {

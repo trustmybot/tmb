@@ -8,7 +8,7 @@ import { UnreadableCopy, fetchArchived } from "../../../../scripts/price-list/ar
 import { parseFile } from "../../../../scripts/price-list/file.ts";
 import { main, type Io } from "../../../../scripts/price-list/index.ts";
 import type { Row } from "../../../../scripts/price-list/types.ts";
-import { FIREWORKS_PRICING_AUGUST, TOGETHER_MODELS, groqHtml } from "./fixtures.ts";
+import { FIREWORKS_ORDER_TWO_TIERS, FIREWORKS_PRICING_AUGUST, GROQ_MODELS, TOGETHER_MODELS, groqHtml } from "./fixtures.ts";
 import { MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER } from "./fixtures.ts";
 import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, MINIMAX_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, SAVED_PAGES, XAI_PRICING, XAI_PRICING_DATA, XAI_PRICING_HTML, ZAI_PRICING, DEEPSEEK_PRICING } from "./fixtures.ts";
 
@@ -285,11 +285,12 @@ describe("--history-since", () => {
     const FIREWORKS = "https://docs.fireworks.ai/serverless/pricing.md";
     const MODES = "https://docs.fireworks.ai/serverless/serverless-modes.md";
     const TOGETHER = "https://docs.together.ai/docs/serverless/models.md";
+    const withOrder = (page: string) => page.replace("## Text and vision models\n", `## Text and vision models\n\n${FIREWORKS_ORDER_TWO_TIERS}\n`);
     const starts = (rows: Row[], model: string) => rows.filter((r) => r.model === model && r.kind === "input").map((r) => [r.tier, r.region, r.amount, r.valid_from]);
 
-    test("Fireworks' prices start at an older copy, with today's ids for its Fast rows; the US price that changed does not", async () => {
+    test("Fireworks' prices start at an older copy that states their order, with today's ids for its Fast rows; the US price that changed does not", async () => {
       await firstRead();
-      const { added, code } = await backfill({ [FIREWORKS]: { "20260819153344": FIREWORKS_PRICING_AUGUST } }, "2026-01-01");
+      const { added, code } = await backfill({ [FIREWORKS]: { "20260718000000": FIREWORKS_PRICING_AUGUST, "20260819153344": withOrder(FIREWORKS_PRICING_AUGUST) } }, "2026-01-01");
       const august = "2026-08-19T15:33:44.000Z";
       expect(code).toBe(0);
       expect(starts(added, "accounts/fireworks/models/kimi-k3")).toEqual([["standard", null, 3, august], ["priority", null, 3.75, august]]);
@@ -297,6 +298,7 @@ describe("--history-since", () => {
       expect(starts(added, "accounts/fireworks/routers/kimi-k3-us")).toEqual([]);
       expect(new Set(added.map((r) => r.source))).toEqual(new Set([link(FIREWORKS, "20260819153344")]));
       expect(asked.filter((url) => url === MODES)).toHaveLength(1);
+      expect(out).toContainEqual(expect.stringMatching(/^fireworks: skipped the copy .*20260718000000id_.*does not state/));
     });
 
     test("an id page that does not answer ends the walk and fails the run", async () => {
@@ -321,6 +323,21 @@ describe("--history-since", () => {
         ["groq", "openai/gpt-oss-120b", "input", 0.33, "2026-11-01T00:00:00.000Z", source],
         ["groq", "openai/gpt-oss-120b", "output", 0.71, "2026-11-01T00:00:00.000Z", source],
       ]);
+    });
+
+    test("Groq's archived markdown gives input and output an earlier start, and cached input none", async () => {
+      const GROQ = "https://console.groq.com/docs/models.md";
+      await firstRead();
+      expect(prices().find((r) => r.vendor === "groq" && r.kind === "cache_read")).toMatchObject({ model: "openai/gpt-oss-120b", amount: 0.165, valid_from: FIRST_READ });
+      const { added, code } = await backfill({ [GROQ]: { "20260301000000": GROQ_MODELS } }, "2026-01-01");
+      expect(code).toBe(0);
+      expect(added.map((r) => [r.model, r.kind, r.valid_from])).toEqual([
+        ["openai/gpt-oss-120b", "input", "2026-03-01T00:00:00.000Z"],
+        ["openai/gpt-oss-120b", "output", "2026-03-01T00:00:00.000Z"],
+        ["qwen/qwen3.8-27b", "input", "2026-03-01T00:00:00.000Z"],
+        ["qwen/qwen3.8-27b", "output", "2026-03-01T00:00:00.000Z"],
+      ]);
+      expect(asked.every((url) => url.startsWith("https://web.archive.org/"))).toBe(true);
     });
 
     test("Together's prices start at the oldest copy that agrees", async () => {
@@ -362,6 +379,18 @@ describe("--history-since", () => {
       expect(standard(added, "grok-4.7")[0]).toEqual(["2026-09-01T00:00:00.000Z", link(XAI, "20260901000000")]);
       const priority = added.filter((r) => r.tier === "priority").map((r) => r.valid_from);
       expect(new Set(priority)).toEqual(new Set(["2026-10-01T00:00:00.000Z"]));
+    });
+
+    test.each([
+      ["its long prices under other names", XAI_PRICING_DATA.replace(/PriceLongContext/g, "PriceLong"), "2026-03-01"],
+      ["one kind of price under another name", XAI_PRICING_DATA.replaceAll("completionTextTokenPrice", "completionPrice"), "2026-03-01"],
+      ["another model only", XAI_PRICING_DATA.replaceAll("grok-4.20-0309-reasoning", "grok-4.7"), "2026-01-01"],
+    ])("a data copy that shows a model with %s", async (_, between, start) => {
+      await firstRead();
+      const { added } = await backfill({ [XAI]: { "20260101000000": XAI_PRICING_DATA, "20260201000000": between.replaceAll("$n12500", "$n190000"), "20260301000000": XAI_PRICING_DATA } }, "2026-01-01");
+      const starts = added.filter((r) => r.model === "grok-4.20-0309-reasoning").map((r) => r.valid_from.slice(0, 10));
+      expect(starts).toHaveLength(6);
+      expect(new Set(starts)).toEqual(new Set([start]));
     });
 
     describe("a copy that words xAI's multipliers another way", () => {

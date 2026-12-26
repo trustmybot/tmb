@@ -43,6 +43,14 @@ function listedIds(page: string, what: string): string[] {
   return ids;
 }
 
+/** Throws unless the text of the table's section says of each of these columns that a cell is input, cached input and output. */
+function requireOrder(pricing: string, tiers: readonly string[]): void {
+  const section = pricing.split(/^#{1,6} /m).find((part) => part.split("\n", 1)[0]!.trim() === HEADING) ?? "";
+  const cells = /In each (.+) cell, prices are \*\*input \/ cached input \/ output\*\* \(USD per 1M tokens\), in that order\./.exec(section)?.[1]?.toLowerCase();
+  const unstated = tiers.filter((tier) => !cells?.includes(`**${tier}**`));
+  if (unstated.length > 0) throw new Error(`${HEADING}: the page does not state in the form we know that ${unstated.join(", ")} prices are input, cached input and output, in that order`);
+}
+
 /** Input, cached input and output of a cell such as "$3.00 / $0.30 / $15.00", or null when it has no price. */
 function readPrices(cell: string, what: string): number[] | null {
   if (cell === NO_PRICE) return null;
@@ -70,6 +78,7 @@ export function parseFireworks(pricing: string, modes: string, usOnly: string, s
   const tiers = TIER_COLUMNS.filter((tier) => tier !== "spot" || table.headers.includes("Spot"));
   const at = columns(table.headers, ["model", ...tiers], HEADING);
   if (table.rows.length === 0) throw new Error(`no model under "${HEADING}"`);
+  requireOrder(pricing, tiers);
   const out = new Collector();
   for (const cells of table.rows) {
     const row = readRow(cells[at.model!]!);

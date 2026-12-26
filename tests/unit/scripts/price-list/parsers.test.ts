@@ -9,7 +9,7 @@ import { parseOpenRouter } from "../../../../scripts/price-list/openrouter.ts";
 import { readCerebras } from "../../../../scripts/price-list/cerebras.ts";
 import { parseDeepInfra } from "../../../../scripts/price-list/deepinfra.ts";
 import { parseFireworks } from "../../../../scripts/price-list/fireworks.ts";
-import { parseGroq, parseGroqHtml } from "../../../../scripts/price-list/groq.ts";
+import { parseArchivedGroq, parseGroq, parseGroqHtml } from "../../../../scripts/price-list/groq.ts";
 import { parseTogether } from "../../../../scripts/price-list/together.ts";
 import { parseDeepSeek } from "../../../../scripts/price-list/deepseek.ts";
 import { parseContextCache } from "../../../../scripts/price-list/alibaba-cache.ts";
@@ -17,7 +17,7 @@ import { parseAlibaba } from "../../../../scripts/price-list/alibaba.ts";
 import { parseMistral, readMistral } from "../../../../scripts/price-list/mistral.ts";
 import { parseMoonshot } from "../../../../scripts/price-list/moonshot.ts";
 import { type PriceRow, amountOf } from "../../../../src/engine/record/amounts.ts";
-import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_SPOT, FIREWORKS_US, GROQ_CACHING, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel, groqHtml } from "./fixtures.ts";
+import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_ORDER_TWO_TIERS, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_SPOT, FIREWORKS_US, GROQ_CACHING, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel, groqHtml } from "./fixtures.ts";
 import { ALIBABA_CACHE, ALIBABA_PRICING, MISTRAL_LARGE_URL, MISTRAL_PAGES, MISTRAL_SMALL_URL, MOONSHOT_PRICING, MOONSHOT_PRICING_SEPTEMBER, MOONSHOT_SOURCE, mistralPage, mistralPrices, moonshotPage } from "./fixtures.ts";
 import { asMarkdown } from "../../../../scripts/price-list/html.ts";
 import { parseArchivedMiniMax, parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
@@ -697,9 +697,22 @@ describe("fireworks", () => {
   });
 
   test("the layout of older copies gives the same keys", () => {
-    const august = read(FIREWORKS_PRICING_AUGUST);
+    const august = read(FIREWORKS_PRICING_AUGUST.replace("## Text and vision models\n", `## Text and vision models\n\n${FIREWORKS_ORDER_TWO_TIERS}\n`));
     expect(pricesAt(august, KIMI)).toEqual(pricesAt(parsed, KIMI));
     expect(pricesAt(august, US).input).toBe(3.3);
+  });
+
+  test("a page that does not state the order of a cell's prices for each column throws, also when another section states it", () => {
+    const elsewhere = `\n## LoRA adapters\n\n${FIREWORKS_ORDER_TWO_TIERS}\n`;
+    expect(() => read(FIREWORKS_PRICING_AUGUST + elsewhere)).toThrow(/does not state/);
+    for (const [from, to] of [
+      ["**input / cached input / output**", "**input / output / cached input**"],
+      [", in that order.", "."],
+      ["**Standard**, **Priority**, or **Spot** cell", "**Standard** or **Priority** cell"],
+    ] as const) {
+      expect(FIREWORKS_PRICING).toContain(from);
+      expect(() => read(FIREWORKS_PRICING.replace(from, to))).toThrow(/does not state/);
+    }
   });
 
   test("a changed page throws", () => {
@@ -782,6 +795,11 @@ describe("groq", () => {
       ["currently only supported for the following models", "supported for models such as", /which models it covers/],
       ["| Model ID | Model |", "| Model | Name |", /unknown table shape/],
     ] as const) expect(() => parseGroq(GROQ_MODELS, GROQ_CACHING.replace(from, to))).toThrow(why);
+  });
+
+  test("an archived copy in either form gives the prices without cached input", () => {
+    expect(parseArchivedGroq(GROQ_MODELS)).toEqual({ ...parsed, listed: parsed.listed.filter(({ key }) => key.kind !== "cache_read") });
+    expect(parseArchivedGroq(groqHtml("0.15", "0.60"))).toEqual(parseGroqHtml(groqHtml("0.15", "0.60")));
   });
 
   test("the archived HTML page gives input and output, and no cached price", () => {

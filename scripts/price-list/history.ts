@@ -5,7 +5,7 @@ import { DEPRECATIONS_URL } from "./anthropic.ts";
 import { UnreadableCopy, isArchived, listCopies, type Copy } from "./archive.ts";
 import { parseDeepSeek } from "./deepseek.ts";
 import { FORMER_PRICING_URL as FORMER_GOOGLE_URL } from "./google.ts";
-import { HTML_URL as GROQ_HTML_URL, parseGroqHtml } from "./groq.ts";
+import { HTML_URL as GROQ_HTML_URL, parseArchivedGroq } from "./groq.ts";
 import { asMarkdown } from "./html.ts";
 import { listsThroughout, rowsByKey } from "./merge.ts";
 import { parseArchivedMiniMax } from "./minimax.ts";
@@ -33,9 +33,10 @@ const OTHER_URLS: Partial<Record<Vendor, readonly string[]>> = {
   zai: ["https://docs.z.ai/guides/overview/pricing"],
 };
 
-/** The reader of a copy, for a vendor whose copies have forms today's page does not have. `current`: the pages it needs besides the copy, read as they are now. */
+/** The reader of a copy, for a vendor whose copies have forms today's page does not have, or whose other pages say nothing of an old copy. `current`: the pages it needs besides the copy, read as they are now. */
 const COPY_READERS: Partial<Record<Vendor, { current?: readonly string[]; parse: (copy: string, ...current: string[]) => ParsedVendor }>> = {
   deepseek: { parse: (copy) => parseDeepSeek(asMarkdown(copy)) },
+  groq: { parse: parseArchivedGroq },
   minimax: { parse: parseArchivedMiniMax },
   xai: { parse: parseArchivedXai },
   zai: { current: [ZAI_CHAT_URL, ZAI_LAYOUT_URL], parse: parseArchivedZai },
@@ -108,7 +109,6 @@ function copyReader(vendor: Vendor, idPages: readonly Copy[], io: HistoryIo): Re
       }
     };
     try {
-      if (copy.link.endsWith(`/${GROQ_HTML_URL}`)) return parseGroqHtml(await textOf(copy));
       return await readVendor(vendor, pageOf);
     } catch (e) {
       // Without an id page nothing is known about the copy, so the walk must not go past it.

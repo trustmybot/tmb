@@ -134,9 +134,16 @@ const DATA_FIELDS: [kind: Key["kind"], short: string, long: string][] = [
   ["output", "completionTextTokenPrice", "completionTokenPriceLongContext"],
 ];
 
-/** The prices in the page's data, which lists a model once per place that serves it. A model without a price for long prompts has no limit. */
-function dataPrices(html: string): Price[] {
-  return html.replaceAll('\\"', '"').split(MODEL_DATA).slice(1).flatMap((data) => {
+/** `unreadable`: the models the copy shows without a price for each kind and prompt size that can be read. */
+type CopyPrices = { prices: Price[]; unreadable: ReadonlySet<string> };
+
+/**
+ * The prices in the page's data, which lists a model once per place that serves it. A model without a price for long
+ * prompts has no limit. One that is only partly readable gives no price at all.
+ */
+function dataPrices(html: string): CopyPrices {
+  const unreadable = new Set<string>();
+  const prices = html.replaceAll('\\"', '"').split(MODEL_DATA).slice(1).flatMap((data) => {
     const model = /^,"name":"([a-z0-9][a-z0-9._-]*)"/.exec(data)?.[1];
     if (model === undefined) throw new Error("cannot read a model id in the page's data");
     const number = (field: string): number | null => {
@@ -146,12 +153,16 @@ function dataPrices(html: string): Price[] {
     const threshold = number("longContextThreshold") || null;
     return DATA_FIELDS.flatMap(([kind, shortField, longField]): Price[] => {
       const [short, long] = [number(shortField), number(longField)];
-      if (short === null || (long !== null) !== (threshold !== null)) return [];
+      if (short === null || (long !== null) !== (threshold !== null)) {
+        unreadable.add(model);
+        return [];
+      }
       const below = threshold === null ? null : threshold - 1;
       const price: Price = { model, kind, prompt_over: null, prompt_up_to: below, amount: short / 10_000 };
       return long === null ? [price] : [price, { ...price, prompt_over: below, prompt_up_to: null, amount: long / 10_000 }];
     });
   });
+  return { prices: prices.filter(({ model }) => !unreadable.has(model)), unreadable };
 }
 
 /** The table of the page's HTML since then: a model per row, with its prices for short prompts, then those for long ones. */
@@ -178,11 +189,13 @@ function htmlPrices(text: string): Price[] {
 /**
  * Reads an archived copy: the page in markdown or as HTML. Where it does not state a multiplier in today's words, it
  * says nothing of those prices, as long as it shows the standard price they are worked out from. Nor does the HTML of a
- * model it leaves out: since December 2026 it shows the newest only.
+ * model it leaves out: since December 2026 it shows the newest only. A model it shows but that cannot be read in full
+ * is not left out: the copy may show another price.
  */
 export function parseArchivedXai(page: string): ParsedVendor {
   const text = asMarkdown(page);
-  const prices = !isHtml(page) ? textPrices(text) : page.includes(MODEL_DATA.replaceAll('"', '\\"')) ? dataPrices(page) : htmlPrices(text);
+  const inData = isHtml(page) && page.includes(MODEL_DATA.replaceAll('"', '\\"'));
+  const { prices, unreadable }: CopyPrices = inData ? dataPrices(page) : { prices: isHtml(page) ? htmlPrices(text) : textPrices(text), unreadable: new Set() };
   const out = standard(prices);
   const shown = new Set(out.result().listed.map(({ key }) => keyId(key)));
   const unread = MULTIPLIED.filter((condition) => {
@@ -193,7 +206,7 @@ export function parseArchivedXai(page: string): ParsedVendor {
       return true;
     }
   });
-  const models = new Set(prices.map((price) => price.model));
+  const models = new Set([...prices.map((price) => price.model), ...unreadable]);
   const isUnread = (key: Key): boolean => unread.some(({ tier, region }) => key.tier === tier && key.region === region);
   const baseOf = (key: Key): Key | null => (key.tier === "standard" && key.region === null ? null : { ...key, tier: "standard", region: null });
   const showsBase = (key: Key): boolean => shown.has(keyId(baseOf(key) ?? key));
