@@ -48,7 +48,7 @@ export function gitInit(dir: string): void {
   expect(result.status).toBe(0);
 }
 
-export const GUARDED_MATCHER = "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review";
+export const GUARDED_MATCHER = "Agent|Task|mcp__tmb__task_brief|mcp__tmb__task_close|mcp__tmb__feature_brief|mcp__tmb__feature_review|mcp__tmb__tool_call";
 export const tmbHooks = (tmbCommand: readonly string[]) => ({
   SessionStart: [
     { hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-start-role") }] },
@@ -60,6 +60,7 @@ export const tmbHooks = (tmbCommand: readonly string[]) => ({
   UserPromptSubmit: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "user-prompt-submit") }] }],
   SessionEnd: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-end") }] }],
   Stop: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "stop") }] }],
+  FileChanged: [{ matcher: "tmb-wake", hooks: [{ type: "command", command: hookCommand(tmbCommand, "wake"), asyncRewake: true }] }],
 });
 export const tmbSettings = { hooks: tmbHooks(BINARY), enabledMcpjsonServers: ["tmb"] };
-export const ALL_HOOKS = ["SessionStart", "PreToolUse", "PostToolUseFailure", "SubagentStop", "UserPromptSubmit", "SessionEnd", "Stop"];
+export const ALL_HOOKS = ["SessionStart", "PreToolUse", "PostToolUseFailure", "SubagentStop", "UserPromptSubmit", "SessionEnd", "FileChanged", "Stop"];

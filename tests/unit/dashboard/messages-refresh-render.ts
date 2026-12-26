@@ -93,9 +93,13 @@ async function throughDialog(root: El, client: Client, { details, dialog }: Requ
   const view = (): DialogView => ({ label: label(), text: field().value, isTextFocused: dom.document.activeElement === field(), alert: alert(), dialogs: all().length });
   const reachLine = () => panel()?.querySelector('p[id$="-reach"]')?.textContent;
   const draft = "Finish what you hold";
+  // The dialog takes and gives back the focus in an effect, which React may run a while after it has drawn the page.
+  const focused = (what: string, holds: () => boolean) => until(`the focus on ${what}`, holds);
+  const isPageFocused = () => dom.document.activeElement !== dom.document.body && dom.document.activeElement!.contains(root.querySelector("article"));
 
   await press(() => root, "Replace");
   await until("the dialog", panel);
+  await focused("the text", () => dom.document.activeElement === field());
   const opened = view();
   await type(draft);
   await press(panel, "Send");
@@ -113,7 +117,8 @@ async function throughDialog(root: El, client: Client, { details, dialog }: Requ
   posts.isTaken = true;
   await press(panel, "Send");
   await until("the new message", () => all().length === 0 && root.querySelector("article"));
-  const after = { dialogs: all().length, hash: dom.location.hash, isPageFocused: dom.document.activeElement !== dom.document.body && dom.document.activeElement!.contains(root.querySelector("article")) };
+  await focused("the page", isPageFocused);
+  const after = { dialogs: all().length, hash: dom.location.hash, isPageFocused: isPageFocused() };
 
   await press(() => root, "Message all bros");
   await until("the empty dialog", reachLine);
@@ -128,6 +133,7 @@ async function throughDialog(root: El, client: Client, { details, dialog }: Requ
   }
   dom.document.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await until("the dialog closed", () => all().length === 0);
+  await focused("the button that opened it", () => dom.document.activeElement?.textContent === "Message all bros");
   const escaped = { dialogs: all().length, focused: dom.document.activeElement?.textContent };
   await press(() => root, "End");
   await until("the end sent", () => posts.ended.length > 0);

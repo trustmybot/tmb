@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openView, type Store, writeSetting } from "../../../../src/engine/index.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
@@ -39,6 +40,7 @@ beforeAll(async () => {
   store = opened.store;
   writeSetting(store, { kind: "human" }, "base_branch", "main");
   writeSetting(store, { kind: "human" }, "graph_resolution", "name-based");
+  await buildFirstGraph(project, store);
   ({ db, layer } = await openView(project, store));
 });
 

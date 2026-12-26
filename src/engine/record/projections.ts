@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { ACCOUNT_ROLES, ANSWERED_BY, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MESSAGE_KINDS, MESSAGE_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, REVIEW_STRATEGIES, ROLE_CHANGE_KINDS, ROLE_STATES, SESSION_NAME_SOURCES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { ACCOUNT_ROLES, ANSWERED_BY, BILLINGS, COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MESSAGE_KINDS, MESSAGE_STATES, MILESTONE_STATES, PENDING_CHANGE_STATES, PENDING_POST_STATES, PULL_REQUEST_LINK_SOURCES, PULL_REQUEST_STATES, REVIEW_STRATEGIES, ROLE_CHANGE_KINDS, ROLE_STATES, SESSION_NAME_SOURCES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -39,6 +39,7 @@ export const RECORD_KINDS = [
   "pending_change",
   "message",
   "question",
+  "pending_post",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -111,6 +112,9 @@ const RELEASE_FIELDS = ["tag_name", "name", "commit_sha", "target_branch", "draf
 
 /** What an event may set of a pending change; `value`, `base` and `theirs` are JSON text, so a text, a list and none each read back as they were. */
 const PENDING_CHANGE_FIELDS = ["value", "base", "base_updated_at", "asked_at", "state", "why", "theirs", "theirs_changed_at", "theirs_changed_by", "token", "sending_until"] as const;
+
+/** What an event may set of a post; `sent` is JSON text. */
+const PENDING_POST_FIELDS = ["state", "why", "sending_until", "sent"] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
@@ -318,6 +322,15 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: true,
     searchable: false,
     lists: { answered_by: ANSWERED_BY },
+  },
+  // One local issue or comment to be posted on the remote; a settled row stays as it was.
+  pending_post: {
+    table: "pending_posts",
+    columns: ["issue_id", "comment_id", "asked_at", ...PENDING_POST_FIELDS],
+    updatable: PENDING_POST_FIELDS,
+    hasUpdatedAt: true,
+    searchable: false,
+    lists: { state: PENDING_POST_STATES },
   },
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end; its role changes once, when it claims a run,
   // and so does the session it took over from (trustmybot/tmb#1146).

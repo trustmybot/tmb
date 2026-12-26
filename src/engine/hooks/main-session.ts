@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
-import { type ActivityProbe, keepHostName, plannerTurnOn, type ProjectConnections, signsOf, textSize, type TextUnit } from "../session/index.ts";
+import { type ActivityProbe, endWakeFile, keepHostName, openWakeFile, plannerTurnOn, type ProjectConnections, signsOf, takeMessages, textSize, type TextUnit } from "../session/index.ts";
 import { type API_BILLING, billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
 import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type StartOptions, type Store, type ToolUse } from "../record/index.ts";
 import { answeredRunOf, decideClaimed, decideOn, startLineInRecord, startLineRole, type TmbEvent } from "./decide.ts";
@@ -225,6 +225,23 @@ export function ownSessionRole(session: MainSession): string | null {
   return onRecord(session.projectDir, null, (store) => (ownText(store, session) === null ? null : ""));
 }
 
+/** The file whose change wakes the session that just started, with its folder made; null for any session but a planner's own. Never throws. */
+export function sessionWakeFile(session: MainSession): string | null {
+  return onRecord(session.projectDir, null, (store) => {
+    const held = session.host === undefined || session.hostSessionId === undefined ? null : store.sessionOf(session.host, session.hostSessionId);
+    if (held === null || !store.sessions.isPlannerSession(held.id) || ownText(store, session) !== null) return null;
+    return openWakeFile(store, session.projectDir, held);
+  });
+}
+
+/** The untold messages between sessions of a woken planner's session, marked told with the read; never what changed outside its chat, as news wakes nobody. Empty with none, and for an ended session, whose resume tells them. Never throws. */
+export function sessionWake({ projectDir, host, hostSessionId }: MainSession, budget?: number, unit?: TextUnit): string {
+  return onRecord(projectDir, "", (store) => {
+    const held = host === undefined || hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);
+    return held === null || held.endedAt !== null || !store.sessions.isPlannerSession(held.id) ? "" : takeMessages(store, held.id, budget, unit);
+  });
+}
+
 /** A session that claimed a run has its tokens on the run, never on its row too. Never throws: a later turn or session end can reconcile the next reading. */
 function saveTurnUsage(store: Store, session: MainSession, cost: ModelUsage[] | null | undefined): void {
   const { host, hostSessionId } = session;
@@ -354,6 +371,7 @@ export function mainSessionEnd(session: MainSession & { host: string }, read: Se
     // The session stays without an end when this fails, which a later start or resume of it clears.
     if (hostSessionId !== undefined) store.endSession(host, hostSessionId, null, cleared);
   });
+  if (hostSessionId !== undefined) endWakeFile(projectDir, hostSessionId);
   onRecord(projectDir, undefined, (store) => {
     if (runOf(store, session) !== null || !isReviewerHost(store, host)) return;
     const held = hostSessionId === undefined ? null : store.sessionOf(host, hostSessionId);

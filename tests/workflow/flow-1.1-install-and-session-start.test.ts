@@ -7,6 +7,7 @@ import path from "node:path";
 import { plannerRole } from "../../src/engine/index.ts";
 import { privateTmbEntry } from "../lib/fake-host.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
+import { buildGraphsAt } from "../lib/first-graph.ts";
 import { CLI, tmbProcesses } from "../lib/tmb-processes.ts";
 
 setDefaultTimeout(30_000);
@@ -33,7 +34,8 @@ describe("flow 1.1: install and session start", () => {
     clearTimeout(timer);
     const stdout = await new Response(child.stdout).text();
     expect(status).toBe(0);
-    expect(stdout).toContain("Indexed the code graph of trunk");
+    expect(stdout).toContain("Building the code graph for the first time in the background;");
+    buildGraphsAt(project, env);
     // Piped, so plain: no colour codes around the commands.
     expect(stdout.trimEnd().split("\n").slice(-4)).toEqual([
       "tmb is set up for Claude Code. Next:",

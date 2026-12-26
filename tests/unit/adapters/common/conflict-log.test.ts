@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CONFLICT_LOG_SHOWN, conflictLogFiles, conflictLogLine, conflictLogPath, writeConflictLog } from "../../../../src/adapters/common/index.ts";
+import { CONFLICT_LOG_SHOWN, conflictLogFiles, conflictLogLine, conflictLogPath, readConflictLog, writeConflictLog } from "../../../../src/adapters/common/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -73,6 +73,16 @@ describe("the session start's line", () => {
     expect(conflictLogLine(project)).toBe(
       "tmb kept a file of its own the user edited: .claude/agents/worker.md; .tmb/init-conflicts.log says how to settle it: ask the user which way.",
     );
+  });
+
+  test("names and counts a file two hosts share once, though the log keeps an entry for each", () => {
+    const perHost = (count: number) => files(count).flatMap((conflict) => ["codex", "antigravity"].map((host) => ({ ...conflict, host })));
+    writeConflictLog(project, perHost(1));
+    expect(readConflictLog(project)).toEqual(perHost(1));
+    expect(conflictLogLine(project)).toStartWith("tmb kept a file of its own the user edited: .claude/agents/role-1.md; ");
+
+    writeConflictLog(project, perHost(5));
+    expect(conflictLogLine(project)).toStartWith("tmb kept 5 files of its own the user edited; ");
   });
 
   test("names up to four files, and from five on says how many and points to the log", () => {

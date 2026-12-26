@@ -5,8 +5,9 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
+import type { AskHuman, HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
+import { askQuestion, inSession } from "./ask-question.ts";
 import { splitsOf, transcriptOf } from "./conversations.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, NOTHING, sessionIdOfMeta } from "./hook.ts";
@@ -99,6 +100,7 @@ export class AntigravityAdapter implements HostAdapter {
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
 
+  readonly askHuman: AskHuman = { ...askQuestion, inSession };
   readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS);
   readonly roleCommand = roleCommand;
   readonly runReader = () => new AntigravityRunReader();
@@ -154,6 +156,10 @@ export class AntigravityAdapter implements HostAdapter {
   conflicts(projectDir: string): HostFileConflict[] {
     const { roleFiles, skillFiles } = this.parts;
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
+  }
+
+  managesFile(projectDir: string, file: string): boolean {
+    return this.parts.roleFiles.manages(projectDir, file) || this.parts.skillFiles.manages(projectDir, file);
   }
 
   /** tmb's agent and skill files, the config file when it holds tmb's tool server, and the hooks file when it holds tmb's hooks. */

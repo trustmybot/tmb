@@ -9,6 +9,7 @@ import { indexProject } from "../../../../src/engine/index.ts";
 import { openView } from "../../../../src/engine/workspace/fresh.ts";
 import * as graph from "../../../../src/engine/graph/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 type BuildOptions = NonNullable<Parameters<typeof graph.buildLayer>[4]>;
@@ -72,10 +73,12 @@ describe("installTools on the build", () => {
 
   test("the stale-layer bring-forward of a read does not pass it", async () => {
     const options = await buildOptions(async (store) => {
+      await buildFirstGraph(project, store);
+      commitFiles(project, { "main.ts": "export function goodbye() {}\n" });
       const view = await openView(project, store);
       view.db.close();
     });
-    expect(options.length).toBeGreaterThan(0);
+    expect(options).toHaveLength(2);
     for (const given of options) expect(given?.installTools).toBeUndefined();
   });
 });

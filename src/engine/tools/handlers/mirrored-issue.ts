@@ -9,7 +9,30 @@ import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdi
 export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
 
 /** The account in force for the issue's repo, as the syncer's fold reads a post's attribution line by it. */
-export const accountOf = (store: Store, row: MirroredRow) => settingsByRepo(store)(row.repo_id).account;
+const accountOf = (store: Store, row: MirroredRow) => settingsByRepo(store)(row.repo_id).account;
+
+/** Whether `after` is the row a transferred issue came back as in another repository: GitHub gives it another id and keeps its time. A duplicate a person marked was not made in another repository in the same second. */
+export const isMovedTo = (before: MirroredRow, after: MirroredRow): boolean =>
+  before.remote_gone_at !== null && after.remote_id !== null && String(before.remote).toLowerCase() !== String(after.remote).toLowerCase() && before.remote_created_at === after.remote_created_at;
+
+/** Whether tmb posted an issue, also where that was before the issue was transferred: the fold links its new row to the old one as `duplicate_of` (Folder.replaced). */
+function wasPosted(store: Store, issueId: string, passed: readonly string[] = []): boolean {
+  if (store.pendingPosts.lastSent({ issueId }) !== null) return true;
+  const row = store.mirror.rowOf("issue", issueId);
+  if (row === null || row.remote_id === null) return false;
+  return (store.getIssue(issueId)?.links ?? []).some((link) => {
+    const before = link.kind === "duplicate_of" && link.issueId === issueId && !passed.includes(link.targetId) ? store.mirror.rowOf("issue", link.targetId) : null;
+    return before !== null && isMovedTo(before, row) && wasPosted(store, before.id, [...passed, issueId]);
+  });
+}
+
+/** The logins whose posts are read as the account's own on an issue `author` opened, of those in force: one tmb posted is its own, whoever gh was signed in as. `issueId` is null for one the record does not hold. */
+export function loginsOnIssue(store: Store, issueId: string | null, author: string | null, logins: ReadonlySet<string> | null): ReadonlySet<string> | null {
+  if (issueId === null || author === null || logins?.has(author.toLowerCase()) === true) return logins;
+  return wasPosted(store, issueId) ? new Set([...(logins ?? []), author.toLowerCase()]) : logins;
+}
+
+export const loginsOnRow = (store: Store, row: MirroredRow): ReadonlySet<string> | null => loginsOnIssue(store, row.id, typeof row.remote_author === "string" ? row.remote_author : null, loginsOf(accountOf(store, row)));
 
 /**
  * A new body as it is sent. The stored text lost its attribution line, so the body carries it again, unless it ends with its own; none
@@ -30,7 +53,7 @@ export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, field
   const after: Record<string, unknown> = {};
   if (fields.has("title")) after.title = held.title;
   if (fields.has("body")) {
-    const read = readOwnAttribution(held, loginsOf(accountOf(store, row)));
+    const read = readOwnAttribution(held, loginsOnRow(store, row));
     after.body = read?.text ?? held.body;
     if (read !== null) Object.assign(after, attributionColumns(read));
   }
@@ -189,7 +212,8 @@ export const sentUntil = (store: Store, { issueId, field, state, sendingUntil }:
  * A change merged with the value the remote holds; null where it cannot be. The one rule for the base: a change is merged from the value it was
  * made over (`replacedBy`), and what the user's own older sends made of the remote's value since is no change of somebody else's, so it is
  * taken out of `held` first, the newest send first. Names are told apart one by one. A text is only where it is exactly what such a send asked
- * for or replaced: any other is not merged, and the user is asked about their own text as a whole. `from` is the base of what the merge gives.
+ * for or replaced: any other is not merged, and the user is asked about their own text as a whole, which is then to replace all of `held`.
+ * `from` is the base of what the merge gives.
  * Where the value is not guarded, no such send is in doubt. Only sends older than `before` count.
  */
 export function mergeOnto(store: Store, change: PendingChange, held: FieldValue, { isGuarded, before = change.id }: { isGuarded: boolean; before?: string }): (Merged & { from: FieldValue }) | null {
@@ -200,7 +224,7 @@ export function mergeOnto(store: Store, change: PendingChange, held: FieldValue,
   for (const older of isGuarded ? unseenSends(store, change, before) : []) {
     const replaced = replacedBy(older);
     const isExact = replaced !== undefined && [older.value, replaced].some((each) => isSameMerged(field, each, theirs));
-    if (field === "body" && !isExact) return { value, isConflict: !isSameMerged(field, value, held), from: base };
+    if (field === "body" && !isExact) return { value, isConflict: !isSameMerged(field, value, held), from: held };
     const without = replaced === undefined ? null : mergeValue(field, older.value, theirs, replaced);
     if (without === null) return null;
     theirs = without.value;

@@ -184,6 +184,17 @@ describe("hook pre-tool-use", () => {
       expect(JSON.parse(gateDecisions()[0]!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree, hostAgentId: "a1" });
     });
 
+    test("judges a close by tool_call as a direct one, and lets a read of its definition go on", () => {
+      const a = openTask("a");
+      const b = openTask("b");
+      process.env.CLAUDE_PROJECT_DIR = project;
+      const direct = call("mcp__tmb__task_close", a.id, b.worktree);
+      expect(direct).toContain("deny");
+      expect(preToolUse("mcp__tmb__tool_call", { name: "task_close", input: { id: a.id } }, { ...WORKER, cwd: b.worktree })).toBe(direct);
+      expect(preToolUse("mcp__tmb__tool_call", { name: "task_close" }, { ...WORKER, cwd: b.worktree })).toBe("");
+      expect(gateDecisions()).toHaveLength(2);
+    });
+
     test("lets task_brief and task_close go on when the record cannot be read", () => {
       breakRecord();
       for (const tool of ["mcp__tmb__task_brief", "mcp__tmb__task_close"]) expect(call(tool, "01M9029PQ2D783WBSYVX06987Q", project)).toBe("");
@@ -240,7 +251,7 @@ describe("hook post-tool-use-failure (trustmybot/tmb#285)", () => {
   }
 
   function failure(extra: Record<string, unknown>): string {
-    return adapter.answerHook("post-tool-use-failure", JSON.stringify({ hook_event_name: "PostToolUseFailure", cwd: project, error: "Cannot create agent worktree: not in a git repository", ...extra }), ATTENDED);
+    return adapter.answerHook("post-tool-use-failure", JSON.stringify({ hook_event_name: "PostToolUseFailure", cwd: project, error: "Cannot create agent worktree: not in a git repository", ...extra }), ATTENDED) as string;
   }
 
   test("a worker start from the workspace folder, which is no repo, opens its run on the task's repo (trustmybot/tmb#463)", () => {
@@ -433,7 +444,7 @@ describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", (
   }
 
   function subagentStop(file: string): string {
-    return adapter.answerHook("subagent-stop", JSON.stringify({ hook_event_name: "SubagentStop", cwd: project, ...REVIEWER, agent_transcript_path: file }), ATTENDED);
+    return adapter.answerHook("subagent-stop", JSON.stringify({ hook_event_name: "SubagentStop", cwd: project, ...REVIEWER, agent_transcript_path: file }), ATTENDED) as string;
   }
 
   test("the reviewer's feature_review reopens its run for the verdict, and the next stop ends it with the whole transcript's tokens, counted once", () => {

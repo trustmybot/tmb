@@ -1,5 +1,5 @@
 // The entry point to what a session is told. Other engine folders import this folder only through this file.
-export { type Answer, AnswerError, type Answers, checkAnswer, foundSentence, NO, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
+export { type Answer, AnswerError, type Answers, checkAnswer, type FormField, type FormStep, type FormUi, type FormValues, foundSentence, NO, type Question, type QuestionForm, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, refusedAnswer, YES } from "./questionnaire.ts";
 export { askAsText, joinedLabels, numbersAsValues, questionnaireText, refusedNumber, type TextLayout, withoutNumbers } from "./questionnaire-text.ts";
 export { APPLY_TOOL, applyPlan, type CommandPlan, commandPlan, type CommandPlans, type PlanAnswer, type PlanApply, type PlanEffect, type PlanInput, PLANNED_COMMANDS, type PlannedCommand, type PlannedRun, type PlanOutcome } from "./command-plan.ts";
 export { feedbackQuestionnaire, SEND_NEW, SEND_NOTHING } from "./feedback-question.ts";
@@ -24,6 +24,7 @@ export { endUserNotice, sendUserNotice, type UserNotice } from "./user-notices.t
 export { isHolderGone, type MessageStep, messageSteps, readersOf } from "./message-reads.ts";
 export { markMessagesTold, MESSAGES_HEADING, type MessagesPlan, NOT_THE_USER, readMessages, takeMessages } from "./message-news.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, type PendingNewsPlan, readPendingNews, takePendingNews } from "./pending-news.ts";
+export { endWakeFile, type Hearing, hearingOf, openWakeFile, type SessionWaker, type SessionWakers, WAKE_FILE, wakeAllFor, wakeFor } from "./wake.ts";
 export { plannerTurnOn, reviewsHere } from "./turn-context.ts";
 export { ONBOARD, ONBOARD_KINDS, type OnboardKind, onboardQuestionId, onboardQuestionOf } from "./onboard-question-ids.ts";
 export { checkOnboardAnswer, type OnboardAnswers, onboardAnswers, type RepoAnswers } from "./onboard-answers.ts";

@@ -58,6 +58,7 @@ import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests,
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { PendingChangeRepository } from "./pending-changes.ts";
+import { PendingPostRepository } from "./pending-posts.ts";
 import { QuestionRepository } from "./questions.ts";
 import { RemoteGuardRepository } from "./remote-guards.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
@@ -140,6 +141,8 @@ export class Store {
   readonly accounts: AccountRepository;
   /** The Human's changes to mirrored issues that the remote did not take yet, and how each was settled. */
   readonly pendingChanges: PendingChangeRepository;
+  /** The local issues, notes and decisions to be posted on the remote. */
+  readonly pendingPosts: PendingPostRepository;
   /** The values of mirrored issues that nothing writes on the remote without the token of the value there. */
   readonly remoteGuards: RemoteGuardRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
@@ -182,6 +185,7 @@ export class Store {
     this.releases = new ReleaseRepository(this.log);
     this.accounts = new AccountRepository(this.log);
     this.pendingChanges = new PendingChangeRepository(this.log);
+    this.pendingPosts = new PendingPostRepository(this.log);
     this.remoteGuards = new RemoteGuardRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
     this.sessionWork = new SessionWorkRepository(this.log);

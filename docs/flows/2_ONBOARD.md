@@ -51,27 +51,46 @@ Any of these values the user can also set by editing `.tmb/config.toml`, or by a
 
 **Init never waits for input, on a terminal or not. It sets up the installed hosts and preserves existing roles by default.** Use `--host <id>` to configure a single host. Two other flags affect setup. `--add-push-gate` adds tmb's line to a pre-push hook another tool owns, and `--role <planner|reviewer>` names the role this host's main agent takes ([the reference](../reference/README.md#init)).
 
-- **Example 1.** The user runs init in a repo. Init creates the record, wires the host, adds the push hook and indexes the code graph. The build installs the pinned tool of each detected language the machine has no copy of, such as the TypeScript compiler, and asks nothing: a language's own toolchain is never installed. A tool the build installed gets no line; a tool still missing, because the install failed or installs are off in the machine's `tools.json`, gets one naming the fix. Its last lines say how the empty settings get filled: ask the planner, or edit `.tmb/config.toml`.
+- **Example 1.** The user runs init in a repo. Init creates the record, wires the host, adds the push hook and has [a background process build the code graph](#when-init-builds-the-code-graph). The build installs the pinned tool of each detected language the machine has no copy of, such as the TypeScript compiler, and asks nothing: a language's own toolchain is never installed. Init names no missing tool that this build installs; one it cannot install, such as with installs off in the machine's `tools.json`, gets a line naming the fix. Its last lines say how the empty settings get filled: ask the planner, or edit `.tmb/config.toml`.
 - **Example 2.** The folder is not a git work tree and holds repos. It becomes a multi-repo workspace: init records every top-level folder, repo or not, and finds repos up to two folders down. Here init also sets each repo's base branch and the checks found in it. Later steps never scan or guess ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
 - **Example 3.** The folder is not a git work tree and holds no repo. Init runs `git init`, and the folder is a project of one repo.
 - **Example 4.** With Claude Code and Codex installed, init configures both. Choose one for your session and follow its [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session). Running init later adds newly installed hosts.
 - **Edge case.** No supported host is installed. Init stops and changes nothing.
-- **Edge case.** Installs are turned off in `tools.json`, or an install fails (offline, a bad checksum). The build still succeeds by name-based resolution, and init names the missing tool and the command that installs it, or says installs are off.
+- **Edge case.** Installs are turned off in `tools.json`, or an install fails (offline, a bad checksum). The build still succeeds by name-based resolution. Init says that installs are off; a failed install in the background build is named by `tmb doctor` and the next session start.
 
 ## When init builds the code graph
 
-**Init waits only for a code graph that is not there yet.** It decides per repo, by the test a lookup makes, and says what it did in one line each:
+**Init waits for no code graph: one background process builds what is missing or behind, one repo after another.** Init decides per repo, by the test a lookup makes:
 
 | The repo's code graph | What init does |
 |---|---|
 | Current with its base branch's newest commit | Builds nothing and names the commit |
 | Written by a newer reader of the code | Leaves it as it is and says so |
-| There, but behind | Starts one background process that updates every such graph of the project, one after another, and goes on. Lookups work meanwhile, and `tmb doctor` shows each graph's state |
-| Not there, or not readable as it is | Says which repo it indexes and that it can take minutes, then builds it while it waits |
+| There, but behind | Leaves it to the background process. Lookups work meanwhile |
+| Not there | Leaves it to the background process and says that a first graph can take minutes. [Until it is there, its lookups are refused](#until-the-first-graph-is-there) |
+| Not readable as it is | Says why and the fix, and leaves the build to the background process, which keeps the file |
 
-- **Example.** A workspace of three repos is set up, and one has new commits. Init run again names the two current graphs, says the third is updated in the background, and ends in seconds.
+One line names the repos the process builds, and `tmb doctor` shows each graph's state.
+
+- **Example 1.** A new workspace of two repos: init names both, says a first graph can take minutes, and ends in seconds.
+- **Example 2.** A workspace of three repos is set up, and one has new commits. Init run again names the two current graphs, says the third is updated in the background, and ends in seconds.
 - **Edge case.** The background process cannot be started. Init builds those graphs while it waits.
+- **Edge case.** Another process, such as an earlier init's, the dashboard's or a tool server, is already building this project's graphs. The new process waits for it, then builds only what is still missing or behind. Its repos count as being built from init's end on, unless it dies.
 - **Edge case.** A graph that is there misses a language's tool. Init does not wait for the install: the background build of a graph that is behind installs it, and for a current graph the tool server does, in the background. With `TMB_NO_UPDATE=1` the tool server installs nothing, so for a current graph the user runs `tmb tools install`.
+
+### Until the first graph is there
+
+**A lookup never builds a repo's first graph: it answers at once that there is none, and agents read the files directly meanwhile.** The planner's session start has one line per such repo, with the same two cases:
+
+| The first build | What a lookup and the session start say |
+|---|---|
+| Running, or queued in the running process or in one that waits for it | The graph is being built for the first time; look it up again later |
+| Not under way | The repo has no code graph and nothing is building it. The planner asks the user whether to build it now; `tmb init`, run again, starts the build in the background |
+
+- **Example.** A session opens in a repo that was never indexed. The planner says so in its first answer and asks. On the user's yes it runs `tmb init` and works on.
+- **Edge case.** The first build failed. The second case, the session start and `tmb doctor` give the reason until a build succeeds. It never stops a build the user asks for.
+- **Edge case.** A graph that is only behind is still brought forward by the lookup itself.
+- **Edge case.** `task_start` and a review brief go on without a graph, also after a failed first build. A graph file that is there but cannot be used [refuses them](../architecture/ENGINE.md#a-code-graph-that-cannot-be-built).
 
 ## A repo with no commit
 
@@ -90,11 +109,11 @@ A repo with no commit, one whose `HEAD` names none, takes no work until the user
 - feature_start and task_start refuse in it, before anything is recorded. The refusal names the repo, says it has no first commit to cut branches from, and that the user makes one, for example `git commit --allow-empty -m "first commit"` or a commit of the files there: tmb commits nothing itself.
 - The session start's line for it says it has no commit yet and that work starts after its first commit, in place of the code graph's.
 - Init names it, says it has no commit yet, and that work starts after its first commit, which the user makes. When the empty first commit init makes fails, as with no git identity set, init goes on and says why.
-- A build from the dashboard skips it with the reason "no commit yet" and indexes the other repos. The first lookup after its first commit builds its graph.
+- A build from the dashboard skips it with the reason "no commit yet" and indexes the other repos. After its first commit, `tmb init` run again builds its graph.
 
 An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 
-- **Example.** A repo has files and no commit. Each session start and a refused task start say it needs its first commit. Its code graph is built once it has one.
+- **Example.** A repo has files and no commit. Each session start and a refused task start say it needs its first commit. Once it has one, `tmb init` run again builds its code graph.
 - **Edge case.** One repo of a workspace has no commit. The other repos work, and that one says why it cannot.
 
 ## The planner onboards by itself
@@ -245,7 +264,7 @@ flowchart TD
 
 ## How a card is written
 
-**The planner asks through the host's question tool, and only when the user must choose. A person who has never used tmb must be able to answer from the card alone.**
+**The planner asks through the host's question UI, and only when the user must choose. A person who has never used tmb must be able to answer from the card alone.**
 
 - **Example 1.** The account, issue sync, whose mentions count, the issue lists and each role's model get a card, with the recommended option first. How each host is billed gets a card with no recommended option, as only the user knows. The base branch, the checks and the areas get none.
 - **Edge case 1.** A card that asks for consent, how a host is billed, or which of several known logins is the user's recommends nothing.
@@ -261,7 +280,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 
 `settings_answer` takes each answer under its question's text or its stable id, such as `issue_sync` or `role_model:worker`, so an answer still matches when a card's text changes.
 
-**Where the host has no question UI, the same questions come as one text the engine words, with each option numbered.** So does a call of `settings_questions` with `as_text`, for a session whose question tool is missing or refused. The planner shows the text as it is, and the user answers with a number, a label or typed text.
+**Claude Code and Antigravity have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)); Antigravity's is not yet seen in a real session. On Codex tmb's tool server shows them in a form, and `settings_questions` answers with what the user picked. On a host with neither, the same questions come as one text the engine words, with each option numbered.** So does a form that is declined, cancelled or cannot be shown, and a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused or cancelled. The planner shows the text as it is, and the user answers with a number, a label or typed text.
 
 - **Example.** The text reads "1. All activity", and the user answers 1. `settings_answer` stores what the card's first option stores.
 - **Edge case.** The session restarted between the text and the answer. A number is then refused, as tmb no longer knows which option it stood for, and so is a number given to a card. The planner takes the option's label or asks again with `as_text` ([the rule](../architecture/COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none)).

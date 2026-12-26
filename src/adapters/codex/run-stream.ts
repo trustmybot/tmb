@@ -2,8 +2,11 @@
 // output): one JSON event per line. It names no model and no cost. A call a script makes inside Codex's `exec` tool is
 // an item that starts while the `exec` item is open; the rollout counts only the `exec` call. A call of one of
 // Codex's own tools there, such as the command the script runs, is that `exec` call seen again, and is not counted.
+// The usage of `turn.completed` is the whole conversation's, so a resumed one's earlier use is taken off it by the rollout.
 import type { HostRunReading } from "../../engine/index.ts";
 import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamText, toolCountsOf, usageOfTotals } from "../common/index.ts";
+import { rolloutOf } from "./activity.ts";
+import { totalBefore } from "./rollout.ts";
 
 /** The tool whose script may call others. */
 const SCRIPT_TOOL = "exec";
@@ -48,8 +51,12 @@ export class CodexRunReader {
   private answer: string | null = null;
   private first: string | null = null;
   private last: string | null = null;
+  private readonly startedAt: string;
 
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  /** `continues` says that the run goes on with an earlier run's conversation; the reader is then made before the run starts. */
+  constructor(private readonly continues = false, private readonly now: () => Date = () => new Date()) {
+    this.startedAt = now().toISOString();
+  }
 
   read(line: string): boolean {
     const event = streamEventOf(line);
@@ -72,6 +79,10 @@ export class CodexRunReader {
     // Codex also reports a retry as an error, so only a turn that failed, or never ended, makes one the run's.
     if (type === "error" || type === "turn.failed") this.error = messageOf(event.error) ?? messageOf(event.message) ?? this.error;
     return true;
+  }
+
+  hostSessionId(): string | null {
+    return this.threadId;
   }
 
   private ended(status: string, event: JsonObject): void {
@@ -97,7 +108,7 @@ export class CodexRunReader {
   }
 
   end(): HostRunReading {
-    const { usage } = this;
+    const usage = this.ownUsage();
     const completed = this.status === "completed";
     const nested = this.calls.within(this.nested);
     return {
@@ -123,6 +134,14 @@ export class CodexRunReader {
       tools: this.first === null ? null : toolCountsOf(this.calls.all()),
       nestedTools: nested.length === 0 ? null : toolCountsOf(nested),
     };
+  }
+
+  /** What this run used of the conversation's totals; null when they are not known, or what the earlier runs used is not. */
+  private ownUsage(): JsonObject | null {
+    if (!this.continues || this.usage === null) return this.usage;
+    const before = this.threadId === null ? null : totalBefore(rolloutOf(this.threadId), this.startedAt);
+    if (before === null) return null;
+    return Object.fromEntries(Object.entries(this.usage).map(([field, value]) => [field, typeof value === "number" ? Math.max(0, value - streamCount(before[field])) : value]));
   }
 
   /** Codex counts both the cached and the written tokens inside its input, and the reasoning inside its output. */
