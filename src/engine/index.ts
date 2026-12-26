@@ -11,7 +11,7 @@ import type { ActivityProbe, ProjectConnections, TextUnit } from "./session/inde
  * answered as the planner's. A session start answers with the project's state, and the role too
  * unless `texts` says the host takes it apart, from `session-role`, which only reads. Before the
  * main agent's turn, `planner-turn` answers with what changed outside its chat, or nothing. `session-wake`
- * answers with the untold messages between sessions alone, as a request wrote the session's wake file.
+ * answers with the untold messages between sessions alone, once a write to the session's wake file asks for them.
  * `hostSessionId` is the host's own id for the session, when it gives one: a session start opens
  * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63),
  * writing the main agent's own tokens, per model, when the host read them (trustmybot/tmb#254).
@@ -106,7 +106,7 @@ export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
 export { sessionWakeFile } from "./hooks/index.ts";
 export { WAKE_FILE } from "./session/index.ts";
-export { type ListedSession, listSessions, readHostNames, renameSession, type SessionNames, signsOf } from "./session/index.ts";
+export { type ListedSession, listSessions, readHostNames, renameSession, type SessionNames, type SessionWakers, signsOf } from "./session/index.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, routeOutsideChanges, takeOutsideChanges } from "./session/index.ts";
 export { type ConnectionReader, type Connections, type LiveSignal, type ProjectConnections, type RunSigns, runSigns, sessionLiveness } from "./session/index.ts";
 export { PENDING_NEWS_HEADING, PENDING_NEWS_MAX, takePendingNews } from "./session/index.ts";

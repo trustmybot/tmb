@@ -4,7 +4,7 @@ import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
 import { registerHostName, registerInteractiveCommand, registerNewsAtStartOnly, registerRoleCommand } from "../engine/index.ts";
-import type { ActivityProbe, EndedUsage, SessionNames, SplitReader } from "../engine/index.ts";
+import type { ActivityProbe, EndedUsage, SessionNames, SessionWakers, SplitReader } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
 
@@ -42,6 +42,14 @@ export function activityProbeOf(adapters: readonly HostAdapter[]): ActivityProbe
 /** The names a host's open sessions show, asked of that host's adapter; none for a host that cannot list them. */
 export function sessionNamesOf(adapters: readonly HostAdapter[]): SessionNames {
   return (host) => adapters.find((adapter) => adapter.id === host)?.sessionNames?.() ?? new Map();
+}
+
+/** The command each host has to wake an idle session, from that host's adapter; undefined for a host with none. */
+export function sessionWakersOf(adapters: readonly HostAdapter[]): SessionWakers {
+  return (host) => {
+    const adapter = adapters.find(({ id }) => id === host);
+    return adapter?.wakeSession === undefined ? undefined : (hostSessionId) => adapter.wakeSession!(hostSessionId);
+  };
 }
 
 /** The split usage each waiting run and session's host finds for it; a run that names no host is asked of every one of `adapters`. */

@@ -49,7 +49,7 @@ export function sessionMessage(store: Store, actor: Actor, input: unknown, conte
   const acts = messageActs(store, actor, signs, context.sessionNames);
   // Once the act is in the record, so the woken session's hook finds the message.
   const waking = (answer: ActAnswer): ActAnswer => {
-    wakeFor(store, context.projectDir, answer.id, sessionOfActor(actor), signs);
+    wakeFor(store, context.projectDir, answer.id, sessionOfActor(actor), signs, context.sessionWakers);
     return answer;
   };
   const { action, text = "", to = "", message = "", issue_id, thread } = request;
@@ -63,11 +63,11 @@ export function sessionMessage(store: Store, actor: Actor, input: unknown, conte
     case "claim":
       return acts.claim(namedIn(request));
     case "answer":
-      return acts.answer(message, text);
+      return waking(acts.answer(message, text));
     case "hand_over":
       return waking(acts.handOver(namedIn(request), to));
     case "end":
-      return acts.end(message, request.text);
+      return waking(acts.end(message, request.text));
   }
 }
 

@@ -3,7 +3,7 @@
 import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames } from "../session/index.ts";
+import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../session/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
@@ -212,6 +212,8 @@ export class ToolSession {
     private readonly sessionNames?: SessionNames,
     /** The plans of the commands that ask: the command line hands it doctor's. */
     private readonly commandPlans?: CommandPlans,
+    /** The commands that wake a host's idle session: the command line hands it the adapters'. */
+    private readonly sessionWakers?: SessionWakers,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -309,6 +311,7 @@ export class ToolSession {
         activity: this.activity,
         connections: this.connections,
         sessionNames: this.sessionNames,
+        sessionWakers: this.sessionWakers,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
@@ -492,6 +495,8 @@ export async function serveTools(options: {
   connections?: ProjectConnections;
   /** The names a host's sessions show, which the adapters read; none when not given. */
   sessionNames?: SessionNames;
+  /** The commands that wake a host's idle session, which the adapters give; none when not given. */
+  sessionWakers?: SessionWakers;
   /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
   onTmbFiles?: TmbFilesListener;
 }): Promise<void> {
@@ -524,6 +529,7 @@ export async function serveTools(options: {
     options.connections,
     options.sessionNames,
     options.commandPlans,
+    options.sessionWakers,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));

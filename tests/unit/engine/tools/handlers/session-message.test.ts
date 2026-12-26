@@ -113,12 +113,86 @@ describe("waking an idle session", () => {
     expect(woken()).toEqual([]);
   });
 
-  test("a notice, a claim, an answer, an end and a list wake nobody", () => {
-    const { id } = act("one", { action: "request", text: "Run the tests", to: idOf("two") });
-    woken();
-    const notice = act("one", { action: "notice", text: "Hold merges" });
+  test("the final outcome of a request wakes its sender once; a claim, a later answer and a withdrawal wake nobody", () => {
+    const sent = () => {
+      const { id } = act("one", { action: "request", text: "Run the tests", to: idOf("two") });
+      expect(woken()).toEqual(["two"]);
+      return id;
+    };
+    const [completed, declined, failed, withdrawn] = [sent(), sent(), sent(), sent()];
+    for (const message of [completed, failed]) act("two", { action: "claim", message });
+    expect(woken()).toEqual([]);
+    for (const last of [{ action: "answer", message: completed, text: "Green" }, { action: "end", message: declined, text: "Busy" }, { action: "end", message: failed, text: "No disk" }]) {
+      act("two", last);
+      expect(woken()).toEqual(["one"]);
+    }
+    act("two", { action: "answer", message: completed, text: "Still green" });
+    act("one", { action: "answer", message: completed, text: "Thanks" });
+    act("one", { action: "end", message: withdrawn, text: "Not needed" });
+    expect(woken()).toEqual([]);
+  });
+
+  test("an answer by a session that does not hold the request wakes nobody", () => {
+    const { id } = act("one", { action: "request", text: "Who can help?" });
     act("two", { action: "claim", message: id });
-    act("two", { action: "answer", message: id, text: "Green" });
+    woken();
+    act("three", { action: "answer", message: id, text: "Try the logs" });
+    expect(woken()).toEqual([]);
+  });
+
+  describe("by its host's command", () => {
+    let started: [string, string][];
+    const wakers = (host: string) => (host === "host-b" ? (hostSessionId: string) => void started.push([host, hostSessionId]) : undefined);
+    const inHostB = (hostSessionId: string): Actor => ({ ...PLANNER, session: store.openSession({ host: "host-b", hostSessionId, role: "planner" }) }) as Actor;
+    const session = (actor: Actor) => (actor as { session: string }).session;
+    const send = (actor: Actor, input: Record<string, unknown>, open: readonly string[] = ["b-1"]) =>
+      call(actor, input, {
+        sessionWakers: wakers,
+        connections: () => ({ sessions: [...NAMES.map((id) => ({ host: "host-a", hostSessionId: id })), ...open.map((id) => ({ host: "host-b", hostSessionId: id }))], unnamed: false, namingHosts: ["host-a", "host-b"] }),
+      }) as { id: string };
+    beforeEach(() => {
+      started = [];
+      setSystemTime(new Date(Date.now() - HOUR_MS));
+      actors.b = inHostB("b-1");
+      setSystemTime();
+    });
+
+    test("a request, a hand-over and a final outcome each start it for the session's own id, and one to all picks among both hosts", () => {
+      const b = actors.b!;
+      const first = send(actors.one!, { action: "request", text: "Run the tests", to: session(b) });
+      expect(started.splice(0)).toEqual([["host-b", "b-1"]]);
+      send(b, { action: "end", message: first.id, text: "Busy" });
+      expect([started, woken()]).toEqual([[], ["one"]]);
+      const second = send(b, { action: "request", text: "Review", to: idOf("two") });
+      send(actors.two!, { action: "claim", message: second.id });
+      send(actors.two!, { action: "answer", message: second.id, text: "Fine" });
+      expect(started.splice(0)).toEqual([["host-b", "b-1"]]);
+      const third = send(actors.one!, { action: "request", text: "Look", to: idOf("two") });
+      send(actors.two!, { action: "hand_over", message: third.id, to: session(b) });
+      expect(started.splice(0)).toEqual([["host-b", "b-1"]]);
+    });
+
+    test("a request to all starts it for the session active last", () => {
+      send(actors.one!, { action: "request", text: "Who can help?" });
+      expect([started, woken()]).toEqual([[["host-b", "b-1"]], []]);
+    });
+
+    test("a closed session, one told of the message already and one whose id is no plain name start nothing", () => {
+      const to = session(actors.b!);
+      send(actors.one!, { action: "request", text: "Run the tests", to }, []);
+      for (const id of ["-b", "../b", "b c"]) send(actors.one!, { action: "request", text: "Run the tests", to: session(inHostB(id)) }, [id]);
+      // The session's own turn tells it of the message while tmb looks which sessions are open.
+      const connections = () => {
+        store.deliveries.markTold(to, store.deliveries.untold(to).map(({ eventId }) => eventId));
+        return { sessions: [{ host: "host-b", hostSessionId: "b-1" }], unnamed: false, namingHosts: ["host-a", "host-b"] };
+      };
+      call(actors.one!, { action: "request", text: "Run the tests", to }, { sessionWakers: wakers, connections });
+      expect(started).toEqual([]);
+    });
+  });
+
+  test("a notice, its end and a list wake nobody", () => {
+    const notice = act("one", { action: "notice", text: "Hold merges" });
     act("one", { action: "end", message: notice.id });
     act("one", { action: "list" });
     expect(woken()).toEqual([]);

@@ -2,7 +2,7 @@
 
 How a change on GitHub reaches the right planner session, and how planner sessions send each other notices and requests. This page holds every case of flows 7.1, 7.2 and 7.3 in [FLOWS.md](FLOWS.md). Who decides, and by which rules, is in [COMMUNICATION.md](../architecture/COMMUNICATION.md).
 
-All three flows are built. Only a request wakes an idle session. That is built on Claude Code, and tried only in throwaway sessions that another program drives, not yet in the interactive terminal or the desktop app. **Planned (trustmybot/tmb#1146):** waking one on Codex and Antigravity.
+All three flows are built. Only a request, and its final outcome for the session that sent it, wake an idle session. That is built on Claude Code and Codex. On Claude Code it is tried only in throwaway sessions that another program drives, not yet in the interactive terminal or the desktop app. On Codex it is tried with the session open in the desktop app, not yet in the terminal program or with every Codex program closed, where the line that wakes it waits. **Planned (trustmybot/tmb#1146):** waking one on Antigravity.
 
 ```mermaid
 flowchart LR
@@ -94,8 +94,9 @@ stateDiagram-v2
 - **Example 1.** A planner on Claude Code asks the session "Schema" on Codex for a review. That session reads it at its next turn, claims it and answers.
 - **Example 2.** A request to everyone. Two sessions claim it at once, one wins, and the other is told who has it.
 - **Example 3.** The session that claimed a request was closed halfway. Another session sees that its holder is gone, takes the claim over and reads the thread before it goes on.
-- **Example 4.** The named session is idle on Claude Code. The request [wakes it](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered): it starts a turn with the request in it.
+- **Example 4.** The named session is idle on Claude Code or Codex. The request [wakes it](../architecture/COMMUNICATION.md#7-a-message-is-saved-first-then-delivered): it starts a turn with the request in it.
 - **Example 5.** A request to everyone while all are idle wakes the one active last. While another open session is at work, it wakes none.
+- **Example 6.** The request is completed, declined or given up while its sender is idle. That wakes the sender once, with the answer or the reason. A claim, a later answer and a withdrawal wake nobody.
 - **Edge case 1.** The named session is idle on a host tmb cannot wake. The request waits for its next turn, and the sender sees that it is unread and may ask someone else.
 - **Edge case 2.** The named session is closed. The sender is told at once, and the request waits as a change does in flow 7.1.
 - **Edge case 3.** The request asks for something only the user may approve. The receiver asks the user: the sender's word is [no approval](../architecture/COMMUNICATION.md#9-a-message-gives-no-permission).

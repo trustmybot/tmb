@@ -2,7 +2,7 @@
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
 import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
-import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames } from "../../session/index.ts";
+import type { ActivityProbe, CommandPlans, ProjectConnections, QuestionUi, SessionNames, SessionWakers } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { LocalModelsFinder, LocalSession, ModelAdvice } from "../../team/index.ts";
 import type { RemoteListsReader } from "../../workspace/index.ts";
@@ -33,6 +33,7 @@ export type ShownQuestions = Map<string, { asText: boolean; numbered: Map<string
 /** `activity` says when a host's agent last did something, given by the entry point from the adapters; without it no host can tell. */
 /** `connections` names the sessions whose tool servers run, given by the entry point; without it recent activity tells which are open. */
 /** `sessionNames` gives the names a host's sessions show, from the adapters; without it no session has one from there. */
+/** `sessionWakers` gives a host's command that wakes an idle session, from the adapters; without it only a session whose host watches a wake file is woken. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostFamily` is the family of the host's own models, such as Claude, given by the entry point from the host's adapter; without it an entry whose agent's model is not known names no family. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
@@ -71,6 +72,7 @@ export type OperationContext = {
   activity?: ActivityProbe;
   connections?: ProjectConnections;
   sessionNames?: SessionNames;
+  sessionWakers?: SessionWakers;
   toolCatalog?: ToolCatalog;
 };
 
