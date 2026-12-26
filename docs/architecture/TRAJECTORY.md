@@ -950,11 +950,16 @@ What holds for tmb's own figure, whichever its source:
 | `provider` | The vendor whose rows price it |
 |---|---|
 | `anthropic`, `firstParty` | `anthropic` |
+| `cerebras` | `cerebras` |
+| `deepinfra` | `deepinfra` |
 | `deepseek` | `deepseek` |
+| `fireworks`, `fireworks-ai` | `fireworks` |
 | `google`, `gemini` | `google` |
+| `groq` | `groq` |
 | `minimax` | `minimax` |
 | `openai` | `openai` |
 | `openrouter` | `openrouter` |
+| `together`, `togetherai` | `together` |
 | `xai` | `xai` |
 | `zai` | `zai` |
 | Any other word, such as a cloud or a name the user configured | None: `no_price` |

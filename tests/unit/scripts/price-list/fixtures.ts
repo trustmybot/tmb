@@ -570,15 +570,173 @@ export const MINIMAX_PRICING = `# Pricing Overview
 | MiniMax-H3-Context-IR | \\$0.90 | \\$3.60 |
 `;
 
+export const FIREWORKS_PRICING = `# Serverless pricing
+
+## Text and vision models
+
+In each **Standard**, **Priority**, or **Spot** cell, prices are **input / cached input / output** (USD per 1M tokens), in that order.
+
+| Model | Standard | Priority | Spot |
+| - | - | - | - |
+| [Kimi K3](https://app.fireworks.ai/models/fireworks/kimi-k3) | \\$3.00 / \\$0.30 / \\$15.00 | \\$3.75 / \\$0.375 / \\$18.75 | \\$1.50 / \\$0.15 / \\$7.50 |
+| [Kimi K3 Fast](https://app.fireworks.ai/models/fireworks/kimi-k3) | \\$4.50 / \\$0.45 / \\$22.50 | — | — |
+| [Kimi K3 (US)](https://app.fireworks.ai/models/fireworks/kimi-k3) | \\$4.50 / \\$0.45 / \\$22.50 | \\$5.625 / \\$0.5625 / \\$28.125 | \\$2.25 / \\$0.225 / \\$11.25 |
+| [GLM 5.3 Flash](https://app.fireworks.ai/models/fireworks/glm-5p3-flash) | \\$0.15 / \\$0.03 / \\$0.50 | \\$0.1875 / \\$0.0375 / \\$0.625 | \\$0.075 / \\$0.015 / \\$0.25 |
+| [GLM 5.3 Flash Flex](https://app.fireworks.ai/models/fireworks/glm-5p3-flash) | \\$0.075 / \\$0.015 / \\$0.25 | — | \\$0.0375 / \\$0.0075 / \\$0.125 |
+| [GLM 5.3 Flash Ultra-fast (Preview)](https://app.fireworks.ai/models/fireworks/glm-5p3-flash) | \\$0.375 / \\$0.075 / \\$1.25 | — | — |
+| [DeepSeek V4.1 Flash 1214 Ultra-fast (Preview)](https://app.fireworks.ai/models/fireworks/deepseek-v4p1-flash-1214) | \\$0.375 / \\$0.0075 / \\$1.50 | — | — |
+
+## Decision models
+
+| Model | Standard | Priority |
+| - | - | - |
+| [Rune 26B-A4B](https://app.fireworks.ai/models/fireworks/rune) | \\$0.042 / \\$0.0084 / \\$0.00 | — |
+`;
+
+/** As archived on 2026-08-19: no Spot column, US without parentheses, and another US price. */
+export const FIREWORKS_PRICING_AUGUST = `# Serverless pricing
+
+## Text and vision models
+
+| Model                                                             | Standard                  | Priority                      |
+| ----------------------------------------------------------------- | ------------------------- | ----------------------------- |
+| [Kimi K3](https://app.fireworks.ai/models/fireworks/kimi-k3)      | \\$3.00 / \\$0.30 / \\$15.00 | \\$3.75 / \\$0.375 / \\$18.75    |
+| [Kimi K3 Fast](https://app.fireworks.ai/models/fireworks/kimi-k3) | \\$4.50 / \\$0.45 / \\$22.50 | —                             |
+| [Kimi K3 US](https://app.fireworks.ai/models/fireworks/kimi-k3)   | \\$3.30 / \\$0.33 / \\$16.50 | \\$4.125 / \\$0.4125 / \\$20.625 |
+`;
+
+export const FIREWORKS_MODES = `# Serverless modes
+
+| Model | \`model\` ID |
+| - | - |
+| Kimi K3 Fast | \`accounts/fireworks/routers/kimi-k3-fast\` |
+| GLM 5.3 Flash (Preview) | \`accounts/fireworks/routers/glm-5p3-flash-ultrafast\` |
+| GLM 5.3 Flash Flex | \`accounts/fireworks/routers/glm-5p3-flash-flex\` |
+`;
+
+export const FIREWORKS_US = `# US-only Serverless
+
+| Model | \`model\` ID |
+| - | - |
+| Kimi K3 | \`accounts/fireworks/routers/kimi-k3-us\` |
+`;
+
+export const TOGETHER_MODELS = `# Available models
+
+## Chat models
+
+| Organization | Model name | API model string | Context length | Input pricing (per 1M tokens) | Cached input pricing (per 1M tokens) | Output pricing (per 1M tokens) | Quantization | Function calling | Structured outputs |
+| :- | :- | :- | :- | :- | :- | :- | :- | :- | :- |
+| DeepSeek | DeepSeek V4.1 Flash 1017 | deepseek-ai/DeepSeek-V4.1-Flash-1017 | 1000000 | \\$0.30 | \\$0.006 | \\$1.20 | FP8 | Yes | Yes |
+| DeepSeek | DeepSeek V4.1 Flash 1017 Fast | deepseek-ai/DeepSeek-V4.1-Flash-1017-fast | 1000000 | \\$0.60 | \\$0.012 | \\$2.40 | FP8 | Yes | Yes |
+| Prism ML | Ternary Bonsai 27B | Prism-ML/Ternary-Bonsai-27B | 262144 | Free | - | Free | - | Yes | Yes |
+| Qwen | Qwen3.5 9B | Qwen/Qwen3.5-9B | 262144 | \\$0.17 | - | \\$0.25 | FP8 | Yes | Yes |
+
+## US-only inference
+
+| Model | Input | Cached input | Output |
+| :- | -: | -: | -: |
+| DeepSeek V4.1 Flash 1017 (US-only) | \\$0.375 | \\$0.0075 | \\$1.50 |
+
+## Vision models
+
+| Organization | Model name | API model string | Context length | Input pricing (per 1M tokens) | Output pricing (per 1M tokens) |
+| :- | :- | :- | :- | :- | :- |
+| Qwen | Qwen3.5 9B | Qwen/Qwen3.5-9B | 262144 | \\$0.17 | \\$0.25 |
+| StepFun | StepFun Step 5 | stepfun-ai/Step-5 | 1048576 | \\$1.00 | \\$2.70 |
+`;
+
+const GROQ_HEADER = `| MODEL ID | SPEED (T/SEC) | PRICE PER 1M TOKENS | RATE LIMITS (DEVELOPER PLAN) | CONTEXT WINDOW (TOKENS) | MAX COMPLETION TOKENS | MAX FILE SIZE |
+| -------- | ------------- | ------------------- | ---------------------------- | ----------------------- | --------------------- | ------------- |`;
+export const GROQ_MODELS = `# Supported Models
+
+## [Production Models](#production-models)
+
+${GROQ_HEADER}
+| [![Meta](https://console.groq.com/_next/image?url=%2FMeta_logo.png&w=48&q=75)Llama 3.1 8B](/docs/model/llama-3.1-8b-instant)Enterprisellama-3.1-8b-instant | 560 | ContactSales | ContactSales | 131,072 | 131,072 | \\- |
+| [![OpenAI](https://console.groq.com/_next/static/media/openailogo.523c87a0.svg)GPT OSS 120B](/docs/model/openai/gpt-oss-120b)openai/gpt-oss-120b | 500 | $0.33 input$0.71 output | 250K TPM1K RPM | 131,072 | 65,536 | \\- |
+| [![OpenAI](https://console.groq.com/_next/static/media/openailogo.523c87a0.svg)Whisper](/docs/model/whisper-large-v3)whisper-large-v3 | \\- | $0.111 per hour | 200K ASH300 RPM | \\- | \\- | 100 MB |
+
+## [Preview Models](#preview-models)
+
+${GROQ_HEADER}
+| [![Canopy Labs](https://console.groq.com/_next/image?url=%2Fcanopylabs.png&w=48&q=75)Canopy Labs Orpheus V1 English](/docs/model/canopylabs/orpheus-v1-english)canopylabs/orpheus-v1-english | \\- | $22.00 per 1M characters | 50K TPM250 RPM | 4,000 | 50,000 | \\- |
+| [![Alibaba Cloud](https://console.groq.com/_next/image?url=%2Fqwen_logo.png&w=48&q=75)Qwen/Qwen3.8-27B](/docs/model/qwen/qwen3.8-27b)qwen/qwen3.8-27b | 450 | $0.80 input$4.00 output | 250K TPM1K RPM | 131,072 | 16,384 | 20 MB |
+`;
+
+export const CEREBRAS_CATALOG = `# Model Catalog
+
+## Available Models
+
+| Model Name | Model ID | Parameters | Context (free / paid) | Speed (tokens/s) |
+| :- | :- | :- | :- | :- |
+| [Inkling 2 Small](https://inference-docs.cerebras.ai/models/inkling-2-small.md) **Preview** | \`inkling-2-small\` | 594 billion (17 billion active) | 64K / 262K | \\~1,500 |
+| [OpenAI GPT OSS](https://inference-docs.cerebras.ai/models/openai-oss.md) | \`gpt-oss-120b\` | 120 billion | 65k / 131k | \\~3000 |
+`;
+
+export const cerebrasModel = (id: string, input: string, output: string): string => `# A model
+
+Model ID
+
+\`${id}\`
+
+[Try in Playground](https://cloud.cerebras.ai)
+
+### Pricing
+
+per million tokens
+
+Input
+
+\\$${input}
+
+Output
+
+\\$${output}
+
+Developer pricing. For volume discounts and enterprise features, see our
+[pricing page](https://www.cerebras.ai/pricing)
+.
+`;
+
+/** One entry of DeepInfra's list; its price fields are null unless given. */
+export const deepInfraModel = (model_name: string, pricing: Record<string, unknown>, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  model_name,
+  type: "text-generation",
+  deprecated: null,
+  pricing: {
+    type: "tokens", discount: null, discount_ends_at: null, short: null, full: null, table: null, rate_per_input_token_cached: null, rate_per_input_token_cache_write: null,
+    rate_per_service_tier_priority: null, rate_per_service_tier_flex: null, service_tier_flex_prices: null, rate_per_explicit_cache_write_token: null, explicit_cache_granularity_tokens: null, ...pricing,
+  },
+  ...over,
+});
+export const DEEPINFRA_MODELS = JSON.stringify([
+  deepInfraModel("zai-org/GLM-5.2", { cents_per_input_token: 5.625e-5, cents_per_output_token: 0.00018, rate_per_input_token_cached: 0.18666667, rate_per_service_tier_priority: 1.5, rate_per_service_tier_flex: 0.8, rate_per_explicit_cache_write_token: { "5m": 1.25, "1h": 2.0 }, explicit_cache_granularity_tokens: 1024 }),
+  deepInfraModel("moonshotai/Kimi-K3.1-Pro", { discount: 0.05, cents_per_input_token: 0.0002, cents_per_output_token: 0.001, rate_per_input_token_cached: 0.1, rate_per_service_tier_priority: 1.5, rate_per_service_tier_flex: 1.0 }),
+  deepInfraModel("Qwen/Qwen3.7-Max", { short: "$2.50 in $7.50 out $0.50 cached / 1M tokens", full: "$2.50 in $7.50 out $0.50 cached <= 32K, $5.0 in $15 out $1.0 cached <= 128K", cents_per_input_token: 0.00025, cents_per_output_token: 0.00075 }),
+  deepInfraModel("microsoft/phi-4", { cents_per_input_token: 7e-6, cents_per_output_token: 1.4e-5 }, { deprecated: 1798754061 }),
+  deepInfraModel("Qwen/Qwen3-Max", { cents_per_input_token: 0.00012, cents_per_output_token: 0.0006 }, { deprecated: 1791590400 }),
+  { model_name: "BAAI/bge-m3", type: "embeddings", deprecated: null, pricing: { type: "input_tokens", cents_per_input_token: 1e-6 } },
+]);
+
 /** Every page the daily read asks for, by address. */
 export const SAVED_PAGES: Record<string, string> = {
   "https://platform.claude.com/docs/en/about-claude/pricing.md": ANTHROPIC_PRICING,
   "https://platform.claude.com/docs/en/about-claude/model-deprecations.md": ANTHROPIC_DEPRECATIONS,
+  "https://inference-docs.cerebras.ai/models/overview.md": CEREBRAS_CATALOG,
+  "https://inference-docs.cerebras.ai/models/inkling-2-small.md": cerebrasModel("inkling-2-small", "0.19", "1.50"),
+  "https://inference-docs.cerebras.ai/models/openai-oss.md": cerebrasModel("gpt-oss-120b", "0.35", "0.75"),
+  "https://api.deepinfra.com/models/list": DEEPINFRA_MODELS,
   "https://api-docs.deepseek.com/quick_start/pricing.md": DEEPSEEK_PRICING,
+  "https://docs.fireworks.ai/serverless/pricing.md": FIREWORKS_PRICING,
+  "https://docs.fireworks.ai/serverless/serverless-modes.md": FIREWORKS_MODES,
+  "https://docs.fireworks.ai/serverless/us-only-serverless.md": FIREWORKS_US,
   "https://aistudio.google.com/docs/pricing.md": GOOGLE_PRICING,
+  "https://console.groq.com/docs/models.md": GROQ_MODELS,
   "https://platform.minimax.io/docs/pricing/overview.md": MINIMAX_PRICING,
   "https://developers.openai.com/api/docs/pricing.md": OPENAI_PRICING,
   "https://openrouter.ai/api/v1/models": OPENROUTER_MODELS,
+  "https://docs.together.ai/docs/serverless/models.md": TOGETHER_MODELS,
   "https://docs.x.ai/developers/pricing.md": XAI_PRICING,
   "https://docs.z.ai/guides/overview/pricing.md": ZAI_PRICING,
   "https://docs.z.ai/api-reference/llm/chat-completion.md": ZAI_REFERENCE,

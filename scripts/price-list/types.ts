@@ -4,7 +4,7 @@ import type { Vendor } from "./vendors.ts";
 export type { Vendor };
 export const KINDS = ["input", "output", "cache_read", "cache_write"] as const;
 export const TTLS = ["5m", "30m", "1h", "12h"] as const;
-export const TIERS = ["standard", "fast", "ultrafast", "batch", "flex", "priority", "contributor", "off_peak", "peak"] as const;
+export const TIERS = ["standard", "fast", "ultrafast", "batch", "flex", "priority", "spot", "contributor", "off_peak", "peak"] as const;
 export const BASES = ["published", "first_seen"] as const;
 
 /** The conditions of a price: with the vendor and the currency, what makes two rows the same price. */

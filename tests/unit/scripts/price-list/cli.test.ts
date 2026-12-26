@@ -6,6 +6,7 @@ import { main, parseArgs, type Io } from "../../../../scripts/price-list/index.t
 import { parseFile } from "../../../../scripts/price-list/file.ts";
 import { SOURCE_NAMES } from "../../../../scripts/price-list/sources.ts";
 import { VENDORS, VENDOR_SOURCES } from "../../../../scripts/price-list/vendors.ts";
+import { DEEPINFRA_MODELS, FIREWORKS_PRICING, GROQ_MODELS, TOGETHER_MODELS, cerebrasModel } from "./fixtures.ts";
 import { ANTHROPIC_PRICING, DEEPSEEK_PRICING, ECB_FEED, GOOGLE_PRICING, MINIMAX_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, SAVED_PAGES, XAI_PRICING, ZAI_PRICING } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -329,6 +330,11 @@ describe("one price that jumps on another vendor's page", () => {
     ["openai", "https://developers.openai.com/api/docs/pricing.md", OPENAI_PRICING, OPENAI_PRICING.replace("| gpt-4.1 | $2.00 |", "| gpt-4.1 | $25.00 |")],
     ["google", "https://aistudio.google.com/docs/pricing.md", GOOGLE_PRICING, GOOGLE_PRICING.replace("$1.50 starting January 1, 2027.", "$15.00 starting January 1, 2027.")],
     ["deepseek", "https://api-docs.deepseek.com/quick_start/pricing.md", DEEPSEEK_PRICING, DEEPSEEK_PRICING.replace("OFF-PEAK | $0.6 | $1.98", "OFF-PEAK | $0.6 | $19.98")],
+    ["cerebras", "https://inference-docs.cerebras.ai/models/openai-oss.md", cerebrasModel("gpt-oss-120b", "0.35", "0.75"), cerebrasModel("gpt-oss-120b", "3.85", "0.75")],
+    ["deepinfra", "https://api.deepinfra.com/models/list", DEEPINFRA_MODELS, DEEPINFRA_MODELS.replace("0.00018", "0.0018001")],
+    ["fireworks", "https://docs.fireworks.ai/serverless/pricing.md", FIREWORKS_PRICING, FIREWORKS_PRICING.replace("\\$3.00 /", "\\$33.00 /")],
+    ["groq", "https://console.groq.com/docs/models.md", GROQ_MODELS, GROQ_MODELS.replace("$0.33 input", "$3.63 input")],
+    ["together", "https://docs.together.ai/docs/serverless/models.md", TOGETHER_MODELS, TOGETHER_MODELS.replace("\\$0.006", "\\$0.066")],
     ["minimax", "https://platform.minimax.io/docs/pricing/overview.md", MINIMAX_PRICING, MINIMAX_PRICING.replace("$0.80", "$8.80")],
     ["xai", "https://docs.x.ai/developers/pricing.md", XAI_PRICING, XAI_PRICING.replace("| 500k | $2.00 |", "| 500k | $22.00 |")],
     ["zai", "https://docs.z.ai/guides/overview/pricing.md", ZAI_PRICING, ZAI_PRICING.replace("$1.4 ", "$14.4 ")],

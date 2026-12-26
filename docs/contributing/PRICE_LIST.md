@@ -54,7 +54,7 @@ A price row. The fields marked key identify the price:
 | `model` | yes | The model's exact id at that vendor |
 | `kind` | yes | `input`, `output`, `cache_read` or `cache_write` |
 | `cache_ttl` | yes | A cache write's lifetime: `5m`, `30m`, `1h` or `12h`; `null` for the other kinds, or when the vendor states none |
-| `tier` | yes | The speed or service tier: `standard`, `fast`, `ultrafast`, `batch`, `flex`, `priority` or `contributor`. A vendor whose price depends on the time of day has `off_peak` and `peak` in place of `standard` |
+| `tier` | yes | The speed or service tier: `standard`, `fast`, `ultrafast`, `batch`, `flex`, `priority`, `spot` or `contributor`. A vendor whose price depends on the time of day has `off_peak` and `peak` in place of `standard` |
 | `prompt_over`, `prompt_up_to` | yes | The prompt sizes it holds for, in tokens; `null` where there is no limit |
 | `region` | yes | `us` for US-only inference; `null` for the vendor's default |
 | `currency` | yes | The currency the vendor prices in |
@@ -73,11 +73,16 @@ A published date without a time starts at 00:00 UTC.
 | Source | Name | Read from |
 |---|---|---|
 | Anthropic | `anthropic` | [Pricing](https://platform.claude.com/docs/en/about-claude/pricing.md), and the exact ids from [model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations.md) |
+| Cerebras | `cerebras` | [Model catalog](https://inference-docs.cerebras.ai/models/overview.md), and the page of each model it lists |
+| DeepInfra | `deepinfra` | [Models API](https://api.deepinfra.com/models/list) |
 | DeepSeek | `deepseek` | [Models & Pricing](https://api-docs.deepseek.com/quick_start/pricing.md) |
+| Fireworks | `fireworks` | [Serverless pricing](https://docs.fireworks.ai/serverless/pricing.md), and the ids of its variants from [serverless modes](https://docs.fireworks.ai/serverless/serverless-modes.md) and [US-only serverless](https://docs.fireworks.ai/serverless/us-only-serverless.md) |
 | Google | `google` | [Gemini Developer API pricing](https://aistudio.google.com/docs/pricing.md) |
+| Groq | `groq` | [Supported models](https://console.groq.com/docs/models.md) |
 | MiniMax | `minimax` | [Pricing overview](https://platform.minimax.io/docs/pricing/overview.md) |
 | OpenAI | `openai` | [Pricing](https://developers.openai.com/api/docs/pricing.md) |
 | OpenRouter | `openrouter` | [Models API](https://openrouter.ai/api/v1/models) |
+| Together | `together` | [Available models](https://docs.together.ai/docs/serverless/models.md) |
 | xAI | `xai` | [Pricing](https://docs.x.ai/developers/pricing.md) |
 | Z.ai | `zai` | [Pricing](https://docs.z.ai/guides/overview/pricing.md), and the exact ids from the [API reference](https://docs.z.ai/api-reference/llm/chat-completion.md) |
 | Exchange rates | `ecb` | [The European Central Bank's reference rates](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) |
@@ -88,13 +93,23 @@ A published date without a time starts at 00:00 UTC.
 
 ## 6. An earlier start, from archived pages
 
-**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the pages of Anthropic, Google, OpenAI and OpenRouter in [section 5](#5-the-daily-job) since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
+**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the pages of Anthropic, Fireworks, Google, OpenAI, OpenRouter and Together in [section 5](#5-the-daily-job) since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
 
 From the newest copy back, it stops at the first one that shows another amount or lacks the price. The row starts at the oldest copy that agreed.
 
 Anthropic's [HTML pricing page](https://platform.claude.com/docs/en/about-claude/pricing) is archived more often than its markdown page, so its copies are read too, up to one an hour, where they can take a price further back. Its first table shows standard prices only: a price it does not list is no evidence either way.
 
 Google's page was at [another address](https://ai.google.dev/gemini-api/docs/pricing.md.txt) before, so the copies of that one are read too. The copies of both count as one series, by time.
+
+Of the hosts of open models, two have copies since January 1, 2026 that the job can read:
+
+| Host | Archived copies |
+|---|---|
+| Fireworks | Read, from August 2026. The copy of May has a layout the reader refuses. The ids of its Fast, Ultra-fast, Flex and US rows are today's |
+| Together | Read, from May 2026 |
+| Groq | Not read. Only its HTML page is archived, and the job reads the markdown one |
+| Cerebras | Not read. Neither its catalog nor its models' markdown pages are archived |
+| DeepInfra | Not read. Its models API is not archived |
 
 - **Example.** Copies of December 1, 6 and 11 all list $4. One row is added, valid from the copy of December 1.
 - **Edge case 1.** The copy of December 1 lists $5 instead. The row starts at the copy of December 6.
@@ -131,6 +146,11 @@ Google's page was at [another address](https://ai.google.dev/gemini-api/docs/pri
 - The hours of DeepSeek's `peak` and `off_peak`: they leave out Chinese public holidays. [TRAJECTORY.md](../architecture/TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) says what a run's amount is then.
 - DeepSeek's old model names, when its page does not say in the known form which model's prices they have.
 - xAI's batch, priority and US prices, which its page gives as multipliers, and Grok 4.7 Fast, which its public API does not serve.
+- At Fireworks, Flex and Spot at once, which a row cannot state; a Fast, Ultra-fast, Flex or US row whose id its pages do not list, such as DeepSeek V4.1 Flash 1214 Ultra-fast; and the models it prices by size only, its decision model and its LoRA adapters.
+- Together's US-only prices: their table names no ids.
+- Cached input at Groq and Cerebras: the pages read do not give its price.
+- A Groq model whose price is on request.
+- A DeepInfra model whose prices depend on the prompt size, which its models API gives only as a sentence, and one past its deprecation date.
 - A Z.ai model whose name in lower case is not an id in the API reference.
 - Another maker's model that MiniMax resells: its page does not say the id its API takes.
 

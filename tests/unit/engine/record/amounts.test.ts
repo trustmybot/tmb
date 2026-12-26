@@ -208,6 +208,18 @@ describe("the vendor that served the model", () => {
     }
   });
 
+  test("of a host of open models prices with its own rows alone, by each word a coding tool has for it", () => {
+    const words: [string, string][] = [["cerebras", "cerebras"], ["deepinfra", "deepinfra"], ["fireworks", "fireworks"], ["fireworks-ai", "fireworks"], ["groq", "groq"], ["together", "together"], ["togetherai", "together"]];
+    const rows = [...new Set(words.map(([, vendor]) => vendor))].map((vendor, i) => row(i + 1, "input", i + 1, { vendor }));
+    for (const [word, vendor] of words) {
+      const { id, amount } = rows.find((r) => r.vendor === vendor)!;
+      for (const spelled of [word, word.toUpperCase()]) expect(amountAt("a", spelled, rows)).toEqual(priced(line(amount!, [id])));
+      expect(amountAt("a", word, rows.filter((r) => r.vendor !== vendor))).toEqual(none("a"));
+      expect(amountAt("a", "openrouter", rows)).toEqual(none("a"));
+    }
+    expect(amountAt("a", null, rows)).toEqual(none("a"));
+  });
+
   test("with no row for the model, or not known, is never replaced by another vendor", () => {
     expect(amountAt("a", "openai", [own[0]!])).toEqual(none("a"));
     for (const provider of ["bedrock", "my-proxy", "constructor", ""]) expect(amountAt("a", provider, [own[0]!])).toEqual(none("a"));

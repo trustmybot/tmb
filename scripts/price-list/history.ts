@@ -55,12 +55,30 @@ function copyReader(vendor: Vendor, idPages: readonly Copy[], io: HistoryIo): Re
     if (idPages.length > 0) return textOf(idPages.reduce((a, b) => (distance(b) < distance(a) ? b : a)));
     return (currentIds ??= await io.fetchText(DEPRECATIONS_URL));
   };
+  const currentPages = new Map<string, Promise<string>>();
+  /** A page that only gives ids, as it is today. */
+  const currentPage = (url: string): Promise<string> => {
+    const page = currentPages.get(url) ?? io.fetchText(url);
+    currentPages.set(url, page);
+    return page;
+  };
   return async (copy) => {
     const pages = new Map([[sourceUrl(vendor), await textOf(copy)]]);
     if (vendor === "anthropic") pages.set(DEPRECATIONS_URL, await idsFor(copy));
+    let missingPage: Error | null = null;
+    const pageOf = async (url: string): Promise<string> => {
+      try {
+        return pages.get(url) ?? (await currentPage(url));
+      } catch (e) {
+        missingPage = e as Error;
+        throw e;
+      }
+    };
     try {
-      return await readVendor(vendor, async (url) => pages.get(url)!);
+      return await readVendor(vendor, pageOf);
     } catch (e) {
+      // Without an id page nothing is known about the copy, so the walk must not go past it.
+      if (missingPage) throw missingPage;
       throw new UnreadableCopy((e as Error).message);
     }
   };

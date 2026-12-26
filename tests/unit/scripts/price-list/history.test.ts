@@ -8,6 +8,7 @@ import { UnreadableCopy, fetchArchived } from "../../../../scripts/price-list/ar
 import { parseFile } from "../../../../scripts/price-list/file.ts";
 import { main, type Io } from "../../../../scripts/price-list/index.ts";
 import type { Row } from "../../../../scripts/price-list/types.ts";
+import { FIREWORKS_PRICING_AUGUST, TOGETHER_MODELS } from "./fixtures.ts";
 import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, SAVED_PAGES } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -265,6 +266,44 @@ describe("--history-since", () => {
       const argon = (tier: string) => added.filter((r) => r.model === "gemini-4-argon" && r.kind === "input" && r.tier === tier).map((r) => [r.amount, r.valid_from]);
       expect(argon("standard")).toEqual([[4, "2026-12-05T00:00:00.000Z"]]);
       expect(argon("batch")).toEqual([[1, "2026-10-27T00:00:00.000Z"]]);
+    });
+  });
+
+  describe("Fireworks and Together", () => {
+    const FIREWORKS = "https://docs.fireworks.ai/serverless/pricing.md";
+    const MODES = "https://docs.fireworks.ai/serverless/serverless-modes.md";
+    const TOGETHER = "https://docs.together.ai/docs/serverless/models.md";
+    const starts = (rows: Row[], model: string) => rows.filter((r) => r.model === model && r.kind === "input").map((r) => [r.tier, r.region, r.amount, r.valid_from]);
+
+    test("Fireworks' prices start at an older copy, with today's ids for its Fast rows; the US price that changed does not", async () => {
+      await firstRead();
+      const { added, code } = await backfill({ [FIREWORKS]: { "20260819153344": FIREWORKS_PRICING_AUGUST } }, "2026-01-01");
+      const august = "2026-08-19T15:33:44.000Z";
+      expect(code).toBe(0);
+      expect(starts(added, "accounts/fireworks/models/kimi-k3")).toEqual([["standard", null, 3, august], ["priority", null, 3.75, august]]);
+      expect(starts(added, "accounts/fireworks/routers/kimi-k3-fast")).toEqual([["fast", null, 4.5, august]]);
+      expect(starts(added, "accounts/fireworks/routers/kimi-k3-us")).toEqual([]);
+      expect(new Set(added.map((r) => r.source))).toEqual(new Set([link(FIREWORKS, "20260819153344")]));
+      expect(asked.filter((url) => url === MODES)).toHaveLength(1);
+    });
+
+    test("an id page that does not answer ends the walk and fails the run", async () => {
+      await firstRead();
+      const before = prices();
+      const archive = io({ [FIREWORKS]: { "20260819153344": FIREWORKS_PRICING_AUGUST } }, LATER);
+      const down = async (): Promise<string> => {
+        throw new Error("answered 503");
+      };
+      expect(await main([file, "--history-since", "2026-01-01"], { ...archive, fetchText: down })).toBe(1);
+      expect(err.join("\n")).toMatch(/^fireworks: stopped at the copy .*answered 503/m);
+      expect(prices()).toEqual(before);
+    });
+
+    test("Together's prices start at the oldest copy that agrees", async () => {
+      await firstRead();
+      const { added } = await backfill({ [TOGETHER]: { "20260516020140": TOGETHER_MODELS.replaceAll("\\$0.17", "\\$0.10"), "20260608111817": TOGETHER_MODELS } }, "2026-01-01");
+      expect(starts(added, "Qwen/Qwen3.5-9B")).toEqual([["standard", null, 0.17, "2026-06-08T11:18:17.000Z"]]);
+      expect(starts(added, "stepfun-ai/Step-5")).toEqual([["standard", null, 1, "2026-05-16T02:01:40.000Z"]]);
     });
   });
 

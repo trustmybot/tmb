@@ -1,11 +1,16 @@
 // The vendors of the price list, one line each: add a vendor here and to the workflow's `accept` options
 // (docs/contributing/PRICE_LIST.md, "Add a vendor"). Kept in order of name, so two branches rarely add at one place.
 import { DEPRECATIONS_URL, PRICING_URL as ANTHROPIC_URL, parseAnthropic } from "./anthropic.ts";
+import { CATALOG_URL as CEREBRAS_URL, readCerebras } from "./cerebras.ts";
+import { MODELS_URL as DEEPINFRA_URL, parseDeepInfra } from "./deepinfra.ts";
 import { PRICING_URL as DEEPSEEK_URL, parseDeepSeek } from "./deepseek.ts";
+import { MODES_URL as FIREWORKS_MODES_URL, PRICING_URL as FIREWORKS_URL, US_URL as FIREWORKS_US_URL, parseFireworks } from "./fireworks.ts";
 import { PRICING_URL as GOOGLE_URL, parseGoogle } from "./google.ts";
+import { MODELS_URL as GROQ_URL, parseGroq } from "./groq.ts";
 import { PRICING_URL as MINIMAX_URL, parseMiniMax } from "./minimax.ts";
 import { PRICING_URL as OPENAI_URL, parseOpenAI } from "./openai.ts";
 import { MODELS_URL as OPENROUTER_URL, parseOpenRouter } from "./openrouter.ts";
+import { MODELS_URL as TOGETHER_URL, parseTogether } from "./together.ts";
 import type { ParsedVendor } from "./types.ts";
 import { PRICING_URL as XAI_URL, parseXai } from "./xai.ts";
 import { CHAT_URL as ZAI_CHAT_URL, PRICING_URL as ZAI_URL, parseZai } from "./zai.ts";
@@ -31,11 +36,16 @@ function fromPages<const Urls extends readonly [string, ...string[]]>(urls: Urls
 
 export const VENDOR_SOURCES = {
   anthropic: fromPages([ANTHROPIC_URL, DEPRECATIONS_URL], parseAnthropic, { archived: true }),
+  cerebras: { url: CEREBRAS_URL, read: readCerebras, archived: false },
+  deepinfra: fromPages([DEEPINFRA_URL], (text) => parseDeepInfra(text)),
   deepseek: fromPages([DEEPSEEK_URL], parseDeepSeek),
+  fireworks: fromPages([FIREWORKS_URL, FIREWORKS_MODES_URL, FIREWORKS_US_URL], parseFireworks, { archived: true }),
   google: fromPages([GOOGLE_URL], parseGoogle, { archived: true }),
+  groq: fromPages([GROQ_URL], parseGroq),
   minimax: fromPages([MINIMAX_URL], parseMiniMax),
   openai: fromPages([OPENAI_URL], parseOpenAI, { archived: true }),
   openrouter: fromPages([OPENROUTER_URL], parseOpenRouter, { archived: true }),
+  together: fromPages([TOGETHER_URL], parseTogether, { archived: true }),
   xai: fromPages([XAI_URL], parseXai),
   zai: fromPages([ZAI_URL, ZAI_CHAT_URL], parseZai),
 } satisfies Record<string, VendorSource>;

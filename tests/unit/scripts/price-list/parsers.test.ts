@@ -6,12 +6,18 @@ import { decode, parseCell, parseGoogle } from "../../../../scripts/price-list/g
 import { perMillion } from "../../../../scripts/price-list/amounts.ts";
 import { parseOpenAI } from "../../../../scripts/price-list/openai.ts";
 import { parseOpenRouter } from "../../../../scripts/price-list/openrouter.ts";
+import { readCerebras } from "../../../../scripts/price-list/cerebras.ts";
+import { parseDeepInfra } from "../../../../scripts/price-list/deepinfra.ts";
+import { parseFireworks } from "../../../../scripts/price-list/fireworks.ts";
+import { parseGroq } from "../../../../scripts/price-list/groq.ts";
+import { parseTogether } from "../../../../scripts/price-list/together.ts";
 import { parseDeepSeek } from "../../../../scripts/price-list/deepseek.ts";
 import { parseMiniMax } from "../../../../scripts/price-list/minimax.ts";
 import { parseXai } from "../../../../scripts/price-list/xai.ts";
 import { parseZai } from "../../../../scripts/price-list/zai.ts";
 import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
 import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, googleTemplateTab, openRouterModels, DEEPSEEK_PRICING, MINIMAX_PRICING, XAI_PRICING, ZAI_PRICING, ZAI_REFERENCE, zaiReference } from "./fixtures.ts";
+import { CEREBRAS_CATALOG, DEEPINFRA_MODELS, FIREWORKS_MODES, FIREWORKS_PRICING, FIREWORKS_PRICING_AUGUST, FIREWORKS_US, GROQ_MODELS, SAVED_PAGES, TOGETHER_MODELS, cerebrasModel, deepInfraModel } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -523,5 +529,193 @@ describe("minimax", () => {
       ["[tab] Priority", "[tab] Fast", /unknown table under "Legacy Models: Fast"/],
     ] as const) expect(() => parseMiniMax(MINIMAX_PRICING.replace(from, to))).toThrow(why);
     expect(() => parseMiniMax(MINIMAX_PRICING.replace(/> \[accordion\][\s\S]*?(?=## Video)/, ""))).toThrow(/no table under "Legacy Models: Standard"/);
+  });
+});
+
+/** A model's prices at one tier and region, by kind and cache lifetime. */
+const pricesAt = (parsed: ParsedVendor, model: string, tier: Key["tier"] = "standard", region: Key["region"] = null): Record<string, number> =>
+  Object.fromEntries(parsed.listed.filter(({ key }) => key.model === model && key.tier === tier && key.region === region).map(({ key, steps }) => [key.kind + (key.cache_ttl ?? ""), steps[0]!.amount]));
+
+describe("fireworks", () => {
+  const parsed = parseFireworks(FIREWORKS_PRICING, FIREWORKS_MODES, FIREWORKS_US);
+  const KIMI = "accounts/fireworks/models/kimi-k3";
+
+  test("a cell is input, cached input and output, of the id an API call sends, per tier column", () => {
+    expect(pricesAt(parsed, KIMI)).toEqual({ input: 3, cache_read: 0.3, output: 15 });
+    expect(pricesAt(parsed, KIMI, "priority")).toEqual({ input: 3.75, cache_read: 0.375, output: 18.75 });
+    expect(pricesAt(parsed, KIMI, "spot")).toEqual({ input: 1.5, cache_read: 0.15, output: 7.5 });
+  });
+
+  test("a Fast, Ultra-fast or Flex row has the tier and the id its own page lists", () => {
+    expect(pricesAt(parsed, "accounts/fireworks/routers/kimi-k3-fast", "fast")).toEqual({ input: 4.5, cache_read: 0.45, output: 22.5 });
+    expect(pricesAt(parsed, "accounts/fireworks/routers/glm-5p3-flash-ultrafast", "ultrafast").input).toBe(0.375);
+    expect(pricesAt(parsed, "accounts/fireworks/routers/glm-5p3-flash-flex", "flex").output).toBe(0.25);
+    expect(pricesAt(parsed, KIMI, "fast")).toEqual({});
+  });
+
+  test("a US row is region us: under its own id in every tier, and under the base id as standard", () => {
+    const us = "accounts/fireworks/routers/kimi-k3-us";
+    expect(pricesAt(parsed, us, "standard", "us")).toEqual({ input: 4.5, cache_read: 0.45, output: 22.5 });
+    expect(pricesAt(parsed, us, "priority", "us").input).toBe(5.625);
+    expect(pricesAt(parsed, us, "spot", "us").input).toBe(2.25);
+    expect(pricesAt(parsed, KIMI, "standard", "us")).toEqual(pricesAt(parsed, us, "standard", "us"));
+    expect(pricesAt(parsed, KIMI, "priority", "us")).toEqual({});
+  });
+
+  test("Flex and Spot at once, and a row whose id no page lists, are skipped with a reason; other tables are not read", () => {
+    expect(parsed.skipped).toEqual([
+      { model: "GLM 5.3 Flash Flex (spot)", reason: "a row cannot state flex and spot at once" },
+      { model: "DeepSeek V4.1 Flash 1214 Ultra-fast (Preview)", reason: "accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast is not an id Fireworks' pages list" },
+    ]);
+    expect(modelsOf(parsed).filter((model) => /rune|1214/.test(model))).toEqual([]);
+  });
+
+  test("the layout of older copies gives the same keys", () => {
+    const august = parseFireworks(FIREWORKS_PRICING_AUGUST, FIREWORKS_MODES, FIREWORKS_US);
+    expect(pricesAt(august, KIMI)).toEqual(pricesAt(parsed, KIMI));
+    expect(pricesAt(august, KIMI, "standard", "us").input).toBe(3.3);
+  });
+
+  test("a changed page throws", () => {
+    for (const [from, to, why] of [
+      ["## Text and vision models", "## Models", /"Text and vision models" is gone/],
+      ["| Priority |", "| Batch |", /unknown table shape/],
+      ["app.fireworks.ai/models/fireworks/kimi-k3", "app.fireworks.ai/kimi-k3", /cannot read a model id/],
+      ["\\$3.00 / \\$0.30 / \\$15.00", "\\$3.00 / \\$15.00", /cannot read input, cached input and output/],
+      ["\\$3.00 /", "from \\$3.00 /", /cannot read a price/],
+      ["Kimi K3 (US)", "Kimi K3 (EU)", /listed twice with different prices/],
+    ] as const) expect(() => parseFireworks(FIREWORKS_PRICING.replace(from, to), FIREWORKS_MODES, FIREWORKS_US)).toThrow(why);
+    expect(() => parseFireworks(FIREWORKS_PRICING, "<html>moved</html>", FIREWORKS_US)).toThrow(/serverless modes lists no model ids/);
+    expect(() => parseFireworks(FIREWORKS_PRICING, FIREWORKS_MODES, "<html>moved</html>")).toThrow(/US-only models lists no model ids/);
+  });
+});
+
+describe("together", () => {
+  const parsed = parseTogether(TOGETHER_MODELS);
+
+  test("the chat and vision tables, by API model string; -fast is a model of its own at the standard tier", () => {
+    expect(modelsOf(parsed)).toEqual(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast", "Prism-ML/Ternary-Bonsai-27B", "Qwen/Qwen3.5-9B", "stepfun-ai/Step-5"]);
+    expect(pricesAt(parsed, "deepseek-ai/DeepSeek-V4.1-Flash-1017")).toEqual({ input: 0.3, cache_read: 0.006, output: 1.2 });
+    expect(pricesAt(parsed, "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast")).toEqual({ input: 0.6, cache_read: 0.012, output: 2.4 });
+    expect(pricesAt(parsed, "stepfun-ai/Step-5")).toEqual({ input: 1, output: 2.7 });
+    expect(parsed.listed.every(({ key }) => key.tier === "standard" && key.region === null)).toBe(true);
+  });
+
+  test("Free is 0 and a dash is no price", () => {
+    expect(pricesAt(parsed, "Prism-ML/Ternary-Bonsai-27B")).toEqual({ input: 0, output: 0 });
+    expect(pricesAt(parsed, "Qwen/Qwen3.5-9B")).toEqual({ input: 0.17, output: 0.25 });
+  });
+
+  test("a changed page throws", () => {
+    for (const [from, to, why] of [
+      ["## Chat models", "## Text models", /"Chat models" is gone/],
+      ["## Vision models", "## Image models", /"Vision models" is gone/],
+      ["Cached input pricing (per 1M tokens)", "Cache pricing", /unknown table shape/],
+      ["| stepfun-ai/Step-5 |", "| Step 5 |", /cannot read a model id/],
+      ["\\$0.006", "\\$0.006 / hour", /cannot read a price/],
+      ["262144 | \\$0.17 | \\$0.25", "262144 | \\$0.18 | \\$0.25", /listed twice with different prices/],
+    ] as const) expect(() => parseTogether(TOGETHER_MODELS.replace(from, to))).toThrow(why);
+  });
+});
+
+describe("groq", () => {
+  const parsed = parseGroq(GROQ_MODELS);
+
+  test("production and preview models under the id of their link", () => {
+    expect(modelsOf(parsed)).toEqual(["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
+    expect(pricesAt(parsed, "openai/gpt-oss-120b")).toEqual({ input: 0.33, output: 0.71 });
+    expect(pricesAt(parsed, "qwen/qwen3.8-27b")).toEqual({ input: 0.8, output: 4 });
+  });
+
+  test("a price on request, per hour or per character is skipped with a reason", () => {
+    expect(parsed.skipped).toEqual([
+      { model: "llama-3.1-8b-instant", reason: "its price is on request" },
+      { model: "whisper-large-v3", reason: "priced per hour" },
+      { model: "canopylabs/orpheus-v1-english", reason: "priced per character" },
+    ]);
+  });
+
+  test("a changed page throws, also when the cell's id is not the link's", () => {
+    for (const [from, to, why] of [
+      ["## [Preview Models](#preview-models)", "## Preview", /is gone/],
+      ["PRICE PER 1M TOKENS", "PRICE", /unknown table shape/],
+      [")openai/gpt-oss-120b |", ")openai/gpt-oss-120b-v2 |", /cannot read a model id/],
+      ["$0.33 input$0.71 output", "$0.33 input", /openai\/gpt-oss-120b: cannot read a price/],
+    ] as const) expect(() => parseGroq(GROQ_MODELS.replace(from, to))).toThrow(why);
+  });
+});
+
+describe("cerebras", () => {
+  const CATALOG = "https://inference-docs.cerebras.ai/models/overview.md";
+  const OSS = "https://inference-docs.cerebras.ai/models/openai-oss.md";
+  const read = (over: Record<string, string> = {}): Promise<ParsedVendor> => readCerebras(async (url) => over[url] ?? SAVED_PAGES[url]!);
+
+  test("each id of the catalog has the price of its own page", async () => {
+    const parsed = await read();
+    expect(modelsOf(parsed)).toEqual(["inkling-2-small", "gpt-oss-120b"]);
+    expect(pricesAt(parsed, "inkling-2-small")).toEqual({ input: 0.19, output: 1.5 });
+    expect(pricesAt(parsed, "gpt-oss-120b")).toEqual({ input: 0.35, output: 0.75 });
+  });
+
+  test("a changed catalog, a page of another id or one without a readable price refuses the whole read", async () => {
+    const page = cerebrasModel("gpt-oss-120b", "0.35", "0.75");
+    const cases: [Record<string, string>, RegExp][] = [
+      [{ [CATALOG]: CEREBRAS_CATALOG.replace("| Model ID |", "| ID |") }, /unknown table shape/],
+      [{ [CATALOG]: CEREBRAS_CATALOG.replace("`gpt-oss-120b`", "GPT OSS") }, /cannot read a model id/],
+      [{ [CATALOG]: CEREBRAS_CATALOG.replace("https://inference-docs.cerebras.ai/models/openai-oss.md", "https://example.test/models/openai-oss.md") }, /no link to its page/],
+      [{ [OSS]: cerebrasModel("gpt-oss-20b", "0.35", "0.75") }, /gpt-oss-120b: its page does not give this id/],
+      [{ [OSS]: page.replace("per million tokens", "per thousand tokens") }, /no price in the form we know/],
+      [{ [OSS]: page.replace("\\$0.75", "Contact us") }, /cannot read a price/],
+    ];
+    for (const [over, why] of cases) await expect(read(over)).rejects.toThrow(why);
+  });
+});
+
+describe("deepinfra", () => {
+  const NOW = new Date("2026-12-25T00:00:00Z");
+  const parsed = parseDeepInfra(DEEPINFRA_MODELS, NOW);
+  const one = (pricing: Record<string, unknown>, over: Record<string, unknown> = {}): ParsedVendor =>
+    parseDeepInfra(JSON.stringify([deepInfraModel("a/kept", { cents_per_input_token: 1e-5, cents_per_output_token: 1e-5 }), deepInfraModel("a/b", { cents_per_input_token: 1e-5, cents_per_output_token: 2e-5, ...pricing }, over)]), NOW);
+
+  test("cents per token become dollars per million; cached input and cache writes are rates of the input price", () => {
+    expect(pricesAt(parsed, "zai-org/GLM-5.2")).toEqual({ input: 0.5625, output: 1.8, cache_read: 0.105, cache_write5m: 0.703125, cache_write1h: 1.125 });
+  });
+
+  test("a tier multiplies every price", () => {
+    expect(pricesAt(parsed, "zai-org/GLM-5.2", "priority")).toEqual({ input: 0.84375, output: 2.7, cache_read: 0.1575, cache_write5m: 1.0546875, cache_write1h: 1.6875 });
+    expect(pricesAt(parsed, "zai-org/GLM-5.2", "flex")).toEqual({ input: 0.45, output: 1.44, cache_read: 0.084, cache_write5m: 0.5625, cache_write1h: 0.9 });
+    expect(pricesAt(one({}), "a/b", "flex")).toEqual({});
+  });
+
+  test("a discount is taken off every price, as the vendor's page shows it", () => {
+    expect(pricesAt(parsed, "moonshotai/Kimi-K3.1-Pro")).toEqual({ input: 1.9, output: 9.5, cache_read: 0.19 });
+    expect(pricesAt(parsed, "moonshotai/Kimi-K3.1-Pro", "priority")).toEqual({ input: 2.85, output: 14.25, cache_read: 0.285 });
+  });
+
+  test("a rate rounded to eight decimals gives the price it was made from", () => {
+    const cached = (cents: number, rate: number) => pricesAt(one({ cents_per_input_token: cents, rate_per_input_token_cached: rate }), "a/b").cache_read;
+    expect(cached(1.5e-5, 0.13333333)).toBe(0.02);
+    expect(cached(0.0001413, 0.0502477)).toBe(0.071);
+    expect(cached(3.87e-5, 0.00837209)).toBe(0.00324);
+    expect(cached(1e-5, 0)).toBe(0);
+  });
+
+  test("a model past its deprecation date, or whose price cannot be read exactly, is skipped; one to be deprecated later is read", () => {
+    expect(modelsOf(parsed)).toEqual(["zai-org/GLM-5.2", "moonshotai/Kimi-K3.1-Pro", "microsoft/phi-4"]);
+    expect(parsed.skipped).toEqual([
+      { model: "Qwen/Qwen3.7-Max", reason: "its prices by prompt size are given in prose only" },
+      { model: "Qwen/Qwen3-Max", reason: "deprecated" },
+    ]);
+    expect(one({ discount_ends_at: "2027-01-01" }).skipped).toEqual([{ model: "a/b", reason: "its pricing sets discount_ends_at, which this reader does not know" }]);
+    expect(one({ type: "time" }).skipped).toEqual([{ model: "a/b", reason: "priced by time" }]);
+  });
+
+  test("a changed list throws", () => {
+    for (const [text, why] of [["<html>", /not JSON/], ["{}", /not a list/], ["[]", /no price per text token/], ["[{}]", /no name or no type/]] as const) expect(() => parseDeepInfra(text, NOW)).toThrow(why);
+    expect(() => one({ cents_per_input_token: "1e-5" })).toThrow(/a\/b cents_per_input_token is not a price/);
+    expect(() => one({ cents_per_output_token: null })).toThrow(/a\/b cents_per_output_token is missing/);
+    expect(() => one({ discount: 20 })).toThrow(/not a fraction/);
+    expect(() => one({ rate_per_explicit_cache_write_token: { "2h": 2 } })).toThrow(/unknown cache lifetime "2h"/);
+    expect(() => one({}, { deprecated: "soon" })).toThrow(/a\/b deprecated is not/);
   });
 });

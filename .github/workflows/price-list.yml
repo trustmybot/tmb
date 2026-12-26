@@ -21,11 +21,16 @@ on:
         options:
           - none
           - anthropic
+          - cerebras
+          - deepinfra
           - deepseek
+          - fireworks
           - google
+          - groq
           - minimax
           - openai
           - openrouter
+          - together
           - xai
           - zai
           - ecb
