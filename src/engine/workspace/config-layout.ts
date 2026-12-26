@@ -94,7 +94,7 @@ const PUSH_RISK = [
   "# fields: your change to a remote issue's labels, type, assignees or priority.",
   "# issues, notes, decisions: each one written in tmb from then on, by you or",
   "# by an agent in its own words, is posted under the account gh is signed",
-  "# in as. An older issue only when you edit it, with its whole text.",
+  "# in as. An issue not queued, as an older one, only when you edit it, whole.",
   "# RISK: a public repo shows them to anyone at once, and an @name in one",
   "# notifies that person.",
 ];

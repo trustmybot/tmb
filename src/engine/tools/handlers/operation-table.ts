@@ -124,7 +124,7 @@ const DEFINITIONS = {
     title: "Change an issue",
     permission: "issue.update",
     description:
-      "Change an issue's state, fields, labels or links; only the fields passed change. A remote's issue takes only link and unlink here: change the rest on that remote, and the next sync brings it in. While sync.issues.push names issues, the next sync posts your edit of a local issue queued for GitHub before, under the account gh is signed in as, public at once in a public repo, an @name notifying that person; the answer's posting says so, and issue_get the number after it. Use it when an issue's state, labels or links no longer match the work.",
+      "Change an issue's state, fields, labels or links; only the fields passed change. A remote's issue takes only link and unlink here: change the rest on that remote, and the next sync brings it in. While sync.issues.push names issues, the next sync posts your edit of a local issue still queued for GitHub, under the account gh is signed in as, public at once in a public repo, an @name notifying that person; the answer's posting says so, and issue_get the number after it. Use it when an issue's state, labels or links no longer match the work.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
     annotations: { readOnlyHint: false, openWorldHint: true },

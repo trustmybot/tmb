@@ -197,11 +197,11 @@ Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three a
 
 | Value | Meaning |
 |---|---|
-| `waiting` | The next sync posts it, or a setting, a refusal of access by the remote, or an issue in a repository no sync reads holds it back; `why` says which |
+| `waiting` | The next sync posts it, or a setting, a refusal of access by the remote, to it or to a post tried before it, or an issue in a repository no sync reads holds it back; `why` says which |
 | `sending` | A sync is posting it, or no answer came, so it may be on the remote already. After its `sending_until`, the next whole read of the issues, or of its issue's comments, finds it there or sets it waiting again. Where no read can tell, it stays, and `why` says so |
 | `refused` | The remote refused its text or a field, its text holds a bare record id, or a comment's issue is gone from the remote. An edit of the issue makes its row wait again; a note or a decision has no edit |
 | `sent` | It is on the remote |
-| `dropped` | It is not posted: its issue was closed first, or `sync.issues.push` no longer names its kind. An edit of an issue can queue it again, in a new row |
+| `dropped` | It is not posted: its issue was closed first, or `sync.issues.push` no longer names its kind or the direction is `pull`, at the next sync or at once with a write to the issue. Only the user's edit queues the issue again, in a new row |
 
 Owned by the code (`src/engine/record/values.ts`); no `CHECK`. The first three are live, the rest are settled and stay.
 
