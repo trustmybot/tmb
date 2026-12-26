@@ -470,12 +470,13 @@ A docs task's close is refused, naming each file, when its change touches a file
 
 | Kind | Types |
 |---|---|
-| Prose | `.md` `.markdown` `.txt` `.rst` `.adoc` |
+| Prose | `.md` `.markdown` `.rst` `.adoc` |
+| Plain text | `.txt` |
 | Data | `.json` `.yaml` `.yml` `.toml` `.csv` `.tsv` |
 | Images | `.png` `.jpg` `.jpeg` `.gif` `.webp` `.svg` |
 | Files with no extension | `LICENSE` `NOTICE` `AUTHORS` `CHANGELOG` `README` `COPYING` |
 
-A feature branch that changes only prose, images and files with no extension gets [the doc review alone](../flows/3_WORKFLOW.md#feature-branch-review); a data file does not count there.
+A feature branch that changes only prose, images and files with no extension gets [the doc review alone](../flows/3_WORKFLOW.md#feature-branch-review); a data file or a plain text file does not count there, as `package.json` and `requirements.txt` change what a project builds.
 
 The extension is the file's last one and the name is matched without regard to case, so `guide.MD` and `License` are allowed. A data file can still change behaviour, such as a CI file or a setting; the reviewer catches that.
 

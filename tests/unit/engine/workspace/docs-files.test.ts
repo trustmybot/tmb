@@ -30,8 +30,15 @@ describe("the docs task's file types", () => {
   });
 
   test("prose, images and the listed names are docs alone; data and code are not", () => {
-    for (const file of ["docs/guide.MD", "notes.txt", "flow.svg", "b.JPG", "LICENSE", "sub/readme"]) expect(isProseOrImage(file)).toBe(true);
+    for (const file of ["docs/guide.MD", "flow.svg", "b.JPG", "LICENSE", "sub/readme"]) expect(isProseOrImage(file)).toBe(true);
     for (const file of ["package.json", ".github/workflows/ci.yml", "a.yaml", "b.toml", "c.csv", "d.tsv", "src/a.ts", "Makefile", ".md"]) expect(isProseOrImage(file)).toBe(false);
+  });
+
+  test("plain text may be a build's input, so a docs task may change it but it is not docs alone", () => {
+    for (const file of ["requirements.txt", "sub/CMakeLists.txt", "notes.TXT"]) {
+      expect(isDocsFile(file)).toBe(true);
+      expect(isProseOrImage(file)).toBe(false);
+    }
   });
 
   test("the reference lists exactly the engine's types", () => {
@@ -44,5 +51,8 @@ describe("the docs task's file types", () => {
     const rows = section.split("\n").filter((line) => line.startsWith("| ") && !line.startsWith("| Kind"));
     const listed = rows.flatMap((row) => [...row.split("|")[2]!.matchAll(/`([^`]+)`/g)].map((match) => match[1]!));
     expect(listed.toSorted()).toEqual([...DOCS_EXTENSIONS, ...DOCS_FILENAMES].toSorted());
+    // The kinds it says make a branch docs alone are the ones the engine takes.
+    const docsAlone = rows.filter((row) => /^\| (Prose|Images|Files with no extension) \|/.test(row)).join("");
+    expect(listed.filter((type) => docsAlone.includes(`\`${type}\``)).toSorted()).toEqual(listed.filter((type) => isProseOrImage(type.startsWith(".") ? `a${type}` : type)).toSorted());
   });
 });

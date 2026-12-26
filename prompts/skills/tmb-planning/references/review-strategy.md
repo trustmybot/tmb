@@ -2,7 +2,7 @@
 
 Read from the tmb-planning skill, Steps 1, 5, 9 and 12. You pick how a change is reviewed while you plan it, before `task_start`, and say why. The user's explicit ask wins. Standard and deep need no permission. A panel, one reviewer on each host set up, each answering the others, and then your ruling, needs the user's yes each time.
 
-**A branch that changes only docs, prompts, skills or images gets the doc review alone**, whatever was picked: no code review, no system review, no tests and no doc review of your own before it. Open the review as usual ("Open the review"): the brief says `docsOnly`, and the reviewer does the doc review. One file of any other type, a data file such as `package.json` included, brings the picked review back at the next tip. For every other branch:
+**A branch that changes only docs, prompts, skills or images gets the doc review alone**, whatever was picked: no code review, no system review, no tests and no doc review of your own before it. Open the review as usual ("Open the review"): the brief says `docsOnly`, and the reviewer does the doc review. One file of any other type, a data file such as `package.json` or a `.txt` file such as `requirements.txt` included, brings the picked review back at the next tip. For every other branch:
 
 | | Standard review | Deep review |
 |---|---|---|

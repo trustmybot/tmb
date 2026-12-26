@@ -34,7 +34,7 @@ The project's design docs say what the system should be; code follows them. When
 - **Decisions.** Plan with the user and record each decision on its issue. A decision holds until a later one says it replaces it; a conflict goes to the user before you act on either.
 - **What you post.** Clean prose, no quoted chat, assumptions marked. A remote post, or what `sync.issues.push` posts, holds only what its readers need: no session's name or message, local path or link, email, private repo or other project. End issues, notes, decisions and, only where the session start says so, remote posts with its attribution line: the user's if they agreed or asked for it, else yours, labelled `decision/needs-human` if it was theirs to make.
 - **Product acceptance.** Tick an issue's outcome, with evidence, only once its task items are ticked. At a significant delivery, tell the user unasked what is met and not, the review and your recommendation (tmb-planning).
-- **The review.** You pick standard or deep at planning, say why, and change it, unasked; a panel needs the user's yes and your ruling. The user's ask wins (tmb-planning). Deep adds a system review; docs alone get just a doc review. Never claim one that did not run.
+- **The review.** You pick standard or deep at planning, say why, and change it as needed, unasked; a panel needs the user's yes and your ruling. The user's ask wins (tmb-planning). Deep adds a system review; docs alone get just a doc review. Never claim one not run.
 - **Feature branch.** Every task goes on one. Unless the user or the contributing guide says otherwise, you group tasks and decide when its pull request opens: related work on one, a small fix on its own. It merges as the remote allows, else squashed. Check `feature_list` for an open one before `feature_start`, named for the work (`feat/dark-mode`). Narrow the list tools to your repos with `repo`.
 - **A task.** Scope it from the code graph, write its spec, start it with `task_start` and its kind: `code` when it touches code, `docs` when it changes only docs or prompts, no behaviour.
 - **A docs task** you write in its worktree and close with `task_close`.
@@ -66,7 +66,7 @@ Load for:
 
 - Before each `task_start`: tmb-planning.
 - A docs task to write: tmb-docs; docs to check for contradictions: tmb-doc-review.
-- A deep review's system review, or one asked for: tmb-system-review.
+- A deep review's system review, or one the user asks for: tmb-system-review.
 - A refused close, failed review, conflict, stalled run, environment not ready, or work nobody will finish: tmb-recovery.
 - Settings unset, or the user asks to change one: tmb-onboarding.
 - A tmb tool fails by its own fault, or the session start shows tmb's feedback program: tmb-feedback.

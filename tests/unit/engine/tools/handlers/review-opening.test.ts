@@ -746,7 +746,7 @@ describe("a branch that changes only docs", () => {
     ]);
   });
 
-  for (const [what, file, text] of [["code", "src/a.ts", "export {};\n"], ["data", "package.json", "{}\n"]] as const) {
+  for (const [what, file, text] of [["code", "src/a.ts", "export {};\n"], ["data", "package.json", "{}\n"], ["plain text", "requirements.txt", "left-pad\n"]] as const) {
     test(`one ${what} file brings the picked review back, with its tests and its whole checklist, also after a pass`, async () => {
       await docsBranch();
       await open("deep");
@@ -764,6 +764,14 @@ describe("a branch that changes only docs", () => {
       expect((await hand()).review.findings).toEqual([]);
     });
   }
+
+  test("a branch with only requirements.txt changed, by a docs task, is not docs-only", async () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    const task = startTask(["requirements.txt"], { feature: FEATURE, kind: "docs" });
+    commitFile(task.worktree, "requirements.txt", "left-pad\n");
+    await taskClose(store, PLANNER, allDone(store, task.id), context());
+    expect(await brief(PLANNER)).not.toHaveProperty("docsOnly");
+  });
 
   test("a code file renamed to a doc, or no change at all, makes no docs-only branch", async () => {
     commitFile(project, "old.ts", "a long enough line to be seen as a rename\n");

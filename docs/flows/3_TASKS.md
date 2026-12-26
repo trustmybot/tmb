@@ -159,7 +159,7 @@ The marks are kept in the task's spec beside its criteria. `task_brief`, `tmb ta
 |---|---|---|
 | Name the kind | planner | The planner judges whether a change is docs. A project declares no list of docs paths: such a list is wrong for the next project and the next file |
 | Author | planner | The planner writes in the task's worktree. No edit is refused on the way |
-| Close | engine | 3.1's checks, plus a check by file type: only prose, data and image types on a fixed list, and files with no extension such as a licence, may change. A type the list does not name counts as code. tmb does not read the file to guess. The list is in the [reference](../reference/README.md#what-a-docs-task-may-change) |
+| Close | engine | 3.1's checks, plus a check by file type: only prose, plain text, data and image types on a fixed list, and files with no extension such as a licence, may change. A type the list does not name counts as code. tmb does not read the file to guess. The list is in the [reference](../reference/README.md#what-a-docs-task-may-change) |
 | Review | reviewer | On a branch with a code task, seen in the same review. A branch that changes only docs, prompts, skills or images gets [the doc review alone](3_WORKFLOW.md#feature-branch-review). The engine cannot tell whether a config or data change alters behaviour; a docs task that did is a blocking finding |
 
 - **Example 1.** A check fails at close. The task stays in progress: the planner fixes and closes again.
