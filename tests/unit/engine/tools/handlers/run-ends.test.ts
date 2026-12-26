@@ -41,12 +41,12 @@ function startedWorkerRun(taskId: string): string {
 describe("a task's runs end with the task", () => {
   test("closing a task ends each of its open runs as finished", async () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
-    const started = startTask(["a.txt"], { feature: "feat/goal" });
+    const started = startTask(["a.ts"], { feature: "feat/goal" });
     const worker = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
     const reviewer = store.appendRun(REVIEWER, { taskId: started.id, role: "reviewer" });
     const other = startTask(["b.txt"], { feature: "feat/goal" });
     const otherRun = store.appendRun(WORKER, { taskId: other.id, role: "worker" });
-    commitFile(started.worktree, "a.txt");
+    commitFile(started.worktree, "a.ts");
 
     await taskClose(store, WORKER, allDone(store, started.id), context());
 
@@ -57,16 +57,16 @@ describe("a task's runs end with the task", () => {
   test("a refused close leaves the task's runs open", async () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
     writeSetting(store, HUMAN, "checks", ["false"]);
-    const started = startTask(["a.txt"], { feature: "feat/goal" });
+    const started = startTask(["a.ts"], { feature: "feat/goal" });
     const worker = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
-    commitFile(started.worktree, "a.txt");
+    commitFile(started.worktree, "a.ts");
     await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(store.getRun(worker)).toMatchObject({ outcome: null, endedAt: null });
   });
 
   test("dropping a task ends each of its open runs as stopped", () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
-    const started = startTask(["a.txt"], { feature: "feat/goal" });
+    const started = startTask(["a.ts"], { feature: "feat/goal" });
     const worker = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
     taskDrop(store, HUMAN, { id: started.id, reason: "not needed" }, context());
     expect(store.getRun(worker)).toMatchObject({ outcome: "stopped", endedAt: expect.any(String) });
@@ -74,9 +74,9 @@ describe("a task's runs end with the task", () => {
 
   test("the worker's stop after its task closed writes its cost onto the run the close ended", async () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
-    const started = startTask(["a.txt"], { feature: "feat/goal" });
+    const started = startTask(["a.ts"], { feature: "feat/goal" });
     const worker = startedWorkerRun(started.id);
-    commitFile(started.worktree, "a.txt");
+    commitFile(started.worktree, "a.ts");
     await taskClose(store, WORKER, allDone(store, started.id), context());
 
     const answer = workerStop(COST);
@@ -86,9 +86,9 @@ describe("a task's runs end with the task", () => {
 
   test("a stop with no cost after its task closed changes nothing", async () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
-    const started = startTask(["a.txt"], { feature: "feat/goal" });
+    const started = startTask(["a.ts"], { feature: "feat/goal" });
     const worker = startedWorkerRun(started.id);
-    commitFile(started.worktree, "a.txt");
+    commitFile(started.worktree, "a.ts");
     await taskClose(store, WORKER, allDone(store, started.id), context());
     const before = store.getRun(worker);
 
@@ -98,11 +98,11 @@ describe("a task's runs end with the task", () => {
 
   test("a stop's cost goes onto no run when two workers' runs ended with their tasks and the stop cannot tell them apart", async () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
-    const first = startTask(["a.txt"], { feature: "feat/goal" });
+    const first = startTask(["a.ts"], { feature: "feat/goal" });
     const second = startTask(["b.txt"], { feature: "feat/goal" });
     const firstRun = startedWorkerRun(first.id);
     const secondRun = startedWorkerRun(second.id);
-    commitFile(first.worktree, "a.txt");
+    commitFile(first.worktree, "a.ts");
     await taskClose(store, WORKER, allDone(store, first.id), context());
     commitFile(second.worktree, "b.txt");
     await taskClose(store, WORKER, allDone(store, second.id), context());
@@ -115,11 +115,11 @@ describe("a task's runs end with the task", () => {
 
   test("a stop naming its task writes its cost onto that task's run, not the other's", async () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
-    const first = startTask(["a.txt"], { feature: "feat/goal" });
+    const first = startTask(["a.ts"], { feature: "feat/goal" });
     const second = startTask(["b.txt"], { feature: "feat/goal" });
     const firstRun = startedWorkerRun(first.id);
     const secondRun = startedWorkerRun(second.id);
-    commitFile(first.worktree, "a.txt");
+    commitFile(first.worktree, "a.ts");
     await taskClose(store, WORKER, allDone(store, first.id), context());
     commitFile(second.worktree, "b.txt");
     await taskClose(store, WORKER, allDone(store, second.id), context());
@@ -131,9 +131,9 @@ describe("a task's runs end with the task", () => {
 
   test("an older run whose stop never came does not take a later worker's cost", async () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
-    const first = startTask(["a.txt"], { feature: "feat/goal" });
+    const first = startTask(["a.ts"], { feature: "feat/goal" });
     const older = startedWorkerRun(first.id);
-    commitFile(first.worktree, "a.txt");
+    commitFile(first.worktree, "a.ts");
     await taskClose(store, WORKER, allDone(store, first.id), context());
     const second = startTask(["b.txt"], { feature: "feat/goal" });
     const newer = startedWorkerRun(second.id);
@@ -147,9 +147,9 @@ describe("a task's runs end with the task", () => {
 
   test("a stop's cost does not land on a run of another host", async () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
-    const started = startTask(["a.txt"], { feature: "feat/goal" });
+    const started = startTask(["a.ts"], { feature: "feat/goal" });
     const worker = startedWorkerRun(started.id);
-    commitFile(started.worktree, "a.txt");
+    commitFile(started.worktree, "a.ts");
     await taskClose(store, WORKER, allDone(store, started.id), context());
 
     const answer = decide({ type: "after-agent-stop", projectDir: project, host: "host-b", role: "worker", action: "worker", cost: COST });
@@ -159,11 +159,11 @@ describe("a task's runs end with the task", () => {
 
   test("a stop naming no task does not end a parallel worker's run once the other's task closed", async () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
-    const first = startTask(["a.txt"], { feature: "feat/goal" });
+    const first = startTask(["a.ts"], { feature: "feat/goal" });
     const second = startTask(["b.txt"], { feature: "feat/goal" });
     store.appendRun(WORKER, { taskId: first.id, role: "worker" });
     const parallel = store.appendRun(WORKER, { taskId: second.id, role: "worker" });
-    commitFile(first.worktree, "a.txt");
+    commitFile(first.worktree, "a.ts");
     await taskClose(store, WORKER, allDone(store, first.id), context());
 
     const answer = workerStop();
@@ -174,7 +174,7 @@ describe("a task's runs end with the task", () => {
 
   test("a stop still ends the one open run when no run of the host ended with its task while it was open", () => {
     featureStart(store, HUMAN, { name: "feat/goal" }, context());
-    const started = startTask(["a.txt"], { feature: "feat/goal" });
+    const started = startTask(["a.ts"], { feature: "feat/goal" });
     const worker = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
     expect(workerStop().reason).toBe(`worker run ${worker} ended, stopped`);
   });

@@ -111,7 +111,7 @@ export type SuiteResult = { strategy: AskedReview; command: string; commit: stri
 /**
  * The review's tests at the tip: each suite with a clean result there, whichever review ran it; in `noCleanResult` the
  * strategies whose own suite has none, since it did not run or failed; and in `noTestsSet` those up to the branch's
- * strategy that the setting gives no tests of their own. `means` says what that asks.
+ * strategy that the setting gives no tests of their own. All three are empty on a branch that changes only docs. `means` says what that asks.
  */
 export type ReviewTests = { results: SuiteResult[]; noCleanResult: AskedReview[]; noTestsSet: AskedReview[]; means: string };
 
@@ -155,6 +155,10 @@ export type FeatureBrief = {
   blockedBy?: string;
   /** The line a reviewer's start prompt carries; absent while the review's tests have no clean result at the tip. */
   reviewLine?: string;
+  /** Whether the branch changes only docs, prompts, skills or images at the tip, so its review is the doc review alone; absent otherwise. */
+  docsOnly?: true;
+  /** What such a review is, in one line; absent without docsOnly. */
+  docsOnlyMeans?: string;
   /** The review's tests at the tip; absent where no feature_brief made the brief, and on a branch that takes no review. */
   tests?: ReviewTests;
   /** The `task_name` to spawn the reviewer with, on a host that names a start by it; absent on any other. */

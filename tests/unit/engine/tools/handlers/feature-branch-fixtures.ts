@@ -81,8 +81,8 @@ export function mergeInto(dir: string, holder: string, branch: string, base = "m
 /** A feature branch with one task folded into it; returns its id and tip. */
 export async function featureWithWork(): Promise<{ featureId: string; tip: string }> {
   featureStart(store, HUMAN, { name: FEATURE }, context());
-  const started = startTask(["a.txt"], { feature: FEATURE });
-  commitFile(started.worktree, "a.txt");
+  const started = startTask(["a.ts"], { feature: FEATURE });
+  commitFile(started.worktree, "a.ts");
   await taskClose(store, WORKER, allDone(store, started.id), context());
   return { featureId: store.findFeature(FEATURE)!.id, tip: tip() };
 }
