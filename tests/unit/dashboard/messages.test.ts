@@ -57,6 +57,22 @@ describe("a thread", () => {
     expect(record.list("session=user").rows.map((row) => row.id)).toEqual([own]);
   });
 
+  test("of the user's holds the newest active one the user sent after it, and no session's or older one", () => {
+    const newer = (id: string) => record.detail(id)!.newer_active;
+    const older = record.user.notice("Still active").id;
+    const { id } = record.user.notice("Stop starting tasks");
+    const own = record.as("alpha").notice("Hold merges into dev").id;
+    expect(newer(id)).toBeNull();
+    const first = record.user.notice("Finish what you hold", id).id;
+    const second = record.user.notice("Read the plan").id;
+    expect(newer(id)).toEqual({ id: second, text: "Read the plan" });
+    record.user.end(second);
+    expect(newer(id)).toEqual({ id: first, text: "Finish what you hold" });
+    record.user.end(first);
+    expect([newer(id), newer(own)]).toEqual([null, null]);
+    expect(record.thread(older).state).toBe("active");
+  });
+
   test("says when each session that has not read an active notice will, by the engine's rule for its host, and promises nothing once it is over", () => {
     registerNewsAtStartOnly(QUIET_HOST);
     record.open("delta", "delta", QUIET_HOST);
@@ -306,9 +322,58 @@ describe("the list", () => {
     expect(found.map((thread) => thread.id)).toEqual([id, record.list("q=needle").rows[0]!.id]);
   });
 
-  test("offers the menus the values of every thread the search leaves, whatever the other filters keep", () => {
-    expect(record.list("kind=notice").offered.map(({ kind }) => kind).sort()).toEqual(["notice", "request", "request"]);
-    expect(record.list("q=needle&kind=notice").offered).toHaveLength(1);
+  test("keeps by issue the threads that name it as theirs, however a claimed change came to be about it", () => {
+    const mirrored = record.mirroredIssue("Prices", 3);
+    const pull = record.ownPullRequest("Add prices", 8);
+    const claim = (change: string) => record.as("beta").claim({ change }).id;
+    const onIssue = [claim(record.change("issue", mirrored, { title: "New prices" }, "ann")), claim(record.comment({ issue_id: mirrored }, "Please look"))];
+    const ended = claim(record.comment({ issue_id: mirrored }, "Never mind"));
+    record.as("beta").end(ended, "Not needed");
+    const onPull = [claim(record.comment({ pull_request_id: pull }, "Looks good")), claim(record.failCheck(pull, "lint")), claim(record.review(pull, "changes_requested", "sam")), claim(record.change("pull_request", pull, { checks: "failure" }))];
+    const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
+    const session = record.store.sessions.plannerSessions()[0]!.id;
+    const named = record.store.messages.claimChange(planner, { aboutEvent: record.comment({ issue_id: mirrored }, "See the lint"), issueId: issue }, session).request.id;
+    const all = record.list().rows;
+    const about = (id: string) => all.filter((thread) => thread.issue?.id === id);
+    expect(record.list(`issue=${mirrored}`).rows).toEqual(about(mirrored));
+    expect(about(mirrored).map(({ id }) => id).sort()).toEqual([...onIssue, ended].sort());
+    expect(record.list(`issue=${issue}`).rows).toEqual(about(issue));
+    expect(about(issue).map(({ id }) => id)).toContain(named);
+    expect(all.filter((thread) => onPull.includes(thread.id)).map((thread) => thread.issue)).toEqual([null, null, null, null]);
+    expect(record.list(`issue=${issue}&issue=${mirrored}`)).toMatchObject({ matching: 5, total: 5, from_user: [], offered: [], sessions: [] });
+  });
+
+  test("reads for an issue its threads alone, so one that cannot be read leaves its page as it was", () => {
+    const other = record.issue("Export is slow");
+    record.open("delta");
+    record.as("delta").request("Speed up the export", undefined, other);
+    const before = record.list(`issue=${issue}`);
+    record.damage("DELETE FROM sessions WHERE name = 'delta'");
+    expect(() => record.list()).toThrow();
+    expect(() => record.list(`issue=${other}`)).toThrow();
+    expect(before.rows).toHaveLength(1);
+    expect(record.list(`issue=${issue}`)).toEqual(before);
+  });
+
+  test("looks up no session for an issue no thread is about", () => {
+    const quiet = record.issue("Quiet");
+    record.damage("DROP TABLE sessions");
+    expect(() => record.list(`issue=${issue}`)).toThrow("sessions");
+    expect(record.list(`issue=${quiet}`)).toEqual({ rows: [], from_user: [], matching: 0, total: 0, offered: [], sessions: [] });
+  });
+
+  test("offers the menus each combination of values once, with how many of the threads the search leaves hold it, whatever the other filters keep", () => {
+    record.as("gamma").notice("Read the plan");
+    const back = record.as("beta").request("Review the new draft", "alpha").id;
+    record.as("alpha").claim({ message: back });
+    const { offered, sessions } = record.list("kind=notice");
+    expect(offered.map(({ sessions: held, ...values }) => ({ ...values, sessions: held.toSorted() }))).toEqual([
+      { kind: "request", state: "working", sessions: ["alpha", "beta"], count: 2 },
+      { kind: "notice", state: "active", sessions: ["gamma"], count: 2 },
+      { kind: "request", state: "submitted", sessions: ["gamma"], count: 1 },
+    ]);
+    expect(names(sessions).sort()).toEqual(["alpha", "beta", "gamma"]);
+    expect(record.list("q=needle&kind=notice").offered).toEqual([{ kind: "request", state: "submitted", sessions: ["gamma"], count: 1 }]);
   });
 
   test("has the user's messages apart, active first and then newest, each with how many have read it, under the same search and filters", () => {
@@ -329,12 +394,15 @@ describe("the list", () => {
     expect(mine("kind=request")).toEqual([]);
   });
 
-  test("comes in pages", () => {
-    const { rows } = record.list("", 2);
+  test("comes in pages, the user's messages and what the menus offer with the first alone", () => {
+    record.user.notice("Stop starting tasks");
+    expect(record.list().from_user).toHaveLength(1);
+    const { rows, ...rest } = record.list("", 2);
     expect(rows.map(({ title }) => title)).toEqual(["Hold merges into dev"]);
+    expect(rest).toEqual({ matching: 3, total: 4, from_user: [], offered: [], sessions: [] });
   });
 });
 
 test("a record with no messages has no threads", () => {
-  expect(record.list()).toEqual({ rows: [], from_user: [], matching: 0, total: 0, offered: [] });
+  expect(record.list()).toEqual({ rows: [], from_user: [], matching: 0, total: 0, offered: [], sessions: [] });
 });

@@ -140,8 +140,8 @@ What a change's line holds, and what the planner may do with a post, depend on w
 - **Edge case 2.** The user tries to end a session's notice there. It is refused: a session ends it.
 - **Edge case 3.** The user replaces a notice. A session that read the old one is told of both, the new one first, and one that did not is told of the new one alone.
 - **Edge case 4.** The user ends a notice. That wakes nobody: a session that read it is told at its next turn.
-- **Edge case 5.** The user replaces a notice that is over already. It is refused and nothing is sent; the page keeps the text, to send as a new one.
-- **Edge case 6.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id.
+- **Edge case 5.** The user replaces a notice that is over already. It is refused and nothing is sent, and the page keeps the text. When a newer notice of the user's is active, as when another tab replaced the first, the page says so and shows it, and the text then replaces that one. When none is, the text goes out as a new one.
+- **Edge case 6.** A session's address is `user`, or its text says "from the user". Neither makes its message the user's: the record's own columns say who sent one ([`messages`](TRAJECTORY.md#messages)), and the text above the messages names each of the user's notices by its id. The Messages page writes "You" for the user, so a session whose name reads as that word, also in letters that only look like its own, is shown there as bro “You”.
 
 ## 6. A request is claimed by one session
 

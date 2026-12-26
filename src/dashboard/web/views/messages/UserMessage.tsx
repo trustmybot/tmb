@@ -47,7 +47,7 @@ export function UserMessage({ thread, message, onCompose }: { thread: MessageThr
   const actions = useRef<HTMLDivElement>(null);
   const isActive = thread.state === 'active';
   const ended = message.events.find(({ kind }) => kind === 'lifted');
-  const compose = () => onCompose({ id: thread.id, text: message.text });
+  const compose = () => onCompose({ id: thread.id, text: message.text, isToReplace: isActive });
   return (
     <article aria-label={threadTitle(thread)} className="space-y-4" data-user-message="">
       <MessageFrame sender={message.sender} to="@all" at={message.at}>
