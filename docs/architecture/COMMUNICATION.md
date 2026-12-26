@@ -49,18 +49,32 @@ How the syncer runs is in [TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs).
 
 ## 3. Every session has a name
 
-**tmb uses the name the host shows for the session, where a program can read it. Where it cannot, tmb gives the session a short name. The user can change it.** A name is how people and sessions address one session, so no project has to follow a naming scheme.
+**A planner session has one address in tmb, a single short word, and no two sessions of a project ever share one.** The database refuses a second, whatever its capitals. So a message cannot reach the wrong session because of a name, and no project has to follow a naming scheme.
 
-- **Example 1.** The user called a session "Billing" in the host. A message to "Billing" reaches it.
-- **Example 2.** The host gives no name. tmb names the session, and the session start says the name.
-- **Edge case 1.** Two open sessions have one name. tmb adds a number to the later one, also when it was closed and opens again. It remembers the name the host gave, so its own number never looks like a rename.
-- **Edge case 2.** The user renames a session. Its earlier messages stay its own: they are tied to the session, not to the name.
-- **Edge case 3.** The user clears a conversation, and the host goes on under a new session id. Where the host says which session it continues, the new one takes over the name, the labels, the unread messages and the claims. Where it does not, the old session counts as closed, and what waited for it can be claimed.
+- **How it is made.** tmb makes it once, when it is first needed, from the name the host shows: lower case, with hyphens for spaces and a length limit. Where the host gives no name, tmb picks one.
+- **Who changes it.** Only the user. A rename in the host changes what the host shows and leaves the address as it is.
+- **What it is for.** People and sessions write it. A message itself is tied to the session, not to the word.
+
+**A name is looked up among the open sessions first, as an address or as the name the host shows, in the same one-word form.** So people may type the name they see.
+
+| Open sessions that match | A message between sessions | `bro:Name` in a post |
+|---|---|---|
+| One | It goes there | It goes there |
+| Several | Refused, with their addresses | Each of them gets one line |
+| None, but a closed session has that address | It waits for that session | It waits for that session |
+| None at all | Refused, with the open sessions | The next rule in [section 4](#4-the-first-rule-that-matches-picks-who-hears) |
+
+- **Example 1.** The host shows "Code Graph". Its address is `code-graph`, and `bro:code-graph` in a comment reaches it.
+- **Example 2.** A second session called "Billing" opens, long after the first one closed. Its address is `billing-2`, and what waits for `billing` is not given to it.
+- **Edge case 1.** The user renames the session `tmb` to "Communication" in the host. `bro:tmb` and `bro:communication` both reach it.
+- **Edge case 2.** The user wants an address that another session has. tmb refuses, and names that session.
+- **Edge case 3.** The user clears a conversation, and the host goes on under a new session id. Where the host says which session it continues, the new one takes over the address, the labels, the unread messages and the claims. Where it does not, the old session counts as closed, and what waited for it can be claimed.
+- **Edge case 4.** A host first shows a name it made up, and a title later. The address is made when it is first needed, so it rarely keeps the made-up one. If it does, the title still reaches the session.
 
 | Host | The name | What a cleared conversation continues |
 |---|---|---|
 | Claude Code | Its command `claude agents --json` lists each open session with its id, its name and whether it is at work | Not said: its session start says only that the conversation was cleared |
-| Codex | **Unconfirmed** | **Unconfirmed** |
+| Codex | Its local server lists each session with its id, its title and its status, by the server's own schema. **Not tried** | **Unconfirmed** |
 | Antigravity | Its hooks give no name, so tmb names the session | **Unconfirmed** |
 
 ## 4. The first rule that matches picks who hears
@@ -79,11 +93,11 @@ How the syncer runs is in [TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs).
 - **Example 1.** A check fails on a pull request. The session whose feature branch it is hears of it, and the others do not.
 - **Example 2.** A comment mentions the account on an issue nobody has touched, in a project with no labels. Every open session gets one line, and the first to claim it answers.
 - **Example 3.** The user gave a session the project's `backend` label. A new issue with that label goes to that session.
-- **Edge case 1.** An open session and a closed one both fit a rule. The open one gets it.
-- **Edge case 2.** Only a closed session fits. The change waits for it, and each open session gets one line saying so, so one of them can claim it.
+- **Edge case 1.** A closed session is doing the work, and an open one worked on it before. The open one gets it: rules 3 to 5 are read among the open sessions first.
+- **Edge case 2.** No open session fits rules 3 to 5, and a closed one did that work. The change waits for it, and each open session gets one line saying so, so one of them can claim it.
 - **Edge case 3.** No session is open. The change waits for the next one that opens, and the rules are read then.
 - **Edge case 4.** The rules picked the wrong session. It hands the change over ([section 6](#6-a-request-is-claimed-by-one-session)).
-- **Edge case 5.** A comment says "the Billing page is broken", and a session is called "Billing". The name is not marked, so rule 2 does not match. A stranger's comment never matches it, marked or not, so nobody outside the project steers who is told.
+- **Edge case 5.** A comment says "the Billing page is broken", and a session's address is `billing`. The name is not marked, so rule 2 does not match. A stranger's comment never matches it, marked or not, so nobody outside the project steers who is told.
 - **Edge case 6.** A session changed the label of forty issues. That is not work on them, so rule 4 does not count it.
 
 **The choice is made once, and kept as one delivery for each session it picked.** A session is told from its own unread deliveries, so one session hearing of a change takes nothing from another. If each session applied the rules at its own turn, their answers could differ, and a change could reach two sessions or none.
