@@ -515,6 +515,8 @@ flowchart LR
 - **Limit.** A name somebody sets, or a whole body, that is just what the user's own older edit asked for, whose send got no answer, cannot be told from that edit and may be replaced.
 - **Limit.** Where both sides inserted or deleted beside the same lines, or GitHub already holds the edit from a send that got no answer, the merged text a question shows can hold a line twice, or lack a removal. The question shows it before anything is sent.
 - **Limit.** Git reads lines moved within a body as removed in one place and added in another. Where the user deletes a paragraph that somebody moved, it stays at its new place, and nothing is asked.
+- **Limit.** GitHub takes a body whole. A person or a tool that writes back a whole body read earlier undoes what landed in between, the user's edit too. tmb reads that as their change, and asks nothing.
+- **Limit.** A label group's `at_most` is checked on the labels the user sets, before they are merged. Where each side adds another label of a group that allows one, the issue carries both, and the next edit that leaves both is refused.
 - **Limit.** Of two overlapping calls, the older may record the value it read before the newer one's write, until the next sync. An edit made over that value does not take off what the newer one added.
 
 **The comparison, the answers and what they leave open:**
