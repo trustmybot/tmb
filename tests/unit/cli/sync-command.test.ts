@@ -8,6 +8,7 @@ import { SyncCommand, type SyncCommandOptions } from "../../../src/cli/commands/
 import { UnknownActionError, UsageError } from "../../../src/cli/program/command.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { Ask, GhListen } from "../../../src/syncer/index.ts";
+import { withHome } from "../../lib/agy-conversation.ts";
 import { forgetAmounts, totals, writeTranscript } from "../../lib/older-usage.ts";
 import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
 import { dir, everyList, graphqlStandIn, issueNode, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
@@ -138,7 +139,7 @@ describe("tmb sync prices", () => {
     const file = writeTranscript(process.env.CLAUDE_CONFIG_DIR!, { project: "sync-prices", session: "s1", agent: "x" }, [{ at, model: "a", input: 5 }]);
     try {
       const fetch = priceFetch({ prices: [price({ model: "a" })] });
-      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1, runs and sessions split: 1"] });
+      expect(await withHome(dir, () => sync({ prices: { fetch } }, ["prices"]))).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1, runs and sessions split: 1"] });
       expect(withStore((store) => store.getRun(id)!.amount)).toMatchObject({ lines: [{ model: "a", day: "2026-12-21" }], missing: [] });
     } finally {
       rmSync(file);

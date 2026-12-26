@@ -8,7 +8,7 @@ import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
-import { readTranscript } from "./transcript.ts";
+import { readTranscript, sessionReadingOf } from "./transcript.ts";
 import { CALL_TOOLS_NOTE, connectingNote, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MODEL_FAMILY, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
 /**
@@ -291,10 +291,10 @@ export class AntigravityHookTranslator {
   }
 
   private mainAgentStop(input: JsonObject): string {
-    const { usage: cost, effort, tools } = readTranscript(stringField(input, "transcriptPath"));
+    const reading = sessionReadingOf(stringField(input, "transcriptPath"));
     const session = { projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input) };
-    handleEvent({ type: "main-agent-stop", ...session, read: () => ({ cost, effort, ...(tools ?? {}) }) });
-    handleEvent({ type: "session-usage", ...session, cost, idle: input.fullyIdle !== false });
+    handleEvent({ type: "main-agent-stop", ...session, read: () => reading });
+    handleEvent({ type: "session-usage", ...session, cost: reading.cost, idle: input.fullyIdle !== false });
     return NOTHING;
   }
 

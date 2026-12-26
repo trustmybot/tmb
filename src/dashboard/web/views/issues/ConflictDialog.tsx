@@ -44,6 +44,16 @@ function TextLines({ side, lines }: { side: Side; lines: DiffLine[] }) {
   );
 }
 
+/** What "Keep mine" does to a text, said without claiming that yours holds GitHub's edits: the page cannot tell whether the two were merged. */
+function ReplacesWholeText({ theirs }: { theirs: DiffLine[] }) {
+  return (
+    <p className="mb-1 text-xs text-fg-muted">
+      {KEEP.mine} replaces GitHub's whole text with this one.
+      {theirs.some(({ only }) => only) && ` First check the lines marked ${ONLY.theirs.sign} on GitHub's side.`}
+    </p>
+  );
+}
+
 const without = (items: readonly string[], others: readonly string[]) => items.filter((item) => !others.includes(item));
 
 /** What a list adds to and removes from the one the record held, or, where that is not known, what the other side lacks. */
@@ -79,7 +89,13 @@ function useValues({ field, mine, theirs, base }: Question) {
   return useMemo(() => {
     if (field === 'body') {
       const { left, right } = diffLines(String(mine ?? ''), String(theirs ?? ''));
-      return { mine: <TextLines side="mine" lines={left} />, theirs: <TextLines side="theirs" lines={right} /> };
+      const own = (
+        <>
+          <ReplacesWholeText theirs={right} />
+          <TextLines side="mine" lines={left} />
+        </>
+      );
+      return { mine: own, theirs: <TextLines side="theirs" lines={right} /> };
     }
     if (Array.isArray(mine) || Array.isArray(theirs)) {
       const [own, held] = [itemsOf(field, mine), itemsOf(field, theirs)];

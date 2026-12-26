@@ -7,7 +7,7 @@
 // gives the prompt the subagent started with, which its stop is matched to its run by.
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import type { ModelUsage } from "../../engine/index.ts";
-import { isObject, promptRange, type RequestUsage, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
+import { isObject, type ModelRequest, promptRange, type RequestUsage, type ToolCounts, toolCountsOf, usageOf } from "../common/index.ts";
 import { SYNTHETIC_MODEL } from "../../engine/index.ts";
 
 /** The prompt sizes at which a Claude model's price changes, from https://platform.claude.com/docs/en/about-claude/pricing.md. */
@@ -73,9 +73,6 @@ function requestOf(usage: Record<string, unknown>): Omit<RequestUsage, "firstUse
   };
 }
 
-/** One message a model answered: its tokens, and the times of its first and last line. */
-export type ModelRequest = { id: string; model: string; request: RequestUsage; last: string | null };
-
 /** The requests a transcript's text holds, each once; none when it holds no usage tmb can read. */
 function requestsOf(text: string): ModelRequest[] {
   // The last line of a message carries its final usage, so a later line replaces an earlier one.
@@ -97,32 +94,6 @@ function requestsOf(text: string): ModelRequest[] {
     });
   }
   return [...messages.values()];
-}
-
-/** The tokens per model of these requests; null when there are none. */
-export function usageOf(answered: readonly ModelRequest[]): ModelUsage[] | null {
-  if (answered.length === 0) return null;
-  const perModel = new Map<string, ModelUsage>();
-  const requests = new Map<string, RequestUsage[]>();
-  for (const { model, request, last } of answered) {
-    const first = request.firstUsedAt;
-    const sum = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    sum.inputTokens += request.inputTokens;
-    sum.outputTokens += request.outputTokens;
-    sum.cacheReadTokens += request.cacheReadTokens;
-    sum.cacheWriteTokens += request.cacheWriteTokens;
-    if (first !== null && (sum.firstUsedAt === undefined || first < sum.firstUsedAt)) sum.firstUsedAt = first;
-    if (last !== null && (sum.lastUsedAt === undefined || last > sum.lastUsedAt)) sum.lastUsedAt = last;
-    perModel.set(model, sum);
-    const held = requests.get(model);
-    if (held === undefined) requests.set(model, [request]);
-    else held.push(request);
-  }
-  for (const [model, sum] of perModel) {
-    const parts = usageParts(requests.get(model) ?? []);
-    if (parts !== undefined) sum.parts = parts;
-  }
-  return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
 }
 
 /** The tokens per model in a transcript's text, or null when it holds no usage tmb can read. */
