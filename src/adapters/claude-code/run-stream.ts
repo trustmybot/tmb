@@ -1,7 +1,10 @@
 // What `claude -p --output-format stream-json --verbose` reports of its run (code.claude.com/docs/en/headless,
 // read from 2.1.353's own output): one JSON event per line. The tokens come from the `result` event alone, since an
-// assistant event's count is of a message still being written.
+// assistant event's count is of a message still being written. A process may write several `result` events, one per
+// turn: `total_cost_usd` and `modelUsage` are running totals of the whole conversation, with what earlier processes of a
+// resumed one spent, while `model_usage_since_last_result`, the turns and the duration are of the one result.
 import { type HostRunReading, mainModelOf, SYNTHETIC_MODEL } from "../../engine/index.ts";
+import { BUDGET_REACHED } from "./host.ts";
 import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamNumber, streamText, toolCountsOf, usageOfTotals } from "../common/index.ts";
 
 const ENVELOPE: KnownFields = { type: true, subtype: true, uuid: true, session_id: true, timestamp: true, written_at: true, request_id: true };
@@ -28,17 +31,55 @@ function errorOf(result: JsonObject): string | null {
   return [status, streamText(result.result)].filter((part) => part !== null).join(": ") || null;
 }
 
+/** The numbers of a model's usage that describe the model, so they do not add up. */
+const MODEL_LIMITS: ReadonlySet<string> = new Set(["contextWindow", "maxOutputTokens"]);
+
+type UsagePerModel = [model: string, usage: JsonObject][];
+
+const perModelOf = (usage: unknown): UsagePerModel => (isObject(usage) ? Object.entries(usage).filter((entry): entry is [string, JsonObject] => isObject(entry[1])) : []);
+
+function addedUsage(held: JsonObject, more: JsonObject): JsonObject {
+  const added = Object.entries(more).map(([field, value]) => {
+    const before = held[field];
+    return [field, typeof value === "number" && typeof before === "number" && !MODEL_LIMITS.has(field) ? before + value : value];
+  });
+  return { ...held, ...Object.fromEntries(added) };
+}
+
+const sumOf = (values: readonly (number | null)[]): number | null => {
+  const named = values.filter((value) => value !== null);
+  return named.length === 0 ? null : named.reduce((sum, value) => sum + value, 0);
+};
+
+/**
+ * What the process that wrote `results` used itself, per model, and what that cost. A Claude Code that does not say what
+ * each result added gives the conversation's totals alone: a first run's own, and unknown for a run that `continues` one.
+ */
+function ownUsage(results: readonly JsonObject[], continues: boolean): { perModel: UsagePerModel; cost: number | null } {
+  const parts = results.map((result) => result.model_usage_since_last_result).filter(isObject);
+  if (parts.length > 0) {
+    const models = new Map<string, JsonObject>();
+    for (const [model, usage] of parts.flatMap(perModelOf)) models.set(model, addedUsage(models.get(model) ?? {}, usage));
+    const perModel = [...models];
+    return { perModel, cost: perModel.reduce((sum, [, usage]) => sum + streamCount(usage.costUSD), 0) };
+  }
+  const last = results.at(-1);
+  return continues || last === undefined ? { perModel: [], cost: null } : { perModel: perModelOf(last.modelUsage), cost: streamNumber(last.total_cost_usd) };
+}
+
 export class ClaudeRunReader {
   private readonly events = new StreamEvents();
   private readonly calls = new StreamCalls();
   private readonly models = new Set<string>();
   private sessionId: string | null = null;
   private answer: string | null = null;
-  private result: JsonObject | null = null;
+  private readonly results: JsonObject[] = [];
   private first: string | null = null;
   private last: string | null = null;
+  private keySource: string | null | undefined;
 
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  /** `continues` says that the run goes on with an earlier run's conversation. */
+  constructor(private readonly continues = false, private readonly now: () => Date = () => new Date()) {}
 
   read(line: string): boolean {
     const event = streamEventOf(line);
@@ -54,8 +95,13 @@ export class ClaudeRunReader {
     const own = event.parent_tool_use_id == null;
     if (type === "assistant") this.assistant(event, own);
     if (type === "user" && own) for (const block of blocksOf(event)) if (block.type === "tool_result") this.calls.answer(block.tool_use_id, block.content);
-    if (type === "result") this.result = event;
+    if (type === "result") this.results.push(event);
+    if (kind === "system/init") this.keySource = streamText(event.apiKeySource);
     return true;
+  }
+
+  apiKeySource(): string | null | undefined {
+    return this.keySource;
   }
 
   private assistant(event: JsonObject, own: boolean): void {
@@ -69,9 +115,9 @@ export class ClaudeRunReader {
   }
 
   end(): HostRunReading {
-    const result = this.result ?? {};
+    const result = this.results.at(-1) ?? {};
     const totals = isObject(result.usage) ? result.usage : {};
-    const perModel = isObject(result.modelUsage) ? Object.entries(result.modelUsage).filter((entry): entry is [string, JsonObject] => isObject(entry[1])) : [];
+    const { perModel, cost } = ownUsage(this.results, this.continues);
     for (const [model] of perModel) this.models.add(model);
     const serviceTier = streamText(totals.service_tier);
     const region = streamText(totals.inference_geo);
@@ -93,23 +139,25 @@ export class ClaudeRunReader {
         this.last!,
       );
     });
-    const cost = streamNumber(result.total_cost_usd);
     const model = mainModelOf(usage) ?? [...this.models][0] ?? null;
     const calls = this.calls.all();
+    const status = streamText(result.subtype);
+    const error = errorOf(result);
     return {
       report: {
         hostSessionId: this.sessionId,
         models: [...this.models],
         tokens: perModel.map(([model, tokens]) => ({ ...tokens, model })),
         vendorReportedCost: cost === null ? null : { amount: cost, currency: "USD" },
-        turns: streamNumber(result.num_turns),
-        durationMs: streamNumber(result.duration_ms),
-        timeToFirstTokenMs: streamNumber(result.ttft_ms),
+        turns: sumOf(this.results.map(({ num_turns }) => streamNumber(num_turns))),
+        durationMs: sumOf(this.results.map(({ duration_ms }) => streamNumber(duration_ms))),
+        timeToFirstTokenMs: this.results.map(({ ttft_ms }) => streamNumber(ttft_ms)).find((time) => time !== null) ?? null,
         stopReason: streamText(result.stop_reason),
-        status: streamText(result.subtype),
+        status,
         isError: typeof result.is_error === "boolean" ? result.is_error : null,
-        error: errorOf(result),
+        error,
         serviceTier,
+        ...(this.keySource === undefined ? {} : { apiKeySource: this.keySource }),
         events: this.events.report(),
       },
       answer: streamText(result.result) ?? this.answer,
@@ -119,6 +167,7 @@ export class ClaudeRunReader {
       usage: usage.length === 0 ? null : usage,
       tools: this.first === null ? null : toolCountsOf(calls),
       nestedTools: null,
+      ...(status === BUDGET_REACHED ? { stop: { cause: "max_budget" as const, detail: error ?? "the run reached its spending limit" } } : {}),
     };
   }
 }

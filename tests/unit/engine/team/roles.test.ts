@@ -48,7 +48,7 @@ describe("subagent roles", () => {
 
   test("a role the project created ends with the rules too", () => {
     const created = createdSubagentRole({ name: "designer", purpose: "Draws screens.", prompt: "You draw screens." } as Parameters<typeof createdSubagentRole>[0]);
-    expect(created.prompt).toBe(withRules('You draw screens.\n\nPass `role: "designer"` on every call to tmb\'s tools.\n', "designer"));
+    expect(created.prompt).toBe(withRules('You draw screens.\n\nPass `role: "designer"` on every call to tmb\'s tools.\n\nMidway, ask with `question_ask` only what your instructions, the record and the code do not settle, and only when a wrong guess would waste the work.\n', "designer"));
   });
 
   test("a created role's prompt rewrites former skill and tool names as whole names only, leaving the stored prompt unchanged", () => {

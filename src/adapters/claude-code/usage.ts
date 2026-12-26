@@ -264,12 +264,35 @@ export function firstPromptOfTranscript(text: string): string | null {
 /** What a subagent's stop reads from its transcript: its tokens per model, its effort, the provider of its model, its tool calls and the prompt it started with. */
 export type SubagentTranscript = { usage: ModelUsage[] | null; effort: string | null; provider: string | null; tools: ToolCounts | null; prompt: string | null };
 
+/** The time a transcript line was written; null for a line that names none or is no JSON. */
+function writtenAt(line: string): string | null {
+  try {
+    const entry: unknown = JSON.parse(line);
+    return isObject(entry) ? timestamp(entry.timestamp) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The lines of a transcript's text written at `since` or later, as Claude Code goes on in one file when it resumes a session; a line that names no time goes with the one before it. */
+function textSince(text: string, since: string): string {
+  let kept = false;
+  return text
+    .split("\n")
+    .filter((line) => {
+      const at = writtenAt(line);
+      if (at !== null) kept = at >= since;
+      return kept;
+    })
+    .join("\n");
+}
+
 /**
  * The tokens, effort, provider, tool calls and first prompt of the transcript at `file`, from one read of the file:
- * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path.
- * Each is null when the file cannot be read.
+ * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path. With `since`, only of what
+ * was written then or later. Each is null when the file cannot be read.
  */
-export function subagentTranscriptFile(file: string | undefined): SubagentTranscript {
+export function subagentTranscriptFile(file: string | undefined, since?: string): SubagentTranscript {
   const unread = { usage: null, effort: null, provider: null, tools: null, prompt: null };
   if (file === undefined) return unread;
   let text: string;
@@ -278,5 +301,6 @@ export function subagentTranscriptFile(file: string | undefined): SubagentTransc
   } catch {
     return unread;
   }
+  if (since !== undefined) text = textSince(text, since);
   return { usage: usageOfTranscript(text), effort: effortOfTranscript(text), provider: providerOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
 }

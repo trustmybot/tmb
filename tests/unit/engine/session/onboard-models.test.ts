@@ -68,6 +68,22 @@ describe("the questions on each role's model", () => {
     expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "model-a", effort: "mid" }, reviewer: { model: "model-b" } } });
   });
 
+  test("a model picked for a role the user's API key pays for keeps its billing and limit, and its stored pair is offered once", () => {
+    registerHostModels("host-a", { takesApiKey: true });
+    try {
+      writeSetting(store, HUMAN, "role_models", { "host-a": { worker: { model: "model-b", billing: "api", max_usd: 3 } } });
+      expect(modelQuestion("worker").options.map((option) => [option.value, option.stored ?? false])).toEqual([["model-a:mid", false], ["model-b", true], ["session", false]]);
+      const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
+      expect(onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-b" } }, ui).unchanged).toEqual(["Worker model"]);
+      onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-a:mid" } }, ui);
+      expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "model-a", effort: "mid", billing: "api", max_usd: 3 } } });
+      onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "session" } }, ui);
+      expect(readSettings(store).role_models).toEqual({ "host-a": { worker: { model: "session" } } });
+    } finally {
+      registerHostModels("host-a", {});
+    }
+  });
+
   test("settings_answer stores the pairs when the setting holds a pair of a role deleted since", () => {
     store.createRole(HUMAN, { name: "docs-writer", purpose: "Writes docs.", prompt: "You write docs." });
     writeSetting(store, HUMAN, "role_models", { "host-a": { "docs-writer": { model: "m1" } } });

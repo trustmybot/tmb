@@ -109,6 +109,22 @@ describe("a main session's claim of a task", () => {
     expect(runsOf(task.id)[0]).toMatchObject({ outcome: "finished", model: "model-x", cost: usage(10), effort: "high" });
   });
 
+  test("names the session tmb's own start was made from as the parent, also when no session start was seen, and none that the record does not hold", () => {
+    const planner = store.openSession({ host: "host-a", hostSessionId: "planner", role: "planner" });
+    const claim = (type: "session-start" | "planner-turn", hostSessionId: string, parent: string) => {
+      const task = startTask();
+      const line = `task_id=${task.id}`;
+      const event = { projectDir: project, host: HOST, hostSessionId, folder: task.worktree, prompt: line, start: { line, id: `start-of-${hostSessionId}`, parent } };
+      if (type === "session-start") handleEvent({ type, unattended: false, ...event });
+      else handleEvent({ type, ...event });
+      expect(runsOf(task.id)).toHaveLength(1);
+      return store.sessionOf(HOST, hostSessionId)!;
+    };
+    expect(claim("session-start", "started", planner)).toMatchObject({ role: "worker", parentId: planner });
+    expect(claim("planner-turn", "prompted", planner)).toMatchObject({ role: "worker", parentId: planner });
+    expect(claim("session-start", "unknown-parent", "01MA0000000000000000000000").parentId).toBeNull();
+  });
+
   test("opens no run from the main folder, for another task's worktree, or when the line is not the first of the first prompt", () => {
     const [task, other] = [startTask(), startTask()];
     prompt(`task_id=${task.id}`, project);
@@ -542,6 +558,25 @@ describe("a main session its host says was started as a role, which claimed no r
     expect(close(other.id, task.worktree)).toEqual({ decision: "allow" });
     expect(close(other.id, task.worktree, { runner: "Explore" })).toEqual({ decision: "allow" });
     expect(gateDecisionsOf(store)).toEqual([]);
+  });
+
+  test("opens a subagent's run as paid by the key when the session was started so, and by the host's setting otherwise", () => {
+    writeSetting(store, HUMAN, "host_roles", { [HOST]: "planner" });
+    writeSetting(store, HUMAN, "host_billing", { [HOST]: "subscription" });
+    roleCreate(store, PLANNER, { name: "designer", purpose: "Draws.", prompt: "You draw.", permissions: [] });
+    const task = startTask();
+    const billedIn = (options: { billing?: "api" }) => {
+      const hostSessionId = `session-${options.billing ?? "plain"}`;
+      const session = store.openSession({ host: HOST, hostSessionId, role: "worker", billing: "api" });
+      const actor: Actor = { kind: "agent", role: "worker", host: HOST, session };
+      store.bindRunAgent(actor, store.appendRun(actor, { role: "worker", taskId: task.id, billing: "api" }), hostSessionId, `start-${hostSessionId}`, options);
+      return ["reviewer", "designer", "worker"].map((role) => {
+        decide({ type: "before-agent-start", projectDir: project, host: HOST, hostSessionId, role, action: `task_id=${task.id}` });
+        return store.openRuns(role).at(-1)!.billing;
+      });
+    };
+    expect(billedIn({ billing: "api" })).toEqual(["api", "api", "api"]);
+    expect(billedIn({})).toEqual(["subscription", "subscription", "subscription"]);
   });
 
   test("leaves a subagent's event judged in the role its host names", () => {
