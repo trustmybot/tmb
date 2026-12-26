@@ -33,7 +33,7 @@ flowchart LR
 
 - **Example.** Rows valid from December 21 at $0.75 and from January 1 at $1.50: a run on December 30 costs $0.75 per million tokens.
 - **Edge case 1.** The time is before the first row. The price is unknown.
-- **Edge case 2.** No row of the vendor has the model's exact id. It has no price; another model's is never borrowed. Which vendor's rows a run takes, and how an OpenRouter id is matched, is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#whose-prices-make-an-amount).
+- **Edge case 2.** No row of the vendor fits the model's id. It has no price; another model's is never borrowed. Which vendor's rows a run takes, and which ids fit one a host spells its own way, is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#whose-prices-make-an-amount).
 
 ## 4. The fields
 

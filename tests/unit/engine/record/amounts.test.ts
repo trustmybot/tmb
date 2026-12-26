@@ -210,6 +210,24 @@ describe("the vendor that served the model", () => {
     expect(amountAt("opus-5-6", "anthropic", [{ ...spelled, vendor: "anthropic" }])).toEqual(none("opus-5-6"));
   });
 
+  test("Google's price of a model prices its name with an effort at the end, also when no provider is named", () => {
+    const helium = row(1, "input", 3, { vendor: "google", model: "gemini-helium" });
+    for (const provider of ["google", "Gemini", null]) {
+      for (const effort of ["low", "medium", "high", "xhigh"]) expect(amountAt(`gemini-helium-${effort}`, provider, [helium])).toEqual(priced(line(3, [1], { model: `gemini-helium-${effort}` })));
+      for (const model of ["gemini-helium-minimal", "gemini-helium-lite", "gemini-helium-high-low", "gemini-heliumlow"]) expect(amountAt(model, provider, [helium])).toEqual(none(model));
+    }
+    for (const provider of ["openai", "openrouter", "bedrock"]) expect(amountAt("gemini-helium-medium", provider, [helium])).toEqual(none("gemini-helium-medium"));
+    expect(amountAt("gemini-helium-medium", null, [{ ...helium, vendor: "openrouter" }])).toEqual(none("gemini-helium-medium"));
+  });
+
+  test("the exact id wins over the name without its effort, at whichever vendor it is", () => {
+    const helium = row(1, "input", 3, { vendor: "google", model: "gemini-helium" });
+    const exact = (vendor: string) => row(2, "input", 9, { vendor, model: "gemini-helium-medium" });
+    for (const provider of ["google", null]) expect(amountAt("gemini-helium-medium", provider, [helium, exact("google")])).toEqual(priced(line(9, [2], { model: "gemini-helium-medium" })));
+    expect(amountAt("gemini-helium-medium", null, [helium, exact("openai")])).toEqual(priced(line(9, [2], { model: "gemini-helium-medium" })));
+    expect(amountAt("gemini-helium-medium", "google", [helium, exact("openai")])).toEqual(none("gemini-helium-medium"));
+  });
+
   test("two makers of one name, and a variant the model does not name, have no price at OpenRouter", () => {
     const routed = (id: number, model: string) => row(id, "input", 3, { vendor: "openrouter", model });
     expect(amountAt("x-1", "openrouter", [routed(1, "one/x-1"), routed(2, "two/x.1")])).toEqual(none("x-1"));

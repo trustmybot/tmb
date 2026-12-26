@@ -34,6 +34,13 @@ export const COMMAND_RULE = "command(*)";
 export const USER_SETTINGS = "~/.gemini/antigravity-cli/settings.json";
 export const ALLOW_KEY_PATH = "permissions.allow";
 
+/** Where agy and then the desktop app keep their conversations, under the user's home folder, one folder each named by its id, and the transcript in it. */
+export const CONVERSATIONS: readonly string[] = [path.join(".gemini", "antigravity-cli", "brain"), path.join(".gemini", "antigravity", "brain")];
+export const CONVERSATION_TRANSCRIPT = path.join(".system_generated", "logs", "transcript_full.jsonl");
+
+/** The prompt size at which a Gemini model's price changes, from https://aistudio.google.com/docs/pricing.md. */
+export const PROMPT_LIMITS: readonly number[] = [200_000];
+
 export const FILES = {
   /** The project's folder agy reads its tool servers, agents and skills from. */
   agentsRoot: ".agents",
