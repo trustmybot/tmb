@@ -1,8 +1,10 @@
 // What `agy --print --output-format stream-json` reports of its run, read from agy 1.6.2's own output: one JSON event
 // per line, an `init`, the steps of the conversation and a `result`. Its input leaves out the cached tokens, its
-// output holds the thinking, and it names no cost.
+// output holds the thinking, and it names no cost. It gives the tokens as totals, with the size of no one prompt, so
+// their split comes from the run's transcript alone.
 import type { HostRunReading } from "../../engine/index.ts";
-import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamNumber, streamText, toolCountsOf, usageOfTotals } from "../common/index.ts";
+import { isObject, type JsonObject, type KnownFields, StreamCalls, streamCount, StreamEvents, streamEventOf, streamNumber, streamText, toolCountsOf } from "../common/index.ts";
+import { providerOfModels } from "./host.ts";
 import { toolNameOf } from "./transcript.ts";
 
 const SUCCEEDED = "SUCCESS";
@@ -106,8 +108,8 @@ export class AntigravityRunReader {
       },
       answer: streamText(result.response) ?? streamText(this.answer),
       model,
-      provider: null,
-      usage: tokens === null ? null : [usageOfTotals({ model, inputTokens: streamCount(tokens.input_tokens), outputTokens: streamCount(tokens.output_tokens), cacheReadTokens: streamCount(tokens.cache_read_tokens), cacheWriteTokens: 0 }, this.first!, this.last!)],
+      provider: model === null ? null : providerOfModels([model]),
+      usage: tokens === null ? null : [{ model, inputTokens: streamCount(tokens.input_tokens), outputTokens: streamCount(tokens.output_tokens), cacheReadTokens: streamCount(tokens.cache_read_tokens), cacheWriteTokens: 0, firstUsedAt: this.first!, lastUsedAt: this.last! }],
       tools: this.first === null ? null : toolCountsOf(this.calls.all()),
       nestedTools: null,
     };

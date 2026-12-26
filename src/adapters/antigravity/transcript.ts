@@ -2,13 +2,11 @@
 // its tool calls. The file is JSON lines, one per step of the conversation, and only grows; a line of neither
 // kind, or that cannot be read, is skipped and never an error.
 import { readFileSync } from "node:fs";
-import { mainModelOf, type ModelUsage } from "../../engine/index.ts";
-import { isObject, type JsonObject, type ToolCall, type ToolCounts, toolCountsOf } from "../common/index.ts";
-import { EFFORT_LEVELS, MCP_FIELDS, MCP_TOOL } from "./host.ts";
+import { mainModelOf, type ModelUsage, type SessionReading } from "../../engine/index.ts";
+import { isObject, type JsonObject, type ModelRequest, promptRange, type ToolCall, type ToolCounts, toolCountsOf, usageOf } from "../common/index.ts";
+import { EFFORT_LEVELS, MCP_FIELDS, MCP_TOOL, PROMPT_LIMITS, providerOfModels } from "./host.ts";
 
 const COUNTERS = ["input_tokens", "cache_read_tokens", "output_tokens"] as const;
-
-type Response = { model: string; input: number; cacheRead: number; output: number; at: string | null };
 
 function timestamp(value: unknown): string | null {
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return null;
@@ -27,11 +25,11 @@ function entriesOf(transcript: string): JsonObject[] {
   });
 }
 
-/** What tells a step written twice from another; a line with no step is a step of its own. */
-const stepOf = (entry: JsonObject): unknown => (typeof entry.step_index === "number" ? entry.step_index : Symbol());
+/** What tells a step written twice from another; a line with no step is a step of its own, told by its place. */
+const stepOf = (entry: JsonObject, line: number): string => (typeof entry.step_index === "number" ? `step ${entry.step_index}` : `line ${line}`);
 
-/** The model response a line holds; null when it names no model or counts no tokens. */
-function responseOf(entry: JsonObject): Response | null {
+/** The model response a line holds, as the request `id`; null when it names no model or counts no tokens. */
+function requestOf(entry: JsonObject, id: string): ModelRequest | null {
   const { model } = entry;
   if (typeof model !== "string" || model.trim() === "") return null;
   const counts = COUNTERS.map((key) => {
@@ -39,30 +37,35 @@ function responseOf(entry: JsonObject): Response | null {
     return typeof count === "number" && Number.isFinite(count) && count >= 0 ? count : null;
   });
   if (counts.every((count) => count === null)) return null;
-  const [input, cacheRead, output] = counts;
-  return { model, input: input ?? 0, cacheRead: cacheRead ?? 0, output: output ?? 0, at: timestamp(entry.created_at) };
+  const [inputTokens, cacheReadTokens, outputTokens] = counts.map((count) => count ?? 0) as [number, number, number];
+  const at = timestamp(entry.created_at);
+  // The input leaves out the cached tokens, so the whole prompt is both.
+  const range = promptRange(inputTokens + cacheReadTokens, PROMPT_LIMITS);
+  return { id, model, last: at, request: { firstUsedAt: at, tier: null, region: null, ...range, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens: 0 } };
 }
 
-/** The tokens per model of a transcript's text, a step written twice counted once; null when it holds no model response. */
+/** The model responses of a transcript's text, a step written twice counted once. */
+function requestsOf(transcript: string): ModelRequest[] {
+  const requests = new Map<string, ModelRequest>();
+  for (const [line, entry] of entriesOf(transcript).entries()) {
+    const request = requestOf(entry, stepOf(entry, line));
+    if (request !== null) requests.set(request.id, request);
+  }
+  return [...requests.values()];
+}
+
+/** The tokens per model of a transcript's text, split into parts; null when it holds no model response. */
 export function usageOfTranscript(transcript: string): ModelUsage[] | null {
-  const responses = new Map<unknown, Response>();
-  for (const entry of entriesOf(transcript)) {
-    const response = responseOf(entry);
-    if (response !== null) responses.set(stepOf(entry), response);
+  return usageOf(requestsOf(transcript));
+}
+
+/** The model responses in the transcript at `file`; none when it cannot be read. */
+export function requestsOfTranscriptFile(file: string): ModelRequest[] {
+  try {
+    return requestsOf(readFileSync(file, "utf8"));
+  } catch {
+    return [];
   }
-  const perModel = new Map<string, ModelUsage>();
-  for (const { model, input, cacheRead, output, at } of responses.values()) {
-    const usage = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    usage.inputTokens += input;
-    usage.cacheReadTokens += cacheRead;
-    usage.outputTokens += output;
-    if (at !== null) {
-      if (usage.firstUsedAt === undefined || at < usage.firstUsedAt) usage.firstUsedAt = at;
-      if (usage.lastUsedAt === undefined || at > usage.lastUsedAt) usage.lastUsedAt = at;
-    }
-    perModel.set(model, usage);
-  }
-  return perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
 }
 
 /** The `type` of the step that holds one tool call's result. */
@@ -83,8 +86,8 @@ export function toolNameOf(call: unknown): string | null {
 export function toolsOfTranscript(transcript: string): ToolCounts | null {
   const entries = entriesOf(transcript);
   if (entries.length === 0) return null;
-  const steps = new Map<unknown, JsonObject>();
-  for (const entry of entries) if (Array.isArray(entry.tool_calls) || entry.type === RESULT_STEP) steps.set(stepOf(entry), entry);
+  const steps = new Map<string, JsonObject>();
+  for (const [line, entry] of entries.entries()) if (Array.isArray(entry.tool_calls) || entry.type === RESULT_STEP) steps.set(stepOf(entry, line), entry);
   const calls: ToolCall[] = [];
   let unanswered: number[] = [];
   for (const step of steps.values()) {
@@ -111,12 +114,12 @@ export function effortOfUsage(usage: readonly ModelUsage[]): string | null {
   return effortOfModel(mainModelOf(usage));
 }
 
-/** What an agent's stop reads from its transcript: its tokens per model, its effort and its tool calls. */
-export type TranscriptReading = { usage: ModelUsage[] | null; effort: string | null; tools: ToolCounts | null };
+/** What an agent's stop reads from its transcript: its tokens per model, its effort, the provider of its models and its tool calls. */
+export type TranscriptReading = { usage: ModelUsage[] | null; effort: string | null; provider: string | null; tools: ToolCounts | null };
 
 /** Reads the transcript at `file` once; each part is null when the path is missing or the file is empty or unreadable. */
 export function readTranscript(file: string | undefined): TranscriptReading {
-  const unread = { usage: null, effort: null, tools: null };
+  const unread = { usage: null, effort: null, provider: null, tools: null };
   if (file === undefined) return unread;
   let text: string;
   try {
@@ -125,5 +128,11 @@ export function readTranscript(file: string | undefined): TranscriptReading {
     return unread;
   }
   const usage = usageOfTranscript(text);
-  return { usage, effort: usage === null ? null : effortOfUsage(usage), tools: toolsOfTranscript(text) };
+  return { usage, effort: usage === null ? null : effortOfUsage(usage), provider: providerOfModels((usage ?? []).map(({ model }) => model)), tools: toolsOfTranscript(text) };
+}
+
+/** What a main session's own transcript at `file` says of it: its tokens, effort, provider and tool calls. */
+export function sessionReadingOf(file: string | undefined): SessionReading {
+  const { usage: cost, effort, provider, tools } = readTranscript(file);
+  return { cost, effort, provider, ...(tools ?? {}) };
 }

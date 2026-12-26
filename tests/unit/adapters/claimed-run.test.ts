@@ -10,6 +10,7 @@ import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { HookRun, HostAdapter } from "../../../src/adapters/index.ts";
 import type { HostRunReading } from "../../../src/engine/index.ts";
 import type { PublishedPrice, Store } from "../../../src/engine/record/index.ts";
+import { agyTranscript, withHome, writeConversation } from "../../lib/agy-conversation.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { hostRunLines } from "../../lib/host-runs/index.ts";
 import { recordHostRun, withRecordAt } from "../../lib/record.ts";
@@ -451,6 +452,41 @@ describe("a run tmb's own start ends", () => {
       expect(row.tool_calls).toBe(4);
       expect(JSON.parse(row.tools as string)).toEqual({ exec: { calls: 4, resultChars: 8 } });
     });
+  });
+
+  /** An Antigravity run tmb started whose Stop read the transcript at `file`, ended with what its output reported. */
+  async function endedAgyRun(file: string): Promise<Record<string, unknown>> {
+    const home = path.join(project, "home");
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    raise(ANTIGRAVITY, ANTIGRAVITY.claim("Do it.", file), started(`task_id=${task}`));
+    raise(ANTIGRAVITY, ANTIGRAVITY.stop(file), started(`task_id=${task}`));
+    await withHome(home, () => recordHostRun({ projectDir: project, host: "antigravity", startId: "start-1", readSession: antigravity.readSession }, recordedReading(ANTIGRAVITY), ENDED));
+    return rowOf(task);
+  }
+  const AGY_USAGE = agyTranscript([{ at: AT, model: ANTIGRAVITY.model, input: 100, output: 20 }]);
+  const parts = (row: Record<string, unknown>) => (JSON.parse(String(row.cost)) as { parts?: { inputTokens: number }[] }[]).map((each) => each.parts?.map(({ inputTokens }) => inputTokens));
+
+  test("on Antigravity takes the split of its session's kept transcript when its stop read none", async () => {
+    writeConversation(path.join(project, "home"), SESSION, AGY_USAGE);
+    const row = await endedAgyRun("/none");
+    expect(row).toMatchObject({ model: ANTIGRAVITY.model, provider: "google", usage_source: "transcript" });
+    expect(parts(row)).toEqual([[100]]);
+    expect(withStore((store) => store.sessionOf("antigravity", SESSION))).toMatchObject({ provider: "google", cost: null });
+  });
+
+  test("on Antigravity with no transcript keeps its output's totals, which say not_split", async () => {
+    const row = await endedAgyRun("/none");
+    expect(row).toMatchObject({ provider: "google", usage_source: "host_report" });
+    expect(parts(row)).toEqual([undefined]);
+    expect(JSON.parse(String(row.amount))).toEqual({ lines: [], missing: [{ model: "gemini-4-hydrogen-low", why: "not_split" }] });
+  });
+
+  test("on Antigravity never puts its output's totals over the split its stop recorded", async () => {
+    const file = path.join(project, "transcript.jsonl");
+    writeFileSync(file, AGY_USAGE);
+    const row = await endedAgyRun(file);
+    expect(row).toMatchObject({ model: ANTIGRAVITY.model, usage_source: "transcript", host_report: expect.any(String) });
+    expect(parts(row)).toEqual([[100]]);
   });
 
   test("is stuck only while its work waits for someone: not once a newer start took it over", () => {

@@ -27,9 +27,10 @@ const FIXTURE_PROJECT = "/workspace/project";
 const ROOT = "07f3ccfe-cc3b-4716-9723-a1f35232b80e";
 const SUBAGENT = "03a43331-c922-4d29-a1fb-68fbcec0c83b";
 const TRANSCRIPT = path.join(import.meta.dir, "fixtures", "transcript.jsonl");
+const part = (firstUsedAt: string, inputTokens: number, cacheReadTokens: number, outputTokens: number) => ({ firstUsedAt, tier: null, region: null, promptOver: null, promptUpTo: 200_000, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens: 0 });
 const TRANSCRIPT_USAGE = [
-  { model: "gemini-4-neon-medium", inputTokens: 1500, outputTokens: 70, cacheReadTokens: 1000, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:05.000Z" },
-  { model: "gemini-helium-low", inputTokens: 30, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:07.000Z", lastUsedAt: "2026-12-01T00:00:07.000Z" },
+  { model: "gemini-4-neon-medium", inputTokens: 1500, outputTokens: 70, cacheReadTokens: 1000, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:05.000Z", parts: [part("2026-12-01T00:00:01.000Z", 1500, 1000, 70)] },
+  { model: "gemini-helium-low", inputTokens: 30, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:07.000Z", lastUsedAt: "2026-12-01T00:00:07.000Z", parts: [part("2026-12-01T00:00:07.000Z", 30, 0, 5)] },
 ];
 const TRANSCRIPT_TOOLS = { toolCalls: 2, tools: { run_command: { calls: 1, resultChars: 2 }, mcp__tmb__task_brief: { calls: 1, resultChars: 5 } } };
 const RUN = { unattended: false };
@@ -209,7 +210,18 @@ describe("a subagent's start", () => {
     startBeforeTranscript();
     const task = boundWorker();
     expect(adapter.answerHook("stop", subagentStop({ transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
-    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript", ...TRANSCRIPT_TOOLS });
+    expect(boundRun()).toMatchObject({ taskId: task.id, endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, model: "gemini-4-neon-medium", effort: "medium", effortSource: "transcript", usageSource: "transcript", provider: "google", ...TRANSCRIPT_TOOLS });
+  });
+
+  test("a Stop of another vendor's model leaves the provider of the run and of the session unknown", () => {
+    adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
+    boundWorker();
+    const file = path.join(project, "transcript.jsonl");
+    writeFileSync(file, JSON.stringify({ step_index: 1, model: "claude-opus-5-5", input_tokens: 1, output_tokens: 1 }));
+    adapter.answerHook("stop", subagentStop({ transcriptPath: file }), RUN);
+    adapter.answerHook("stop", payload("stopMain", { transcriptPath: file }), RUN);
+    expect(boundRun()).toMatchObject({ model: "claude-opus-5-5", provider: null });
+    expect(withStore((store) => store.sessionOf("antigravity", ROOT))).toMatchObject({ cost: [{ model: "claude-opus-5-5" }], provider: null });
   });
 
   test("a Stop after the run ended with its task writes the tokens and model onto that ended run", () => {
@@ -268,8 +280,9 @@ describe("a subagent's start", () => {
     const events = () => withStore((store) => store.history(session().id).length);
     const unmeasured = events();
     expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN)).toBe("{}");
-    expect(session()).toMatchObject({ endedAt: null, cost: TRANSCRIPT_USAGE });
-    expect(events()).toBe(unmeasured + 1);
+    expect(session()).toMatchObject({ endedAt: null, cost: TRANSCRIPT_USAGE, provider: "google" });
+    // One event for the provider and one for the tokens.
+    expect(events()).toBe(unmeasured + 2);
 
     for (const transcriptPath of [TRANSCRIPT, path.join(import.meta.dir, "absent.jsonl")]) {
       expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: true, transcriptPath }), RUN)).toBe("{}");

@@ -56,10 +56,11 @@ describe("a recorded run", () => {
     expect(JSON.stringify(report)).not.toContain(ANSWER);
   });
 
-  test("of Antigravity names its model, tokens by class, calls, turns and duration, and no cost", () => {
+  test("of Antigravity names its model and its provider, tokens by class, calls, turns and duration, and no cost, and its totals are not split", () => {
     const { report, usage, ...rest } = readingOf("antigravity", hostRunLines("antigravity"));
-    expect(rest).toEqual({ answer: `${ANSWER}\n`, model: "gemini-4-hydrogen-low", provider: null, tools: { toolCalls: 1, tools: { run_command: { calls: 1, resultChars: 8 } } }, nestedTools: null });
+    expect(rest).toEqual({ answer: `${ANSWER}\n`, model: "gemini-4-hydrogen-low", provider: "google", tools: { toolCalls: 1, tools: { run_command: { calls: 1, resultChars: 8 } } }, nestedTools: null });
     expect(usage).toMatchObject([{ model: "gemini-4-hydrogen-low", inputTokens: 4180, outputTokens: 116, cacheReadTokens: 21835, cacheWriteTokens: 0 }]);
+    expect(usage![0]).not.toHaveProperty("parts");
     expect(report).toMatchObject({
       hostSessionId: hostRunSession("antigravity"),
       models: ["gemini-4-hydrogen-low"],

@@ -26,7 +26,7 @@ export type EndedUsage = { of: "run" | "session"; id: string; host: string | nul
 export type SplitReader = (waiting: readonly EndedUsage[], split: readonly EndedUsage[]) => ReadonlyMap<string, ModelUsage[]>;
 
 /** The number of the search for splits. Raise it when a host's reader can find more: each record then searches once more for what is still not split. */
-const SPLIT_SEARCH = 1;
+const SPLIT_SEARCH = 2;
 /** The key under which `meta` keeps the number of the last search made. */
 const SPLIT_SEARCH_KEY = "split_search";
 
@@ -239,7 +239,7 @@ export class PriceRepository {
 
   /**
    * Adds, in the file's order, each price of a used model, under its exact id at any vendor and under the
-   * id its provider writes for it, and each exchange day the record does not hold. A model first used since the last copy gets its whole history. The amounts that used a model
+   * id rowsServing finds for it, and each exchange day the record does not hold. A model first used since the last copy gets its whole history. The amounts that used a model
    * with a new row are computed again, still at the prices in force when its tokens were used.
    */
   addPrices(file: PublishedPrices): PricesAdded {

@@ -12,6 +12,9 @@ const response = (step: number | undefined, fields: Record<string, unknown> = {}
   JSON.stringify({ step_index: step, model: "m", input_tokens: 10, cache_read_tokens: 4, output_tokens: 2, ...fields });
 const usage = (model: string, inputTokens: number, cacheReadTokens: number, outputTokens: number) => ({ model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens: 0 });
 
+/** One part of usage first used `at`, of prompts up to 200,000 tokens unless `over` says otherwise. */
+const part = (at: string, inputTokens: number, cacheReadTokens: number, outputTokens: number, over = {}) => ({ firstUsedAt: at, tier: null, region: null, promptOver: null, promptUpTo: 200_000, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens: 0, ...over });
+
 describe("effortOfUsage", () => {
   test("is the level that ends the name of the model with the most output tokens", () => {
     expect(effortOfUsage([usage("gemini-4-neon-high", 900, 0, 1), usage("gemini-4-neon-low", 1, 0, 2)])).toBe("low");
@@ -35,9 +38,32 @@ describe("usageOfTranscript", () => {
       response(3, { model: "z", created_at: "2026-12-01T00:00:02Z" }),
     ].join("\n");
     expect(usageOfTranscript(text)).toEqual([
-      { ...usage("a", 3, 900, 2), firstUsedAt: "2026-12-01T00:00:05.000Z", lastUsedAt: "2026-12-01T00:00:05.000Z" },
-      { ...usage("z", 20, 8, 4), firstUsedAt: "2026-12-01T00:00:02.000Z", lastUsedAt: "2026-12-01T00:00:09.000Z" },
+      { ...usage("a", 3, 900, 2), firstUsedAt: "2026-12-01T00:00:05.000Z", lastUsedAt: "2026-12-01T00:00:05.000Z", parts: [part("2026-12-01T00:00:05.000Z", 3, 900, 2)] },
+      { ...usage("z", 20, 8, 4), firstUsedAt: "2026-12-01T00:00:02.000Z", lastUsedAt: "2026-12-01T00:00:09.000Z", parts: [part("2026-12-01T00:00:02.000Z", 20, 8, 4)] },
     ]);
+  });
+
+  test("splits a model's tokens by day and by whether input and cached input together pass 200,000", () => {
+    const text = [
+      response(1, { input_tokens: 50_000, cache_read_tokens: 150_000, created_at: "2026-12-01T10:00:00Z" }),
+      response(2, { input_tokens: 50_001, cache_read_tokens: 150_000, created_at: "2026-12-01T11:00:00Z" }),
+      response(3, { created_at: "2026-12-02T00:00:00Z" }),
+    ].join("\n");
+    expect(usageOfTranscript(text)).toEqual([
+      {
+        ...usage("m", 100_011, 300_004, 6), firstUsedAt: "2026-12-01T10:00:00.000Z", lastUsedAt: "2026-12-02T00:00:00.000Z",
+        parts: [
+          part("2026-12-01T10:00:00.000Z", 50_000, 150_000, 2),
+          part("2026-12-01T11:00:00.000Z", 50_001, 150_000, 2, { promptOver: 200_000, promptUpTo: null }),
+          part("2026-12-02T00:00:00.000Z", 10, 4, 2),
+        ],
+      },
+    ]);
+  });
+
+  test("one response with tokens and no time leaves its model with no parts, and another model with its own", () => {
+    const text = [response(1), response(2, { created_at: "2026-12-01T10:00:00Z" }), response(3, { model: "n", created_at: "2026-12-01T10:00:00Z" })].join("\n");
+    expect(usageOfTranscript(text)!.map(({ model, parts }) => [model, parts?.length])).toEqual([["m", undefined], ["n", 1]]);
   });
 
   test("a step written again replaces the earlier line, and lines with no step each count", () => {
@@ -108,12 +134,22 @@ describe("readTranscript", () => {
   test("reads the file at the path", () => {
     const file = path.join(folder, "transcript.jsonl");
     writeFileSync(file, `${response(1)}\n`);
-    expect(readTranscript(file)).toEqual({ usage: [usage("m", 10, 4, 2)], effort: null, tools: { toolCalls: 0, tools: {} } });
+    expect(readTranscript(file)).toEqual({ usage: [usage("m", 10, 4, 2)], effort: null, provider: null, tools: { toolCalls: 0, tools: {} } });
+  });
+
+  test("Google served the models when each is a Gemini model; with any other the provider is not known", () => {
+    const file = path.join(folder, "transcript.jsonl");
+    const providerOf = (...models: string[]) => {
+      writeFileSync(file, models.map((model, step) => response(step, { model })).join("\n"));
+      return readTranscript(file).provider;
+    };
+    expect(providerOf("gemini-helium-low", "gemini-pro-orchestrator")).toBe("google");
+    for (const models of [["claude-opus-5-5"], ["gemini-helium-low", "claude-opus-5-5"], ["my-gemini-x"]]) expect(providerOf(...models)).toBeNull();
   });
 
   test("a missing path, a missing or empty file and a folder give null", () => {
     const empty = path.join(folder, "empty.jsonl");
     writeFileSync(empty, "");
-    for (const file of [undefined, path.join(folder, "absent.jsonl"), empty, folder]) expect(readTranscript(file)).toEqual({ usage: null, effort: null, tools: null });
+    for (const file of [undefined, path.join(folder, "absent.jsonl"), empty, folder]) expect(readTranscript(file)).toEqual({ usage: null, effort: null, provider: null, tools: null });
   });
 });

@@ -860,7 +860,7 @@ What holds for tmb's own figure, whichever its source:
 
 - **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply.
 - **Written with the cost, computed again later.** The event that writes a run's or session's cost writes its amount. When a [price copy](#prices-are-copied-once-a-day) adds a row for a model, late or corrected, tmb computes the amounts that used it again, still at the prices of the time of use, and writes an event where one changed.
-- **Older usage gets its split from the host's transcript.** The [price copy](#prices-are-copied-once-a-day) looks for an ended run or session with totals only in the transcripts its host still keeps: today Claude Code's. A run that names its session looks only in that session's transcripts. The parts and the amount are then written in one event, and the totals never change. With no fit the cost stays as it is and the amount says `not_split`.
+- **Older usage gets its split from the host's transcript.** The [price copy](#prices-are-copied-once-a-day) looks for an ended run or session with totals only in the transcripts its host still keeps: today Claude Code's and Antigravity's. On Claude Code a run that names its session looks only in that session's transcripts. On Antigravity a subagent's conversation is kept beside its session's and does not name it, so a run looks in every conversation, and a session only in its own. The parts and the amount are then written in one event, and the totals never change. With no fit the cost stays as it is and the amount says `not_split`.
   - **A whole transcript fits** when its totals are exactly the same for every model that used a token, and all its usage lies between the start and the end, give or take two minutes. It goes first.
   - **A stretch of a resumed agent's transcript fits** a run when the requests between the run's start and end have exactly its totals. Runs share a transcript only when their stretches share no request.
   - **Each is looked for once per number of the search.** The number is a constant in the code, raised when a host's reader can find more. A record whose [`meta`](#meta) holds a lower one looks once more for all that says `not_split`, then stores the new number.
@@ -881,7 +881,7 @@ What holds for tmb's own figure, whichever its source:
 
 #### Whose prices make an amount
 
-**A run's and a session's tokens are priced with the rows of the vendor that served the model, never with another vendor's** (trustmybot/tmb#1093). The `provider` the host named says which vendor that is, in any case of letters:
+**A run's and a session's tokens are priced with the rows of the vendor that served the model, never with another vendor's** (trustmybot/tmb#1093). The `provider` recorded for it says which vendor that is, in any case of letters:
 
 | `provider` | The vendor whose rows price it |
 |---|---|
@@ -890,10 +890,13 @@ What holds for tmb's own figure, whichever its source:
 | `google`, `gemini` | `google` |
 | `openrouter` | `openrouter` |
 | Any other word, such as a cloud or a name the user configured | None: `no_price` |
-| NULL | The one vendor with rows of the exact model id. With rows of two, `no_price` |
+| NULL | The one vendor with rows of the exact model id. With rows of two, `no_price`. With none, Google when the id ends in an effort, below |
 
-- **The model's exact id decides.** A vendor with no row of it gives `no_price`.
+- **The model's exact id decides.** A vendor with no row of it gives `no_price`, but for the two spellings below.
 - **OpenRouter spells ids its own way**, `anthropic/claude-opus-5.6` where a host writes `claude-opus-5-6`. With no row of the exact id there, the id fits that is the same without its maker's prefix and with each `.` as `-`. When two ids fit, such as two makers' models of one name, it is `no_price`. A variant such as `:free` fits only a model whose own name has it.
+- **Antigravity ends a model's name with the effort it ran at**, `gemini-helium-medium` where Google's price list has `gemini-helium`. With no row of the exact id at any vendor, and the provider `google`, `gemini` or NULL, Google's rows of the id without its last `-low`, `-medium`, `-high` or `-xhigh` price it. Any other ending is `no_price`. The run keeps the name as Antigravity wrote it.
+  - **Example.** Google lists `gemini-helium` at $2 per million input tokens. A run used 1,000,000 of `gemini-helium-medium`: $2, on a line that names `gemini-helium-medium`.
+  - **Edge case.** Google later lists `gemini-helium-medium` itself. Its exact id wins, and the run's amount is computed again at that row, or is `before_first_price` when the run is older than it.
 - **The order of the events does not matter.** A cost is priced for the provider held, and a provider stored after the cost computes the amount again, in the event that stores it.
 
 - **Example.** A model costs $3 per million input tokens at Anthropic and $4 at OpenRouter. A run used 1,000,000 with the provider `firstParty`: $3. The same run with `openrouter` is $4, and with a cloud's name `no_price`.
@@ -1710,7 +1713,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
 | `host_report` | TEXT | nullable | JSON: what the host reported of the run on its own output, when [`tmb role start`](ADAPTERS.md#a-worker-or-reviewer-on-another-host) started that host; set once its process ended. NULL on every other run, and on one from before version 61. See below. CHECK `host_report IS NULL OR json_valid(host_report)` |  |
 | `billing` | TEXT | nullable | How the run's `host` was billed when the run started, by the user's own answer in [`host_billing`](CONFIG.md#host_billing): `subscription` or `api`, checked by the engine. Written with the row and never changed after. NULL is unknown: no answer, the answer "Not sure", or a row from before version 65 |  |
-| `provider` | TEXT | nullable | Who served the model, in the host's own word, word for word ([which host gives one](ADAPTERS.md#who-served-the-model)). Set once the host names it, and a later reading that names none keeps it. One host may have two words for the same provider, as Claude Code has `anthropic` and `firstParty`. NULL is unknown: the host named none, or the row is from before version 65 |  |
+| `provider` | TEXT | nullable | Who served the model, in the host's own word, word for word, or on Antigravity, which has none, `google` for its Gemini models ([where each host's comes from](ADAPTERS.md#who-served-the-model)). Set once it is known, and a later reading that gives none keeps it. One host may have two words for the same provider, as Claude Code has `anthropic` and `firstParty`. NULL is unknown: the host gave none, or the row is from before version 65 |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
@@ -1732,7 +1735,7 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 
 ##### How a run was billed and by whom its model was served
 
-**`billing` is the user's answer and `provider` is the host's word. tmb guesses neither: not from a model's name, a login, an environment variable or a key (trustmybot/tmb#838).** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
+**`billing` is the user's answer and `provider` is the host's word. tmb guesses neither from a login, an environment variable or a key (trustmybot/tmb#838), and takes a provider from a model's name only [on Antigravity](ADAPTERS.md#who-served-the-model).** `run_list` gives both, with `unknown` for NULL. The `amount` is at list prices whatever they say; `provider` decides [whose](#whose-prices-make-an-amount), and `billing` decides [the source it names](#an-amount-is-at-list-prices-not-the-bill): `computed` for `api`, else `estimate`.
 
 - **Example.** The user answers `subscription` for Claude Code and `api` for Codex. A planner on Claude Code starts a worker on Codex: its session holds `subscription`, and the worker's run and session hold `api`.
 - **Example.** The user changes Codex's answer to `subscription`. The next run holds it; every earlier one keeps `api`.
