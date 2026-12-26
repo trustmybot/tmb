@@ -6,7 +6,7 @@
 import { parseContextCache } from "./alibaba-cache.ts";
 import { parseDollars, round } from "./amounts.ts";
 import { elementsOf } from "./html.ts";
-import { cellText, readTable } from "./markdown.ts";
+import { cellText, readTable, taglessText } from "./markdown.ts";
 import { Collector, type Key, type Listed, type ParsedVendor, type Skipped } from "./types.ts";
 
 export const PRICING_URL = "https://www.alibabacloud.com/help/en/model-studio/model-pricing.md";
@@ -48,8 +48,8 @@ const BATCH_SHARE = 0.5;
 type Price = number | { peak: number; off_peak: number };
 type Table = { headers: string[]; rows: string[][] };
 
-/** An escaped "<", which is text, a tag, or text. A tag that the next one cuts short is a tag as well, so no piece of it is left as text. */
-const CELL_PART = /\\<|<[^<>]*>?|[^<\\]+|\\/g;
+/** An escaped "<", a whole tag, or text. A "<" that starts no whole tag is text, so what reads the cell sees it. */
+const CELL_PART = /\\<|<[^<>]*>|[^<\\]+|[<\\]/g;
 
 /** The text of a cell without its tags and footnotes, a line per paragraph. */
 function linesOf(cell: string): string[] {
@@ -58,14 +58,14 @@ function linesOf(cell: string): string[] {
   let note: string | null = null;
   for (const [part] of cell.matchAll(CELL_PART)) {
     let shown = "";
-    if (!part.startsWith("<")) shown = part;
+    if (!part.startsWith("<") || part === "<") shown = part;
     else if (part === "</p>" || /^<br\s*\/?>$/.test(part)) shown = "\n";
     else if (part === "<sup>") note ??= "";
     else if (part === "</sup>") note = null;
     if (note === null) text += shown;
     else note += shown;
   }
-  return (text + (note ?? "")).split("\n").map(cellText).filter((line) => line !== "");
+  return (text + (note ?? "")).split("\n").map(taglessText).filter((line) => line !== "");
 }
 
 /** A header without the notes under it. */

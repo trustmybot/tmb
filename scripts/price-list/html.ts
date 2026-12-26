@@ -6,13 +6,11 @@ import { decode } from "./google.ts";
 
 /** Code points a page adds to a heading's link, which show nothing. */
 const INVISIBLE = /[\u200b\ufeff]/g;
-/** Elements whose content is no text of the page. */
-const HIDDEN = new Set(["script", "style", "svg", "template", "noscript"]);
-/** Sticky, so each is tried at one place only. */
-const TAG = /<(\/?)([a-z][a-z0-9-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/iy;
-const TAG_START = /<\/?[a-z]/iy;
-/** The start of a tag or a comment that another "<" cuts short. As text, it could form a tag with what comes after that one. */
-const CUT_START = /<(?:\/|!-?)?(?=<)/y;
+/** Elements whose content is no text of the page. Sticky, as those below, so each is tried at one place only. */
+const HIDDEN = /<(script|style|svg|template|noscript)(?![a-z0-9-])/iy;
+const TAG_NAME = /<(\/?)([a-z][a-z0-9-]*)/iy;
+/** A "<" that starts a tag or a comment, or would with what comes after the next "<". */
+const MARKUP_START = /<(?=\/?[a-z]|!--|(?:\/|!-?)?<)/iy;
 const FIRST_TAG = /<(?:!doctype html|html)\b/iy;
 const SPACE = /\s*/y;
 const COMMENT = "<!--";
@@ -39,12 +37,46 @@ const matchAt = (sticky: RegExp, text: string, at: number): RegExpExecArray | nu
 type Token = { text: string } | { name: string; closes: boolean; attributes: string };
 
 /**
- * The page's text and tags in order, without its comments and the content of the hidden elements. As a browser reads it,
- * a comment or a tag that never closes takes in the rest of the page. A hidden element that never closes hides nothing.
+ * For each place in a tag, outside its quotes: where the ">" is that ends the tag, or -1 when there is none before the
+ * next "<" outside quotes. Read once, from the end.
+ */
+function tagEnds(html: string): Int32Array {
+  const ends = new Int32Array(html.length + 1).fill(-1);
+  /** Where the next quote of each kind is. */
+  const next: Record<string, number> = { '"': -1, "'": -1 };
+  for (let at = html.length - 1; at >= 0; at--) {
+    const char = html[at]!;
+    const closing = next[char];
+    if (char === ">") ends[at] = at;
+    else if (char === "<") continue;
+    else if (closing === undefined) ends[at] = ends[at + 1]!;
+    else {
+      if (closing >= 0) ends[at] = ends[closing + 1]!;
+      next[char] = at;
+    }
+  }
+  return ends;
+}
+
+/**
+ * The page's text and tags in order, without its comments and the content of the hidden elements. A comment, a tag or a
+ * hidden element that never closes is text, so a price reader sees it; a space after its "<" keeps it from forming a tag
+ * with what follows.
  */
 function* tokensOf(html: string): Generator<Token> {
-  /** The hidden elements that no longer close from here on, so their end is looked for once. */
+  const ends = tagEnds(html);
+  /** The comments and hidden elements that no longer close from here on, so their end is looked for once. */
   const unclosed = new Set<string>();
+  /** Where the part that starts here and is not shown ends, or -1 when none starts here. */
+  const hiddenEnd = (at: number): number => {
+    const name = html.startsWith(COMMENT, at) ? COMMENT : matchAt(HIDDEN, html, at)?.[1]!.toLowerCase();
+    if (name === undefined || unclosed.has(name)) return -1;
+    const closing = name === COMMENT ? /-->/g : new RegExp(`</${name}\\s*>`, "gi");
+    closing.lastIndex = at + (name === COMMENT ? COMMENT.length : 1 + name.length);
+    if (closing.test(html)) return closing.lastIndex;
+    unclosed.add(name);
+    return -1;
+  };
   let at = 0;
   while (at < html.length) {
     if (html[at] !== "<") {
@@ -52,36 +84,27 @@ function* tokensOf(html: string): Generator<Token> {
       const end = next < 0 ? html.length : next;
       yield { text: html.slice(at, end) };
       at = end;
-    } else if (html.startsWith(COMMENT, at)) {
-      const end = html.indexOf(COMMENT_END, at + COMMENT.length);
-      if (end < 0) return;
-      at = end + COMMENT_END.length;
-    } else if (matchAt(TAG_START, html, at)) {
-      const tag = matchAt(TAG, html, at);
-      if (!tag) return;
-      at += tag[0].length;
-      const name = tag[2]!.toLowerCase();
-      const closes = tag[1] === "/";
-      if (HIDDEN.has(name) && !closes && !unclosed.has(name)) {
-        const closing = new RegExp(`</${name}\\s*>`, "gi");
-        closing.lastIndex = at;
-        if (closing.test(html)) {
-          at = closing.lastIndex;
-          continue;
-        }
-        unclosed.add(name);
-      }
-      yield { name, closes, attributes: tag[3]! };
-    } else if (matchAt(CUT_START, html, at)) {
-      at = CUT_START.lastIndex;
+      continue;
+    }
+    const shownFrom = hiddenEnd(at);
+    if (shownFrom >= 0) {
+      at = shownFrom;
+      continue;
+    }
+    const tag = matchAt(TAG_NAME, html, at);
+    const attributesFrom = at + (tag?.[0].length ?? 0);
+    const end = tag ? ends[attributesFrom]! : -1;
+    if (tag && end >= 0) {
+      yield { name: tag[2]!.toLowerCase(), closes: tag[1] === "/", attributes: html.slice(attributesFrom, end) };
+      at = end + 1;
     } else {
-      yield { text: "<" };
+      yield { text: matchAt(MARKUP_START, html, at) ? "< " : "<" };
       at++;
     }
   }
 }
 
-/** The elements of one of these names, each from its opening tag to its first closing one. One that has no end is left out. */
+/** The elements of one of these names, each from its opening tag to its first closing one. One that has no end is left out; an opening tag that another tag cuts short throws. */
 export function elementsOf(html: string, names: readonly string[]): { name: string; attributes: string; content: string }[] {
   const found: { name: string; attributes: string; content: string }[] = [];
   const opening = new RegExp(`<(${names.join("|")})(?=[\\s>])`, "g");
@@ -95,7 +118,9 @@ export function elementsOf(html: string, names: readonly string[]): { name: stri
       unclosed.add(name);
       continue;
     }
-    found.push({ name, attributes: html.slice(opening.lastIndex, inside - 1), content: html.slice(inside, end) });
+    const attributes = html.slice(opening.lastIndex, inside - 1);
+    if (attributes.includes("<")) throw new Error(`cannot tell where a tag ends: <${name}${attributes.slice(0, 80)}`);
+    found.push({ name, attributes, content: html.slice(inside, end) });
     opening.lastIndex = end;
   }
   return found;

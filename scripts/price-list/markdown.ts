@@ -6,30 +6,36 @@ export function stripLinks(cell: string): string {
 }
 
 /** The text without the parts from an opening mark to the next closing one, read once from left to right. An opening mark that is never closed is text. */
-function without(text: string, opening: string, closing: string): string {
+function without(text: string, opening: RegExp, closing: string): string {
   let kept = "";
   let from = 0;
   for (;;) {
-    const at = text.indexOf(opening, from);
-    const end = at < 0 ? -1 : text.indexOf(closing, at + opening.length);
-    if (end < 0) return kept + text.slice(from);
-    kept += text.slice(from, at);
+    opening.lastIndex = from;
+    const start = opening.exec(text);
+    const end = start ? text.indexOf(closing, opening.lastIndex) : -1;
+    if (!start || end < 0) return kept + text.slice(from);
+    kept += text.slice(from, start.index);
     from = end + closing.length;
   }
 }
 
+const withoutBackticks = (text: string): string => text.replace(/`/g, "").replace(/\s+/g, " ").trim();
+const withoutBold = (text: string): string => text.replace(/\*\*/g, "").replace(/\\([!-/:-@[-`{-~])/g, "$1").trim();
+
 /** A cell without links, tags and the backticks around a name, on one line. */
 export function plainCell(cell: string): string {
-  // The tags go last, and each from the first "<" on: no "<" that is kept has a ">" after it, so what is left holds no tag.
-  return without(without(stripLinks(cell), "<sup>", "</sup>"), "<", ">")
-    .replace(/`/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  // The tags go last, and each from the first "<" on: a "<" that is kept has no ">" after it or cannot start a tag.
+  return withoutBackticks(without(without(stripLinks(cell), /<sup>/g, "</sup>"), /<(?=[a-z/!<])/gi, ">"));
 }
 
 /** A cell as plainCell reads it, also without bold marks and the backslash before an escaped character. */
 export function cellText(cell: string): string {
-  return plainCell(cell).replace(/\*\*/g, "").replace(/\\([!-/:-@[-`{-~])/g, "$1").trim();
+  return withoutBold(plainCell(cell));
+}
+
+/** The same of a text whose tags have been left out already: any "<" in it is text, and stays. */
+export function taglessText(text: string): string {
+  return withoutBold(withoutBackticks(stripLinks(text)));
 }
 
 /** The price in force: a struck-through one beside it is the old one. */

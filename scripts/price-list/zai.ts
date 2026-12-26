@@ -25,7 +25,8 @@ const NO_PRICE = ["-", "\\"];
 
 /** The ids the API reference lists as values of a request's `model`. */
 function apiIds(reference: string): Set<string> {
-  const lines = reference.split("\n");
+  // What follows the last line end may be an id cut short.
+  const lines = reference.split("\n").slice(0, -1);
   const ids: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const indent = /^( *)model:$/.exec(lines[i]!)?.[1];

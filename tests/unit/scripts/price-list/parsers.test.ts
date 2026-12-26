@@ -543,6 +543,11 @@ describe("xai", () => {
 });
 
 describe("zai", () => {
+  test("an id on a last line without its end may be cut short, so it is not read", () => {
+    const cut = ZAI_REFERENCE.slice(0, ZAI_REFERENCE.indexOf("- glm-5.4") + "- glm-5".length);
+    expect(() => parseZai(ZAI_PRICING, cut)).toThrow(/lists no model ids/);
+  });
+
   test("a model has the lower-case id the API reference lists; others are skipped with a reason", () => {
     const parsed = parseZai(ZAI_PRICING, ZAI_REFERENCE);
     expect(modelsOf(parsed)).toEqual(["glm-5.4", "glm-5.3-flashx-legal"]);
@@ -1058,6 +1063,35 @@ describe("alibaba", () => {
   });
 });
 
+describe("a cell with text that is no whole tag", () => {
+  /** What stands beside a price: a condition, or the start of a tag or a comment that does not end in the cell. */
+  const BESIDE = [" <128K: \\$1.2; else \\$2.4", "<Token≤128K, \\$9 above", " <b", " <", " </", " <!-- \\$9 above", " <b <i>\\$9 above</i>", " <128K <b>half price</b> >"];
+
+  test("throws in Alibaba's tables, whatever the text", () => {
+    const cell = "<td>\\$1.2</td>";
+    expect(ALIBABA_PRICING).toContain(cell);
+    for (const text of BESIDE) {
+      expect(() => parseAlibaba(ALIBABA_PRICING.replace(cell, () => `<td>\\$1.2${text}</td>`), ALIBABA_CACHE)).toThrow(/cannot read a price from "\$1\.2 ?</);
+    }
+  });
+
+  test("throws in an HTML page's table, also when only the next tag cuts it short", () => {
+    const cell = /<td[^>]*>(?:<[^>]*>)*\$[\d.]+(?=<)/.exec(XAI_PRICING_HTML)![0];
+    for (const text of [" <", " </", " <!", " <!-", " <!-- $9 above", " <128K, $9 above", " <b, $9 above <i>each</i> >"]) {
+      expect(() => parseArchivedXai(XAI_PRICING_HTML.replace(cell, () => cell + text))).toThrow();
+    }
+  });
+
+  test("stays in the text when a comment or a tag cuts it short, also in a batch discount", () => {
+    expect(htmlToMarkdown("<p>2<b 0<!-- -->%</p><p>$1 <b, $9 above</p>")).toBe("2< b 0%\n$1 < b, $9 above\n");
+    expect(() => parseGroqHtml(groqHtml("0.15", "0.60").replace("<td ", "<td $9</td> "))).toThrow(/cannot tell where a tag ends/);
+  });
+
+  test("a hidden element with an opening tag that never closes hides no more than up to its first end", () => {
+    expect(htmlToMarkdown("<p>$1 <svg </svg>, $9 above</p><svg></svg>")).toBe("$1 , $9 above\n");
+  });
+});
+
 describe("alibaba's context cache page", () => {
   const priceOf = parseContextCache(ALIBABA_CACHE);
 
@@ -1192,6 +1226,7 @@ describe("a hostile page", () => {
     ["comments that never end before the page's first tag", "html.ts", "reader.isHtml(input)", '"<!--" + "--><!--".repeat(15_000)'],
     ["tags that never close", "html.ts", "reader.htmlToMarkdown(input)", '"<a ".repeat(35_000)'],
     ["quotes in tags that never close", "html.ts", "reader.htmlToMarkdown(input)", '`<a "\'" `.repeat(15_000)'],
+    ["the name of a tag that never closes", "html.ts", "reader.htmlToMarkdown(input)", '"<html><" + "a".repeat(100_000)'],
     ["comments that never close", "html.ts", "reader.htmlToMarkdown(input)", '"<!-- a ".repeat(15_000)'],
     ["scripts that never close", "html.ts", "reader.htmlToMarkdown(input)", '"<script>".repeat(15_000)'],
     ["a list of models that breaks off", "xai.ts", "reader.parseXai(input)", 'fixtures.XAI_PRICING.replace("Currently `grok-4.7` and `grok-4.6` only", "Currently " + "grok-a, and ".repeat(9_000) + "grok-a")'],
@@ -1209,15 +1244,15 @@ describe("a hostile page", () => {
     const batch = "[Batch calls](/help/en/model-studio/batch) at half price";
     const note = (html: string) => () => parseAlibaba(ALIBABA_PRICING.replace(batch, html), ALIBABA_CACHE);
     expect(ALIBABA_PRICING).toContain(batch);
-    expect(note("<scr<script></script>ipt>")).toThrow(/unknown note "> ipt>"/);
+    expect(note("<scr<script></script>ipt>")).toThrow(/unknown note "> <script>"/);
   });
 
   test("comments, and the content of a script, a style, an svg, a template and a noscript, are not in the text", () => {
     const hidden = ["script", "style", "svg", "template", "noscript"].map((name) => `<${name} a="b">1 < 2 <!-- <p>hidden</p></${name.toUpperCase()} >`).join("");
     expect(htmlToMarkdown(`<p>$4<!-- a > b <script> -->.00${hidden} each</p><svg><p>seen</p>`)).toBe("$4.00 each\nseen\n");
-    // As a browser reads it, a comment or a tag that never closes takes in the rest of the page.
-    expect(htmlToMarkdown("<p>one</p><!-- <p>two</p>")).toBe("one\n");
-    expect(htmlToMarkdown('<p>one</p><script src="two<p>')).toBe("one\n");
+    // A comment or a tag that never closes is text, so a reader sees it; the space keeps it from forming a tag.
+    expect(htmlToMarkdown("<p>one</p><!-- <p>two</p>")).toBe("one\n< !--\ntwo\n");
+    expect(htmlToMarkdown('<p>one</p><script src="two<p>')).toBe('one\n< script src="two\n');
   });
 
   test("a page is HTML when its first tag is, after any number of whole comments", () => {
