@@ -134,7 +134,7 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
 
   message_active: look('neutral', MegaphoneIcon, 'active'),
   message_not_claimed: look('neutral', StopwatchIcon, 'not claimed'),
-  message_claimed: look('run', PersonFillIcon, 'claimed'),
+  message_claimed: look('neutral', PersonFillIcon, 'claimed'),
   message_withdrawn: look('neutral', UndoIcon, 'withdrawn'),
   message_declined: look('neutral', ThumbsdownIcon, 'declined'),
   message_given_up: look('neutral', SignOutIcon, 'given up'),
