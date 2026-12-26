@@ -169,9 +169,10 @@ describe("tmb init and the code graphs", () => {
     for (const repo of ["api", "web"]) expect(layerOf(repo).commit_sha).toBe(headOf(repo));
   });
 
-  test("a base branch with no commit to build from is said, and no process starts", () => {
+  test("a base branch with no commit to build from is said, and no process starts", async () => {
     makeRepo("api");
-    init();
+    await initAndBuild();
+    rmSync(path.join(workspace, "api", ".code-graph"), { recursive: true });
     const record = existingRecord(workspace);
     record.set("repos", { api: { base_branch: "gone", checks: [] } });
     record.close();
