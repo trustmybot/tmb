@@ -1506,7 +1506,7 @@ process.exit(37);
     expect(helpStatus).toBe(0);
     expect(helpOut).toContain("Codex");
     expect(helpOut).toContain('approval_policy="on-request"');
-    expect(helpOut).toContain("tmb's tools");
+    expect(helpOut.replace(/\s+/g, " ")).toContain("it leaves out only the definitions: the planner reaches each one its role may use by name with tool_call");
     expect(helpOut).toContain("unless\n                            its own role_models pair names another local server");
     expect(helpOut).not.toMatch(/not built/i);
 

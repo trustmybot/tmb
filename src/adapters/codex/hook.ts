@@ -2,7 +2,7 @@
 // text on stdout for the model, and for a deny exit code 2 with the reason on stderr.
 import { costUnderModel, type Decision, decide, handleEvent, LOCAL_PROVIDER, localRoleInstruction, MAIN_AGENT, PLANNER_ROLE, projectRootOf, projectSubagentRoles, type SpawnCandidate, startableSpawns, type TmbEvent, type TmbEventType } from "../../engine/index.ts";
 import type { HookReply, HookRun } from "../host-adapter.ts";
-import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
+import { calledTool, isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { readRollout, sessionReadingOf, spawnOfRollout } from "./rollout.ts";
@@ -162,9 +162,9 @@ export class CodexHookTranslator {
    * read, as the gates fail closed; the tool's own handler would refuse such a call too.
    */
   private preToolUse(input: JsonObject, run: HookRun): string | HookReply {
-    const tool = stringField(input, "tool_name");
-    if (tool === undefined) return "";
-    const toolInput = isObject(input.tool_input) ? input.tool_input : {};
+    const named = stringField(input, "tool_name");
+    if (named === undefined) return "";
+    const { tool, input: toolInput } = calledTool(named, isObject(input.tool_input) ? input.tool_input : {});
     if (SPAWN_AGENT_TOOLS.includes(tool)) return this.spawn(input, toolInput, run);
     if (tool === EDIT_TOOL) return this.edit(input);
     if (TASK_NAMING_TOOLS.includes(tool)) return this.taskNaming(input, tool, toolInput);

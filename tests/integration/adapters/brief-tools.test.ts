@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { adapterById } from "../../../src/adapters/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
-import { OPERATIONS, servedCodeGraphToolNames, toolsOutOfReach, writeSetting } from "../../../src/engine/index.ts";
+import { OPERATIONS, servedCodeGraphToolNames, toolsByToolCall, toolsOutOfReach, writeSetting } from "../../../src/engine/index.ts";
 import { defaultPermissions } from "../../../src/engine/gates/index.ts";
 import type { Actor } from "../../../src/engine/record/index.ts";
 import { ANSWER_CUT_FIELD } from "../../../src/engine/tools/answer-cap.ts";
@@ -45,17 +45,18 @@ function answeredQuestion(taskId: string, hostSessionId: string): void {
   store.questions.answer(PLANNER, id, LONG, "user");
 }
 
-/** The tools of tmb's that the command of a role on a local model leaves it. */
+/** The tools of tmb's that the command of a role on a local model leaves it, and those the planner reaches by tool_call. */
 function localTools(host: (typeof HOSTS)[number], role: string): string[] {
   const adapter = adapterById(host);
   const run = role === "planner" ? adapter.interactiveCommand! : adapter.roleCommand;
   const { argv } = run.call(adapter, { name: role, ...LOCAL }, "start", project, project);
+  const byName = role === "planner" ? toolsByToolCall(project) : [];
   if (host === "codex") {
     const enabled = argv.find((word) => word.startsWith("mcp_servers.tmb.enabled_tools="));
-    return enabled === undefined ? hostedTools(role) : (JSON.parse(enabled.slice(enabled.indexOf("=") + 1)) as string[]);
+    return enabled === undefined ? hostedTools(role) : [...(JSON.parse(enabled.slice(enabled.indexOf("=") + 1)) as string[]), ...byName];
   }
   const denied = argv[argv.indexOf("--disallowedTools") + 1]!.split(",");
-  return ALL_TOOLS.filter((tool) => !denied.includes(`mcp__tmb__${tool}`));
+  return [...ALL_TOOLS.filter((tool) => !denied.includes(`mcp__tmb__${tool}`)), ...byName];
 }
 
 function hostedTools(role: string): string[] {

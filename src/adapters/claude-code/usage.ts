@@ -7,7 +7,7 @@
 // gives the prompt the subagent started with, which its stop is matched to its run by.
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import type { ModelUsage } from "../../engine/index.ts";
-import { isObject, type ModelRequest, promptRange, type RequestUsage, type ToolCounts, toolCountsOf, usageOf } from "../common/index.ts";
+import { calledTool, isObject, type ModelRequest, promptRange, type RequestUsage, type ToolCounts, toolCountsOf, usageOf } from "../common/index.ts";
 import { SYNTHETIC_MODEL } from "../../engine/index.ts";
 
 /** The prompt sizes at which a Claude model's price changes, from https://platform.claude.com/docs/en/about-claude/pricing.md. */
@@ -158,7 +158,7 @@ export function toolsOfTranscript(text: string): ToolCounts | null {
   const blocks = messages.flatMap((message) => (Array.isArray(message.content) ? message.content.filter(isObject) : []));
   const nameOfCall = new Map<string, string>();
   for (const block of blocks) {
-    if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") nameOfCall.set(block.id, block.name);
+    if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") nameOfCall.set(block.id, calledTool(block.name, isObject(block.input) ? block.input : {}).tool);
   }
   const resultOfCall = new Map<string, unknown>();
   for (const block of blocks) {
