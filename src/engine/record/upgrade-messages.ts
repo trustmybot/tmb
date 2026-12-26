@@ -20,7 +20,7 @@ CREATE TABLE messages (
   from_session TEXT NOT NULL REFERENCES sessions(id) DEFERRABLE INITIALLY DEFERRED,
   to_session   TEXT REFERENCES sessions(id) DEFERRABLE INITIALLY DEFERRED,
   body         TEXT,
-  about_event  TEXT,
+  about_event  TEXT REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
   issue_id     TEXT REFERENCES issues(id) DEFERRABLE INITIALLY DEFERRED,
   state        TEXT,
   held_by      TEXT REFERENCES sessions(id) DEFERRABLE INITIALLY DEFERRED,
@@ -39,6 +39,7 @@ CREATE TABLE messages (
     ELSE 0 END)
 );
 CREATE UNIQUE INDEX idx_messages_about_event ON messages(about_event) WHERE about_event IS NOT NULL AND state NOT IN ('canceled', 'rejected', 'failed');
+CREATE INDEX idx_messages_thread ON messages(thread_id, id);
 CREATE TABLE deliveries (
   session_id TEXT NOT NULL REFERENCES sessions(id) DEFERRABLE INITIALLY DEFERRED,
   event_id   TEXT NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -50,6 +51,7 @@ CREATE TABLE deliveries (
   CHECK ((rule IS NULL) <> (message_id IS NULL))
 );
 CREATE INDEX idx_deliveries_untold ON deliveries(session_id) WHERE told_at IS NULL;
+CREATE INDEX idx_deliveries_message ON deliveries(message_id);
 `;
 
 /** Adds the four nullable columns to `sessions`, and the `messages` and `deliveries` tables, empty. */

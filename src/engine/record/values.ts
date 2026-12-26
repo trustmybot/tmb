@@ -19,6 +19,8 @@ export const ABANDONED = "abandoned";
 export const TASK_STATES = [IN_PROGRESS, IN_REVIEW, APPROVED, DONE, "failed", ABANDONED] as const;
 /** The states a feature branch takes; its closed is GitHub's, closed without a merge. */
 export const FEATURE_STATES = [OPEN, APPROVED, "pr_open", MERGED, CLOSED, ABANDONED] as const;
+/** The feature branch states not yet merged, closed or abandoned. */
+export const OPEN_FEATURE_STATES = [OPEN, APPROVED, "pr_open"] as const;
 /**
  * The states an event written before schema version 31 sets, and the one each now reads as. The
  * record keeps those events as they are; reading one maps its state, so a rebuild gives the rows

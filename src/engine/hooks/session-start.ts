@@ -6,10 +6,10 @@ import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
-import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
+import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart, signsOf } from "./main-session.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, cutNote, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, markOutsideChangesTold, markPendingNewsTold, memoisedTipOf, missingRequiredSection, oneLineText, openWork, type OutsideChangesPlan, type PendingNewsPlan, projectMapSection, readOutsideChanges, readPendingNews, reviewsHere, skippedGatesEnded, sliceToSize, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, cutNote, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, markOutsideChangesTold, markPendingNewsTold, memoisedTipOf, missingRequiredSection, oneLineText, openWork, type OutsideChangesPlan, type PendingNewsPlan, type ProjectConnections, projectMapSection, readOutsideChanges, readPendingNews, reviewsHere, routeOutsideChanges, type SessionSigns, skippedGatesEnded, sliceToSize, stalledRunsPart, newRemoteNames, textSize, type TextUnit, unreadTeamsNote, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsByRepo, NAMED_PRESETS, readSettings, reposByValue, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
@@ -221,7 +221,7 @@ export function sessionStartContext(
   const own = ownSessionStart({ projectDir, host, hostSessionId, folder: main.folder, folderIsFallback: main.folderIsFallback, start: main.start, localSession: main.localSession }, { prompt: main.prompt, requestedModel: main.requestedModel });
   if (own !== null) return own;
   const effectiveTexts = main.localSession === undefined ? texts : { ...texts, model: main.localSession.model, local: true };
-  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity }).context(effectiveTexts);
+  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, launchFolder: launchFolderOf({ projectDir, ...main }), activity, connections: main.connections }).context(effectiveTexts);
 }
 
 /** The feedback program's first-run section; never throws, as a session start must not fail. */
@@ -381,6 +381,8 @@ type SessionStartOptions = {
   readonly launchFolder: string | null;
   /** When a host's agent last did something, from the adapters; undefined when the entry point gave none. */
   readonly activity: ActivityProbe | undefined;
+  /** The project's running tool servers, from the entry point; undefined when it gave none. */
+  readonly connections: ProjectConnections | undefined;
 };
 
 /**
@@ -404,7 +406,7 @@ type RecordStates = {
     pending: PendingNewsPlan;
     outside: OutsideChangesPlan;
     pendingFull: { text: string; through: string | null };
-    outsideFull: { text: string; through: string | null };
+    outsideFull: { text: string; told: readonly string[] };
     frozen: string;
     attribution: string;
     questions: string;
@@ -462,8 +464,7 @@ class SessionStart {
     const candidates = record.states.map((state) => joined([state === "" ? "" : hostNoteSection(hostNote), state, state === "" ? "" : explanation, ...findings, told]));
 
     let pendingThrough: string | null = null;
-    // On the first start (or when only quiet events exist), there is nothing to tell, so the cursor still initializes.
-    let outsideThrough: string | null = record.news !== undefined && record.news.outsideFull.text === "" ? record.news.outsideFull.through : null;
+    let outsideTold: readonly string[] = [];
     let sent: string;
 
     const wholeFit = budget === undefined ? candidates[0] : candidates.find((text) => textSize(text, unit) <= budget);
@@ -471,7 +472,7 @@ class SessionStart {
       sent = wholeFit ?? "";
       if (record.news !== undefined) {
         pendingThrough = record.news.pendingFull.through;
-        outsideThrough = record.news.outsideFull.through;
+        outsideTold = record.news.outsideFull.told;
       }
     } else {
       const note = cutNote(budget, unit);
@@ -504,7 +505,7 @@ class SessionStart {
             used += (parts.length === 0 ? 0 : 2) + textSize(fittedOutside.text, unit);
             parts.push(fittedOutside.text);
           }
-          if (fittedOutside.through !== null) outsideThrough = fittedOutside.through;
+          outsideTold = fittedOutside.told;
         }
 
         const rest = joined([record.news.shortestRest, explanation, told]).trimEnd();
@@ -514,20 +515,20 @@ class SessionStart {
     }
 
     this.markToldNotice(told, sent);
-    this.markRecordTold(sent, pendingThrough, outsideThrough);
+    this.markRecordTold(sent, pendingThrough, outsideTold);
     return sent;
   }
 
   /** Marks what is said of the remote, pending news and outside changes as told where the text sent holds them whole. Never throws. */
-  private markRecordTold(sent: string, pendingThrough: string | null, outsideThrough: string | null): void {
-    if (this.markRemoteNotes === null && pendingThrough === null && outsideThrough === null) return;
+  private markRecordTold(sent: string, pendingThrough: string | null, outsideTold: readonly string[]): void {
+    if (this.markRemoteNotes === null && pendingThrough === null && outsideTold.length === 0) return;
     const opened = openProjectStore(this.options.projectDir, { create: false });
     if (!opened.ok) return;
     try {
       opened.store.transaction(() => {
         this.markRemoteNotes?.(opened.store, sent);
         markPendingNewsTold(opened.store, pendingThrough);
-        markOutsideChangesTold(opened.store, outsideThrough);
+        markOutsideChangesTold(opened.store, this.openedSession, outsideTold);
       });
     } catch {
       // A session start must not fail; the lines are then told again next time.
@@ -553,7 +554,7 @@ class SessionStart {
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
   private recordStates(sizes: readonly ListSizes[], texts: SessionStartTexts): RecordStates {
-    const { projectDir, host, hostSessionId, launchFolder, activity } = this.options;
+    const { projectDir, host, hostSessionId, launchFolder, activity, connections } = this.options;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) return { states: [opened.error.failure === "missing" ? "" : unopenedLine(opened.error)] };
     try {
@@ -576,7 +577,8 @@ class SessionStart {
       const missingData = backfillsSection(opened.store, projectDir);
       const backfills = missingData === "" ? "" : `\n\n${namingProgram(missingData)}`;
       // Read without marking told yet: only what fits whole in the sent text is marked told.
-      const outside = readOutsideChanges(opened.store);
+      this.route(opened.store, signsOf(projectDir, { activity, connections }));
+      const outside = readOutsideChanges(opened.store, session);
       const outsideFull = outside.fit();
       const told = outsideFull.text === "" ? "" : `\n\n${outsideFull.text}`;
       // First, as it refuses the work the rest of the state lists (trustmybot/tmb#64).
@@ -614,6 +616,15 @@ class SessionStart {
       return { states: [`tmb could not read the record: ${oneLine(error)}`] };
     } finally {
       opened.store.close();
+    }
+  }
+
+  /** Routes the changes made outside the chat to the sessions they concern. Never throws: a failure leaves them to the next session that asks. */
+  private route(store: Store, signs: SessionSigns): void {
+    try {
+      routeOutsideChanges(store, this.openedSession, signs);
+    } catch {
+      // The start tells what was routed before.
     }
   }
 

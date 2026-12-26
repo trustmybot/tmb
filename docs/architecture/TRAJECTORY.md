@@ -1133,6 +1133,7 @@ erDiagram
     sessions |o--o{ messages : "holds"
     messages ||--o{ messages : "starts the thread of"
     issues |o--o{ messages : "discussed in"
+    events |o--o{ messages : "asked about in"
     sessions ||--o{ deliveries : "told by"
     events ||--o{ deliveries : "delivered as"
     messages |o--o{ deliveries : "delivered as"
@@ -1918,7 +1919,7 @@ One row per design document, so the planner finds the design whether it lives in
 | `from_session` | TEXT | NOT NULL | FK → `sessions.id`. The session that sent it |
 | `to_session` | TEXT | nullable | FK → `sessions.id`. NULL for every planner session. CHECK: set on an answer |
 | `body` | TEXT | nullable | Its text. CHECK: exactly one of `body` and `about_event` is set |
-| `about_event` | TEXT | nullable | The `events.id` of the outside change a request is about, with no foreign key. CHECK: only on a request. UNIQUE where it is set and `state` is none of `canceled`, `rejected` and `failed`, so a change is claimed once, and again when its request ended that way |
+| `about_event` | TEXT | nullable | FK → `events.id`. The outside change a request is about. CHECK: only on a request. UNIQUE where it is set and `state` is none of `canceled`, `rejected` and `failed`, so a change is claimed once, and again when its request ended that way |
 | `issue_id` | TEXT | nullable | FK → `issues.id` |
 | `state` | TEXT | nullable | [ENUMS.md](../contributing/ENUMS.md#messagesstate--how-a-notice-or-a-request-stands). CHECK: one of its kind's, and NULL on an answer |
 | `held_by` | TEXT | nullable | FK → `sessions.id`. The session that claimed it. CHECK: only on a request, and set when `state` is `working` |
@@ -1930,7 +1931,7 @@ One row per design document, so the planner finds the design whether it lives in
 
 #### `deliveries`
 
-**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. Nothing writes the table yet (trustmybot/tmb#1146).
+**One row per planner session and event it is to be told of.** It is not folded from events, since being told changes nothing of the work, and a rebuild leaves it alone. UNIQUE on `session_id` with `event_id`, so one event reaches a session at most once. When a planner's session asks for its news, the changes made outside every chat since the last routing are routed: one write adds a row for each session a change concerns and moves the position in `meta` past them ([ENGINE.md](ENGINE.md#tmbs-own-events)). Nothing writes a message's rows yet (trustmybot/tmb#1146).
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -1972,7 +1973,8 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `key` | TEXT | PK |  |
 | `value` | TEXT | NOT NULL | CHECK `json_valid(value)` |
 
-- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest change the planner was told of ([ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, and the number of its last [search for splits](#an-amount-is-at-list-prices-not-the-bill). Writing one is not an event.
+- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest event up to which the changes made outside the planners' chats were routed to their sessions (`routed_through`, [ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, and the number of its last [search for splits](#an-amount-is-at-list-prices-not-the-bill). Writing one is not an event.
+- **Edge case.** A record from an older tmb has `planner_told_through`, the newest change that tmb told any planner of. The first routing starts there and removes it in the same write, so nothing is told twice and nothing untold is lost.
 
 #### `prices`
 
@@ -2096,7 +2098,9 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_sessions_name` | `sessions` | `name` | yes |
 | `idx_sessions_continues` | `sessions` | `continues_id` | yes |
 | `idx_messages_about_event` | `messages` | `about_event` | yes |
+| `idx_messages_thread` | `messages` | `thread_id, id` | no |
 | `idx_deliveries_untold` | `deliveries` | `session_id` | no |
+| `idx_deliveries_message` | `deliveries` | `message_id` | no |
 | `idx_comments_issue` | `comments` | `issue_id, kind, id` | no |
 | `idx_comments_pull_request` | `comments` | `pull_request_id, kind, id` | no |
 | `idx_features_state` | `features` | `state, id` | no |

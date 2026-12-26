@@ -3,12 +3,13 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { type RemoteIssueWriter, type Store, takeOutsideChanges, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
+import { type RemoteIssueWriter, type Store, unsetSetting, writeSetting } from "../../../../../src/engine/index.ts";
 import type { RemoteIssueConflict, RemoteIssueEdit, RemoteIssueState, RemoteIssueTarget } from "../../../../../src/engine/tools/handlers/common.ts";
 import { ConflictError } from "../../../../../src/engine/tools/index.ts";
 import { HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { configFilePath, readSettings, type SyncSettings } from "../../../../../src/engine/workspace/index.ts";
+import { takeOutsideChanges } from "../../../../lib/outside-changes.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
 import { sendCheck } from "../../../../lib/send-check.ts";
 

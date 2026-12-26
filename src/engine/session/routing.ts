@@ -1,0 +1,194 @@
+// Which planner sessions hear of a change made outside their chats (trustmybot/tmb#1146): fixed rules over the record, the first that
+// matches decides, and the choice is kept as one delivery for each session. The rules are in
+// docs/architecture/COMMUNICATION.md, section 4. outside-changes.ts says what is news, and tells a session what was delivered to it.
+import type { DeliveryRule, NewDelivery, Session, SessionWork, Store, StoredEvent, WorkItem } from "../record/index.ts";
+import type { LoginsByRepo, Settings } from "../workspace/index.ts";
+import { inAreas, labelReader } from "./areas.ts";
+import { type ConnectionReader, openRuns, sessionLiveness } from "./liveness.ts";
+import { BEFORE_ANY_EVENT, type Change, eventWriter, outsideNews } from "./outside-changes.ts";
+import { reviewWriterOf } from "./post-author.ts";
+import { type ActivitySource, lastActive } from "./stalled-runs.ts";
+
+/** What tells which sessions are open; with none of it, a recent event in the record does. */
+export type SessionSigns = { activity?: ActivitySource; connections?: ConnectionReader };
+
+/** `bro:` and the name after it: letters and digits of any script, with single marks, hyphens or underscores between them. */
+const ADDRESS = /(?<![\p{L}\p{N}_])bro:([\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-_]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*)/giu;
+
+/** A name in its one-word form, as an address holds it: lower case, each run of characters other than letters and digits as one hyphen, and none at either end. */
+export const oneWordName = (name: string): string =>
+  name
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-|-$/g, "");
+
+/** The newest of these works; undefined for none. */
+const newestOf = (works: readonly SessionWork[]): SessionWork | undefined => works.reduce<SessionWork | undefined>((held, work) => (held === undefined || work.eventId > held.eventId ? work : held), undefined);
+
+/** What a change is about, read from its record; null when the record no longer says. */
+function itemOf(store: Store, event: StoredEvent, data: Record<string, unknown> = event.data): WorkItem | null {
+  const ofIssue = (id: unknown): WorkItem | null => (typeof id === "string" ? { issueIds: [id], pullRequestId: null } : null);
+  const ofPullRequest = (id: unknown): WorkItem | null => (typeof id === "string" ? { issueIds: store.sessionWork.issuesOfPullRequest(id), pullRequestId: id } : null);
+  switch (event.recordKind) {
+    case "issue":
+      return ofIssue(event.recordId);
+    case "comment": {
+      const row = store.mirror.rowOf("comment", event.recordId);
+      return ofPullRequest(row?.pull_request_id) ?? ofIssue(row?.issue_id);
+    }
+    case "pull_request":
+      return ofPullRequest(event.recordId);
+    case "pull_request_review":
+      return ofPullRequest(data.pull_request_id);
+    case "failed_check":
+      return ofPullRequest(store.getFailedCheck(event.recordId)?.pullRequestId);
+    default:
+      return null;
+  }
+}
+
+/** The rules over one set of news, with the sessions as they are now. */
+class Router {
+  private readonly open: readonly Session[];
+  private readonly closed: readonly Session[];
+  private readonly lastEvents: ReadonlyMap<string, string>;
+  private readonly countedLabels: ReturnType<typeof labelReader>;
+  /** The item each claimed request is about, with its holder. */
+  private readonly held: readonly (SessionWork & { item: WorkItem })[];
+
+  constructor(
+    private readonly store: Store,
+    asking: string,
+    private readonly signs: SessionSigns,
+    settings: Settings,
+    private readonly logins: LoginsByRepo,
+  ) {
+    const sessions = store.sessions.plannerSessions();
+    const now = new Date();
+    this.lastEvents = store.sessions.lastEventsAt(sessions.map(({ id }) => id));
+    const liveBy = sessionLiveness(store, openRuns(store, now, signs.activity), now, signs.activity, connectionsNow(signs.connections));
+    const isOpen = (session: Session): boolean => session.id === asking || liveBy({ id: session.id, host: session.host, last_event_at: this.lastEventAt(session) }) !== null;
+    const { open = [], closed = [] } = Object.groupBy(sessions, (session) => (isOpen(session) ? "open" : "closed"));
+    [this.open, this.closed] = [open, closed];
+    this.countedLabels = labelReader(store, settings);
+    this.held = store.messages.held().flatMap(({ id, heldBy, issueId, aboutEvent }) => {
+      const about = aboutEvent === null ? undefined : store.eventsById([aboutEvent])[0];
+      const items = [issueId === null ? null : { issueIds: [issueId], pullRequestId: null }, about === undefined ? null : itemOf(store, about, { ...store.history(about.recordId)[0]?.data, ...about.data })];
+      return items.flatMap((item) => (item === null ? [] : [{ sessionId: heldBy!, eventId: id, item }]));
+    });
+  }
+
+  private lastEventAt(session: Session): string {
+    return this.lastEvents.get(session.id) ?? session.startedAt;
+  }
+
+  /** Old items a whole read brought in, which the open session active last counts. */
+  counted(): NewDelivery[] {
+    const activeAt = (session: Session): string => [this.lastEventAt(session), lastActive(this.signs.activity, session, null)?.toISOString() ?? ""].toSorted().at(-1)!;
+    const at = new Map(this.open.map((session) => [session, activeAt(session)]));
+    return [{ sessionId: this.open.reduce((held, session) => (at.get(session)! >= at.get(held)! ? session : held)).id, rule: "counted" }];
+  }
+
+  /** The deliveries of one change, by the first rule that matches. */
+  pick(change: Change): NewDelivery[] {
+    if (this.open.length === 1) return this.each("only_open", this.open);
+    const named = this.named(change);
+    if (named !== null) return named;
+    const item = itemOf(this.store, change.event, change.data);
+    if (item === null) return this.each("all", this.open);
+    const doing = [...this.store.sessionWork.doing(item), ...this.held.filter((held) => (item.pullRequestId === null ? held.item.pullRequestId === null && held.item.issueIds[0] === item.issueIds[0] : held.item.pullRequestId === item.pullRequestId))];
+    const worked = this.store.sessionWork.worked(item.issueIds);
+    const among = (works: readonly SessionWork[], sessions: readonly Session[]) => works.filter(({ sessionId }) => sessions.some(({ id }) => id === sessionId));
+
+    const openDoing = among(doing, this.open);
+    if (openDoing.length > 0) return this.each("doing", this.open.filter(({ id }) => openDoing.some(({ sessionId }) => sessionId === id)));
+    const openWorked = newestOf(among(worked, this.open));
+    if (openWorked !== undefined) return [{ sessionId: openWorked.sessionId, rule: "worked" }];
+    const labeled = this.labeled(item);
+    if (labeled.length > 0) return this.each("label", labeled);
+
+    const closedDoing = newestOf(among(doing, this.closed));
+    if (closedDoing !== undefined) return this.waitingFor(closedDoing.sessionId, "doing");
+    const closedWorked = newestOf(among(worked, this.closed));
+    if (closedWorked !== undefined) return this.waitingFor(closedWorked.sessionId, "worked");
+    return this.each("all", this.open);
+  }
+
+  private each(rule: DeliveryRule, sessions: readonly Session[]): NewDelivery[] {
+    return sessions.map(({ id }) => ({ sessionId: id, rule }));
+  }
+
+  /** The delivery a closed session gets, with one to each open session that says so. */
+  private waitingFor(sessionId: string, rule: DeliveryRule): NewDelivery[] {
+    return [{ sessionId, rule }, ...this.each("waits_for_other", this.open)];
+  }
+
+  /** The sessions the change's own text names, when its writer may name one; null when it names none the record holds. */
+  private named({ event, data }: Change): NewDelivery[] | null {
+    const texts = [event.data.title, event.recordKind === "pull_request_review" ? data.body : event.data.body].filter((text) => typeof text === "string");
+    const typed = texts.flatMap((text) => [...text.normalize("NFC").matchAll(ADDRESS)].map((found) => found[1]!.toLowerCase()));
+    if (typed.length === 0 || !this.mayName(event, data)) return null;
+    const isNamed = ({ name }: Session): boolean => name !== null && typed.includes(name.normalize("NFC").toLowerCase());
+    const words = typed.map(oneWordName);
+    const open = this.open.filter((session) => isNamed(session) || (session.hostName !== null && words.includes(oneWordName(session.hostName))));
+    if (open.length > 0) return this.each("named", open);
+    const closed = this.closed.filter(isNamed);
+    return closed.length === 0 ? null : [...this.each("named", closed), ...this.each("waits_for_other", this.open)];
+  }
+
+  /** Whether the text is the user's, the project's account's or a member's: nobody else steers who is told. */
+  private mayName(event: StoredEvent, data: Record<string, unknown>): boolean {
+    if (event.actor.kind === "human") return true;
+    const writer = event.recordKind === "pull_request_review" ? reviewWriterOf(this.store, data, this.logins) : eventWriter(this.store, event, this.logins);
+    return writer !== null && writer.row <= 3;
+  }
+
+  /** The open sessions that own a label one of the item's issues carries. */
+  private labeled({ issueIds }: WorkItem): Session[] {
+    const owners = this.open.filter(({ areas }) => areas.length > 0);
+    if (owners.length === 0) return [];
+    const issues = issueIds.flatMap((id) => {
+      const repoId = this.store.mirror.rowOf("issue", id)?.repo_id;
+      return typeof repoId === "string" ? [{ repoId, labels: this.countedLabels(repoId, this.store.getIssue(id)!.labels) }] : [];
+    });
+    return owners.filter(({ areas }) => issues.some(({ repoId, labels }) => inAreas(labels, this.countedLabels(repoId, areas))));
+  }
+}
+
+/** The connections as they are now; null when they cannot be read, so recent activity tells which session is open. */
+function connectionsNow(read: ConnectionReader | undefined): ReturnType<ConnectionReader> {
+  try {
+    return read?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Picks the sessions that hear of each change made outside every chat since the last routing, as the session `asking` asks for its news,
+ * and keeps their deliveries. One write transaction reads the changes and moves the position, so two sessions that ask at once route each
+ * change once. Nothing for a session the record has no id of, or one that is no planner's: the changes wait for the next that asks. The
+ * first time in a record nothing old is routed, and one an older tmb told from goes on where that one stopped.
+ */
+export function routeOutsideChanges(store: Store, asking: string | null, signs: SessionSigns = {}): void {
+  if (asking === null) return;
+  const routed = store.routedThrough();
+  if (routed !== null && (store.newestEventId() ?? BEFORE_ANY_EVENT) <= routed) return;
+  if (!store.sessions.isPlannerSession(asking)) return;
+  store.transaction(() => {
+    const newest = store.newestEventId() ?? BEFORE_ANY_EVENT;
+    const through = store.routedThrough() ?? store.plannerToldThrough();
+    if (through !== null) {
+      const { events, old, settings, logins } = outsideNews(store, through);
+      if (events.length + old.length > 0) {
+        // Which sessions are open is read only here, as it is the slow part.
+        const router = new Router(store, asking, signs, settings, logins);
+        for (const change of events) store.deliveries.add(change.event.id, router.pick(change));
+        const counted = old.length === 0 ? [] : router.counted();
+        for (const { event } of old) store.deliveries.add(event.id, counted);
+      }
+    }
+    store.setRoutedThrough(newest);
+  });
+}

@@ -126,6 +126,7 @@ export class CodexHookTranslator {
       refreshed,
       doctor: run.doctor,
       activity: run.activity,
+      connections: run.connections,
       texts: {
         withRole: true,
         budget: SESSION_TEXT_BUDGET_BYTES,
@@ -269,7 +270,7 @@ export class CodexHookTranslator {
       host: HOST_ID,
       budget: SESSION_TEXT_BUDGET_BYTES,
       budgetUnit: "bytes",
-      ...(main ? { hostSessionId: session, cost, provider, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, updateNotice: run.updateNotice } : {}),
+      ...(main ? { hostSessionId: session, cost, provider, folder: folderOf(input), prompt: stringField(input, "prompt"), requestedModel: stringField(input, "model"), start: run.start, localSession: run.localSession, activity: run.activity, connections: run.connections, updateNotice: run.updateNotice } : {}),
     }).context;
   }
 

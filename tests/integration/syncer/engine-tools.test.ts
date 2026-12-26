@@ -6,11 +6,12 @@ import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Actor, keepTeams, projectDbPath, takeOutsideChanges } from "../../../src/engine/index.ts";
+import { type Actor, keepTeams, projectDbPath } from "../../../src/engine/index.ts";
 import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { type Ask, Folder, foldPullRequest, remoteIssueReader, runBackfill, type Send, syncProject, writeIssue } from "../../../src/syncer/index.ts";
 import { toComment, toIssue, toMilestone, toPullRequest } from "../../../src/syncer/github.ts";
+import { takeOutsideChanges } from "../../lib/outside-changes.ts";
 import { runStepTo } from "../../lib/older-record.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
@@ -123,6 +124,7 @@ describe("the engine's tools with the syncer", () => {
       runStepTo(db, 66);
       runStepTo(db, 67);
       runStepTo(db, 68);
+      runStepTo(db, 69);
     } finally {
       db.close();
     }

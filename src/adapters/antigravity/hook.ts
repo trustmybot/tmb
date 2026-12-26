@@ -170,6 +170,7 @@ export class AntigravityHookTranslator {
       refreshed,
       doctor: run.doctor,
       activity: run.activity,
+      connections: run.connections,
       texts: { withRole: true, hostNote: hostNoteOf(run), hostFamily: MODEL_FAMILY, model: stringField(input, "modelName") },
       hostSessionId: hostSessionIdOf(input),
       folder: agentFolderOf(input),

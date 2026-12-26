@@ -11,6 +11,7 @@ import type { Store } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { openRecord, withRecordAt } from "../../../lib/record.ts";
+import { routed } from "../../../lib/outside-changes.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
 import { appendOpenTask } from "../task-fixtures.ts";
@@ -249,7 +250,7 @@ describe("the session start", () => {
           const resumeInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: dir, source: "resume" });
           const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: dir });
 
-          // First start establishes plannerToldThrough.
+          // The first start sets where the news begins.
           adapter.answerHook("session-start", startInput, runBase);
 
           // Add a note outside the chat after the first start.
@@ -407,7 +408,7 @@ describe("the session start", () => {
       });
     });
 
-    // Establish plannerToldThrough.
+    // The first start sets where the news begins.
     adapter.answerHook("session-start", startInput, RUN);
 
     const noteBody = "Please prioritize fixing the flaky check first";
@@ -467,7 +468,7 @@ describe("the session start", () => {
       });
     });
 
-    // Establish plannerToldThrough.
+    // The first start sets where the news begins.
     adapter.answerHook("session-start", startInput, RUN);
 
     const commentTags: string[] = [];
@@ -500,6 +501,8 @@ describe("the session start", () => {
           author_association: "MEMBER",
         });
       }
+      // The short checks are read after the line was routed, so they are news of their own until it names them.
+      routed(store, store.sessionOf("codex", JSON.parse(promptInput).session_id)!.id);
       store.recordFailedChecks(
         syncer,
         prId,
@@ -538,7 +541,7 @@ describe("the session start", () => {
     const resumeInput = JSON.stringify({ ...JSON.parse(sessionStart()), cwd: project, source: "resume" });
     const promptInput = JSON.stringify({ ...JSON.parse(userPrompt()), cwd: project });
 
-    // Establish plannerToldThrough.
+    // The first start sets where the news begins.
     adapter.answerHook("session-start", startInput, RUN);
 
     const newIssueIds: string[] = [];

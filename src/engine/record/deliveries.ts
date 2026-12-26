@@ -54,6 +54,13 @@ export class DeliveryRepository {
     );
   }
 
+  /** Every session's deliveries of these events, told or not. */
+  ofEvents(eventIds: readonly string[]): Delivery[] {
+    // Naming the sessions lets the table's one index on events, which starts with the session, serve the read.
+    const rows = this.log.db.query("SELECT * FROM deliveries WHERE session_id IN (SELECT id FROM sessions) AND event_id IN (SELECT value FROM json_each(?)) ORDER BY event_id, session_id").all(JSON.stringify(eventIds));
+    return (rows as DeliveryRow[]).map(toDelivery);
+  }
+
   /** The deliveries of the message that sessions were told of, in the order of the events. */
   toldOf(messageId: string): Delivery[] {
     return (this.log.db.query("SELECT * FROM deliveries WHERE message_id = ? AND told_at IS NOT NULL ORDER BY event_id, session_id").all(messageId) as DeliveryRow[]).map(toDelivery);

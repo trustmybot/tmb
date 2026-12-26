@@ -2,7 +2,7 @@
 // it. The host's session hooks open and end it; a tool call opens it when no hook has yet. A resume
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
-import type { Actor } from "./actor.ts";
+import { type Actor, PLANNER_ROLE } from "./actor.ts";
 import { type Amount, amountSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
 import { CLAIMED_RUN_IDS } from "./runs.ts";
@@ -23,6 +23,8 @@ const STARTED_IN_TASK = "started_in_task";
 const STARTED_IN_REVIEW = "started_in_review";
 /** The sessions that started in a task's or a review's worktree: no planner's, whatever role their row holds. */
 const STARTED_IN_A_WORKTREE = `EXISTS (SELECT 1 FROM events WHERE events.record_id = sessions.id AND events.type = 'created' AND coalesce(json_extract(events.data, '$.${STARTED_IN_TASK}'), json_extract(events.data, '$.${STARTED_IN_REVIEW}')) IS NOT NULL)`;
+/** The sessions that are a planner's own. */
+const IS_PLANNERS = `role = '${PLANNER_ROLE}' AND NOT ${STARTED_IN_A_WORKTREE}`;
 
 export type Session = {
   id: string;
@@ -342,6 +344,22 @@ export class SessionRepository {
         : this.log.db.query(`SELECT * FROM sessions WHERE role = ? AND id != ? AND started_at <= ? AND NOT ${STARTED_IN_A_WORKTREE} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, held.id, held.startedAt)
     ) as SessionRow | null;
     return row === null ? null : toSession(row);
+  }
+
+  /** Every planner's session, open or closed, oldest first: none that started in a task's or a review's worktree. */
+  plannerSessions(): Session[] {
+    return (this.log.db.query(`SELECT * FROM sessions WHERE ${IS_PLANNERS} ORDER BY id`).all() as SessionRow[]).map(toSession);
+  }
+
+  /** Whether the session is a planner's, as `plannerSessions` counts them. */
+  isPlannerSession(id: string): boolean {
+    return this.log.db.query(`SELECT 1 FROM sessions WHERE id = ? AND ${IS_PLANNERS}`).get(id) !== null;
+  }
+
+  /** When each of these sessions last wrote to the record; one that wrote nothing is left out. */
+  lastEventsAt(ids: readonly string[]): Map<string, string> {
+    const rows = this.log.db.query("SELECT actor_session AS id, max(at) AS at FROM events WHERE actor_session IN (SELECT value FROM json_each(?)) GROUP BY actor_session").all(JSON.stringify(ids));
+    return new Map((rows as { id: string; at: string }[]).map(({ id, at }) => [id, at]));
   }
 
   /** The session the host names by its own id; null when the record has none. */

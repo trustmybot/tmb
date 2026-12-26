@@ -128,6 +128,11 @@ export class MessageRepository {
     return this.list("kind = 'request' AND state = 'submitted' AND to_session IS NULL");
   }
 
+  /** The requests a session claimed and did not end yet, oldest first. */
+  held(): Message[] {
+    return this.list("kind = 'request' AND state = 'working'");
+  }
+
   private list(where: string, ...values: string[]): Message[] {
     return (this.log.db.query(`SELECT * FROM messages WHERE ${where} ORDER BY id`).all(...values) as MessageRow[]).map(toMessage);
   }

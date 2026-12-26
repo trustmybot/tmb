@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import { agentStartLine, reviewLine, taskStartLine } from "../tools/handlers/index.ts";
 import { claimedRunOf, createdSubagentRole, isReviewerHost, endHostReviewerRun, type LocalSession, NO_VERDICT, projectSkillsOf, roleSkillsText, SUBAGENT_ROLES } from "../team/index.ts";
-import { plannerTurnOn, textSize, type TextUnit } from "../session/index.ts";
+import { type ActivityProbe, plannerTurnOn, type ProjectConnections, type SessionSigns, textSize, type TextUnit } from "../session/index.ts";
 import { billingOf, hostRole, openProjectStore } from "../workspace/index.ts";
 import { costUnderModel, LOCAL_PROVIDER, MAIN_AGENT, type ModelUsage, REVIEWER, type Run, type Store, type ToolUse } from "../record/index.ts";
 import { decideClaimed, decideOn, startLineInRecord, startLineRole } from "./decide.ts";
@@ -18,8 +18,8 @@ export type RoleStart = { readonly line: string; readonly id: string; readonly r
  * each when known. `folderIsFallback` is true when the host named no folder and `folder` is only the hook process's own.
  */
 export type MainSession = { projectDir: string; host?: string; hostSessionId?: string; folder?: string; folderIsFallback?: boolean; start?: RoleStart; localSession?: LocalSession };
-/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it and the provider of its model, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. */
-export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
+/** A main agent's prompt: its text, the model and the configured agent the host names with it, and the tokens its session used before it and the provider of its model, as its transcript then says. `updateNotice` gives the line about a newer build, called only when the planner is told it, as it is said once. `activity` and `connections` tell which sessions are open, asked only when there is news to share among them. `budget` and `budgetUnit` bound the turn's text to the host's limit, cutting only between items. */
+export type MainPrompt = { prompt?: string; requestedModel?: string; runner?: string; cost?: ModelUsage[] | null; provider?: string | null; activity?: ActivityProbe; connections?: ProjectConnections; updateNotice?: () => string | null; budget?: number; budgetUnit?: TextUnit };
 /** What a main session's own transcript says of it so far; `provider` is the host's own word for who serves its model, never derived from anything else (trustmybot/tmb#838). */
 export type SessionReading = { cost: ModelUsage[] | null; effort?: string | null; toolCalls?: number; tools?: Record<string, ToolUse>; provider?: string | null };
 
@@ -244,6 +244,17 @@ export function sessionInUse(session: MainSession): void {
   });
 }
 
+/** The record's id of the session; null when it holds none. */
+const rowIdOf = (store: Store, { host, hostSessionId }: MainSession): string | null => (host === undefined || hostSessionId === undefined ? null : (store.sessionOf(host, hostSessionId)?.id ?? null));
+
+/** What tells which sessions of the project are open, from what the host's hook was given. */
+export function signsOf(projectDir: string, { activity, connections }: Pick<MainPrompt, "activity" | "connections">): SessionSigns {
+  return {
+    ...(activity === undefined ? {} : { activity: { projectDir, probe: activity } }),
+    ...(connections === undefined ? {} : { connections: () => connections(projectDir) }),
+  };
+}
+
 /**
  * Before the main agent's turn: the role's prompt when this prompt claimed a run, else what the planner is
  * told, which no session that claimed a run or started in a task's or a review's worktree gets. The record is opened once.
@@ -260,7 +271,7 @@ export function mainAgentTurn(session: MainSession, prompt: MainPrompt): string 
     const unit = prompt.budgetUnit ?? "characters";
     const notice = (asSubagent ? null : prompt.updateNotice?.()) ?? "";
     const remaining = prompt.budget === undefined ? undefined : notice === "" ? prompt.budget : Math.max(0, prompt.budget - textSize(notice, unit) - 2);
-    const turn = remaining !== undefined && remaining <= 0 ? "" : plannerTurnOn(store, session.host, remaining, unit);
+    const turn = remaining !== undefined && remaining <= 0 ? "" : plannerTurnOn(store, { host: session.host, session: asSubagent ? null : rowIdOf(store, session), signs: signsOf(session.projectDir, prompt) }, remaining, unit);
     return [notice, turn].filter((text) => text !== "").join("\n\n");
   });
 }

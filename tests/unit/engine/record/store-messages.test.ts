@@ -29,7 +29,6 @@ test("a v68 record upgraded keeps every row and both told-through keys, and has 
   const issue = current.createIssue(HUMAN, { title: "One", body: "text" });
   current.updateIssue(HUMAN, issue, { title: "Two" });
   const told = current.newestEventId()!;
-  current.setPlannerToldThrough(told);
   current.setPendingToldThrough(told);
   current.close();
   const schema = (db: Database) => db.query("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").all();
@@ -43,6 +42,7 @@ test("a v68 record upgraded keeps every row and both told-through keys, and has 
   const db = new Database(dbPath);
   try {
     downgradeMessagesToV68(db);
+    db.query("INSERT INTO meta (key, value) VALUES ('planner_told_through', json_quote(?))").run(told);
     db.run("PRAGMA user_version = 68");
   } finally {
     db.close();

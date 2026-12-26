@@ -49,14 +49,14 @@ describe("a store open while a newer build reshapes the record", () => {
     expect(ran).toBe(false);
   });
 
-  test("the writes outside an event refuse too: the planner mark, the config mark and the claims", () => {
+  test("the writes outside an event refuse too: the routing mark, the config mark and the claims", () => {
     store = openTestStore();
     reshape();
-    expect(() => store!.setPlannerToldThrough("x")).toThrow(/newer tmb/);
+    expect(() => store!.setRoutedThrough("x")).toThrow(/newer tmb/);
     expect(() => store!.markConfigFileWritten()).toThrow(/newer tmb/);
     expect(() => store!.mirror.releaseClaims("someone")).toThrow(/newer tmb/);
     expect(() => store!.rebuildProjections()).toThrow(/newer tmb/);
-    expect(peek((db) => db.query("SELECT count(*) AS n FROM meta WHERE key IN ('planner_told_through', 'config_file_written')").get())).toEqual({ n: 0 });
+    expect(peek((db) => db.query("SELECT count(*) AS n FROM meta WHERE key IN ('routed_through', 'config_file_written')").get())).toEqual({ n: 0 });
   });
 
   test("the check runs under the write lock: no reshape can land between it and the write", () => {
