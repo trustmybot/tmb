@@ -3,7 +3,7 @@
 import { dirname } from "node:path";
 import { askedSinceLeft, bareIdRefusal, changeField, type FieldValue, findBareIds, isSameBody, issuesLeft, keptRemoteLists, listsSource, type MirroredRow, OPENED_WITHOUT, type PendingPost, priorityIn, readSettings, type RemoteIssueField, sentBody, type StateWithStatus, type Store, SYNCER, writtenOut } from "../engine/index.ts";
 import { type Repo, remoteName, repoNamed, toIssue } from "./github.ts";
-import { claimPost, CLOSED_FIRST, type Heard, hear, heldBack, isAccessRefusal, isBySender, isLost, isSameRemote, recognised, releaseLost, remotesRead, SENDER_UNKNOWN, type SentPost, type SentRound, sendWaiting, type SignedIn } from "./posts.ts";
+import { claimPost, CLOSED_FIRST, type Heard, hear, heldBack, isAccessRefusal, isBySender, isLost, isReadPast, isSameRemote, recognised, releaseLost, remotesRead, SENDER_UNKNOWN, type SentPost, type SentRound, sendWaiting, type SignedIn } from "./posts.ts";
 import { isSameRepository } from "./reader.ts";
 import { keyOf } from "./remote-values.ts";
 import type { Ask, Send } from "./transport.ts";
@@ -61,6 +61,10 @@ const awaitedOn = (store: Store, remote: string | null): PendingPost[] =>
 
 /** Whether a read of this remote may find an issue whose send has no recorded answer, so that it must bring in the closed issues too. */
 export const awaitsIssue = (store: Store, remote: string): boolean => awaitedOn(store, remote).length > 0;
+
+/** From when a read of this remote must bring in all changed issues: the start of the first send with no recorded answer that the last whole read, begun at `lastRead`, came too soon to tell of; null with none. */
+export const readBackTo = (store: Store, remote: string, lastRead: string | null): string | null =>
+  awaitedOn(store, remote).filter((post) => !isReadPast(post, lastRead)).map(({ sent }) => String(sent!.since)).sort()[0] ?? null;
 
 /** The queued issue each of these remote issues, none of which the record holds, was opened for. `remote` is the one they were read from, whose name they no longer carry once it was renamed. */
 export function issuesPosted(store: Store, issues: readonly RemoteIssue[], remote: string | null): ReadonlyMap<string, PendingPost> {

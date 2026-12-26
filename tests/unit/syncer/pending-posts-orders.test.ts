@@ -1,5 +1,5 @@
 // Local issues, and the notes on them, posted on GitHub under short random orders of events: syncs whose send lands or not and ends in every way, a killed process,
-// another process's sync in the middle, edits, closes, partial reads, and changes on GitHub. Afterwards there is one issue on GitHub and one
+// another process's sync in the middle, a list that shows a new issue late, edits, closes, partial reads, and changes on GitHub. Afterwards there is one issue on GitHub and one
 // row in the record for each issue and each note written, and neither side lost a value. GitHub is a stand-in: no network, no `gh`.
 //
 // Not among the events, as the design accepts them: a title or a body changed on GitHub before the first read of a send that lost its
@@ -36,6 +36,8 @@ function seeded(seed: number): (below: number) => number {
 
 type WrittenNote = { id: string; issueId: string; kind: string; body: string };
 type Written = { id: string; title: string; closed: boolean; labels: Set<string> };
+/** Longer than the shortest time between two syncs, and shorter than the longest. */
+const LISTED_AFTER_MS = 7_000;
 const ENDS = ["answered", "timeout", "502", "killed", "refused", "access refused", "rate limit", "offline"] as const;
 const LABELS = ["area/tests", "theme/regression", "theme/tech-debt"];
 
@@ -117,6 +119,11 @@ class Play {
     };
     await Promise.race([this.github.sync(), reached.promise.then(() => (end === "killed" ? undefined : new Promise(() => undefined)))]);
     this.github.inTheWay = {};
+    if (this.pick(2) === 0) return;
+    this.later(1_000);
+    if (this.pick(2) === 0) this.changeOnGithub();
+    this.told.push("a sync a second later");
+    await this.github.sync();
   }
 
   private async partialSync(): Promise<void> {
@@ -215,7 +222,9 @@ beforeEach(() => {
 const ORDERS_BY_LOGIN = (["me", "bot"] as const).flatMap((login) => Array.from({ length: ORDERS }, (_, seed) => [seed, login] as const));
 
 test.each(ORDERS_BY_LOGIN)("order %d with gh signed in as %s leaves one issue or comment on GitHub and one row for each written", async (seed, login) => {
-  const play = new Play(seeded(seed), new IssuesStandIn(login));
+  const github = new IssuesStandIn(login);
+  if (seed % 2 === 1) github.listedAfterMs = LISTED_AFTER_MS;
+  const play = new Play(seeded(seed), github);
   try {
     await play.run();
     expect({ wrong: play.wrong(), told: play.told }).toEqual({ wrong: [], told: play.told });
