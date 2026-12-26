@@ -66,7 +66,7 @@ afterEach(() => {
 /** The places init looks for a tool in: the test's user bin folder and state folder. */
 const places = (): SetupOptions["tools"] => ({ places: { searchPath: userBin, stateDir: state } });
 
-const init = (tools: SetupOptions["tools"] = places()) => runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line), tools });
+const init = (tools: SetupOptions["tools"] = places(), startGraphBuild?: SetupOptions["startGraphBuild"]) => runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line), tools, startGraphBuild });
 /** Whether anything was downloaded: an install is the only thing that makes the state folder's tools folder. */
 const downloaded = () => existsSync(path.join(state, "tools"));
 
@@ -167,6 +167,24 @@ describe("tmb init and the tools a repo misses", () => {
     expect(rest).toEqual([]);
     expect(line?.match(/tools install/g)).toHaveLength(1);
     if (why !== null) expect(line).toContain("the build's install failed: it could not be downloaded; ");
+  });
+
+  test("a tool the background build installs gets no `tools install` advice, and a language's own toolchain is still named", async () => {
+    repoWith({ ...RUST, ...GO });
+    const build = standInForBuild();
+    try {
+      await init();
+      output = [];
+      writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: true }));
+      repoWith({ "src/more.rs": "pub fn more() {}\n" });
+      // A background process that has not built anything yet.
+      await init(places(), () => process.pid);
+    } finally {
+      build.restore();
+    }
+    expect(output.join("\n")).toContain("Updating the code graph in the background");
+    expect(output.join("\n")).not.toContain("tools install");
+    expect(output.filter((line) => line.startsWith("go: "))).toHaveLength(1);
   });
 
   test("a language's own toolchain line does not repeat the 'installs no language' clause", async () => {

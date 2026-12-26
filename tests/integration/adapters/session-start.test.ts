@@ -8,6 +8,7 @@ import { openProjectStore, plannerRole, UNATTENDED_SECTION } from "../../../src/
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -125,6 +126,8 @@ describe("tmb init and remove", () => {
     // From source, init wires Bun running src/cli/index.ts, and remove must recognise that hook.
     const init = run(process.execPath, [CLI, "init"], project);
     expect(init.status).toBe(0);
+    // No build of init's outlives the test.
+    buildGraphsAt(project, testEnv());
     const afterInit = readSettings();
     expect(afterInit.permissions).toEqual(original.permissions);
     const hookCommand = (name: string) => `"${process.execPath}" "${CLI}" hook ${name}`;

@@ -143,7 +143,7 @@ Planned:
 
 ### A code graph that cannot be built
 
-**A repo whose code graph cannot be built stops its own work that rests on it.** The graph is a must-have, so when a repo's graph file is damaged, not writable or written by a newer code-graph, or a build of its base branch fails, that repo's graph lookups, `task_start` and review briefs are refused with one line naming the repo, the reason and the fix, and `feature_brief` shows the planner that line as what blocks the branch. A build from the dashboard, `tools`, `doctor` and the session start say that same line once for the repo (`doctor` as a failure, the build and `tools` with a failing exit code), and go on with the others. Issues, notes, the close of work already under way and every other repo keep working. A language resolved by name, a layer a newer reader wrote and a repo with no commit refuse nothing here. A damaged graph file is never deleted by tmb: the line says to delete it, which also loses the areas, concepts and databases written into it.
+**A repo whose code graph cannot be built stops its own work that rests on it.** The graph is a must-have, so when a repo's graph file is damaged, not writable or written by a newer code-graph, or a build that brings it to its base branch fails, that repo's graph lookups, `task_start` and review briefs are refused with one line naming the repo, the reason and the fix, and `feature_brief` shows the planner that line as what blocks the branch. A build from the dashboard, `tools`, `doctor` and the session start say that same line once for the repo (`doctor` as a failure, the build and `tools` with a failing exit code), and go on with the others. Issues, notes, the close of work already under way and every other repo keep working. A language resolved by name, a layer a newer reader wrote and a repo with no commit refuse nothing here, and a graph not built yet, or whose first build failed, [refuses its lookups alone](../flows/2_ONBOARD.md#until-the-first-graph-is-there). A damaged graph file is never deleted by tmb: the line says to delete it, which also loses the areas, concepts and databases written into it.
 
 ### One program, one build, one engine
 
@@ -200,7 +200,7 @@ flowchart TD
 
 | Where | What it says |
 |---|---|
-| The planner's session start | A section near the top, one line per missing tool, to tell the user in the first answer |
+| The planner's session start | A section near the top, one line per missing tool, to tell the user in the first answer. A repo with a commit and [no graph at all](../flows/2_ONBOARD.md#until-the-first-graph-is-there) has its line there too |
 | Every graph answer | `freshness.warning`, ahead of the results |
 | `tmb doctor` | A warning per repo. A language under 5% is listed as information. A tool installed since the graph was built leaves nothing to run: the next lookup rebuilds the graph |
 | `tmb init` | Names the languages that count; `tmb tools` lists every language |
@@ -213,13 +213,14 @@ flowchart TD
 
 ### A missing tool is installed without a command
 
-**As a tool server starts serving a project, tmb installs each tool it may install that the project's languages miss, and rebuilds those repos' base layers, in the background.** It also rebuilds a layer built while a tool was missing or could not run that is found now. A repo with no graph yet is waited for until a lookup builds it. Task and feature layers follow at their next read. The rule is `src/engine/workspace/graph-tools.ts`.
+**As a tool server starts serving a project, tmb installs each tool it may install that the project's languages miss, and rebuilds those repos' base layers, in the background.** It also rebuilds a layer built while a tool was missing or could not run that is found now. A repo with no graph yet is left to [the process `tmb init` starts](../flows/2_ONBOARD.md#when-init-builds-the-code-graph). Task and feature layers follow at their next read. The rule is `src/engine/workspace/graph-tools.ts`.
 
 While this runs, a warning about such a gap says so in place of a command. After a failed install, the warning, the session start and `tmb doctor` say that it failed and when it is tried again.
 
 - **Example 1.** A project set up before tmb installed tools gets the TypeScript compiler and a type-based graph at its next session, with no command run.
-- **Example 2.** Two sessions start together: one holds `.tmb/graph-tools.claim`, the other does nothing. A claim whose process is gone is taken over.
-- **Edge case 1.** A build that leaves a tool missing is kept with its reason in `.tmb/graph-tools.json`, and not tried again for 24 hours unless the program's version, the missing tools, the tools found on the machine or its JavaScript runtime change.
+- **Example 2.** Two sessions start together: one holds `.tmb/graph-tools.claim`, and the other looks again every 2 seconds and does what is left once the claim is free. A claim whose process is gone is taken over, and so is one whose process id belongs to a process that started after it was written.
+- **Example 3.** The process `tmb init` starts and a build from the dashboard hold the same claim, so a graph is built once. It names the repo being built and those queued. Init writes it for the process it starts, so from init's end on a lookup says the graph is being built. When another process holds the claim, the one init started waits for it, as a dashboard's build does, and `.tmb/graph-tools.waiting.<process id>` names the repos it will build, which count as being built for as long as it runs.
+- **Edge case 1.** A build that leaves a tool missing is kept with its reason in `.tmb/graph-tools.json`, and not tried again for 24 hours unless the program's version, the missing tools, the tools found on the machine or its JavaScript runtime change. The reason a first build failed is kept there too; it delays no build, and the next good one removes it.
 - **Edge case 2.** The server downloads nothing when `tools.json` turns installs off or `TMB_NO_UPDATE=1` is set. `TMB_NO_UPDATE=1` does not stop a build `tmb init` makes or starts, which still installs; `tools.json` does. Init builds nothing for a graph that is current ([When init builds the code graph](../flows/2_ONBOARD.md#when-init-builds-the-code-graph)), so there, with `TMB_NO_UPDATE=1`, the user installs a missing tool with `tmb tools install`. A language's own toolchain is never installed.
 - **Edge case 3.** A server whose host closes its input waits 1.5 seconds for a build under way, then ends: a download that never answers cannot keep it alive. A build cut off leaves the graph as it was, and the next server takes its claim over.
 

@@ -10,6 +10,7 @@ import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { HandlerError } from "../../../../../src/engine/tools/errors.ts";
 import { type ConceptAnswer, OPERATIONS, runTool } from "../../../../../src/engine/tools/handlers/index.ts";
 import { ToolSession } from "../../../../../src/engine/tools/server.ts";
+import { buildFirstGraph } from "../../../../lib/first-graph.ts";
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
@@ -40,13 +41,14 @@ async function refusal(run: () => Promise<unknown>): Promise<HandlerError> {
   throw new Error("expected a refusal");
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-concept-words-")));
   gitRepo(project, { ".gitignore": ".tmb/\n.code-graph/\n", "src/retry.ts": "export function nextTry() { return 1; }\n", "docs/retry.md": "# Retry\n" }, "main", OWN_IDENTITY);
   const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
+  await buildFirstGraph(project, store);
 });
 
 beforeEach(async () => {

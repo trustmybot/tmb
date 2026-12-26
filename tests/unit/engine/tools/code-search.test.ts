@@ -10,6 +10,7 @@ import { type CodeSearchQuestion, HandlerError, searchCode, writeSetting } from 
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { type CodeSearchToolAnswer, featureStart, type GraphAnswer, graphAreaUpsert, graphConceptUpsert, runTool } from "../../../../src/engine/tools/handlers/index.ts";
 import { listTools } from "../../../../src/engine/tools/server.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -64,6 +65,7 @@ beforeEach(async () => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
+  await buildFirstGraph(project, store);
   const area = (name: string, purpose: string, include: string, more: object = {}) => graphAreaUpsert(store, PLANNER, { name, purpose, include: [include], ...more }, context());
   await area("shop", "The cart and what it costs.", "src/shop/**");
   await area("pricing", "Discounts and taxes.", "src/shop/pricing/**", { parent: "shop", search_terms: "bargain, tariff" });

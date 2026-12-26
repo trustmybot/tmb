@@ -64,7 +64,7 @@ The complete list. "Steps" links the page that holds every case of the flow.
 | 1.1 | [Install and session start](#11-install-and-session-start) | The user installs tmb in one step and runs `tmb init` once per project. Every session start then briefs the planner from the record. | Built | [1_INSTALL.md](1_INSTALL.md) |
 | 1.2 | [Updates and channels](#12-updates-and-channels) | An install follows one channel and updates itself, and an update is hot: every running session moves to the new build at its next tool call, whatever tasks are open. | Built | [1_INSTALL.md](1_INSTALL.md#upgrade) |
 | 2.1 | [First contact](#21-first-contact) | At the first session with the settings not set, the planner applies the base branch and the checks tmb suggests from the repo's files, and tells the user. | Built | [2_ONBOARD.md](2_ONBOARD.md) |
-| 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or the dashboard's Index button builds a code graph per repo from its base branch. Init waits only for a graph that is not there: it leaves a current one alone and has one background process bring forward those behind. A lookup that finds the graph behind brings it forward first. | Built | [@trustmybot/code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
+| 2.2 | [Index and code-graph refresh](#22-index-and-code-graph-refresh) | `tmb init` or the dashboard's Index button builds a code graph per repo from its base branch. Init leaves a current one alone and has one background process build those missing or behind. A lookup that finds the graph behind brings it forward first; one that finds none is refused, saying whether it is being built. | Built | [@trustmybot/code-graph](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) |
 | 3.1 | [Task](#31-task) | The planner writes the spec, a worker implements, the engine runs the checks at close, the reviewer reviews, and the user merges. A docs task is the same, written by the planner. | Built | [3_TASKS.md](3_TASKS.md) |
 | 3.5 | [Pull request comment triage](#35-pull-request-comment-triage) | A sync with the remote brings review comments into the record, and the planner sorts them into tasks on the pull request's branch, after the user's yes unless the project's account wrote them. | Built | [3_TASKS.md](3_TASKS.md) |
 | 3.9 | [Feature branch](#39-feature-branch) | Tasks close on their checklists and checks and are fast-forward merged into a feature branch. The branch is reviewed once and merges as one pull request. | Built | [3_WORKFLOW.md](3_WORKFLOW.md) |
@@ -118,9 +118,8 @@ flowchart LR
 flowchart LR
     I["tmb init"] --> G{"Each repo's graph?"}
     G -- "current" --> K["Left alone, its commit named"]
-    G -- "behind" --> P["One background process for all of them; init goes on"]
-    G -- "not there" --> W["Built while init waits"]
-    P & W --> B["Read each repo at its base branch commit"]
+    G -- "behind, or not there" --> P["One background process for all of them; init goes on"]
+    P --> B["Read each repo at its base branch commit"]
     A["The dashboard's Index button, or a lookup that finds the graph behind"] --> B
     B --> C["Parse only the files that changed"]
     C --> D["File summaries, symbols and their edges"]
