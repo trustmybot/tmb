@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { type ApiKeyRule, type ApiKeys, type HostAdapter, withoutApiKey } from "../../adapters/index.ts";
 import { API_BILLING, beginHostStart, checkLocalModel, continueStartPlan, endLostStart, HandlerError, hostFailureOf, type HostProcess, type HostRunReading, type HostStart, type HostStartPlan, hostStartToRun, inLocalRoleStart, isAnotherModel, keepStartProcesses, type LocalServerFetch, type LocalSession, localSessionEnvironment, localSessionOf, mainModelOf, messageOf, openProjectStore, type ProcessMark, processMarkOf, projectRootOf, recordHostRun, requireStartsRoles, reserveContinuation, REVIEWER, type RoleContinueRequest, type RoleStart, type RoleStartRequest, roleStartEnvironment, roleStartOf, runIdOfStart, runningName, type Store, withoutHandOverVariables, withoutLocalSessionVariables, withoutRoleStartVariables, waitingQuestionText } from "../../engine/index.ts";
 import { type SpawnListener, startPriceCopy } from "../../syncer/index.ts";
-import type { Output } from "../program/index.ts";
+import { type Output, STOP_SIGNALS } from "../program/index.ts";
 import { type NeededPrices, noPriceRefusal, PaidRun, type PaidStop, WATCH_EVERY_MS } from "./paid-run.ts";
 import { cannotOpenLine } from "./record.ts";
 
@@ -35,8 +35,6 @@ export type RoleStartPrices = NeededPrices & {
   readonly spawn?: SpawnListener;
 };
 
-/** The signals whoever started this command stops it with, which reach the host too. */
-const FORWARDED = ["SIGINT", "SIGTERM"] as const;
 /** How long the host's output may still arrive after its process ended: a process it left running may hold the pipe open. */
 const DRAIN_MS = 2_000;
 const NOT_STARTED = 1;
@@ -49,7 +47,7 @@ type PaidStart = { readonly key: string; readonly rule: ApiKeyRule };
 /** What follows a host's process while it runs: each line it writes on stdout, and a look every WATCH_EVERY_MS; each may end the host. */
 type RunFollower = { readonly line: (line: string, endHost: () => void) => void; readonly tick?: (endHost: () => void) => void };
 
-/** How a start ended: `failure` says why it did not end well, null when it did. */
+/** How a start ended: `failure` says why it did not end well, or why the record holds no run of it; null when neither is so. */
 export type RoleStartEnd = { readonly exitCode: number; readonly answer: string | null; readonly runId: string | null; readonly failure: string | null };
 
 /** What a command that starts a role as one of its own steps gives the start. */
@@ -204,33 +202,41 @@ export class RoleStarter {
     }
     const read = reader.end();
     const stop = paidRun?.atEnd(ended.exitCode, read);
-    const reading = this.stoppedReading(read, plan, stop);
+    const isCanceled = follower?.stop.aborted === true && !ending;
+    const reading: HostRunReading = isCanceled ? { ...read, stop: { cause: "canceled", detail: `${this.command} was stopped` } } : this.stoppedReading(read, plan, stop);
     if (stop !== undefined) this.error(paid === undefined ? stop.detail : withoutApiKey(stop.detail, paid.key));
     else if (reading.report.error !== null) this.error(`${adapter.name} reported: ${reading.report.error}`);
     let asks: string | null = null;
     let run: string | null = null;
+    let unrecorded: string | null = null;
     try {
       run = recordHostRun(
         { projectDir, host: plan.host, startId: start.id, readSession: adapter.readSession, resumes: plan.resumes !== undefined, ...(plan.local === undefined ? {} : { localModel: plan.local.model }) },
         reading,
         ended,
       );
-      if (run === null) this.error(`no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${this.unclaimedCause(adapter, [plan.folder, projectDir], request.role, ended.exitCode)}`);
-      else {
+      if (run === null) {
+        unrecorded = `no session of ${adapter.name} claimed the ${request.role}'s run, so nothing was recorded of it; ${this.unclaimedCause(adapter, [plan.folder, projectDir], request.role, ended.exitCode)}`;
+        this.error(unrecorded);
+      } else {
         tellClaimed(run);
         asks = waitingQuestionText(projectDir, run);
         // The host's own hooks may have run before its report named the provider, or not at all.
         if (this.prices?.copiesPrices) startPriceCopy(projectDir, { command: this.prices.ownCommand(), spawn: this.prices.spawn });
       }
     } catch (error) {
-      this.error(`the run was not recorded: ${messageOf(error)}`);
+      unrecorded = `the run was not recorded: ${messageOf(error)}`;
+      this.error(unrecorded);
     }
     const stopped = ({ detail }: PaidStop): RoleStartEnd => ({ exitCode: NOT_STARTED, answer: null, runId: run, failure: paid === undefined ? detail : withoutApiKey(detail, paid.key) });
     if (stop?.cause === "failed") return stopped(stop);
     if (plan.asked?.model !== undefined) this.tellOtherModel(adapter, plan.asked.model, reading, plan.resumes === undefined ? undefined : startedAt);
     if (asks !== null) return { exitCode: 0, answer: asks, runId: run, failure: null };
     if (stop !== undefined) return stopped(stop);
-    return { exitCode: ended.exitCode, answer: reading.answer?.trimEnd() ?? null, runId: run, failure: hostFailureOf(reading.report, ended) };
+    const hostFailure = hostFailureOf(reading.report, ended);
+    // What the host itself reported, such as a missing sign-in, is the cause of an unclaimed run too.
+    const failure = reading.report.error === null ? (unrecorded ?? hostFailure) : (hostFailure ?? unrecorded);
+    return { exitCode: ended.exitCode, answer: reading.answer?.trimEnd() ?? null, runId: run, failure };
   }
 
   /** The user's API key for a start on `adapter`'s host; null, with a line that says why, when the environment held none. */
@@ -401,7 +407,7 @@ export class RoleStarter {
     // A host that ends before it read its prompt closes the pipe; its exit says why.
     child.stdin!.on("error", () => {});
     child.stdin!.end(stdin);
-    if (stop === undefined) for (const signal of FORWARDED) this.ports.once(signal, () => child.kill(signal));
+    if (stop === undefined) for (const signal of STOP_SIGNALS) this.ports.once(signal, () => child.kill(signal));
     let killing: Timer | undefined;
     const endHost = () => {
       child.kill("SIGTERM");

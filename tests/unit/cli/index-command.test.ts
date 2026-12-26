@@ -16,11 +16,14 @@ import { openRecord, runTool, type TestRecord } from "../../lib/record.ts";
 import { type Replay, type ReplayedStart, withReplayingHost } from "../../lib/replaying-host.ts";
 import { until } from "../../lib/stand-in-process.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
+/** For a test that runs the command or builds a graph several times over. */
+const SEVERAL_RUNS_MS = 60_000;
 
 /** The stand-in host is a shell script, which Windows does not run. */
 const POSIX = process.platform !== "win32";
 const PLANNER = { kind: "agent", role: "planner", host: "test" } as const;
+const HUMAN = { kind: "human" } as const;
 const HOST = "claude-code";
 
 let project: string;
@@ -99,7 +102,7 @@ function index(args: string[], env: NodeJS.ProcessEnv = withHost()) {
 const linesOf = (stdout: string) => stdout.trimEnd().split("\n").map((line) => JSON.parse(line) as IndexLine);
 const prompt = () => (JSON.parse(readFileSync(told, "utf8")) as ReplayedStart).args.find((arg) => arg.startsWith("agent=curator"))!;
 const curatorRuns = () => record.store.pageRuns({ role: "curator", limit: 10, offset: 0 }).runs;
-const outcome = (over: Partial<IndexOutcome>): IndexOutcome => ({ event: "outcome", state: "done", nothingOutOfDate: false, renewed: 0, removed: 0, left: 0, leftNames: { areas: [], concepts: [] }, failedStep: null, reason: null, ...over });
+const outcome = (over: Partial<IndexOutcome>): IndexOutcome => ({ event: "outcome", state: "done", runId: null, nothingOutOfDate: false, renewed: 0, removed: 0, left: 0, leftNames: { areas: [], concepts: [] }, removedUnasked: { areas: [], concepts: [] }, failedStep: null, reason: null, ...over });
 const UNTOUCHED = { left: 4, leftNames: { areas: ["billing", "shop"], concepts: expect.arrayContaining(["Old rule", "Price rule"]) as unknown as string[] } };
 
 const graphNow = (repo?: string) => knowledgeOf(record, repo);
@@ -108,7 +111,7 @@ describe("nothing out of date", () => {
   test("a graph that is behind is built, and no agent starts", async () => {
     await single({ role_hosts: { curator: HOST } });
     const head = commitFiles(project, { "new.ts": "export const n = 1;\n" }, "second");
-    expect(index([])).toEqual({ status: 0, stdout: "Bringing the code graph up to date.\nNo area or concept is out of date.\n", stderr: "" });
+    expect(index([])).toEqual({ status: 0, stdout: "Bringing the code graph up to date.\nEvery area and concept still matches code that exists.\n", stderr: "" });
     expect(graphNow().commit).toBe(head);
     expect(linesOf(index(["--json"]).stdout)).toEqual([{ event: "step", step: "building" }, outcome({ nothingOutOfDate: true })]);
     expect(existsSync(told)).toBe(false);
@@ -147,9 +150,9 @@ describe.skipIf(!POSIX)("entries out of date", () => {
     // Run again, it goes on with what was left.
     const again = linesOf(index(["--json"], withHost({ tools: REST })).stdout);
     expect(again[1]).toEqual({ event: "step", step: "writing", areas: 2, concepts: 0 });
-    expect(again.at(-1)).toEqual(outcome({ renewed: 1, removed: 1 }));
+    expect(again.at(-1)).toEqual(outcome({ runId: curatorRuns()[0]!.id, renewed: 1, removed: 1 }));
     expect(prompt()).toContain("Concepts to renew: none");
-  });
+  }, SEVERAL_RUNS_MS);
 
   test("--json prints the documented lines alone, the run's id among them and the outcome last", async () => {
     await single({ role_hosts: { curator: HOST } });
@@ -160,7 +163,7 @@ describe.skipIf(!POSIX)("entries out of date", () => {
       { event: "step", step: "building" },
       { event: "step", step: "writing", areas: 2, concepts: 2 },
       { event: "run", runId: curatorRuns()[0]!.id },
-      outcome({ renewed: 1, removed: 1, left: 2, leftNames: { areas: ["billing", "shop"], concepts: [] } }),
+      outcome({ runId: curatorRuns()[0]!.id, renewed: 1, removed: 1, left: 2, leftNames: { areas: ["billing", "shop"], concepts: [] } }),
     ]);
     expect(stderr).toBe("<final answer>\n");
   });
@@ -170,7 +173,7 @@ describe.skipIf(!POSIX)("entries out of date", () => {
     const head = moveOn(project);
     const { status, stdout } = index(["--json"], withHost({ output: "", exitCode: 7, tools: RENEWS!.slice(0, 1) }));
     expect(status).toBe(1);
-    expect(linesOf(stdout).at(-1)).toEqual(outcome({ state: "failed", renewed: 1, left: 3, leftNames: { areas: ["billing", "shop"], concepts: ["Old rule"] }, failedStep: "writing", reason: "the host exited with code 7" }));
+    expect(linesOf(stdout).at(-1)).toEqual(outcome({ state: "failed", runId: curatorRuns()[0]!.id, renewed: 1, left: 3, leftNames: { areas: ["billing", "shop"], concepts: ["Old rule"] }, failedStep: "writing", reason: "the host exited with code 7" }));
     expect(graphNow()).toMatchObject({ commit: head, concepts: { "Price rule": "verified", "Old rule": "broken", "Kept rule": "verified" } });
   });
 
@@ -184,6 +187,40 @@ describe.skipIf(!POSIX)("entries out of date", () => {
     expect(stderr.trim().split("\n")).toHaveLength(1);
     expect(graphNow().commit).toBe(head);
   });
+
+  test("a frozen project starts no agent once the graph is built, and says who froze it and why", async () => {
+    await single({ role_hosts: { curator: HOST } });
+    const head = moveOn(project);
+    record.store.recordFreeze(HUMAN, { reason: "a release is out" });
+    const { status, stdout } = index(["--json"]);
+    expect(status).toBe(1);
+    const reason = expect.stringMatching(/^the project is frozen, so a curator's start is refused.*because: a release is out\./) as unknown as string;
+    expect(linesOf(stdout)).toEqual([{ event: "step", step: "building" }, outcome({ state: "failed", ...UNTOUCHED, failedStep: "writing", reason })]);
+    expect(index([]).stdout).not.toContain("Starting");
+    expect(existsSync(told)).toBe(false);
+    expect(graphNow().commit).toBe(head);
+  });
+
+  test("a start whose run no session claimed is a failure, though the host exits with 0", async () => {
+    await single({ role_hosts: { curator: HOST } });
+    moveOn(project);
+    const { status, stdout } = index(["--json"], withHost({ hooks: [], tools: [] }));
+    expect(status).toBe(1);
+    expect(existsSync(told)).toBe(true);
+    const reason = expect.stringMatching(/^no session of Claude Code claimed the curator's run, .*$/) as unknown as string;
+    expect(linesOf(stdout).at(-1)).toEqual(outcome({ state: "failed", ...UNTOUCHED, failedStep: "writing", reason }));
+    expect(index([], withHost({ hooks: [], tools: [] })).stderr.trim().split("\n")).toHaveLength(1);
+    expect(curatorRuns()).toEqual([]);
+  });
+
+  test("an entry the curator removed without being given it is named apart from those it was given", async () => {
+    await single({ role_hosts: { curator: HOST } });
+    moveOn(project);
+    const env = withHost({ tools: [["code_graph_concept_remove", { name: "Kept rule" }]] });
+    expect(linesOf(index(["--json"], env).stdout).at(-1)).toEqual(outcome({ runId: curatorRuns()[0]!.id, ...UNTOUCHED, removedUnasked: { areas: [], concepts: ["Kept rule"] } }));
+    await runTool("code_graph_concept_set", record.store, PLANNER, { name: "Kept rule", kind: "rule", body: "Kept.", anchors: ["kept.ts#kept"] }, { projectDir: project });
+    expect(index([], env).stdout).toContain("\nConcepts gone that the curator was not given: Kept rule\n");
+  }, SEVERAL_RUNS_MS);
 
   test("a name with a line break stays on one line of the prompt", async () => {
     await single({ role_hosts: { curator: HOST } });
@@ -214,10 +251,10 @@ describe.skipIf(!POSIX)("a stop", () => {
     const head = moveOn(project);
     const { code, lines } = await stopped(withHost({ waits: true, tools: RENEWS!.slice(0, 1) }), "SIGTERM", (stdout) => existsSync(told) && stdout.includes('"runId"'));
     expect(code).toBe(143);
-    expect(lines.at(-1)).toEqual(outcome({ state: "stopped", renewed: 1, left: 3, leftNames: { areas: ["billing", "shop"], concepts: ["Old rule"] } }));
+    expect(lines.at(-1)).toEqual(outcome({ state: "stopped", runId: curatorRuns()[0]!.id, renewed: 1, left: 3, leftNames: { areas: ["billing", "shop"], concepts: ["Old rule"] } }));
     const [run] = curatorRuns();
     expect(lines).toContainEqual({ event: "run", runId: run!.id });
-    expect(run!.endedAt).not.toBeNull();
+    expect(run).toMatchObject({ endedAt: expect.any(String), outcome: "stopped", stopCause: "canceled", stopDetail: "tmb index was stopped" });
     expect(graphNow()).toMatchObject({ commit: head, areas: { billing: "broken" }, concepts: { "Price rule": "verified", "Old rule": "broken" } });
   });
 
@@ -245,12 +282,20 @@ describe.skipIf(!POSIX)("the curator's host", () => {
     expect(curatorRuns()).toMatchObject([{ host: HOST }]);
   });
 
-  test("is the newest planner session's on a terminal, and with none the refusal says to set role_hosts", async () => {
+  test("is the one host set up as the planner's on a terminal, when no planner session ran yet", async () => {
+    await single({ host_roles: { codex: "reviewer", [HOST]: "planner" } });
+    moveOn(project);
+    expect(index([]).status).toBe(0);
+    expect(curatorRuns()).toMatchObject([{ host: HOST }]);
+  });
+
+  test("is the newest planner session's on a terminal, and with none the refusal names the planner hosts and role_hosts", async () => {
     await single();
     moveOn(project);
     const refused = index(["--json"]);
     expect(refused.status).toBe(1);
-    expect(linesOf(refused.stdout).at(-1)).toMatchObject({ state: "failed", failedStep: "writing", left: 4, reason: expect.stringContaining("set role_hosts.curator") });
+    expect(linesOf(refused.stdout).at(-1)).toMatchObject({ state: "failed", failedStep: "writing", left: 4, reason: `the curator can run on several hosts, ${HOST}, codex: set role_hosts.curator to one of them` });
+    expect(linesOf(refused.stdout).map(({ event }) => event)).toEqual(["step", "outcome"]);
     expect(index([]).stderr.trim().split("\n")).toHaveLength(1);
     plannerOn("codex", "older");
     plannerOn(HOST, "newer");
@@ -278,7 +323,7 @@ describe.skipIf(!POSIX)("a curator that runs already", () => {
     record.store.runs.setStartProcesses(LIFECYCLE, run, [{ pid: process.pid, startedAt: performance.timeOrigin }]);
     const refused = index(["--json"]);
     expect(refused.status).toBe(1);
-    expect(linesOf(refused.stdout).at(-1)).toEqual(outcome({ state: "failed", ...UNTOUCHED, failedStep: "writing", reason: `a curator is running in this project already, run ${run}; run this again once it ended` }));
+    expect(linesOf(refused.stdout).at(-1)).toEqual(outcome({ state: "busy", runId: run, ...UNTOUCHED, reason: `a curator is running in this project already, run ${run}; run this again once it ended` }));
     expect(existsSync(told)).toBe(false);
 
     const { pid } = spawnSync("true");
@@ -300,9 +345,14 @@ describe.skipIf(!POSIX)("a curator that runs already", () => {
     moveOn(project);
     const lock = path.join(project, ".tmb", "index.lock");
     writeFileSync(lock, `${process.pid}\n${JSON.stringify({ pid: process.pid, startedAt: null })}`);
-    const { status, stderr } = index([]);
+    const reason = "another `tmb index` is running in this project; run this again once it ended";
+    const { status, stdout } = index(["--json"]);
     expect(status).toBe(1);
-    expect(stderr).toContain("is running in this project");
+    expect(linesOf(stdout)).toEqual([{ event: "step", step: "building" }, outcome({ state: "busy", ...UNTOUCHED, reason })]);
+    expect(index([])).toMatchObject({ status: 1, stderr: `tmb index: ${reason}\n` });
+
+    const run = openRun();
+    expect(linesOf(index(["--json"]).stdout).at(-1)).toMatchObject({ state: "busy", runId: run });
     expect(existsSync(told)).toBe(false);
   });
 });

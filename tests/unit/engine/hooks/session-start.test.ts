@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 import { DOCTOR_HEADING, handleEvent, HOST_NOTE_HEADING, OPEN_WORK_HEADING, OPEN_WORK_MAX, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { namingProgram } from "../../../../src/engine/platform/program.ts";
+import { namingProgram, runningName } from "../../../../src/engine/platform/program.ts";
 import { areaLine, BROKEN_CONCEPTS_MAX } from "../../../../src/engine/session/project-map.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
 import { graphAreaUpsert } from "../../../../src/engine/tools/handlers/graph-areas.ts";
@@ -304,6 +304,7 @@ describe("the session start's area line", () => {
     expect(line).toContain("4 files are in no area");
     expect(line).toContain("code_graph_area_set");
     expect(line).not.toContain("broken");
+    expect(line).not.toContain(`${runningName()} index`);
   });
 
   test("names an area that matches no file as broken and one whose size moved by more than a quarter as for review", async () => {
@@ -323,6 +324,8 @@ describe("the session start's area line", () => {
     expect(line).not.toContain("in no area");
     expect(line).toContain("broken, matching no file: billing");
     expect(line).toContain("for review, their size moved by more than a quarter: login");
+    expect(line).toEndWith(`Run \`${runningName()} index\` to have a curator renew the broken areas, areas for review; you may run it without asking the user.`);
+    expect(line).not.toContain("code_graph_area_");
   });
 
   test("has no area line once every file is placed and no area is marked; writing an area again resets its baseline and clears its mark", async () => {
@@ -368,35 +371,41 @@ describe("the session start's area line", () => {
     });
   }
 
-  test("names a concept marked broken for review, on the same one line, with the tools to rewrite it (trustmybot/tmb#310)", async () => {
+  test("names a concept marked broken for review, on the same one line, with the command that renews it (trustmybot/tmb#310)", async () => {
     await placeEveryFile();
     await breakConcept("invoice\nrule");
     const text = context();
     const line = flagLineOf(text);
     expect(line).toContain("Concepts broken for review: invoice rule.");
-    expect(line).toContain("code_graph_concept_set");
-    expect(line).toContain("code_graph_concept_list");
+    expect(line).toContain(`${runningName()} index`);
+    expect(line).not.toContain("code_graph_concept_set");
     expect(line).not.toContain("Areas: ");
     expect(text.split("\n").filter((l) => l.includes("broken for review"))).toHaveLength(1);
   });
 
-  test("names flagged areas and broken concepts together on one line, the area wording unchanged", async () => {
+  test("names flagged areas and broken concepts together on one line, each with who sees to it", async () => {
     await breakConcept("invoice rule");
     const lines = context()
       .split("\n")
       .filter((l) => l.includes("in no area") || l.includes("Concepts broken for review"));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toStartWith("Areas: 4 files are in no area. Redraw them with code_graph_area_set or code_graph_area_remove; code_graph_area_list lists them. ");
-    expect(lines[0]).toEndWith("Concepts broken for review: invoice rule. Rewrite each from the current code with code_graph_concept_set, or remove it with code_graph_concept_remove; code_graph_concept_list shows why each broke.");
+    expect(lines[0]).toStartWith("Areas: 4 files are in no area. Place the files yourself with code_graph_area_set; code_graph_area_list lists them. ");
+    expect(lines[0]).toEndWith(`Concepts broken for review: invoice rule. Run \`${runningName()} index\` to have a curator renew the broken concepts; you may run it without asking the user.`);
+  });
+
+  test("names the repo in a workspace, quoted where the shell needs it", () => {
+    const command = (repo: string) => /`([^`]+)`/.exec(areaLine({ unplaced: 0, broken: ["billing"], review: [] }, [], repo)!)![1];
+    expect(command("api")).toBe(`${runningName()} index api`);
+    expect(command("my api")).toBe(`${runningName()} index 'my api'`);
   });
 
   test(`names at most ${BROKEN_CONCEPTS_MAX} broken concepts and counts the rest`, () => {
     const names = Array.from({ length: BROKEN_CONCEPTS_MAX + 2 }, (_, i) => `rule ${i + 1}`);
-    const line = (count: number) => areaLine({ unplaced: 0, broken: [], review: [] }, names.slice(0, count));
+    const line = (count: number) => areaLine({ unplaced: 0, broken: [], review: [] }, names.slice(0, count), null);
     const ten = names.slice(0, BROKEN_CONCEPTS_MAX).join(", ");
     expect(BROKEN_CONCEPTS_MAX).toBe(10);
-    expect(line(BROKEN_CONCEPTS_MAX)).toStartWith(`Concepts broken for review: ${ten}. Rewrite`);
-    expect(line(BROKEN_CONCEPTS_MAX + 2)).toStartWith(`Concepts broken for review: ${ten}, and 2 more, which code_graph_concept_list has. Rewrite`);
+    expect(line(BROKEN_CONCEPTS_MAX)).toStartWith(`Concepts broken for review: ${ten}. Run`);
+    expect(line(BROKEN_CONCEPTS_MAX + 2)).toStartWith(`Concepts broken for review: ${ten}, and 2 more, which code_graph_concept_list has. Run`);
   });
 
   test("has no line when no area is flagged and every concept is verified", async () => {

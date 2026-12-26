@@ -387,39 +387,42 @@ Unlike the agents' tools, the command cannot read the code as a task or a featur
 
 **`tmb index [<repo>]` brings one repo's code graph up to date, then starts one [curator](../architecture/ROLES.md#curator) that renews the areas and concepts the graph marks out of date.** A lookup brings the graph up to date by itself, but never rewrites an area or a concept.
 
-- **What counts.** Broken areas, areas for review and broken concepts. Files in no area and code in no concept do not count.
-- **Nothing out of date.** It says so and starts no agent.
+- **What counts.** Broken areas, areas for review and broken concepts. Files in no area and code in no concept do not count. The marks show whether the code and the design page each entry names still exist, and whether an area's size moved by more than a quarter. An entry whose code changed in place is not marked, so its text may no longer fit.
+- **Nothing out of date.** It says that every area and concept still matches code that exists, and starts no agent.
 - **It does not ask.** It says how many areas and concepts are out of date and starts the agent, which spends tokens as any role does. The agent's model and effort are the curator's in [`role_models`](../architecture/CONFIG.md).
-- **The result is read from the graph, not from the agent.** Removed: the entry is gone. Renewed: it is no longer out of date. Left: it still is, and is named. The agent's own report follows. Run the command again to go on with what was left.
+- **The result is read from the graph, not from the agent.** Removed: the entry is gone. Renewed: it is no longer out of date. Left: it still is, and is named. An entry that is gone although the agent was not given it is named too. The agent's own report follows. Run the command again to go on with what was left.
 - **The repo.** A workspace needs a repo's name; a project of one repo takes none.
-- **The agent's host.** The one `role_hosts.curator` names, else the host of the session the command runs in, else that of the project's newest planner session. With none of these it is refused, saying to set `role_hosts`.
+- **The agent's host.** The one `role_hosts.curator` names, else the host of the session the command runs in, else that of the project's newest planner session, else the one host whose role in `host_roles` is planner. With several such hosts it is refused, naming them and `role_hosts.curator`.
+- **A frozen project.** The graph is built, and the agent's start is refused with who froze the project and why.
 - **Who may run it.** You, and the planner. A worker's, a reviewer's or a curator's session is refused before anything is built.
-- **One curator at a time.** While a curator runs in the project, a second `tmb index` starts none and says that one is running. A run whose process is gone does not count. When the record names no process of a run, it counts until it [may have stalled](#check-this-machine-and-project).
-- **Ctrl+C** or SIGTERM ends the build or the agent too. What the agent wrote until then stays, and so does the built graph.
+- **One curator at a time.** While a curator runs in the project, a second `tmb index` starts none, says that one is running and exits 1. A run whose process is gone does not count. When the record names no process of a run, it counts until it [may have stalled](#check-this-machine-and-project).
+- **Ctrl+C** or SIGTERM ends the build or the agent too. What the agent wrote until then stays, and so does the built graph. The agent's run is recorded as stopped, with the cause `canceled`.
 - **Exit code.** 0 when the agent ended well, also when it left entries, or when nothing was out of date; 130 after SIGINT and 143 after SIGTERM; 2 for a usage mistake; 1 for everything else.
 
 #### The lines of `tmb index --json`
 
-Stdout holds one JSON object per line and nothing else; the agent's report and every message go to stderr. `event` says which line it is, and the outcome is always the last. Only a usage mistake prints no line. The type is `IndexLine` in [knowledge-renewal.ts](../../src/engine/session/knowledge-renewal.ts).
+Stdout holds one JSON object per line and nothing else; the agent's report and every message go to stderr. `event` says which line it is, and the outcome is the last. A stream that ends without an outcome is a crash: tmb could not run at all, as when code-graph does not load, or the process was killed. The reason is on stderr where there is one. A usage mistake, exit code 2, prints no line either. The type is `IndexLine` in [knowledge-renewal.ts](../../src/engine/session/knowledge-renewal.ts).
 
 ```json
 {"event":"step","step":"building"}
 {"event":"step","step":"writing","areas":2,"concepts":2}
 {"event":"run","runId":"01MAS3K7Q2V9X4B8N6T1C5D0EF"}
-{"event":"outcome","state":"done","nothingOutOfDate":false,"renewed":1,"removed":1,"left":2,"leftNames":{"areas":["billing","shop"],"concepts":[]},"failedStep":null,"reason":null}
+{"event":"outcome","state":"done","runId":"01MAS3K7Q2V9X4B8N6T1C5D0EF","nothingOutOfDate":false,"renewed":1,"removed":1,"left":2,"leftNames":{"areas":["billing","shop"],"concepts":[]},"removedUnasked":{"areas":[],"concepts":[]},"failedStep":null,"reason":null}
 ```
 
 | `event` | Field | Holds |
 |---|---|---|
-| `step` | `step` | The step that starts: `building` the graph, or `writing` the entries. No `writing` line comes when nothing is out of date |
+| `step` | `step` | The step that starts: `building` the graph, or `writing` the entries. The `writing` line comes when the agent is about to start: none comes when nothing is out of date, another curator runs or the start is refused |
 | `step` | `areas`, `concepts` | With `writing` alone: how many of each are out of date |
 | `run` | `runId` | The agent's run in the record, printed once its session claimed it. No such line comes when no session did |
-| `outcome` | `state` | `done`, `failed`, or `stopped` after a signal |
+| `outcome` | `state` | `done`; `busy` when another curator runs already, so none was started; `failed`; or `stopped` after a signal |
+| `outcome` | `runId` | The run of the agent this call started. For `busy`, the run that is in the way. `null` when no agent ran, or the record holds no run of it |
 | `outcome` | `nothingOutOfDate` | `true` when the graph was read and nothing was out of date, so no agent started |
-| `outcome` | `renewed`, `removed`, `left` | How many of the entries given to the agent are no longer out of date, are gone, and are still out of date. All 0 when it ended before the `writing` step |
+| `outcome` | `renewed`, `removed`, `left` | How many of the entries given to the agent are no longer out of date, are gone, and are still out of date. When no agent ran, `left` counts what is out of date. All 0 when it ended before the graph was read |
 | `outcome` | `leftNames` | The names `left` counts, as `areas` and `concepts` |
-| `outcome` | `failedStep` | The step that failed, `building` or `writing`; `null` unless `state` is `failed`, and for a call refused before its first step, such as one from a worker's session or with a wrong repo name |
-| `outcome` | `reason` | Why it failed, in one line; `null` unless `state` is `failed` |
+| `outcome` | `removedUnasked` | The names of entries that are gone since the agent started although it was not given them, as `areas` and `concepts` |
+| `outcome` | `failedStep` | The step that failed, `building` or `writing`, a refused start of the agent among the latter; `null` unless `state` is `failed`, and for a call refused before its first step, such as one from a worker's session or with a wrong repo name |
+| `outcome` | `reason` | Why it failed, or what it is busy with, in one line; `null` unless `state` is `failed` or `busy` |
 
 ### Closing a task
 
