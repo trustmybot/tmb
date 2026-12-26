@@ -170,7 +170,7 @@ flowchart LR
 - **A server that lacks a field.** An older GitHub Enterprise Server refuses the whole query for one field it does not have. A check run's start, its workflow run's attempt number and its workflow's name are each left out alone: the syncer asks again without the refused one, so the checks are still read and only that value stays NULL. The `failed_checks_fields` row of `sync_state` remembers it for the remote, and no later poll asks for that field, also after the server is upgraded. A server that lacks the workflow run altogether gives neither of its values, and `workflow` then names the app.
 - **A first sync leaves the past of others alone.** A pull request that had ended before the first poll, and that tmb linked to no feature branch or task, is not read, whichever poll brings it in. One that changes after that is read, whoever opened it.
 - **The past is read once.** The first poll lists the pull requests tmb linked to a feature branch or a task, of any age and not those [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), and polls ask about them newest first, after what each poll itself needs and within the same 10. The `failed_checks_past` row of `sync_state` keeps the ones still to ask. Once it is empty, nothing more is asked. A failure that ended before the first poll is marked `past` in its event, and the planner is not told of it.
-- **What the planner reads.** The line that says a pull request's checks failed names each failed check the record holds on that head commit, with its record id, conclusion, link and the first 3 of the [names of what failed inside it](#what-failed-inside-a-failed-check), the rest counted, and says how to list them with [`failed_check_list`](../reference/README.md#tools). In a cut text, when that line would name a failed check whose own event is still after the cut, it gives the head commit's count of failed checks instead (unless that would be longer) and keeps the `failed_check_list` end, so each failure after the cut is told by its own line. Any other new failure on an open pull request that tmb linked to a feature branch or task has a line of its own, told once, with its record id, name, commit, link and the same names. So a second failing check is told although the overall result stays `failure`. A failure on a pull request with no feature branch or task, on one [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), on an ended one or on abandoned work is kept and not told.
+- **What the planner reads.** The line that says a pull request's checks failed names each failed check the record holds on that head commit, with its record id, conclusion, link and the first 3 of the [names of what failed inside it](#what-failed-inside-a-failed-check), the rest counted, whether [a failure came back](#each-failure-is-settled-once-per-cause), and says how to list them with [`failed_check_list`](../reference/README.md#tools). In a cut text, when that line would name a failed check whose own event is still after the cut, it gives the head commit's count of failed checks instead (unless that would be longer) and keeps the `failed_check_list` end, so each failure after the cut is told by its own line. Any other new failure on an open pull request that tmb linked to a feature branch or task has a line of its own, told once, with its record id, name, commit, link and the same names. So a second failing check is told although the overall result stays `failure`. A failure on a pull request with no feature branch or task, on one [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence), on an ended one or on abandoned work is kept and not told.
 
 - **Example 1.** `test` fails on a commit, and a fix is pushed before the next poll. That poll reads the older commit too, and records the failure.
 - **Example 2.** A contributor's pull request is open and its checks are pending. `test` fails and nothing else changes. The next poll records the failure. It is not tied to local work, so the planner is not told.
@@ -226,6 +226,31 @@ flowchart LR
 - **Edge case 1.** A pull request merges and its last read fails. The ending is null until a later poll reads it.
 - **Edge case 2.** Two workflows each have a check named `test`. GitHub's name does not tell them apart, so a pass of one counts for the other.
 - **Edge case 3.** A commit status that failed on a commit and passed there later shows its pass only while it is the latest state.
+
+### What the review's tests said of a failure
+
+**`failed_check_list` says in `reviewTests` how the review's own tests ([`pr_tests`](CONFIG.md#pr_tests)) ended, at the failed commit, for each name in `failures`. It is worked out on each read from the results tmb keeps on this machine, and never stored.**
+
+- **The endings.** `passed`, `failed`, `skipped`, `not_in_run`, or `not_known` when two tests of that name ended differently. `rest` is the ending most names share; the other names are listed under theirs.
+- **When nothing is known.** `no_result`: no result of that commit is kept, as when no review's tests ran there or a test newly failed. `no_names`: the names were not read, or there are none.
+- **Which results.** Any kept for that commit, also one made with a command the project no longer sets.
+- **How a name is matched.** The remote's log often names a test without its file. So a test matches when its kept name is the same or ends with the log's name after a ` > `.
+- **What it does not say.** Whether a task's own checks ran the test: the record holds their commands, not the tests in them.
+
+- **Example.** Three tests fail on the remote. Two passed in the review's tests and one was not in them: `{"rest": "passed", "not_in_run": ["cart > pays"]}`.
+
+### Each failure is settled once per cause
+
+**Once the fix of a failed check is started, the planner settles why it was not caught before the push, and records the answer as a note on the issue the fix serves.**
+
+| What the failure was | What changes |
+|---|---|
+| It can run locally and did not | A quick check, one of seconds, joins the project's [`checks`](CONFIG.md#checks). A slower one is proposed for [`pr_tests`](CONFIG.md#pr_tests), which takes the user's yes |
+| It passed locally, or passes when the same commit runs again: a flaky test, or a difference between the machines | It gets a fix task of its own, and no new check |
+| Only the remote can run it: another system, a secret, a code scan | Nothing |
+
+- **When it comes back.** The planner's line on a failed check says so, with on how many other pull requests of the repo the same check failed with a failure in common ([repeats](#how-a-failed-check-ended)). The check's name alone in common is none. After such a note it means the lesson did not hold, so the planner says so and settles it again.
+- **tmb changes no setting by itself.** It gives the facts; the planner and the user decide.
 
 ### A failed check leads to the work it may come from
 
