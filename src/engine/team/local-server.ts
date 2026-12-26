@@ -78,12 +78,13 @@ export const LOCAL_ROLE_TOOLS: Readonly<Record<string, readonly string[]>> = {
     "task_abandon",
     "check_dry_run",
     "run_list",
+    "task_history",
     "settings_get",
     "code_graph_scope",
     "code_graph_find",
   ],
-  worker: ["task_brief", "task_close", "code_graph_find", "code_graph_symbol"],
-  reviewer: ["feature_brief", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
+  worker: ["task_brief", "task_history", "task_close", "code_graph_find", "code_graph_symbol"],
+  reviewer: ["feature_brief", "task_history", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
 };
 
 /** The tools beside LOCAL_ROLE_TOOLS on a host whose roles can ask the planner midway. */

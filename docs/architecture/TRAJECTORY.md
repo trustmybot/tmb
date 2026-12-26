@@ -1790,7 +1790,7 @@ The report also fills `model`, `provider`, `cost` with its `amount`, `tool_calls
 
 #### `questions`
 
-**One row per question a role asked the planner in the middle of its run, with its answer (trustmybot/tmb#1167).** [How a role asks and goes on](ADAPTERS.md#a-role-that-asks-a-question). The row is made when the role asks and changes once, when the planner answers. The run that goes on with the answer is a run of its own, whose `resumed_from` is the run that asked, in the same session. A run has at most one question with no answer. The table is local: no question is synced or in the dashboard's data.
+**One row per question a role asked the planner in the middle of its run, with its answer (trustmybot/tmb#1167).** [How a role asks and goes on](ADAPTERS.md#a-role-that-asks-a-question). The row is made when the role asks and changes once, when a planner session of the project answers, be it the one that started the role or another. The run that goes on with the answer is a run of its own, whose `resumed_from` is the run that asked, in the same session. A run has at most one question with no answer. The table is local: no question is synced or in the dashboard's data.
 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|

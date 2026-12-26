@@ -42,27 +42,34 @@ function startAgain(store: Store, run: Run, { host, folder, options }: Conversat
 
 const processList = (processes: readonly ProcessMark[]): string => `process ${processes.map(({ pid }) => pid).join(" and ")}`;
 
+/** The ordinary start of the work of `run`, also when its host cannot go on with its conversation. */
+function ordinaryStart(store: Store, projectDir: string, run: Run): string {
+  const conversation = conversationOf(store, projectDir, run);
+  return conversation === null ? `Start the ${run.role} again with the answer in its instructions` : startAgain(store, run, conversation);
+}
+
+/** What to do besides waiting when tmb cannot tell any of the `running` processes from a stranger that took its id; empty when it can. */
+function whenStrangers(store: Store, projectDir: string, run: Run, running: readonly ProcessMark[]): string {
+  if (running.some((process) => processStateOf(process) !== "unknown")) return "";
+  return `. When that is another program, which took the id of a start that ended, this conversation does not go on. ${ordinaryStart(store, projectDir, run)}`;
+}
+
 /** Why a run that asked and has no end is not gone on with: its start still runs, or tmb cannot tell and names the start that works either way. */
 function notEnded(store: Store, projectDir: string, run: Run): HandlerError {
   const running = (store.runs.startProcesses(run.id) ?? []).filter((process) => !isProcessGone(process));
-  const conversation = conversationOf(store, projectDir, run);
-  const again = conversation === null ? `Start the ${run.role} again with the answer in its instructions` : startAgain(store, run, conversation);
-  if (running.length > 0) {
-    const unsure = running.every((process) => processStateOf(process) === "unknown") ? `. When that is another program, which took the id of a start that ended, this conversation does not go on. ${again}` : "";
-    return refused(`the start of run ${run.id}, which asked, still runs (${processList(running)}); wait until it exits, then run this again${unsure}`);
-  }
-  return refused(`run ${run.id}, which asked, has not ended yet, and tmb cannot tell whether its \`role start\` still runs. When it does, wait until it exits, then run this again. When it was stopped, this conversation does not go on. ${again}`);
+  if (running.length > 0) return refused(`the start of run ${run.id}, which asked, still runs (${processList(running)}); wait until it exits, then run this again${whenStrangers(store, projectDir, run, running)}`);
+  return refused(`run ${run.id}, which asked, has not ended yet, and tmb cannot tell whether its \`role start\` still runs. When it does, wait until it exits, then run this again. When it was stopped, this conversation does not go on. ${ordinaryStart(store, projectDir, run)}`);
 }
 
 /** Keeps an answered question for the start `startId`, run by `processes`, until its run is claimed; refused while another start that keeps it runs. */
-export function reserveContinuation(store: Store, questionId: string, startId: string, processes: ProcessMark[]): void {
+export function reserveContinuation(store: Store, projectDir: string, questionId: string, startId: string, processes: ProcessMark[]): void {
   store.transaction(() => {
-    const { question } = askedQuestion(store, questionId);
+    const { question, run } = askedQuestion(store, questionId);
     const over = store.questions.over(question);
     if (over !== null) throw refused(`question ${question.id} continues nothing: ${overText(over)}`);
     const held = store.questions.reservation(question.id);
     const running = held === null || held.startId === startId ? [] : held.processes.filter((process) => !isProcessGone(process));
-    if (running.length > 0) throw refused(`question ${question.id} is not continued twice: another start goes on with it already (${processList(running)}), so wait for that one`);
+    if (running.length > 0) throw refused(`question ${question.id} is not continued twice: another start goes on with it already (${processList(running)}), so wait for that one${whenStrangers(store, projectDir, run, running)}`);
     store.questions.reserve({ kind: "tmb", source: "lifecycle" }, question, { startId, processes });
   });
 }

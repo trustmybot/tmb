@@ -211,7 +211,7 @@ export class RoleStarter {
 
   /** Keeps the question a start goes on from for it, by the processes that run it; false, with a line that says why, when another start has it. */
   private reserve(projectDir: string, questionId: string, startId: string, processes: ProcessMark[]): boolean {
-    return this.onRecord(projectDir, (store) => (reserveContinuation(store, questionId, startId, processes), true)) !== null;
+    return this.onRecord(projectDir, (store) => (reserveContinuation(store, projectDir, questionId, startId, processes), true)) !== null;
   }
 
   /** Adds the host that now runs to the processes that keep the question, until its run is claimed; a failure leaves this process alone to keep it, as the host runs on. */
@@ -219,7 +219,7 @@ export class RoleStarter {
     try {
       this.onRecord(projectDir, (store) => {
         const question = store.questions.get(questionId);
-        if (question !== null && store.questions.over(question) === null) reserveContinuation(store, questionId, startId, processes);
+        if (question !== null && store.questions.over(question) === null) reserveContinuation(store, projectDir, questionId, startId, processes);
       });
     } catch {
       return;

@@ -8,7 +8,7 @@ import { processMarkOf, recordHostRun, registerResume, registerRoleCommand, type
 import { mainAgentTurn, ownSessionStart } from "../../../../../src/engine/hooks/main-session.ts";
 import { startableSpawns } from "../../../../../src/engine/hooks/spawn-candidates.ts";
 import type { Actor, StartOptions } from "../../../../../src/engine/record/index.ts";
-import { continueStartPlan, OPERATIONS, type QuestionAnswerResult, questionAnswer, questionAsk, runList, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { continueStartPlan, OPERATIONS, type QuestionAnswerResult, questionAnswer, questionAsk, reserveContinuation, runList, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import type { QuestionText } from "../../../../../src/engine/tools/handlers/questions.ts";
 import { type TaskHistory, taskHistory, taskOrQuestionHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
@@ -184,6 +184,20 @@ describe("a continued start", () => {
     unchanged(resumes, again, "put the answer in it");
     rmSync(task.worktree, { recursive: true });
     unchanged(resumes, "is gone", "reopen its task with task_start");
+  });
+});
+
+describe("a question another start keeps", () => {
+  test("is refused with the ordinary start of the work beside the wait when that start's process may be a stranger", () => {
+    const { task, id } = waiting();
+    answers(id);
+    const keeps = (startId: string, startedAt: number | null) => reserveContinuation(store, project, id, startId, [{ pid: process.pid, startedAt }]);
+    keeps("start-1", null);
+    unchanged(() => keeps("start-2", null), "another start goes on with it already", "wait for that one", "another program", `role start worker task_id=${task.id} --host ${HOST} --model m1`, "put the answer in it");
+    const { startedAt } = processMarkOf(process.pid);
+    if (startedAt === null) return;
+    keeps("start-1", startedAt);
+    expect(refusal(() => keeps("start-2", startedAt)).message).toEndWith("so wait for that one");
   });
 });
 
