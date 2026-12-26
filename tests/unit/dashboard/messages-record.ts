@@ -48,6 +48,16 @@ export class MessagesRecord {
     this.connected.delete(session);
   }
 
+  /** Damages the record's file with `sql`, as no act of the engine does, so a read that needs what is gone fails. */
+  damage(sql: string): void {
+    const db = new Database(this.record.path);
+    try {
+      db.run(sql);
+    } finally {
+      db.close();
+    }
+  }
+
   /** The user clears `session`, and `next` carries it on. */
   clear(session: string, next: string): void {
     const host = this.hostOf(session);
@@ -63,7 +73,7 @@ export class MessagesRecord {
 
   /** The user's own notice to every session, and its end. */
   readonly user = {
-    notice: (text: string) => sendUserNotice(this.store, { kind: "human" }, this.signs, text),
+    notice: (text: string, replaces?: string) => sendUserNotice(this.store, { kind: "human" }, this.signs, text, replaces),
     end: (id: string) => endUserNotice(this.store, { kind: "human" }, id),
   };
 
