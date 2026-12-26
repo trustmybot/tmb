@@ -32,6 +32,8 @@ export class IssuesStandIn {
   inTheWay: { opening?: InTheWay<Record<string, unknown>>; landed?: InTheWay<RawIssue>; listing?: InTheWay<void>; commenting?: InTheWay<Record<string, unknown>>; commentLanded?: InTheWay<RawIssue>; commentListing?: InTheWay<void>; asking?: InTheWay<Request> } = {};
   /** The names GitHub knows as labels and as people it can assign; null takes any. */
   known: { labels: string[] | null; assignees: string[] | null } = { labels: null, assignees: null };
+  /** How long after an issue was opened the issues list first shows it. */
+  listedAfterMs = 0;
 
   /** Where an old address leads: a repository's name to its new one, and an issue's `owner/name/issues/N` to where it was transferred. */
   private readonly led = new Map<string, string>();
@@ -131,7 +133,7 @@ export class IssuesStandIn {
     const since = new URLSearchParams(request.path.split("?")[1]).get("since");
     if (request.path.includes("/issues/comments?")) return (await this.inTheWay.commentListing?.()) ?? ok(this.comments.filter(({ html_url, updated_at }) => html_url.startsWith(here) && (since === null || updated_at >= since)).toSorted((a, b) => b.updated_at.localeCompare(a.updated_at)));
     if (!request.path.includes("/issues?")) return ok([]);
-    const answer = ok(this.issues.filter(({ html_url, state, updated_at }) => html_url.startsWith(here) && (state === "open" || !request.path.includes("state=open")) && (since === null || updated_at >= since)));
+    const answer = ok(this.issues.filter(({ html_url, state, created_at, updated_at }) => Date.parse(created_at) + this.listedAfterMs <= Date.now() && html_url.startsWith(here) && (state === "open" || !request.path.includes("state=open")) && (since === null || updated_at >= since)));
     return (await this.inTheWay.listing?.()) ?? answer;
   };
 

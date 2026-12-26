@@ -175,12 +175,17 @@ describe("a send with no recorded answer", () => {
     expect(store.pendingPosts.lastSent({ commentId: id })!.state).toBe("sent");
   });
 
-  test.each(lost)("after %s, a comment that never landed is sent again", async (_, answer) => {
+  test.each(lost)("after %s, a comment that never landed is sent again by a sync some minutes on, and not before", async (_, answer) => {
     const id = await write();
     github.inTheWay.commenting = () => answer;
     await syncLater();
     delete github.inTheWay.commenting;
-    await syncLater();
+    later(118_000);
+    await github.sync();
+    expect(github.commented).toHaveLength(1);
+    expect(postOf(id).state).toBe("sending");
+    later(3_000);
+    await github.sync();
     expect(github.commented).toHaveLength(2);
     expect(github.comments).toHaveLength(1);
     expect(rowOf(id).remote_id).toBe("C1");
@@ -212,7 +217,8 @@ describe("a send with no recorded answer", () => {
     github.comment(1, body, "stranger");
     github.comment(2, body);
     Object.assign(github.comment(1, body), { created_at: "2026-11-30T00:00:00Z" });
-    await syncLater();
+    later(LONG_AFTER_MS);
+    await github.sync();
     expect(rowOf(id).remote_id).toBe("C4");
     expect(rowCount()).toBe(3);
   });
@@ -278,7 +284,10 @@ describe("a note on an issue whose address changed", () => {
     github.rename(RENAMED);
     changed(github.issues[0]!);
     if (by === "new") set("issue_remote", RENAMED);
-    for (let round = 0; round < 2; round++) await syncLater();
+    for (let round = 0; round < 2; round++) {
+      later(LONG_AFTER_MS);
+      await github.sync();
+    }
     if (!lands && by === "old") {
       expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining(RENAMED) });
       set("issue_remote", RENAMED);
@@ -304,7 +313,8 @@ describe("a note on an issue whose address changed", () => {
     lose(false);
     await syncLater();
     github.transfer(github.issues[0]!, OTHER, 9);
-    await syncLater();
+    later(LONG_AFTER_MS);
+    await github.sync();
     expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("moved on GitHub") });
     await wholeRead();
     await syncLater();

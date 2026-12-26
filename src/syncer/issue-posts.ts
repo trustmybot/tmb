@@ -59,8 +59,8 @@ export function explainHeldIssues(store: Store): void {
 const awaitedOn = (store: Store, remote: string | null): PendingPost[] =>
   queuedIssues(store, "sending").flatMap(({ post, remote: source }) => (remote !== null && (isSameRemote(String(post.sent?.remote), remote) || isSameRemote(source, remote)) ? [post] : []));
 
-/** Whether a read of this remote may find an issue whose send has no recorded answer, so that it must bring in the closed issues too. */
-export const awaitsIssue = (store: Store, remote: string): boolean => awaitedOn(store, remote).length > 0;
+/** When the first send of an issue began that has no recorded answer and that a read of this remote may find, so that it must bring in all issues changed since, the closed ones too; null with none. */
+export const awaitedSince = (store: Store, remote: string): string | null => awaitedOn(store, remote).map(({ sent }) => String(sent!.since)).sort()[0] ?? null;
 
 /** The queued issue each of these remote issues, none of which the record holds, was opened for. `remote` is the one they were read from, whose name they no longer carry once it was renamed. */
 export function issuesPosted(store: Store, issues: readonly RemoteIssue[], remote: string | null): ReadonlyMap<string, PendingPost> {

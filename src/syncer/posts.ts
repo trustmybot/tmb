@@ -1,6 +1,6 @@
 // What a post of a local issue, and of a note or a decision, has in common: its row is `sending` from before the request until an answer is
-// recorded, so a send whose answer never came is known as one that may have landed. It is looked for in the next whole read that began after
-// the send was over, and only what that read does not hold is sent again.
+// recorded, so a send whose answer never came is known as one that may have landed. It is looked for in every whole read that began after
+// the send was over, and sent again only once such a read that began LISTED_LATE_MS later does not hold it.
 import { dirname } from "node:path";
 import { accessRefused, heldBackBy, isAccessRefused, isUnderWay, listsSource, type PendingPost, type PostKind, postsNotSent, readSettings, SENDING_MS, settingsOf, type Store, SYNCER, syncerRuns, workingRepos, workspaceRepos, writtenOut } from "../engine/index.ts";
 import type { Repo } from "./github.ts";
@@ -61,7 +61,7 @@ const ACCESS_REFUSED: readonly number[] = [403, 404, 410];
 
 export const isAccessRefusal = (answer: Answer): boolean => answer.sent && ACCESS_REFUSED.includes(answer.status);
 
-const LOST = "the answer to its send never came, so the next sync looks whether GitHub has it before it is sent again";
+const LOST = "the answer to its send never came, so each sync looks whether GitHub has it, and one some minutes on sends it again if GitHub still does not show it";
 
 /** Reads the answer to a post; `read` gives the item a 2xx answer holds, null when it holds none that can be used. */
 export function hear<Item>(answer: Answer, now: Date, read: (raw: Record<string, any>) => Item | null): Heard<Item> {
@@ -139,12 +139,18 @@ export function endUnsent(store: Store, id: string, until: string | null, update
 }
 export const CLOSED_FIRST = "the issue was closed before it was posted";
 
-/** Whether a post's send was over before the read that began at `readBegan`, so that this read tells whether it landed. */
-export function isLost({ state, sendingUntil }: PendingPost, readBegan: number, now: Date): boolean {
+/** GitHub lists a new issue some seconds late: a wait costs little, while a second issue is public. */
+const LISTED_LATE_MS = 2 * 60_000;
+
+/** Whether a post's send was over before the read that began at `readBegan`, so that this read may find what it made. */
+export function isSendOver({ state, sendingUntil }: PendingPost, readBegan: number, now: Date): boolean {
   const until = Date.parse(sendingUntil ?? "");
   // One further off than a send can last was set before the clock was put back.
   return state === "sending" && !(until > readBegan && (isUnderWay(sendingUntil!, now.getTime()) || until <= now.getTime()));
 }
+
+/** Whether a post's send was over so long before the read that began at `readBegan` that it never landed if this read does not hold it. */
+export const isLost = (post: PendingPost, readBegan: number, now: Date): boolean => isSendOver(post, readBegan - LISTED_LATE_MS, now);
 
 /** Sets waiting again each of `lost` a whole read, folded since, did not find: it never landed. */
 export function releaseLost(store: Store, lost: readonly PendingPost[]): void {

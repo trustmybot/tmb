@@ -435,12 +435,48 @@ describe("a send with no recorded answer", () => {
     expect(issueCount()).toBe(1);
   });
 
-  test.each(lost)("after %s, an issue that never landed is sent again by the next sync", async (_, answer) => {
+  test.each(["nothing else changed", "another issue changed since"])("an issue that landed and is listed late is opened once, by syncs seconds and minutes later, when %s", async (beside) => {
+    const other = github.open({ title: "Another", body: "" });
+    await syncLater();
+    const id = await create();
+    github.listedAfterMs = 7_000;
+    github.inTheWay.landed = () => timedOut;
+    await syncLater();
+    github.inTheWay = {};
+    if (beside === "another issue changed since") other.updated_at = new Date(time + 2_000).toISOString().replace(".000Z", "Z");
+    later(3_000);
+    await github.sync();
+    expect(github.opened).toHaveLength(1);
+    expect(postOf(id).state).toBe("sending");
+    later(LONG_AFTER_MS);
+    await github.sync();
+    expect(github.opened).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("I2");
+    expect(issueCount()).toBe(2);
+  });
+
+  test("an issue that never landed is sent again by the first sync that began two minutes after the send was over", async () => {
+    const id = await create();
+    github.inTheWay.opening = () => timedOut;
+    await syncLater();
+    github.inTheWay = {};
+    later(118_000);
+    await github.sync();
+    expect(github.opened).toHaveLength(1);
+    expect(postOf(id)).toMatchObject({ state: "sending", why: expect.stringContaining("some minutes on sends it again if GitHub still does not show it") });
+    later(3_000);
+    await github.sync();
+    expect(github.opened).toHaveLength(2);
+    expect(rowOf(id).remote_id).toBe("I1");
+  });
+
+  test.each(lost)("after %s, an issue that never landed is sent again by a sync some minutes on", async (_, answer) => {
     const id = await create();
     github.inTheWay.opening = () => answer;
     await syncLater();
     delete github.inTheWay.opening;
-    await syncLater();
+    later(LONG_AFTER_MS);
+    await github.sync();
     expect(github.opened).toHaveLength(2);
     expect(github.issues).toHaveLength(1);
     expect(rowOf(id).remote_id).toBe("I1");
@@ -486,7 +522,7 @@ describe("a send with no recorded answer", () => {
     await killed(false);
     await syncLater();
     expect(github.opened).toHaveLength(1);
-    later(LONG_AFTER_MS);
+    later(2 * LONG_AFTER_MS);
     await github.sync();
     expect(github.issues).toHaveLength(1);
     expect(rowOf(id).remote_id).toBe("I1");
@@ -549,7 +585,8 @@ describe("a send with no recorded answer", () => {
     const { title, body } = github.opened[0]!;
     github.open({ title, body }, "stranger");
     Object.assign(github.open({ title, body }), { created_at: "2026-11-30T00:00:00Z" });
-    await syncLater();
+    later(LONG_AFTER_MS);
+    await github.sync();
     expect(rowOf(id).remote_id).toBe("I3");
     expect(issueCount()).toBe(3);
   });
@@ -569,7 +606,8 @@ describe("a send with no recorded answer", () => {
     github.inTheWay.opening = () => timedOut;
     await syncLater();
     await edit(id, { state: "closed" });
-    await syncLater();
+    later(LONG_AFTER_MS);
+    await github.sync();
     expect(github.issues).toEqual([]);
     expect(postOf(id)).toBeNull();
     expect(rowOf(id)).toMatchObject({ state: "closed", remote_id: null });
@@ -664,7 +702,8 @@ describe("with gh signed in as a login the account setting does not name", () =>
     delete github.inTheWay.opening;
     const { title, body } = github.opened[0]!;
     github.open({ title, body }, "me");
-    await syncLater();
+    later(LONG_AFTER_MS);
+    await github.sync();
     expect(rowOf(id).remote_id).toBe("I2");
   });
 
@@ -843,7 +882,8 @@ describe("a repository renamed on GitHub", () => {
     delete github.inTheWay.opening;
     github.rename(RENAMED);
     issueRemote(RENAMED);
-    await syncLater();
+    later(LONG_AFTER_MS);
+    await github.sync();
     expect(github.issues).toHaveLength(1);
     expect(rowOf(id).remote_id).toBe("I1");
   });
@@ -854,7 +894,8 @@ describe("a repository renamed on GitHub", () => {
     await syncLater();
     delete github.inTheWay.opening;
     issueRemote("trustmybot/other");
-    await syncLater();
+    later(LONG_AFTER_MS);
+    await github.sync();
     expect(github.issues).toEqual([]);
     expect(postOf(id)).toMatchObject({ state: "sending", why: expect.stringContaining(`sent to ${REMOTE}`) });
   });

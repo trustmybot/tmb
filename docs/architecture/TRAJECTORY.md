@@ -207,7 +207,7 @@ flowchart LR
 
 - **Example.** `test` fails on a pull request. The next poll reads the job's log, and the planner's line names the failed test.
 - **Edge case 1.** `gh api` holds back a log that has colour codes unless it is told to print them: it prints the 200 and its headers and exits 1. That is no answer, never an empty list.
-- **Edge case 2.** An older `gh` does not know the flag that prints them. The asking for logs stops for that poll, the names stay null, and annotations are still read. `tmb doctor` says to update `gh`.
+- **Edge case 2.** An older `gh` does not know the flag that prints them. The log is asked for again without the flag, as such a `gh` prints the codes unasked, and the names are read as usual. Only when that is refused too do the names stay null, and `tmb doctor` says to update `gh`.
 - **Edge case 3.** Bun calls a failure outside any test, such as in a hook at the top of a file, `(unnamed)`. It names nothing, so it is left out.
 - **Edge case 4.** The planner is told of a failure before its names are read. The line then names none, and `failed_check_list` shows them later.
 
@@ -717,7 +717,7 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 - **Example, an older issue.** `issues` is added to the setting while the project has 800 local issues. None goes up. An agent assigns one, and its answer says that it stays in tmb. The user edits its title on the dashboard, and the next sync posts it.
 - **Example, access lost.** The token may not write to the repo, and five notes wait with GitHub's words. The access is given back, and the next sync posts all five.
 - **Example, one post refused.** GitHub answers the first of three issues with "User is blocked" at every try. The first sync ends there, and the other two say what holds them back. The next sync opens those two, then tries the first again. The session start names the first until GitHub takes it.
-- **Example, two notes.** GitHub answers the first of two notes on an issue with an error. The second waits. The next sync does not find the first on GitHub, sends it again, and then posts the second.
+- **Example, two notes.** GitHub answers the first of two notes on an issue with a server error. The second waits. A sync at least two minutes on does not find the first on GitHub, sends it again, and then posts the second.
 - **Example, a note.** Under `push = ["notes"]` an agent writes a note on a mirrored issue. It is a comment there after the next sync. A note on a local issue stays local, as nothing puts that issue on GitHub.
 - **Edge case, closed first.** A local issue closed before it is posted is not posted, nor are the notes and decisions that waited with it. When the user opens it again, the issue is queued, not those. When an agent does, it stays local, and the answer says why.
 - **Edge case, a bare record id.** A text with one is [not sent](ISSUES.md#how-a-tool-names-an-issue). It is `refused` with the reason, as is one whose text GitHub refuses, and an edit of the issue queues it again. A note cannot be edited, so a refused one stays local and is written again.
@@ -731,15 +731,16 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 - **Edge case, a renamed repo.** While tmb still reads the repo's old name, its posts wait and say so, until tmb is pointed at the new one.
 - **What waits is told.** `tmb sync` counts the posts that wait or were refused, and `tmb sync pending` lists each with why. `tmb doctor` warns of a refused one and of one that waited more than a day, and the session start names the refused ones and those that wait as GitHub refuses access.
 
-**A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. The next whole read that began after the send looks for an issue, or a comment on that issue, by the login gh was signed in as, made since the send began, with the same text. A comment is looked for on its issue at the address the issue has now. Found, it takes the local row, so the record holds one and not two. Only when that read holds none is it sent again.
+**A post whose answer never came is looked for before it is sent again.** Its row stays `sending`, also when tmb was ended in between. Each whole read that began after the send was over looks for an issue, or a comment on that issue, by the login gh was signed in as, made since the send began, with the same text. A comment is looked for on its issue at the address the issue has now. Found, it takes the local row, so the record holds one and not two. It is sent again only when a whole read that began at least two minutes after the send was over holds none. GitHub's list shows a new issue some seconds late, so an earlier read may find the post but never tells that it is missing. While an issue is looked for, each read takes in every issue changed since its send began, so a later change to another issue does not hide it.
 
 - **Example.** GitHub opens the issue and the connection is lost. The next sync reads the new issue, knows its text and ties the local issue to it.
+- **Example, listed late.** The answer is lost, and a sync 3 seconds later does not see the new issue. The post stays `sending`. The sync two minutes on sees it and ties the local issue to it. Had GitHub still not shown it, that sync would have opened the issue again.
 - **Edge case, the issue's address no longer answers.** A lost note on it stays `sending` and says so, since sending it again could make a second comment.
-- **Limit.** After a lost answer, a second one can appear when, before that next read:
+- **Limit.** After a lost answer, a second one can appear when, before a read finds it:
     - somebody changes the text on GitHub or deletes the post;
     - the issue is moved to another repository;
     - the login is renamed;
-    - or GitHub's list does not show the post yet when it is read.
+    - or GitHub's list still does not show the post two minutes after the send was over.
 
   Nothing GitHub offers tells tmb that a request is a repeat.
 - **Limit.** A comment on an issue that moved can end as one comment on GitHub and two in the record, when tmb reads the new repository before it learns of the move.
