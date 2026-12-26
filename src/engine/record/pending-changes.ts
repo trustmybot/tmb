@@ -116,9 +116,9 @@ export const mayHaveLanded = ({ state, sendingUntil }: PendingChange): boolean =
 /** Why a change was settled that the user asked for another value after. Stored, and compared with rows of earlier versions, so its words stay. */
 export const REPLACED = "the Human asked for another value later";
 
-const isLive = ({ state }: { state: PendingChangeState }): boolean => (LIVE_PENDING_CHANGE_STATES as readonly PendingChangeState[]).includes(state);
+export const isLive = ({ state }: { state: PendingChangeState }): boolean => (LIVE_PENDING_CHANGE_STATES as readonly PendingChangeState[]).includes(state);
 /** Whether a change was settled as a newer one took its place, whatever its own send came to. */
-const isReplaced = ({ state, why }: { state: PendingChangeState; why: string | null }): boolean => state === "discarded" && why === REPLACED;
+export const isReplaced = ({ state, why }: { state: PendingChangeState; why: string | null }): boolean => state === "discarded" && why === REPLACED;
 
 /** The states in which the remote took a change, whole or in part: what a replaced one still becomes once its own send landed. */
 const LANDED: readonly (PendingChangeState | undefined)[] = ["applied", "applied_in_part"];
@@ -227,15 +227,19 @@ export class PendingChangeRepository {
   /** The remote's value that a conflict of this field last showed the Human under `token`, and the change it was shown for, by the events of the changes; null where none did. */
   shownWith(issueId: string, field: string, token: unknown): { theirs: Theirs; changeId: string } | null {
     for (const { id } of this.list(issueId).filter((change) => change.field === field).reverse()) {
-      let row = {} as PendingChangeRow;
-      let shown: Theirs | null = null;
-      for (const { data } of this.log.history(id)) {
-        row = { ...row, ...data };
-        if (row.state === "conflict" && row.theirs !== null && row.token === token) shown = theirsOfRow(row);
-      }
-      if (shown !== null) return { theirs: shown, changeId: id };
+      const shown = this.versions(id).findLast(({ change: { state, theirs } }) => state === "conflict" && theirs !== null && theirs.token === token);
+      if (shown !== undefined) return { theirs: shown.change.theirs!, changeId: id };
     }
     return null;
+  }
+
+  /** The change as each of its events left it, oldest first: the first as it was typed, the later ones as merges, sends and answers did. */
+  versions(id: string): { eventId: string; change: PendingChange }[] {
+    let row = { id } as PendingChangeRow;
+    return this.log.history(id).map(({ id: eventId, data }) => {
+      row = { ...row, ...data };
+      return { eventId, change: toPendingChange(row) };
+    });
   }
 
   /** The open issues of which the Human changed or named the state, or changed the body: what may have kept them open. */

@@ -30,8 +30,8 @@ import { HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type BeforeSend, type HeldValues, type HumanEditTarget, type Rebase, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, type SendCheck, wantedState } from "./common.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, isCloseOutstanding } from "./issue-close.ts";
-import { accountOf, BOTH_CHANGED, followBody, followOwnWrite, hasMoved, isTakenInPart, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, type TakenAnswer } from "./mirrored-issue.ts";
-import { isMergedField, type Merged } from "./value-merge.ts";
+import { accountOf, BOTH_CHANGED, followBody, followOwnWrite, hasMoved, isTakenInPart, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, type TakenAnswer, type TypedEdit } from "./mirrored-issue.ts";
+import { isMergedField, type Merged, type MergedField } from "./value-merge.ts";
 
 type Value = PendingChange["value"];
 
@@ -332,23 +332,40 @@ export function nameShownState(store: Store, actor: Actor, row: MirroredRow, nam
   store.pendingChanges.keep(actor, { issueId: row.id, field: "state", value: named, base: recordBase(store, row, ["state"]).state, baseUpdatedAt: readAt(row), askedAt, state: "applied", why: "the issue showed it already", theirs: null });
 }
 
+/** The edits of a call that named the value they were typed over. */
+export type TypedEdits = Partial<Record<MergedField, TypedEdit>>;
+
+/**
+ * Keeps a change by the steps a later edit typed over it is known by (`mergeTyped`): as typed over the value given, over the value the
+ * user's change starts from, and as merged with the record's value. A step that changes nothing writes nothing.
+ */
+function keepTyped(store: Store, actor: Actor, change: Parameters<Store["pendingChanges"]["keep"]>[1], typed: TypedEdits): PendingChange {
+  const edit = isMergedField(change.field) ? typed[change.field] : undefined;
+  if (edit === undefined || change.base === undefined) return store.pendingChanges.keep(actor, change);
+  const { id } = store.pendingChanges.keep(actor, { ...change, value: edit.typed, base: edit.given });
+  store.pendingChanges.update(actor, id, { base: edit.over });
+  store.pendingChanges.update(actor, id, { value: change.value, base: change.base });
+  return store.pendingChanges.get(id)!;
+}
+
 /**
  * An edit made now, in the record before GitHub is asked. `given` holds the tokens of the values it replaces, by field, the state's under
  * `state` or `status`; a change made with one keeps the value it stands for as the one to replace (`answeredValue`). `named` is the
- * state with its status the call names, also where the issue shows it already, which is no edit (`nameShownState`). `over` holds the older
- * value of each field whose edit is in conflict with the record's, so the comparison with GitHub finds that conflict too.
+ * state with its status the call names, also where the issue shows it already, which is no edit (`nameShownState`). An edit of `typed` that
+ * is in conflict with the record's value is kept over the older value, so the comparison with GitHub finds that conflict too.
  */
-export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, given: Readonly<Record<string, unknown>> | undefined, askedAt: string, named?: StateWithStatus, over: RemoteIssueBase = {}): HumanEdit {
+export function humanEdit(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, given: Readonly<Record<string, unknown>> | undefined, askedAt: string, named?: StateWithStatus, typed: TypedEdits = {}): HumanEdit {
   return store.transaction(() => {
     const shown = given && Object.fromEntries(Object.entries(given).map(([field, token]) => [changeField(field), token]));
     const values = valuesOf(edit);
     const earlier = new Map(store.pendingChanges.outstanding(row.id).map(({ field, theirs }) => [field, theirs]));
-    const base = { ...recordBase(store, row, values.keys()), ...(readAt(row) === null ? {} : over) };
+    const over = Object.fromEntries(Object.entries(typed).flatMap(([field, edit]) => (edit.isConflict ? [[field, edit.over]] : [])));
+    const base: RemoteIssueBase = { ...recordBase(store, row, values.keys()), ...(readAt(row) === null ? {} : over) };
     // The guards that are over go before the edit leaves a live change behind.
     store.remoteGuards.endRead(row.id);
     const changes = [...values].map(([field, value]) => {
       const theirs = answeredValue(store, row, field, shown?.[field], earlier.get(field) ?? null);
-      return store.pendingChanges.keep(actor, { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt, state: "sending", why: null, theirs, sendingUntil: new Date(Date.parse(askedAt) + SENDING_MS).toISOString() });
+      return keepTyped(store, actor, { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt, state: "sending", why: null, theirs, sendingUntil: new Date(Date.parse(askedAt) + SENDING_MS).toISOString() }, typed);
     });
     if (!values.has("state")) nameShownState(store, actor, row, named, askedAt);
     const write = new IssueWrite(store, row.id, actor);
@@ -382,11 +399,11 @@ export function fieldsUnderWay<Field extends string>(store: Store, issueId: stri
  * Keeps the values an edit sets back to those the issue shows while a change of them is on its way: each waits, as the newest of its value.
  * GitHub is not asked now, as what it holds may be about to change; the first sync once that send is over makes it, or finds it held.
  */
-export function setBack(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, askedAt: string): void {
+export function setBack(store: Store, actor: Actor, row: MirroredRow, edit: RemoteIssueEdit, typed: TypedEdits, askedAt: string): void {
   const values = valuesOf(edit);
   const base = recordBase(store, row, values.keys());
   store.transaction(() => {
-    for (const [field, value] of values) store.pendingChanges.keep(actor, { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt, state: "waiting", why: UNDER_WAY, theirs: null });
+    for (const [field, value] of values) keepTyped(store, actor, { issueId: row.id, field, value, base: base[field as keyof RemoteIssueBase], baseUpdatedAt: readAt(row), askedAt, state: "waiting", why: UNDER_WAY, theirs: null }, typed);
   });
 }
 const UNDER_WAY = "another change of yours to it is being sent to GitHub now";

@@ -1,9 +1,9 @@
 // What a change to a mirrored issue sends to its remote, and what the record takes of the answer. The Human's edit and the syncer's
 // later try of one that waited both go through here, so the record reads the same whichever of them sent it.
 import { isDeepStrictEqual } from "node:util";
-import { type Actor, attributionColumns, attributionOf, type FieldValue, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, SYNCER, writeAttribution } from "../../record/index.ts";
+import { type Actor, attributionColumns, attributionOf, type FieldValue, isLive as isLiveChange, isReplaced, isSending, ISSUE_PRIORITIES, type MirroredRow, outcomeState, type PendingChange, PRIORITY_FIELD, priorityIn, readAttribution, readOwnAttribution, type StateWithStatus, type Store, type StoredEvent, SYNCER, writeAttribution } from "../../record/index.ts";
 import { attributionOn, loginsOf, settingsByRepo } from "../../workspace/index.ts";
-import { isMergedField, isSameMerged, type Merged, type MergedField, mergeValue, unlessHeld } from "./value-merge.ts";
+import { isMergedField, isSameMerged, type Merged, type MergedField, mergeValue, putOn, showsChange, unlessHeld } from "./value-merge.ts";
 import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueField, wantedState, type WrittenValue } from "./common.ts";
 
 export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
@@ -106,17 +106,88 @@ export function followOwnWrite(store: Store, actor: Actor, issueId: string, { is
 export const replacedBy = ({ base, theirs }: Pick<PendingChange, "base" | "theirs">): FieldValue | undefined => (theirs !== null && theirs.token !== null ? theirs.value : base);
 
 /**
- * An edit typed over `given` as one made over `held`, the value the record has now. Where `given` is a change of the user's own that still
- * waits, the edit is made over that change, which the record does not have yet, so it is put on `held` first. One in conflict, or a body git
- * cannot merge, keeps the text as typed for `mine`, and `over` is the value it is then to replace.
+ * The merge of an edit with the value the record holds, and the edit as the user made it: the value `typed` over `given`, and `over`, the
+ * value their change starts from, which is older than `given` where that is a change of their own.
  */
-export function mergeTyped(store: Store, issueId: string, field: MergedField, { given, mine, held }: { given: FieldValue; mine: FieldValue; held: FieldValue }): Merged & { over: FieldValue } {
-  if (isSameMerged(field, given, held)) return { value: mine, isConflict: false, over: given };
-  const waiting = store.pendingChanges.live(issueId).findLast((change) => change.field === field && isSameMerged(field, change.value, given));
-  const under = waiting && replacedBy(waiting);
-  const shown = under === undefined ? { value: held, isConflict: false } : mergeValue(field, under, given, held);
+export type TypedEdit = Merged & { typed: FieldValue; given: FieldValue; over: FieldValue };
+
+/**
+ * An edit typed over `given` as one made over `held`, the value the record has now. Where `given` is a change of the user's own, what the
+ * record does not show of it yet is put on `held` first (`ownChange`). One in conflict, or a body git cannot merge, keeps the text as typed,
+ * and `over` is the value it is then to replace.
+ */
+export function mergeTyped(store: Store, issueId: string, field: MergedField, { given, mine, held }: { given: FieldValue; mine: FieldValue; held: FieldValue }): TypedEdit {
+  if (isSameMerged(field, given, held)) return { value: mine, isConflict: false, typed: mine, given, over: given };
+  const own = ownChange(store, issueId, field, given, held);
+  const shown = (own?.unread ?? []).reduce<Merged | null>((value, part) => (value === null || value.isConflict ? value : putOn(field, part.base, part.value, value.value)), { value: held, isConflict: false });
   const merged = shown === null || shown.isConflict ? null : mergeValue(field, given, mine, shown.value);
-  return { ...unlessHeld(field, merged ?? { value: mine, isConflict: true }, held), over: under ?? given };
+  return { ...unlessHeld(field, merged ?? { value: mine, isConflict: true }, held), typed: mine, given, over: own?.from ?? given };
+}
+
+/** A change as it is now, and as each of its events left it. */
+type KeptChange = { now: PendingChange; versions: { eventId: string; change: PendingChange }[] };
+/** What a change made of the value it replaced, or a part of that, and whether a value shows it. */
+type ChangePart = { base: FieldValue; value: FieldValue; isIn: (value: FieldValue | undefined) => boolean };
+
+/**
+ * The newest change of the user's that held the value `given` at any time, typed or merged: the value it replaced when it did, and the parts
+ * of it that the record is still to take. Null where there is none, where it was taken back or refused, and where no part is left.
+ */
+function ownChange(store: Store, issueId: string, field: MergedField, given: FieldValue, held: FieldValue): { from: FieldValue | undefined; unread: ChangePart[] } | null {
+  const changes = store.pendingChanges.list(issueId).filter((change) => change.field === field).map((now) => ({ now, versions: store.pendingChanges.versions(now.id) }));
+  const at = changes.findLastIndex(({ now, versions }, index) => versions.some(({ change }) => isSameMerged(field, change.value, given)) && isWished(now, changes.slice(index + 1).map((newer) => newer.now)));
+  if (at === -1) return null;
+  const { now, versions } = changes[at]!;
+  const isUnanswered = now.state === "waiting" || now.state === "conflict";
+  const unread = partsOf(field, changes[at]!).filter((part) => !part.isIn(held) && (isUnanswered || !isTakenOff(store, field, changes, at, part)));
+  return unread.length === 0 ? null : { from: replacedBy(versions.findLast(({ change }) => isSameMerged(field, change.value, given))!.change), unread };
+}
+
+/** The parts a change is judged by: each name of a list by itself, a body as a whole. A body shows it too where it is a text the change held. */
+function partsOf(field: MergedField, { now, versions }: KeptChange): ChangePart[] {
+  const base = replacedBy(now);
+  if (base === undefined) return [];
+  if (!isList(base) || !isList(now.value)) {
+    // Each look runs git, and a value is what one change left and the next replaced.
+    const seen = new Map<FieldValue, boolean>();
+    const look = (value: FieldValue) => versions.some(({ change }) => isSameMerged(field, change.value, value)) || showsChange(field, base, now.value, value);
+    return [{ base, value: now.value, isIn: (value) => value !== undefined && (seen.get(value) ?? seen.set(value, look(value)).get(value)!) }];
+  }
+  const without = (names: readonly string[], others: readonly string[]) => names.filter((name) => !hasName(others, name));
+  const named = (name: string, isAdded: boolean): ChangePart => ({ base: isAdded ? [] : [name], value: isAdded ? [name] : [], isIn: (value) => value !== undefined && isList(value) && hasName(value, name) === isAdded });
+  return [...without(now.value, base).map((name) => named(name, true)), ...without(base, now.value).map((name) => named(name, false))];
+}
+
+const isWithdrawn = (change: PendingChange): boolean => change.state === "refused" || (change.state === "discarded" && !isReplaced(change));
+
+/** Whether the user still wants a change: not one refused or taken back, itself or in the newer one that took its place. */
+function isWished(change: PendingChange, newer: readonly PendingChange[]): boolean {
+  if (!isReplaced(change)) return isLiveChange(change) || change.state === "applied";
+  const at = newer.findIndex(({ state }) => state !== "refused");
+  return at === -1 || newer[at]!.state === "applied_in_part" || isWished(newer[at]!, newer.slice(at + 1));
+}
+
+/**
+ * Whether the record showed a part of the change `at` since it was last asked for, so that it was taken off there on purpose. Not where a
+ * newer edit of the user's took it out that was typed over a value without it, nor where the late answer to an older send did.
+ */
+function isTakenOff(store: Store, field: MergedField, changes: readonly KeptChange[], at: number, { isIn }: ChangePart): boolean {
+  const newer = changes.slice(at + 1).filter((each) => !isWithdrawn(each.now));
+  const added = newer.findLastIndex((each) => !isIn(replacedBy(each.now)) && isIn(each.now.value));
+  const since = (newer[added] ?? changes[at]!).versions[0]!.eventId;
+  const reads = store.history(changes[at]!.now.issueId).filter(({ id, data }) => id > since && field in data);
+  if (!reads.some(({ data }) => isIn(data[field] as FieldValue))) return false;
+  const takesOut = (change: PendingChange) => isIn(replacedBy(change)) && !isIn(change.value);
+  if (newer.slice(added + 1).some((each) => takesOut(each.now) && !takesOut(each.versions[0]!.change))) return false;
+  const answered = answeredBy(changes, reads.at(-1)!);
+  return answered === null || answered >= changes[at]!.now.id;
+}
+
+/** The change whose answer wrote this value into the record, as it is settled right after that in one transaction; null for a sync's read. */
+function answeredBy(changes: readonly KeptChange[], read: StoredEvent): string | null {
+  if (read.actor.kind !== "human") return null;
+  const settled = changes.flatMap(({ now, versions }) => versions.filter(({ eventId, change }) => eventId > read.id && !isLiveChange(change)).slice(0, 1).map(({ eventId }) => ({ id: now.id, eventId })));
+  return settled.sort((one, other) => (one.eventId < other.eventId ? -1 : 1))[0]?.id ?? null;
 }
 
 /** The mark of a change that no run is sending any more. One whose run was killed before it sent anything has none: a send guards the value with the same mark. */
@@ -225,13 +296,13 @@ export function isTakenInPart(edit: FieldValue, older: FieldValue, written: Writ
   if (hasMoved(written)) return true;
   const held = written.after.value;
   if (isList(edit) && isList(older) && isList(held)) {
-    const has = (list: readonly string[], name: string) => list.some((each) => each.toLowerCase() === name.toLowerCase());
-    return held.some((name) => has(edit, name) && !has(older, name));
+    return held.some((name) => hasName(edit, name) && !hasName(older, name));
   }
   if (!isPair(edit) || !isPair(older) || !isPair(held)) return false;
   return (["state", "status"] as const).some((part) => edit[part] !== undefined && edit[part] === held[part] && older[part] !== undefined && older[part] !== edit[part]);
 }
 const isList = (value: FieldValue): value is readonly string[] => Array.isArray(value);
+const hasName = (list: readonly string[], name: string): boolean => list.some((each) => each.toLowerCase() === name.toLowerCase());
 const isPair = (value: FieldValue): value is StateWithStatus => typeof value === "object" && value !== null && !isList(value);
 
 /**

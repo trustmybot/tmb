@@ -84,7 +84,7 @@ import { type EntryContext, readEntry, UNSIGNED_BODY, unsignedDecision } from ".
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { mergeTyped, notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
 import { MERGED_FIELDS } from "./value-merge.ts";
-import { asSent, changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, labelsInPlay, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
+import { asSent, changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, labelsInPlay, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack, type TypedEdits } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -717,7 +717,7 @@ export class IssueService {
     // A mirrored issue's line is read as it is sent and answered (mirrored-issue.ts).
     const entry = mirrored === null && request.body !== undefined ? readEntry(this.store, this.actor, "issue's body", request.body, this.entryContext) : null;
     if (entry !== null) request.body = entry.text;
-    const over = this.mergeEdits(request, current, mirrored);
+    const typed = this.mergeEdits(request, current, mirrored);
     let list: LabelList | undefined;
     const listInForce = () => (list ??= this.labelList({ id: current.repoId }));
     const wanted: IssueChanges = {
@@ -786,7 +786,7 @@ export class IssueService {
     const settleTakenBack = () =>
       this.store.transaction(() => {
         const said = takeBack(this.store, this.actor, takenBack);
-        if (mirrored !== null) setBack(this.store, this.actor, mirrored, back, askedAt);
+        if (mirrored !== null) setBack(this.store, this.actor, mirrored, back, typed, askedAt);
         if (mirrored !== null && this.actor.kind === "human") nameShownState(this.store, this.actor, mirrored, wantedState({ state: request.state, status: request.status }), askedAt);
         return said;
       });
@@ -845,7 +845,7 @@ export class IssueService {
       const status = changes.state === undefined && changes.status === undefined ? undefined : request.status;
       let answered: Awaited<ReturnType<typeof this.updateMirrored>>;
       try {
-        answered = await this.updateMirrored(mirrored, changes, status, linksChanged, { tokens: request.replace_remote, over }, { changes: takenBack, back }, request, askedAt);
+        answered = await this.updateMirrored(mirrored, changes, status, linksChanged, { tokens: request.replace_remote, typed }, { changes: takenBack, back }, request, askedAt);
       } finally {
         // The remote may have taken the body and not another field of the call, which then is refused.
         await this.closeIfSettled(current, request, changes);
@@ -891,22 +891,23 @@ export class IssueService {
 
   /**
    * Makes each edit of `request` that names its `base` one over the value the record holds, merged with what changed since. An edit in
-   * conflict refuses a local issue's call; a mirrored issue's stays as typed, and the answer holds the value it is made over.
+   * conflict refuses a local issue's call; a mirrored issue's stays as typed. Answers each such edit as it was typed too.
    */
-  private mergeEdits(request: IssueUpdateRequest, current: Issue, mirrored: MirroredRow | null): EditBase {
-    const over: EditBase = {};
+  private mergeEdits(request: IssueUpdateRequest, current: Issue, mirrored: MirroredRow | null): TypedEdits {
+    const typed: TypedEdits = {};
     const conflicts: FieldConflict[] = [];
     for (const field of MERGED_FIELDS) {
       const given = request.base?.[field];
       if (given === undefined) continue;
       const held = current[field];
-      const { value, isConflict, over: replaced } = mergeTyped(this.store, current.id, field, { given, mine: request[field]!, held });
+      const edit = mergeTyped(this.store, current.id, field, { given, mine: request[field]!, held });
+      const { value, isConflict } = edit;
+      typed[field] = edit;
       if (!isConflict) Object.assign(request, { [field]: value });
-      else if (mirrored !== null) Object.assign(over, { [field]: replaced });
-      else conflicts.push({ field, mine: value, theirs: held, changedAt: this.store.history(current.id).findLast(({ data }) => field in data)?.at ?? current.updatedAt, changedBy: null });
+      else if (mirrored === null) conflicts.push({ field, mine: value, theirs: held, changedAt: this.store.history(current.id).findLast(({ data }) => field in data)?.at ?? current.updatedAt, changedBy: null });
     }
     if (conflicts.length > 0) throw localConflictRefusal(current.id, conflicts);
-    return over;
+    return typed;
   }
 
   /** Whether a priority the issue shows already is not the one GitHub had at the last read: one set in tmb before the issue was mirrored never went there. False where tmb writes no fields to it. */
@@ -1115,7 +1116,7 @@ export class IssueService {
     changes: IssueChanges,
     wantedStatus: IssueStatus | undefined,
     linksPending: boolean,
-    given: { tokens: Record<string, unknown> | undefined; over: EditBase },
+    given: { tokens: Record<string, unknown> | undefined; typed: TypedEdits },
     earlier: { changes: readonly PendingChange[]; back: RemoteIssueEdit },
     named: Pick<IssueUpdateRequest, "state" | "status">,
     askedAt: string,
@@ -1148,8 +1149,8 @@ export class IssueService {
     }
     const begun = this.store.transaction(() => {
       dropped = [takeBack(this.store, this.actor, earlier.changes)].filter((said) => said !== null);
-      setBack(this.store, this.actor, row, earlier.back, askedAt);
-      return humanEdit(this.store, this.actor, row, typed, given.tokens, askedAt, wantedState(named), given.over);
+      setBack(this.store, this.actor, row, earlier.back, given.typed, askedAt);
+      return humanEdit(this.store, this.actor, row, typed, given.tokens, askedAt, wantedState(named), given.typed);
     });
     const answer = await this.remoteIssues!(begun.target, changes.body === undefined ? typed : { ...typed, body: sentBody(this.store, row, changes.body) }, checkEdit(begun));
     const asked = asSent(begun);
