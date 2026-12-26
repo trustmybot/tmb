@@ -10,10 +10,11 @@
 // nothing of their module, which start or read it by path, all run. A changed helper under
 // tests/lib also runs the unit tests of any module that use it, and a changed file that is not
 // code (.ts or .tsx) runs those of any module that name its path in a string, themselves or
-// through other files under tests/. A path joined from several strings is not seen, and a file at
-// the repo's top, whose path is a bare name, selects no test by it. Without --deep it never runs
-// tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's number of workers on a busy
-// machine.
+// through other files under tests/. The path can be joined from several strings, and one middle
+// segment can be a variable. A test that reads such a file only through the engine, and never names
+// its path, is not selected, and a file at the repo's top, whose path is a bare name, selects none.
+// Without --deep it never runs tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's
+// number of workers on a busy machine.
 //
 // With both commits, for tmb's comparison of a branch's tip with its base (pr_tests), it picks the
 // tests that the change from the merge base to <tip> reaches from <tip>'s own files, whatever is checked
@@ -21,9 +22,8 @@
 // checkout of either commit reports the same tests. --report writes their JUnit XML report,
 // where a test file that did not load stands as a failing test, named the same way whatever bun's version.
 //
-// --deep, which takes both commits, adds the unit tests of any module whose imports reach a changed
-// file that is not code, such as a prompt imported as text, and all of tests/integration and
-// tests/workflow, which start a built tmb, so no import narrows them. All are in the one run and report.
+// --deep, which takes both commits, adds all of tests/integration and tests/workflow, which start a
+// built tmb, so no import narrows them. All are in the one run and report.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -198,6 +198,31 @@ function testsOfHelpers(changes: Change[], root: string): string[] {
   return users;
 }
 
+/** Between two string arguments, as the transpiler prints them: it keeps backticks and can break a line. */
+const NEXT_STRING = "[\"'`]\\s*,\\s*[\"'`]";
+
+/** A pattern for code that names one of `files`: its path in one string, or joined from several, with at most one middle segment a variable. */
+function namePattern(files: string[]): RegExp {
+  const paths = (separator: string, variable: string) =>
+    files
+      .flatMap((file) => {
+        const segments = file.split("/").map((segment) => segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+        const middle = segments.slice(1, -1).map((_, i) => `${segments.slice(0, i + 1).join(separator)}${variable}${segments.slice(i + 2).join(separator)}`);
+        return [segments.join(separator), ...middle];
+      })
+      .join("|");
+  // The path starts a string or a word in one, after any ../, or follows ${...}/. Another folder before or after it means another file.
+  const start = "(?:(?<=[\"'`]/|\\}/)|(?<![\\w./-]))(?:\\.\\.?/)*";
+  const end = "(?![\\w/-]|\\.\\w)";
+  const template = "\\$\\{[^}]*\\}";
+  const whole = `${start}(?:${paths("/", `/${template}/`)})${end}`;
+  const either = `(?:/|${NEXT_STRING})`;
+  const argument = "[\"'`]\\s*,\\s*[A-Za-z_$][\\w$.?[\\]]*\\s*,\\s*[\"'`]";
+  // In a join, a string argument before the path, other than one that ends in .. or ${...}, or one after it is another folder.
+  const joined = `(?<!(?<![\"'\`/]\\.\\.?|\\})${NEXT_STRING})${start}(?:${paths(either, `(?:${either}${template}${either}|${argument})`)})${end}(?!${NEXT_STRING})`;
+  return new RegExp(`${whole}|${joined}`);
+}
+
 /**
  * The unit test files that name a changed file that is not code by its path, themselves or through files under tests/, and
  * a line that says how many. A file at the repo's top counts for none: tests write files of such a bare name, as README.md,
@@ -206,9 +231,7 @@ function testsOfHelpers(changes: Change[], root: string): string[] {
 function testsThatName(changes: Change[], root: string): string[] {
   const files = changes.map(({ file }) => file).filter((file) => file.includes("/") && !CODE.test(file));
   if (files.length === 0) return [];
-  const paths = files.map((file) => file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-  // The path starts a string or a word in one, after any ../, or follows ${...}/. Another folder before or after it means another file.
-  const named = new RegExp(`(?:(?<=["'\`]/|\\}/)|(?<![\\w./-]))(?:\\.\\.?/)*(?:${paths})(?![\\w/-]|\\.\\w)`);
+  const named = namePattern(files);
   const read = new Map<string, { uses: string[]; names: boolean }>();
   const reading = (file: string) => read.get(file) ?? read.set(file, { uses: usesOf(file, root), names: named.test(codeOf(file)) }).get(file)!;
   const tests = path.join(root, "tests") + path.sep;
@@ -317,9 +340,7 @@ function testsReached(changes: Change[], tree: string, deep: boolean): string[] 
   const imports = (file: string) => read.get(file) ?? read.set(file, importsNamed(file)).get(file)!;
   const near = narrowed.flatMap((folder) => testFiles(folder, tree)).filter((test) => !byPath.includes(test) && reachesChange(path.join(tree, test), changed, imports));
   const all = whole.flatMap((target) => (TEST_FILE.test(target) ? [target] : testFiles(target, tree)));
-  const text = new Set([...changed].filter((file) => !CODE.test(file)));
-  const importText = deep && text.size > 0 ? testFiles(UNIT, tree).filter((test) => reachesChange(path.join(tree, test), text, imports)) : [];
-  return [...new Set([...always, ...near, ...all, ...importText])];
+  return [...new Set([...always, ...near, ...all])];
 }
 
 /** The tests that the change from `base` to `tip` reaches, picked from the files of `tip` whatever is checked out. */
