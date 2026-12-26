@@ -17,32 +17,34 @@ flowchart LR
 
 **Every permission has a name, and each role holds a set of them. Sets overlap, and a permission a role does not hold is denied.** A tool call and a command-line command ask the same check.
 
-| Permission | Does | User | Planner | Worker | Reviewer |
-|---|---|---|---|---|---|
-| `tmb.uninstall` | Remove tmb from the machine, with `tmb uninstall` | ✓ | | | |
-| `project.remove` | Remove tmb's wiring from a project, keep the record | ✓ | | | |
-| `project.purge` | Remove the wiring and delete the record for good | ✓ | | | |
-| `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | |
-| `permissions.manage` | Grant or revoke a role's permissions | ✓ | ✓ | | |
-| `extension.install`, `extension.remove` | Install a project skill or a published skill from git and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-users-approval)). Planned for the registry, tool servers and host plugins (trustmybot/tmb#112) | ✓ | | | |
-| `session.rename` | Give a planner session another address, with `tmb session rename` after a typed yes | ✓ | | | |
-| `feature.waive` | Waive a review, with `tmb feature waive` after a typed yes; an agent's `feature_waive` is refused, and no role is granted it | ✓ | | | |
-| `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.abandon`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
-| `command.apply` | Read the plan of a command that asks, such as `tmb doctor --fix`, with `command_plan`, and apply the user's answers with `command_apply` ([COMMAND_PLAN.md](COMMAND_PLAN.md)) | ✓ | ✓ | | |
-| `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
-| `session.message` | Send, claim, answer, hand over, end and list the messages between planner sessions with `session_message`. Only a planner's own session may: a worker's or a reviewer's has no address ([COMMUNICATION.md](COMMUNICATION.md)) | | ✓ | | |
-| `task.start`, `task.abandon`, `code_graph.write` | Start, reopen or abandon a task, start a role with `tmb role start`, the code graph's knowledge | | ✓ | | |
-| `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | |
-| `review.record` | Record a review verdict | | ✓ only its ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review) | | ✓ |
-| `question.ask` | Ask the planner a question in the middle of a run; a role the project created holds it too, a consultant included, until the project revokes it ([ADAPTERS.md](ADAPTERS.md#a-role-that-asks-a-question)) | | | ✓ | ✓ |
-| `question.answer` | Answer a role's question, which gives the command that continues it | | ✓ | | |
-| `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | |
-| `checks.dry-run` | Run the checks on a branch tip in a throwaway worktree, before a task starts, the doc review's `rules_scan` and `rules_merge`, or the paper review's `paper_scan` and `paper_evaluate`, which write only scratch files; nothing is recorded. A worker's close still runs its doc review, inside `task_close` | | ✓ | | |
-| `record.read`, `code_graph.read` | Read the record, a brief and the code graph: issues, tasks, agent runs, a task's whole trail. `feature_brief` also lets the planner, and no other role, open a review, which runs its tests, and end a panel | ✓ | ✓ | ✓ | ✓ |
+| Permission | Does | User | Planner | Worker | Reviewer | Curator |
+|---|---|---|---|---|---|---|
+| `tmb.uninstall` | Remove tmb from the machine, with `tmb uninstall` | ✓ | | | | |
+| `project.remove` | Remove tmb's wiring from a project, keep the record | ✓ | | | | |
+| `project.purge` | Remove the wiring and delete the record for good | ✓ | | | | |
+| `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | | |
+| `permissions.manage` | Grant or revoke a role's permissions | ✓ | ✓ | | | |
+| `extension.install`, `extension.remove` | Install a project skill or a published skill from git and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-users-approval)). Planned for the registry, tool servers and host plugins | ✓ | | | | |
+| `session.rename` | Give a planner session another address, with `tmb session rename` after a typed yes | ✓ | | | | |
+| `feature.waive` | Waive a review, with `tmb feature waive` after a typed yes; an agent's `feature_waive` is refused, and no role is granted it | ✓ | | | | |
+| `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.abandon`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | | |
+| `command.apply` | Read the plan of a command that asks, such as `tmb doctor --fix`, with `command_plan`, and apply the user's answers with `command_apply` ([COMMAND_PLAN.md](COMMAND_PLAN.md)) | ✓ | ✓ | | | |
+| `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | | |
+| `session.message` | Send, claim, answer, hand over, end and list the messages between planner sessions with `session_message`. Only a planner's own session may: a worker's or a reviewer's has no address ([COMMUNICATION.md](COMMUNICATION.md)) | | ✓ | | | |
+| `task.start`, `task.abandon` | Start, reopen or abandon a task, start a role with `tmb role start` | | ✓ | | | |
+| `code_graph.write` | Write and remove the code graph's knowledge: its areas, concepts and named databases | | ✓ | | | ✓ |
+| `task.close` | Close a task, or mark it failed | | ✓ any task | ✓ its own | | |
+| `review.record` | Record a review verdict | | ✓ only its ruling on a [panel review](../flows/3_WORKFLOW.md#panel-review) | | ✓ | |
+| `question.ask` | Ask the planner a question in the middle of a run; a role the project created holds it too, a consultant included, until the project revokes it ([ADAPTERS.md](ADAPTERS.md#a-role-that-asks-a-question)) | | | ✓ | ✓ | |
+| `question.answer` | Answer a role's question, which gives the command that continues it | | ✓ | | | |
+| `skill.eval` | Evaluate a skill: run its cases with it and without it in a throwaway copy of the project, and read the result | | ✓ | | | |
+| `checks.dry-run` | Run the checks on a branch tip in a throwaway worktree, before a task starts, the doc review's `rules_scan` and `rules_merge`, or the paper review's `paper_scan` and `paper_evaluate`, which write only scratch files; nothing is recorded. A worker's close still runs its doc review, inside `task_close` | | ✓ | | | |
+| `record.read`, `code_graph.read` | Read the record, a brief and the code graph: issues, tasks, agent runs, a task's whole trail. `feature_brief` also lets the planner, and no other role, open a review, which runs its tests, and end a panel | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 - **Example 1.** A worker calls `task_start`. The worker does not hold `task.start`, so the call is refused, naming the permission. `tmb role start` in the worker's session is refused the same way ([who may start a role](ADAPTERS.md#a-worker-or-reviewer-on-another-host)).
 - **Example 2.** The reviewer reads a task's brief, or its whole trail of close attempts and verdicts. Either is reading the record, which every role may do.
 - **Example 3.** The planner dry-runs the checks on a feature branch's tip before it starts a task there. Only the planner holds that permission; a worker runs its checks by closing its task.
+- **Example 4.** The [curator](ROLES.md#curator) writes an area again: it holds `code_graph.write`. Its `task_start`, `settings_set` and `issue_update` are refused, and so is its `question_ask`: it reports what it could not settle.
 - **Edge case.** An agent names a role that is neither shipped nor created. It holds only what a role the project created starts with: reading the record and the code graph, and `question.ask`, which is refused outside a run tmb can continue.
 
 ## 2. The user shares the planner's decisions, and stays out of its agents' work
@@ -52,12 +54,12 @@ flowchart LR
 ```mermaid
 flowchart LR
     H["The user"] -- "issues, feature branches, settings, roles" --- P["The planner"]
-    P -- "tasks, verdicts, the code graph" --- A["Workers, the reviewer, created roles"]
+    P -- "tasks, verdicts, the code graph" --- A["Workers, the reviewer, the curator, created roles"]
 ```
 
 - **Example 1.** The user closes an issue on the dashboard. The user holds the permission, so the close runs and the record names the user. The planner is told before its next turn ([ENGINE.md](ENGINE.md#tmbs-own-events)).
 - **Example 2.** The user wants a task abandoned. There is no way to abandon it from the dashboard; they tell the planner, which abandons it and knows why.
-- **Example 3.** The user indexes a repo's code graph from the dashboard's Code Graph page. The index changes no knowledge of the graph, only brings it up to date as any lookup does, so it runs as the user's own step and the code graph's knowledge stays the planner's.
+- **Example 3.** The user indexes a repo's code graph from the dashboard's Code Graph page. The index changes no knowledge of the graph, only brings it up to date as any lookup does, so it runs as the user's own step and the code graph's knowledge stays the planner's. `tmb index` also renews areas and concepts, through a [curator](ROLES.md#curator), so an agent that runs it needs `task.start`.
 - **Example 4.** The user pins a task on the dashboard's Tasks list. A pin marks the row for the user's own view and changes nothing in the task, so it is the user's alone: no agent pins or unpins a row.
 - **Example 5.** The user types `tmb feature waive feat/signup --reason "typo fix"`. A waiver is the user's call about a review, not a change to the work, and the command runs once the user types yes on the terminal. Waivers are the user's alone: no agent holds them (§3).
 - **Edge case.** The user runs `tmb role grant human task.close`. It is refused: the user's own permissions are not granted or revoked.

@@ -8,7 +8,7 @@ import path from "node:path";
 import { adapterById, HOST_ADAPTERS, type HostAdapter, type HostRunReader, roleFilesFailures, writeRoleFiles } from "../../../src/adapters/index.ts";
 import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { RoleStarter } from "../../../src/cli/commands/role-start.ts";
-import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, writeSetting } from "../../../src/engine/index.ts";
+import { handleEvent, type HostCommand, type HostRunReading, localSessionEnvironment, localSessionOf, readSettings, recordHostRun, registerHostModels, registerRoleCommand, type RoleRun, roleStartEnvironment, roleStartOf, SUBAGENT_ROLES, writeSetting } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { appendOpenTask } from "../../unit/adapters/task-fixtures.ts";
 import { git } from "../../lib/git.ts";
@@ -125,6 +125,66 @@ describe.skipIf(!POSIX)("a created role in the main folder", () => {
   });
 });
 
+describe.skipIf(!POSIX)("the curator tmb ships", () => {
+  const AGENT_FILES: Record<string, string> = { "claude-code": ".claude/agents/curator.md", codex: ".codex/agents/curator.toml", antigravity: ".agents/agents/curator.md" };
+  const TOLD = "agent=curator\nRenew the concept Price rule.";
+
+  for (const host of HOSTS) {
+    test(`has its agent file with the knowledge skill on ${host.id}, and starts there in the project folder as the curator`, () => {
+      withStore((store) => {
+        settings({ curator: host.id });
+        writeRoleFiles(store, project, HOST_ADAPTERS);
+      });
+      const file = readFileSync(path.join(project, AGENT_FILES[host.id]!), "utf8");
+      expect(file).toContain("You are the curator");
+      expect(file).toContain("tmb-code-graph-knowledge");
+
+      const { status, stdout, stderr, seen } = onHost(host, ["curator", "agent=curator", "Renew", "the", "concept", "Price", "rule."], {}, "");
+      expect({ status, stdout, stderr }).toEqual({ status: 0, stdout: ANSWER, stderr: "" });
+      expect(seen.cwd).toBe(project);
+      if (host.id === "codex") expect(seen.stdin).toBe(TOLD);
+      else expect(seen.args).toContain(TOLD);
+      if (host.id === "codex") expect(seen.args[seen.args.indexOf("-s") + 1]).toBe("read-only");
+      expect(seen.answers[0]).toContain("tmb recorded this session as the curator of the line above");
+      expect(seen.answers[0]).toContain("You are the curator");
+      expect(seen.answers[0]).not.toContain("You are bro");
+      withStore((store) => {
+        const [run] = store.pageRuns({ role: "curator", limit: 10, offset: 0 }).runs;
+        expect(run).toMatchObject({ role: "curator", host: host.id, endedAt: expect.any(String) });
+        expect(store.sessionOf(host.id, hostRunSession(host.id))).toMatchObject({ role: "curator" });
+      });
+    });
+  }
+
+  test("cannot start a role from its own session: the start is refused in one line, runs no host and records nothing", () => {
+    withStore((store) => store.openSession({ host: "claude-code", hostSessionId: "curator-session", role: "curator" }));
+    settings({ curator: "claude-code" });
+    const told = path.join(project, "told.json");
+    const { program, start, stop, id } = HOSTS[0]!;
+    const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told }, { ...process.env, HOME: project, CLAUDE_CODE_SESSION_ID: "curator-session" });
+    const { status, stdout, stderr } = roleStart(["curator", "agent=curator", "Renew", "it."], env, "");
+    expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
+    expect(stderr.trim().split("\n")).toHaveLength(1);
+    expect(stderr).toContain("this command runs in a curator's session");
+    expect(stderr).toContain("task.start");
+    expect(existsSync(told)).toBe(false);
+    expect(withStore((store) => store.pageRuns({ role: "curator", limit: 10, offset: 0 }).runs)).toEqual([]);
+  });
+});
+
+describe.skipIf(!POSIX)("a role's turn limit on Claude Code", () => {
+  test.each(["curator", "worker"])("is on the %s's command, and a run that reaches it is recorded as stopped at max_turns and fails with one line", (role) => {
+    const task = withStore((store) => appendOpenTask(store, project, PLANNER));
+    settings({ [role]: "claude-code" });
+    const detail = "Reached maximum number of turns (150)";
+    const output = `${JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true, num_turns: 150, session_id: hostRunSession("claude-code"), errors: [detail] })}\n`;
+    const { status, stdout, stderr, seen } = onHost(HOSTS[0]!, [role, role === "worker" ? `task_id=${task}` : `agent=${role}`], { output, exitCode: 1 }, "");
+    expect({ status, stdout, stderr }).toEqual({ status: 1, stdout: "", stderr: `tmb role start: Claude Code reported: ${detail}\n` });
+    expect(seen.args[seen.args.indexOf("--max-turns") + 1]).toBe(String(SUBAGENT_ROLES.find(({ name }) => name === role)!.maxTurns));
+    withStore((store) => expect(store.pageRuns({ role, limit: 10, offset: 0 }).runs).toMatchObject([{ outcome: "stopped", stopCause: "max_turns", stopDetail: detail }]));
+  });
+});
+
 describe.skipIf(!POSIX)("a created role and the agent files of the host that starts it", () => {
   const COUNTER = { name: "counter", purpose: "Counts lines.", prompt: "You count lines.", permissions: [] };
   const hostsSetUp = () => writeSettings(project, { host_roles: { codex: "planner", "claude-code": "planner" }, role_hosts: { counter: "claude-code" } });
@@ -212,7 +272,7 @@ describe.skipIf(!POSIX)("a created role and the agent files of the host that sta
       const { status, stdout, stderr } = roleStart(["counter", "agent=counternCount", "the", "lines", "of", "lines.txt."], process.env, "");
       expect({ status, stdout }).toEqual({ status: 1, stdout: "" });
       expect(stderr).toContain('the counter starts with the line agent=counter, got "agent=counternCount"');
-      expect(stderr).toContain("A start line is task_id=<id> for a worker, feature=<name> for the reviewer, agent=<role> for a role the project created");
+      expect(stderr).toContain("A start line is task_id=<id> for a worker, feature=<name> for the reviewer, agent=<role> for the curator or a role the project created");
     });
   });
 

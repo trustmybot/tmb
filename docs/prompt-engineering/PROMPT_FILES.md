@@ -30,14 +30,14 @@ flowchart TD
 
 Every prompt in the three folders is a folder named for it, holding its main file and any reference files beside it: `prompts/roles/<name>/ROLE.md`, `prompts/skills/<name>/SKILL.md`, `prompts/rules/<name>/RULE.md`. A folder holds only its main file until a reference file is needed. A skill's folder may also hold `evals/`, its test cases ([SKILLS_EVAL.md](SKILLS_EVAL.md#the-cases)), which are never loaded or shipped.
 
-A rule may start with a header that names the roles it applies to, such as `roles: worker, reviewer`, among `planner`, `worker` and `reviewer`; with no header it applies to every role. Each role's prompt ends with only the rules that apply to it, so a line two roles share is one rule, not a copy in each role. A header naming any other role is refused when the prompts load.
+A rule may start with a header that names the roles it applies to, such as `roles: worker, reviewer`, among `planner`, `worker`, `reviewer` and `curator`; with no header it applies to every role. Each role's prompt ends with only the rules that apply to it, so a line two roles share is one rule, not a copy in each role. A header naming any other role is refused when the prompts load.
 
 How large each file may be follows from how it loads:
 
 | File | Limit | Why |
 |---|---|---|
 | The planner's `ROLE.md`, with its rules and the unattended run's section | 8,000 characters | It reaches the user's session as a session-start hook's text, the only text that reaches the planner alone, and a host shows that text whole only up to its cap. With no role hook, an unattended run's section comes before the role in the same text, so it counts too. The reviewer's role, when a session runs it, is held to the same limit, measured without that section. |
-| A subagent role's `ROLE.md` (worker, reviewer), with its rules | 200 lines and 40,000 characters | It loads as the subagent's own prompt, held to Anthropic's limits for an always-loaded instruction file. |
+| A subagent role's `ROLE.md` (worker, reviewer, curator), with its rules | 200 lines and 40,000 characters | It loads as the subagent's own prompt, held to Anthropic's limits for an always-loaded instruction file. |
 | A skill's `SKILL.md` | 500 lines | Anthropic's limit for a skill's main file. |
 | All rule files together | Under 200 lines | Each loads on every run of the roles it names. |
 

@@ -1,6 +1,7 @@
 // The open runs that may have stalled: past the usual duration of their role, each judged by when its
 // subagent last did something. It reads only and ends no run: the planner decides. The run list, tmb
 // doctor and the planner's session start all read this one judgment.
+import { processStateOf } from "../platform/index.ts";
 import type { Run, Session, Store, UsualDuration } from "../record/index.ts";
 
 /** How long a subagent does nothing before its run is judged quiet; a session active within it is still in use. */
@@ -79,6 +80,19 @@ export function stalledAmong(store: Store, runs: readonly Run[], now: Date, sour
 /** Every open run past its role's threshold, oldest first. */
 export function stalledRuns(store: Store, now: Date, source?: ActivitySource): StalledRun[] {
   return stalledAmong(store, store.unendedRuns(), now, source);
+}
+
+/**
+ * Whether a run with no end still runs, so that one that crashed is not waited for: by the processes tmb started it
+ * with, and where the record names none, or the OS cannot tell them, by whether it may have stalled.
+ */
+export function unendedRunStillRuns(store: Store, run: Run, now: Date, source?: ActivitySource): boolean {
+  const states = (store.runs.startProcesses(run.id) ?? []).map(processStateOf);
+  if (states.includes("running")) return true;
+  if (states.length > 0 && states.every((state) => state === "gone")) return false;
+  if (run.sessionId !== null && store.getSession(run.sessionId)?.endedAt != null) return false;
+  const [stalled] = stalledAmong(store, [run], now, source);
+  return stalled === undefined || stalled.judgment === "slow";
 }
 
 /** A duration in whole minutes, as `25 min` or `3 h 20 min`. */

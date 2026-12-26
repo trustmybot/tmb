@@ -249,7 +249,7 @@ export class InitRun extends SetupRun {
   }
 
   /**
-   * `current` with each of `adapters`' default pair for the worker and the reviewer where that host has none stored,
+   * `current` with each of `adapters`' default pair for each subagent role tmb ships where that host has none stored,
    * and the hosts that got one. A stored pair stays, whatever it is.
    */
   private withDefaultModels(current: HostRoleModels | null, adapters: readonly HostAdapter[]): { models: HostRoleModels; hosts: HostAdapter[] } {

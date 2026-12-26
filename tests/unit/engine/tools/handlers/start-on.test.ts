@@ -199,7 +199,7 @@ describe("what the command runs", () => {
     const prompt = `task_id=${id}`;
     expect(refused({ role: "worker", prompt })).toContain("role_hosts names no host for the worker, so it starts as the planner's own subagent; pass --host <id> to name one for this start");
     roleHosts({ worker: OTHER, reviewer: OTHER });
-    const forms = "A start line is task_id=<id> for a worker, feature=<name> for the reviewer, agent=<role> for a role the project created";
+    const forms = "A start line is task_id=<id> for a worker, feature=<name> for the reviewer, agent=<role> for the curator or a role the project created";
     expect(refused({ role: "reviewer", prompt })).toContain(`the reviewer starts with the line feature=<name>, got ${JSON.stringify(prompt)}. ${forms}`);
     expect(refused({ role: "worker", prompt: `feature=${FEATURE}\nDo it.` })).toContain(`a worker starts with the line task_id=<id>, got "feature=${FEATURE}". ${forms}`);
     roleCreate(store, PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] });

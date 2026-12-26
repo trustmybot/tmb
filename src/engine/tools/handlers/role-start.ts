@@ -2,7 +2,7 @@
 // the record when it starts and not taken from whoever typed it (ADAPTERS.md, "A worker or reviewer on another host").
 import { existsSync } from "node:fs";
 import { effectivePermissions, mayTake } from "../../gates/index.ts";
-import { commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, roleCommandOf, type RoleRun, SESSION_MODEL, subagentRolesOf } from "../../team/index.ts";
+import { commandPairOf, type HostCommand, interactiveCommandOf, isReviewerHost, type LocalSession, namesakeRefusal, roleCommandOf, type RoleRun, SESSION_MODEL, subagentRolesOf } from "../../team/index.ts";
 import { IN_PROGRESS, isConsultant, PLANNER_ROLE, REVIEWER, type RoleName, type StartOptions, type Store, WORKER } from "../../record/index.ts";
 import { API_BILLING, effortsOf, hostNameOf, hostTakesApiKey, hostTakesServer, knownModelsOf, readSettings, type RoleModel, SettingError, validateServerUrl } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -38,9 +38,9 @@ export function requireStartsRoles(store: Store, role: RoleName, host: string): 
 
 /** The refusal of a prompt whose first line is not the role's start line: what it is, and the forms one takes. */
 function notStartLine(role: string, prompt: string): HandlerError {
-  const forms = `${taskStartLine("<id>")} for a worker, ${reviewLine("<name>")} for the reviewer, ${agentStartLine("<role>")} for a role the project created`;
+  const forms = `${taskStartLine("<id>")} for a worker, ${reviewLine("<name>")} for the reviewer, ${agentStartLine("<role>")} for the curator or a role the project created`;
   const own = role === WORKER ? `a worker starts with the line ${taskStartLine("<id>")}` : role === REVIEWER ? `the reviewer starts with the line ${reviewLine("<name>")}` : `the ${role} starts with the line ${agentStartLine(role)}`;
-  return refused(`${own}, got ${JSON.stringify(prompt.split("\n", 1)[0])}. A start line is ${forms}; what a created role is to do follows it as further arguments`);
+  return refused(`${own}, got ${JSON.stringify(prompt.split("\n", 1)[0])}. A start line is ${forms}; what the curator or a created role is to do follows it as further arguments`);
 }
 
 /** The folder of the work the prompt's start line names. Refuses a line that is not the role's, and work that takes no start now, which the started session could not claim. */
@@ -208,6 +208,8 @@ function plannerStartPlan(store: Store, projectDir: string, request: RoleStartRe
 export function hostStartToRun(store: Store, projectDir: string, request: RoleStartRequest, localSession?: LocalSession): HostStart {
   const { role, prompt, review } = request;
   if (role === PLANNER_ROLE) return plannerStartPlan(store, projectDir, request);
+  const namesake = namesakeRefusal(store, role);
+  if (namesake !== null) throw refused(namesake);
   if (review !== undefined && role !== REVIEWER) throw refused(`only the reviewer takes a review, not the ${role}`);
   const ofPanel = review === PANEL_REVIEW;
   if (ofPanel && request.host === undefined) throw refused(`--review ${PANEL_REVIEW} needs --host <id>, a host the panel names; feature_brief gives the whole command`);

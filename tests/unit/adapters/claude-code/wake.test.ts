@@ -45,6 +45,7 @@ describe("the wake file", () => {
     createRecord();
     onRecord((store) => store.createRole({ kind: "human" }, { name: "auditor", purpose: "Audits.", prompt: "Audit." }));
     expect(watched("role", { ...ATTENDED, start: { line: "agent=auditor", id: "start-1" } })).toBeUndefined();
+    expect(watched("curator", { ...ATTENDED, start: { line: "agent=curator", id: "start-2" } })).toBeUndefined();
     for (const id of ["", "..", "../out", "a/b", "a\\b", "a..b"]) expect(watched(id)).toBeUndefined();
     expect(existsSync(path.join(project, ".tmb", "wake"))).toBe(false);
     openRecord({ host_roles: { "claude-code": "reviewer" } }, project).close();
@@ -81,6 +82,20 @@ describe("the wake hook", () => {
     expect(answer("wake", "s2")).toEqual({ stdout: "", stderr: expect.stringContaining('"Run the billing tests"'), exitCode: 2 });
     expect(answer("wake", "s2")).toBe("");
     expect(answer("user-prompt-submit", "s2")).toBe("");
+  });
+
+  test("a curator's session is told nothing and is on no list of sessions a message wakes, by its start or its first prompt", () => {
+    createRecord();
+    answer("session-start", "s1");
+    answer("session-start", "started", { ...ATTENDED, start: { line: "agent=curator", id: "start-1" } });
+    answer("session-start", "prompted");
+    answer("user-prompt-submit", "prompted", ATTENDED, { prompt: "agent=curator\nRenew the concept Price rule." });
+    onRecord((store) => {
+      actsOf(store, "s1").request("Run the billing tests");
+      expect(["started", "prompted"].map((session) => store.sessionOf("claude-code", session)!.role)).toEqual(["curator", "curator"]);
+      expect(store.sessions.plannerSessions().map(({ hostSessionId }) => hostSessionId)).toEqual(["s1"]);
+    });
+    for (const session of ["started", "prompted"]) expect(answer("wake", session)).toBe("");
   });
 
   test("a deletion of the file is no wake: it answers nothing and leaves the messages untold", () => {

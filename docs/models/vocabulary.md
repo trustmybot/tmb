@@ -168,6 +168,7 @@ The Human on three pages ([docs/README.md](../README.md), [the architecture's RE
 | role:planner | the planner, bro, the host's main agent |  |
 | role:worker | the worker |  |
 | role:reviewer | the reviewer |  |
+| role:curator | the curator |  |
 | role:consultant | consultant, consultants |  |
 | role:created | agents a project creates |  |
 | role:tmb | tmb itself |  |

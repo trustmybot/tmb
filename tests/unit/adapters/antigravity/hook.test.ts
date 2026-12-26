@@ -378,7 +378,7 @@ describe("a definition of a new agent", () => {
     for (const fixture of ["preToolUseCallMcpToolMain", "preToolUseCallMcpToolSubagent", "preToolUseInvokeSubagent"]) {
       const answer = JSON.parse(adapter.answerHook("pre-tool-use", defineCall(fixture), RUN)) as Record<string, string>;
       expect(answer).toEqual({ decision: "deny", reason: expect.stringContaining("invoke_subagent") });
-      expect(answer.reason).toContain(".agents/agents (worker, reviewer)");
+      expect(answer.reason).toContain(".agents/agents (worker, reviewer, curator)");
     }
   });
 

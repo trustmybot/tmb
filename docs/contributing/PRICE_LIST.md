@@ -166,7 +166,7 @@ Copies of these vendors' pages count as one series in the same way, whatever the
 - OpenRouter models priced by the time of day, or by which model it picks.
 - A price above an OpenRouter prompt limit, when OpenRouter does not state it there.
 - Google's cache writes on Gemini Helium: the price page does not say whether it counts as a Gemini 4 model.
-- The hours of DeepSeek's `peak` and `off_peak`: they leave out Chinese public holidays. [TRAJECTORY.md](../architecture/TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) says what a run's amount is then.
+- The hours of DeepSeek's `peak` and `off_peak`: they leave out Chinese public holidays. [TRAJECTORY.md](../architecture/TRAJECTORY.md#5-a-run-is-one-start-of-a-worker-the-reviewer-the-curator-or-a-created-agent) says what a run's amount is then.
 - DeepSeek's old model names, when its page does not say in the known form which model's prices they have.
 - xAI's prices for two conditions at once, such as priority in the US: its page gives a multiplier for each alone.
 - xAI's Grok 4.7 Fast, which its public API does not serve.

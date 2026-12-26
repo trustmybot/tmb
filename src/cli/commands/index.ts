@@ -11,6 +11,7 @@ export { FreezeCommand, UnfreezeCommand } from "./freeze.ts";
 export { type CommandList, HelpCommand } from "./help.ts";
 export { HistoryCommand } from "./history.ts";
 export { HookCommand } from "./hook.ts";
+export { IndexCommand } from "./index-command.ts";
 export { InitCommand } from "./init.ts";
 export { IssueCommand } from "./issue.ts";
 export { LookForUpdateCommand } from "./look-for-update.ts";

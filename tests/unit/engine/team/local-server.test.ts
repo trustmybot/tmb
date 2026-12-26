@@ -130,7 +130,7 @@ describe("sameRoleModel and withRoleModels with server", () => {
 });
 
 describe("LOCAL_ROLE_TOOLS", () => {
-  test("names the short tool lists for the planner, the worker and the reviewer, each a served tmb tool, and leaves created roles out", () => {
+  test("names the short tool lists for the planner, the worker, the reviewer and the curator, each a served tmb tool, and leaves created roles out", () => {
     expect(LOCAL_ROLE_TOOLS).toEqual({
       planner: [
         "issue_create",
@@ -155,6 +155,7 @@ describe("LOCAL_ROLE_TOOLS", () => {
       ],
       worker: ["task_brief", "task_history", "task_close", "code_graph_find", "code_graph_symbol"],
       reviewer: ["feature_brief", "task_history", "feature_review", "issue_get", "code_graph_find", "code_graph_symbol", "code_graph_impact"],
+      curator: ["code_graph_area_list", "code_graph_area_set", "code_graph_area_remove", "code_graph_concept_list", "code_graph_concept_set", "code_graph_concept_remove", "code_graph_find", "code_graph_symbol"],
     });
     const allTools = new Set([...Object.keys(OPERATIONS), ...servedCodeGraphToolNames()]);
     for (const tools of Object.values(LOCAL_ROLE_TOOLS)) {
@@ -165,6 +166,14 @@ describe("LOCAL_ROLE_TOOLS", () => {
 
 describe("localRoleInstruction", () => {
   const hostTool = (tool: string) => `mcp__tmb__${tool}`;
+
+  test("the curator's names its tools and offers no question_ask, which it may not call", () => {
+    const curator = localRoleInstruction("curator", hostTool, undefined, true);
+    expect(curator).toContain(LOCAL_ROLE_TOOLS.curator!.map(hostTool).join(", "));
+    expect(curator).toContain('pass role "curator"');
+    expect(curator).not.toContain("question_ask");
+    expect(localRoleInstruction("designer", hostTool, undefined, true)).toContain("question_ask");
+  });
 
   test("builds the planner instruction with its tools, role, host-neutral default or adapter-supplied startOn sentence, optional-input rule, and no unattended wording", () => {
     const planner = localRoleInstruction("planner", hostTool);

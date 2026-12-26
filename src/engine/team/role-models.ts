@@ -65,7 +65,7 @@ export function defaultRoleModel(advice: ModelAdvice | undefined, role: string):
   return { model, ...(effort === undefined ? {} : { effort }), ...(server === undefined ? {} : { server }) };
 }
 
-/** What a host's run of a role is built from: the role's name, its model and effort on that host, the local server's base address when a local server serves it, `billing` and the most it may spend when the user's API key pays for it, and its capabilities and permissions when known. */
+/** What a host's run of a role is built from: the role's name, its model and effort on that host, the local server's base address when a local server serves it, `billing` and the most it may spend when the user's API key pays for it, the most turns it may take, and its capabilities and permissions when known. */
 export type RoleRun = {
   readonly name: string;
   readonly model?: string;
@@ -73,6 +73,7 @@ export type RoleRun = {
   readonly server?: string;
   readonly billing?: typeof API_BILLING;
   readonly maxUsd?: number;
+  readonly maxTurns?: number;
   readonly capabilities?: readonly Capability[];
   readonly permissions?: readonly Permission[];
 };

@@ -42,6 +42,7 @@ export * from "./roles.ts";
 export * from "./session-message.ts";
 export * from "./settings.ts";
 export { PANEL_REVIEW, REVIEW_STRATEGIES } from "./common.ts";
+export { curatorStart } from "./curator-start.ts";
 export { beginHostStart, DEFAULT_MAX_USD, type HostStart, type HostStartPlan, hostStartPlan, hostStartToRun, requireStartsRoles, type RoleStartRequest } from "./role-start.ts";
 export { continueStartPlan, reserveContinuation, type RoleContinueRequest } from "./continue-start.ts";
 export * from "./questions.ts";

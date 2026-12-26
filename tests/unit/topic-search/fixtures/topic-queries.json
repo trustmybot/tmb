@@ -45,7 +45,7 @@
    "body": "The host's hook raises a tmb event, and decideOn applies EventRules. A worker starts only on a task in progress whose worktree is ready; that start opens a run. The subagent is bound to its run, a resumed subagent reopens it, and its stop ends it with the usage read from the host. A stop that could belong to several open runs ends none, so no false end is recorded. Also asked as: launch, begin, finish, terminate, spawn, track, session status, job, process, background helper, hung, never finishes, orphaned, zombie, wrong job closed, duplicate launch, blocked launch, continue, how do we track when an AI helper launches, pauses, continues or finishes, and why does one still look active after it quit?",
    "designPage": {
     "path": "docs/architecture/TRAJECTORY.md",
-    "heading": "5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent"
+    "heading": "5-a-run-is-one-start-of-a-worker-the-reviewer-the-curator-or-a-created-agent"
    },
    "steps": [
     {

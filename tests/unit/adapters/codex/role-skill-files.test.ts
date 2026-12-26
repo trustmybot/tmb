@@ -141,6 +141,7 @@ describe("role files", () => {
     writeFileSync(agentFile("worker"), 'name = "worker"\ndescription = "mine"\ndeveloper_instructions = "mine"\n');
     expect(adapter.setup(dir, COMMAND)).toContain(".codex/agents/worker.toml is not tmb's, so it was kept as it is and the worker role was not written.");
     expect(adapter.teamFiles.agentFiles(dir).map(({ name, tmb }) => ({ name, tmb }))).toEqual([
+      { name: "curator", tmb: true },
       { name: "reviewer", tmb: true },
       { name: "worker", tmb: false },
     ]);
@@ -237,9 +238,11 @@ describe("edits, conflicts and gaps", () => {
     expect(adapter.wiringGaps(dir)).toEqual([]);
     adapter.writeRoles(dir, [role({ name: "worker", prompt: "An older prompt.\n" }), ROLES[1]!]);
     rmSync(agentFile("reviewer"));
+    rmSync(agentFile("curator"), { force: true });
     rmSync(skillFile("tmb-docs"));
     expect(adapter.wiringGaps(dir).sort()).toEqual(
       [
+        `${path.join(".codex", "agents", "curator.toml")} is missing: the curator role is not written`,
         `${path.join(".codex", "agents", "reviewer.toml")} is missing: the reviewer role is not written`,
         `${path.join(".codex", "agents", "worker.toml")} is not this version's worker role`,
         `${path.join(".agents", "skills", "tmb-docs", "SKILL.md")} is missing: the tmb-docs skill is not written`,

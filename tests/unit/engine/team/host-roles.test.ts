@@ -130,7 +130,7 @@ describe("host roles", () => {
     try {
       const created = await session.call("team_role_create", { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: ["issue.create"] });
       expect(created.isError).toBeFalsy();
-      expect(told).toEqual([["worker", "reviewer", "designer"]]);
+      expect(told).toEqual([["worker", "reviewer", "curator", "designer"]]);
       const made = await session.call("issue_create", { title: "From the designer", role: "designer" });
       const id = (JSON.parse(text(made)) as { id: string }).id;
       expect(store.getIssue(id)?.createdBy).toEqual({ kind: "agent", role: "designer", host: "host-a" });
@@ -140,7 +140,7 @@ describe("host roles", () => {
       expect(human.isError).toBe(true);
       expect(text(human)).toContain("role must be");
       await session.call("team_role_delete", { name: "designer" });
-      expect(told.at(-1)).toEqual(["worker", "reviewer"]);
+      expect(told.at(-1)).toEqual(["worker", "reviewer", "curator"]);
     } finally {
       session.close();
     }

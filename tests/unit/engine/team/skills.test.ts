@@ -51,7 +51,7 @@ describe("tmb's own skills", () => {
     }
   });
 
-  test("each skill the planner's role or a skill names is a listed skill, and the role names every skill no shipped subagent role preloads", () => {
+  test("each skill the planner's role or a skill names is a listed skill, and the role names every skill the planner uses: each but those only the worker or the reviewer preloads", () => {
     const role = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
     const namedIn = (text: string) => [...new Set(text.match(/\btmb-[a-z0-9-]+(?= skill)/g) ?? [])];
     // The role's Skills section names each skill bare ("- <situation>: tmb-<name>."), so only its tmb- names count: a
@@ -61,7 +61,8 @@ describe("tmb's own skills", () => {
     const names = SKILLS.map((skill) => skill.name);
     for (const name of [...namedInRole(role), ...SKILLS.map((skill) => skill.prompt).flatMap(namedIn)]) expect(names).toContain(name);
     expect(namedInRole(role).length).toBeGreaterThan(0);
-    const preloaded = new Set(SUBAGENT_ROLES.flatMap((subagent) => subagent.skills ?? []));
+    // The curator's skill is the planner's too, which also writes areas and concepts.
+    const preloaded = new Set(SUBAGENT_ROLES.filter((subagent) => subagent.name !== "curator").flatMap((subagent) => subagent.skills ?? []));
     expect(preloaded.size).toBeGreaterThan(0);
     expect(namedInRole(role).sort()).toEqual(names.filter((name) => !preloaded.has(name)).sort());
   });

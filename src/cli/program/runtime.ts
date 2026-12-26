@@ -16,8 +16,8 @@ import { TerminalPrompt } from "./terminal.ts";
 /** How long doctor waits for another tmb program's `--version`. */
 const VERSION_TIMEOUT_MS = 5_000;
 
-/** The signals that stop a command that runs until stopped. */
-const STOP_SIGNALS = ["SIGINT", "SIGTERM"] as const;
+/** The signals that stop a command, and whatever process it runs. */
+export const STOP_SIGNALS = ["SIGINT", "SIGTERM"] as const;
 
 /** The parts of the process a run uses. */
 export type ProcessPorts = {
