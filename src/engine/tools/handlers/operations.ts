@@ -813,6 +813,8 @@ export class IssueService {
       const isMoved = recordWrite(() =>
         this.store.transaction(() => {
           const now = this.requireIssue(current.id);
+          // A sync of another process posted it meanwhile, so the edit is now one of a mirrored issue.
+          if ((this.store.mirror.rowOf("issue", current.id)?.remote_id ?? null) !== null) return true;
           if (MERGED_FIELDS.some((field) => request.base?.[field] !== undefined && !isDeepStrictEqual(now[field], current[field]))) return true;
           if (Object.keys(changes).length > 0) this.store.updateIssue(this.actor, current.id, changes);
           writeLinks();

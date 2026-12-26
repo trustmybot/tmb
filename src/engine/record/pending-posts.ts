@@ -102,6 +102,17 @@ export class PendingPostRepository {
     return row === null ? null : toPendingPost(row);
   }
 
+  /** Every live row: issues before comments, each the oldest first. */
+  live(): PendingPost[] {
+    return this.liveWhere("TRUE");
+  }
+
+  /** The issue's newest row of which something was sent that may be, or is, on the remote; null when it has none. */
+  lastSent(issueId: string): PendingPost | null {
+    const row = this.log.db.query("SELECT * FROM pending_posts WHERE issue_id = ? AND sent IS NOT NULL ORDER BY id DESC LIMIT 1").get(issueId) as PendingPostRow | null;
+    return row === null ? null : toPendingPost(row);
+  }
+
   /** The live rows of an issue and of its comments, its own first. */
   liveOn(issueId: string): PendingPost[] {
     return this.liveWhere("issues.id = ?", issueId);
@@ -112,13 +123,13 @@ export class PendingPostRepository {
     return this.liveWhere("issues.repo_id = ?", repoId);
   }
 
-  private liveWhere(condition: string, value: string): PendingPost[] {
+  private liveWhere(condition: string, ...values: string[]): PendingPost[] {
     const rows = this.log.db
       .query(
         `SELECT pending_posts.* FROM pending_posts LEFT JOIN comments ON comments.id = pending_posts.comment_id JOIN issues ON issues.id = coalesce(pending_posts.issue_id, comments.issue_id)
          WHERE ${LIVE} AND ${condition} ORDER BY pending_posts.comment_id IS NOT NULL, pending_posts.id`,
       )
-      .all(value) as PendingPostRow[];
+      .all(...values) as PendingPostRow[];
     return rows.map(toPendingPost);
   }
 }

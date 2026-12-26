@@ -3,16 +3,17 @@
 // or a transfer changes the row and never makes a second one. A held row that already says what
 // the remote says gets no event, so a poll that finds nothing new writes nothing. A local row,
 // with no remote id, is never found here and never changed, but for a local milestone whose title the
-// remote's takes; notes and decisions stay local, and one an older tmb published is found by its
+// remote's takes, and a local issue tmb posted, which becomes the row of the issue that made; notes and decisions stay local, and one an older tmb published is found by its
 // comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { accountTeams, attributionColumns, closeIssuesIfDone, issuesNoLongerKeptOpen, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { accountTeams, attributionColumns, attributionOf, type PendingPost, closeIssuesIfDone, issuesNoLongerKeptOpen, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
+import { issuesPosted, settlePosted } from "./issue-posts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
 import { type Noted, OldItems } from "./old-items.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
-import { followRead, UNTITLED } from "./remote-values.ts";
+import { followRead, keyOf, UNTITLED } from "./remote-values.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -267,6 +268,10 @@ export class Folder {
    */
   old = new OldItems(null);
   readonly count: FoldCount = { created: 0, updated: 0, skipped: 0 };
+  /** The remote this folder's items are read from, by the name it was asked under; null when the caller gives none. */
+  remote: string | null = null;
+  /** The posts of local issues that made items of this fold, by the item's remote id. */
+  private posts: ReadonlyMap<string, PendingPost> = new Map();
   private repoId: string | null = null;
   /** What the record holds to link a pull request by, read once a fold, when one first needs it. */
   private evidence: LinkEvidence | null = null;
@@ -416,10 +421,11 @@ export class Folder {
   wanted(changes: Changes): { beforeFold: DetailsWanted[]; afterFold: DetailsWanted[] } {
     const beforeFold: DetailsWanted[] = [];
     const afterFold: DetailsWanted[] = [];
+    const posts = this.postsIn(changes.issues);
     for (const issue of changes.issues) {
       const held = this.store.mirror.findMirrored("issue", issue.remoteId);
       if (held === null) {
-        if (this.takes("issue", issue)) afterFold.push({ kind: "issue", remoteId: issue.remoteId, close: false });
+        if (posts.has(issue.remoteId) || this.takes("issue", issue)) afterFold.push({ kind: "issue", remoteId: issue.remoteId, close: false });
         continue;
       }
       const closing = held.state !== "closed" && issue.state === "closed";
@@ -443,15 +449,16 @@ export class Folder {
    * Folds one answer in the order the rows refer to each other: milestones, issues, pull requests,
    * comments; and the releases and tags, which refer to none. `details` is what the batched ask found: the account a close or a merge names, an
    * issue's links, pin and branches, and what only it says of a pull request, its reviews and their threads.
-   * An item it does not hold keeps those as they are.
+   * An item it does not hold keeps those as they are. `answered` is the post the one issue of `changes` is the remote's answer to.
    */
-  fold(changes: Changes, details: ReadonlyMap<string, RemoteDetails> = new Map()): FoldCount {
+  fold(changes: Changes, details: ReadonlyMap<string, RemoteDetails> = new Map(), answered?: PendingPost): FoldCount {
     this.details = details;
     this.evidence = null;
     this.judged = [];
     for (const found of details.values()) for (const [remoteId, columns] of threadColumns(found)) this.threadMarks.set(remoteId, columns);
     this.store.transaction(() => {
       for (const milestone of changes.milestones) this.milestone(milestone);
+      this.posts = answered === undefined ? this.postsIn(changes.issues) : new Map(changes.issues.map((issue) => [issue.remoteId, answered]));
       for (const issue of changes.issues) this.issue(issue);
       // Once every issue of the answer is held, so a link to an issue new in it finds its target.
       for (const issue of changes.issues) this.links(issue.remoteId, details.get(issue.remoteId));
@@ -852,8 +859,24 @@ export class Folder {
     for (const release of lists.releases?.items ?? []) this.see(release.author, release.publishedAt ?? release.createdAt);
   }
 
+  /** The posts of local issues that made any of these, found by what was sent, whatever the state and filter. */
+  private postsIn(issues: readonly RemoteIssue[]): ReadonlyMap<string, PendingPost> {
+    return issuesPosted(this.store, issues, this.remote, (login) => this.isAccount(login), this.logins !== null);
+  }
+
+  /** An issue's text and attribution columns. One tmb posted, whose text is as it was sent, keeps whose words it is where no line of the account's says it. */
+  private issueText(issue: RemoteIssue, before: MirroredRow | null): ReturnType<Folder["attributed"]> {
+    const read = this.attributed(issue);
+    const held = before === null ? null : attributionOf(before);
+    if (held === null || read.decided_by !== null) return read;
+    const sent = this.store.pendingPosts.lastSent(before!.id)?.sent?.body;
+    return typeof sent === "string" && keyOf("body", sent) === keyOf("body", issue.body) ? { ...read, ...attributionColumns(held) } : read;
+  }
+
   private issue(issue: RemoteIssue): void {
-    const before = this.store.mirror.findMirrored("issue", issue.remoteId);
+    const mirrored = this.store.mirror.findMirrored("issue", issue.remoteId);
+    const post = mirrored === null ? this.posts.get(issue.remoteId) : undefined;
+    const before = post === undefined ? mirrored : this.store.mirror.rowOf("issue", post.issueId!);
     const fresh = before === null;
     if (fresh && !this.takes("issue", issue)) {
       this.count.skipped += 1;
@@ -865,7 +888,7 @@ export class Folder {
     const unknown = this.sync?.milestones.enabled === false && issue.milestoneRemoteId !== null && milestoneId === null;
     const written = this.put("issue", issue, {
       title: issue.title.trim() === "" ? UNTITLED : issue.title,
-      ...this.attributed(issue),
+      ...this.issueText(issue, before),
       ...this.mentionColumns(issue, before),
       state: issue.state,
       state_reason: issue.stateReason,
@@ -889,9 +912,10 @@ export class Folder {
       ...remoteColumns(issue),
     }, { repo_id: this.repo() }, details, before, this.old.isOld(issue.remoteUpdatedAt, "issue", issue.number, issue.remoteId));
     this.seeItem(issue, written, issue.assignees);
-    if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt, noted: this.old.noteFor("issue", issue.number, issue.remoteId) });
+    if (fresh || post !== undefined) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt, noted: this.old.noteFor("issue", issue.number, issue.remoteId) });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held === null) return;
+    if (post !== undefined) return settlePosted(this.store, post, before!, issue);
     if (before !== null) followRead(this.store, held, before, issue, this.logins, details?.timeline, this.began());
     // The edit that settles the last outcome closes the issue, and so does a reopening from before it that is read only now; one that settles nothing leaves a reopened issue open.
     const settled = before !== null && (outcomeState(String(before.body)).state !== "settled" || before.state === "closed") && outcomeState(String(held.body)).state === "settled";

@@ -560,7 +560,7 @@ export function takeBack(store: Store, actor: Actor, changes: readonly PendingCh
 /** A change as an answer gives it. */
 export function shownChange(store: Store, { id, issueId, field, value, base, state, why, askedAt, theirs }: PendingChange): ShownPendingChange {
   // The remote's id names a milestone the record holds, as an edit takes no other.
-  const shown = (held: Value): Value => (field === "milestone" && typeof held === "string" ? ((store.mirror.findMirrored("milestone", held)?.title as string | undefined) ?? held) : held);
+  const shown = (held: Value): Value => (field === "milestone" && typeof held === "string" ? (((store.mirror.findMirrored("milestone", held) ?? recordMilestone(store, field, held))?.title as string | undefined) ?? held) : held);
   return {
     id,
     field,
@@ -591,6 +591,9 @@ function syncOff(store: Store, row: MirroredRow): string | null {
   return syncOf(settingsOf(readSettings(store), repo)).issues.enabled ? null : `issue sync is off for ${repo === null ? "this project" : `the repo ${repo}`}`;
 }
 
+/** The milestone a change names by its record id, as GitHub had none of its title when the issue was posted; null for any other value. */
+const recordMilestone = (store: Store, field: string, value: Value): MirroredRow | null => (field === "milestone" && typeof value === "string" ? store.mirror.rowOf("milestone", value) : null);
+
 /** Why no sync may send this change now, in plain words; null when one may. Read from the settings in force at the time of the send. */
 function heldBack(store: Store, row: MirroredRow, { field, value }: Pick<PendingChange, "field" | "value">): string | null {
   const settings = readSettings(store);
@@ -601,6 +604,8 @@ function heldBack(store: Store, row: MirroredRow, { field, value }: Pick<Pending
     const blocked = fieldsNotSent(dirname(store.folder), settings, repo, String(row.remote));
     if (blocked !== null) return `${blocked.why} tmb does not send its ${field}; ${blocked.ways} to send it`;
   }
+  const milestone = recordMilestone(store, field, value);
+  if (milestone !== null && milestone.remote_id === null) return `GitHub has no milestone titled ${JSON.stringify(milestone.title)}, and tmb makes none, so it is sent once there is one`;
   if (field === "state" && (value as StateWithStatus).state === "closed" && row.state !== "closed") {
     const busy = closeBlockingTasks(store, row.id);
     if (busy.length > 0) return `${busy.length === 1 ? "a task" : `${busy.length} tasks`} on the issue ${busy.length === 1 ? "is" : "are"} not finished, so it is not closed yet`;
@@ -671,6 +676,10 @@ class IssueSend {
       for (const change of this.store.pendingChanges.newest(this.issueId)) {
         if (change.state !== "sending" || isSending(change, now)) continue;
         this.store.pendingChanges.update(SYNCER, change.id, { state: "waiting", why: "the run that sent it ended before it was over", sendingUntil: sentUntil(this.store, change) });
+      }
+      for (const { id, field, value } of this.store.pendingChanges.newest(this.issueId)) {
+        const remoteId = recordMilestone(this.store, field, value)?.remote_id;
+        if (typeof remoteId === "string") this.store.pendingChanges.update(SYNCER, id, { value: remoteId });
       }
       return this.store.pendingChanges.newest(this.issueId).filter((change) => change.state === "waiting" && !isSending(change, now) && !isSendUnderWay(this.store, this.issueId, change.field, now));
     });

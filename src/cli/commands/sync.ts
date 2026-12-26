@@ -9,7 +9,7 @@ import { cannotOpenLine } from "./record.ts";
 import { pendingJson, runPending } from "./sync-pending.ts";
 
 /** What the command lets a test set: how each repo's remote is asked, and the clock; for `listen`, the listener's seams; for `prices`, how the file is read; for `pending`, how an answer reaches the remote. */
-export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log">; prices?: CopyPricesOptions; remoteIssues?: RemoteIssueWriter };
+export type SyncCommandOptions = Pick<SyncOptions, "askFor" | "sendFor" | "now"> & { listener?: Omit<RunListenerOptions, "signal" | "log">; prices?: CopyPricesOptions; remoteIssues?: RemoteIssueWriter };
 
 /** Plain `tmb sync` polls; `tmb sync listen` runs the session listener; `tmb sync prices` copies the price file; `tmb sync backfill` lists or runs the backfills; `tmb sync pending` lists the Human's changes GitHub did not take, and asks about each. */
 type SyncAction = "poll" | "listen" | "prices" | PendingCall | BackfillCall;
@@ -206,7 +206,7 @@ export function syncLine(outcome: SyncOutcome): string {
   const where = outcome.remote === null ? outcome.repo : `${outcome.repo} (${outcome.remote})`;
   if (outcome.ok) {
     const { created, updated, skipped } = outcome.count;
-    return `${where}: ${outcome.changed ? "changed" : "unchanged"}, ${created} created, ${updated} updated, ${skipped} skipped`;
+    return `${where}: ${outcome.changed ? "changed" : "unchanged"}, ${created} created, ${updated} updated, ${skipped} skipped${outcome.posted === undefined ? "" : `, ${counted(outcome.posted, "issue")} posted`}`;
   }
   if (outcome.cannot === "held") return `${where}: held until ${outcome.until} (${outcome.why})`;
   if (outcome.cannot === "not_github") return `${where}: not_github: ${outcome.why}, so there is nothing to sync`;

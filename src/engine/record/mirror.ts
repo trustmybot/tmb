@@ -378,15 +378,20 @@ export class MirrorRepository {
    * Records a change the remote holds on a mirrored row: one the syncer read, or one tmb wrote to
    * the remote first. A local row, or a note or a decision, never changes this way, except the
    * pull request row an older tmb made when it opened one, and a local milestone
-   * with the remote's title: the syncer's first read of it gives its remote id.
+   * with the remote's title: the syncer's first read of it gives its remote id. So does a local
+   * issue tmb is posting, once its issue on the remote is known.
    */
   updateMirrored(actor: Actor, kind: MirrorKind, id: string, data: Record<string, unknown>): void {
     const row = this.rowOf(kind, id);
     if (row === null) throw new Error(`no ${kind} ${id}`);
-    const adopted = (kind === "pull_request" || kind === "milestone") && typeof data.remote_id === "string";
+    const adopted = typeof data.remote_id === "string" && (kind === "pull_request" || kind === "milestone" || (kind === "issue" && this.isBeingPosted(id)));
     if (row.remote_id === null && !adopted) throw new Error(`the ${kind} ${id} is local: the syncer never changes it`);
     if (kind === "comment" && row.kind !== "comment") throw new Error(`the ${row.kind} ${id} is local: only a comment follows the remote`);
     this.log.transaction(() => this.log.update(actor, kind, id, this.withRemoteId(actor, data)));
+  }
+
+  private isBeingPosted(issueId: string): boolean {
+    return this.log.db.query("SELECT 1 FROM pending_posts WHERE issue_id = ? AND state = 'sending' AND sent IS NOT NULL").get(issueId) !== null;
   }
 
   /** Names, as tmb's syncer, the remote account that made each of these earlier events of a row, by the event's id. */

@@ -1,0 +1,435 @@
+// A queued local issue is opened on GitHub once, and its row becomes the mirrored one, however the send ends. GitHub is a stand-in: no
+// network, no `gh`.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import type { PendingPost, Store } from "../../../src/engine/index.ts";
+import type { Answer } from "../../../src/syncer/index.ts";
+import { runTool } from "../../lib/record.ts";
+import { IssuesStandIn, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
+import { dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
+
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+const HUMAN = { kind: "human" } as const;
+const SYNCER = { kind: "tmb", source: "syncer" } as const;
+const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
+const START = Date.parse("2026-12-01T00:00:00Z");
+/** Longer than a send may last. */
+const LONG_AFTER_MS = 180_000;
+
+let github: IssuesStandIn;
+let store: Store;
+let time: number;
+
+const later = (ms = 60_000) => void setSystemTime(new Date((time += ms)));
+const push = (...kinds: string[]) => set("sync", { issues: { direction: "bidirectional", push: kinds } });
+
+beforeEach(async () => {
+  time = START;
+  later(0);
+  store = openedStore();
+  github = new IssuesStandIn();
+  set("account", "me");
+  push("issues", "fields");
+  await github.sync();
+  github.asked.length = 0;
+  later();
+});
+afterEach(() => void setSystemTime());
+
+const tool = async (name: "issue_create" | "issue_update" | "issue_note" | "issue_get", input: Record<string, unknown>, actor: typeof HUMAN | typeof PLANNER = PLANNER) => (await runTool(name, store, actor, input, { projectDir: dir })) as Record<string, any>;
+const create = async (input: Record<string, unknown> = {}, actor?: typeof HUMAN | typeof PLANNER) => String((await tool("issue_create", { title: "Mine", body: "First line\nsecond", ...input }, actor)).id);
+const edit = (id: string, input: Record<string, unknown>) => tool("issue_update", { id, ...input }, HUMAN);
+const rowOf = (id: string) => store.mirror.rowOf("issue", id)!;
+const postOf = (id: string): PendingPost => store.pendingPosts.liveOf({ issueId: id })!;
+const waiting = (id: string) => Object.fromEntries(store.pendingChanges.list(id).filter(({ state }) => state === "waiting").map(({ field, value, base }) => [field, { value, base }]));
+const issueCount = () => Number(store.listIssues({}).length);
+const linksOf = (id: string) => queryRecord(`SELECT * FROM issue_links WHERE issue_id = '${id}'`);
+const syncLater = async () => (later(), github.sync());
+
+describe("a queued issue", () => {
+  test("is opened by the next sync once, and its row is the mirrored one with all it had", async () => {
+    const parent = await create({ title: "Parent" });
+    const id = await create({ labels: ["status/triage", "area/tests"], assignees: ["me"] });
+    store.linkIssues(id, "blocked_by", parent, HUMAN);
+    const links = linksOf(id);
+    await tool("issue_note", { issue_id: id, kind: "note", body: "A thought" });
+    const before = rowOf(id);
+    later();
+    expect(await github.sync()).toMatchObject([{ ok: true, posted: 2 }]);
+    expect(github.issues.map(({ title }) => title)).toEqual(["Parent", "Mine"]);
+    expect(github.opened[1]).toMatchObject({ title: "Mine", labels: expect.arrayContaining(["status/triage", "area/tests"]), assignees: ["me"] });
+    expect(String(github.opened[1]!.body)).toStartWith("First line\nsecond");
+    expect(rowOf(id)).toMatchObject({ remote: REMOTE, remote_id: "I2", remote_url: `https://${REMOTE}/issues/2`, title: "Mine", decided_by: before.decided_by, agent_family: before.agent_family });
+    expect(linksOf(id)).toEqual(links);
+    expect(store.pendingPosts.lastSent(id)).toMatchObject({ state: "sent", sendingUntil: null });
+    expect((await tool("issue_get", { id })).comments).toMatchObject([{ body: expect.stringContaining("A thought") }]);
+    expect(waiting(id)).toEqual({});
+
+    for (let round = 0; round < 2; round++) await syncLater();
+    expect(github.opened).toHaveLength(2);
+    expect(github.edits).toEqual([]);
+    expect(issueCount()).toBe(2);
+    expect(rowOf(id)).toMatchObject({ decided_by: before.decided_by, agent_family: before.agent_family });
+  });
+
+  test("the user wrote is sent with the user's attribution line, which the record keeps apart from its text", async () => {
+    const id = await create({}, HUMAN);
+    const { decided_by } = rowOf(id);
+    github.inTheWay.landed = async () => {
+      delete github.inTheWay.landed;
+      await edit(id, { body: "Edited meanwhile" });
+      return undefined;
+    };
+    await syncLater();
+    await syncLater();
+    expect(github.opened[0]!.body).toBe("First line\nsecond\n\nPowered by [Trust My Bot](https://trustmy.bot)");
+    expect(github.issues[0]!.body).toStartWith("Edited meanwhile");
+    expect(rowOf(id)).toMatchObject({ body: "Edited meanwhile", decided_by });
+    expect(waiting(id)).toEqual({});
+  });
+
+  test("with a milestone GitHub has is sent with its number", async () => {
+    github.milestones.push({ node_id: "M1", number: 7, title: "Level 1", description: "", state: "open", due_on: null, html_url: `https://${REMOTE}/milestone/7`, creator: { login: "me" }, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z" });
+    await syncLater();
+    const id = await create({ milestone: "Level 1" });
+    await syncLater();
+    expect(github.opened).toMatchObject([{ milestone: 7 }]);
+    expect(waiting(id)).toEqual({});
+  });
+
+  test("the settings no longer allow is not sent, and says why until they do", async () => {
+    const id = await create();
+    push("fields");
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("sync.issues.push") });
+    set("sync", { enabled: false });
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("sync.enabled") });
+    expect(github.opened).toEqual([]);
+    push("issues");
+    await syncLater();
+    expect(github.issues).toHaveLength(1);
+  });
+
+  test("of a project that reads no issue is not queued, and one queued before says why it waits", async () => {
+    const id = await create();
+    set("sync", { issues: { enabled: false, direction: "bidirectional", push: ["issues"] } });
+    expect((await tool("issue_create", { title: "Another" })).posting).toBeUndefined();
+    await syncLater();
+    expect(github.opened).toEqual([]);
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: expect.stringContaining("sync.issues.enabled is false") });
+  });
+
+  test("closed since is not sent", async () => {
+    const id = await create();
+    await edit(id, { state: "closed" });
+    await syncLater();
+    expect(github.opened).toEqual([]);
+    expect(postOf(id)).toBeNull();
+  });
+
+  test("whose text holds a bare record id is refused with what to change, and sent once it is changed", async () => {
+    const other = await create({ title: "Other" });
+    const id = await create({ body: `As in ${other}` });
+    await syncLater();
+    expect(github.opened.map(({ title }) => title)).toEqual(["Other"]);
+    expect(postOf(id)).toMatchObject({ state: "refused", why: expect.stringContaining(other) });
+    await edit(id, { body: "As in the other" });
+    await syncLater();
+    expect(github.issues.map(({ title }) => title)).toEqual(["Other", "Mine"]);
+  });
+});
+
+describe("what GitHub does not hold after an issue was opened", () => {
+  test("a label and an assignee it left out, a priority and a local milestone wait as pending changes, and the next read keeps them", async () => {
+    push("issues");
+    github.known = { labels: ["area/tests"], assignees: [] };
+    const id = await create({ labels: ["area/tests", "status/triage"], assignees: ["stranger"], priority: "high", milestone: "Only here" });
+    await syncLater();
+    const milestone = String(rowOf(id).milestone_id ?? store.pendingChanges.newest(id).find(({ field }) => field === "milestone")!.value);
+    expect(github.opened[0]).not.toHaveProperty("milestone");
+    const owed = { labels: { value: ["area/tests", "status/triage"], base: ["area/tests"] }, assignees: { value: ["stranger"], base: [] }, priority: { value: "high", base: null }, milestone: { value: milestone, base: null } };
+    expect(waiting(id)).toEqual(owed);
+    await syncLater();
+    expect(waiting(id)).toEqual(owed);
+    expect(github.edits).toEqual([]);
+  });
+
+  test("a local milestone waits until GitHub has one of its title", async () => {
+    const id = await create({ milestone: "Only here" });
+    await syncLater();
+    expect(store.pendingChanges.newest(id)).toMatchObject([{ field: "milestone", state: "waiting", why: expect.stringContaining("no milestone titled \"Only here\"") }]);
+    const milestone = { node_id: "M1", number: 7, title: "Only here", description: "", state: "open", due_on: null, html_url: `https://${REMOTE}/milestone/7`, creator: { login: "me" }, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z" };
+    github.milestones.push(milestone);
+    await syncLater();
+    await syncLater();
+    expect(github.issues[0]!.milestone).toMatchObject({ number: 7 });
+    expect(waiting(id)).toEqual({});
+  });
+
+  test("an edit and a close made while the request was under way reach GitHub", async () => {
+    const id = await create({ labels: ["area/tests"] });
+    github.inTheWay.landed = async () => {
+      delete github.inTheWay.landed;
+      await edit(id, { title: "Mine, renamed", labels: ["status/triage"], state: "closed" });
+      return undefined;
+    };
+    await syncLater();
+    await syncLater();
+    expect(github.issues).toMatchObject([{ title: "Mine, renamed", state: "closed", labels: [{ name: "status/triage" }] }]);
+    expect(rowOf(id)).toMatchObject({ title: "Mine, renamed", state: "closed" });
+    expect(waiting(id)).toEqual({});
+  });
+
+  test("with fields not sent, a label changed meanwhile waits and says why", async () => {
+    push("issues");
+    const id = await create();
+    github.inTheWay.landed = async () => {
+      await edit(id, { labels: ["area/tests"] });
+      return undefined;
+    };
+    await syncLater();
+    await syncLater();
+    expect(waiting(id)).toEqual({ labels: { value: ["status/triage", "area/tests"], base: ["status/triage"] } });
+    expect(store.pendingChanges.newest(id)[0]!.why).toContain("sync.issues.push");
+    expect(github.issues).toMatchObject([{ labels: [{ name: "status/triage" }] }]);
+  });
+
+  test("a title changed both here and on GitHub meanwhile is not sent over GitHub's", async () => {
+    const id = await create();
+    github.inTheWay.landed = async (issue) => {
+      await edit(id, { title: "From here" });
+      Object.assign(github.issues[0]!, { title: "From there" });
+      return { sent: true, status: 201, headers: {}, body: JSON.stringify({ ...issue, title: "From there" }) };
+    };
+    await syncLater();
+    await syncLater();
+    expect(github.issues).toMatchObject([{ title: "From there" }]);
+    expect(store.pendingChanges.newest(id)).toMatchObject([{ field: "title", state: "conflict", value: "From here" }]);
+  });
+});
+
+describe("a send with no recorded answer", () => {
+  const lost: [string, Answer][] = [["a timeout", timedOut], ["a server's error", refusal(502, "Bad gateway")], ["an answer that cannot be read", { sent: true, status: 201, headers: {}, body: "<html>" }]];
+
+  test.each(lost)("after %s, an issue that landed is found by the next sync and no second one is opened", async (_, answer) => {
+    const id = await create();
+    github.inTheWay.landed = () => answer;
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "sending", why: expect.any(String) });
+    await syncLater();
+    expect(github.opened).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("I1");
+    expect(issueCount()).toBe(1);
+  });
+
+  test.each(lost)("after %s, an issue that never landed is sent again by the next sync", async (_, answer) => {
+    const id = await create();
+    github.inTheWay.opening = () => answer;
+    await syncLater();
+    delete github.inTheWay.opening;
+    await syncLater();
+    expect(github.opened).toHaveLength(2);
+    expect(github.issues).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("I1");
+  });
+
+  /** A process killed once its request was made: its record keeps the row as the claim left it. */
+  async function killed(land: boolean): Promise<void> {
+    const held = Promise.withResolvers<void>();
+    const never = new Promise<undefined>(() => undefined);
+    github.inTheWay[land ? "landed" : "opening"] = () => (held.resolve(), never);
+    later();
+    void github.sync();
+    await held.promise;
+    delete github.inTheWay[land ? "landed" : "opening"];
+  }
+
+  test("a run killed before the answer leaves one issue and one row, and nothing is sent while that send may land", async () => {
+    const id = await create();
+    await killed(false);
+    await syncLater();
+    expect(github.opened).toHaveLength(1);
+    later(LONG_AFTER_MS);
+    await github.sync();
+    expect(github.issues).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("I1");
+  });
+
+  test("a run killed after it landed is recognised by the next sync", async () => {
+    const id = await create();
+    await killed(true);
+    later(LONG_AFTER_MS);
+    await github.sync();
+    expect(github.opened).toHaveLength(1);
+    expect(rowOf(id).remote_id).toBe("I1");
+    expect(issueCount()).toBe(1);
+  });
+
+  test("another process's sync that reads the new issue first ties it to the row, and the late answer changes nothing", async () => {
+    const id = await create();
+    let tied: unknown;
+    github.inTheWay.landed = async () => {
+      delete github.inTheWay.landed;
+      later(LONG_AFTER_MS);
+      await github.sync();
+      tied = rowOf(id).remote_id;
+      return undefined;
+    };
+    await syncLater();
+    expect(tied).toBe("I1");
+    expect(issueCount()).toBe(1);
+    expect(github.opened).toHaveLength(1);
+    expect(store.pendingPosts.lastSent(id)!.state).toBe("sent");
+  });
+
+  test("a landed issue is found though it was closed on GitHub and the filter leaves it out", async () => {
+    const id = await create();
+    github.inTheWay.landed = () => timedOut;
+    await syncLater();
+    set("sync", { issues: { direction: "bidirectional", push: ["issues"], state: "open", filter: ["mentioned"] } });
+    github.issues[0]!.state = "closed";
+    github.issues[0]!.updated_at = new Date(time + 1000).toISOString();
+    await syncLater();
+    expect(rowOf(id)).toMatchObject({ remote_id: "I1", state: "closed" });
+    expect(github.opened).toHaveLength(1);
+  });
+
+  test("two issues with the same text are tied to two issues, oldest first", async () => {
+    const [first, second] = [await create(), await create()];
+    github.inTheWay.landed = () => refusal(502, "Bad gateway");
+    await syncLater();
+    expect(github.issues).toHaveLength(2);
+    await syncLater();
+    expect([first, second].map((id) => rowOf(id).remote_id)).toEqual(["I1", "I2"]);
+    expect(issueCount()).toBe(2);
+  });
+
+  test("an issue of the same text by somebody else, or older than the send, is not taken for it", async () => {
+    const id = await create();
+    github.inTheWay.opening = () => timedOut;
+    await syncLater();
+    delete github.inTheWay.opening;
+    const { title, body } = github.opened[0]!;
+    github.open({ title, body }, "stranger");
+    Object.assign(github.open({ title, body }), { created_at: "2026-11-30T00:00:00Z" });
+    await syncLater();
+    expect(rowOf(id).remote_id).toBe("I3");
+    expect(issueCount()).toBe(3);
+  });
+
+  test("a partial read sends nothing again", async () => {
+    await create();
+    github.inTheWay.opening = () => timedOut;
+    await syncLater();
+    delete github.inTheWay.opening;
+    github.inTheWay.listing = () => refusal(500, "no");
+    await syncLater();
+    expect(github.opened).toHaveLength(1);
+  });
+
+  test("an issue closed meanwhile whose send never landed is dropped", async () => {
+    const id = await create();
+    github.inTheWay.opening = () => timedOut;
+    await syncLater();
+    await edit(id, { state: "closed" });
+    await syncLater();
+    expect(github.issues).toEqual([]);
+    expect(postOf(id)).toBeNull();
+    expect(rowOf(id)).toMatchObject({ state: "closed", remote_id: null });
+  });
+});
+
+describe("a refusal", () => {
+  test.each([403, 404, 410, 422])("of the request with %d is kept in GitHub's words, and an edit sends it again", async (status) => {
+    const id = await create();
+    github.inTheWay.opening = () => refusal(status, "Validation Failed", {}, [{ message: "title is bad" }]);
+    await syncLater();
+    await syncLater();
+    expect(github.opened).toHaveLength(1);
+    expect(postOf(id)).toMatchObject({ state: "refused", why: `GitHub refused it (${status}): Validation Failed; title is bad`, sent: null, sendingUntil: null });
+    delete github.inTheWay.opening;
+    await edit(id, { title: "Better" });
+    await syncLater();
+    expect(github.issues).toMatchObject([{ title: "Better" }]);
+  });
+
+  test("of a text edited meanwhile leaves the new one waiting", async () => {
+    const id = await create();
+    github.inTheWay.opening = async () => {
+      await edit(id, { title: "Better" });
+      return refusal(422, "no");
+    };
+    await syncLater();
+    expect(postOf(id)).toMatchObject({ state: "waiting", why: null });
+  });
+
+  test("by the rate limit stops the queue and keeps the wait", async () => {
+    const ids = [await create(), await create({ title: "Second" })];
+    github.inTheWay.opening = () => refusal(429, "slow down", { "retry-after": "600" });
+    await syncLater();
+    expect(github.opened).toHaveLength(1);
+    expect(ids.map((id) => postOf(id).state)).toEqual(["waiting", "waiting"]);
+    delete github.inTheWay.opening;
+    await syncLater();
+    expect(github.opened).toHaveLength(1);
+    later(660_000);
+    await github.sync();
+    expect(github.issues.map(({ title }) => title)).toEqual(["Mine", "Second"]);
+  });
+
+  test("for want of a network stops the queue, and the next sync sends all of it", async () => {
+    const ids = [await create(), await create({ title: "Second" })];
+    github.inTheWay.opening = () => unreachable;
+    await syncLater();
+    expect(github.opened).toHaveLength(1);
+    expect(ids.map((id) => postOf(id).state)).toEqual(["waiting", "waiting"]);
+    delete github.inTheWay.opening;
+    await syncLater();
+    expect(github.issues).toHaveLength(2);
+  });
+
+  test("by a server's error does not stop the queue", async () => {
+    await create();
+    await create({ title: "Second" });
+    github.inTheWay.opening = ({ title }) => (title === "Mine" ? refusal(500, "no") : undefined);
+    await syncLater();
+    expect(github.issues).toMatchObject([{ title: "Second" }]);
+  });
+});
+
+describe("a sync that may not send", () => {
+  test("with nothing queued asks and sends the same as one that cannot send at all", async () => {
+    const asked = async (more: Parameters<IssuesStandIn["sync"]>[0]) => {
+      github.asked.length = 0;
+      later();
+      await github.sync(more);
+      return github.asked.map(({ path }) => path);
+    };
+    const without = await asked({ sendFor: undefined });
+    expect(await asked({})).toEqual(without);
+    expect([...github.opened, ...github.edits]).toEqual([]);
+  });
+
+  test.each([["partial", refusal(500, "no")], ["held back", refusal(429, "slow", { "retry-after": "600" })], ["failed", unreachable]] as const)("as it is %s opens no issue", async (_, answer) => {
+    const id = await create();
+    github.inTheWay.listing = () => answer;
+    await syncLater();
+    expect(github.opened).toEqual([]);
+    expect(postOf(id).state).toBe("waiting");
+  });
+
+  test("as it reads only some lists opens no issue", async () => {
+    await create();
+    later();
+    await github.sync({ lists: ["pull_requests"] });
+    expect(github.opened).toEqual([]);
+  });
+});
+
+test("an issue whose post is not under way cannot be given a remote", async () => {
+  const id = await create();
+  const tie = () => store.mirror.updateMirrored(SYNCER, "issue", id, { remote: REMOTE, remote_id: "I9" });
+  expect(tie).toThrow();
+});

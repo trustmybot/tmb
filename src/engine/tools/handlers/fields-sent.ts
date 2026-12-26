@@ -21,9 +21,11 @@ function notPushed(settings: Settings, repo: string | null, kind: IssueSyncPush,
   // While sync is off, what the setting says once it is on, so the refusal names all there is to change.
   const issuesOf = ({ sync }: Settings) => syncOf({ sync: sync === null ? null : { ...sync, enabled: true } }).issues;
   const off = inForce.sync?.enabled === false;
-  const { direction, push } = issuesOf(inForce);
+  const { direction, push, enabled } = issuesOf(inForce);
+  // A post is only sent once the remote's issues were read, so it can be told from one that is there already.
+  const unread = kind !== "fields" && !enabled;
   const pull = direction !== "bidirectional";
-  if (!off && !pull && push.includes(kind)) return null;
+  if (!off && !unread && !pull && push.includes(kind)) return null;
   const inRepo = (before: string, value: string, isOwn: boolean): string => {
     if (isOwn) return `${before} the repo ${repo}'s ${value}`;
     if (!named) return `${before} ${value}`;
@@ -33,14 +35,16 @@ function notPushed(settings: Settings, repo: string | null, kind: IssueSyncPush,
   };
   const why = off
     ? inRepo("while", "sync.enabled is false", own?.enabled !== undefined)
+    : unread
+      ? inRepo("while", "sync.issues.enabled is false", own?.issues?.enabled !== undefined || own?.preset !== undefined)
     : pull
       ? inRepo("under", 'sync.issues.direction = "pull"', own?.issues?.direction !== undefined)
       : inRepo("while", `sync.issues.push does not hold "${kind}"`, own?.issues?.push !== undefined);
   // Under pull the push in force is empty; once the direction is set, the workspace's counts again for a repo with none of its own.
   const pushes = own?.issues?.push ?? issuesOf(settings).push;
   const pushed = [...pushes, kind].map((each) => JSON.stringify(each)).join(", ");
-  const needs = [...(off ? ["sync.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(pushes.includes(kind) ? [] : [`sync.issues.push = [${pushed}]`])];
-  const inOwnTable = [own?.enabled, own?.issues?.direction, own?.issues?.push].some((value) => value !== undefined);
+  const needs = [...(off ? ["sync.enabled = true"] : []), ...(unread ? ["sync.issues.enabled = true"] : []), ...(pull ? ['sync.issues.direction = "bidirectional"'] : []), ...(pushes.includes(kind) ? [] : [`sync.issues.push = [${pushed}]`])];
+  const inOwnTable = [own?.enabled, own?.issues?.direction, own?.issues?.push, ...(unread ? [own?.preset, own?.issues?.enabled] : [])].some((value) => value !== undefined);
   return { why, needs: `${[needs.slice(0, -1).join(", "), ...needs.slice(-1)].filter((part) => part !== "").join(" and ")}${inOwnTable ? ` for the repo ${repo}` : ""}` };
 }
 
