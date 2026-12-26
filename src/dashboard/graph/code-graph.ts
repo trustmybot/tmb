@@ -480,7 +480,10 @@ export class CodeGraphView {
       links: links.betweenTops(this.fileEdges()),
       testFiles,
       unplaced: links.unplaced(),
-      toUpdate: { areas: areas.filter(({ status }) => status !== "ok").length, concepts: concepts.filter(({ status }) => status !== "verified").length },
+      toUpdate: {
+        areas: areas.filter(({ status }) => status !== "ok").map(({ name }) => name),
+        concepts: concepts.filter(({ status }) => status !== "verified").map(({ name }) => name),
+      },
     };
   }
 

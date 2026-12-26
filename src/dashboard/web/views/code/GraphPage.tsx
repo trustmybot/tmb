@@ -13,6 +13,7 @@ import { GraphTop } from './GraphTop.tsx';
 import { ClosestNames, closestNames } from './knowledge.tsx';
 import { MapLevel } from './MapLevel.tsx';
 import { areaRead, AT_MAP, conceptRead, functionRead, type GraphAddress, GraphFooter, type GraphPath, GraphPathNav, graphQuery, pathHref, pathOf } from './navigation.tsx';
+import { UpdateButton } from './UpdateButton.tsx';
 import type { AreaData, AreaMapData, Base, ConceptData, FileData, FunctionData } from './types.ts';
 
 type Level =
@@ -65,7 +66,7 @@ export function GraphPage({ repo }: { repo: string | null }) {
   const inside = shown !== undefined && q.error === null && shown.kind === 'function' && shown.data.unnamed ? shown.data.name : undefined;
   return (
     <>
-      <GraphTop repo={repo}>
+      <GraphTop repo={repo} action={shown?.kind === 'map' && q.error === null && <UpdateButton stale={shown.data.toUpdate} repo={repo} />}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
           <GraphPathNav path={shown === undefined || q.error !== null ? pathNamed(at) : pathShown(shown)} inside={inside} />
           {isLoading && shown !== undefined && <span role="status" className="text-xs text-fg-muted">Loading the next level…</span>}

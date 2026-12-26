@@ -158,7 +158,8 @@ export type AreaMapData = Base & {
   links: { from: string; to: string; calls: number; imports: number }[];
   testFiles: number;
   unplaced: number;
-  toUpdate: { areas: number; concepts: number };
+  /** The names of the areas that are not ok and of the broken concepts. */
+  toUpdate: { areas: string[]; concepts: string[] };
 };
 /** The links between an area and the files outside it that count under `area`; null for those in no area. `files` are the area's own files at the inner end, as places in its `files`. */
 export type AreaLink = { area: string | null; calls: number; imports: number; files: number[] };

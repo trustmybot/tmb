@@ -46,7 +46,7 @@ const ANSWERS: Record<string, unknown> = {
   "graph/repos": { repos: [] },
   "graph/status": { commit: "abcdefg", target: "abcdefg", due: false, rebuilding: false, since: null },
   "graph/builds": { builds: [] },
-  "graph/area-map": { ...BASE, areas: [{ name: "web", purpose: "The page", files: 2, status: "ok", concepts: 1 }], links: [], testFiles: 3, unplaced: 0, toUpdate: { areas: 0, concepts: 0 } },
+  "graph/area-map": { ...BASE, areas: [{ name: "web", purpose: "The page", files: 2, status: "ok", concepts: 1 }], links: [], testFiles: 3, unplaced: 0, toUpdate: { areas: [], concepts: [] } },
   "graph/area?name=web": { ...BASE, name: "web", purpose: "The page", parent: null, status: "ok", statusReason: null, concepts: [{ name: "Dock", kind: "flow", body: "A dock.", status: "verified", files: [0] }], areas: [], files: [{ path: NAV, areas: [] }], usedBy: [], uses: [] },
   "graph/concept?name=Dock": { ...BASE, name: "Dock", kind: "flow", body: "A dock.", designPage: null, status: "verified", statusReason: null, steps: [{ path: NAV, qualifiedName: "PageDock", present: true, id: 1, kind: "function", word: "Function" }], areas: ["web"], calls: [], usedBy: [], uses: [], more: { usedBy: 0, uses: 0 }, others: { usedBy: 0, uses: 0 }, testCallers: 0 },
   [`graph/function?path=${NAV}&name=PageDock`]: fn(1, "PageDock", NAV, [ref(2, "PageNav", NAV, 104)]),

@@ -1,6 +1,6 @@
 // The first level of the Code Graph: the top areas as cards from left to right, with the links between
 // them. A card opens its area.
-import { AlertIcon, StackIcon } from '@primer/octicons-react';
+import { StackIcon } from '@primer/octicons-react';
 import { useId, useMemo, useState } from 'react';
 import { buttonClass, Blankslate } from '../../ui/index.ts';
 import { DASH } from './DepGraph.tsx';
@@ -24,20 +24,12 @@ const areaPathHref = (area: string) => pathHref({ ...AT_MAP, area });
 
 const keyOf = ({ from, to }: MapLink) => `${from}>${to}`;
 
-/** What the map leaves out, and what is not in order, the latter only when there is any. */
-function Quiet({ data: { testFiles, unplaced, toUpdate } }: { data: AreaMapData }) {
-  const old = [toUpdate.areas > 0 ? plural(toUpdate.areas, 'area') : null, toUpdate.concepts > 0 ? plural(toUpdate.concepts, 'concept') : null].filter((part) => part !== null);
-  const isOne = toUpdate.areas + toUpdate.concepts === 1;
+/** What the map leaves out. */
+function Quiet({ data: { testFiles, unplaced } }: { data: AreaMapData }) {
   return (
     <p data-map-note className={`m-0 flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-2.5 text-xs sm:px-6 ${MUTED}`}>
       <span>{`${plural(testFiles, 'test file')} ${testFiles === 1 ? 'is' : 'are'} left out.`}</span>
       {unplaced > 0 && <span>{`${plural(unplaced, 'file')} ${unplaced === 1 ? 'is' : 'are'} in no area.`}</span>}
-      {old.length > 0 && (
-        <span className="inline-flex items-center gap-1">
-          <AlertIcon size={12} aria-hidden="true" className="shrink-0" />
-          {`${LIST.format(old)} ${isOne ? 'needs' : 'need'} an update.`}
-        </span>
-      )}
     </p>
   );
 }

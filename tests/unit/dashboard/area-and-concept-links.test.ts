@@ -108,15 +108,16 @@ describe("the area map", () => {
       { name: "api", purpose: "What api does.", files: 2, status: "ok", concepts: 1 },
       { name: "shop", purpose: "What shop does.", files: 5, status: "ok", concepts: 2 },
     ]);
-    expect(map).toMatchObject({ testFiles: 1, unplaced: 1, toUpdate: { areas: 0, concepts: 0 } });
+    expect(map).toMatchObject({ testFiles: 1, unplaced: 1, toUpdate: { areas: [], concepts: [] } });
   });
 
-  test("counts the areas and concepts that need an update", () => {
+  test("names the areas and concepts that need an update, smaller areas too", () => {
     checkout();
     moneyIsGone();
     db.run("UPDATE areas SET status = 'review' WHERE name = 'payments'");
     db.run("UPDATE areas SET status = 'broken' WHERE name = 'api'");
-    expect(read().areaMap().toUpdate).toEqual({ areas: 2, concepts: 1 });
+    const { areas, concepts } = read().areaMap().toUpdate;
+    expect([areas.toSorted(), concepts]).toEqual([["api", "payments"], ["Checkout"]]);
   });
 
   test("draws an area whose parent does not exist as a top area", () => {
@@ -129,7 +130,7 @@ describe("the area map", () => {
 
   test("of a graph with no area of its own is empty, with every product file in none", () => {
     db.run("DELETE FROM areas WHERE builtin = 0");
-    expect(read().areaMap()).toEqual({ areas: [], links: [], testFiles: 1, unplaced: 7, toUpdate: { areas: 0, concepts: 0 } });
+    expect(read().areaMap()).toEqual({ areas: [], links: [], testFiles: 1, unplaced: 7, toUpdate: { areas: [], concepts: [] } });
   });
 });
 

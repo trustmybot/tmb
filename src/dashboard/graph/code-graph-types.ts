@@ -164,9 +164,9 @@ export type AreaNode = { name: string; purpose: string; files: number; status: s
 /**
  * The top areas and the proven edges between them, product files only: an edge counts from one area to
  * another when each holds its own end of it and not the other. `testFiles` counts the test files left
- * out, `unplaced` the product files in no area, and `toUpdate` the areas that are not ok and the broken concepts.
+ * out, `unplaced` the product files in no area, and `toUpdate` names the areas that are not ok and the broken concepts.
  */
-export type AreaMapResult = { areas: AreaNode[]; links: TreeEdge[]; testFiles: number; unplaced: number; toUpdate: { areas: number; concepts: number } };
+export type AreaMapResult = { areas: AreaNode[]; links: TreeEdge[]; testFiles: number; unplaced: number; toUpdate: { areas: string[]; concepts: string[] } };
 
 /** The proven edges between an area and the files outside it that count under `area`; null for those in no area. `files` are the area's own files at the inner end, as places in its `files`. */
 export type AreaLink = { area: string | null; calls: number; imports: number; files: number[] };

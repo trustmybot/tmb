@@ -363,7 +363,7 @@ const mapOf = (names: string[], links: [from: string, to: string, calls: number,
   links: links.map(([from, to, calls, imports]) => ({ from, to, calls, imports })),
   testFiles: 0,
   unplaced: 0,
-  toUpdate: { areas: 0, concepts: 0 },
+  toUpdate: { areas: [], concepts: [] },
   ...rest,
 });
 const noteOf = (html: string) => textOf(/<p data-map-note[^]*?<\/p>/.exec(html)![0], " ").replaceAll(/\s+/g, " ").trim();
@@ -388,12 +388,11 @@ describe("the map of the areas", () => {
     expect(words(html)).toContain("|Calls and imports|Imports only|");
   });
 
-  test("tells in one line the test files left out, and the rest only when there is any, with an icon", () => {
+  test("tells in one line the test files left out, and the files in no area only when there are any, and nothing of what needs an update", () => {
     expect(noteOf(mapPage(mapOf(["web"], [], { testFiles: 1036 })))).toBe("1,036 test files are left out.");
-    const html = mapPage(mapOf(["web"], [], { testFiles: 1, unplaced: 2, toUpdate: { areas: 1, concepts: 20 } }));
-    expect(noteOf(html)).toBe("1 test file is left out. 2 files are in no area. 1 area and 20 concepts need an update.");
-    expect(html).toContain("octicon-alert");
-    expect(noteOf(mapPage(mapOf(["web"], [], { toUpdate: { areas: 0, concepts: 1 } })))).toContain("1 concept needs an update.");
+    const html = mapPage(mapOf(["web"], [], { testFiles: 1, unplaced: 2, toUpdate: { areas: ["web"], concepts: ["Paging"] } }));
+    expect(noteOf(html)).toBe("1 test file is left out. 2 files are in no area.");
+    expect(html).not.toMatch(/octicon-alert|an update/);
   });
 
   test("with no area written, says what an area is, who writes them, and links to Files", () => {
