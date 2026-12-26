@@ -248,10 +248,10 @@ describe("the user's notice", () => {
     }
     expect(store.messages.get(id)!.state).toBe("active");
     endUserNotice(store, HUMAN, id);
-    expect(() => endUserNotice(store, HUMAN, id)).toThrow("is over already");
-    expect(() => endUserNotice(store, HUMAN, "01M00000000000000000000000")).toThrow("no notice");
+    expect(() => endUserNotice(store, HUMAN, id)).toThrow("that message ended already");
+    expect(() => endUserNotice(store, HUMAN, "01M00000000000000000000000")).toThrow("that message is not in the record");
     const own = acts(a).notice("Mine");
-    expect(() => endUserNotice(store, HUMAN, own.id)).toThrow("is a session's, not the user's");
+    expect(() => endUserNotice(store, HUMAN, own.id)).toThrow("that message is a bro's, not yours");
     expect(store.messages.get(own.id)!.state).toBe("active");
   });
 
@@ -302,7 +302,7 @@ describe("the user's notice", () => {
     expect(replace(" ", id)).toThrow("a notice needs a text");
     expect(replace("x".repeat(MESSAGE_TEXT_MAX + 1), id)).toThrow(`at most ${MESSAGE_TEXT_MAX}`);
     expect(replace("New", 7)).toThrow("replaces takes the id");
-    expect(replace("New", own)).toThrow("is a session's, not the user's");
+    expect(replace("New", own)).toThrow("that message is a bro's, not yours");
     const { create } = store.messages;
     store.messages.create = () => {
       throw new Error("the disk is full");
@@ -314,8 +314,18 @@ describe("the user's notice", () => {
     }
     expect(store.messages.activeNotices()).toEqual(active);
     endUserNotice(store, HUMAN, id);
-    expect(replace("New", id)).toThrow("is over already");
+    expect(replace("New", id)).toThrow("that message ended already");
     expect(store.messages.activeNotices().map((notice) => notice.id)).toEqual([own]);
+  });
+
+  test("is refused in words that hold no record id, whatever is wrong", () => {
+    const { id } = send();
+    endUserNotice(store, HUMAN, id);
+    const refusals = [id, acts(a).notice("Mine").id, "01M00000000000000000000000"].flatMap((named) => [() => endUserNotice(store, HUMAN, named), () => sendUserNotice(store, HUMAN, signs, "New", named)]);
+    for (const refusal of [...refusals, () => send(""), () => send("x".repeat(MESSAGE_TEXT_MAX + 1))]) {
+      expect(refusal).toThrow();
+      expect(refusal).not.toThrow(/[0-7][0-9A-HJKMNP-TV-Z]{25}/);
+    }
   });
 
   test("with no text, a blank one or one too long is refused, and nothing is written", () => {
