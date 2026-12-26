@@ -1,6 +1,7 @@
 // What the Files tab's search finds among a repo's paths, and in which order.
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
+import type { FileSearchReport } from "./file-search-render.ts";
 
 const { findPaths, repoPaths } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "findPaths.ts"));
 
@@ -57,3 +58,13 @@ test("each group holds its first few and counts the rest", () => {
   const files = ["a1/x.ts", "a2/x.ts", "a3/x.ts"];
   expect(find(files, "a", { dir: 2, file: 3 })).toEqual({ dirs: ["a1", "a2"], files, more: [1, 0] });
 });
+
+test("while the paths load the box says Searching…, then shows what matches, and a read that failed says so", async () => {
+  const proc = Bun.spawn(["bun", path.join(import.meta.dir, "file-search-render.ts")], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, exit] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (exit !== 0) throw new Error(`file-search-render.ts exited ${exit}: ${err}`);
+  const report = JSON.parse(out) as FileSearchReport;
+  expect(report.loading).toEqual({ said: ["Searching…"], options: [] });
+  expect(report.loaded).toEqual({ said: [], options: ["cart.tssrc/cart.ts"] });
+  expect(report.failed).toEqual({ said: ["The search failed: the graph is locked"], options: [] });
+}, 30_000);
