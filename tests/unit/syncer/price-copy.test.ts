@@ -36,6 +36,17 @@ describe("copyPrices", () => {
     expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: null, lookedFor: lookedFor("a"), dueFor: [] });
   });
 
+  test("looks for a model a start needs though nothing used it, until its price is held", async () => {
+    withStore((store) => (store.prices.want("anthropic", "a"), store.prices.want("anthropic", "a")));
+    const wanted = [{ provider: "anthropic", models: ["a"] }];
+    expect(await copyPrices(dir, { now, fetch: priceFetch(null) })).toMatchObject({ ok: false });
+    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price({ model: "b" })] }) })).toMatchObject({ ok: true, added: { rows: 0 } });
+    expect(state().wanted).toEqual(wanted);
+    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price()] }) })).toMatchObject({ ok: true, added: { rows: 1 } });
+    expect(amounts()).toEqual([3]);
+    expect(state().wanted).toBeUndefined();
+  });
+
   test("a file that cannot be read changes no price, keeps the last good read and notes why", async () => {
     useModel();
     await copyPrices(dir, { now: () => new Date(before(HOUR)), fetch: priceFetch({ prices: [price()] }) });

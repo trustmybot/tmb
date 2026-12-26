@@ -1199,7 +1199,7 @@ describe("a local planner session on Codex", () => {
       ].join("\n") + "\n",
     );
 
-    adapter.answerHook("session-start", sessionStart(), localRun);
+    expect(adapter.answerHook("session-start", sessionStart(), localRun)).toContain("mcp__tmb__code_graph_find, mcp__tmb__question_answer.");
     adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), transcript_path: rollout }), localRun);
     adapter.answerHook("session-end", JSON.stringify({ session_id: SESSION, cwd: project, hook_event_name: "SessionEnd", transcript_path: rollout }), localRun);
 

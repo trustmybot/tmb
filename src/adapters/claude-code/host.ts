@@ -223,6 +223,7 @@ export const LOCAL_RUN = {
 export const API_KEY = {
   variable: "TMB_ANTHROPIC_API_KEY",
   hostVariable: "ANTHROPIC_API_KEY",
+  vendorVariable: "ANTHROPIC_API_KEY",
   source: "ANTHROPIC_API_KEY",
 } as const;
 

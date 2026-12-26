@@ -142,7 +142,7 @@ export class CodexHookTranslator {
         withRole: true,
         budget: SESSION_TEXT_BUDGET_BYTES,
         budgetUnit: "bytes",
-        ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote) } : { hostNote: START_SUBAGENT_NOTE }),
+        ...(local ? { opening: localRoleInstruction(PLANNER_ROLE, toolName, LOCAL_RUN.plannerStartNote, true) } : { hostNote: START_SUBAGENT_NOTE }),
         hostFamily: MODEL_FAMILY,
         model: stringField(input, "model"),
       },
@@ -288,14 +288,14 @@ export class CodexHookTranslator {
   /** The end of the main agent's turn, which ends the run its session claimed. Codex takes no answer. */
   private stop(input: JsonObject): string {
     if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
-    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: () => sessionReadingOf(stringField(input, "transcript_path")) });
+    handleEvent({ type: "main-agent-stop", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), read: (since) => sessionReadingOf(stringField(input, "transcript_path"), since) });
     return "";
   }
 
   /** Codex takes no answer to a session's end; the session's row ends with the main rollout's token use, read from transcript_path, or none when it is unreadable. */
   private sessionEnd(input: JsonObject, run: HookRun): string {
     if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
-    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, ...sessionReadingOf(stringField(input, "transcript_path")) });
+    handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), localSession: run.localSession, read: (since) => sessionReadingOf(stringField(input, "transcript_path"), since) });
     return "";
   }
 
