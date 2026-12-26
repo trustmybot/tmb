@@ -21,11 +21,9 @@ Call MCP tool: `issue_form_list`
 Parameters: none
 Wait for: the project's issue forms and their fields
 Call MCP tool: `issue_create`
-Parameters: title (as agreed, by the rule below); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
+Parameters: title (as agreed, by `references/titles.md`); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
 Wait for: the new issue's id. A required field you cannot answer stays empty: the issue is marked for triage.
-An issue's or a task's title has about 50 characters, 72 at most; a type emoji or prefix the project uses comes before it. An issue's names the problem or the result; a task's starts with a verb and names one change.
-- Long: A role started with `tmb role start` can ask the planner a question midway, and goes on in the same conversation once it is answered.
-- Short: Let a running role ask the planner a question
+An issue's title states the problem; a task's and a pull request's starts with a verb; 3 to 7 words each: `references/titles.md`.
 
 With `posting` in the answer, tmb creates it on GitHub: don't. One you create there gets a type its organization defines.
 Before you file an issue or open a pull request, read the repo's `required` with `settings_get` and fill it, with any tool, from the project's labels, types, fields and milestones; ask the user before you make a new label or milestone. When an answer has `lacks`, fill those.
@@ -94,7 +92,7 @@ When the task adds a file or a folder, say in the intent which existing folder i
 
 | `task_start` field | What goes in it |
 |---|---|
-| `title` | The task's title, by Step 1's rule. |
+| `title` | The task's title, by `references/titles.md`. |
 | `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. Each error or edge case the intent names has a reason: a reproduced defect, a stated requirement, data loss, a security exposure, or a serious failure in ordinary use. An unsupported input that can be refused safely gets a clear refusal; a low-impact hypothetical goes under Out of scope. |
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
 | `criteria` | The task's checklist: 2 to 5 testable statements the worker ticks one by one at its close. Each breaks down an item of the issue's checklist and ends with its source in brackets: that item, or a decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the user. |
@@ -153,7 +151,7 @@ A panel review takes the user's yes and your ruling: `references/review-strategy
 Then verify the issue's checklist, item by item, with the product check (`references/acceptance.md`), check the pick again, and give the user the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
-One pull request per feature branch. Unless the user or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once you fetched it, the pushed tip holds it and a pass or the user's waiver covers that tip. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. A queued issue gets its number by `tmb sync`, then `issue_get`. Give the user its link.
+One pull request per feature branch. Unless the user or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once you fetched it, the pushed tip holds it and a pass or the user's waiver covers that tip. Its title follows `references/titles.md`. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. A queued issue gets its number by `tmb sync`, then `issue_get`. Give the user its link.
 When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account` (a list's first); GitHub refuses its author: if they opened it, tell the user nobody is asked. Read back an assignee or request you wrote; tell the user if the remote did not keep it.
 tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
 The user merges. You merge only if `pr_merger` is `planner` (a repo's wins), once every check passed, at the commit a pass or waiver covers.
@@ -173,7 +171,7 @@ Actions:
 Result: one pull request with the button and its tests, from this spec:
 
 ```text
-title: Add a CSV download to the orders report
+title: Add CSV download to orders report
 intent: Add a "Download CSV" button to the orders report, so finance can open the rows in a spreadsheet. The file holds the rows the report shows, with its current filters, one column per visible column, in the same order.
   Assumptions: use the CSV library the project already depends on; the file name is orders-<YYYY-MM-DD>.csv.
   Out of scope: other reports, scheduled exports, Excel files.
