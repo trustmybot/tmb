@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { handleEvent, PENDING_NEWS_HEADING, PENDING_NEWS_MAX, routeOutsideChanges, runningName, takePendingNews as takeFor, type TextUnit } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { accessRefused, type Actor, heldBackBy, type Store } from "../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -82,6 +82,21 @@ test("a session start names what GitHub refused to have posted, by its issue and
   keep(mirrored(), "title");
   expect(start()).toContain("Waiting for GitHub: 1.");
   expect(start()).toContain(line);
+});
+
+test("a session start names what waits as GitHub refuses access, what GitHub refused before what is held back behind it, and a turn does not", () => {
+  const queue = (why: string) => {
+    const issueId = store.createIssue(HUMAN, { title: "Mine", body: "" });
+    store.pendingPosts.update(SYNCER, store.pendingPosts.ask(HUMAN, { issueId }).id, { why });
+    return issueId;
+  };
+  queue("GitHub could not be reached; the next sync tries again");
+  expect(start()).not.toContain(PENDING_NEWS_HEADING);
+  const refused = accessRefused("(403)");
+  const held = queue(heldBackBy(refused));
+  const blocked = queue(refused);
+  expect(turn()).not.toContain("refuses access");
+  expect(start()).toContain(`wait as GitHub refuses access: 2 (issue ${blocked}, "${refused}"; issue ${held}, "held back with another post, as GitHub refused access`);
 });
 
 test("an edit on its way is no news and is not counted; it is once it waits", () => {

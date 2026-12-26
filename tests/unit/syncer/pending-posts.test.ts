@@ -11,12 +11,15 @@ import { dir, openedStore, queryRecord, REMOTE, set, setUpEachTest } from "./syn
 setDefaultTimeout(30_000);
 setUpEachTest();
 
+const OTHER = "trustmybot/other";
 const HUMAN = { kind: "human" } as const;
 const SYNCER = { kind: "tmb", source: "syncer" } as const;
 const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
 const START = Date.parse("2026-12-01T00:00:00Z");
 /** Longer than a send may last. */
 const LONG_AFTER_MS = 180_000;
+/** Longer than the time between two whole reads. */
+const WEEK_MS = 7 * 86_400_000;
 
 let github: IssuesStandIn;
 let store: Store;
@@ -151,6 +154,65 @@ describe("a queued issue", () => {
     await edit(id, { title: "Edited since" });
     await syncLater();
     expect(github.issues.map(({ title }) => title)).toEqual(["Edited since"]);
+  });
+
+  test("dropped, and given private text since, is not posted as an agent assigns it once its kind is named again; the user's edit posts it", async () => {
+    const id = await create();
+    push("fields");
+    await syncLater();
+    await tool("issue_update", { id, body: "Private since" });
+    push("issues");
+    expect(await tool("issue_update", { id, assignees: ["me"] })).toMatchObject({ notPosted: expect.stringContaining("the user's own edit") });
+    await syncLater();
+    expect(github.opened).toEqual([]);
+    await edit(id, { title: "Mine to show" });
+    await syncLater();
+    expect(github.opened).toMatchObject([{ title: "Mine to show", body: expect.stringContaining("Private since") }]);
+  });
+
+  test("whose lost send never landed is not sent again with what was written while its kind was out of the setting", async () => {
+    const id = await create();
+    const post = postOf(id).id;
+    github.inTheWay = { opening: () => timedOut };
+    await syncLater();
+    push("fields");
+    await tool("issue_update", { id, body: "Private since" });
+    push("issues");
+    expect(await tool("issue_update", { id, assignees: ["me"] })).toMatchObject({ notPosted: expect.any(String) });
+    github.inTheWay = {};
+    later(LONG_AFTER_MS);
+    await github.sync();
+    expect(store.pendingPosts.get(post)).toMatchObject({ state: "dropped", why: expect.stringContaining('no longer names "issues"') });
+    expect(github.issues).toEqual([]);
+  });
+
+  test("whose lost send landed asks the user before it sends what was written while its kind was out of the setting", async () => {
+    const id = await create();
+    github.inTheWay = { landed: () => timedOut };
+    await syncLater();
+    push("fields");
+    await tool("issue_update", { id, body: "Private since" });
+    push("issues", "fields");
+    github.inTheWay = {};
+    later(LONG_AFTER_MS);
+    for (let round = 0; round < 3; round++) await syncLater();
+    expect(rowOf(id).remote_id).toBe("I1");
+    expect(store.pendingChanges.live(id)).toMatchObject([{ field: "body", value: "Private since", state: "conflict", why: expect.stringContaining("left the setting") }]);
+    expect(JSON.stringify([github.issues, github.edits, github.opened])).not.toContain("Private");
+  });
+
+  test("whose lost send the user's own edit follows once its kind is named again goes up as it stands", async () => {
+    const id = await create();
+    github.inTheWay = { opening: () => timedOut };
+    await syncLater();
+    push("fields");
+    await tool("issue_update", { id, body: "Private since" });
+    push("issues");
+    await edit(id, { title: "Mine to show" });
+    github.inTheWay = {};
+    later(LONG_AFTER_MS);
+    await github.sync();
+    expect(github.issues).toMatchObject([{ title: "Mine to show", body: expect.stringContaining("Private since") }]);
   });
 
   test("refused, or of a repo that pulls again, is dropped too", async () => {
@@ -465,6 +527,31 @@ describe("with gh signed in as a login the account setting does not name", () =>
     expect(String(rowOf(id).body).replaceAll("\r", "")).toBe("First line\nthird");
   });
 
+  test.each(["tmb learns of the move first", "tmb reads the new repository first"])("an issue transferred after its post comes in without tmb's attribution line, now and later, as %s", async (order) => {
+    const id = await create({}, HUMAN);
+    await syncLater();
+    const issue = github.issues[0]!;
+    expect(issue.body).toContain("Trust My Bot");
+    github.transfer(issue, OTHER, 9);
+    if (order === "tmb reads the new repository first") {
+      set("issue_remote", OTHER);
+      await syncLater();
+      set("issue_remote", "trustmybot/tmb");
+    }
+    later(WEEK_MS);
+    await github.sync();
+    await syncLater();
+    set("issue_remote", OTHER);
+    await syncLater();
+    const moved = () => store.mirror.findMirrored("issue", "I1-moved")!;
+    expect(moved().id).not.toBe(id);
+    const text = () => String(moved().body).replaceAll("\r", "");
+    expect(text()).toBe("First line\nsecond");
+    Object.assign(issue, { body: issue.body.replace("second", "third"), updated_at: new Date(time + 1000).toISOString() });
+    await syncLater();
+    expect(text()).toBe("First line\nthird");
+  });
+
   test("the user's edit of the body of an issue tmb posted meets no conflict, and tmb's attribution line stays out of the record", async () => {
     const id = await create({}, HUMAN);
     await syncLater();
@@ -539,10 +626,48 @@ describe("a refusal", () => {
     await syncLater();
     expect(github.opened).toHaveLength(1);
     expect(ids.map((id) => postOf(id).state)).toEqual(["waiting", "waiting"]);
-    expect(postOf(ids[0]!).why).toBe(`a later sync tries again, as GitHub refused it (${status}): Resource not accessible`);
+    expect(postOf(ids[0]!).why).toBe(`GitHub refused access (${status}): Resource not accessible; a later sync tries again`);
     delete github.inTheWay.opening;
     await syncLater();
-    expect(github.issues.map(({ title }) => title)).toEqual(["Mine", "Second"]);
+    expect(github.issues.map(({ title }) => title)).toEqual(["Second", "Mine"]);
+  });
+
+  test("of only the first issue, lasting, holds back no other for good", async () => {
+    push("issues", "notes");
+    const first = await create({ title: "Blocked" });
+    const others = [await create({ title: "Second" }), await create({ title: "Third" })];
+    github.inTheWay.opening = ({ title }) => (title === "Blocked" ? refusal(403, "User is blocked") : undefined);
+    await syncLater();
+    expect(postOf(first).why).toBe("GitHub refused access (403): User is blocked; a later sync tries again");
+    expect(others.map((id) => postOf(id).why)).toEqual(Array(2).fill("held back with another post, as GitHub refused access (403): User is blocked; a later sync tries again"));
+    await syncLater();
+    expect(github.issues.map(({ title }) => title)).toEqual(["Second", "Third"]);
+    expect(postOf(first)).toMatchObject({ state: "waiting", why: expect.stringContaining("User is blocked") });
+  });
+
+  test("to open issues still lets notes and decisions go up in the same sync", async () => {
+    push("issues", "notes");
+    const there = await create({ title: "There" });
+    await syncLater();
+    const blocked = await create({ title: "Blocked" });
+    await tool("issue_note", { issue_id: there, kind: "note", body: "A thought" });
+    await tool("issue_note", { issue_id: blocked, kind: "note", body: "Not yet" });
+    github.inTheWay.opening = () => refusal(403, "Resource not accessible");
+    await syncLater();
+    expect(github.commented).toHaveLength(1);
+    expect(store.pendingPosts.liveOn(blocked).map(({ why }) => why)).toEqual([expect.stringContaining("GitHub refused access"), expect.stringContaining("its issue is not on GitHub yet")]);
+  });
+
+  test("of gh's sign-in while an issue is opened is said on the notes behind it too", async () => {
+    push("issues", "notes");
+    const there = await create({ title: "There" });
+    await syncLater();
+    await create({ title: "Another" });
+    await tool("issue_note", { issue_id: there, kind: "note", body: "A thought" });
+    github.inTheWay.opening = () => refusal(401, "Bad credentials");
+    await syncLater();
+    expect(github.commented).toEqual([]);
+    expect(store.pendingPosts.liveOn(there)).toMatchObject([{ state: "waiting", why: "held back with another post, as GitHub refused gh's sign-in; run `gh auth login` again" }]);
   });
 
   test("as it was submitted too quickly waits", async () => {
@@ -589,7 +714,7 @@ describe("a refusal", () => {
     expect(github.opened).toHaveLength(1);
     later(660_000);
     await github.sync();
-    expect(github.issues.map(({ title }) => title)).toEqual(["Mine", "Second"]);
+    expect(github.issues.map(({ title }) => title)).toEqual(["Second", "Mine"]);
   });
 
   test("for want of a network stops the queue, and the next sync sends all of it", async () => {

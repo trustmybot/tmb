@@ -11,10 +11,25 @@ export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
 /** The account in force for the issue's repo, as the syncer's fold reads a post's attribution line by it. */
 const accountOf = (store: Store, row: MirroredRow) => settingsByRepo(store)(row.repo_id).account;
 
+/** Whether `after` is the row a transferred issue came back as in another repository: GitHub gives it another id and keeps its time. A duplicate a person marked was not made in another repository in the same second. */
+export const isMovedTo = (before: MirroredRow, after: MirroredRow): boolean =>
+  before.remote_gone_at !== null && after.remote_id !== null && String(before.remote).toLowerCase() !== String(after.remote).toLowerCase() && before.remote_created_at === after.remote_created_at;
+
+/** Whether tmb posted an issue, also where that was before the issue was transferred: the fold links its new row to the old one as `duplicate_of` (Folder.replaced). */
+function wasPosted(store: Store, issueId: string, passed: readonly string[] = []): boolean {
+  if (store.pendingPosts.lastSent({ issueId }) !== null) return true;
+  const row = store.mirror.rowOf("issue", issueId);
+  if (row === null || row.remote_id === null) return false;
+  return (store.getIssue(issueId)?.links ?? []).some((link) => {
+    const before = link.kind === "duplicate_of" && link.issueId === issueId && !passed.includes(link.targetId) ? store.mirror.rowOf("issue", link.targetId) : null;
+    return before !== null && isMovedTo(before, row) && wasPosted(store, before.id, [...passed, issueId]);
+  });
+}
+
 /** The logins whose posts are read as the account's own on an issue `author` opened, of those in force: one tmb posted is its own, whoever gh was signed in as. `issueId` is null for one the record does not hold. */
 export function loginsOnIssue(store: Store, issueId: string | null, author: string | null, logins: ReadonlySet<string> | null): ReadonlySet<string> | null {
-  const isPosted = issueId !== null && author !== null && store.pendingPosts.lastSent({ issueId }) !== null;
-  return isPosted ? new Set([...(logins ?? []), author.toLowerCase()]) : logins;
+  if (issueId === null || author === null || logins?.has(author.toLowerCase()) === true) return logins;
+  return wasPosted(store, issueId) ? new Set([...(logins ?? []), author.toLowerCase()]) : logins;
 }
 
 export const loginsOnRow = (store: Store, row: MirroredRow): ReadonlySet<string> | null => loginsOnIssue(store, row.id, typeof row.remote_author === "string" ? row.remote_author : null, loginsOf(accountOf(store, row)));

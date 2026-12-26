@@ -1,6 +1,6 @@
 // What a planner session is told of the user's changes to mirrored issues that GitHub did not take at once: how many wait and for whom,
-// and each that an earlier build let give way to GitHub's newer change, once to each session routing.ts delivered it to; and, at a session start, of the posts that were refused. Only the user answers one, on a terminal, so the planner is told to ask.
-import { changeLabel, type PendingChange, type PendingPost, type Store, type StoredEvent } from "../record/index.ts";
+// and each that an earlier build let give way to GitHub's newer change, once to each session routing.ts delivered it to; and, at a session start, of the posts that were refused or wait as GitHub refuses access. Only the user answers one, on a terminal, so the planner is told to ask.
+import { changeLabel, isAccessRefused, type PendingChange, type PendingPost, type Store, type StoredEvent, waitsForAccess } from "../record/index.ts";
 import { runningName } from "../platform/index.ts";
 import { loginsByRepo } from "../workspace/index.ts";
 import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
@@ -10,7 +10,7 @@ import { hasWithheldTitle, linkTo, quoted, strangerOf, titleOf, TITLES_WITHHELD_
 export const PENDING_NEWS_HEADING = "## The user's changes GitHub did not take";
 /** The most changes that were not applied named at once; the rest are named the next time, so none is left out. */
 export const PENDING_NEWS_MAX = 10;
-/** The most refused posts a session start names; the rest are counted. */
+/** The most posts of each kind of refusal a session start names; the rest are counted. */
 const REFUSED_POSTS_NAMED = 3;
 
 /** One read of pending news, fitted to any budget without marking items told yet. */
@@ -53,8 +53,11 @@ export function readPendingNews(store: Store, session: string | null, atStart: b
   const { gaveWay, beganToWait } = newsOf(events, live);
   const changes = gaveWay.map(({ recordId }) => store.pendingChanges.get(recordId)!);
   const named = changes.slice(0, PENDING_NEWS_MAX);
-  const refused = atStart ? store.pendingPosts.live().filter(({ state }) => state === "refused") : [];
-  const waiting = [...(live.length > 0 && (atStart || beganToWait.length > 0) ? [waitingLine(live)] : []), ...(refused.length > 0 ? [refusedLine(store, refused)] : [])].join("\n\n");
+  const posts = atStart ? store.pendingPosts.live() : [];
+  const refused = posts.filter(({ state }) => state === "refused");
+  // Those GitHub itself refused come before those held back behind them.
+  const noAccess = [...posts.filter(isAccessRefused), ...posts.filter((post) => waitsForAccess(post) && !isAccessRefused(post))];
+  const waiting = [...(live.length > 0 && (atStart || beganToWait.length > 0) ? [waitingLine(live)] : []), ...(refused.length > 0 ? [refusedLine(store, refused)] : []), ...(noAccess.length > 0 ? [noAccessLine(store, noAccess)] : [])].join("\n\n");
   const logins = loginsByRepo(store);
   const lines = named.map((change) => gaveWayLine(store, change, logins));
 
@@ -129,15 +132,21 @@ function waitingLine(live: readonly PendingChange[]): string {
   return `Waiting for the user's answer: ${toAnswer}. Waiting for GitHub: ${live.length - toAnswer}. \`${runningName()} sync pending\` lists them. ${ask}; you cannot answer or take one back yourself.`;
 }
 
-/** How many posts were refused, and the first of them by their issue's id, each with why. */
-function refusedLine(store: Store, refused: readonly PendingPost[]): string {
-  const named = refused.slice(0, REFUSED_POSTS_NAMED).map(({ issueId, commentId, why }) => {
+/** How many posts these are, and the first of them by their issue's id, each with why. */
+function countedPosts(store: Store, posts: readonly PendingPost[]): string {
+  const named = posts.slice(0, REFUSED_POSTS_NAMED).map(({ issueId, commentId, why }) => {
     const comment = commentId === null ? null : store.mirror.rowOf("comment", commentId)!;
     return `${comment === null ? `issue ${issueId}` : `a ${comment.kind} on issue ${comment.issue_id}`}, ${quoted(why ?? "no reason given")}`;
   });
-  const more = refused.length > named.length ? `; and ${refused.length - named.length} more` : "";
-  return `Issues, notes and decisions refused when posted on GitHub: ${refused.length} (${named.join("; ")}${more}). \`${runningName()} sync pending\` lists them. Tell the user; an edit of a refused issue sends it again.`;
+  const more = posts.length > named.length ? `; and ${posts.length - named.length} more` : "";
+  return `${posts.length} (${named.join("; ")}${more}). \`${runningName()} sync pending\` lists them.`;
 }
+
+const refusedLine = (store: Store, refused: readonly PendingPost[]): string =>
+  `Issues, notes and decisions refused when posted on GitHub: ${countedPosts(store, refused)} Tell the user; an edit of a refused issue sends it again.`;
+
+const noAccessLine = (store: Store, waiting: readonly PendingPost[]): string =>
+  `Issues, notes and decisions that wait as GitHub refuses access: ${countedPosts(store, waiting)} Tell the user; each sync tries again.`;
 
 /** One change that was not applied, by its field and its issue; a stranger's title is withheld. */
 function gaveWayLine(store: Store, change: PendingChange, logins: ReturnType<typeof loginsByRepo>): string {

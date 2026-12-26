@@ -107,7 +107,23 @@ test("every live row is read issues first, and the last one sent of an issue is 
   pendingPosts.update(SYNCER, post.id, { state: "sent", sent: { title: "One" } });
   expect(pendingPosts.lastSent({ issueId: one })).toMatchObject({ state: "sent", sent: { title: "One" } });
   expect(pendingPosts.live().map(({ issueId, commentId: on }) => issueId ?? on)).toEqual([two, commentId]);
-  expect([pendingPosts.wasAsked({ issueId: one }), pendingPosts.wasAsked({ issueId: store.createIssue(HUMAN, { title: "Three" }) })]).toEqual([true, false]);
+});
+
+test("posts are sent in order of their last try, those never tried first", () => {
+  store = openTestStore();
+  const { pendingPosts } = store;
+  const [first, second, third, fourth] = ["1", "2", "3", "4"].map((title) => pendingPosts.ask(HUMAN, { issueId: store!.createIssue(HUMAN, { title }) }).id) as [string, string, string, string];
+  const order = () => pendingPosts.byLastTry(pendingPosts.live()).map(({ id }) => id);
+  const fail = (id: string) => {
+    pendingPosts.update(SYNCER, id, { state: "sending", sent: { title: id } });
+    pendingPosts.update(SYNCER, id, { state: "waiting", why: "no", sent: null });
+  };
+  expect(order()).toEqual([first, second, third, fourth]);
+  fail(second);
+  fail(first);
+  expect(order()).toEqual([third, fourth, second, first]);
+  fail(second);
+  expect(order()).toEqual([third, fourth, first, second]);
 });
 
 test("a row stands for exactly one of an issue and a comment, and a state off the list is refused", () => {

@@ -340,10 +340,10 @@ describe("a refusal", () => {
     github.inTheWay.commenting = ({ body }) => (String(body).startsWith("Three") ? undefined : answer);
     await syncLater();
     expect(github.commented.map(({ body }) => body.split("\n")[0])).toEqual(["One", "Three"]);
-    expect(ids.slice(0, 2).map((id) => postOf(id))).toMatchObject(Array(2).fill({ state: "waiting", why: expect.stringContaining("GitHub refused it") }));
+    expect(ids.slice(0, 2).map((id) => postOf(id))).toMatchObject(Array(2).fill({ state: "waiting", why: expect.stringContaining("GitHub refused access") }));
     delete github.inTheWay.commenting;
     await syncLater();
-    expect(github.comments.map(({ body }) => body.split("\r")[0])).toEqual(["Three", "One", "Two"]);
+    expect(github.comments.map(({ body }) => body.split("\r")[0])).toEqual(["Three", "Two", "One"]);
   });
 
   test.each([[403, "Resource not accessible by personal access token"], [404, "Not Found"]])("of access with %d stops the queue, and each is posted once access is back", async (status, said) => {
@@ -357,6 +357,19 @@ describe("a refusal", () => {
     delete github.inTheWay.commenting;
     await syncLater();
     expect(github.comments).toHaveLength(2);
+  });
+
+  test("of access for only the first note, lasting, holds back no other for good", async () => {
+    const other = github.open({ title: "Another", body: "" });
+    await syncLater();
+    const blocked = await write("Blocked");
+    const second = await write("Second", "decision", store.mirror.findMirrored("issue", other.node_id)!.id);
+    github.inTheWay.commenting = ({ body }) => (String(body).startsWith("Blocked") ? refusal(403, "User is blocked") : undefined);
+    await syncLater();
+    expect(postOf(second)).toMatchObject({ state: "waiting", why: "held back with another post, as GitHub refused access (403): User is blocked; a later sync tries again" });
+    await syncLater();
+    expect(rowOf(second).remote_id).toBe("C1");
+    expect(postOf(blocked)).toMatchObject({ state: "waiting", why: "GitHub refused access (403): User is blocked; a later sync tries again" });
   });
 
   test("with 404 of an issue that is gone does not stop the others", async () => {

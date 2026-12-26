@@ -1,9 +1,9 @@
 // A queued local issue, opened on the remote once, and what the local row and the queue take of it. The fold ties the row to the remote's
 // issue (Folder.issue), whether the answer to the send names it or a later read finds it.
 import { dirname } from "node:path";
-import { bareIdRefusal, changeField, type FieldValue, findBareIds, isSameBody, keptRemoteLists, listsSource, type MirroredRow, type PendingPost, priorityIn, readSettings, type RemoteIssueField, sentBody, type StateWithStatus, type Store, SYNCER } from "../engine/index.ts";
+import { bareIdRefusal, changeField, type FieldValue, findBareIds, isSameBody, keptRemoteLists, listsSource, type MirroredRow, type PendingPost, priorityIn, readSettings, type RemoteIssueField, sentBody, type StateWithStatus, type Store, SYNCER, writtenOut } from "../engine/index.ts";
 import { type Repo, remoteName, repoNamed, toIssue } from "./github.ts";
-import { claimPost, CLOSED_FIRST, type Heard, hear, heldBack, isBySender, isLost, isSameRemote, recognised, releaseLost, remotesRead, SENDER_UNKNOWN, type SentPost, type SentRound, sendWaiting, type SignedIn } from "./posts.ts";
+import { claimPost, CLOSED_FIRST, type Heard, hear, heldBack, isAccessRefusal, isBySender, isLost, isSameRemote, recognised, releaseLost, remotesRead, SENDER_UNKNOWN, type SentPost, type SentRound, sendWaiting, type SignedIn } from "./posts.ts";
 import { isSameRepository } from "./reader.ts";
 import { keyOf } from "./remote-values.ts";
 import type { Ask, Send } from "./transport.ts";
@@ -113,11 +113,13 @@ function milestoneNamed(store: Store, row: MirroredRow): string | null {
 
 /**
  * Settles the post of a local issue the fold just tied to `issue`: `before` is the row as it was. What the record said of it and GitHub does not
- * hold, as GitHub left it out or it was edited meanwhile, waits from here on as a pending change, in the name of whoever wrote it.
+ * hold, as GitHub left it out or it was edited meanwhile, waits from here on as a pending change, in the name of whoever wrote it;
+ * for the user's answer where the issue was written to while the setting did not name issues.
  */
 export function settlePosted(store: Store, post: PendingPost, before: MirroredRow, issue: RemoteIssue): void {
   const row = store.mirror.rowOf("issue", before.id)!;
   const sent = post.sent as SentIssue;
+  const left = writtenOut(store.pendingPosts.get(post.id)!);
   store.pendingPosts.update(SYNCER, post.id, { state: "sent", why: null, sendingUntil: null });
   const priority = textOrNull(before.priority);
   const owed: Partial<Record<RemoteIssueField, Owed | null>> = {
@@ -135,7 +137,7 @@ export function settlePosted(store: Store, post: PendingPost, before: MirroredRo
     if (change === null) continue;
     const columns = field === "milestone" ? ["milestone_id"] : field === "state" ? ["state", "status"] : [field];
     const by = written.findLast(({ data }) => columns.some((column) => column in data));
-    store.pendingChanges.keep(by?.actor ?? post.askedBy, { issueId: before.id, field: changeField(field), ...change, baseUpdatedAt: issue.remoteUpdatedAt, askedAt: by?.at ?? post.askedAt, state: "waiting", why: "the issue was opened on GitHub without it", theirs: null });
+    store.pendingChanges.keep(by?.actor ?? post.askedBy, { issueId: before.id, field: changeField(field), ...change, baseUpdatedAt: issue.remoteUpdatedAt, askedAt: by?.at ?? post.askedAt, ...(left === null ? { state: "waiting", why: "the issue was opened on GitHub without it" } : { state: "conflict", why: `the issue is on GitHub, and it was changed here while issues had left the setting, so this is sent only as you answer: ${left}` }), theirs: null });
   }
 }
 
@@ -184,7 +186,7 @@ async function settleRenamed(store: Store, repo: Repo, ask: Ask, isOver: (post: 
 }
 
 /**
- * Opens the issues queued for `repo`'s remote, one at a time in the queue's order, after a whole read of its issues that began at `readBegan` was
+ * Opens the issues queued for `repo`'s remote, one at a time, those never tried first, after a whole read of its issues that began at `readBegan` was
  * folded. `signedIn` says who sends them, `take` folds an issue GitHub answered into its row, and `since` gives the remote's time. Asks the remote nothing when none is queued,
  * and never throws.
  */
@@ -203,6 +205,7 @@ export async function postIssues(options: { store: Store; repo: Repo; ask: Ask; 
     signedIn,
     claim: ({ id }, now, sender) => claimIssue(store, queued.get(id)!, remote, since(now), now, sender),
     issueOf: ({ issueId }) => issueId!,
+    mayGo: ({ id }) => heldBack(store, queued.get(id)!.repo, remote, "issues") === null,
     send: (claimed: Claimed) => sendIssue(send, repo, claimed, clock),
     take,
     isAsSent: ({ issueId }, { sent }) => isAsSent(store, issueId!, sent),
@@ -213,8 +216,10 @@ async function sendIssue(send: Send, repo: Repo, { sent, milestone }: Claimed, c
   const { title, body, labels, assignees, type } = sent;
   const fields = { title, body, ...(labels.length === 0 ? {} : { labels }), ...(assignees.length === 0 ? {} : { assignees }), ...(type === null ? {} : { type }), ...(milestone === null ? {} : { milestone }) };
   const answer = await send({ host: repo.host, path: `repos/${repo.owner}/${repo.name}/issues`, method: "POST", fields }).catch((error: unknown) => ({ sent: false as const, why: "failed" as const, said: String(error) }));
-  return hear(answer, clock(), (raw) => {
+  const heard = hear(answer, clock(), (raw) => {
     const issue = toIssue(raw, remoteName(repo));
     return issue.remoteId === "" || issue.url === "" || issue.title === "" ? null : issue;
   });
+  // The account may be free to comment where it may not open an issue.
+  return isAccessRefusal(answer) && heard.kind === "waits" && heard.waitUntil === null ? { ...heard, holds: "kind" } : heard;
 }

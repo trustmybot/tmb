@@ -51,6 +51,17 @@ const toPendingPost = (row: PendingPostRow): PendingPost => ({
   askedBy: actorOf(row.created_by),
 });
 
+/** How the `why` of a post begins that GitHub refused for want of access, which says nothing against its text. */
+const ACCESS_REFUSED = "GitHub refused access";
+export const accessRefused = (answer: string): string => `${ACCESS_REFUSED} ${answer}; a later sync tries again`;
+/** Whether a post waits as GitHub refused access for it. */
+export const isAccessRefused = ({ state, why }: PendingPost): boolean => state === "waiting" && why?.startsWith(ACCESS_REFUSED) === true;
+const HELD_BACK = "held back with another post, as ";
+/** Why a post that was not tried waits: what stopped another one before it. */
+export const heldBackBy = (cause: string): string => `${HELD_BACK}${cause}`;
+/** Whether a post waits as GitHub refuses access, to it or to one tried before it. */
+export const waitsForAccess = ({ state, why }: PendingPost): boolean => state === "waiting" && why?.replace(HELD_BACK, "").startsWith(ACCESS_REFUSED) === true;
+
 const LIVE = `pending_posts.state IN (${LIVE_PENDING_POST_STATES.map((state) => `'${state}'`).join(", ")})`;
 const isLive = ({ state }: { state: PendingPostState }): boolean => (LIVE_PENDING_POST_STATES as readonly PendingPostState[]).includes(state);
 
@@ -102,11 +113,6 @@ export class PendingPostRepository {
     return row === null ? null : toPendingPost(row);
   }
 
-  /** Whether a post of it was ever asked for, whatever became of that. */
-  wasAsked({ issueId, commentId }: PostTarget): boolean {
-    return this.log.db.query(`SELECT 1 FROM pending_posts WHERE ${issueId === undefined ? "comment_id" : "issue_id"} = ? LIMIT 1`).get(issueId ?? commentId!) !== null;
-  }
-
   /** Every live row: issues before comments, each the oldest first. */
   live(): PendingPost[] {
     return this.liveWhere("TRUE");
@@ -116,6 +122,13 @@ export class PendingPostRepository {
   lastSent({ issueId, commentId }: PostTarget): PendingPost | null {
     const row = this.log.db.query(`SELECT * FROM pending_posts WHERE ${issueId === undefined ? "comment_id" : "issue_id"} = ? AND sent IS NOT NULL ORDER BY id DESC LIMIT 1`).get(issueId ?? commentId!) as PendingPostRow | null;
     return row === null ? null : toPendingPost(row);
+  }
+
+  /** These posts in the order they are to be sent: those never tried first, in their own order, then the one tried longest ago. */
+  byLastTry(posts: readonly PendingPost[]): PendingPost[] {
+    const lastTry = this.log.db.query("SELECT max(id) AS id FROM events WHERE record_id = ? AND json_extract(data, '$.state') = 'sending'");
+    const tried = new Map(posts.map(({ id }) => [id, (lastTry.get(id) as { id: string | null }).id ?? ""]));
+    return posts.toSorted((a, b) => (tried.get(a.id)! < tried.get(b.id)! ? -1 : tried.get(a.id)! > tried.get(b.id)! ? 1 : 0));
   }
 
   /** The live rows of an issue and of its comments, its own first. */

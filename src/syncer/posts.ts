@@ -2,7 +2,7 @@
 // recorded, so a send whose answer never came is known as one that may have landed. It is looked for in the next whole read that began after
 // the send was over, and only what that read does not hold is sent again.
 import { dirname } from "node:path";
-import { isUnderWay, listsSource, type PendingPost, type PostKind, postsNotSent, readSettings, SENDING_MS, settingsOf, type Store, SYNCER, syncerRuns, workingRepos, workspaceRepos } from "../engine/index.ts";
+import { accessRefused, heldBackBy, isAccessRefused, isUnderWay, listsSource, type PendingPost, type PostKind, postsNotSent, readSettings, SENDING_MS, settingsOf, type Store, SYNCER, syncerRuns, workingRepos, workspaceRepos, writtenOut } from "../engine/index.ts";
 import type { Repo } from "./github.ts";
 import { askSignIn } from "./signed-in.ts";
 import { type Answer, type Ask, neverLeft, waitAsked } from "./transport.ts";
@@ -39,11 +39,11 @@ export function signInOnce(repo: Repo, ask: Ask, clock: () => Date): () => Promi
   return () => (asked ??= askSignIn(repo, ask, clock()).then((said) => ("login" in said ? said : { why: `GitHub did not say which login gh is signed in as, by which tmb knows its own post (${said.refusal.why}); the next sync tries again`, waitUntil: said.refusal.waitUntil })));
 }
 
-/** Which other posts a cause holds back too: every one, those on the same issue, or none. */
-export type Holds = "all" | "issue" | "none";
+/** Which other posts a cause holds back too: every one, those of its kind, an issue or a comment, those on the same issue, or none. */
+export type Holds = "all" | "kind" | "issue" | "none";
 
-/** What an answer to a post says. After `unheard` it may be on the remote all the same. */
-export type Heard<Item> = { kind: "posted"; item: Item } | { kind: "unheard" | "waits"; why: string; holds: Holds; waitUntil: string | null } | { kind: "refused"; why: string };
+/** What an answer to a post says. After `unheard` it may be on the remote all the same. `cause` is what the other posts it holds back say. */
+export type Heard<Item> = { kind: "posted"; item: Item } | { kind: "unheard" | "waits"; why: string; cause: string; holds: Holds; waitUntil: string | null } | { kind: "refused"; why: string };
 
 /** The remote's own words for a refusal, with what it says of each field. */
 function saidIn(body: string): string {
@@ -59,12 +59,14 @@ function saidIn(body: string): string {
 /** The statuses by which GitHub refuses access, which says nothing against the text: it can be given back. */
 const ACCESS_REFUSED: readonly number[] = [403, 404, 410];
 
+export const isAccessRefusal = (answer: Answer): boolean => answer.sent && ACCESS_REFUSED.includes(answer.status);
+
 const LOST = "the answer to its send never came, so the next sync looks whether GitHub has it before it is sent again";
 
 /** Reads the answer to a post; `read` gives the item a 2xx answer holds, null when it holds none that can be used. */
 export function hear<Item>(answer: Answer, now: Date, read: (raw: Record<string, any>) => Item | null): Heard<Item> {
-  const unheard = (holds: Holds, detail: string): Heard<Item> => ({ kind: "unheard", why: `${detail}: ${LOST}`, holds, waitUntil: null });
-  const waits = (holds: Holds, why: string, waitUntil: string | null = null): Heard<Item> => ({ kind: "waits", why, holds, waitUntil });
+  const unheard = (holds: Holds, detail: string): Heard<Item> => ({ kind: "unheard", why: `${detail}: ${LOST}`, cause: detail, holds, waitUntil: null });
+  const waits = (holds: Holds, why: string, waitUntil: string | null = null): Heard<Item> => ({ kind: "waits", why, cause: why, holds, waitUntil });
   if (!answer.sent) {
     if (answer.why === "no_client") return waits("all", "gh, GitHub's command line, is not installed; install it and run `gh auth login`");
     if (answer.why === "no_sign_in") return waits("all", "gh is not signed in to GitHub; run `gh auth login`");
@@ -77,8 +79,10 @@ export function hear<Item>(answer: Answer, now: Date, read: (raw: Record<string,
   if (status === 401) return waits("all", "GitHub refused gh's sign-in; run `gh auth login` again");
   if (status >= 300 && status < 400) return waits("none", "the repository moved on GitHub; point tmb at its new name");
   const said = saidIn(body);
-  const refusal = `GitHub refused it (${status})${said === "" ? "" : `: ${said}`}`;
-  if (ACCESS_REFUSED.includes(status) || (status === 422 && /submitted too quickly/i.test(said))) return waits("all", `a later sync tries again, as ${refusal}`);
+  const words = `(${status})${said === "" ? "" : `: ${said}`}`;
+  const refusal = `GitHub refused it ${words}`;
+  if (isAccessRefusal(answer)) return waits("all", accessRefused(words));
+  if (status === 422 && /submitted too quickly/i.test(said)) return waits("all", `${refusal}; a later sync tries again`);
   if (status >= 400 && status < 500 && status !== 408) return { kind: "refused", why: refusal };
   if (status < 200 || status >= 300) return unheard("none", `GitHub answered ${status}`);
   try {
@@ -122,13 +126,15 @@ export function endUnheard(store: Store, id: string, until: string, why: string,
   });
 }
 
-/** Records that the send marked `until` made nothing on the remote. What was kept from being dropped while it was under way, as its issue was closed, is dropped now. */
+/** Records that the send marked `until` made nothing on the remote. What was kept from being dropped while it was under way, as its issue was closed or was written to while the setting did not name issues, is dropped now. */
 export function endUnsent(store: Store, id: string, until: string | null, update: { state: "waiting" | "refused"; why: string | null }): void {
   store.transaction(() => {
     const post = store.pendingPosts.get(id);
     if (!isInSend(post, until)) return;
     store.pendingPosts.update(SYNCER, id, { ...update, sendingUntil: null, sent: null });
-    if (post!.issueId !== null && store.getIssue(post!.issueId)?.state === "closed") store.pendingPosts.dropIssue(SYNCER, post!.issueId, CLOSED_FIRST);
+    if (post!.issueId === null) return;
+    const dropped = store.getIssue(post!.issueId)?.state === "closed" ? CLOSED_FIRST : writtenOut(post!);
+    if (dropped !== null) store.pendingPosts.dropIssue(SYNCER, post!.issueId, dropped);
   });
 }
 export const CLOSED_FIRST = "the issue was closed before it was posted";
@@ -165,8 +171,8 @@ export function recognised<Item extends RemoteItem>(posts: readonly PendingPost[
   return found;
 }
 
-/** What one round of sends did: how many posts the remote answered with an item, until when it asked to wait, and whether the cause that ended it holds for every other post too. */
-export type SentRound = { posted: number; waitUntil: string | null; isStopped: boolean };
+/** What one round of sends did: how many posts the remote answered with an item, until when it asked to wait, and what ended it where that holds back every other post too. */
+export type SentRound = { posted: number; waitUntil: string | null; stoppedBy: string | null };
 
 /** What a claim answers for a post it may send, while the poll has not asked yet who sends it. */
 export const SENDER_UNKNOWN = "sender unknown";
@@ -178,8 +184,16 @@ export function sayWaits(store: Store, id: string, why: string): void {
   });
 }
 
+/** Says on posts that were not tried what held them back. One GitHub refused access for keeps saying that. */
+export function sayHeldBack(store: Store, posts: readonly PendingPost[], cause: string): void {
+  store.transaction(() => {
+    for (const { id } of posts) if (!isAccessRefused(store.pendingPosts.get(id)!)) sayWaits(store, id, heldBackBy(cause));
+  });
+}
+
 /**
- * Sends these waiting posts one at a time, in their order. `signedIn` says who sends them, asked only once one may be sent. `claim` marks one
+ * Sends these waiting posts one at a time, those never tried first and then the one tried longest ago, so one that is always refused holds back
+ * no other for good. `mayGo` says whether the settings let a post go to this remote, so that only such a one is said to be held back by another. `signedIn` says who sends them, asked only once one may be sent. `claim` marks one
  * as being sent by that login and answers what to send, null when it may not be sent now. `issueOf` names the issue a post is on, and `take` records the item the remote answered. `isAsSent` says whether the record still says what was sent, so that a refusal
  * of that is one of the post as it is. Never throws.
  */
@@ -190,6 +204,7 @@ export async function sendWaiting<Claimed extends { until: string }, Item>(optio
   signedIn: () => Promise<SignedIn>;
   claim: (post: PendingPost, now: Date, sender: string | null | undefined) => Claimed | typeof SENDER_UNKNOWN | null;
   issueOf: (post: PendingPost) => string;
+  mayGo: (post: PendingPost) => boolean;
   send: (claimed: Claimed) => Promise<Heard<Item>>;
   take: (post: PendingPost, item: Item) => void;
   isAsSent: (post: PendingPost, claimed: Claimed) => boolean;
@@ -198,13 +213,15 @@ export async function sendWaiting<Claimed extends { until: string }, Item>(optio
   let posted = 0;
   let sender: string | null | undefined;
   const heldIssues = new Map<string, string>();
-  for (const post of options.posts) {
+  const posts = store.pendingPosts.byLastTry(options.posts);
+  for (const [at, post] of posts.entries()) {
     const { id } = post;
+    const holdRest = (cause: string) => sayHeldBack(store, posts.slice(at + 1).filter((each) => options.mayGo(each)), cause);
     let claimed: Claimed | null = null;
     try {
       const held = heldIssues.get(options.issueOf(post));
       if (held !== undefined) {
-        sayWaits(store, id, held);
+        sayHeldBack(store, [post], held);
         continue;
       }
       let answer = options.claim(post, clock(), sender);
@@ -212,7 +229,8 @@ export async function sendWaiting<Claimed extends { until: string }, Item>(optio
         const signedIn = await options.signedIn();
         if ("why" in signedIn) {
           sayWaits(store, id, signedIn.why);
-          return { posted, waitUntil: signedIn.waitUntil, isStopped: true };
+          holdRest(signedIn.why);
+          return { posted, waitUntil: signedIn.waitUntil, stoppedBy: signedIn.why };
         }
         sender = signedIn.login;
         answer = options.claim(post, clock(), sender);
@@ -227,14 +245,17 @@ export async function sendWaiting<Claimed extends { until: string }, Item>(optio
       else {
         if (heard.kind === "unheard") endUnheard(store, id, claimed.until, heard.why, clock());
         else endUnsent(store, id, claimed.until, { state: "waiting", why: heard.why });
-        if (heard.holds === "all") return { posted, waitUntil: heard.waitUntil, isStopped: true };
-        if (heard.holds === "issue") heldIssues.set(options.issueOf(post), heard.why);
+        if (heard.holds === "all" || heard.holds === "kind") {
+          holdRest(heard.cause);
+          return { posted, waitUntil: heard.waitUntil, stoppedBy: heard.holds === "all" ? heard.cause : null };
+        }
+        if (heard.holds === "issue") heldIssues.set(options.issueOf(post), heard.cause);
       }
     } catch (error) {
       noteFailure(store, id, claimed !== null, error);
     }
   }
-  return { posted, waitUntil: null, isStopped: false };
+  return { posted, waitUntil: null, stoppedBy: null };
 }
 
 /** One that was claimed stays `sending` until its time runs out, as it may be on the remote. */
@@ -251,7 +272,7 @@ export function takeAnswered(store: Store, post: PendingPost, item: { remoteId: 
   const kind = post.issueId === null ? "comment" : "issue";
   store.transaction(() => {
     const now = store.pendingPosts.get(post.id)!;
-    const isLive = store.pendingPosts.update(SYNCER, post.id, { state: "sending", sent: post.sent! });
+    const isLive = store.pendingPosts.update(SYNCER, post.id, { state: "sending", sent: writtenOut(now) === null ? post.sent! : { ...post.sent!, writtenOut: writtenOut(now) } });
     const held = store.mirror.findMirrored(kind, item.remoteId);
     if (held === null) return isLive ? tie(post) : fold();
     if (held.id === (post.issueId ?? post.commentId) || !isLive) return;

@@ -136,7 +136,7 @@ export type { LinkedTask } from "./pull-request-tasks.ts";
 export type { PullRequestLinkSource } from "./values.ts";
 export type { NewPassedCheck } from "./passed-checks.ts";
 export { changeField, changeLabel, type FieldValue, isLive, isReplaced, isSending, isUnderWay, mayBecome, mayHaveLanded, type NewPendingChange, type PendingChange, type PendingChangeUpdate, REPLACED, SENDING_MS, type StateWithStatus } from "./pending-changes.ts";
-export type { PendingPost, PendingPostUpdate, PostTarget } from "./pending-posts.ts";
+export { accessRefused, heldBackBy, isAccessRefused, type PendingPost, type PendingPostUpdate, type PostTarget, waitsForAccess } from "./pending-posts.ts";
 export type { RemoteGuard } from "./remote-guards.ts";
 export type { Delivery, NewDelivery } from "./deliveries.ts";
 export type { SessionWork, WorkItem } from "./session-work.ts";

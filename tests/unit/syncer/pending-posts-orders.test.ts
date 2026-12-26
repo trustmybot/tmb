@@ -21,6 +21,7 @@ const START = Date.parse("2026-12-01T00:00:00Z");
 const LAPSED_MS = 180_000;
 const EVENTS = 6;
 const ORDERS = 50;
+const PRIVACY_ORDERS = 200;
 
 /** A generator of the same numbers for the same seed (mulberry32). */
 function seeded(seed: number): (below: number) => number {
@@ -221,4 +222,134 @@ test.each(ORDERS_BY_LOGIN)("order %d with gh signed in as %s leaves one issue or
   } finally {
     setSystemTime();
   }
+});
+
+const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
+/** The settings an order moves between; `names` says whether issues are in the setting, `posts` whether a write may queue one now. */
+const SETTINGS = {
+  "names issues": { names: true, posts: true, sync: { issues: { direction: "bidirectional", push: ["issues", "fields", "notes"] } } },
+  "issues left out": { names: false, posts: false, sync: { issues: { direction: "bidirectional", push: ["fields", "notes"] } } },
+  "pulls": { names: false, posts: false, sync: { issues: { direction: "pull" } } },
+  "sync off": { names: true, posts: false, sync: { enabled: false, issues: { direction: "bidirectional", push: ["issues", "fields", "notes"] } } },
+} as const;
+const PRIVACY_EVENTS = 16;
+type Text = { mark: string; isPublic: boolean };
+type Kept = { id: string; texts: Text[]; isAsked: boolean };
+
+/** Orders of queueing, dropping, closing, reopening, writing and setting changes, with a model of its own of what may be public by then. */
+class PrivacyPlay {
+  readonly told: string[] = [];
+  readonly wrong: string[] = [];
+  private readonly issues: Kept[] = [];
+  private setting: keyof typeof SETTINGS = "names issues";
+  private marks = 0;
+  private time = START;
+
+  constructor(private readonly pick: (below: number) => number, readonly github: IssuesStandIn) {}
+
+  private oneOf<T>(values: readonly T[]): T {
+    return values[this.pick(values.length)]!;
+  }
+
+  private change(to: keyof typeof SETTINGS): void {
+    set("sync", SETTINGS[(this.setting = to)].sync);
+    this.told.push(to);
+  }
+
+  private text(): Text {
+    return { mark: `text-${++this.marks}.`, isPublic: SETTINGS[this.setting].names };
+  }
+
+  private stateOf = ({ id }: Kept) => openedStore().pendingPosts.liveOf({ issueId: id })?.state;
+
+  private async create(): Promise<void> {
+    const text = this.text();
+    const { id } = (await runTool("issue_create", openedStore(), PLANNER, { title: text.mark, body: "" }, { projectDir: dir })) as { id: string };
+    this.issues.push({ id, texts: [text], isAsked: SETTINGS[this.setting].posts });
+    this.told.push(`an agent files ${this.issues.length - 1}`);
+  }
+
+  private async write(): Promise<void> {
+    const issue = this.oneOf(this.issues);
+    const { id, texts } = issue;
+    const row = openedStore().mirror.rowOf("issue", id)!;
+    // Once on GitHub it takes no agent's edit, and the user's goes there by another rule.
+    if (row.remote_id !== null) return;
+    const actor = this.pick(4) === 0 ? HUMAN : PLANNER;
+    const what = this.oneOf(["title", "body", "assign", "state", "note"] as const);
+    this.told.push(`${actor.kind} ${what} of ${this.issues.indexOf(issue)}`);
+    const text = this.text();
+    if (what === "note") {
+      await runTool("issue_note", openedStore(), actor, { issue_id: id, kind: "note", body: text.mark }, { projectDir: dir });
+      texts.push(text);
+      if (!SETTINGS[this.setting].names && this.stateOf(issue) !== "sending") issue.isAsked = false;
+      return;
+    }
+    const isClosed = row.state === "closed";
+    const isSending = this.stateOf(issue) === "sending";
+    const assigned = (JSON.parse(String(row.assignees ?? "[]")) as string[]).length > 0;
+    const change = { title: { title: text.mark }, body: { body: text.mark }, assign: { assignees: assigned ? [] : ["octocat"] }, state: { state: isClosed ? "open" : "closed" } }[what];
+    if (what === "title" || what === "body") texts.push(text);
+    await runTool("issue_update", openedStore(), actor, { id, ...change }, { projectDir: dir });
+    const isOpen = what === "state" ? isClosed : !isClosed;
+    if (!SETTINGS[this.setting].names || (!isOpen && !isSending)) issue.isAsked = false;
+    else if (isOpen && actor === HUMAN && SETTINGS[this.setting].posts) {
+      issue.isAsked = true;
+      for (const each of texts) each.isPublic = true;
+    }
+  }
+
+  private async sync(): Promise<void> {
+    const end = this.oneOf(["answered", "lost", "lost", "landed and lost", "landed and lost", "no access"] as const);
+    this.told.push(`sync, ${end}`);
+    this.github.inTheWay = end === "lost" ? { opening: () => timedOut } : end === "landed and lost" ? { landed: () => timedOut } : end === "no access" ? { opening: () => refusal(403, "User is blocked") } : {};
+    const isLeft = !SETTINGS[this.setting].names;
+    for (const issue of this.issues) if (isLeft && this.stateOf(issue) !== "sending") issue.isAsked = false;
+    const before = this.github.opened.length;
+    await this.github.sync();
+    this.github.inTheWay = {};
+    for (const issue of this.issues) if (isLeft && this.stateOf(issue) === undefined) issue.isAsked = false;
+    for (const { title } of this.github.opened.slice(before)) {
+      const issue = this.issues.find(({ texts }) => texts.some(({ mark }) => mark === title))!;
+      if (!issue.isAsked) this.wrong.push(`issue ${this.issues.indexOf(issue)} was sent, though nothing asks for it`);
+    }
+    const sent = JSON.stringify([this.github.opened, this.github.edits, this.github.commented]);
+    for (const { texts } of this.issues) for (const { mark, isPublic } of texts) if (!isPublic && sent.includes(mark)) this.wrong.push(`${mark} was sent`);
+  }
+
+  async run(): Promise<void> {
+    this.change("names issues");
+    await this.github.sync();
+    await this.create();
+    for (let event = 0; event < PRIVACY_EVENTS; event++) {
+      setSystemTime(new Date((this.time += this.oneOf([1_000, LAPSED_MS]))));
+      const next = this.pick(10);
+      if (next < 1 && this.issues.length < 3) await this.create();
+      else if (next < 6) await this.write();
+      else if (next < 8) this.change(this.oneOf(["names issues", "names issues", "issues left out", "issues left out", "pulls", "sync off"] as const));
+      else await this.sync();
+      if (this.wrong.length > 0) return;
+    }
+    this.change("names issues");
+    for (let round = 0; round < 3; round++) {
+      setSystemTime(new Date((this.time += LAPSED_MS)));
+      await this.sync();
+    }
+  }
+}
+
+let sentInAll = 0;
+test.each(Array.from({ length: PRIVACY_ORDERS }, (_, seed) => seed))("order %d of writes and setting changes posts no issue that is not queued and no text written while issues had left the setting", async (seed) => {
+  const play = new PrivacyPlay(seeded(seed), new IssuesStandIn());
+  try {
+    await play.run();
+    expect({ wrong: play.wrong, told: play.told }).toEqual({ wrong: [], told: play.told });
+    sentInAll += play.github.issues.length;
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("the orders above post issues too", () => {
+  expect(sentInAll).toBeGreaterThan(PRIVACY_ORDERS / 4);
 });

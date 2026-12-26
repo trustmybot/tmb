@@ -268,6 +268,8 @@ export class Folder {
   private posts: ReadonlyMap<string, PendingPost> = new Map();
   /** The posts of notes and decisions that made comments of this fold, by the comment's remote id. */
   private commentPosts: ReadonlyMap<string, PendingPost> = new Map();
+  /** The transferred issue being folded as the row of its new id, with the row it was held as. */
+  private transferred: { remoteId: string; from: string } | null = null;
   private repoId: string | null = null;
   /** What the record holds to link a pull request by, read once a fold, when one first needs it. */
   private evidence: LinkEvidence | null = null;
@@ -665,7 +667,12 @@ export class Folder {
         this.fold({ issues: [], comments: [], pullRequests: [{ ...(item as RemotePullRequest), labelDetails: [] }], milestones: [] });
         return;
       }
-      this.fold({ issues: [{ ...(item as RemoteIssue), labelDetails: [] }], comments: [], pullRequests: [], milestones: [] });
+      this.transferred = { remoteId: item.remoteId, from: id };
+      try {
+        this.fold({ issues: [{ ...(item as RemoteIssue), labelDetails: [] }], comments: [], pullRequests: [], milestones: [] });
+      } finally {
+        this.transferred = null;
+      }
       const next = this.store.mirror.findMirrored("issue", item.remoteId);
       if (next === null) return;
       const linked = (this.store.getIssue(next.id)?.links ?? []).some((link) => link.issueId === next.id && link.kind === "duplicate_of" && link.targetId === id);
@@ -863,7 +870,8 @@ export class Folder {
   }
 
   private loginsOn(issue: RemoteIssue, before: MirroredRow | null): ReadonlySet<string> | null {
-    return loginsOnIssue(this.store, before?.id ?? null, issue.author, this.logins);
+    const logins = loginsOnIssue(this.store, before?.id ?? null, issue.author, this.logins);
+    return this.transferred?.remoteId === issue.remoteId ? loginsOnIssue(this.store, this.transferred.from, issue.author, logins) : logins;
   }
 
   /** An issue's text and attribution columns. One tmb posted, whose text is as it was sent, keeps whose words it is where its line does not say it. */

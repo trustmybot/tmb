@@ -1,9 +1,9 @@
 // Which local issues, notes and decisions are queued to be posted on the remote. What is queued becomes public there, so only the write of
 // a user or an agent asks, in its own transaction, and only while the settings name its kind then: no scan of the record ever does. An issue
-// that was never queued is older than the setting, and its whole text would go up with the first change, so only the user's edit queues it.
+// that is not queued goes up with its whole text, written while nothing was to be posted, so only the user's edit queues it.
 import { dirname } from "node:path";
 import { type Actor, type Issue, type PendingPost, type PendingPostState, type PostTarget, type Store, SYNCER } from "../../record/index.ts";
-import { readSettings, SettingError } from "../../workspace/index.ts";
+import { readSettings, SettingError, type Settings } from "../../workspace/index.ts";
 import { kindLeft, type PostKind, postRemote } from "./fields-sent.ts";
 
 /** A post as an answer gives it, on the issue or the comment it is of. */
@@ -12,8 +12,8 @@ export type Posting = { state: PendingPostState; why: string | null };
 /** Said of a post the call itself queued. */
 export const AT_NEXT_SYNC = "it goes to GitHub at the next sync, under the account gh is signed in as";
 
-/** Said of an agent's edit of an issue that was never queued. */
-export const OLDER_ISSUE_STAYS = "it stays in tmb: it was never queued for GitHub, and an agent's edit does not publish an older issue; the user's own edit does, with its whole text";
+/** Said of an agent's edit of an issue that is not queued. */
+export const UNQUEUED_ISSUE_STAYS = "it stays in tmb: it is not queued for GitHub, as it is older than the setting, or was closed or left the setting before it was posted, and an agent's edit does not publish it; the user's own edit does, with its whole text";
 /** Said of a note or a decision whose kind the settings post, on an issue that is not going to the remote. */
 export const ISSUE_STAYS = "it stays in tmb, as its issue is not on GitHub and is not queued to go there";
 
@@ -41,25 +41,50 @@ export function askedEntry(store: Store, asked: Asked, target: PostTarget): { po
   return { posting: posting.state === "waiting" ? { ...posting, why: posting.why ?? AT_NEXT_SYNC } : posting };
 }
 
-/** Whether a post of this kind may be queued now; `mirroredOn` is the remote its issue is on, null for a local one. Settings that cannot be read allow none, and the write itself still stands. */
-function mayQueue(store: Store, repoId: string, mirroredOn: string | null, kind: PostKind): boolean {
+/** What `read` makes of the settings in force, `unread` where they cannot be read: the write itself still stands. */
+function bySettings<Read>(store: Store, unread: Read, read: (settings: Settings) => Read): Read {
   try {
-    return postRemote(dirname(store.folder), readSettings(store), store.repoNameById(repoId), mirroredOn, kind) !== null;
+    return read(readSettings(store));
   } catch (error) {
-    if (error instanceof SettingError) return false;
+    if (error instanceof SettingError) return unread;
     throw error;
   }
 }
 
-/** Queues a local issue as a call of a user or an agent left it, `isNew` when the call made it, or drops its post when that left it closed. Called in the write's transaction. */
+/** Whether a post of this kind may be queued now; `mirroredOn` is the remote its issue is on, null for a local one. Settings that cannot be read allow none. */
+const mayQueue = (store: Store, repoId: string, mirroredOn: string | null, kind: PostKind): boolean =>
+  bySettings(store, false, (settings) => postRemote(dirname(store.folder), settings, store.repoNameById(repoId), mirroredOn, kind) !== null);
+
+/** Why issues left the setting in force for this repo; null while it names them, and where the settings cannot be read. */
+const issuesLeft = (store: Store, repoId: string): string | null => bySettings(store, null, (settings) => kindLeft(settings, store.repoNameById(repoId), "issues"));
+
+/**
+ * Keeps what is written to a queued issue while the setting does not name issues from being posted once it does again: what waits of the issue
+ * is dropped. One being sent may be on the remote, so its row says instead what is to become of it once that is known (`writtenOut`).
+ */
+function withdrawIssue(store: Store, actor: Actor, issueId: string, why: string): void {
+  const post = store.pendingPosts.liveOf({ issueId });
+  if (post?.state === "sending") store.pendingPosts.update(actor, post.id, { sent: { ...post.sent, writtenOut: why } });
+  else store.pendingPosts.dropIssue(actor, issueId, why);
+}
+
+/** Why an issue being sent is not to be sent again, nor what was written to it since, as its text changed while the setting did not name issues; null when it did not. */
+export const writtenOut = ({ sent }: PendingPost): string | null => (typeof sent?.writtenOut === "string" ? sent.writtenOut : null);
+
+/** Queues a local issue as a call of a user or an agent left it, `isNew` when the call made it, or drops its post when that left it closed or the setting does not name issues. Called in the write's transaction. */
 export function queueIssue(store: Store, actor: Actor, { id, state, repoId }: Issue, isNew = false): Asked {
   if ((store.mirror.rowOf("issue", id)?.remote_id ?? null) !== null) return null;
+  const left = issuesLeft(store, repoId);
+  if (left !== null) withdrawIssue(store, actor, id, left);
   if (state === "closed") {
     dropClosedIssue(store, actor, id);
     return null;
   }
   if (!mayQueue(store, repoId, null, "issues")) return null;
-  if (!isNew && actor.kind !== "human" && !store.pendingPosts.wasAsked({ issueId: id })) return { notPosted: OLDER_ISSUE_STAYS };
+  const post = store.pendingPosts.liveOf({ issueId: id });
+  const isWithdrawn = post !== null && writtenOut(post) !== null;
+  if (!isNew && actor.kind !== "human" && (post === null || isWithdrawn)) return { notPosted: UNQUEUED_ISSUE_STAYS };
+  if (isWithdrawn) store.pendingPosts.update(actor, post.id, { sent: { ...post.sent, writtenOut: null } });
   store.pendingPosts.ask(actor, { issueId: id });
   return "queued";
 }
@@ -74,8 +99,10 @@ export function queueComment(store: Store, actor: Actor, issueId: string, commen
   const row = store.mirror.rowOf("issue", issueId)!;
   const isMirrored = row.remote_id !== null;
   if (row.remote_gone_at !== null) return null;
+  const left = isMirrored ? null : issuesLeft(store, String(row.repo_id));
+  if (left !== null) store.pendingPosts.dropIssue(actor, issueId, left);
   if (!mayQueue(store, String(row.repo_id), isMirrored ? String(row.remote) : null, kind === "note" ? "notes" : "decisions")) return null;
-  if (!isMirrored && store.pendingPosts.liveOf({ issueId }) === null) return { notPosted: ISSUE_STAYS };
+  if (!isMirrored && (left !== null || store.pendingPosts.liveOf({ issueId }) === null)) return { notPosted: ISSUE_STAYS };
   store.pendingPosts.ask(actor, { commentId });
   return "queued";
 }
@@ -96,8 +123,7 @@ const SETTING_KIND = { issue: "issues", note: "notes", decision: "decisions" } a
 export function dropPostsNotNamed(store: Store): void {
   const posts = store.pendingPosts.live().filter(({ state }) => state !== "sending");
   if (posts.length === 0) return;
-  try {
-    const settings = readSettings(store);
+  bySettings(store, undefined, (settings) => {
     for (const post of posts) {
       const { kind, issue } = postSubject(store, post);
       const why = kindLeft(settings, store.repoNameById(issue.repoId), SETTING_KIND[kind]);
@@ -105,9 +131,7 @@ export function dropPostsNotNamed(store: Store): void {
       if (kind === "issue") store.pendingPosts.dropIssue(SYNCER, issue.id, why);
       else store.pendingPosts.update(SYNCER, post.id, { state: "dropped", why });
     }
-  } catch (error) {
-    if (!(error instanceof SettingError)) throw error;
-  }
+  });
 }
 
 /** How many posts were refused and how many are not sent yet, by the workspace name of their repo, null for the project folder. */

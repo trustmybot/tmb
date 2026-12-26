@@ -1,9 +1,9 @@
 // A queued note or decision, posted on the remote once as a comment on its issue. The record's text stands: the row takes only where the
 // comment is, whether the answer to the send names it or a later read finds it (Folder.comment).
 import { dirname } from "node:path";
-import { bareIdRefusal, findBareIds, listsSource, type MirroredRow, type PendingPost, readSettings, sentBody, type Store, SYNCER } from "../engine/index.ts";
+import { bareIdRefusal, findBareIds, isMovedTo, listsSource, type MirroredRow, type PendingPost, readSettings, sentBody, type Store, SYNCER } from "../engine/index.ts";
 import { type Repo, remoteName, repoNamed, toComment } from "./github.ts";
-import { claimPost, type Heard, hear, heldBack, isBySender, isLost, isSameRemote, recognised, releaseLost, remotesRead, SENDER_UNKNOWN, type SentPost, type SentRound, sendWaiting, type SignedIn } from "./posts.ts";
+import { claimPost, type Heard, hear, heldBack, isBySender, isLost, isSameRemote, recognised, releaseLost, remotesRead, sayHeldBack, SENDER_UNKNOWN, type SentPost, type SentRound, sendWaiting, type SignedIn } from "./posts.ts";
 import { readItem, readItemComments } from "./reader.ts";
 import { keyOf, numberInUrl } from "./remote-values.ts";
 import type { Answer, Ask, Send } from "./transport.ts";
@@ -18,14 +18,14 @@ const postKindOf = ({ kind }: MirroredRow) => (kind === "decision" ? "decisions"
 
 /**
  * Where an issue is now: its own row, or, once it was transferred to another repository, the row it came back as. The fold links that one to
- * it as `duplicate_of` (Folder.replaced); a duplicate a person marked was not made in another repository in the same second.
+ * it as `duplicate_of` (Folder.replaced).
  */
 function issueNow(store: Store, issue: MirroredRow): MirroredRow {
   let now = issue;
   for (const passed = new Set([issue.id]); now.remote_gone_at !== null; passed.add(now.id)) {
     const next = (store.getIssue(now.id)?.links ?? [])
       .flatMap(({ kind, issueId, targetId }) => (kind === "duplicate_of" && targetId === now.id && !passed.has(issueId) ? [store.mirror.rowOf("issue", issueId)!] : []))
-      .find((each) => each.remote_id !== null && !isSameRemote(String(each.remote), String(now.remote)) && each.remote_created_at === now.remote_created_at);
+      .find((each) => isMovedTo(now, each));
     if (next === undefined) break;
     now = next;
   }
@@ -103,6 +103,19 @@ function claimComment(store: Store, { id, commentId }: PendingPost, remote: stri
   });
 }
 
+/** Whether nothing but its turn holds back a note or a decision whose issue is on `remote`. */
+function mayGo(store: Store, { commentId }: PendingPost, remote: string): boolean {
+  const row = store.mirror.rowOf("comment", commentId!)!;
+  const issue = issueNow(store, store.mirror.rowOf("issue", String(row.issue_id))!);
+  return isSameRemote(String(issue.remote), remote) && whyWaits(store, row, issue) === null;
+}
+
+/** Says on the notes and decisions waiting for `repo`'s remote that what stopped its issues holds them back too. */
+export function holdComments(store: Store, repo: Repo, cause: string): void {
+  const remote = remoteName(repo);
+  sayHeldBack(store, store.pendingPosts.live().filter((post) => post.state === "waiting" && post.commentId !== null && mayGo(store, post, remote)), cause);
+}
+
 type Posting = { store: Store; repo: Repo; ask: Ask; send: Send; signedIn: () => Promise<SignedIn>; readBegan: number; clock: () => Date; since: (now: Date) => string; take: (post: PendingPost, comment: RemoteComment) => void };
 
 /**
@@ -141,7 +154,7 @@ async function settleLost({ store, repo, ask, readBegan, clock, take }: Posting)
 }
 
 /**
- * Posts the notes and decisions queued on issues of `repo`'s remote, or still local, one at a time in the queue's order, after a whole read of
+ * Posts the notes and decisions queued on issues of `repo`'s remote, or still local, one at a time, those never tried first, after a whole read of
  * its issues and comments that began at `readBegan` was folded. `signedIn` says who sends them, `take` records a comment GitHub answered on its row, and `since` gives the
  * remote's time. Asks the remote nothing when none is queued, and never throws.
  */
@@ -149,7 +162,7 @@ export async function postComments(options: Posting): Promise<SentRound> {
   const { store, repo, ask, send, signedIn, clock, since, take } = options;
   const remote = remoteName(repo);
   const waitUntil = await settleLost(options);
-  if (waitUntil !== null) return { posted: 0, waitUntil, isStopped: true };
+  if (waitUntil !== null) return { posted: 0, waitUntil, stoppedBy: null };
   const issues = new Map(queuedComments(store).map(({ post, issue }) => [post.id, issue]));
   return sendWaiting({
     store,
@@ -158,6 +171,7 @@ export async function postComments(options: Posting): Promise<SentRound> {
     signedIn,
     claim: (post, now, sender) => claimComment(store, post, remote, since(now), now, sender),
     issueOf: ({ id }) => issues.get(id)!.id,
+    mayGo: (post) => mayGo(store, post, remote),
     send: (claimed: Claimed) => sendComment(ask, send, repo, claimed, clock),
     take,
     // A note or a decision never changes once written.
@@ -183,5 +197,6 @@ async function sendComment(ask: Ask, send: Send, repo: Repo, { sent, number }: C
   });
   if (heard.kind !== "waits" || heard.waitUntil !== null || !(await isOfIssueAlone(ask, repo, number, answer))) return heard;
   const isMoved = answer.sent && answer.status < 400;
-  return { ...heard, holds: "issue", why: isMoved ? "its issue or the repository moved on GitHub; it is posted once a sync finds it at its new address, or tmb is pointed at the repository's new name" : heard.why };
+  const why = isMoved ? "its issue or the repository moved on GitHub; it is posted once a sync finds it at its new address, or tmb is pointed at the repository's new name" : heard.why;
+  return { ...heard, holds: "issue", why, cause: why };
 }

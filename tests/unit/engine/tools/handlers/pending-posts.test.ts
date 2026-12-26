@@ -8,7 +8,7 @@ import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { type PostKind, postsNotSent } from "../../../../../src/engine/tools/handlers/fields-sent.ts";
 import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
-import { AT_NEXT_SYNC, ISSUE_STAYS, OLDER_ISSUE_STAYS } from "../../../../../src/engine/tools/handlers/pending-posts.ts";
+import { AT_NEXT_SYNC, ISSUE_STAYS, UNQUEUED_ISSUE_STAYS } from "../../../../../src/engine/tools/handlers/pending-posts.ts";
 import { configFilePath, readSettings, type SyncSettings } from "../../../../../src/engine/workspace/index.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
 
@@ -73,7 +73,7 @@ describe("a local issue", () => {
     const { id } = await create();
     push("issues");
     for (const change of [{ assignees: ["octocat"] }, { body: "## Required outcomes\n- [ ] it works" }, { title: "New" }]) {
-      expect(await update(id, change)).toMatchObject({ notPosted: OLDER_ISSUE_STAYS });
+      expect(await update(id, change)).toMatchObject({ notPosted: UNQUEUED_ISSUE_STAYS });
     }
     expect(queued()).toBe(0);
     const edited = await update(id, { title: "Mine again" }, HUMAN);
@@ -91,14 +91,40 @@ describe("a local issue", () => {
     expect(queued()).toBe(0);
   });
 
-  test("whose post was dropped is queued again by an agent's edit", async () => {
+  test("whose post was dropped, as it was closed, stays when an agent reopens it, says why, and is queued by the user's edit", async () => {
     push("issues");
     const { id } = await create();
     await update(id, { state: "closed" });
-    expect((await update(id, { state: "open" })).posting).toEqual(QUEUED);
+    const reopened = await update(id, { state: "open" });
+    expect([reopened.posting, reopened.notPosted]).toEqual([undefined, UNQUEUED_ISSUE_STAYS]);
+    expect((await update(id, { title: "Mine again" }, HUMAN)).posting).toEqual(QUEUED);
   });
 
-  test("reopened is queued; closed, it queues nothing and drops what waited, its notes too", async () => {
+  test.each([["no longer names issues", () => push("notes")], ["pulls", () => writeSetting(store, HUMAN, "sync", { issues: { direction: "pull" } })]] as const)("written to while the setting %s drops what waits or was refused at once, its notes too", async (_, leave) => {
+    for (const write_ of [(id: string) => update(id, { title: "Private" }), (id: string) => update(id, { title: "Private" }, HUMAN), (id: string) => write(id)]) {
+      for (const state of ["waiting", "refused"] as const) {
+        push(...ALL);
+        const { id } = await create();
+        await write(id);
+        const rows = store.pendingPosts.liveOn(id);
+        store.pendingPosts.update(SYNCER, rows[0]!.id, { state });
+        leave();
+        expect((await write_(id)).posting).toBeUndefined();
+        expect(rows.map((row) => store.pendingPosts.get(row.id))).toMatchObject(Array(2).fill({ state: "dropped", why: expect.stringContaining("sync.issues.") }));
+        expect(store.pendingPosts.liveOn(id)).toEqual([]);
+      }
+    }
+  });
+
+  test("written to while sync is off keeps what waits", async () => {
+    push("issues");
+    const { id } = await create();
+    writeSetting(store, HUMAN, "sync", { enabled: false, issues: { direction: "bidirectional", push: ["issues"] } });
+    await update(id, { title: "New" });
+    expect(store.pendingPosts.liveOn(id)).toMatchObject([{ state: "waiting" }]);
+  });
+
+  test("reopened by the user is queued; closed, it queues nothing and drops what waited, its notes too", async () => {
     push(...ALL);
     const { id } = await create();
     await write(id);
@@ -109,7 +135,7 @@ describe("a local issue", () => {
     expect((await update(id, { title: "Edited while closed" })).posting).toBeUndefined();
     expect((await write(id)).posting).toBeUndefined();
     expect(store.pendingPosts.liveOn(id)).toEqual([]);
-    expect((await update(id, { state: "open" })).posting).toEqual(QUEUED);
+    expect((await update(id, { state: "open" }, HUMAN)).posting).toEqual(QUEUED);
     expect(store.pendingPosts.liveOn(id)).toHaveLength(1);
   });
 
@@ -137,16 +163,12 @@ describe("a local issue", () => {
     }
   });
 
-  test("refused by the remote waits again once edited, only while the setting still names issues", async () => {
+  test("refused by the remote waits again once an agent edits it", async () => {
     push("issues");
     const { id } = await create();
     const [row] = store.pendingPosts.liveOn(id);
     store.pendingPosts.update(SYNCER, row!.id, { state: "refused", why: "the title is too long" });
     expect((await run("issue_get", { id })).posting).toEqual({ state: "refused", why: "the title is too long" });
-    push("fields", "notes");
-    expect((await update(id, { title: "Shorter" })).posting).toBeUndefined();
-    expect(store.pendingPosts.get(row!.id)!.state).toBe("refused");
-    push("issues");
     expect((await update(id, { title: "Short" })).posting).toEqual(QUEUED);
     expect(store.pendingPosts.liveOn(id)).toMatchObject([{ id: row!.id, state: "waiting", why: null }]);
   });

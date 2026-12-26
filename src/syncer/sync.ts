@@ -45,7 +45,7 @@ import { askFailures } from "./failures.ts";
 import { keepingSignIn } from "./signed-in.ts";
 import { type DetailsWanted, Folder, type FoldCount, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
-import { explainHeldComments, postComments } from "./comment-posts.ts";
+import { explainHeldComments, holdComments, postComments } from "./comment-posts.ts";
 import { awaitsIssue, explainHeldIssues, postIssues } from "./issue-posts.ts";
 import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, noteWaiting, oweIssueDetails, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
@@ -570,7 +570,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       posted = sent.posted;
       if (posted > 0) followFrom(heard.first());
       keepWait(sent.waitUntil);
-      if (!sent.isStopped) {
+      if (sent.stoppedBy !== null) holdComments(store, repo, sent.stoppedBy);
+      else {
         const foldComment = (comment: RemoteComment, tied?: PendingPost) => void folder.fold({ issues: [], comments: [comment], milestones: [], pullRequests: [] }, undefined, tied);
         const answered = await postComments({ ...posting, take: (post, comment) => takeAnswered(store, post, comment, { tie: (tied) => foldComment(comment, tied), fold: () => foldComment(comment) }) });
         postedComments = answered.posted;
