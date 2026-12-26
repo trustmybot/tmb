@@ -1,6 +1,6 @@
 import { AlertIcon, PaperAirplaneIcon } from '@primer/octicons-react';
 import { useId, useRef, useState } from 'react';
-import { type MessageThreadDetail, type NoticeReach, useApi, useNoticeReach, useNoticeSend } from '../../api/index.ts';
+import { type MessageThreadDetail, useApi, useNoticeLimits, useNoticeSend } from '../../api/index.ts';
 import { Dialog, exactCount, FIELD } from '../../shared/index.ts';
 import { Button, Flash } from '../../ui/index.ts';
 import { threadPath } from './looks.tsx';
@@ -10,13 +10,6 @@ export type Source = { id: string; text: string };
 
 /** How many characters before the limit the dialog starts to count them. */
 const NEAR_LIMIT = 200;
-
-export function reachWords(reach: NoticeReach | undefined): string {
-  if (reach === undefined) return 'Goes to every open bro, and to each one that opens while it is active.';
-  const { open_sessions: open } = reach;
-  if (open === 0) return 'No bro is open now. Each one that opens while it is active gets it.';
-  return `Goes to ${exactCount(open)} open ${open === 1 ? 'bro' : 'bros'}, and to each one that opens while it is active.`;
-}
 
 function Length({ length, max }: { length: number; max: number }) {
   if (length < max - NEAR_LIMIT) return null;
@@ -42,11 +35,11 @@ export function MessageDialog({ from, onClose, onSent, returnFocus }: MessageDia
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(from?.text ?? '');
-  const reach = useNoticeReach().data;
+  const limits = useNoticeLimits().data;
   const source = useApi<MessageThreadDetail>(threadPath(from?.id ?? ''), { enabled: from !== null }).data;
   const isReplacing = from !== null && source?.thread.state !== 'lifted';
   const send = useNoticeSend();
-  const isSendable = text.trim() !== '' && (reach === undefined || text.length <= reach.text_max) && !send.isPending;
+  const isSendable = text.trim() !== '' && (limits === undefined || text.length <= limits.text_max) && !send.isPending;
   return (
     <Dialog
       label={from === null ? 'Message all bros' : isReplacing ? 'Replace message' : 'Send message again'}
@@ -73,10 +66,10 @@ export function MessageDialog({ from, onClose, onSent, returnFocus }: MessageDia
       <div className="space-y-2">
         <label htmlFor={`${id}-text`} className="block text-sm font-semibold text-fg">Message</label>
         <textarea ref={field} id={`${id}-text`} aria-describedby={`${id}-reach`} className={`${FIELD} min-h-32 resize-y py-2`} value={text} onChange={(e) => setText(e.target.value)} />
-        {reach !== undefined && <Length length={text.length} max={reach.text_max} />}
+        {limits !== undefined && <Length length={text.length} max={limits.text_max} />}
         <p id={`${id}-reach`} className="text-sm text-fg-muted">
           {isReplacing && 'Send ends the old message and sends this one in its place. '}
-          {reachWords(reach)}
+          tmb informs all bros in this project.
         </p>
         {send.error && <Flash variant="danger">{send.error.message}</Flash>}
       </div>

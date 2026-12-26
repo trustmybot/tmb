@@ -375,7 +375,7 @@ describe("the user's notice", () => {
       const replaced = (await (await post("broadcasts", { text: "Merge again", replaces: old }, t)).json()) as { id: string };
       expect(store.messages.activeNotices().map((notice) => notice.id)).toEqual([replaced.id]);
       expect(await api<object>("messages")).toMatchObject({ from_user: [{ id: replaced.id, state: "active" }, { id: old, state: "lifted" }, { id, state: "lifted" }] });
-      expect(await api<object>("broadcasts")).toEqual({ open_sessions: 2, text_max: 4_000 });
+      expect(await api<object>("broadcasts")).toEqual({ text_max: 4_000 });
     } finally {
       store.close();
     }

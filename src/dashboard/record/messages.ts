@@ -1,7 +1,7 @@
 // The reads behind the Messages page: the threads of the messages between planner sessions, the user's own to all of them, and one thread as a conversation. Who read a
 // message, what was done to it and whether its holder is gone are the engine's own reads; a change is told as a sentence, never by its id.
 import type { Database } from "bun:sqlite";
-import { type ChangeFacts, changeFacts, hearsAtTurns, isHolderGone, MESSAGE_TEXT_MAX, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type SessionSigns, type Store } from "../../engine/index.ts";
+import { type ChangeFacts, changeFacts, hearsAtTurns, isHolderGone, type Message, type MessageState, type MessageStep, messageSteps, plannerSessionsNow, readersOf, type SessionSigns, type Store } from "../../engine/index.ts";
 import { changeSentence } from "./change-sentences.ts";
 import { type MessageSession, MessageSessions } from "./message-sessions.ts";
 
@@ -69,9 +69,6 @@ export type MessageThreadDetail = { thread: MessageThread; messages: ThreadMessa
  * and the issue leave, for the menus to count.
  */
 export type MessageThreads = { rows: MessageThread[]; from_user: UserThread[]; matching: number; total: number; offered: Array<Pick<MessageThread, "kind" | "state" | "to" | "sessions">> };
-
-/** GET /api/broadcasts: the open planner sessions a message of the user's would go to now, and the most characters it may have. */
-export type NoticeReach = { open_sessions: number; text_max: number };
 
 export type MessageFilters = { session: string[]; kind: string[]; state: string[]; issue: string[]; search: string };
 
@@ -216,9 +213,6 @@ class ThreadReader {
 }
 
 const isIn = (chosen: readonly string[], values: readonly string[]): boolean => chosen.length === 0 || values.some((value) => chosen.includes(value));
-
-/** What the page tells the user before a message of theirs is sent. */
-export const noticeReach = (store: Store, signs: SessionSigns): NoticeReach => ({ open_sessions: plannerSessionsNow(store, null, signs).open.length, text_max: MESSAGE_TEXT_MAX });
 
 /** The page of threads from row `offset` on, the one with the newest message or change first. A session finds the threads it wrote in, claimed or was sent. */
 export function messageThreads(db: Database, store: Store, signs: SessionSigns, filters: MessageFilters, offset: number): MessageThreads {

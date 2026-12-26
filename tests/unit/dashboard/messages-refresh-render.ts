@@ -3,7 +3,7 @@
 // It takes the reads' answers as JSON on its standard input.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
-import type { MessageThreadDetail, MessageThreads, NoticeReach } from "../../../src/dashboard/record/index.ts";
+import type { MessageThreadDetail, MessageThreads } from "../../../src/dashboard/record/index.ts";
 
 type Shown = { threads: number; open: string | undefined; /** Whether the open thread is still the element first drawn, so its scroll stands. */ sameThread: boolean };
 export type RefreshReport = { before: Shown; after: Shown };
@@ -13,7 +13,7 @@ export type Scenario = {
   lists: [MessageThreads, MessageThreads];
   details: Record<string, MessageThreadDetail>;
   /** The user's active message `id` as it reads once it has `ended`, and the message a send that is taken makes. */
-  dialog?: { id: string; ended: MessageThreadDetail; sentAs: string; reach: NoticeReach };
+  dialog?: { id: string; ended: MessageThreadDetail; sentAs: string; textMax: number };
 };
 
 type DialogView = { label: string | undefined; text: string; isTextFocused: boolean; alert: string | null; dialogs: number };
@@ -116,7 +116,7 @@ async function throughDialog(root: El, client: Client, { details, dialog }: Requ
   const after = { dialogs: all().length, hash: dom.location.hash, isPageFocused: dom.document.activeElement !== dom.document.body && dom.document.activeElement!.contains(root.querySelector("article")) };
 
   await press(() => root, "Message all bros");
-  await until("how many it reaches", () => /\d/.test(reachLine() ?? ""));
+  await until("the empty dialog", reachLine);
   const canSend = () => !named(panel()!, "Send")!.disabled;
   const empty = { label: label(), text: field().value, canSend: canSend(), reach: reachLine() };
   const lengths: DialogReport["lengths"] = [];
@@ -153,7 +153,7 @@ async function main(): Promise<void> {
       posts.sent.push(JSON.parse(init.body!));
       return posts.isTaken ? Response.json({ id: dialog!.sentAs, state: "active" }) : Response.json({ error: "refused", message: "notice X could not be ended" }, { status: 409 });
     }
-    if (pathname === "/api/broadcasts") return Response.json(dialog!.reach);
+    if (pathname === "/api/broadcasts") return Response.json({ text_max: dialog!.textMax });
     const id = /\/messages\/(\w+)$/.exec(pathname)?.[1];
     return Response.json(id === undefined ? list : details[id]);
   }) as unknown as typeof fetch;

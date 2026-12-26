@@ -1513,13 +1513,12 @@ async function postJson(path: string, body: Row): Promise<Row> {
   }
 }
 
-/** GET /api/broadcasts: the open planner sessions a message of the user's would go to now, and the most characters it may have. */
-export type NoticeReach = { open_sessions: number; text_max: number };
+/** GET /api/broadcasts: the most characters a message of the user's may have. */
+export type NoticeLimits = { text_max: number };
 
 const NOTICES = 'broadcasts';
 
-/** Read again each time it is asked for: a session that closes changes nothing in the record. */
-export const useNoticeReach = () => useQuery({ ...readOptions<NoticeReach>(NOTICES), refetchOnMount: 'always' });
+export const useNoticeLimits = () => useApi<NoticeLimits>(NOTICES);
 
 /** Sends a message of the user's to every session; with `replaces`, the active one it takes the place of ends in the same write. */
 export function useNoticeSend() {

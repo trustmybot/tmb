@@ -4,7 +4,7 @@
 import { hostname } from "node:os";
 import path from "node:path";
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type SessionSigns, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
-import { endUserNotice, sendUserNotice } from "../../engine/index.ts";
+import { endUserNotice, MESSAGE_TEXT_MAX, sendUserNotice } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
@@ -179,7 +179,7 @@ export class DashboardRoutes {
       "/api/messages/:id": this.read((req) => q.messageThread(this.sessionSigns(), req.params.id!), "none"),
       // The user's notice to every planner session, and its end.
       "/api/broadcasts": {
-        GET: this.read(() => q.noticeReach(this.sessionSigns()), "none"),
+        GET: this.read(() => ({ text_max: MESSAGE_TEXT_MAX }), "none"),
         POST: this.write((_, body) => sendUserNotice(this.store, this.actor, this.sessionSigns(), body.text, body.replaces), { create: true }),
       },
       "/api/broadcasts/:id/end": { POST: this.write((id) => endUserNotice(this.store, this.actor, id), { notice: true }) },

@@ -67,10 +67,6 @@ export class MessagesRecord {
     end: (id: string) => endUserNotice(this.store, { kind: "human" }, id),
   };
 
-  reach() {
-    return this.queries.noticeReach(this.signs);
-  }
-
   /** Tells each session what waits for it, as its next turn does. */
   tell(...sessions: string[]): void {
     for (const session of sessions) takeMessages(this.store, this.ids.get(session)!);
