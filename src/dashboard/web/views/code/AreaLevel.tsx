@@ -1,20 +1,22 @@
 // The area level of the Code Graph, each direction with one meaning: the areas that use it stand above its
 // card and those it uses below, and to the right, column by column, its concepts and their functions.
-import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, CircleSlashIcon, CodeIcon, CodeSquareIcon, FileCodeIcon, type Icon, LinkIcon, NumberIcon, StackIcon, TypographyIcon } from '@primer/octicons-react';
-import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, ChevronRightIcon, type Icon, LinkIcon } from '@primer/octicons-react';
+import { type CSSProperties, type ReactNode, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { useApis } from '../../api/index.ts';
-import { Badge, REPO_PARAM, useHashParam } from '../../shared/index.ts';
+import { REPO_PARAM, useHashParam } from '../../shared/index.ts';
 import { ExpandingSearch, useRem } from '../../ui/index.ts';
-import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, type ColumnSize, CONNECTIONS_H, GROUP_HEAD_H, neighbourLink, RAIL, SEARCH_ABOVE, SEARCH_BELOW, searchHeight } from './areaLayout.ts';
-import { ConnectionsLink, InsidePanel } from './AreaPanel.tsx';
+import { areaLayout, BLOCK_W, BOX_GAP, BOX_H, CARD_H, COLUMN_W, type ColumnSize, GROUP_HEAD_H, neighbourLink, RAIL, SEARCH_ABOVE, SEARCH_BELOW, searchHeight } from './areaLayout.ts';
+import { InsidePanel } from './AreaPanel.tsx';
 import { ArrowMarkers } from './edges.tsx';
 import { TOP } from './folders.ts';
 import { ACCENT_BORDER, CHEAD, CPAD, curve, EDGE, EDGE_DIMMED, EDGE_HI, FAINT, FOCUS_CARD, GRAPH_CARD, GROUP_BOX, MUTED, NODE_BOX, NODE_BOX_STILL } from './graphStyle.ts';
+import { holdersOf } from './holders.ts';
 import { type AreaColumn, boxKey, type ColumnChoice, commonFolder, type ConceptGroup, FIRST_CHOICE, type InsideBox, type InsideColumn, insideColumns, listed, SHOWN_FIRST } from './inside.ts';
-import { CONCEPT_KINDS, SearchedWords } from './knowledge.tsx';
+import { AREA_KIND, CONCEPT_KINDS, type Kind, NO_AREA_KIND, SearchedWords } from './knowledge.tsx';
 import { FocusTitle, GraphAndPanel, GraphHeader } from './LevelGraph.tsx';
-import { areaRead, AT_MAP, baseName, conceptRead, currentAddress, followed, type GraphAddress, type GraphPath, LINK, pathHref, placeHref, plural } from './navigation.tsx';
-import type { AreaData, AreaLink, ConceptData, ConceptStep } from './types.ts';
+import { areaRead, AT_MAP, conceptRead, currentAddress, type GraphAddress, type GraphPath, LINK, pathHref, placeHref, plural } from './navigation.tsx';
+import { stepBoxKinds, StepBoxes } from './StepBoxes.tsx';
+import type { AreaData, AreaLink, ConceptData } from './types.ts';
 
 type Side = 'usedBy' | 'uses';
 type Pointed = { side: Side; area: string | null };
@@ -31,13 +33,12 @@ export function AreaLevel({ data, at = currentAddress() }: { data: AreaData; at?
   const columns = insideColumns(data, at.open, reads);
   const path: GraphPath = { ...AT_MAP, area: data.name, open: at.open };
   const stage = JSON.stringify([repo, data.name]);
+  const choices = useColumnChoices(stage);
   return (
     <section aria-label={`What is around and inside ${data.name}`} className={GRAPH_CARD}>
-      <GraphHeader>
-        Above and below are other areas: those that use this one, and those it uses. <span className="hidden sm:inline">To the right</span><span className="sm:hidden">Under them</span> are its concepts, what the code does: open one to see its functions.
-      </GraphHeader>
+      <GraphHeader drawn={[...neighbourKinds(data), ...columns.flatMap((column) => kindsIn(column, choices.choiceOf(columnKey(column))))]} />
       <GraphAndPanel panelLabel="Area details" panel={<InsidePanel columns={columns} path={path} />}>
-        <AreaStage key={stage} stage={stage} data={data} columns={columns} path={path} />
+        <AreaStage key={stage} choices={choices} data={data} columns={columns} path={path} />
       </GraphAndPanel>
     </section>
   );
@@ -47,35 +48,45 @@ export function AreaLevel({ data, at = currentAddress() }: { data: AreaData; at?
 const CHOICES_LEFT = new Map<string, Readonly<Record<string, ColumnChoice>>>();
 
 function useColumnChoices(stage: string) {
-  const [choices, setChoices] = useState(CHOICES_LEFT.get(stage) ?? {});
+  const [, redraw] = useReducer((times: number) => times + 1, 0);
+  const choices = CHOICES_LEFT.get(stage) ?? {};
   const choiceOf = (column: string) => choices[column] ?? FIRST_CHOICE;
   const choose = (column: string, choice: ColumnChoice) => {
-    const next = { ...choices, [column]: choice };
-    CHOICES_LEFT.set(stage, next);
-    setChoices(next);
+    CHOICES_LEFT.set(stage, { ...choices, [column]: choice });
+    redraw();
   };
   return { choiceOf, choose };
+}
+
+const columnKey = ({ open }: InsideColumn) => JSON.stringify(open);
+
+/** The kinds the boxes above and below the area's card draw beside the areas, for the legend. */
+const neighbourKinds = ({ usedBy, uses }: AreaData): Kind[] => ([...usedBy, ...uses].some(({ area }) => area === null) ? [NO_AREA_KIND] : []);
+
+/** The kinds a column's boxes draw beside the areas, for the legend. */
+function kindsIn(column: InsideColumn, choice: ColumnChoice): Kind[] {
+  if (column.state === 'concept') return stepBoxKinds(column.data.steps);
+  return column.state === 'area' ? listed(column, choice).groups.map(({ kind }) => CONCEPT_KINDS[kind]) : [];
 }
 
 const NO_GROUPS = { openAt: -1, headings: 0, headingsToOpen: 0 };
 
 function sizeOf(column: InsideColumn, choice: ColumnChoice, rem: number): ColumnSize {
-  if (column.state === 'concept') return { rows: column.data.steps.length, atMost: column.data.steps.length, ...NO_GROUPS, head: CONNECTIONS_H };
+  if (column.state === 'concept') return { boxes: holdersOf(column.data.steps).map(({ steps }) => steps.length) };
   if (column.state !== 'area') return { rows: 1, atMost: 1, ...NO_GROUPS, head: 0 };
   const { rows, groups, left, hasFilter } = listed(column, choice);
   const isOpen = (box: InsideBox) => boxKey(box) === column.openKey;
   return { rows: rows.length + (left > 0 ? 1 : 0), atMost: column.boxes.length, openAt: rows.findIndex(isOpen), head: hasFilter ? searchHeight(rem) : 0, headings: groups.length, headingsToOpen: groups.findIndex(({ boxes }) => boxes.some(isOpen)) + 1 };
 }
 
-function AreaStage({ stage, data, columns, path }: { stage: string; data: AreaData; columns: readonly InsideColumn[]; path: GraphPath }) {
+function AreaStage({ choices: { choiceOf, choose }, data, columns, path }: { choices: ReturnType<typeof useColumnChoices>; data: AreaData; columns: readonly InsideColumn[]; path: GraphPath }) {
   const { name, purpose, usedBy, uses } = data;
   const [pointed, setPointed] = useState<Pointed | null>(null);
-  const { choiceOf, choose } = useColumnChoices(stage);
   const rem = useRem();
   const arrow = useId().replace(/\W/g, '');
   const newest = useRef<HTMLElement>(null);
 
-  const keys = columns.map(({ open }) => JSON.stringify(open));
+  const keys = columns.map(columnKey);
   const layout = areaLayout(usedBy.length, uses.length, columns.map((column, i) => sizeOf(column, choiceOf(keys[i]!), rem)));
 
   const last = `${keys.at(-1)}:${columns.at(-1)!.state}`;
@@ -103,7 +114,7 @@ function AreaStage({ stage, data, columns, path }: { stage: string; data: AreaDa
       </svg>
       <Neighbours side="usedBy" area={name} links={usedBy} x={layout.x} y={layout.usedByY} isPointed={isPointed} onPoint={setPointed} />
       <div data-focus className={`sm:h-(--h) ${FOCUS_CARD} ${PLACED}`} style={{ ...placed(layout.x, layout.cardY, BLOCK_W), '--h': `${CARD_H}px` } as CSSProperties}>
-        <FocusTitle kind={<><StackIcon size={10} aria-hidden="true" />Area</>} name={name} />
+        <FocusTitle kind={<><AREA_KIND.icon size={10} aria-hidden="true" />{AREA_KIND.word}</>} name={name} />
         <div className="line-clamp-3 text-xs">{purpose}</div>
         <div data-stats className={`mt-auto flex flex-wrap gap-x-3 text-[11px] tabular-nums ${MUTED}`}>
           <span>{plural(data.files.length, 'file')}</span>
@@ -116,12 +127,12 @@ function AreaStage({ stage, data, columns, path }: { stage: string; data: AreaDa
         const key = keys[i]!;
         const at = { ...path, open: column.open };
         return (
-          <section key={key} ref={i === columns.length - 1 ? newest : undefined} data-column={i} aria-label={column.title} className={`scroll-mb-24 scroll-m-3 ${GROUP_BOX} ${PLACED}`} style={{ ...placed(x, y, COLUMN_W), padding: `0 ${CPAD}px ${CPAD}px` }}>
+          <section key={key} ref={i === columns.length - 1 ? newest : undefined} data-column={i} aria-label={column.title} className={`scroll-mb-24 scroll-m-3 ${column.state === 'concept' ? '' : GROUP_BOX} ${PLACED}`} style={{ ...placed(x, y, COLUMN_W), padding: column.state === 'concept' ? 0 : `0 ${CPAD}px ${CPAD}px` }}>
             <Heading icon={ArrowRightIcon} text={column.title} count={holdingOf(column)} />
             {column.state === 'area' ? (
               <AreaBoxes column={column} choice={choiceOf(key)} onChoose={(choice) => choose(key, choice)} linked={i > 0 ? null : linked} path={at} />
             ) : column.state === 'concept' ? (
-              <StepBoxes title={column.title} data={column.data} path={at} />
+              <StepBoxes label={column.title} data={column.data} path={at} />
             ) : (
               <ColumnNote column={column} />
             )}
@@ -218,45 +229,6 @@ function Coverage({ data: { files, concepts }, isAlone }: { data: AreaData; isAl
   );
 }
 
-function StepBoxes({ title, data: { name, kind, steps }, path }: { title: string; data: ConceptData; path: GraphPath }) {
-  return (
-    <>
-      <div className="text-xs" style={{ height: CONNECTIONS_H }}><ConnectionsLink concept={name} path={path} /></div>
-      <BoxList label={title}>
-        {steps.map((step, i) => <li key={`${i}:${step.path}#${step.qualifiedName}`}><StepBox step={step} number={kind === 'flow' ? i + 1 : null} path={path} /></li>)}
-      </BoxList>
-    </>
-  );
-}
-
-const FILE_KIND = { icon: FileCodeIcon, word: 'File' };
-const GONE_KIND = { icon: CodeIcon, word: 'Code' };
-const SYMBOL_KINDS: Readonly<Record<string, { icon: Icon; word: string }>> = {
-  function: { icon: CodeIcon, word: 'Function' },
-  method: { icon: CodeSquareIcon, word: 'Method' },
-  type: { icon: TypographyIcon, word: 'Type' },
-  global_variable: { icon: NumberIcon, word: 'Variable' },
-};
-const symbolKind = (kind: string) => SYMBOL_KINDS[kind] ?? { icon: CodeIcon, word: `${kind[0]!.toUpperCase()}${kind.slice(1).replaceAll('_', ' ')}` };
-
-/** One step: a function, a variable or a whole file, which opens as a level of its own; code that is gone opens nothing. */
-function StepBox({ step: { path: file, qualifiedName, present, kind }, number, path }: { step: ConceptStep; number: number | null; path: GraphPath }) {
-  const isFile = qualifiedName === '';
-  const { icon, word } = isFile ? FILE_KIND : kind === null ? GONE_KIND : symbolKind(kind);
-  const title = `${word}: ${isFile ? file : `${qualifiedName} in ${file}`}`;
-  const lines = (
-    <>
-      {number !== null && <span className={`w-4 shrink-0 text-right text-[11px] tabular-nums ${MUTED}`}>{number}</span>}
-      <BoxLines icon={icon} name={isFile ? baseName(file) : qualifiedName} note={isFile ? word : `${word} · ${baseName(file)}`}>{!present && <Badge value="code_gone" />}</BoxLines>
-    </>
-  );
-  return present ? (
-    <a href={pathHref(followed(path, isFile ? { file } : { file, fn: qualifiedName }))} data-box="step" title={title} className={NODE_BOX} style={{ height: BOX_H }}>{lines}</a>
-  ) : (
-    <div data-box="step" title={title} className={NODE_BOX_STILL} style={{ height: BOX_H }}>{lines}</div>
-  );
-}
-
 function Heading({ icon: HeadingIcon, text, count }: { icon: Icon; text: string; count: string }) {
   return (
     <h3 title={count === '' ? text : `${text}: ${count}`} className={`m-0 flex items-center gap-1 text-[11px] font-normal ${MUTED}`} style={{ height: CHEAD }}>
@@ -288,12 +260,12 @@ function Neighbours({ side, area: name, links, x, y, isPointed, onPoint }: { sid
       {links.length === 0 ? <p className={`m-0 text-xs ${FAINT}`}>{none}</p> : <ul className="m-0 grid list-none grid-cols-1 p-0 sm:grid-cols-2" style={{ gap: BOX_GAP }}>
         {links.map(({ area, calls, imports }) => {
           const counts = countsOf([[calls, 'call'], [imports, 'import']]);
-          const lines = <BoxLines icon={area === null ? CircleSlashIcon : StackIcon} name={area ?? 'Files in no area'} note={counts} />;
+          const lines = <BoxLines icon={(area === null ? NO_AREA_KIND : AREA_KIND).icon} name={area ?? NO_AREA_KIND.word} note={counts} />;
           const point = () => onPoint({ side, area });
           return (
             <li key={area ?? ''} className="min-w-0" onMouseEnter={point} onMouseLeave={() => onPoint(null)} onFocus={point} onBlur={() => onPoint(null)}>
               {area === null ? (
-                <div title={`Files in no area: ${counts}`} className={NODE_BOX_STILL} style={{ height: BOX_H }}>{lines}</div>
+                <div title={`${NO_AREA_KIND.word}: ${counts}`} className={NODE_BOX_STILL} style={{ height: BOX_H }}>{lines}</div>
               ) : (
                 <a href={pathHref({ ...AT_MAP, area })} title={`${side === 'uses' ? `${name} uses ${area}` : `${area} uses ${name}`}: ${counts}`} className={`${NODE_BOX} ${isPointed(side, area) ? ACCENT_BORDER : ''}`} style={{ height: BOX_H }}>{lines}</a>
               )}
@@ -305,10 +277,12 @@ function Neighbours({ side, area: name, links, x, y, isPointed, onPoint }: { sid
   );
 }
 
-function BoxLines({ icon: BoxIcon, name, note, children }: { icon: Icon; name: string; note: string; children?: ReactNode }) {
+/** `kind` is the word for the icon, for a screen reader. */
+function BoxLines({ icon: BoxIcon, kind, name, note, children }: { icon: Icon; kind?: string; name: string; note: string; children?: ReactNode }) {
   return (
     <>
       <BoxIcon size={14} aria-hidden="true" className={`shrink-0 ${MUTED}`} />
+      {kind !== undefined && <span className="sr-only">{`${kind}: `}</span>}
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate text-xs text-fg">{name}</span>
         <span className={`block truncate text-[11px] tabular-nums ${MUTED}`}>{note}</span>
@@ -320,7 +294,7 @@ function BoxLines({ icon: BoxIcon, name, note, children }: { icon: Icon; name: s
 
 /** A smaller area or a concept, which opens and closes its column. */
 function InsideBoxLink({ box, isOpen, path, mark }: { box: InsideBox; isOpen: boolean; path: GraphPath; mark: 'linked' | 'apart' | null }) {
-  const { icon: BoxIcon, word } = box.kind === 'area' ? { icon: StackIcon, word: 'Area' } : CONCEPT_KINDS[box.concept];
+  const { icon: BoxIcon, word } = box.kind === 'area' ? AREA_KIND : CONCEPT_KINDS[box.concept];
   const { kind, name } = box;
   const state = (
     <>
@@ -338,7 +312,7 @@ function InsideBoxLink({ box, isOpen, path, mark }: { box: InsideBox; isOpen: bo
       style={{ height: BOX_H }}
     >
       {box.kind === 'area' ? (
-        <BoxLines icon={BoxIcon} name={name} note={`${word} · ${plural(box.concepts, 'concept')}`}><span className="flex shrink-0 gap-1.5 text-[11px]">{state}</span></BoxLines>
+        <BoxLines kind={word} icon={BoxIcon} name={name} note={plural(box.concepts, 'concept')}><span className="flex shrink-0 gap-1.5 text-[11px]">{state}</span></BoxLines>
       ) : (
         <>
           <BoxIcon size={14} aria-hidden="true" className={`shrink-0 ${MUTED}`} />

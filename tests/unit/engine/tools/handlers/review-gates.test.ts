@@ -245,9 +245,9 @@ describe("the reviewer wrote none of the branch's tasks", () => {
   test("a reviewer acting in the session a worker ran one of the branch's tasks in is refused", async () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
     const worker = sessionActor("host-w", "worker", "worker");
-    const started = startTask(["a.txt"], { feature: FEATURE });
+    const started = startTask(["a.ts"], { feature: FEATURE });
     store.appendRun(worker, { role: "worker", taskId: started.id });
-    commitFile(started.worktree, "a.txt");
+    commitFile(started.worktree, "a.ts");
     await taskClose(store, worker, allDone(store, started.id), context());
     const sameSession: AgentActor = { ...worker, role: "reviewer" };
     const error = await asyncRefusal(() => passFeature(tip(), sameSession));
@@ -259,8 +259,8 @@ describe("the reviewer wrote none of the branch's tasks", () => {
   test("a reviewer acting in the session a task was made in is refused", async () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
     const maker = sessionActor("host-m", "reviewer", "planner");
-    const started = taskStart(store, maker, { issue_id: issueId, kind: "code", intent: "Change a.txt", files: ["a.txt"], criteria: ["SC1"], feature: FEATURE }, context());
-    commitFile(started.worktree, "a.txt");
+    const started = taskStart(store, maker, { issue_id: issueId, kind: "code", intent: "Change a.ts", files: ["a.ts"], criteria: ["SC1"], feature: FEATURE }, context());
+    commitFile(started.worktree, "a.ts");
     await taskClose(store, WORKER, allDone(store, started.id), context());
     const error = await asyncRefusal(() => passFeature(tip(), { ...maker, role: "reviewer" }));
     expect(error.message).toContain(started.id);
@@ -269,9 +269,9 @@ describe("the reviewer wrote none of the branch's tasks", () => {
   test("a reviewer in a session of its own is recorded", async () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
     const worker = sessionActor("host-w", "worker", "worker");
-    const started = startTask(["a.txt"], { feature: FEATURE });
+    const started = startTask(["a.ts"], { feature: FEATURE });
     store.appendRun(worker, { role: "worker", taskId: started.id });
-    commitFile(started.worktree, "a.txt");
+    commitFile(started.worktree, "a.ts");
     await taskClose(store, worker, allDone(store, started.id), context());
     expect((await passFeature(tip(), sessionActor("host-r", "reviewer", "reviewer"))).covered).toBe(true);
   });
@@ -279,10 +279,10 @@ describe("the reviewer wrote none of the branch's tasks", () => {
   test("subagents of one planner session cannot be told apart, so a reviewer subagent there is recorded", async () => {
     featureStart(store, HUMAN, { name: FEATURE }, context());
     const planner = sessionActor("host-p", "planner", "planner");
-    const started = taskStart(store, planner, { issue_id: issueId, kind: "code", intent: "Change a.txt", files: ["a.txt"], criteria: ["SC1"], feature: FEATURE }, context());
+    const started = taskStart(store, planner, { issue_id: issueId, kind: "code", intent: "Change a.ts", files: ["a.ts"], criteria: ["SC1"], feature: FEATURE }, context());
     const worker: AgentActor = { ...planner, role: "worker" };
     store.appendRun(worker, { role: "worker", taskId: started.id });
-    commitFile(started.worktree, "a.txt");
+    commitFile(started.worktree, "a.ts");
     await taskClose(store, worker, allDone(store, started.id), context());
     expect((await passFeature(tip(), { ...planner, role: "reviewer" })).covered).toBe(true);
   });
@@ -385,7 +385,7 @@ describe("a pass and a waiver run pr_tests on the tip, and on the base when that
   test("a fail verdict runs no suite", async () => {
     const { runs } = await featureWithResults({ greets: "passed" }, { greets: "failed" });
     store.appendRun(REVIEWER, { role: "reviewer" });
-    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"], checklist: reviewTicks(store, project, FEATURE, tip()) }, context());
+    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.ts:1 wrong"], checklist: reviewTicks(store, project, FEATURE, tip()) }, context());
     expect(runs()).toBe(0);
   });
 
@@ -457,7 +457,7 @@ describe("a pass and a waiver run pr_tests on the tip, and on the base when that
     await passFeature(tip());
     expect(state()).toBe("approved");
     store.appendRun(REVIEWER, { role: "reviewer" });
-    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"], checklist: reviewTicks(store, project, FEATURE, tip()) }, context());
+    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.ts:1 wrong"], checklist: reviewTicks(store, project, FEATURE, tip()) }, context());
     expect(state()).toBe("open");
   });
 
