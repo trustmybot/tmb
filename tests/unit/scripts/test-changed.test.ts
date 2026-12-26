@@ -119,6 +119,87 @@ describe("test:changed", () => {
     });
   });
 
+  describe("the tests that try every order of kept changes", () => {
+    const ORDERS = ["pending-changes-orders", "pending-posts-orders", "close-random-orders"];
+    const KEPT = "src/engine/tools/handlers/pending-changes.ts";
+    /** A syncer module with those three, one more test, a helper all use and one that only the first uses. */
+    function syncing(): void {
+      write("src/syncer/writer.ts", "export const writer = 1;\n");
+      write("src/engine/graph/find.ts", "export const find = 1;\n");
+      write(KEPT, "export const kept = 1;\n");
+      write("tests/lib/shared.ts", "export const shared = 1;\n");
+      write("tests/lib/own.ts", "export const own = 1;\n");
+      write("tests/unit/syncer/setup.ts", "export const setup = 1;\n");
+      const imports = `import { writer } from "../../../src/syncer/writer.ts";\nimport { shared } from "../../lib/shared.ts";\nimport { setup } from "./setup.ts";`;
+      for (const name of ORDERS) {
+        const isFirst = name === ORDERS[0];
+        stub(`tests/unit/syncer/${name}.test.ts`, name, `${imports}${isFirst ? `\nimport { own } from "../../lib/own.ts";` : ""}`, `writer; shared; setup;${isFirst ? " own;" : ""}`);
+      }
+      stub("tests/unit/syncer/sync.test.ts", "sync", imports, "writer; shared; setup;");
+      stub("tests/unit/engine/graph/find.test.ts", "find", `import { find } from "../../../../src/engine/graph/find.ts";`, "find;");
+      git(repo, "add", "-A");
+      git(repo, "commit", "-qm", "syncing");
+    }
+    /** What `change` runs of the working folder, and between two commits, which must be the same. */
+    function both(change: () => void): ReturnType<typeof changed> {
+      const working = changed(() => (syncing(), change()), "HEAD");
+      syncing();
+      change();
+      git(repo, "add", "-A");
+      git(repo, "commit", "-qm", "change");
+      const run = spawnSync(process.execPath, [SCRIPT, "HEAD~1", "HEAD"], { cwd: repo, encoding: "utf8", env: { ...process.env, TMB_TEST_PARALLEL: "2" } });
+      git(repo, "reset", "-q", "--hard", "base");
+      const output = run.stdout + run.stderr;
+      expect({ code: run.status, ran: [...output.matchAll(/^RAN (\S+)$/gm)].map((match) => match[1]!).sort() }).toEqual({ code: working.code, ran: working.ran });
+      expect(leftOut(output)).toEqual(leftOut(working.output));
+      return working;
+    }
+    /** The order tests each line that names some left out names. */
+    const leftOut = (output: string): string[][] => [...output.matchAll(/^test:changed: left out (.*): nothing changed/gm)].map(([, files]) => ORDERS.filter((name) => files!.includes(`/${name}.test.ts`)));
+
+    test.each<[string, string, string[]]>([
+      ["a source file of another module", "src/a/a.ts", ["a", "lint"]],
+      ["an engine file that keeps and sends no change", "src/engine/graph/find.ts", ["find", "lint"]],
+      ["a helper that other tests use too", "tests/lib/shared.ts", ["lint", "sync"]],
+      ["a setup file beside them that other tests use too", "tests/unit/syncer/setup.ts", ["lint", "sync"]],
+      ["another test of syncing", "tests/unit/syncer/sync.test.ts", ["lint", "sync"]],
+      ["a file any test can depend on", "package.json", [...EVERY_UNIT, "find", "sync"].sort()],
+    ])("are left out, in one line that names them, when only %s changed", (_what, file, ran) => {
+      const run = both(() => write(file, `${readFileSync(path.join(repo, file), "utf8")}\n`));
+      expect({ code: run.code, ran: run.ran, leftOut: leftOut(run.output) }).toEqual({ code: 0, ran, leftOut: [ORDERS] });
+    });
+
+    test.each([
+      ["a file of the syncer", "src/syncer/writer.ts", ["lint", "sync"]],
+      ["an engine file that keeps a change", KEPT, ["lint"]],
+    ])("all run, once each, when %s changed", (_what, file, others) => {
+      const run = both(() => write(file, `${readFileSync(path.join(repo, file), "utf8")}export const more = 1;\n`));
+      expect({ code: run.code, ran: run.ran, leftOut: leftOut(run.output) }).toEqual({ code: 0, ran: [...ORDERS, ...others].sort(), leftOut: [] });
+    });
+
+    test("all run when a file that keeps a change is deleted", () => {
+      const run = both(() => rmSync(path.join(repo, KEPT)));
+      expect(run.ran).toEqual(expect.arrayContaining(ORDERS));
+      expect(leftOut(run.output)).toEqual([]);
+    });
+
+    test.each([
+      ["itself", `tests/unit/syncer/${ORDERS[0]}.test.ts`],
+      ["a helper only it uses", "tests/lib/own.ts"],
+    ])("one runs alone when %s changed, and the other two are named", (_what, file) => {
+      const run = both(() => write(file, `${readFileSync(path.join(repo, file), "utf8")}\n`));
+      expect({ code: run.code, ran: run.ran, leftOut: leftOut(run.output) }).toEqual({ code: 0, ran: ["lint", ORDERS[0]!], leftOut: [ORDERS.slice(1)] });
+    });
+
+    test("and every file the script names for them are in this repo", () => {
+      const script = readFileSync(SCRIPT, "utf8");
+      const [, list] = /const KEEPS_OR_SENDS = ([\s\S]*?\n\));/.exec(script)!;
+      const named = [...list!.matchAll(/"([\w/-]+)\/\(\?:([\w|-]+)\)"/g)].flatMap(([, folder, names]) => names!.split("|").map((name) => `src/engine/${folder}/${name}.ts`));
+      expect(named.length).toBeGreaterThan(30);
+      expect([...named, ...ORDERS.map((name) => `tests/unit/syncer/${name}.test.ts`)].filter((file) => !existsSync(path.join(REPO_ROOT, file)))).toEqual([]);
+    });
+  });
+
   test("with no change, runs the lint tests only and says no unit test is selected", () => {
     const run = changed(() => {});
     expect(run.code).toBe(0);
