@@ -234,7 +234,7 @@ flowchart LR
 - **The endings.** `passed`, `failed`, `skipped`, `not_in_run`, or `not_known` when two tests of that name ended differently. `rest` is the ending most names share; the other names are listed under theirs.
 - **When nothing is known.** `no_result`: no result of that commit is kept, as when no review's tests ran there or a test newly failed. `no_names`: the names were not read, or there are none.
 - **Which results.** Any kept for that commit, also one made with a command the project no longer sets.
-- **How a name is matched.** The remote's log often names a test without its file. So a test matches when its kept name is the same or ends with the log's name after a ` > `.
+- **How a name is matched.** The remote's log often names a test without its file. So a test matches when its kept name is the same or ends with the log's name after a ` > `. A name of 300 characters, the most the record keeps, may be cut, so it also matches a longer name that goes on from there.
 - **What it does not say.** Whether a task's own checks ran the test: the record holds their commands, not the tests in them.
 
 - **Example.** Three tests fail on the remote. Two passed in the review's tests and one was not in them: `{"rest": "passed", "not_in_run": ["cart > pays"]}`.
@@ -243,13 +243,21 @@ flowchart LR
 
 **Once the fix of a failed check is started, the planner settles why it was not caught before the push, and records the answer as a note on the issue the fix serves.**
 
+The cheapest answer comes first, as most failures have no kept result:
+
+1. What only the remote can run is settled by its link, whatever `reviewTests` says of it.
+2. Then counts what the fix's worker found when it reproduced the failure, or how the failed test ended in [`reviewTests`](#what-the-reviews-tests-said-of-a-failure).
+3. `no_result`, `no_names` and `not_known` settle nothing. Only then is the failed test run at that commit, in the fix task's worktree. With no names, the failure's link says what failed.
+
 | What the failure was | What changes |
 |---|---|
-| It can run locally and did not | A quick check, one of seconds, joins the project's [`checks`](CONFIG.md#checks). A slower one is proposed for [`pr_tests`](CONFIG.md#pr_tests), which takes the user's yes |
-| It passed locally, or passes when the same commit runs again: a flaky test, or a difference between the machines | It gets a fix task of its own, and no new check |
 | Only the remote can run it: another system, a secret, a code scan | Nothing |
+| It can run locally and did not: `not_in_run`, or a check nobody runs here | A quick check, one of seconds, joins the project's [`checks`](CONFIG.md#checks). A slower one is proposed for [`pr_tests`](CONFIG.md#pr_tests), which takes the user's yes |
+| `skipped`: something here kept it from running | Find out what, then as the row above |
+| `failed`: the review's tests saw it fail and let it pass, as it fails or is skipped on the base too | The base is broken, so its fix goes first, and no new check |
+| It passed locally (`passed`), or passes when the same commit runs again: a flaky test, or a difference between the machines | It gets a fix task of its own, and no new check |
 
-- **When it comes back.** The planner's line on a failed check says so, with on how many other pull requests of the repo the same check failed with a failure in common ([repeats](#how-a-failed-check-ended)). The check's name alone in common is none. After such a note it means the lesson did not hold, so the planner says so and settles it again.
+- **When it comes back.** The planner's line on a failed check says so, with on how many other pull requests of the repo the same check failed with a failure in common ([repeats](#how-a-failed-check-ended)). The check's name alone in common is none. After such a note it means the lesson did not hold, so the planner says so and settles it again. A code scan's failure is named by the title of its rule, so there it means only that the rule was broken again, at this place or another.
 - **tmb changes no setting by itself.** It gives the facts; the planner and the user decide.
 
 ### A failed check leads to the work it may come from

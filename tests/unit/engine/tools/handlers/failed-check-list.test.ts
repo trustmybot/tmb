@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { keepOutcomes, type TestOutcomes } from "../../../../../src/engine/gates/pr-tests.ts";
-import { type Actor, pageFailedCheckWork, type PassesAround, type Store } from "../../../../../src/engine/record/index.ts";
+import { type Actor, FAILURE_NAME_CHARS_MAX, pageFailedCheckWork, type PassesAround, type Store } from "../../../../../src/engine/record/index.ts";
 import { type FailedCheckList, HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { TaskHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
@@ -461,6 +461,26 @@ describe("how the review's tests ended for what failed", () => {
     failing(["cart > adds two"]);
     kept({ "x.test > cart > adds\n  two": "passed" });
     expect(ended()).toEqual({ rest: "passed" });
+  });
+
+  test("a name the syncer cut shows the ending of the test that starts with it, one exactly at the cut too; two tests of one start that ended differently are not known", () => {
+    const long = (start: string, length: number) => `cart > ${start} `.padEnd(length, "é");
+    const cut = (name: string) => Array.from(name).slice(0, FAILURE_NAME_CHARS_MAX).join("");
+    const over = long("over", FAILURE_NAME_CHARS_MAX + 50);
+    const exact = long("exact", FAILURE_NAME_CHARS_MAX);
+    const twins = long("twins", FAILURE_NAME_CHARS_MAX);
+    const inside = long("inside", FAILURE_NAME_CHARS_MAX + 1);
+    const short = long("short", FAILURE_NAME_CHARS_MAX - 1);
+    failing([cut(over), exact, cut(twins), cut(inside), short]);
+    kept({
+      [`a.test > ${over}`]: "passed",
+      [`a.test > ${exact}`]: "failed",
+      [`a.test > ${twins} one`]: "passed",
+      [`a.test > ${twins} two`]: "failed",
+      [`a.test > my${inside}`]: "passed", // Its start is inside a longer name, at no " > ".
+      [`${short}é`]: "passed", // A name under the cut is whole.
+    });
+    expect(ended()).toEqual({ rest: "not_in_run", passed: [cut(over)], failed: [exact], not_known: [twins] });
   });
 
   test("says when no result of that commit is kept, another's counting for nothing, and when no names were read or there are none", () => {

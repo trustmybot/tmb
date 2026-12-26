@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { FAILURE_NAME_CHARS_MAX } from "../record/index.ts";
 import type { TestSuite } from "../workspace/index.ts";
 import { runCheck } from "./checks.ts";
 import { markCompared, runOnce, uncomparedRun, writeWhole } from "./suite-runs.ts";
@@ -250,14 +251,17 @@ export type NamedOutcome = TestOutcome | "not_in_run" | "not_known";
 
 /**
  * How each of `names` ended in `results`. A name may lack what a report puts in front of it, such as the test's file, so
- * a test matches when its key is the name or ends with it after a " > ".
+ * a test matches when its key is the name or ends with it after a " > ". A name as long as the record keeps may be cut, so it
+ * matches a longer one that goes on from there too.
  */
 export function outcomesOfNames(results: readonly TestOutcomes[], names: readonly string[]): Map<string, NamedOutcome> {
   // A log's names come on one line, each run of white space as one space.
   const tests = results.flatMap((outcomes) => Object.entries(outcomes)).map(([key, outcome]) => [key.replace(/\s+/g, " ").trim(), outcome] as const);
   return new Map(
     names.map((name) => {
-      const found = new Set(tests.filter(([key]) => key === name || key.endsWith(` > ${name}`)).map(([, outcome]) => outcome));
+      const mayBeCut = Array.from(name).length >= FAILURE_NAME_CHARS_MAX;
+      const isNamed = (key: string) => (mayBeCut ? key.startsWith(name) || key.includes(` > ${name}`) : key === name || key.endsWith(` > ${name}`));
+      const found = new Set(tests.filter(([key]) => isNamed(key)).map(([, outcome]) => outcome));
       return [name, found.size > 1 ? "not_known" : ([...found][0] ?? "not_in_run")];
     }),
   );
