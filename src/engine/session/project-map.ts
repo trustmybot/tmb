@@ -12,7 +12,7 @@ export const BROKEN_CONCEPTS_MAX = 10;
 const PROJECT_MAP_DEPTH = 2;
 const MAP_SUMMARY_MAX = 120;
 /** A repo with no commit has no graph and takes no work until the user makes its first commit (trustmybot/tmb#464). */
-const NO_COMMIT_TEXT = "no commit yet; work starts after its first commit, which the user makes, and its code graph is built then";
+const NO_COMMIT_TEXT = "no commit yet; work starts after its first commit, which the user makes, and `tmb init` run again then builds its code graph";
 
 /** Text from the project's files on one line, so a path or summary cannot forge a heading of this context. */
 export const oneLineText = (text: string): string => text.replace(/[\s\p{Cc}]+/gu, " ").trim();

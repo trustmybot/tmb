@@ -15,6 +15,12 @@ export type Repo = { host: string; owner: string; name: string };
  */
 export const remoteName = (repo: Repo): string => `${repo.host}/${repo.owner}/${repo.name}`;
 
+/** The repository a remote's name, `host/owner/name`, stands for. */
+export function repoNamed(remote: string): Repo {
+  const [host = "", owner = "", name = ""] = remote.split("/");
+  return { host, owner, name };
+}
+
 /** GitHub itself, or a host of its cloud. Any other host is GitHub only if it answers like it. */
 export const isGithubHost = (host: string): boolean => /^(.+\.)?github\.com$|\.ghe\.com$/i.test(host);
 
@@ -58,6 +64,9 @@ export function sincePage(repo: Repo, list: ListName, since: string | null, open
 export const newestFirst = (list: ListName): boolean => list !== "milestones" && !RELEASE_LISTS.includes(list);
 
 export type ItemKind = "issue" | "pull_request" | "milestone" | "comment" | "review_comment";
+
+/** A repository's own address, which GitHub also answers under a name it had before. */
+export const repoPath = (repo: Repo): string => `repos/${repo.owner}/${repo.name}`;
 
 /** One item's own address: by its number, or for a comment by the number the remote gave it. */
 export function itemPath(repo: Repo, kind: ItemKind, number: number): string {

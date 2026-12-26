@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { fakeClaudeFolder } from "../../lib/fake-host.ts";
+import { buildGraphsAt } from "../../lib/first-graph.ts";
 
 setDefaultTimeout(30_000);
 
@@ -43,7 +44,12 @@ beforeEach(() => {
 afterEach(() => rmSync(scratch, { recursive: true, force: true }));
 
 const run = (dir: string, command: string, ...args: string[]) => spawnSync(command, args, { cwd: dir, env, encoding: "utf8" });
-const tmb = (dir: string, ...args: string[]) => run(dir, process.execPath, CLI, ...args);
+const tmb = (dir: string, ...args: string[]) => {
+  const result = run(dir, process.execPath, CLI, ...args);
+  // The graph is there for the test, and no build of init's outlives it.
+  if (args[0] === "init" && result.status === 0) buildGraphsAt(dir, env);
+  return result;
+};
 
 function repoAt(dir: string): string {
   mkdirSync(dir, { recursive: true });

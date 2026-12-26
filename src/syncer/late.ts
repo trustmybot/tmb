@@ -116,6 +116,9 @@ export function oweComments(store: Store, remote: string, folder: Folder, kept: 
   if (owed.length > 0) changeMissed(store, remote, (entries) => mergeWanted([...entries, ...owed]));
 }
 
+/** Keeps as owed what only the batched ask gives of an issue the record took from the answer to its post. */
+export const oweIssueDetails = (store: Store, remote: string, remoteId: string): void => changeMissed(store, remote, (entries) => mergeWanted([...entries, { kind: "issue", remoteId, close: false }]));
+
 /**
  * Runs `take`, which folds items the poll's read passed over, and keeps each one it made a row for as
  * owing its comments and its details, in the same transaction: the read skipped its comments as

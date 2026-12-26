@@ -343,13 +343,13 @@ flowchart TD
     S --> D["User reads the whole report and any matches"]
     D --> M{"One question: what to do with this report?"}
     M -- "add it to a match" --> J{"GitHub's CLI signed in?"}
-    J -- yes --> K["tmb comments on the match from the user's account"]
+    J -- yes --> K["tmb comments on the match from the account gh is signed in as"]
     J -- no --> L["The match opens; the user adds to it"]
     K --> I3["The record keeps the choice and the match's link"]
     L --> I3
     M -- "send nothing, or no clear answer" --> Z2["Nothing is sent"]
     M -- "send a new report" --> F{"GitHub's CLI signed in?"}
-    F -- yes --> G["tmb files the issue from the user's account"]
+    F -- yes --> G["tmb files the issue from the account gh is signed in as"]
     F -- no --> H["The bug form opens filled in; the user submits"]
     G --> I["The record keeps the report and its link"]
     H --> I2["The record keeps that a form was opened"]
@@ -358,7 +358,7 @@ flowchart TD
 | Rule | Detail |
 |---|---|
 | Who is offered a report | The feedback program is on by default on dev and rc. On stable tmb asks at the first run, and the question is settled only when the person answers. The setting belongs to the person: it is kept with the machine-wide state of each channel's program. |
-| Where a report goes | A public issue on the source repo, from the user's own GitHub account. |
+| Where a report goes | A public issue on the source repo, from the account `gh` is signed in as, or from the user's when they submit the bug form themselves. |
 | How the user is asked | The engine words one question: send a new report, add it to one of the matches that have a link, or send nothing. tmb recommends none of them. In a session it is the host's card, or numbered text where the host has none, never [a form](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way), which could cut the report; on a terminal `tmb feedback` prints the same text. |
 | What a report follows | The repo's bug form as it stands on the default branch, so the version, the labels and the questions are always current ([contributing](../contributing/README.md#issues)). |
 | What a report never holds | Source code, file contents, prompts, agent messages or environment variables. |

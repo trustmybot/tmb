@@ -937,7 +937,7 @@ const MERGED: MergedUnit[] = [
 ];
 
 /** What the Human asks for: the value typed, the one it was typed over, which the issue showed or a conflict did, and whether an older change was not over yet, which it takes the place of. */
-type Wanted = { typed: Parts; over: Parts; at: string; isInstead: boolean; /** The parts someone changed on GitHub after a send of it changed them, or where it takes back an older change of the Human's. */ takesBack: string[] };
+type Wanted = { typed: Parts; over: Parts; at: string; isInstead: boolean; /** The parts someone changed on GitHub after a send of it changed them, or where it takes back an older change of the Human's. */ takesBack: string[]; /** The parts in which the Human's whole text and GitHub's differed when they were first asked about it as a whole. */ askedWhole?: string[] };
 type MergeWorld = {
   now: number;
   github: { parts: Parts; updatedAt: number };
@@ -998,6 +998,7 @@ class MergePlay {
   async at(run: () => Promise<void>, after = STEP_MS): Promise<void> {
     this.tick(after);
     await run();
+    this.noteAskedWhole();
   }
 
   private tick(by = 1_000): number {
@@ -1037,10 +1038,11 @@ class MergePlay {
     if (wanted !== null) this.world.made = [...new Set([...made, ...this.differing(wanted.over, wanted.typed).filter((key) => github.parts[key] === wanted.typed[key])])].sort();
   }
 
-  /** Whether the Human changed a line of the body in the same block as this one: with no line between them that nobody changed. Git asks about such a block as one, and the Human's text stands in all of it. */
+  /** Whether the Human changed a line of the body, or was asked about it as part of their whole text, in the same block as this one: with no line between them that nobody changed. Git asks about such a block as one, and the Human's text stands in all of it. */
   private isInOwnBlock(key: string): boolean {
     if (this.unit.field === "labels") return false;
-    const { asked, touched } = this.world;
+    const { touched, wanted } = this.world;
+    const asked = [...this.world.asked, ...(wanted?.askedWhole ?? [])];
     const unchanged = Object.keys(this.unit.first).filter((each) => !asked.includes(each) && !touched.includes(each));
     const isApart = (one: string, other: string) => (one === APART) !== (other === APART) || unchanged.some((each) => (each > one && each < other) || (each > other && each < one));
     return asked.some((each) => !isApart(each, key));
@@ -1135,6 +1137,12 @@ class MergePlay {
     return this.store.pendingChanges.live(this.issueId);
   }
 
+  /** The two values the Human is asked to choose between; null where they are not asked. */
+  question(): { mine: Parts; theirs: Parts } | null {
+    const conflict = this.live().find(({ state }) => state === "conflict");
+    return conflict === undefined ? null : { mine: this.unit.read(conflict.value), theirs: this.unit.read(conflict.theirs!.value) };
+  }
+
   private async call(input: Record<string, unknown>, writer: RemoteIssueWriter): Promise<void> {
     try {
       await runTool("issue_update", this.store, HUMAN, { id: this.issueId, ...input }, { projectDir: dir, remoteIssues: writer });
@@ -1194,14 +1202,27 @@ class MergePlay {
     return this.unit.field === "body" && this.differing(kept, wanted!.typed).length === 0 && unheard.some(({ asked, replaced }) => !isHeld(asked) && !isHeld(replaced));
   }
 
-  /** What a conflict keeps as the Human's is their whole text (`isAskedWhole`), or holds each part someone set on GitHub that the Human did not change, but for one in a block the Human changed too. One that reads as an older edit of theirs cannot be told from it. */
+  /** Notes what the Human's whole text and GitHub's differ in when the Human is first asked about it so. */
+  private noteAskedWhole(): void {
+    const { github, wanted } = this.world;
+    const conflict = this.live().find(({ state }) => state === "conflict");
+    if (conflict === undefined || wanted === null || conflict.askedAt !== wanted.at || wanted.askedWhole !== undefined) return;
+    const kept = this.unit.read(conflict.value);
+    if (this.isAskedWhole(kept)) wanted.askedWhole = this.differing(github.parts, kept);
+  }
+
+  /**
+   * What a conflict keeps as the Human's holds each part someone set on GitHub that the Human did not change, but for one in a block the Human
+   * changed too. Where they were asked about their whole text (`isAskedWhole`), the parts that differed then count as changed by them, and
+   * what GitHub changes after that question is held as ever. One that reads as an older edit of theirs cannot be told from it.
+   */
   private judgeMine({ askedAt, value }: PendingChange): void {
     const { github, setBy, tried, wanted } = this.world;
     if (!this.isOwnLineTwice(value)) this.judgeLines(value, "the Human's version of a conflict");
     if (wanted === null || askedAt !== wanted.at) return;
     const kept = this.unit.read(value);
-    if (this.isAskedWhole(kept)) return;
-    const own = [...this.differing(wanted.over, wanted.typed), ...wanted.takesBack];
+    this.noteAskedWhole();
+    const own = [...this.differing(wanted.over, wanted.typed), ...wanted.takesBack, ...(wanted.askedWhole ?? [])];
     for (const key of this.differing(github.parts, kept)) {
       if (setBy[key] === "other" && !own.includes(key) && !this.isInOwnBlock(key) && !tried[key]?.includes(github.parts[key] ?? "off")) this.wrong.push(`${key} is ${kept[key] ?? "off"} in the Human's version of a conflict, and someone set it to ${github.parts[key] ?? "off"}`);
     }
@@ -1332,6 +1353,28 @@ test.each(MERGED)("in every short order of changes to its $field by both sides, 
     setSystemTime();
   }
 }, 120_000);
+
+/** After a send of the Human's that got no answer and somebody's change, an edit is asked about as a whole. Then GitHub changes again. */
+const ASKED_WHOLE = ["the Human sets 7 off (answer lost)", "someone sets 3 two of theirs on GitHub", "the Human sets 7 four of mine (well)"];
+test.each<{ name: string; order: string[]; mine: Parts }>([
+  { name: "a line apart", order: [...ASKED_WHOLE, "someone sets 9 end of theirs on GitHub"], mine: { 1: "one", 3: "two", 5: "three", 7: "four of mine", [APART]: "end of theirs" } },
+  { name: "a line beside one that differs, and one apart", order: [...ASKED_WHOLE.slice(0, 2), "the Human sets 7 off (well)", "someone sets 4 added & 8 added on GitHub"], mine: { 1: "one", 3: "two", 5: "three", 8: "added", [APART]: "end" } },
+  { name: "a line apart, after the Human asks again for what the lost send asked (trustmybot/tmb#1209)", order: [...ASKED_WHOLE.slice(0, 2), "the Human sets 7 off (well)", "someone sets 9 end of theirs on GitHub"], mine: { 1: "one", 3: "two", 5: "three", [APART]: "end of theirs" } },
+  { name: "a line apart, after an edit made out of reach", order: [...ASKED_WHOLE, "the Human sets 7 off (out of reach)", "someone sets 9 end of theirs on GitHub"], mine: { 1: "one", 3: "two", 5: "three", [APART]: "end of theirs" } },
+])("a body asked about as a whole takes in what GitHub changes after the question, and nothing is sent: $name", async ({ order, mine }) => {
+  try {
+    const play = new MergePlay(openedStore(), MERGED.find(({ field }) => field === "body")!);
+    await play.begin();
+    for (const name of order) await play.at(play.events().find((event) => event.name === name)!.run);
+    const { github } = structuredClone(play.world);
+    await play.judgeRest();
+    expect(play.wrong).toEqual([]);
+    expect(play.question()).toEqual({ mine, theirs: github.parts });
+    expect(play.world.github).toEqual(github);
+  } finally {
+    setSystemTime();
+  }
+});
 
 // --- a body that settles the outcomes, beside a state with its status ---------------------------
 

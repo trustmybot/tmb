@@ -11,6 +11,7 @@ import type { Store } from "../../../../src/engine/record/index.ts";
 import { runTool } from "../../../../src/engine/tools/handlers/index.ts";
 import { layerGaps, projectGapLines } from "../../../../src/engine/workspace/index.ts";
 import { openView } from "../../../../src/engine/workspace/fresh.ts";
+import { buildFirstGraph } from "../../../lib/first-graph.ts";
 import { restoreEnv } from "../../../lib/env.ts";
 import { git } from "../../../lib/git.ts";
 import { machineWithoutTools, MOSTLY_RUST } from "../../../lib/no-tools.ts";
@@ -45,7 +46,7 @@ afterEach(() => {
 });
 
 const sessionStart = () => handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
-const index = async () => (await openView(project, store)).db.close();
+const index = () => buildFirstGraph(project, store);
 
 /** Sets the base layer's note to the parts given, as a build writes it. */
 function setNote(...parts: string[]): void {
@@ -70,6 +71,7 @@ const GO_NOTE = "go: Go's type checker (go/types) cannot run (the `go` command i
 
 describe("a language whose tool is missing", () => {
   test("a graph answer warns, naming repo, language, file count and fix; a small language is left out of it and of the note", async () => {
+    await index();
     const view = await openView(project, store);
     view.db.close();
     const { warning, resolution } = view.freshness;
@@ -81,6 +83,7 @@ describe("a language whose tool is missing", () => {
   });
 
   test("each code graph lookup tool answers with the warning first", async () => {
+    await index();
     for (const [name, input] of [["code_graph_find", { query: "part1" }], ["code_graph_concept_list", {}], ["code_graph_area_list", {}]] as const) {
       const answer = (await runTool(name, store, HUMAN, input, { projectDir: project })) as { freshness: { warning: string | null } };
       expect(Object.keys(answer)[0]).toBe("freshness");
