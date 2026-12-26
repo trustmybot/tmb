@@ -154,7 +154,7 @@ Each repo's policy is set by the planner, or in `.tmb/config.toml` under `repos`
 When a planner's session starts and the base branch or the checks is empty, the session start lists them with what tmb found, and the planner fills them before other work, following its onboarding skill ([2_ONBOARD.md](../flows/2_ONBOARD.md)):
 
 - **It applies the base branch and the checks it recommends** and shows them. It tells you it changes a value when you ask, and that `.tmb/config.toml` holds them all. In an unattended run it names each value it applied.
-- **It asks you the account, issue sync, under participating whose mentions count, the issue lists, each role's model and how each host is billed** on cards, with the host's question tool (AskUserQuestion in Claude Code).
+- **It asks you the account, issue sync, under participating whose mentions count, the issue lists, each role's model and how each host is billed** on cards, with the host's question tool: AskUserQuestion in Claude Code, `ask_question` in Antigravity, whose layout is not yet seen in a real session. Codex, or a session whose tool is missing, refused or cancelled, gets them as numbered text.
 
 | Tool | Does |
 |---|---|

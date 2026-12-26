@@ -261,7 +261,7 @@ Every card follows these rules (trustmybot/tmb#441, shortened by the user's deci
 
 `settings_answer` takes each answer under its question's text or its stable id, such as `issue_sync` or `role_model:worker`, so an answer still matches when a card's text changes.
 
-**Where the host has no question UI, the same questions come as one text the engine words, with each option numbered.** So does a call of `settings_questions` with `as_text`, for a session whose question tool is missing or refused. The planner shows the text as it is, and the user answers with a number, a label or typed text.
+**Claude Code and Antigravity have a question UI that tmb lays the cards out for ([ADAPTERS.md](../architecture/ADAPTERS.md#questions-reach-the-user-the-hosts-way)); Antigravity's is not yet seen in a real session. On a host with none, such as Codex, the same questions come as one text the engine words, with each option numbered.** So does a call of `settings_questions` with `as_text`, for a session whose question tool is missing, refused or cancelled. The planner shows the text as it is, and the user answers with a number, a label or typed text.
 
 - **Example.** The text reads "1. All activity", and the user answers 1. `settings_answer` stores what the card's first option stores.
 - **Edge case.** The session restarted between the text and the answer. A number is then refused, as tmb no longer knows which option it stood for, and so is a number given to a card. The planner takes the option's label or asks again with `as_text` ([the rule](../architecture/COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none)).
