@@ -279,10 +279,11 @@ const WHY: Record<OwedReason, string> = { mentioned: "a comment mentions the acc
  * One taken owes its comments and its details, as any item taken after its comments were read. A
  * failed ask stays kept, behind the others; one that asks for a wait ends the asking and keeps the wait.
  * With `only`, it asks for those items instead, and keeps one only when its ask failed, for the next poll.
+ * Returns whether the remote answered each ask.
  */
-export async function takeOwedItems({ store, remote, repo, ask, folder, clock }: Late, only?: readonly OwedItem[]): Promise<void> {
+export async function takeOwedItems({ store, remote, repo, ask, folder, clock }: Late, only?: readonly OwedItem[]): Promise<boolean> {
   const row = rowOf(store, remote, MENTIONS_ROW);
-  if (row !== undefined && isWaiting(row, clock)) return;
+  if (row !== undefined && isWaiting(row, clock)) return false;
   let failed = false;
   for (const entry of mergeOwed(only ?? owedOf(row)).slice(0, MENTION_TAKES_MAX)) {
     const { kind, number, reasons } = entry;
@@ -297,7 +298,7 @@ export async function takeOwedItems({ store, remote, repo, ask, folder, clock }:
       failed = true;
       const why = reasons.length === 0 ? "a comment that may wake a session is on" : reasons.map((reason) => WHY[reason]).join(" and ");
       changeOwed(store, remote, (entries) => [...drop(entries), entry], { lastError: `${read.cannot}: the ${kind === "issue" ? "issue" : "pull request"} ${number} ${why}: ${read.why}`.slice(0, 1000), waitUntil: read.waitUntil });
-      if (read.waitUntil !== null) return;
+      if (read.waitUntil !== null) return false;
       continue;
     }
     const item = read.gone ? null : (read.item as RemoteIssue | RemotePullRequest);
@@ -310,7 +311,9 @@ export async function takeOwedItems({ store, remote, repo, ask, folder, clock }:
     changeOwed(store, remote, drop);
   }
   // A good round clears what an earlier one's refusal left on the row.
-  if (only === undefined && row !== undefined && !failed && (row.lastError !== null || row.waitUntil !== null)) changeOwed(store, remote, (entries) => entries, { lastError: null, waitUntil: null });
+  const roundDone = only === undefined || owedOf(rowOf(store, remote, MENTIONS_ROW)).length === 0;
+  if (roundDone && row !== undefined && !failed && (row.lastError !== null || row.waitUntil !== null)) changeOwed(store, remote, (entries) => entries, { lastError: null, waitUntil: null });
+  return !failed;
 }
 
 /** A login whose reviewed pull requests are still to search for: those changed since `from`, or all when it is null. `refused` is why the remote refused the search for good, as for a login it does not know: it is not made again until `oweReviewSearch` drops it. `created` is the reader's SearchPlace's; `Noted` goes with what it finds. */

@@ -109,7 +109,7 @@ export type SyncOptions = {
   /** Who holds the claim while the poll runs. */
   by?: string;
   /**
-   * The comments, by remote id, whose item was asked for so that they can wake a session; the caller keeps it. With it, a read of some
+   * The comments, by remote id, whose item the remote was asked for, and answered, so that they can wake a session; the caller keeps it. With it, a read of some
    * lists asks once for the item the record lacks of each comment that may wake one, and for no other. Without it, for none.
    */
   askedToWake?: Set<string>;
@@ -545,11 +545,15 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       // The comment itself comes with the next read, as its list keeps its place.
       const mayWake = commentMayWake(settings, clock());
       const asked = options.askedToWake;
+      const failed = new Set<string>();
       for (const { comment, owed } of asked === undefined ? [] : folder.skipped) {
         if (asked!.has(comment.remoteId) || !mayWake(comment, isMention(comment, loginsOf(settings.account)))) continue;
+        const item = `${comment.on.kind} ${comment.on.number}`;
+        if (failed.has(item)) continue;
         if (waiting()) break;
-        asked!.add(comment.remoteId);
-        await takeOwedItems({ store, remote, repo, ask, folder, clock }, owed);
+        // A failed ask is made again by the next read.
+        if (await takeOwedItems({ store, remote, repo, ask, folder, clock }, owed)) asked!.add(comment.remoteId);
+        else failed.add(item);
       }
     } finally {
       giveBack();

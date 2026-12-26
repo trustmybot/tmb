@@ -1167,7 +1167,7 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
       await listener.run;
     });
 
-    for (const [what, answer] of [["on an issue the settings leave out", () => jsonAnswer(issue(77, 0, "closed"))], ["whose issue cannot be read", { sent: true, status: 500, headers: {}, body: "{}" }]] as [string, Recording][]) {
+    for (const [what, answer] of [["on an issue the settings leave out", () => jsonAnswer(issue(77, 0, "closed"))], ["whose issue is gone", { sent: true, status: 404, headers: {}, body: "{}" }]] as [string, Recording][]) {
       test(`a listed login's comment ${what} costs one item request in all`, async () => {
         const listener = await real([["issues/77", answer]]);
         listener.feed.push(listed(71, 77, MINUTE));
@@ -1179,6 +1179,30 @@ describe("runListener wakes the sessions a listed login's comment is for (trustm
         await listener.run;
       });
     }
+
+    test("a failed ask is made again at the next read, and the session is woken", async () => {
+      const answers = [{ sent: true, status: 502, headers: {}, body: "{}" } as Answer, jsonAnswer(issue(77, 0))];
+      const listener = await real([["issues/77", () => (answers.length > 1 ? answers.shift()! : answers[0]!)]]);
+      listener.feed.push(listed(71, 77, MINUTE));
+      for (let m = 1; m <= 10; m++) await listener.minute(m);
+      await until(() => woken.length > 0, "the wake");
+      expect(woken).toEqual(["c"]);
+      expect(itemAsks(listener)).toHaveLength(2);
+      expect(withStore((store) => syncRowOf(store, REMOTE, "mentions"))).toMatchObject({ resume: null, lastError: null });
+      listener.stop.abort();
+      await listener.run;
+    });
+
+    test("two comments on an issue whose ask fails cost one item request a read", async () => {
+      const listener = await real([["issues/77", { sent: true, status: 502, headers: {}, body: "{}" }]]);
+      listener.feed.push(listed(71, 77, MINUTE), listed(72, 77, MINUTE));
+      for (let m = 1; m <= 8; m++) await listener.minute(m);
+      await until(() => itemAsks(listener).length >= 2, "the second ask");
+      const reads = listener.asks.asked.filter(({ path }) => path.includes("/issues/comments")).length;
+      expect(itemAsks(listener)).toHaveLength(reads);
+      listener.stop.abort();
+      await listener.run;
+    });
 
     test("no request is made for a comment that may not wake by its author, its age, its text or its signature", async () => {
       const listener = await real();
