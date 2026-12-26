@@ -148,6 +148,30 @@ for (const harness of HARNESSES) {
     return init;
   }
 
+  let shared: string | undefined;
+
+  /**
+   * The host's one project, set up by the first test that asks, for tests that only read it or whose writes no
+   * other test here looks at. Such a test names its own tasks and reads only the rows it added, so it passes
+   * alone, in any order and after another failed. A test of the runs or the session's role, or one that
+   * changes the wiring or breaks the record, sets up its own.
+   */
+  function sharedProject(): string {
+    if (shared === undefined) {
+      const project = newProject();
+      setUp(project);
+      shared = project;
+    }
+    return shared;
+  }
+
+  /** Reads the gate decisions made in the project after this call. */
+  function newGateDecisions(project: string) {
+    const all = () => withStore(project, (store) => gateDecisionsOf(store));
+    const earlier = new Set(all().map((row) => row.id));
+    return () => all().filter((row) => !earlier.has(row.id));
+  }
+
   describe(`${adapter.name} (${adapter.id}): the adapter contract`, () => {
     test("detect finds the host's program on the path it is given, and nothing on an empty one", () => {
       const empty = mkdtempSync(path.join(scratch, "empty-path-"));
@@ -161,8 +185,7 @@ for (const harness of HARNESSES) {
       expect(adapter.limits.events.every((type) => (TMB_EVENT_TYPES as readonly string[]).includes(type))).toBe(true);
       // A host set up only to be tried may wire no hook yet; a supported one always raises the session start.
       if (SUPPORTED_HOST_IDS.includes(adapter.id)) expect(adapter.limits.events).toContain("session-start");
-      const project = newProject();
-      setUp(project);
+      const project = sharedProject();
       const samples: Record<string, ContractEvent> = {
         "session-start": { type: "session-start" },
         "before-agent-start": { type: "before-agent-start", role: "reviewer", prompt: "review" },
@@ -207,8 +230,7 @@ for (const harness of HARNESSES) {
 
     test("the session start the host raises is answered with the planner's role and the open work", () => {
       if (!adapter.limits.events.includes("session-start")) return;
-      const project = newProject();
-      setUp(project);
+      const project = sharedProject();
       const answer = raise(project, { type: "session-start" });
       expect(answer.deny).toBeNull();
       expect(answer.context).toContain("bro");
@@ -216,8 +238,7 @@ for (const harness of HARNESSES) {
     });
 
     test("the registered tool server answers, and what it records names this host", async () => {
-      const project = newProject();
-      setUp(project);
+      const project = sharedProject();
       const server = harness.toolServer(project);
       const client = new Client({ name: "adapter-contract", version: "0.0.0" });
       await client.connect(new StdioClientTransport({ command: server.command, args: server.args, cwd: project, env, stderr: "pipe" }));
@@ -233,14 +254,14 @@ for (const harness of HARNESSES) {
     });
 
     test("a guarded action is denied in the host's own terms, an allowed one goes through, and both are recorded under this host", () => {
-      const project = newProject();
-      setUp(project);
+      const project = sharedProject();
       if (!adapter.limits.events.includes("before-agent-start")) return;
+      const added = newGateDecisions(project);
       // A worker whose start names no open task is denied in the host's own terms; a reviewer goes through.
       expect(raise(project, { type: "before-agent-start", role: "worker", prompt: "fix the bug" }).deny).toContain("task_id=<id>");
       expect(raise(project, { type: "before-agent-start", role: "reviewer", prompt: "Review the branch." }).deny).toBeNull();
-      expect(withStore(project, (store) => gateDecisionsOf(store).map((row) => row.decision))).toEqual(["deny", "allow"]);
-      const decisions = withStore(project, (store) => gateDecisionsOf(store));
+      const decisions = added();
+      expect(decisions.map((row) => row.decision)).toEqual(["deny", "allow"]);
       expect(decisions.length).toBeGreaterThan(0);
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });
@@ -249,8 +270,7 @@ for (const harness of HARNESSES) {
       if (!adapter.limits.events.includes("worker-in-folder")) return;
       // A host that names no agent on a call cannot tell a worker's close from its main agent's, which the engine judges as the host's role.
       if (!adapter.limits.namesAgentOnToolCall) return;
-      const project = newProject();
-      setUp(project);
+      const project = sharedProject();
       const planner = { kind: "agent", role: "planner", host: adapter.id } as const;
       const [a, b] = ["a", "b"].map((name) => {
         const worktree = mkdtempSync(path.join(project, `wt-${name}-`));
@@ -265,14 +285,14 @@ for (const harness of HARNESSES) {
 
     test("a worker naming its task from the task's own folder goes through, and the gate's decision is recorded under this host", () => {
       if (!adapter.limits.events.includes("worker-in-folder")) return;
-      const project = newProject();
-      setUp(project);
+      const project = sharedProject();
       const planner = { kind: "agent", role: "planner", host: adapter.id } as const;
       const worktree = mkdtempSync(path.join(project, "wt-"));
       const task = withStore(project, (store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "t" }), title: "t", spec: "{}", state: "in_progress", worktree }));
+      const added = newGateDecisions(project);
       expect(raise(project, { type: "worker-in-folder", task, folder: worktree }).deny).toBeNull();
       expect(raise(project, { type: "worker-in-folder", task, folder: worktree, closing: true }).deny).toBeNull();
-      const decisions = withStore(project, (store) => gateDecisionsOf(store));
+      const decisions = added();
       expect(decisions.map((row) => row.decision)).toEqual(["allow", "allow"]);
       for (const decision of decisions) expect(decision.createdBy).toMatchObject({ kind: "agent", host: adapter.id });
     });
