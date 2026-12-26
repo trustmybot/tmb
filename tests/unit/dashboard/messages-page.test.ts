@@ -1,0 +1,370 @@
+// The Messages page and an issue's Messages section, drawn from what the reads answer over a record the engine's own acts wrote.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { MessageThreads } from "../../../src/dashboard/record/index.ts";
+import { HOST_ADAPTERS } from "../../lib/record.ts";
+import { textOf } from "./html-text.ts";
+import type { DialogReport, RefreshReport, Scenario } from "./messages-refresh-render.ts";
+import { MessagesRecord } from "./messages-record.ts";
+
+setDefaultTimeout(30_000);
+
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+const { MessagesView } = await import(path.join(WEB, "views", "messages", "index.ts"));
+const { clockWords, lettersOf } = await import(path.join(WEB, "views", "messages", "looks.tsx"));
+const { IssuePage } = await import(path.join(WEB, "views", "issues", "IssuePage.tsx"));
+
+const RECORD_ID = /[0-7][0-9A-HJKMNP-TV-Z]{25}/;
+const STORED_WORDS = /submitted|working|completed|canceled|rejected|lifted|bro2bro/i;
+
+const globals = globalThis as { window?: unknown };
+let record: MessagesRecord;
+
+beforeEach(() => {
+  record = new MessagesRecord();
+  for (const name of ["communication", "dashboard", "code graph"]) record.open(name);
+});
+afterEach(() => {
+  delete globals.window;
+  record.close();
+});
+
+const shown = (html: string) => textOf(html, "|").replaceAll("&#x27;", "'").replaceAll("&quot;", '"').replaceAll(/\|+/g, "|");
+const words = (html: string) => textOf(html).replaceAll("&#x27;", "'").replaceAll("&quot;", '"');
+const drawn = (client: QueryClient, element: ReturnType<typeof createElement>) => renderToStaticMarkup(createElement(QueryClientProvider, { client }, element));
+const newClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
+
+/** The page at `#/messages`, with `id` the thread its address names and `query` its filters. */
+function page(id?: string, query = ""): string {
+  globals.window = { location: { hash: `#/messages${id === undefined ? "" : `/${id}`}${query === "" ? "" : `?${query}`}` } };
+  const list = record.list(query);
+  const client = newClient();
+  client.setQueryData([query === "" ? "messages" : `messages?${query}`, "pages"], { pages: [list], pageParams: [0] });
+  const open = id ?? list.rows[0]?.id;
+  if (open !== undefined) client.setQueryData([`messages/${open}`], record.detail(open));
+  return drawn(client, createElement(MessagesView, { id }));
+}
+
+const items = (html: string, list = "Threads") => [...(new RegExp(`<ul role="list" aria-label="${list}".*?</ul>`, "s").exec(html)?.[0] ?? "").matchAll(/<li>.*?<\/li>/gs)].map(([item]) => item);
+const thread = (html: string) => /<article.*<\/article>/s.exec(html)![0];
+const entries = (html: string) => [...thread(html).matchAll(/<li [^>]*data-message.*?<\/li>/gs)].map(([entry]) => entry);
+
+/** The agreed example: a request to everyone about an issue, claimed, handed over and answered. */
+function failingTest(): { id: string; issue: string } {
+  const issue = record.issue("Lint tests fail");
+  const { id } = record.as("communication").request("The **test** job fails on dev.\n\n<b>Who</b> can fix it?", undefined, issue);
+  record.tell("dashboard");
+  record.as("code graph").claim({ message: id });
+  record.as("code graph").handOver({ message: id }, "dashboard");
+  record.as("dashboard").answer(id, "Fixed: two test files had no timeout.");
+  return { id, issue };
+}
+
+describe("the list", () => {
+  test("stands under the heading Between bros", () => {
+    record.as("communication").notice("Hold merges into dev");
+    expect(page()).toMatch(/<section aria-labelledby="threads-heading"[^>]*><h2 id="threads-heading"[^>]*>Between bros<\/h2>/);
+  });
+
+  test("shows each thread's title, state as an icon and a word, kind, sender and receivers, newest first", () => {
+    record.as("communication").notice("Hold merges into dev");
+    const review = record.as("communication").request("Review the schema draft", "dashboard").id;
+    record.as("dashboard").claim({ message: review });
+    const html = page();
+    expect(items(html).map((item) => shown(item).split("|").filter(Boolean))).toEqual([
+      ["Review the schema draft", "Claimed by dashboard", "Request from communication to dashboard"],
+      ["Hold merges into dev", "Active", "Notice from communication to everyone"],
+    ]);
+    for (const item of items(html)) expect(item).toMatch(/data-thread-state="[^"]+"><svg[^>]*aria-hidden="true"/);
+  });
+
+  test("opens the newest thread when the address names none, and marks the open one by more than colour", () => {
+    record.as("communication").notice("Older");
+    record.as("communication").notice("Newer");
+    const [newer, older] = items(page());
+    expect(newer).toMatch(/aria-current="true"[^>]*><span class="[^"]*font-semibold/);
+    expect(older).not.toContain("aria-current");
+    expect(older).toMatch(/font-medium/);
+    expect(thread(page())).toContain("Newer");
+  });
+
+  test("keeps the filters in the link to each thread, and says so when they leave none", () => {
+    const { id } = record.as("communication").notice("Hold merges into dev");
+    expect(page(undefined, "kind=notice")).toContain(`href="#/messages/${id}?kind=notice"`);
+    const none = page(undefined, "kind=request");
+    expect(words(none)).toContain("No messages match these filters");
+    expect(words(none)).toContain("Kind: Request");
+  });
+
+  test("shows one side at a time on a phone, the thread with a way back that keeps the filters", () => {
+    const { id } = record.as("communication").notice("Hold merges into dev");
+    const sides = (html: string) => [/<div [^>]*data-message-lists=""[^>]*class="([^"]*)"/.exec(html)![1]!, /<div class="([^"]*)" data-tour="open-thread"/.exec(html)![1]!].map((classes) => classes.split(" ").includes("hidden"));
+    expect(sides(page())).toEqual([false, true]);
+    expect(sides(page(id, "kind=notice"))).toEqual([true, false]);
+    expect(page(id, "kind=notice")).toMatch(/<div class="[^"]*md:hidden"><a href="#\/messages\?kind=notice" aria-label="Back to Messages"/);
+  });
+});
+
+describe("the user's messages", () => {
+  const ACTIONS = ["Message all bros", "Replace", "End", "Send again"];
+  const buttons = (html: string) => [...html.matchAll(/<button.*?<\/button>/gs)].map(([button]) => words(button)).filter((name) => ACTIONS.includes(name));
+
+  test("stand above those between sessions under a heading of their own, with their state and how many have read each", () => {
+    record.as("communication").notice("Hold merges into dev");
+    expect(words(page())).not.toContain("To all bros");
+    expect(buttons(page())).toEqual(["Message all bros"]);
+    const ended = record.user.notice("Read the plan").id;
+    record.tell("dashboard");
+    record.user.end(ended);
+    record.user.notice("Stop starting **tasks**");
+    record.tell("dashboard");
+    const html = page();
+    expect([...html.matchAll(/<h2 id[^>]*>(.*?)<\/h2>/g)].map(([, heading]) => heading)).toEqual(["To all bros", "Between bros"]);
+    expect(items(html, "Your messages").map((item) => shown(item).split("|").filter(Boolean))).toEqual([
+      ["Stop starting tasks", "Active", "Read by 1 of 3"],
+      ["Read the plan", "Ended", "Read by 1"],
+    ]);
+    for (const item of items(html, "Your messages")) expect(item).toMatch(/data-thread-state="[^"]+"><svg[^>]*aria-hidden="true"/);
+    expect(items(html)).toHaveLength(1);
+    const filtered = page(undefined, "state=lifted");
+    expect(items(filtered, "Your messages")).toHaveLength(1);
+    expect(words(filtered)).toContain("No messages between bros match these filters");
+  });
+
+  test("open as from You to @all, with who has read it and when, and when each other session will, and no field to answer in", () => {
+    const quiet = HOST_ADAPTERS.find(({ newsAtStartOnly }) => newsAtStartOnly)!;
+    record.open("agy", "Schema", quiet.id);
+    record.used("dashboard", { model: "claude-opus-5-6", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" });
+    record.used("code graph", { model: "claude-sonnet-5-5", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" });
+    const { id } = record.user.notice("Stop starting **tasks**");
+    record.tell("dashboard");
+    const html = page(id);
+    const open = thread(html);
+    expect(words(open)).toMatch(/^You @all · .*\d\d:\d\d.*ActiveStop starting tasks\s*ReplaceEndWho has read it/);
+    expect(open).toMatch(/<span aria-hidden="true"[^>]*><svg/);
+    expect(open).toContain("<strong>tasks</strong>");
+    const readers = items(open.replaceAll(/<li [^>]*>/g, "<li>"), "Who has read it");
+    expect(readers.map(words)[0]).toMatch(/^Opus 5\.6 · dashboard Read, .*\d\d:\d\d/);
+    expect(readers.map(words).slice(1).sort()).toEqual([
+      "Antigravity · Schema Not read yet: reads it when it starts or lists its messages",
+      "Claude Code · communication Not read yet: reads it at its next turn",
+      "Sonnet 5.5 · code graph Not read yet: reads it at its next turn",
+    ]);
+    for (const reader of readers) expect(reader).toMatch(/^<li><svg/);
+    expect(open).not.toMatch(/<(?:textarea|input)\b/);
+    expect(words(html)).not.toMatch(/Host not recorded|broadcast/i);
+    expect(words(html)).not.toMatch(RECORD_ID);
+  });
+
+  test("say when they ended and list their readers alone, and can then only be sent again", () => {
+    const { id } = record.user.notice("Stop starting tasks");
+    record.tell("dashboard");
+    record.user.end(id);
+    const open = thread(page(id));
+    expect(words(open)).toMatch(/Ended, [^S]*\d\d:\d\d/);
+    expect(buttons(open)).toEqual(["Send again"]);
+    expect(words(open)).toMatch(/Who has read itClaude Code · dashboard Read, /);
+    expect(words(open)).not.toContain("Not read yet");
+    const unheard = record.user.notice("Never mind").id;
+    record.user.end(unheard);
+    expect(words(thread(page(unheard)))).toEndWith("No bro read it before it ended.");
+  });
+});
+
+describe("an open thread", () => {
+  test("reads as a conversation: its messages, who read each, and what happened between them, in order", () => {
+    const { id, issue } = failingTest();
+    const html = page(id);
+    const time = String.raw`[^|]*\d\d:\d\d[^|]*`;
+    const lines = entries(html).map((entry) => words(entry));
+    expect(lines).toHaveLength(5);
+    expect(lines[0]).toMatch(new RegExp(`^COClaude Code · communication ${time}The test job fails on dev\\.\\s*.*can fix it\\?Read by .*dashboard`, "s"));
+    expect(lines[1]).toMatch(/^code graph claimed this, /);
+    expect(lines[2]).toMatch(/^code graph handed this to dashboard, /);
+    expect(lines.slice(3).join("\n")).toMatch(/dashboard marked this done, /);
+    expect(lines.slice(3).join("\n")).toMatch(/^DAClaude Code · dashboard .*Fixed: two test files had no timeout\.Not read by communication$/m);
+    expect(shown(thread(html))).toContain("Request from communication to everyone, about issue |Lint tests fail");
+    expect(thread(html)).toContain(`href="#/issues/${issue}"`);
+    expect(thread(html)).toMatch(/data-thread-state="Done"><svg/);
+  });
+
+  test("says at an active notice when each session that has not read it will, true for each host", () => {
+    const quiet = HOST_ADAPTERS.find(({ newsAtStartOnly }) => newsAtStartOnly)!;
+    expect(quiet.id).toBe("antigravity");
+    record.open("agy", "Schema", quiet.id);
+    const { id } = record.as("communication").notice("Hold merges into dev");
+    const unread = () => words(thread(page(id))).slice(words(thread(page(id))).indexOf("Not read by"));
+    expect(unread()).toContain("code graph: each reads it at its next turn");
+    expect(unread()).toEndWith("Not read by Schema: reads it when it starts or lists its messages");
+    record.tell("dashboard", "agy");
+    expect(unread()).toBe("Not read by code graph: reads it at its next turn");
+  });
+
+  test("draws the text's Markdown and never its raw HTML, and has no box to write in", () => {
+    const html = thread(page(failingTest().id));
+    expect(html).toContain("<strong>test</strong>");
+    expect(html).not.toContain("<b>Who</b>");
+    expect(html).not.toMatch(/<(?:textarea|input|button|details)\b/);
+  });
+
+  test("gives the reason of an end, and says when the holder of a claim is gone", () => {
+    const { id } = record.as("communication").request("Review the draft", "dashboard");
+    record.as("dashboard").claim({ message: id });
+    record.disconnect("dashboard");
+    expect(words(thread(page(id)))).toContain("Claimed by dashboard, which is no longer open");
+    record.as("dashboard").end(id, "No Windows machine here");
+    expect(words(thread(page(id)))).toMatch(/dashboard gave this up, .*: No Windows machine here/);
+  });
+
+  test("says who made a claimed change and what they did, with the issue linked", () => {
+    const issue = record.issue("Export is slow");
+    const { id } = record.as("dashboard").claim({ change: record.comment({ issue_id: issue }, "Please look") });
+    const [first] = entries(page(id));
+    expect(first).toMatch(new RegExp(`octocat commented on <a href="#/issues/${issue}"[^>]*>Export is slow</a></p>`));
+    expect(words(page(id))).not.toMatch(/OWNER|on the remote|comment added/);
+    expect(words(thread(page(id)))).toContain("Request from dashboard about a change on GitHub");
+  });
+
+  test("shows no record id and no state's stored name in its words", () => {
+    failingTest();
+    const change = record.comment({ issue_id: record.issue("Export is slow") }, "Please look");
+    const ids = [record.as("dashboard").claim({ change }).id, ...record.list().rows.map(({ id }) => id)];
+    for (const id of ids) {
+      expect(words(page(id))).not.toMatch(RECORD_ID);
+      expect(words(page(id))).not.toMatch(STORED_WORDS);
+    }
+  });
+});
+
+describe("a session's name", () => {
+  const OPUS = { model: "claude-opus-5-6", from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T01:00:00.000Z" };
+  const SONNET = { ...OPUS, model: "claude-sonnet-5-5" };
+
+  test("stands with its model at the head of a message, and alone in the small lines", () => {
+    record.open("d1", "Release Notes");
+    record.used("d1", OPUS);
+    const { id } = record.as("d1").request("Who can review this?");
+    record.as("code graph").claim({ message: id });
+    const html = page(id);
+    expect(words(entries(html)[0]!)).toMatch(/^RNOpus 5\.6 · Release Notes \S/);
+    expect(words(items(html)[0]!)).toContain("Request from Release Notes to everyone");
+  });
+
+  test("has its model beside it where two sessions share it, and its address where the models are the same", () => {
+    for (const session of ["one", "two"]) record.open(session, "Planner");
+    record.used("one", OPUS);
+    record.used("two", SONNET);
+    const { id } = record.as("one").request("Who can review this?");
+    record.as("two").claim({ message: id });
+    const apart = page(id);
+    expect(words(items(apart)[0]!)).toContain("Claimed by Planner (Sonnet 5.5)");
+    expect(words(items(apart)[0]!)).toContain("Request from Planner (Opus 5.6) to everyone, with Planner (Sonnet 5.5)");
+    expect(words(entries(apart)[1]!)).toStartWith("Planner (Sonnet 5.5) claimed this");
+    record.used("two", { ...OPUS, from: "2026-12-01T02:00:00.000Z", to: "2026-12-01T03:00:00.000Z" });
+    const alike = page(id);
+    expect(words(entries(alike)[0]!)).toMatch(/^PLOpus 5\.6 · Planner \(planner\) /);
+    expect(words(items(alike)[0]!)).toContain("Claimed by Planner (Opus 5.6, planner-2)");
+  });
+
+  test("is its address in the same form when its host shows none, and the filter keeps the address as its value", () => {
+    record.open("bare", null);
+    record.as("bare").notice("Hold merges into dev");
+    record.as("code graph").notice("Later");
+    expect(words(items(page())[1]!)).toContain("Notice from Claude Code to everyone");
+    const filtered = page(undefined, "session=code-graph");
+    expect(items(filtered)).toHaveLength(1);
+    expect(words(filtered)).toContain("Bro: code graph");
+    expect(words(page(undefined, "session=nobody-here"))).toContain("Bro: Nobody Here");
+  });
+});
+
+describe("words", () => {
+  test("a sender's two letters are its first two words' initials, else its first two letters", () => {
+    const letters = (address: string | null, host = "claude-code", name: string | null = null) => lettersOf({ address, host, name, model: null, told_by: "name" });
+    expect(letters("dashboard-2", "codex", "Paper Review")).toBe("PR");
+    expect([letters("code-graph"), letters("communication"), letters("x"), letters(null, "codex"), letters(null)]).toEqual(["CG", "CO", "X", "CO", "CC"]);
+  });
+
+  test("a time says its day unless it is today", () => {
+    const now = new Date(2026, 11, 25, 15, 0);
+    expect(clockWords(new Date(2026, 11, 25, 10, 4), now)).not.toContain("25");
+    expect(clockWords(new Date(2026, 11, 24, 10, 4), now)).toContain("24");
+    expect(clockWords(new Date(2025, 11, 24, 10, 4), now)).toContain("2025");
+  });
+});
+
+test("with no messages the page is one line that says so", () => {
+  const html = page();
+  expect(words(html)).toBe("Message all brosNo messages yet. Messages are the notices, requests and answers that bros send each other, and what you send to all of them.");
+  expect(html).not.toMatch(/<h2|<section/);
+});
+
+describe("an issue's page", () => {
+  const issuePage = (id: string, read: MessageThreads) => {
+    const client = newClient();
+    client.setQueryData([`messages?issue=${id}`], read);
+    return drawn(client, createElement(IssuePage, { id, detail: { ...record.issueDetail(id), changed_on_remote: [] } }));
+  };
+  const section = (html: string) => /<section data-sidebar-section="Messages".*?<\/section>/s.exec(html)?.[0];
+
+  test("lists the threads about it, each with its state and a link to it on the Messages page", () => {
+    const { id, issue } = failingTest();
+    record.as("communication").notice("Nothing to do with it");
+    const found = section(issuePage(issue, record.list(`issue=${issue}`)))!;
+    expect(shown(found).split("|").filter(Boolean)).toEqual(["Messages", "The test job fails on dev.", "Done"]);
+    expect(found).toContain(`href="#/messages/${id}"`);
+    expect(found).toMatch(/data-thread-state="Done"><svg/);
+  });
+
+  test("has no Messages section when none is about it", () => {
+    const issue = record.issue("Lint tests fail");
+    expect(section(issuePage(issue, record.list(`issue=${issue}`)))).toBeUndefined();
+  });
+});
+
+test("a refresh that brings a newer thread keeps the one being read open", async () => {
+  const first = record.as("communication").notice("Being read").id;
+  const before = record.list();
+  const second = record.as("dashboard").notice("Came later").id;
+  const report = await rendered<RefreshReport>({ lists: [before, record.list()], details: { [first]: record.detail(first)!, [second]: record.detail(second)! } });
+  expect(report.before).toEqual({ threads: 1, open: "Being read", sameThread: true });
+  expect(report.after).toEqual({ threads: 2, open: "Being read", sameThread: true });
+});
+
+/** What messages-refresh-render.ts prints of a page that reads these answers. */
+async function rendered<Report>(answers: Scenario): Promise<Report> {
+  const proc = Bun.spawn(["bun", path.join(import.meta.dir, "messages-refresh-render.ts")], { stdin: new Blob([JSON.stringify(answers)]), stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  if (code !== 0) throw new Error(`messages-refresh-render.ts exited ${code}: ${err}`);
+  return JSON.parse(out) as Report;
+}
+
+test("the dialog keeps the text over a refusal and a refresh, and sends it as a new message once the one it replaces has ended", async () => {
+  const { id } = record.user.notice("Stop starting tasks");
+  const [list, active] = [record.list(), record.detail(id)!];
+  record.as("dashboard").notice("Came later");
+  const newer = record.list();
+  record.user.end(id);
+  const ended = record.detail(id)!;
+  const again = record.user.notice("Finish what you hold").id;
+  const report = await rendered<DialogReport>({ lists: [list, newer], details: { [id]: active, [again]: record.detail(again)! }, dialog: { id, ended, sentAs: again, textMax: 4_000 } });
+  const draft = "Finish what you hold";
+  expect(report.opened).toEqual({ label: "Replace message", text: "Stop starting tasks", isTextFocused: true, alert: null, dialogs: 1 });
+  expect(report.refused).toEqual({ label: "Replace message", text: draft, isTextFocused: false, alert: "notice X could not be ended", dialogs: 1 });
+  expect(report.refreshed).toEqual({ ...report.refused, threads: 1 });
+  expect(report.ended).toEqual({ ...report.refused, label: "Send message again" });
+  expect(report.sent).toEqual([{ text: draft, replaces: id }, { text: draft }]);
+  expect(report.after).toEqual({ dialogs: 0, hash: `#/messages/${again}`, isPageFocused: true });
+  expect(report.empty).toEqual({ label: "Message all bros", text: "", canSend: false, reach: "tmb informs all bros in this project." });
+  expect(report.lengths).toEqual([
+    [3_799, null, true],
+    [3_800, "3,800 of 4,000 characters", true],
+    [4_000, "4,000 of 4,000 characters", true],
+    [4_001, "4,001 of 4,000 characters: shorten it to send it", false],
+  ]);
+  expect(report.escaped).toEqual({ dialogs: 0, focused: "Message all bros" });
+  expect(report.endedBy).toEqual([`/api/broadcasts/${again}/end`]);
+});
