@@ -43,17 +43,43 @@ export type HostRunReader = {
   read(line: string): boolean;
   /** Where the host says its API key came from, in its own word; null when it names no source, undefined until it says. Absent for a host tmb gives no key. */
   apiKeySource?(): string | null | undefined;
+  /** The host's own id for the run's session, null until its output names it. Absent for a host whose spending tmb does not watch. */
+  hostSessionId?(): string | null;
   end(): HostRunReading;
 };
 
-/** How a host is started on the user's own API key. */
+/** What a paid run's own session shows so far: the host's id of the provider that serves it, null when it names none, and the run's use. */
+export type PaidUse = { readonly provider: string | null; readonly cost: ModelUsage[] | null };
+
+/** What one look at a paid run's session gives: its use, that nothing changed since the last look, or null when it cannot be read. */
+export type SessionLook = PaidUse | "unchanged" | null;
+
+/** How tmb keeps the limit of a paid run on a host that has none for money, and learns who pays there: from the host's file of the session, while the run goes on. */
+export type SpendingWatch = {
+  /** The provider the record names for such a run, at whose list prices its use is counted. */
+  readonly provider: string;
+  /** That provider's name, for a message. */
+  readonly vendor: string;
+  /** Watches the session `hostSessionId`, counting its use from `since` on when it is given: each call looks at it once. Never throws. */
+  readonly watch: (hostSessionId: string, since?: string) => () => SessionLook;
+};
+
+/**
+ * How a host is started on the user's own API key. A host either names its sign-in and limits what a run spends itself
+ * (`source`), or does neither, and `tmb role start` does both (`spending`, with the command's `paidProvider`).
+ */
 export type ApiKeyRule = {
   /** The variable tmb reads the user's key from. */
   readonly variable: string;
   /** The variable the host reads it from, which the started process alone is given. */
   readonly hostVariable: string;
+  /** The variable the vendor's own programs read a key from, which tmb never uses by itself. */
+  readonly vendorVariable: string;
   /** What the host names as the source of its key when it uses that one. */
-  readonly source: string;
+  readonly source?: string;
+  readonly spending?: SpendingWatch;
+  /** Whether the host's `error` says that the vendor refused the key. Absent when the host's own words are clear. */
+  readonly refusesKey?: (error: string) => boolean;
 };
 
 /** What whoever started this tmb said about the run, as the command line read it. */
@@ -250,9 +276,10 @@ export interface HostAdapter {
   runReader(continues?: boolean): HostRunReader;
   /**
    * What the host's own files say of the session `hostSessionId`, for a run whose stop hook never ran: a worker's
-   * close removes the folder its session runs in, and Codex runs no hook there after. Never throws. Absent when no run needs it.
+   * close removes the folder its session runs in, and Codex runs no hook there after. From `since` on when it is given, as
+   * for a run that goes on with an earlier one's conversation. Never throws. Absent when no run needs it.
    */
-  readSession?(hostSessionId: string): SessionReading;
+  readSession?(hostSessionId: string, since?: string): SessionReading;
   /**
    * The command the project's wiring runs tmb with, as the host's files hold it: the program, then
    * its entry file when it runs from source, without the words the adapter adds after them. Null

@@ -81,7 +81,8 @@ export type RoleRun = {
  * A host's command: its argv, what it reads on stdin (which is ended at once when there is none),
  * `warning` saying what the host will not do in the folder the command runs in, `env` holding
  * environment variables to set or (with undefined) remove from the inherited environment, and
- * `unsetEnvPrefixes` naming prefixes of inherited environment variables to remove before `env` is applied.
+ * `unsetEnvPrefixes` naming prefixes of inherited environment variables to remove before `env` is applied, and
+ * `paidProvider` the host's id of the provider that takes the user's API key, which the session must then name.
  */
 export type HostCommand = {
   readonly argv: string[];
@@ -89,6 +90,7 @@ export type HostCommand = {
   readonly warning?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly unsetEnvPrefixes?: readonly string[];
+  readonly paidProvider?: string;
 };
 
 /** A host's own run of one prompt as a role, `prompt` opening with the start line, `folder` where it runs and `projectDir` the project folder tmb resolved for the start. */

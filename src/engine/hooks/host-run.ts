@@ -150,7 +150,7 @@ function leftOpen(store: Store, runId: string): boolean {
  * a run, so there is nothing to store it on. Throws when the record cannot be read or written.
  */
 export function recordHostRun(
-  { projectDir, host, startId, readSession, localModel, resumes = false }: { projectDir: string; host: string; startId: string; readSession?: (hostSessionId: string) => SessionReading; localModel?: string; resumes?: boolean },
+  { projectDir, host, startId, readSession, localModel, resumes = false }: { projectDir: string; host: string; startId: string; readSession?: (hostSessionId: string, since?: string) => SessionReading; localModel?: string; resumes?: boolean },
   reading: HostRunReading,
   process: HostProcess,
 ): string | null {
@@ -162,7 +162,7 @@ export function recordHostRun(
     if (run === null) return null;
     const session = run.sessionId === null ? null : store.getSession(run.sessionId);
     const unread = run.cost === null && readSession !== undefined;
-    if (session !== null && (run.endedAt === null || session.endedAt === null || unread)) mainSessionEnd({ projectDir, host, hostSessionId: session.hostSessionId }, () => readSession?.(session.hostSessionId) ?? { cost: null });
+    if (session !== null && (run.endedAt === null || session.endedAt === null || unread)) mainSessionEnd({ projectDir, host, hostSessionId: session.hostSessionId }, (since) => readSession?.(session.hostSessionId, since) ?? { cost: null });
     store.runs.setHostReport({ kind: "tmb", source: "lifecycle" }, run.id, reading, process, leftOpen(store, run.id), localModel);
     if (session !== null) {
       if (localModel !== undefined) store.setSessionProvider(host, session.hostSessionId, LOCAL_PROVIDER);
