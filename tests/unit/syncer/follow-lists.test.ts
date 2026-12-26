@@ -41,7 +41,9 @@ async function poll(now: RemoteLists | null, options: { at?: Date; lists?: ("com
     };
     return { sent: true, status: 200, headers: {}, body: JSON.stringify({ data: { repository } }) };
   };
-  const { ask } = recordedAsk([["graphql", graphql], ...answers.slice(1)]);
+  // A recorded comment is on an issue the recorded lists lack: a read of the comments alone asks for it, and it is gone.
+  const gone: Answer = { sent: true, status: 404, headers: {}, body: "{}" };
+  const { ask } = recordedAsk([["graphql", graphql], ["repos/trustmybot/tmb/issues/308", gone], ...answers.slice(1)]);
   const [outcome] = await syncProject(dir, { askFor: () => ask, now: () => options.at ?? NOW, force: options.force ?? true, lists: options.lists });
   expect(outcome).toMatchObject({ ok: true });
   return reads;
