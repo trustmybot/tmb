@@ -1,12 +1,8 @@
 // A field of an issue as the remote holds it: when two values say the same, the token that stands for one, and the kept conflicts that
 // follow it. The writer compares by these and the fold keeps a conflict's value by them, so a token means one thing wherever it was made.
-import { createHash } from "node:crypto";
-import { type FieldValue, followBody, type MirroredRow, mergeOnto, namesKey, priorityIn, readOwnAttribution, type RemoteIssueConflict, type RemoteIssueField, type StateWithStatus, type Store } from "../engine/index.ts";
+import { type FieldValue, followBody, type MirroredRow, mergeOnto, namesKey, priorityIn, readOwnAttribution, type RemoteIssueConflict, type RemoteIssueField, type StateWithStatus, type Store, textKey, valueToken } from "../engine/index.ts";
 import { changeTime, newestChange } from "./change-accounts.ts";
 import type { RemoteIssue, TimelineItem } from "./types.ts";
-
-/** A blank title on the remote still makes an issue the record can show. */
-export const UNTITLED = "(untitled)";
 
 /** The issue number in an issue's address on the remote. */
 const NUMBER_IN_URL = /\/(?:issues|pull)\/(\d+)$/;
@@ -24,9 +20,8 @@ export function keyOf(field: RemoteIssueField, value: FieldValue): string {
   if (typeof value !== "string") return "state" in value ? JSON.stringify([value.state, value.status ?? null]) : namesKey(value as readonly string[]);
   switch (field) {
     case "title":
-      return JSON.stringify(value.trim() === "" ? UNTITLED : value.trim());
     case "body":
-      return JSON.stringify(value.replace(/\r\n?/g, "\n").trimEnd());
+      return JSON.stringify(textKey(field, value));
     case "type":
     case "priority":
       return JSON.stringify(value.toLowerCase());
@@ -36,7 +31,7 @@ export function keyOf(field: RemoteIssueField, value: FieldValue): string {
 }
 
 /** The token that stands for one value of one field of the issue at `url`. */
-export const tokenOf = (url: string, field: RemoteIssueField, value: FieldValue): string => createHash("sha256").update(JSON.stringify([url, field, keyOf(field, value)])).digest("hex").slice(0, 16);
+export const tokenOf = (url: string, field: RemoteIssueField, value: FieldValue): string => valueToken(url, field, keyOf(field, value));
 
 /** A body without the attribution line the account's own post ends with. */
 export const textOf = (held: RemoteIssue, body: string, logins: ReadonlySet<string> | null): string => readOwnAttribution({ author: held.author, body }, logins)?.text ?? body;

@@ -1,4 +1,4 @@
-// A queued note or decision, posted on the remote once as a comment on its issue. The record's text stands: the row takes only where the
+// A queued note or decision, posted on the remote once as a comment on its issue. The send leaves the record's text: the row takes only where the
 // comment is, whether the answer to the send names it or a later read finds it (Folder.comment).
 import { dirname } from "node:path";
 import { bareIdRefusal, findBareIds, isMovedTo, listsSource, type MirroredRow, type PendingPost, readSettings, sentBody, type Store, SYNCER } from "../engine/index.ts";

@@ -59,7 +59,7 @@ A person working with agents needs a memory that a remote has no place for: whic
 
 - **By default a poll changes nothing on the remote but what waits.** It sends the user's own [changes that wait](#a-change-the-remote-did-not-take-yet-is-kept), and changes no local issue. Only `sync.issues.push` lets it [post a local one](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind).
 - **A row with no remote id is local, and stays local unless [`sync.issues.push` names its kind](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind).** Without that, an agent or the user puts a local issue on GitHub by creating it there with any GitHub tool, and the syncer brings it into the record as a mirrored issue of its own; the local one is not tied to it. An issue an older tmb published keeps its remote, remote id and address, and is followed like any mirrored one.
-- **Teammates see only what is on the remote.** A note or a decision stays in the record unless the same setting names it. To say it on GitHub otherwise, comment there, and the syncer brings the comment into the record. A note or a decision posted as a comment, by this tmb or an older one, keeps its kind and its remote id, and the record's text stands: the syncer finds the comment by its id and folds in no edit made on the remote.
+- **Teammates see only what is on the remote.** A note or a decision stays in the record unless the same setting names it. To say it on GitHub otherwise, comment there, and the syncer brings the comment into the record. A note or a decision posted as a comment, by this tmb or an older one, keeps its kind and its remote id, and the syncer finds the comment by its id. Its text changes only by [the user's own edit of it](#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it) on the remote.
 
 ### A list of issues is one page of the open ones
 
@@ -711,7 +711,7 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 - **A local issue becomes the mirrored one.** It keeps its record id, its tasks, notes and links, and gets the remote's id and address. From then on it follows the [rules of a mirrored issue](#a-change-to-a-mirrored-issue-goes-to-the-remote-first), so an agent changes it on GitHub. Its links stay in the record alone.
 - **What GitHub did not take waits.** A priority, a milestone GitHub does not have, a label it left out, and an edit made while the issue was being posted are kept as [pending changes](#a-change-the-remote-did-not-take-yet-is-kept), in the name of whoever asked for them.
 - **A posted issue counts as tmb's own, whichever login sent it.** Its attribution line is no part of its text in the record, in a read and in an edit alike, also once the issue is transferred to another repository tmb reads.
-- **A note or a decision becomes a comment** of its text and its attribution line; nothing marks a decision as one. Its row keeps its text, kind and writer, and takes the comment's id, address and times from GitHub, so the issue shows it where it was posted. The text in the record stands: an edit of the comment on GitHub is not folded in, since others who may edit there could change what a decision of the user says.
+- **A note or a decision becomes a comment** of its text and its attribution line; nothing marks a decision as one. Its row keeps its text, kind and writer, and takes the comment's id, address and times from GitHub, so the issue shows it where it was posted. Of the edits of the comment on GitHub, the record takes only [the user's own edit of it](#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it), since others who may edit there could change what a decision of the user says.
 
 - **Example, an issue.** Under `push = ["issues", "decisions"]` the planner files an issue, a note and a decision on it, and starts a task. The next sync opens the issue on GitHub and posts the decision under it. The note stays in tmb, and the task is still on the same issue.
 - **Example, an older issue.** `issues` is added to the setting while the project has 800 local issues. None goes up. An agent assigns one, and its answer says that it stays in tmb. The user edits its title on the dashboard, and the next sync posts it.
@@ -747,6 +747,34 @@ A value with no guard is written, merged or asked about by [the rules above](#bo
 - **Limit.** A comment on an issue that moved can end as one comment on GitHub and two in the record, when tmb reads the new repository before it learns of the move.
 - **Limit.** A label removed on GitHub between a lost send and its first read is asked for again.
 - **Limit.** A sign-in with no user, such as an app's token, has no login: the text and the time alone tell a lost post.
+
+### An edit of the user's text is taken only when the user made it
+
+**A text of the user's that changed on the remote comes into the record once GitHub says that only the user edited it; an edit of anybody else's is noted beside the record's text.** Who may edit an issue or a comment on GitHub is not only its author, and the issue itself does not say who did. The record's text is what agents work from, so another's words must not stand there as the user's.
+
+The user's texts are the title and body of an issue by [the project's account](#a-mention-of-the-projects-account), the body of a comment by it, on an issue or a pull request, and the body of a note or a decision tmb posted. With no `account` set, the login `gh` is signed in as counts, where the sync knows it. With neither known, every edit is taken, and so are the edits of a pull request's own title and description. An item the record does not hold yet comes in with the text it has.
+
+```mermaid
+flowchart LR
+    D["A text of the user's differs on the remote"] --> N["Noted as checking; the record keeps its text"]
+    N --> A{"Who edited it since the record's text?"}
+    A -->|"only the user"| T["taken: the row gets it, by an event with the editor and the time"]
+    A -->|"somebody else, or not certain"| O["open: noted with the editors"]
+    A -->|"nobody: never edited"| G["gone"]
+    A -->|"no answer"| N
+```
+
+It holds for every way in: a poll, a listener's event, an item read late and GitHub's answer to a change tmb sent. The text of the user's own change is taken at once. One more GraphQL request asks for the versions, up to 100 items in each, and only in a poll that has such an edit. The states are in [ENUMS.md](../contributing/ENUMS.md#remote_editsstate--an-edit-on-the-remote-of-a-text-of-the-users), the rows in [`remote_edits`](#remote_edits).
+
+- **Example 1: the user's own edit.** The user fixes a typo in their issue on GitHub. The next poll takes the text, by an event that names their login and carries GitHub's time.
+- **Example 2: somebody else's.** Ann rewrites the user's issue on GitHub. The record keeps the user's text and its attribution, and one `open` row holds Ann's text, her login and the time. The issue's other fields, such as its labels, come in as ever.
+- **Example 3: an edit under a later one by the user.** Ann adds a line, then the user fixes a typo below it before a poll ran. The text now on GitHub is the user's newest, but holds Ann's line too: the row is `open` and names Ann.
+- **Example 4: a posted decision.** The user edits the comment of a decision on GitHub, and the decision in the record gets the new text. When Ann edits it, the decision stands as the user made it, and a row is `open`.
+- **Example 5: GitHub does not answer.** The request for the versions fails. The record keeps its text, the row stays `checking`, and the next poll asks again.
+- **Edge case.** GitHub answers but does not say who, as when a version names no account, the versions left out hold the record's text, or an older server lacks the fields. Nobody else is proven and neither is the user: the row is `open`.
+- **Edge case.** The text changes on GitHub again. The one row takes the newer text with a new token and is asked about again; an `open` one stays open meanwhile. When GitHub shows the record's text again, the row is `gone`.
+- **Edge case.** The user changes a text in tmb that has such a row. Nothing is sent over the other's edit: the change [waits](#a-change-the-remote-did-not-take-yet-is-kept) while the row lives, and changes to other fields go out.
+- **Edge case.** The text settles [the last outcome](ISSUES.md#closing-an-issue). Only a text the record took closes the issue.
 
 ### Every kind of repo
 
@@ -1139,14 +1167,14 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 73` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 74` (`PRAGMA user_version`). Before an upgrade changes that schema, tmb copies the record to `.tmb/trajectory.before-upgrade.db` ([1_INSTALL.md](../flows/1_INSTALL.md#the-record-follows-the-program)). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, append-only. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`, `labels`, `releases`, `accounts`, `pending_changes`, `messages`, `questions`, `pending_posts`, `remote_edits`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, `remote_guards`, the values nothing writes on the remote without the user's answer, `deliveries`, what each planner session is to be told of, and `prices` and `exchange_rates`, copied from the public price file and append-only. A rebuild leaves them alone.
 
@@ -1169,7 +1197,7 @@ Every table, and every change to one, meets these requirements.
 - **Room to grow.** A new session, host, vendor, role, remote or record kind is new rows, never a reshaped table. The schema checks shape only: valid JSON, a text that is not blank, which columns are set together. Every list of values is checked in tmb's code, by the fold or by the code that writes it ([ENUMS.md](../contributing/ENUMS.md)), so no list of values is a CHECK, but for two of [`messages`](#messages): which states a message may have depends on its kind, and only the user's notice names no session.
 - **Nothing lost for want of a column.** A fact with no column stays in its event's data. A column added later is folded from the events already kept, so the schema can start small.
 - **Fits the remote, names no vendor.** A mirrored row keeps the remote's own id, state and words as text. No column or table is named after a vendor, and which remote a row came from is on the row.
-- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `accounts`, `pending_changes`, `remote_guards`, `remotes`, `sync_state`) stay empty without one.
+- **Local first.** No table needs a remote. On a table that holds local rows (issues, comments, milestones), every column that describes the remote is nullable, and a row with no `remote_id` is local. The tables only a remote fills (`pull_requests`, `failed_checks`, `passed_checks`, `pull_request_reviews`, `labels`, `releases`, `accounts`, `pending_changes`, `remote_edits`, `remote_guards`, `remotes`, `sync_state`) stay empty without one.
 
 ### Diagram
 
@@ -1215,6 +1243,8 @@ erDiagram
     issues ||--o{ remote_guards : "guarded by"
     issues |o--o{ pending_posts : "posted by"
     comments |o--o{ pending_posts : "posted by"
+    issues |o--o{ remote_edits : "edited in"
+    comments |o--o{ remote_edits : "edited in"
     pull_requests |o--o{ comments : "has"
     pull_requests ||--o{ failed_checks : "failed"
     pull_requests ||--o{ passed_checks : "passed"
@@ -1259,7 +1289,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `message`, `question`, `pending_post`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, `failed_check`, `pull_request_review`, `label`, `release`, `passed_check`, `account`, `pending_change`, `message`, `question`, `pending_post`, `remote_edit`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created`, `updated` or `accounts_named` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -1377,6 +1407,25 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 | `sending_until` | TEXT | nullable | Until when a send of it may run |
 | `sent` | TEXT | nullable | CHECK valid JSON when set. What was sent and by which login, `sender`, so a later read recognises it on the remote. `writtenOut` in it says why issues had left the setting when the issue was written to during its send |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL | `created_by` is who asked for it |
+
+#### `remote_edits`
+
+**One row per edit found on the remote of a text of the user's that the record did not take before it was known who made it.** [When one is written, and how it ends](#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it). A text has at most one live row, `checking`, `open` or `kept`; one that ended stays and never changes. Record kind `remote_edit`.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | TEXT | PK |  |
+| `issue_id` | TEXT | nullable | FK → `issues.id`. The issue whose text it is. CHECK exactly one of it and `comment_id` is set |
+| `comment_id` | TEXT | nullable | FK → `comments.id`. The comment, note or decision whose text it is |
+| `field` | TEXT | NOT NULL | `title` or `body`; a comment has only a `body` |
+| `theirs` | TEXT | NOT NULL | The remote's text, a body without its attribution line |
+| `decided_by`, `agent_family` | TEXT | nullable | What that line says, for the row to take with the text ([ENUMS.md](../contributing/ENUMS.md#issuesdecided_by--whose-decision-a-post-carries)) |
+| `editors` | TEXT | nullable | CHECK valid JSON when set. The edits it was judged by, newest first, each with the `login`, `null` for an account the remote no longer names, and the time, `at`: those of others, or on a `taken` row the user's own. NULL while the remote is still to be asked about this text |
+| `sure` | INTEGER | nullable | CHECK 0 or 1, and NULL with `editors`. 1 when `editors` are all there were |
+| `token` | TEXT | NOT NULL | Stands for `theirs`, for the user's answer; another text has another |
+| `state` | TEXT | NOT NULL | [ENUMS.md](../contributing/ENUMS.md#remote_editsstate--an-edit-on-the-remote-of-a-text-of-the-users) |
+| `remote_updated_at` | TEXT | nullable | The remote's update time of the item when it showed this text |
+| `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 #### `remote_guards`
 
@@ -1529,7 +1578,7 @@ Named `discussions` before version 32, its indexes too; an older event names its
 
 - **Example.** A comment is edited on the remote. The row's body follows it, and each version stays in `events`.
 - **Edge case.** A decision is local even on a mirrored issue, unless `sync.issues.push` names `decisions`. The syncer then [posts it](#a-local-issue-note-or-decision-is-posted-when-a-setting-names-its-kind), which fills its remote columns and its `url` by one `updated` event, and changes nothing else of it.
-- **Edge case.** An older tmb published a note or a decision: one `updated` event filled its `remote` and `remote_id` and carries its address, `remote_url`, in the event's data only, since the table keeps an address only for a comment, in `url`, so `issue_history` shows it. The syncer then meets it as a held row and skips it, so the record's text stands.
+- **Edge case.** An older tmb published a note or a decision: one `updated` event filled its `remote` and `remote_id` and carries its address, `remote_url`, in the event's data only, since the table keeps an address only for a comment, in `url`, so `issue_history` shows it. The syncer then meets it as a held row, whose text changes only by [the user's own edit of it](#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it). Its comment may hold the text in another form: where GitHub says that it was never edited, nothing is taken and nothing is asked.
 
 #### `pull_requests`
 
@@ -2249,6 +2298,8 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_deliveries_message` | `deliveries` | `message_id` | no |
 | `idx_pending_posts_issue` | `pending_posts` | `issue_id` | yes |
 | `idx_pending_posts_comment` | `pending_posts` | `comment_id` | yes |
+| `idx_remote_edits_issue` | `remote_edits` | `issue_id, field` | yes |
+| `idx_remote_edits_comment` | `remote_edits` | `comment_id, field` | yes |
 | `idx_comments_issue` | `comments` | `issue_id, kind, id` | no |
 | `idx_comments_pull_request` | `comments` | `pull_request_id, kind, id` | no |
 | `idx_features_state` | `features` | `state, id` | no |

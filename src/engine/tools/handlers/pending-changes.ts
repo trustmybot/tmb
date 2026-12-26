@@ -30,7 +30,7 @@ import { HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type BeforeSend, type HeldValues, type HumanEditTarget, type Rebase, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, type SendCheck, wantedState } from "./common.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, isCloseOutstanding } from "./issue-close.ts";
-import { BOTH_CHANGED, followBody, followOwnWrite, hasMoved, isTakenInPart, loginsOnRow, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, type TakenAnswer, type TypedEdit } from "./mirrored-issue.ts";
+import { BOTH_CHANGED, followBody, followOwnWrite, hasMoved, heldByEdit, isTakenInPart, loginsOnRow, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, type TakenAnswer, type TypedEdit } from "./mirrored-issue.ts";
 import { askedSinceLeft, isOwedByPost, issuesLeft } from "./pending-posts.ts";
 import { isMergedField, type Merged, type MergedField } from "./value-merge.ts";
 
@@ -172,6 +172,8 @@ class IssueWrite {
       const theirs = held[field];
       if (theirs === undefined) continue;
       if (this.isBehind(field, this.clock().getTime())) underWay.push(field);
+      // Merged with an edit nobody has answered, the change would bring it in unseen.
+      if (heldByEdit(this.store, this.issueId, field) !== null) continue;
       if ((shown !== undefined && shown[field] === theirs.token)) continue;
       const known = this.asMerged(change);
       // One this write merged already is over a value read after every older send.
@@ -213,8 +215,10 @@ class IssueWrite {
       const sent = changes.filter(({ field }) => sending.length === 0 || (sending as readonly string[]).includes(field));
       const now = this.clock().getTime();
       const isBehind = differing.some(({ field }) => this.isBehind(field, now));
+      const edited = differing.flatMap(({ field, over }) => (over === "token" ? [] : (heldByEdit(this.store, this.issueId, field) ?? [])))[0];
       if (!sent.every((change) => this.holds(change) && this.isNewest(change))) this.calledOff = "it was called off before it was sent";
       else if (isBehind) this.calledOff = UNDER_WAY;
+      else if (edited !== undefined) this.calledOff = edited;
       else this.calledOff = sent.every((change) => this.hasSameBase(change)) ? null : "another write of tmb's to it landed while this one was on its way";
       if (this.calledOff !== null) return false;
       const inConflict = differing.filter(({ field, over }) => {
@@ -452,7 +456,7 @@ export function keepEdit(store: Store, asked: HumanEdit, why: string, conflicts:
       return { state: "conflict", why: `${why}; and GitHub's value is not the one you were shown, so it waits for your answer`, theirs: earlier.theirs, ...(merged === null ? {} : { value: merged.value, base: merged.from }) };
     }
     const held = write.isNewest(change) ? heldBack(store, row, change) : BENEATH;
-    return { state: "waiting", why: held !== null ? `${why}; and ${held}` : conflicts.length > 0 ? `${why}, and ${NEXT_SYNC}` : why };
+    return { state: "waiting", why: held !== null && held !== why ? `${why}; and ${held}` : conflicts.length > 0 ? `${why}, and ${NEXT_SYNC}` : why };
   });
   return changes.filter(({ id, field }) => valuesOf(edit).has(field as RemoteIssueField) && store.pendingChanges.get(id)!.state === "discarded").map(({ field }) => field as RemoteIssueField);
 }
@@ -596,7 +600,7 @@ function syncOff(store: Store, row: MirroredRow): string | null {
 const recordMilestone = (store: Store, field: string, value: Value): MirroredRow | null => (field === "milestone" && typeof value === "string" ? store.mirror.rowOf("milestone", value) : null);
 
 /** Why no sync may send this change now, in plain words; null when one may. Read from the settings in force at the time of the send. */
-function heldBack(store: Store, row: MirroredRow, { field, value }: Pick<PendingChange, "field" | "value">): string | null {
+function heldBack(store: Store, row: MirroredRow, { field, value, theirs }: Pick<PendingChange, "field" | "value" | "theirs">): string | null {
   const settings = readSettings(store);
   const repo = store.repoNameById(String(row.repo_id));
   const off = syncOff(store, row);
@@ -605,6 +609,9 @@ function heldBack(store: Store, row: MirroredRow, { field, value }: Pick<Pending
     const blocked = fieldsNotSent(dirname(store.folder), settings, repo, String(row.remote));
     if (blocked !== null) return `${blocked.why} tmb does not send its ${field}; ${blocked.ways} to send it`;
   }
+  // With a token, the user chose to replace the very text it stands for.
+  const edited = theirs?.token == null ? heldByEdit(store, row.id, field) : null;
+  if (edited !== null) return edited;
   const milestone = recordMilestone(store, field, value);
   if (milestone !== null && milestone.remote_id === null) return `GitHub has no milestone titled ${JSON.stringify(milestone.title)}, and tmb makes none, so it is sent once there is one`;
   if (field === "state" && (value as StateWithStatus).state === "closed" && row.state !== "closed") {

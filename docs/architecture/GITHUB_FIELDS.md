@@ -71,7 +71,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | Field value details (`data_type`, option `color`) | A field's kind and its option's color | Not kept: it is for display only |
 | `assignee` | The first assignee, an old field | Not kept. Derived from `assignees` |
 | `id` | Numeric id | Not kept: `node_id` is the id |
-| `lastEditedAt`, `editor`, `userContentEdits` | Who last edited the text, and its past versions | Not kept. The syncer has a read of them, to tell whether somebody other than the user edited the text, but nothing calls it or keeps its answer yet. Each version the sync saw is an event, with no editor |
+| `lastEditedAt`, `editor`, `userContentEdits` | Who last edited the text, and its past versions | `remote_edits.editors`, for [an edit of a text of the user's](TRAJECTORY.md#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it) alone; one the user made also names them on its event. Of any other text, each version the sync saw is an event with no editor |
 | `participants` | Accounts that took part | Not kept. Derived from the authors |
 | `trackedIssues`, `trackedInIssues` | Old task-list tracking | Not kept: sub-issues replaced it |
 | `performed_via_github_app` | The app that made it | Not kept: no work depends on it |
@@ -188,7 +188,7 @@ Comments on issues and pull requests, and review comments, which are on a line o
 | `original_line`, `original_start_line`, `position`, `original_position` | Old line numbers | Not kept: `comments.diff_hunk` shows the lines first commented on |
 | `is_copilot_code_review`, `copilot_code_review_severity`, `copilot_code_review_sources` | Marks a Copilot review comment | Not kept. Its author names the bot; the severity and sources are lost |
 | `performed_via_github_app` | The app that wrote it | Not kept: no work depends on it |
-| `lastEditedAt`, `editor`, `userContentEdits` | Who edited it, and past versions | Not kept. The syncer has a read of them, to tell whether somebody other than the user edited the text, but nothing calls it or keeps its answer yet. Each version the sync saw is an event, with no editor |
+| `lastEditedAt`, `editor`, `userContentEdits` | Who edited it, and past versions | `remote_edits.editors`, for [an edit of a text of the user's](TRAJECTORY.md#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it) alone; one the user made also names them on its event. Of any other text, each version the sync saw is an event with no editor |
 | `id`, `url`, `_links` | Numeric id, and where to ask next | Not kept. `node_id` is the id, and the rest are API addresses |
 
 ## Milestones

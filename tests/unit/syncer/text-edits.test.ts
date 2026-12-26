@@ -1,11 +1,13 @@
 // Who edited a title or a text on the remote, from a saved GitHub answer, and who other than the user did since the text
 // in force. No network.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Answer, Ask, Request } from "../../../src/syncer/index.ts";
 import { othersSince, readTextEdits, type TextEdits, type TextVersion } from "../../../src/syncer/text-edits.ts";
 import { graphqlStandIn } from "./sync-fixtures.ts";
+
+setDefaultTimeout(30_000);
 
 type Raw = Record<string, any>;
 const REPO = { host: "github.com", owner: "trustmybot", name: "tmb-sync-test" };

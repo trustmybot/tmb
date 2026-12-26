@@ -253,7 +253,7 @@ async function readBeforeClose(store: Store, row: MirroredRow, remoteIssues: Rem
   const remote = String(row.remote);
   const answer = await remoteIssues({ remote, url: String(row.remote_url ?? ""), remoteUpdatedAt: null }, {});
   if (!answer.ok) return { line: `issue ${row.id} stays open: its work is all on the base branch, but tmb could not read it on ${remote}: ${answer.why}` };
-  recordAnswer(store, { kind: "tmb", source: "syncer" }, row, new Set(["body", "state"]), answer);
+  recordAnswer(store, { kind: "tmb", source: "syncer" }, row, new Set(["body", "state"]), answer, true);
   const issue = store.getIssue(row.id);
   if (issue === null || issue.state !== "open") return null;
   const line = unsettledLine(store, issue);

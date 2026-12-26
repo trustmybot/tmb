@@ -4,17 +4,18 @@
 // the remote says gets no event, so a poll that finds nothing new writes nothing. A local row,
 // with no remote id, is never found here and never changed, but for a local milestone whose title the
 // remote's takes, and a local issue tmb posted, which becomes the row of the issue that made; a note or a decision tmb posted takes only
-// its comment's place on the remote, is found by its id from then on, as one an older tmb published is, and is left as the record holds it.
+// its comment's place on the remote, and is found by its id from then on, as one an older tmb published is. A text of the user's, also of such a
+// note or decision, is taken only from an edit they made: until that is known, the row keeps its own (remote-edits.ts).
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { accountTeams, attributionColumns, attributionOf, type PendingPost, closeIssuesIfDone, issuesNoLongerKeptOpen, loginsOnIssue, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { accountTeams, attributionColumns, attributionOf, type PendingPost, closeIssuesIfDone, followBody, issuesNoLongerKeptOpen, keepsText, loginsOfText, loginsOnIssue, moveIssues, pendingIssueClose, readAttribution, readOwnAttribution, type RemoteEdit, type RemoteEditJudgment, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, UNTITLED, userLogins, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
 import { commentsPosted, settlePostedComment } from "./comment-posts.ts";
 import { issuesPosted, settlePosted } from "./issue-posts.ts";
 import { isMention, teamsMentioned } from "./mentions.ts";
 import { type Noted, OldItems } from "./old-items.ts";
 import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
-import { followRead, keyOf, UNTITLED } from "./remote-values.ts";
+import { followRead, keyOf } from "./remote-values.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -869,6 +870,39 @@ export class Folder {
     return issuesPosted(this.store, issues, this.remote);
   }
 
+  /** Whether the row of a text the remote shows keeps its own, by the one rule for the user's texts (`keepsText`). */
+  private keeps(kind: "issue" | "comment", item: RemoteIssue | RemoteComment, row: MirroredRow, field: "title" | "body", theirs: string, { decided_by, agent_family }: ReturnType<typeof attributionColumns> = attributionColumns(null)): boolean {
+    const logins = userLogins(this.store, this.remote ?? item.remote, this.logins);
+    return keepsText(this.store, kind, { ...row, remote_author: item.author ?? row.remote_author ?? null }, logins, { field, theirs, attribution: { decided_by, agent_family }, address: item.url === "" ? item.remoteId : item.url, remoteUpdatedAt: item.remoteUpdatedAt });
+  }
+
+  /** Settles an edit of a text of the user's as the remote's answer on who made it says, and takes one they made into its row, naming them. */
+  settleEdit(edit: RemoteEdit, judgment: RemoteEditJudgment): void {
+    this.store.transaction(() => {
+      if (!this.store.remoteEdits.judge(syncerActor(null), edit, judgment) || judgment.state !== "taken") return;
+      const { field, theirs, attribution } = edit;
+      const [editor] = judgment.editors;
+      const kind = edit.commentId === null ? "issue" : "comment";
+      const before = this.store.mirror.rowOf(kind, (edit.issueId ?? edit.commentId)!)!;
+      this.store.mirror.takeEditedText(syncerActor(editor?.login ?? null), kind, before.id, field === "title" ? { title: theirs } : { body: theirs, ...attribution }, edit.remoteUpdatedAt);
+      this.count.updated += 1;
+      if (editor !== undefined) this.see(editor.login, editor.at);
+      this.keepSeen();
+      if (kind !== "issue") return;
+      const began = this.began();
+      if (field === "body" && began !== null) followBody(this.store, syncerActor(null), before.id, theirs, began);
+      this.closeOnceSettled(before);
+    });
+  }
+
+  /** Notes that an issue is to close where its text now settles the last outcome; `before` is its row as it was. */
+  private closeOnceSettled(before: MirroredRow): void {
+    const held = this.store.mirror.rowOf("issue", before.id)!;
+    // The edit that settles the last outcome closes the issue, and so does a reopening from before it that is read only now; one that settles nothing leaves a reopened issue open.
+    const settled = (outcomeState(String(before.body)).state !== "settled" || before.state === "closed") && outcomeState(String(held.body)).state === "settled";
+    if (settled || pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
+  }
+
   private loginsOn(issue: RemoteIssue, before: MirroredRow | null): ReadonlySet<string> | null {
     const logins = loginsOnIssue(this.store, before?.id ?? null, issue.author, this.logins);
     return this.transferred?.remoteId === issue.remoteId ? loginsOnIssue(this.store, this.transferred.from, issue.author, logins) : logins;
@@ -896,9 +930,13 @@ export class Folder {
     const details = this.details.get(issue.remoteId);
     // With milestones off, one the record does not know says nothing, so the held one stays.
     const unknown = this.sync?.milestones.enabled === false && issue.milestoneRemoteId !== null && milestoneId === null;
+    const title = issue.title.trim() === "" ? UNTITLED : issue.title;
+    const text = this.issueText(issue, before);
+    // One tmb posted just now is on GitHub as it was sent.
+    const held = post === undefined ? mirrored : null;
     const written = this.put("issue", issue, {
-      title: issue.title.trim() === "" ? UNTITLED : issue.title,
-      ...this.issueText(issue, before),
+      title: held !== null && this.keeps("issue", issue, held, "title", title) ? held.title : title,
+      ...(held !== null && this.keeps("issue", issue, held, "body", text.body, text) ? {} : text),
       ...this.mentionColumns(issue, before),
       state: issue.state,
       state_reason: issue.stateReason,
@@ -923,13 +961,12 @@ export class Folder {
     }, { repo_id: this.repo() }, details, before, this.old.isOld(issue.remoteUpdatedAt, "issue", issue.number, issue.remoteId));
     this.seeItem(issue, written, issue.assignees);
     if (fresh || post !== undefined) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt, noted: this.old.noteFor("issue", issue.number, issue.remoteId) });
-    const held = this.store.mirror.findMirrored("issue", issue.remoteId);
-    if (held === null) return;
+    const now = this.store.mirror.findMirrored("issue", issue.remoteId);
+    if (now === null) return;
     if (post !== undefined) return settlePosted(this.store, post, before!, issue);
-    if (before !== null) followRead(this.store, held, before, issue, this.loginsOn(issue, before), details?.timeline, this.began());
-    // The edit that settles the last outcome closes the issue, and so does a reopening from before it that is read only now; one that settles nothing leaves a reopened issue open.
-    const settled = before !== null && (outcomeState(String(before.body)).state !== "settled" || before.state === "closed") && outcomeState(String(held.body)).state === "settled";
-    if (settled || pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
+    if (before !== null) followRead(this.store, now, before, issue, this.loginsOn(issue, before), details?.timeline, this.began());
+    if (before !== null) this.closeOnceSettled(before);
+    else if (pendingIssueClose(this.store, now.id)) this.issuesToClose.add(now.id);
   }
 
   /**
@@ -959,9 +996,12 @@ export class Folder {
     const parent = held !== null ? heldParent(held) : this.parentOf(comment);
     if (parent === null) this.noteOwed(comment);
     if (this.neverTaken(comment, parent !== null)) return;
-    // A note or a decision tmb posted, or an older tmb published, is held by the comment's id, but the record's text
-    // stands: an edit on the remote is not folded in (trustmybot/tmb#409).
+    // A note or a decision tmb posted, or an older tmb published, takes nothing from its comment but an edit of the user's
+    // own; one never updated since it was made was never edited.
     if (held !== null && held.kind !== "comment") {
+      const read = readAttribution(comment.body);
+      const text = read?.text ?? comment.body;
+      if (comment.remoteUpdatedAt !== comment.createdAt && text.trim() !== "") this.keeps("comment", comment, held, "body", text, attributionColumns(read));
       this.count.skipped += 1;
       return;
     }
@@ -972,7 +1012,8 @@ export class Folder {
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.
-    const written = this.put("comment", comment, { ...post, ...this.mentionColumns(comment, held), ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held, this.old.isOld(comment.remoteUpdatedAt, comment.on.kind, comment.on.number));
+    const text = held !== null && this.keeps("comment", comment, held, "body", post.body, post) ? {} : post;
+    const written = this.put("comment", comment, { ...text, ...this.mentionColumns(comment, held), ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...commentColumns(comment), ...this.threadMarks.get(comment.remoteId), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, undefined, held, this.old.isOld(comment.remoteUpdatedAt, comment.on.kind, comment.on.number));
     this.seeItem(comment, written);
   }
 
