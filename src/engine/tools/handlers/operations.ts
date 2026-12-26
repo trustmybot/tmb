@@ -227,7 +227,7 @@ class TrialRollback extends Error {}
 export const issueCreateSchema: InputSchema = {
   type: "object",
   properties: {
-    title: { type: "string", description: "Short.", pattern: NOT_BLANK },
+    title: { type: "string", description: "The problem or result, about 50 characters, 72 at most.", pattern: NOT_BLANK },
     body: { type: "string", description: "Goal and context, with the issue's checklist under `## Required outcomes`, as `- [ ]` items; its last line an attribution line." },
     milestone: { type: "string", description: "Milestone title; made in the issue's repo when it has none by that title." },
     priority: { type: "string", description: "Its priority.", enum: ISSUE_PRIORITIES },

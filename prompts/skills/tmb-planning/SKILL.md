@@ -7,7 +7,7 @@ metadata:
 
 # Planning a task, from request to pull request
 
-The worker and the reviewer know the work from the spec alone, not from this conversation, so a spec built on a guess sends them after the wrong thing. The phases run in order.
+The worker and the reviewer know the work from the spec alone, so a spec built on a guess misleads them. The phases run in order.
 
 ## Instructions
 
@@ -21,8 +21,12 @@ Call MCP tool: `issue_form_list`
 Parameters: none
 Wait for: the project's issue forms and their fields
 Call MCP tool: `issue_create`
-Parameters: title (as agreed); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
+Parameters: title (as agreed, by the rule below); form and fields (the form that fits, answered by field id), or body when the project has no form or none fits
 Wait for: the new issue's id. A required field you cannot answer stays empty: the issue is marked for triage.
+An issue's or a task's title has about 50 characters, 72 at most; a type emoji or prefix the project uses comes before it. An issue's names the problem or the result; a task's starts with a verb and names one change.
+- Long: A role started with `tmb role start` can ask the planner a question midway, and goes on in the same conversation once it is answered.
+- Short: Let a running role ask the planner a question
+
 An issue created on GitHub gets its type there too, one its organization defines.
 Before you file an issue or open a pull request, read what `required` asks of the repo with `settings_get` and fill it, with any tool, from the project's existing labels, types, fields and milestones; ask the user before you make a new label or milestone. When an answer has `lacks`, fill those.
 An issue's status is GitHub's, not a task's state. tmb moves it: in_progress when a task starts, in_review when the pull request opens, done at the close, backlog when every task is abandoned. Set one yourself only for what tmb cannot see, such as todo for work chosen next or not_planned for work given up: a local issue's with `issue_update`, a remote's issue on the remote, with whatever you have.
@@ -38,11 +42,9 @@ Keep provenance, quoting no chat: what the user agreed is theirs; your reading, 
 Reuse the evidence workers and check runs recorded while its revision, inputs and environment still apply; repeat only a check that is missing, stale, contradictory or challenged. Revisit the design when several tasks bring no improvement. An abandoned task leaves its outcome open unless another task covers it or the user removes it.
 
 #### Step 2: Reuse or build
-Decide whether something maintained already does the work.
-
 | What you find | What you do |
 |---|---|
-| A package the project can depend on covers it | Still a build: the spec depends on that package and says so in its assumptions |
+| A maintained package the project can depend on covers it | Still a build: the spec depends on that package and says so in its assumptions |
 | The project already has code that does most of it | Build on it: name that code in the intent, from `code_graph_find` or `code_graph_symbol` |
 | Nothing fits | Build it from scratch |
 
@@ -86,17 +88,18 @@ Call MCP tool: `code_graph_feedback`
 Parameters: lookup, query, detail (what was wrong)
 Wait for: the miss recorded
 
-When the task adds a file or a folder, say in the intent which existing folder it belongs to and why, from `code_graph_map`'s layout: the worker follows the project's layout, never its own.
+When the task adds a file or a folder, say in the intent which existing folder it belongs to and why, from `code_graph_map`'s layout.
 
 #### Step 5: Write the spec
 
 | `task_start` field | What goes in it |
 |---|---|
-| `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. The first line is one short sentence that stands alone: it is the task's title. Each error or edge case the intent names has a reason: a reproduced defect, a stated requirement, data loss, a security exposure, or a serious failure in ordinary use. An unsupported input that can be refused safely gets a clear refusal; a low-impact hypothetical goes under Out of scope. |
+| `title` | The task's title, by Step 1's rule. |
+| `intent` | What to change and why, in full, as the general rule the change implements and where each of the rule's values lives: a setting, a named constant or a data file, never a value a test happens to use. Then **Assumptions:** each default you picked where the goal is silent, matching the project's own libraries, test runner and layout. Then **Out of scope:** what a reader might expect that this task leaves out. Each error or edge case the intent names has a reason: a reproduced defect, a stated requirement, data loss, a security exposure, or a serious failure in ordinary use. An unsupported input that can be refused safely gets a clear refusal; a low-impact hypothetical goes under Out of scope. |
 | `files` | The files and folders in scope, from Step 4's draft and your judgment. |
 | `criteria` | The task's checklist: 2 to 5 testable statements the worker ticks one by one at its close. Each breaks down an item of the issue's checklist and ends with its source in brackets: that item, or a decision on the issue. Your own interpretation is not a source. A criterion with no source is an assumption: move it there or ask the user. |
-| `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it, and you judge design fit against it. |
-| `checks` | Commands this task adds to the project's checks: the tests for the paths it touches, the tests Step 4's draft and `code_graph_symbol` name as covering each symbol or file it changes, wherever they live, and the type check or lint where the project has one. Prefer the project's own scripts. Example: a change to the settings parser also runs the integration test that lists every setting. |
+| `doc` | The design doc the task implements, from `doc` with action `list`, when the record holds one. The worker and the reviewer read it. |
+| `checks` | Commands this task adds to the project's checks: the tests for the paths it touches, the tests Step 4's draft and `code_graph_symbol` name as covering each symbol or file it changes, wherever they live, and the type check or lint where the project has one. Prefer the project's own scripts. |
 | `review`, `review_reason` | The review you picked, `standard` or `deep`, and why in one line (`references/review-strategy.md`). |
 
 Treat 8 files, 8 checks, 5 criteria and about 5,000 characters of intent as signals to split, not targets. Split where the parts deliver value, roll back or verify on their own, run usefully in parallel, or would not fit one worker run; each part's intent names the parts beside it. Fixes that share one root cause, module and rollback boundary go in one task whose criteria name each finding. Then read the goal against the spec: each part of the goal maps to a criterion or an out-of-scope line, and no criterion reaches past the goal. Each item of the issue's checklist is served by some task's criteria, this one's or a later one's you name on the issue.
@@ -109,7 +112,7 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 
 #### Step 7: Start the task
 Call MCP tool: `task_start`
-Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
+Parameters: issue_id, kind (`code` or `docs`), feature, title, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one: git settles overlaps at the merge.
 Leave `repo` out, and always name `feature`: without it a task may land on another. An open pull request on the branch grows with the reviewed tip: say so; never ask whether to stack.
 A code task: its worktree links the main folder's dependencies, so keep them installed and current. Start the worker with the brief's `task_id=<id>` line at the head of its prompt; a brief carrying `startOn` is started by running its command instead. If the user names a model for any start on another host, add `--model` with its full id (an alias may mean an older one); tell them if another ran. A docs task: write it yourself (tmb-docs).
@@ -163,12 +166,13 @@ Read `references/acceptance.md` before you report a goal met or recommend delive
 Example 1: a feature
 User says: "add a CSV download to the orders report"
 Actions:
-1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → `code_graph_impact` on the report's query shows two callers, both in scope → dry-run the checks → `task_start` → worker.
+1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → dry-run the checks → `task_start` → worker.
 2. Phase 2: `task_brief` shows the task in progress with no commit yet: wait.
 3. Phase 3: the close passes → the base merged in → reviewer → pull request.
 Result: one pull request with the button and its tests, from this spec:
 
 ```text
+title: Add a CSV download to the orders report
 intent: Add a "Download CSV" button to the orders report, so finance can open the rows in a spreadsheet. The file holds the rows the report shows, with its current filters, one column per visible column, in the same order.
   Assumptions: use the CSV library the project already depends on; the file name is orders-<YYYY-MM-DD>.csv.
   Out of scope: other reports, scheduled exports, Excel files.
@@ -176,7 +180,6 @@ files: src/reports/orders/, tests/reports/orders/
 criteria:
   - The button downloads a CSV of exactly the filtered rows shown on the page [outcome on the issue: the file matches the page].
   - Columns and their order match the visible table [decision on the issue: same columns as the screen].
-  - A value holding a comma or a quote opens as one cell in a spreadsheet [decision on the issue: reuse the CSV library].
 checks:
   - npm test -- tests/reports/orders
   - npm run typecheck
@@ -202,5 +205,5 @@ Cause: `task_start` with no open feature branch.
 Solution: `feature_start` with a name for the work, then start the task.
 
 Error: `<n> feature branches are open (<names>); name the one this task belongs to with feature`
-Cause: more than one branch is open and `task_start` named none.
+Cause: `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
