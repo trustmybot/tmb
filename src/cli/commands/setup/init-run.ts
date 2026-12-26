@@ -1,13 +1,14 @@
 // `tmb init`: picks the host, has its adapter wire tmb into the project, adds git's push hook and
 // indexes the code graph. It asks nothing and never waits for input, on a terminal or not
-// (trustmybot/tmb#162, trustmybot/tmb#414): it leaves the settings empty for the planner to fill at the first session start, and names the
+// (trustmybot/tmb#162, trustmybot/tmb#414): it writes each host's default models, leaves the other settings empty for the planner to fill at the first session start, and names the
 // languages whose tool is missing. A file of tmb's the Human edited is kept as theirs and named in the
 // conflict log; init writes everything else, then ends with exit status 1 while the log names any
 // (trustmybot/tmb#461): the planner reads it and asks the Human.
 import { readdirSync } from "node:fs";
-import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, readConflictLog, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
+import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, readConflictLog, roleFilesFailures, SUPPORTED_HOST_IDS, writeConflictLog, writeRoleFiles } from "../../../adapters/index.ts";
 import {
   DEFAULT_HOST_ROLE,
+  defaultRoleModel,
   detectBaseBranch,
   detectBaseBranchWithEvidence,
   detectChecks,
@@ -17,12 +18,14 @@ import {
   giveTasksTheirRepos,
   hasNoCommit,
   type HostRole,
+  type HostRoleModels,
   inGitWorkTree,
   LANGUAGES,
   installPushGates,
   installsOff,
   hostsSetUp,
   machinePlaces,
+  mergedRoleModels,
   lackingRuntime,
   languageList,
   missingTools,
@@ -40,6 +43,7 @@ import {
   type Scan,
   scanWorkspace,
   type Store,
+  SUBAGENT_ROLES,
   tieProgram,
   tiedProgram,
   version as packageVersion,
@@ -167,6 +171,7 @@ export class InitRun extends SetupRun {
     // The wiring: the host's registrations, which create the record, then the workspace's repos, then git's push hooks.
     const previousConflicts = readConflictLog(projectDir);
     const checked = new Set(adapters.map((adapter) => adapter.id));
+    const said = new Set<string>();
     const conflicts = previousConflicts.filter((conflict) => conflict.host === undefined || !checked.has(conflict.host));
     for (const adapter of adapters) {
       const before = adapter.conflicts?.(projectDir) ?? [];
@@ -174,7 +179,10 @@ export class InitRun extends SetupRun {
         const index = conflicts.findIndex((old) => old.file === conflict.file && old.host === undefined);
         if (index !== -1) conflicts.splice(index, 1);
       }
-      for (const line of adapter.setup(projectDir, options.tmbCommand)) out(line);
+      for (const line of adapter.setup(projectDir, options.tmbCommand)) {
+        out(line);
+        said.add(line);
+      }
       conflicts.push(...(adapter.conflicts?.(projectDir) ?? []).map((conflict) => ({ ...conflict, host: adapter.id })));
     }
     writeConflictLog(projectDir, conflicts);
@@ -202,7 +210,10 @@ export class InitRun extends SetupRun {
     // Only --host, or a record with no host yet, makes the first host wired the main one: appending leaves the earlier main host and every stored role as they are.
     const first = adapters[0];
     const setsHost = first !== undefined && (this.flags.host !== undefined || hostsSetUp(stored).length === 0);
-    const recorded = this.storeAnswers({ host_roles: hostRoles });
+    const defaults = this.withDefaultModels(stored.role_models, options.adapters.filter((adapter) => hostRoles[adapter.id] !== undefined));
+    const recorded = this.storeAnswers({ host_roles: hostRoles, ...(defaults.hosts.length === 0 ? {} : { role_models: defaults.models }) });
+    // The hosts wrote their agent files before the record held the defaults.
+    for (const line of this.roleFileLines(defaults.hosts)) if (!said.has(line)) out(line);
     // A hand edit of tmb_files reaches the hosts set up earlier too, which init wires no second time.
     for (const line of applyTmbFiles(projectDir, this.options.adapters)) out(line);
     const mainHost = setsHost ? first.id : (hostsSetUp(stored)[0] ?? null);
@@ -221,6 +232,33 @@ export class InitRun extends SetupRun {
       await this.indexNamingInstalls();
     }
     return { hosts, mainRole, recorded, warning, conflicts: conflicts.map(({ file, shipped }) => ({ file, shipped })) };
+  }
+
+  /**
+   * `current` with each of `adapters`' default pair for the worker and the reviewer where that host has none stored,
+   * and the hosts that got one. A stored pair stays, whatever it is.
+   */
+  private withDefaultModels(current: HostRoleModels | null, adapters: readonly HostAdapter[]): { models: HostRoleModels; hosts: HostAdapter[] } {
+    let models = current ?? {};
+    const hosts: HostAdapter[] = [];
+    for (const adapter of adapters) {
+      const unset = SUBAGENT_ROLES.filter(({ name }) => models[adapter.id]?.[name] === undefined);
+      const added = unset.flatMap(({ name }) => {
+        const pair = defaultRoleModel(adapter.recommendModels, name);
+        return pair === undefined ? [] : [[name, pair] as const];
+      });
+      if (added.length === 0) continue;
+      models = mergedRoleModels(models, adapter.id, Object.fromEntries(added));
+      hosts.push(adapter);
+    }
+    return { models, hosts };
+  }
+
+  /** Rewrites the agent files of `hosts` with the models the record now holds; the lines to say, a host that could not be written included. */
+  private roleFileLines(hosts: readonly HostAdapter[]): string[] {
+    if (hosts.length === 0) return [];
+    const writes = this.withStore("cannot write the hosts' agent files", (store) => writeRoleFiles(store, this.projectDir, hosts));
+    return [...writes.flatMap((write) => ("lines" in write ? write.lines : [])), ...roleFilesFailures(writes)];
   }
 
   /**

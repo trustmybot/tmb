@@ -1,15 +1,19 @@
 // Onboarding on Claude Code end to end: the engine's questions over the adapter's model offers, laid
 // out for AskUserQuestion, the Human's picks stored, and each shipped role's pair in its agent file.
+// Then the default pairs on every host: what init writes, what onboarding asks, and what a role starts on.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { askUserQuestion, type AskUserQuestionLayout } from "../../../src/adapters/claude-code/ask-user-question.ts";
 import { ASK_TOOL } from "../../../src/adapters/claude-code/host.ts";
 import { adapter } from "../../../src/adapters/claude-code/index.ts";
+import { adapterById, type HostAdapter, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { runInit } from "../../../src/cli/commands/setup.ts";
+import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import { onboardAnswer, onboardQuestions } from "../../../src/engine/tools/handlers/index.ts";
-import { readSettings, subagentRolesOf } from "../../../src/engine/index.ts";
+import { type HostRoleModels, type Question, readSettings, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { openRecord } from "../../lib/record.ts";
 
@@ -64,14 +68,151 @@ describe("the session's questions on Claude Code", () => {
       if (question.header === "Review model") answers[question.question] = "Same as this session";
     }
     onboardAnswer(store, PLANNER, { answers }, context());
-    expect(readSettings(store).role_models).toEqual({ "claude-code": { worker: { model: "claude-opus-5-5", effort: "medium" }, reviewer: { model: "session" } } });
+    expect(readSettings(store).role_models).toEqual({ "claude-code": { worker: { model: "claude-opus-5-6", effort: "medium" }, reviewer: { model: "session" } } });
     adapter.writeRoles(project, subagentRolesOf(store, adapter.id));
     const worker = readFileSync(path.join(project, ".claude", "agents", "worker.md"), "utf8");
     const reviewer = readFileSync(path.join(project, ".claude", "agents", "reviewer.md"), "utf8");
-    expect(worker).toContain('model: "claude-opus-5-5"');
+    expect(worker).toContain('model: "claude-opus-5-6"');
     expect(worker).toContain('effort: "medium"');
     // "Same as this session" runs the reviewer on the session's model and effort, whatever its header names.
     expect(reviewer).toContain('model: "inherit"');
     expect(reviewer).not.toMatch(/^effort:/m);
+  });
+});
+
+const DEFAULTS: HostRoleModels = {
+  "claude-code": { worker: { model: "claude-opus-5-6", effort: "medium" }, reviewer: { model: "claude-opus-5-6", effort: "medium" } },
+  codex: { worker: { model: "gpt-6.2-sol", effort: "medium" }, reviewer: { model: "gpt-6.2-sol", effort: "medium" } },
+  antigravity: { worker: { model: "gemini-4-neon-medium" }, reviewer: { model: "gemini-4-neon-medium" } },
+};
+const IDS = HOST_ADAPTERS.map(({ id }) => id);
+const COMMAND = ["tmb"];
+const configFile = () => path.join(project, ".tmb", "config.toml");
+
+/** The shipped adapter of each host, those of `installed` alone found on this machine. */
+const machineWith = (installed: readonly string[]): HostAdapter[] =>
+  HOST_ADAPTERS.map((host) => Object.create(host, { detect: { value: () => ({ installed: installed.includes(host.id) }) } }) as HostAdapter);
+
+async function init(installed: readonly string[], version = "1.0.0"): Promise<string[]> {
+  const lines: string[] = [];
+  await runInit({ projectDir: project, tmbCommand: COMMAND, program: { name: "tmb", version }, adapters: machineWith(installed), flags: {}, out: (line) => lines.push(line) });
+  return lines;
+}
+
+/** Each agent file's text, by host and file name. */
+const agentFiles = () =>
+  Object.fromEntries([".claude", ".codex", ".agents"].flatMap((dir) => readdirSync(path.join(project, dir, "agents")).map((name) => [`${dir}/${name}`, readFileSync(path.join(project, dir, "agents", name), "utf8")])));
+
+describe("the default pairs tmb init writes", () => {
+  test("are the first pair each host's adapter recommends, for every host set up; a second init changes nothing, nor does the next refresh", async () => {
+    const lines = await init(IDS);
+    expect(readSettings(store).role_models).toEqual(DEFAULTS);
+    for (const id of IDS) {
+      for (const role of ["worker", "reviewer"]) {
+        const { model, effort } = adapterById(id).recommendModels!.choices(role)[0]!;
+        expect({ model, effort }).toEqual({ effort: undefined, ...DEFAULTS[id]![role]! });
+      }
+    }
+    expect(lines.filter((line, at) => line.startsWith("Wrote the worker") && lines.indexOf(line) !== at)).toEqual([]);
+
+    const config = readFileSync(configFile(), "utf8");
+    const files = agentFiles();
+    const changes = store.listSettingChanges().length;
+    await init(IDS);
+    expect(readFileSync(configFile(), "utf8")).toBe(config);
+    expect(store.listSettingChanges()).toHaveLength(changes);
+    expect(agentFiles()).toEqual(files);
+    refreshProject({ projectDir: project, program: { name: "tmb", version: "1.1.0" }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS });
+    expect(agentFiles()).toEqual(files);
+  });
+
+  test("a host a later init adds gets its own, and one set up earlier with none is filled though it is not wired again", async () => {
+    await init(["codex"]);
+    expect(readSettings(store).role_models).toEqual({ codex: DEFAULTS.codex! });
+    writeSetting(store, { kind: "human" }, "role_models", {});
+    await init(["codex", "antigravity"]);
+    expect(readSettings(store).role_models).toEqual({ codex: DEFAULTS.codex!, antigravity: DEFAULTS.antigravity! });
+    expect(readFileSync(path.join(project, ".codex", "agents", "worker.toml"), "utf8")).toContain('model = "gpt-6.2-sol"');
+  });
+
+  for (const [kind, pair] of [
+    ["a hosted pair", { model: "claude-opus-5-5", effort: "high" }],
+    ["the session's word", { model: "session" }],
+    ["a pair with a local server", { model: "qwen3:8b", server: "http://127.0.0.1:11434" }],
+  ] as const) {
+    test(`leave ${kind} as it is, and fill the role beside it`, async () => {
+      writeSetting(store, { kind: "human" }, "host_roles", { "claude-code": "planner" });
+      writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: pair } });
+      await init(["claude-code"]);
+      expect(readSettings(store).role_models).toEqual({ "claude-code": { worker: pair, reviewer: DEFAULTS["claude-code"]!.reviewer! } });
+    });
+  }
+
+  test("an agent file the Human edited is kept, and said once", async () => {
+    await init(["codex"]);
+    const file = path.join(project, ".codex", "agents", "worker.toml");
+    const edited = `${readFileSync(file, "utf8")}# mine\n`;
+    writeFileSync(file, edited);
+    writeSetting(store, { kind: "human" }, "role_models", {});
+    const lines = await init(["codex"]);
+    expect(readFileSync(file, "utf8")).toBe(edited);
+    expect(lines.filter((line) => line.includes("worker.toml differs from what tmb wrote"))).toHaveLength(1);
+  });
+});
+
+describe("a role on its default pair", () => {
+  const FILES: Record<string, { file: (role: string) => string; model: string }> = {
+    "claude-code": { file: (role) => `.claude/${role}.md`, model: 'model: "claude-opus-5-6"' },
+    codex: { file: (role) => `.codex/${role}.toml`, model: 'model = "gpt-6.2-sol"' },
+    antigravity: { file: (role) => `.agents/${role}.md`, model: "model: pro" },
+  };
+  const COMMANDS: Record<string, string> = {
+    "claude-code": "--model claude-opus-5-6 --effort medium",
+    codex: "-m gpt-6.2-sol -c model_reasoning_effort=medium",
+    antigravity: "--model gemini-4-neon-medium --effort medium",
+  };
+
+  for (const id of IDS) {
+    test(`${id}: the agent file and the command tmb role start builds name it, for the worker and the reviewer`, async () => {
+      await init(IDS);
+      const files = agentFiles();
+      for (const role of ["worker", "reviewer"]) {
+        expect(files[FILES[id]!.file(role)]!.split("\n")).toContain(FILES[id]!.model);
+        const run = subagentRolesOf(store, id).find(({ name }) => name === role)!;
+        expect(adapterById(id).roleCommand(run, "start line", project, project).argv.join(" ")).toContain(COMMANDS[id]!);
+      }
+    });
+  }
+});
+
+describe("the worker's and the reviewer's model at onboarding", () => {
+  for (const id of IDS) {
+    test(`${id}: asks both, the default first, recommended and stored after init, and stores the answer under that host`, async () => {
+      await init(IDS);
+      const planner: Actor = { kind: "agent", role: "planner", host: id };
+      const on = { projectDir: project, modelAdvice: adapterById(id).recommendModels, host: id };
+      const asked = async () => ((await onboardQuestions(store, planner, {}, on)).ask as Question[]).filter((question) => question.id.startsWith("role_model:"));
+      const questions = await asked();
+      expect(questions.map((question) => question.id)).toEqual(["role_model:worker", "role_model:reviewer"]);
+      for (const question of questions) {
+        expect(question.options).toHaveLength(4);
+        expect(question.options[0]).toMatchObject({ recommended: true, stored: true });
+        expect(question.options.at(-1)).toMatchObject({ value: "session" });
+      }
+      const other = questions[0]!.options[2]!;
+      onboardAnswer(store, planner, { answers: { "role_model:worker": other.label, "role_model:reviewer": "session" } }, on);
+      const { model, effort } = adapterById(id).recommendModels!.choices("worker")[2]!;
+      expect(readSettings(store).role_models).toEqual({ ...DEFAULTS, [id]: { worker: { model, ...(effort === undefined ? {} : { effort }) }, reviewer: { model: "session" } } });
+      const again = (await asked())[0]!.options;
+      expect(again[0]).toMatchObject({ recommended: true });
+      expect(again[0]!.stored).toBeUndefined();
+      expect(again[1]).toMatchObject({ value: other.value, stored: true });
+    });
+  }
+
+  test("a stored pair no longer offered is offered as the model set now", async () => {
+    writeSetting(store, { kind: "human" }, "role_models", { "claude-code": { worker: { model: "claude-opus-5-5", effort: "medium" } } });
+    const [worker] = ((await onboardQuestions(store, PLANNER, {}, { projectDir: project, modelAdvice: adapter.recommendModels, host: adapter.id })).ask as Question[]).filter((question) => question.id === "role_model:worker");
+    expect(worker!.options.slice(0, 2)).toMatchObject([{ value: "claude-opus-5-6:medium", recommended: true }, { value: "claude-opus-5-5:medium", detail: "The model set now", stored: true }]);
   });
 });

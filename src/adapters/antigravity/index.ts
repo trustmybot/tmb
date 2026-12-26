@@ -3,8 +3,8 @@
 // and its hooks in .agents/hooks.json, and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
-import { detectProgram, keepHostOutOfGit, keptRecordLine, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
+import { type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { detectProgram, keepHostOutOfGit, keptRecordLine, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
@@ -22,6 +22,7 @@ import {
   HOST_NAME,
   MODEL_ALIASES,
   MODEL_FAMILY,
+  MODEL_OFFERS,
   LISTENER_LEASE_MS,
   MARKERS,
   RELOAD_TOOLS,
@@ -94,6 +95,7 @@ export class AntigravityAdapter implements HostAdapter {
     this.teamFiles = { skillFolders: (projectDir) => parts.skillFiles.folderNames(projectDir), agentFiles: (projectDir) => parts.roleFiles.agentFiles(projectDir) };
   }
 
+  readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS);
   readonly roleCommand = roleCommand;
   readonly runReader = () => new AntigravityRunReader();
 

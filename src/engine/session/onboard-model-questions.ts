@@ -2,7 +2,7 @@
 // adapter offers them, plus any usable local models found on this machine.
 import type { Question, QuestionOption } from "./questionnaire.ts";
 import { onboardQuestionId } from "./onboard-question-ids.ts";
-import { inOrder } from "./onboard-options.ts";
+import { recommendedFirst } from "./onboard-options.ts";
 import { type FoundLocalServer, isSessionModel, type ModelAdvice, SESSION_MODEL, sameLocalServer, sameRoleModel, SUBAGENT_ROLES } from "../team/index.ts";
 import { hostNameOf, hostTakesServer, LOCAL_MODEL_FORM, type RoleModel, roleModelText, type RoleModels } from "../workspace/index.ts";
 
@@ -132,9 +132,9 @@ function roleModelQuestion(
   const storedInOffered =
     stored !== undefined &&
     (choices.some((choice) => sameRoleModel(choice, stored)) || local.offered.some((entry) => isStoredLocal(entry.pair, stored)));
-  // A pair the Human typed, which neither the host nor local discovery offers, is offered too, so Enter keeps it.
+  // A stored pair that neither the host nor local discovery offers is offered too, so the Human can keep it.
   if (stored !== undefined && !onSession && !storedInOffered) {
-    const detail = "The model you typed earlier";
+    const detail = "The model set now";
     options.push(
       stored.server === undefined
         ? { value: roleModelText(stored), label: stored.effort === undefined ? stored.model : `${stored.model}, ${stored.effort} effort`, detail, stored: true }
@@ -162,7 +162,7 @@ function roleModelQuestion(
     leadIn: "",
     question: `Model and effort for the ${role}?`,
     kind: "pick_one",
-    options: inOrder(options),
+    options: recommendedFirst(options),
     found: [...local.found],
     other: host !== undefined && hostTakesServer(host) ? TYPED_MODEL_OR_LOCAL : TYPED_MODEL,
     humanOnly: true,

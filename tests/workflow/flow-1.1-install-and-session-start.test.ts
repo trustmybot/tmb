@@ -15,7 +15,9 @@ setDefaultTimeout(30_000);
 beforeAll(installPinnedTools);
 
 const NO_INPUT_LIMIT_MS = 20_000;
-const EMPTY = { base_branch: null, checks: null, shared_folders: null, graph_resolution: null, sync: null, role_models: null, labels: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, account: null, issue_remote: null, attribution: null, types: null, fields: null, required: null };
+const EMPTY = { base_branch: null, checks: null, shared_folders: null, graph_resolution: null, sync: null, labels: null, pr_merger: null, pr_tests: null, dashboard: null, host_billing: null, tmb_files: null, role_hosts: null, account: null, issue_remote: null, attribution: null, types: null, fields: null, required: null };
+/** The models init writes for Claude Code. */
+const DEFAULT_MODELS = { "claude-code": { worker: { model: "claude-opus-5-6", effort: "medium" }, reviewer: { model: "claude-opus-5-6", effort: "medium" } } };
 /** The planner's role as its session takes it: prompts/roles/planner/ROLE.md after its header, then the rules. */
 const PLANNER_ROLE = plannerRole;
 const { env, newProject, config, sessionStart, cleanup } = tmbProcesses("tmb-flow-install-");
@@ -39,7 +41,7 @@ describe("flow 1.1: install and session start", () => {
       "  2. Send `@bro`.",
       "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
     ]);
-    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, ...EMPTY });
+    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, role_models: DEFAULT_MODELS, ...EMPTY });
     for (const file of [".tmb/trajectory.db", ".claude/settings.local.json", ".claude/agents/worker.md", ".git/hooks/pre-push"]) {
       expect(existsSync(path.join(project, file))).toBe(true);
     }

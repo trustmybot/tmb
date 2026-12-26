@@ -11,7 +11,7 @@ flowchart TD
     P1 --> C[Record created, host wired, push hook added, code graph indexed]
     P2 --> C
     P3 --> C
-    C --> D[Settings left empty; init says how they get filled]
+    C --> D[Default models stored, the other settings left empty; init says how they get filled]
     D --> E[First session: the engine tells the planner what is empty and what it found]
     E --> F[Planner works out the base branch, the checks and the shared folders, applies them and shows them]
     F --> I{Someone can answer?}
@@ -42,7 +42,7 @@ Each step, who takes it and what it leaves in the record.
 | Issue sync | [The user's choice](#issue-sync-is-the-users-choice): all activity, participating or ignore. All activity while unset. | the planner's card | `preset` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | Whose mentions count | [Asked only under participating](#whose-mentions-count-is-a-second-question): anyone's or members'. Anyone's while unset. | the planner's card | `mentions_from` in the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [One question at most](#the-issue-lists-are-one-question): the labels, issue types and issue fields on the remote, or tmb's own. | the planner's card | each repo's `labels`, `types` and `fields` |
-| The models | A model and an effort for the worker and for the reviewer ([Local models at setup](#local-models-at-setup)). The host's adapter names the hosted choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)); on a host that takes a local server, `settings_questions` also offers usable models found on this machine. "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, or on the host's counterpart of it, and an unattended run leaves it unset. | the planner's card | each role's model and effort (with its local server when picked) |
+| The models | A model and an effort for the worker and for the reviewer ([Local models at setup](#local-models-at-setup)). The host's adapter names the hosted choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)); on a host that takes a local server, `settings_questions` also offers usable models found on this machine. "Same as this session" runs a role on the session's model and effort. Init has stored [each host's default](../architecture/CONFIG.md#the-default-models), which the card recommends first, and an unattended run keeps it. | init, then the planner's card | each role's model and effort (with its local server when picked) |
 | The billing | [How each host is billed](#how-each-host-is-billed-is-asked-once): subscription, API key or not sure. Unknown while unset. | the planner's card | [`host_billing`](../architecture/CONFIG.md#host_billing) |
 
 Any of these values the user can also set by editing `.tmb/config.toml`, or by asking the planner.
@@ -89,7 +89,7 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Example 1.** The base branch and the checks are empty. The planner works both out, names the shared folders from the repo's toolchain, applies them and shows them, then names the project's areas and writes them. It asks nothing.
 - **Example 2.** The planner tells the user it changes any value when asked, and that `.tmb/config.toml` holds them all.
 - **Example 3.** The base branch, the checks, issue sync and how each host is billed are stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks no card, so the account, issue sync, the issue lists, the models and the billing stay unset: every issue counts as the user's, issue sync reads as all activity, the billing as unknown, and each role runs on its header's default pair, or on the host's counterpart of it, until the user answers. Each later session start names issue sync in one line, with its presets, until the user answers.
+- **Edge case.** The run is unattended. The planner stores the base branch, the checks and the shared folders, and names each value in its answer. It asks no card, so the account, issue sync, the issue lists and the billing stay unset: every issue counts as the user's, issue sync reads as all activity and the billing as unknown, until the user answers. Each role runs on the pair stored for it, [the default init wrote](../architecture/CONFIG.md#the-default-models) unless the user set another. Each later session start names issue sync in one line, with its presets, until the user answers.
 
 ## The account is proposed from `gh`'s login
 
@@ -169,9 +169,10 @@ How the syncer reads the setting is in [TRAJECTORY.md](../architecture/TRAJECTOR
 
 | Host | What `settings_questions` offers for the worker and the reviewer |
 |---|---|
-| Claude Code | Hosted pairs (recommended first), "Same as this session", then any usable local models found |
-| Codex | No hosted pairs; when usable local models are found, "Use Codex's default" (recommended, and marked as stored while the role has no pair) and the local models, the stored one first |
-| Antigravity | No local models and no search (its adapter takes no local server) |
+| Claude Code, Codex | Hosted pairs, "Same as this session", then any usable local models found |
+| Antigravity | Hosted pairs and "Same as this session"; no local models and no search (its adapter takes no local server) |
+
+The recommended pair, [the host's default](../architecture/CONFIG.md#the-default-models), comes first, and the stored one is marked and comes next when it is another. A stored pair that is not among the offers, such as an older model, is offered too, as the model set now. On a host whose adapter recommends no pair, the question comes only when usable local models are found, with "Use <host>'s default" recommended, and marked as stored while the role has no pair.
 
 - **What each option stores.** The answer goes in [`role_models`](../architecture/CONFIG.md#role_models) under that host:
 

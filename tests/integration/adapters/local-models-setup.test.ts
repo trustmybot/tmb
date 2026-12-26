@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AskUserQuestionLayout, CardQuestion } from "../../../src/adapters/claude-code/ask-user-question.ts";
 import { adapterById } from "../../../src/adapters/index.ts";
-import { findLocalModels, type LocalModelsFinder, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, type Question, readSettings, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { findLocalModels, type LocalModelsFinder, MAX_EXCLUDED_NAMED, MAX_LOCAL_MODEL_OPTIONS, type ModelAdvice, type Question, readSettings, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { TOOL_ANSWER_CAP } from "../../../src/engine/tools/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import { openRecord } from "../../lib/record.ts";
@@ -62,10 +62,10 @@ const neverSearching: LocalModelsFinder = () => {
 };
 
 /** A tool session as `tmb mcp` builds it for the host, with its own question UI and model advice. */
-function toolSession(host: string, localModels: LocalModelsFinder): ToolSession {
+function toolSession(host: string, localModels: LocalModelsFinder, advice: ModelAdvice | undefined = adapterById(host).recommendModels): ToolSession {
   const adapter = adapterById(host);
   const none = undefined;
-  const session = new ToolSession(project, host, false, none, none, none, none, none, adapter.askHuman, adapter.recommendModels, none, null, none, none, none, none, none, none, none, none, none, none, none, none, localModels);
+  const session = new ToolSession(project, host, false, none, none, none, none, none, adapter.askHuman, advice, none, null, none, none, none, none, none, none, none, none, none, none, none, none, localModels);
   sessions.push(session);
   return session;
 }
@@ -153,8 +153,12 @@ test("a server role_models names as localhost and found at 127.0.0.1 is asked on
   expect(labels.filter((label) => label.includes(" at http"))).toEqual([`qwen3:8b at ${server} (stored now)`, `llama3.1:latest at ${server}`, `${LONG_MODEL} at ${server}`]);
 });
 
-test("on Codex, picking its default after a local model removes the pair, and with none stored changes nothing", async () => {
-  const workerQuestion = async () => (await called<{ ask: Question[] }>(toolSession("codex", searching), "settings_questions")).ask.find((question) => question.id === "role_model:worker")!;
+/** A host whose adapter recommends no pair. */
+const NO_PAIRS: ModelAdvice = { choices: () => [] };
+
+test("on a host that recommends no pair, picking its default after a local model removes the pair, and with none stored changes nothing", async () => {
+  const answered = (host: string, answers: Record<string, unknown>) => called<{ stored: string[]; unchanged: string[] }>(toolSession(host, neverSearching, NO_PAIRS), "settings_answer", { answers });
+  const workerQuestion = async () => (await called<{ ask: Question[] }>(toolSession("codex", searching, NO_PAIRS), "settings_questions")).ask.find((question) => question.id === "role_model:worker")!;
   const fresh = await workerQuestion();
   const byDefault = fresh.options[0]!;
   expect(byDefault).toMatchObject({ label: "Use Codex's default", stored: true, recommended: true });
@@ -213,7 +217,7 @@ describe("with more local models than the question offers and 100 without tools,
     expect(answer.answer_cut).toBeUndefined();
     expect(answer.ask.map((question) => question.id)).toEqual(expect.arrayContaining(["role_model:worker", "role_model:reviewer", "issue_sync", "host_billing:claude-code", "host_billing:codex"]));
     for (const question of answer.ask.filter(({ id }) => id.startsWith("role_model:"))) {
-      expect(question.options).toHaveLength(1 + 1 + MAX_LOCAL_MODEL_OPTIONS);
+      expect(question.options).toHaveLength(3 + 1 + 1 + MAX_LOCAL_MODEL_OPTIONS);
       expect(question.found).toContain(`${LEFT_OUT - MAX_EXCLUDED_NAMED} more local models left out`);
     }
   });
