@@ -21,9 +21,10 @@ export const RELOAD_TOOLS = "A new Codex session";
 /**
  * What a form of MCP elicitation takes in Codex's window (measured on codex-cli 0.179.0, trustmybot/tmb#1134):
  * a field that takes several picks makes Codex refuse the whole form, so a question that takes several is
- * asked as one yes or no for each option, up to `maxYesNo` of them.
+ * asked as one yes or no for each option, up to `maxYesNo` of them. Codex also cuts a message to the
+ * window's height and does not say so, so a message has at most `maxMessageLines` lines when wrapped at `messageColumns`.
  */
-export const FORM = { maxYesNo: 4 } as const;
+export const FORM = { maxYesNo: 4, maxMessageLines: 6, messageColumns: 80 } as const;
 
 /** The table of tool servers in Codex's config, one sub-table per server. */
 export const SERVERS_TABLE = "mcp_servers";

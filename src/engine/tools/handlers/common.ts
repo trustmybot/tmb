@@ -26,16 +26,23 @@ export type Asking = {
   questionnaire: Questionnaire;
   /** The answer, with `ask` and the step's field in their places, still empty. */
   answer: Record<string, unknown>;
-  /** What the planner does next, under `field`: with the host's question UI, with the numbered text, or with the answers of a form. */
-  step: { field: string; ui: string; text: string; answered: string };
-  /** What the user has to read before the questions, for a form, which shows before the planner can say anything. */
-  before: string;
+  /** What the planner does next, under `field`: with the host's question UI, or with the numbered text. */
+  step: { field: string; ui: string; text: string };
+  /**
+   * For a form, which shows before the planner can say anything: what the user must read whole `before` the
+   * questions, and what the planner does next once they are `answered`. Null where no form may ask, as
+   * the user must read the whole of a text of any length first.
+   */
+  form: { before: string; answered: string } | null;
   /** Where the answer stands inside another: under `field`, beside the rest. */
   within?: { field: string; beside: Record<string, unknown> };
 };
 
+/** Questions a form may ask. */
+export type FormAsking = Asking & { form: NonNullable<Asking["form"]> };
+
 /** Asks in the host's forms and returns the tool's completed answer; the tool server gives it. */
-export type AskInForms = (asking: Asking) => Promise<unknown>;
+export type AskInForms = (asking: FormAsking) => Promise<unknown>;
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
 /** `unattended` is true when no one can answer in the run the call comes from. */

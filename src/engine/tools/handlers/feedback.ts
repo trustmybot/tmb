@@ -4,7 +4,7 @@
 import { runningName } from "../../platform/index.ts";
 import { addToMatch, BareIdError, channelFor, type Draft, draftReport, draftReportFile, draftText, type FeedbackEnv, readDraft, type ReportMatch, routeLine, sendDraft, sentLine, skippedLine, statusOf } from "../../feedback/index.ts";
 import { type Actor, NewerRecordError, type Store } from "../../record/index.ts";
-import { AnswerError, type Answers, checkAnswer, feedbackQuestionnaire, refusedAnswer, SEND_NEW, SEND_NOTHING } from "../../session/index.ts";
+import { AnswerError, checkAnswer, feedbackQuestionnaire, refusedAnswer, SEND_NEW, SEND_NOTHING } from "../../session/index.ts";
 import { answersById, AS_TEXT_FIELD, withQuestions } from "./asked-questions.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -60,8 +60,6 @@ export type FeedbackDraftResult = {
   search_skipped: string[];
   /** The question on what to do with the report, laid out to show the Human; left out where no one can answer. */
   ask?: unknown;
-  /** What the user answered in a form that showed the report; only where a form asked. */
-  answers?: Answers;
   next: string;
 };
 
@@ -185,15 +183,8 @@ export class FeedbackService {
           ask: null,
           next: "",
         },
-        step: {
-          field: "next",
-          ui: next,
-          text: next,
-          answered:
-            `A form showed the user the whole report and asked what to do with it; answers holds what they picked. ${skippedNext(draft)}Pass answers to feedback_send as its answer, as it is, with this draft_id; never change it. ` +
-            "When they sent nothing, offer to change the sentence on what happened: on a change, draft again with their words.",
-        },
-        before: ["The report, as it would be sent:", draftText(draft), ...search_skipped, "To change it, pick Send nothing and say what to change."].join("\n\n"),
+        step: { field: "next", ui: next, text: next },
+        form: null,
       },
       this.context,
       asText,

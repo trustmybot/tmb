@@ -9,7 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { adapter } from "../../../src/adapters/codex/index.ts";
 import { plannedDoctor } from "../../../src/cli/commands/doctor/index.ts";
-import { type Answers, type CommandPlans, type FeedbackEnv, type Question, type QuestionForm, type QuestionOption, readSettings, type TextLayout } from "../../../src/engine/index.ts";
+import { type Answers, type CommandPlan, type CommandPlans, type FeedbackEnv, type PlannedRun, type Question, type QuestionForm, type QuestionOption, readSettings, type TextLayout } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import * as feedback from "../../lib/feedback.ts";
@@ -194,66 +194,95 @@ describe.each(PROTOCOLS)("doctor's fixes, protocol %s", (protocol) => {
   });
 });
 
-describe.each(PROTOCOLS)("the question on a drafted report, protocol %s", (protocol) => {
-  feedback.setUpEachTest();
-  const FAILING = { ...feedback.DRAFT_INPUT, command: "task_close", error: "Error: boom" };
-  const drafts = () => readdirSync(path.join(feedback.stateDir, "feedback")).filter((file) => file.endsWith(".json"));
-  async function setUp(fill: Fill) {
-    const env = feedback.fakeEnv({ github: feedback.fakeGithub(true) });
-    await feedback.withStore(async () => {});
-    return { env, client: await connected(protocol, toolSession(feedback.project, { feedback: env }), fill) };
-  }
+const effect = (change: string): CommandPlan["effects"][number] => ({ change, where: `${change}.lock`, undo: null });
+const pick = (value: string): QuestionOption => ({ value, label: `Label ${value}`, detail: "" });
+const KEEP: Question = { id: "keep", topic: "Keep", leadIn: "", question: "Which one is kept?", kind: "pick_one", options: [pick("a"), pick("b")], found: [], other: null, humanOnly: true, asked: "everywhere" };
 
-  test("shows the whole report in the form, writes one draft, and its answer sends it", async () => {
-    const { env, client } = await setUp(filling([[/this report/, "Send a new report"]]));
-    const { draft_id, report, answers } = await told(client, "feedback_draft", FAILING);
-    expect(client.forms.map(({ message }) => message)).toEqual([expect.stringContaining(report as string)]);
-    expect(drafts()).toHaveLength(1);
-    expect(answers).toEqual({ send: "new" });
-    expect(env.github.issues).toHaveLength(0);
-    await told(client, "feedback_send", { draft_id, answer: answers });
-    expect(env.github.issues).toHaveLength(1);
+/** The plan of a made-up command that asks one question, and how many times it was read. */
+function madeUpPlans(effects: CommandPlan["effects"], notes: string[]): { plans: CommandPlans; reads: () => number } {
+  let reads = 0;
+  const plan: PlannedRun = { command: "doctor --fix", purpose: "", effects, found: [], questionnaire: { name: "made-up", questions: [KEEP] }, flags: {}, cli: "", notes, state: [], run: async () => ({ changed: [], not_done: [] }) };
+  return { plans: { "doctor --fix": () => (reads++, plan) }, reads: () => reads };
+}
+
+describe.each(PROTOCOLS)("a plan whose effects and notes come before its question, protocol %s", (protocol) => {
+  doctor.setUpEachTest();
+  const NOTES = ["One fix is left out."];
+  const planned = async (effects: CommandPlan["effects"], capabilities?: Record<string, unknown>) => {
+    const client = await connected(protocol, toolSession(doctor.project, { commandPlans: madeUpPlans(effects, NOTES).plans }), filling([[/kept/, "Label b"]]), capabilities);
+    return { client, answer: await told(client, "command_plan", { command: "doctor --fix" }) };
+  };
+
+  test("is asked in a form that holds them all when they fit in it", async () => {
+    const { client, answer } = await planned([effect("Delete one"), effect("Delete two")]);
+    expect(client.forms.map(({ message }) => message)).toEqual(["Applying this plan also does:\n- Delete one: Delete one.lock\n- Delete two: Delete two.lock\nOne fix is left out.\n\ntmb has one question for you."]);
+    expect(answer.answers).toEqual({ keep: "b" });
   });
 
-  test("comes as text for the one draft written when the form is declined", async () => {
-    const { env, client } = await setUp(declining);
-    const { draft_id, ask, next } = await told(client, "feedback_draft", FAILING);
+  test("is asked as on a client without forms, with them all in the answer, when they do not", async () => {
+    const effects = Array.from({ length: 30 }, (_, at) => effect(`Delete ${at + 1}`));
+    const { client, answer } = await planned(effects);
+    expect(client.forms).toEqual([]);
+    expect(answer).toMatchObject({ effects, notes: NOTES });
+    expect(answer.ask!.text).toContain("2. Label b");
+    expect(answer.answers).toBeUndefined();
+    expect(answer.then).not.toContain("form");
+    expect(answer).toEqual((await planned(effects, {})).answer);
+  });
+});
+
+describe.each(PROTOCOLS)("the question on a drafted report, protocol %s", (protocol) => {
+  feedback.setUpEachTest();
+  const drafts = () => readdirSync(path.join(feedback.stateDir, "feedback")).filter((file) => file.endsWith(".json"));
+
+  test.each([["short", 1], ["long", 60]])("comes as text with the whole %s report and opens no form, writes one draft, and its answer sends it", async (_, lines) => {
+    const env = feedback.fakeEnv({ github: feedback.fakeGithub(true) });
+    await feedback.withStore(async () => {});
+    const client = await connected(protocol, toolSession(feedback.project, { feedback: env }), filling([[/this report/, "Send a new report"]]));
+    const error = Array.from({ length: lines }, (_line, at) => `Error: boom ${at + 1}`).join("\n");
+    const { draft_id, report, ask, answers, next } = await told(client, "feedback_draft", { ...feedback.DRAFT_INPUT, command: "task_close", error });
+    expect(client.forms).toEqual([]);
+    expect(report).toContain(error);
     expect(ask!.text).toContain("What should tmb do with this report?");
-    expect(next).toContain("was not answered: it was declined");
+    expect(answers).toBeUndefined();
+    expect(next).toStartWith("Show the user the whole report first, word for word");
+    expect(next).not.toContain("form");
     expect(drafts()).toEqual([`${draft_id as string}.json`]);
     expect(env.github.issues).toHaveLength(0);
+    await told(client, "feedback_send", { draft_id, answer: "1" });
+    expect(env.github.issues).toHaveLength(1);
   });
 });
 
 describe("a repeated call of protocol 2026-07-28", () => {
-  feedback.setUpEachTest();
-  const FAILING = { ...feedback.DRAFT_INPUT, command: "task_close", error: "Error: boom", role: "planner" };
-  const drafts = () => readdirSync(path.join(feedback.stateDir, "feedback")).filter((file) => file.endsWith(".json"));
-  const call = { name: "feedback_draft", arguments: FAILING };
+  doctor.setUpEachTest();
+  const call = { name: "command_plan", arguments: { command: "doctor --fix", role: "planner" } };
 
-  async function client() {
-    await feedback.withStore(async () => {});
-    const opened = await modernClient(toolSession(feedback.project, { feedback: feedback.fakeEnv({ github: feedback.fakeGithub(true) }) }));
+  async function planClient() {
+    const { plans, reads } = madeUpPlans([effect("Delete one")], []);
+    const opened = await modernClient(toolSession(doctor.project, { commandPlans: plans }));
     open.push(() => opened.close());
-    return opened;
+    return { send: opened.send, reads };
   }
 
-  test("completes the first one's answer in another process of tmb, and never drafts again", async () => {
-    const { result: asked } = await (await client()).send("tools/call", call);
+  test("completes the first one's answer in another process of tmb, and never runs the tool again", async () => {
+    const { result: asked } = await (await planClient()).send("tools/call", call);
     expect(asked).toMatchObject({ resultType: "input_required", inputRequests: { questions: { method: "elicitation/create", params: { mode: "form" } } } });
-    const { result } = await (await client()).send("tools/call", { ...call, requestState: asked!.requestState, inputResponses: { questions: { action: "accept", content: { q01: "none" } } } });
-    expect(JSON.parse(result!.content![0]!.text)).toMatchObject({ draft_id: drafts()[0]!.replace(".json", ""), answers: { send: "none" } });
-    expect(drafts()).toHaveLength(1);
+    const other = await planClient();
+    const { result } = await other.send("tools/call", { ...call, requestState: asked!.requestState, inputResponses: { questions: { action: "accept", content: { q01: "b" } } } });
+    expect(JSON.parse(result!.content![0]!.text)).toMatchObject({ effects: [effect("Delete one")], answers: { keep: "b" } });
+    expect(other.reads()).toBe(0);
   });
 
   test("is refused, and runs nothing, with a state that is not one of this tool", async () => {
-    const { send } = await client();
+    const { send, reads } = await planClient();
     const { result: asked } = await send("tools/call", call);
-    for (const [name, requestState] of [["feedback_draft", "quokka"], ["feedback_draft", "null"], ["feedback_draft", '{"format":2}'], ["settings_questions", asked!.requestState]]) {
+    const noForm = JSON.stringify({ ...JSON.parse(asked!.requestState!), asking: { questionnaire: {}, form: null } });
+    for (const [name, requestState] of [["command_plan", "quokka"], ["command_plan", "null"], ["command_plan", '{"format":2}'], ["command_plan", noForm], ["settings_questions", asked!.requestState]]) {
       const { result } = await send("tools/call", { ...call, name, requestState, inputResponses: {} });
       expect(result, requestState).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("again with as_text") }] });
     }
-    expect(drafts()).toHaveLength(1);
+    expect(reads()).toBe(1);
   });
 });
 

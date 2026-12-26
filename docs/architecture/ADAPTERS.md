@@ -465,7 +465,7 @@ sequenceDiagram
 
 ## Questions reach the user the host's way
 
-**A command's questions come from its plan, which the engine words once ([COMMAND_PLAN.md](COMMAND_PLAN.md)). The adapter shows them with the host's own question UI: cards the planner shows on Claude Code and Antigravity, a form tmb's tool server asks for on Codex. Where neither can be shown, the planner shows the engine's numbered text.**
+**A command's questions come from its plan, which the engine words once ([COMMAND_PLAN.md](COMMAND_PLAN.md)). The adapter shows them with the host's own question UI: cards the planner shows on Claude Code and Antigravity, a form tmb's tool server asks for on Codex. Where neither can be shown, or a form cannot hold all the user must read first, the planner shows the engine's numbered text.**
 
 ```mermaid
 flowchart TD
@@ -473,7 +473,9 @@ flowchart TD
     C -- "yes, a tool" --> D["The adapter lays the questions out as the host's cards"]
     D --> F["The planner sums up what tmb found, then shows the cards, its recommendation first"]
     F --> G["All the answers come back in one apply"]
-    C -- "yes, a form" --> E["The tool server has the host show the form"]
+    C -- "yes, a form" --> W{"Does all the user must read first fit in it?"}
+    W -- yes --> E["The tool server has the host show the form"]
+    W -- no --> T
     E -- answered --> P["The tool's answer holds the user's answers, and the planner passes them on"]
     P --> H
     E -- "declined, cancelled or failed" --> T
@@ -500,7 +502,8 @@ flowchart TD
 - **Edge case 4: the question tool is missing, refused or cancelled.** The planner reads the questions again with `as_text`, and shows the numbered text as it is. Only then does a number answer: a card numbers nothing, so under one [a number is refused](COMMAND_PLAN.md#6-answers-come-back-together-applied-all-or-none).
 - **Edge case 6: the form is declined, cancelled or fails.** The tool's answer says so and holds every question as numbered text, and no answer from the form is kept, also when only its second page was cancelled. Codex declines by itself under the approval policy `never`.
 - **Edge case 7: no form is opened.** The connected client does not announce `elicitation` with `form`, the run is unattended, or the call passes `as_text`. The tool then answers as on a host with no question UI. tmb changes no setting of Codex to get forms.
-- **Edge case 8: the user has to read something first.** A form shows before the planner can say anything. So the form of `feedback_draft` starts with the whole report, and that of `command_plan` with the plan's effects and notes.
+- **Edge case 8: the user has to read something first.** A form shows before the planner can say anything. So the form of `command_plan` starts with the plan's effects and notes. In a real window of 40 rows, Codex 0.179.0 cut a long message to the window's height, with no sign that more follows. So a form is used only when its whole message is at most 6 lines when wrapped at 80 columns, a limit the Codex adapter holds (`FORM` in `src/adapters/codex/host.ts`). For a longer one the tool answers as on a host with no question UI: the effects and notes, and the questions as numbered text. Only the message is measured, as tmb writes the questions and their options, and keeps them short.
+- **Edge case 9: the answer publishes a text.** `feedback_draft` opens no form, however short the report. The planner shows the whole report in its message, then the question as numbered text.
 - **Edge case 5: the user skips a question.** The planner leaves it out of the answers. Nothing is stored for it, and tmb asks it again.
 - **Edge case 3: nobody can answer.** In an unattended run each question takes its default; a step only the user may take, such as waiving a review, is not taken ([COMMAND_PLAN.md](COMMAND_PLAN.md#7-some-answers-are-the-users-alone)).
 
@@ -519,6 +522,7 @@ No role prompt or skill words a question of its own, so the card and the termina
 | A question that takes a typed answer too | The tool adds Other | The user writes a text | One more option says so, and a second form takes the text |
 | A question to pick several of | One question | One question | A yes or no for each of up to four options; a longer one comes as numbered text, as Codex refuses a whole form with a field that takes several |
 | A question with no option | Asked in a plain message | The same | A text field |
+| What the user must read first | The planner's message, before the cards | The same | The form's message, at most 6 lines at 80 columns; a longer one, and a drafted report of any length, comes with the questions as numbered text |
 | A command knows it runs in a session | By `CLAUDECODE` | Never: tmb knows no variable that agy sets for the commands it runs | Never: a command typed in a session has no form |
 
 - **How the form reaches Codex.** A client of the 2025 MCP protocol is sent `elicitation/create` while the tool call stays open. One of the 2026-07-28 protocol gets the form as the call's result, `input_required`, and calls the tool again with what the user filled in. The state it hands back holds the answer the tool had made, so the second call completes that answer and runs nothing twice, also when another build of tmb took the session over in between.

@@ -93,7 +93,8 @@ export type FormStep = { form: QuestionForm } | { answers: Answers; notAsked: Qu
 export type FormUi = {
   /**
    * What follows the forms filled in so far, `given`, in order; none yet gives the first form. `before` is
-   * what the user reads ahead of the questions. Throws AnswerError for a form it cannot read.
+   * what the user must read whole ahead of the questions: where the first form cannot show all of it,
+   * no form asks, and every question comes back in `notAsked`. Throws AnswerError for a form it cannot read.
    */
   next(questionnaire: Questionnaire, given: readonly FormValues[], before: string): FormStep;
 };

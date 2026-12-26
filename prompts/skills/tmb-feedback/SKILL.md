@@ -14,7 +14,7 @@ A failure is tmb's fault when the call was right and tmb broke: a crash, an inte
 ### Step 1: Draft it
 Call MCP tool: `feedback_draft`
 Parameters: summary (one sentence on what went wrong in tmb), what_happened (what was being done, in plain words), command (the tool or command that failed), error (its exact text)
-Wait for: the whole report as it would be posted, its draft_id, its matches (earlier reports in the record and open issues on tmb's repo with the same failure), search_skipped (each search that did not run, and why) and ask (the question on what to do with the report), or answers, where a form showed the user the report and they answered: then go to Step 3 with it.
+Wait for: the whole report as it would be posted, its draft_id, its matches (earlier reports in the record and open issues on tmb's repo with the same failure), search_skipped (each search that did not run, and why) and ask (the question on what to do with the report).
 
 ### Step 2: Show it, then ask
 1. Show the user the whole report in your message, word for word, never inside a card, and offer to change the sentence on what was being done. When they change it, call `feedback_draft` again with their words and show the new draft.

@@ -73,6 +73,11 @@ function firstForm(fields: readonly Field[], questions: number, before: string):
   return formOf(message, fields.map((field) => ({ ...field, required: !canBeLeft(field.question) })), picksOf);
 }
 
+/** Whether the message is short enough for Codex to show all of it. */
+function isShownWhole({ message }: QuestionForm): boolean {
+  return Bun.wrapAnsi(message, FORM.messageColumns, { hard: true, trim: false }).split("\n").length <= FORM.maxMessageLines;
+}
+
 function typedForm(fields: readonly Field[]): QuestionForm {
   const asked = fields.map((field) => ({ ...field, title: field.question.topic, description: `${field.question.question} Type ${field.question.other}.`, required: true }));
   return formOf("Type each answer that you chose to write yourself.", asked, () => undefined);
@@ -105,7 +110,10 @@ export const questionForms: FormUi = {
     if (asked.length === 0) return { answers: {}, notAsked };
     const fields = fieldsOf(asked);
     const [first, second] = given;
-    if (first === undefined) return { form: firstForm(fields, asked.length, before) };
+    if (first === undefined) {
+      const form = firstForm(fields, asked.length, before);
+      return isShownWhole(form) ? { form } : { answers: {}, notAsked: questionnaire.questions };
+    }
     const picks = fields.map((field) => ({ field, pick: pickOf(field, first) }));
     const typed = picks.filter(({ pick }) => pick === TYPED).map(({ field }) => field);
     if (typed.length > 0 && second === undefined) return { form: typedForm(typed) };

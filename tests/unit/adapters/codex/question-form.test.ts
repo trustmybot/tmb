@@ -70,6 +70,32 @@ describe("the first form", () => {
   });
 });
 
+describe("a text to read before the questions", () => {
+  const asked = [question("one"), question("two", { kind: "pick_several", options: options(2) })];
+  const lines = (count: number) => Array.from({ length: count }, (_, at) => `Line ${at + 1}`).join("\n");
+  const NO_FORM = { answers: {}, notAsked: asked };
+
+  test("is shown while the whole message is at most six lines, and else every question is left for the text", () => {
+    expect(form(asked, [], lines(4)).message).toBe(`${lines(4)}\n\ntmb has 2 questions for you.`);
+    expect(step(asked, [], lines(5))).toEqual(NO_FORM);
+  });
+
+  test("is measured as wrapped at 80 columns, a wide character as two", () => {
+    for (const [character, columns] of [["x", 80], ["\u65e5", 40]] as const) {
+      const line = character.repeat(columns);
+      expect(form(asked, [], `${line}\n${lines(3)}`).message, character).toContain(line);
+      expect(step(asked, [], `${line}${character}\n${lines(3)}`), character).toEqual(NO_FORM);
+    }
+    expect(form(asked, [], "word ".repeat(64).trim()).message).toContain("word");
+    expect(step(asked, [], "word ".repeat(65).trim())).toEqual(NO_FORM);
+  });
+
+  test("is not measured again for the second form, which does not hold it", () => {
+    const own = [question("own", { other: "a name" })];
+    expect(form(own, [{ q01: "tmb:typed" }], lines(4)).message).not.toContain("Line");
+  });
+});
+
 describe("the answers", () => {
   const several = question("several", { kind: "pick_several", options: [...options(2), none], other: "a folder" });
 

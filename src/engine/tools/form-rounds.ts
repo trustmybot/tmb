@@ -4,7 +4,7 @@
 // answer the tool had made, so the second call completes that answer and never runs the tool again. The
 // state is no memory of this process, as another build's engine may take the session over in between.
 import { AnswerError, type FormStep, type FormUi, type FormValues, type QuestionForm } from "../session/index.ts";
-import { type Asking, HandlerError, type ShownQuestions, withFormAnswers, withText } from "./handlers/index.ts";
+import { type FormAsking, HandlerError, type ShownQuestions, withFormAnswers, withText } from "./handlers/index.ts";
 
 /** What the user did with a form; `content` is what a client gave as filled in, not checked yet. */
 export type FormResult = { action: "accept" | "decline" | "cancel"; content?: unknown };
@@ -32,7 +32,7 @@ export class FormNeeded extends Error {
 
 const STATE_FORMAT = 1;
 /** The tool that asks, the answer it made, and each form filled in so far. */
-type FormState = { format: typeof STATE_FORMAT; tool: string; asking: Asking; given: FormValues[] };
+type FormState = { format: typeof STATE_FORMAT; tool: string; asking: FormAsking; given: FormValues[] };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -45,7 +45,7 @@ function stateOf(tool: string, text: string): FormState {
   } catch {
     // Refused below, as any state that is not one.
   }
-  const known = isObject(state) && state.format === STATE_FORMAT && state.tool === tool && Array.isArray(state.given) && isObject(state.asking) && isObject(state.asking.questionnaire);
+  const known = isObject(state) && state.format === STATE_FORMAT && state.tool === tool && Array.isArray(state.given) && isObject(state.asking) && isObject(state.asking.questionnaire) && isObject(state.asking.form);
   if (!known) throw new HandlerError("invalid_input", `${tool}: this tmb cannot read the state of the form it is handed back, so the form's answers are not kept and nothing was stored. Call ${tool} again with as_text`);
   return state as FormState;
 }
@@ -66,7 +66,7 @@ export class FormRounds {
   ) {}
 
   /** Asks a tool's questions, from its first form on. */
-  ask(asking: Asking): Promise<unknown> {
+  ask(asking: FormAsking): Promise<unknown> {
     return this.goOn(asking, []);
   }
 
@@ -76,11 +76,11 @@ export class FormRounds {
     return this.after(asking, given, result);
   }
 
-  private async goOn(asking: Asking, given: FormValues[]): Promise<unknown> {
+  private async goOn(asking: FormAsking, given: FormValues[]): Promise<unknown> {
     if (this.ui === undefined) return this.asText(asking, "failed");
     let step: FormStep;
     try {
-      step = this.ui.next(asking.questionnaire, given, asking.before);
+      step = this.ui.next(asking.questionnaire, given, asking.form.before);
     } catch (error) {
       if (error instanceof AnswerError) return this.asText(asking, "failed");
       throw error;
@@ -90,12 +90,12 @@ export class FormRounds {
     return this.after(asking, given, await this.client.ask(step.form).catch(() => null));
   }
 
-  private after(asking: Asking, given: FormValues[], result: FormResult | null): Promise<unknown> | unknown {
+  private after(asking: FormAsking, given: FormValues[], result: FormResult | null): Promise<unknown> | unknown {
     if (result?.action === "accept" && isObject(result.content)) return this.goOn(asking, [...given, result.content]);
     return this.asText(asking, result === null || result.action === "accept" ? "failed" : result.action);
   }
 
-  private asText(asking: Asking, why: keyof typeof NOT_ANSWERED): unknown {
+  private asText(asking: FormAsking, why: keyof typeof NOT_ANSWERED): unknown {
     return withText(asking, this.session, `The form with these questions was not answered: ${NOT_ANSWERED[why]}. Nothing from it is kept, so ask every question again as text. `);
   }
 }

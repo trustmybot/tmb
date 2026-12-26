@@ -41,7 +41,7 @@ function askingOf(run: PlannedRun, context: OperationContext): Asking {
   const plan = commandPlan(run);
   const { inputs: _, ...document } = plan;
   const then = nextStep(run.questionnaire, plan, context.unattended === true);
-  return { questionnaire: run.questionnaire, answer: { ...document, ask: null, then: "" }, step: { field: "then", ui: then, text: then, answered: ANSWERED }, before: toldBefore(plan) };
+  return { questionnaire: run.questionnaire, answer: { ...document, ask: null, then: "" }, step: { field: "then", ui: then, text: then }, form: { before: toldBefore(plan), answered: ANSWERED } };
 }
 
 // --- command_plan --------------------------------------------------------------------------

@@ -228,12 +228,14 @@ export async function onboardQuestions(store: Store, actor: Actor, input: unknow
         field: "then",
         ui: then("each under its question's text, as the question UI gave it, or under its question's id, which still matches when the text changed"),
         text: then("each under its question's id"),
+      },
+      form: {
+        before: "",
         answered:
           "The user answered in a form: answers holds what they picked or typed, by question id. Pass it to settings_answer as it is, in one call; never change an answer. " +
           "A question that is not in it was left as it is, and with none in it there is nothing to store." +
           syncText(settings, session.questions),
       },
-      before: "",
     },
     context,
     as_text,

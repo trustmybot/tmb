@@ -307,7 +307,7 @@ When tmb itself goes wrong, a bug report can reach tmb's maintainers as a public
 | `DO_NOT_TRACK=1` | The same. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo, to try the two routes on a fork. |
 
-The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are the planner's alone and are refused while the program is off. `feedback_draft` gives the question `tmb feedback` asks, as a card, in a form that shows the whole report, or as numbered text, and `feedback_send` is refused unless it carries your answer to it; a number is no answer to a card. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
+The planner has two tools for this, `feedback_draft` and `feedback_send`. Both are the planner's alone and are refused while the program is off. `feedback_draft` gives the question `tmb feedback` asks, as a card or as numbered text, and `feedback_send` is refused unless it carries your answer to it; a number is no answer to a card. In an [unattended run](#unattended-runs) a draft is kept as a file and no report is sent.
 
 ## How the planner explains
 
