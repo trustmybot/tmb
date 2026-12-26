@@ -58,7 +58,7 @@ function roleStart(args: string[], env: Record<string, string | undefined>, inpu
 /** Runs the role on the stand-in of `host`; returns the command's end and what the stand-in saw. */
 function onHost({ id, program, start, stop }: Host, args: string[], over: Partial<Replay> = {}, input = PIPED) {
   const told = path.join(project, "told.json");
-  const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told, ...over }, process.env);
+  const env = withReplayingHost(project, program, { host: id, output: readFileSync(hostRunFile(id), "utf8"), hooks: [start, stop], exitCode: 0, told, ...over }, { ...process.env, HOME: project });
   const ended = roleStart(args, env, input);
   return { ...ended, seen: JSON.parse(readFileSync(told, "utf8")) as ReplayedStart };
 }

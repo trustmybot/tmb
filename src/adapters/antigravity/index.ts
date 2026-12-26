@@ -3,10 +3,11 @@
 // and its hooks in .agents/hooks.json, and writes tmb's subagent roles to .agents/agents and its skills to .agents/skills.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type EndedUsage, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
 import type { HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
+import { splitsOf, transcriptOf } from "./conversations.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, NOTHING, sessionIdOfMeta } from "./hook.ts";
 import { AntigravityHooksFile, type HookName } from "./hooks-json.ts";
@@ -32,6 +33,7 @@ import {
 import { AntigravityMcpConfig } from "./mcp-config.ts";
 import { AntigravityRoleFiles, commandPair, roleCommand } from "./role-files.ts";
 import { AntigravityRunReader } from "./run-stream.ts";
+import { sessionReadingOf } from "./transcript.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
 // An agent file has no key for an effort, so a start never asks agy for one.
@@ -98,6 +100,7 @@ export class AntigravityAdapter implements HostAdapter {
   readonly recommendModels: ModelAdvice = modelAdviceOf(MODEL_OFFERS);
   readonly roleCommand = roleCommand;
   readonly runReader = () => new AntigravityRunReader();
+  readonly readSession = (hostSessionId: string): SessionReading => sessionReadingOf(transcriptOf(hostSessionId));
 
   /** Runs `agy --version`, with no shell, from PATH or from `searchPath` when given. */
   detect(searchPath?: string): HostDetection {
@@ -216,6 +219,10 @@ export class AntigravityAdapter implements HostAdapter {
 
   sessionId(stdinText: string): string | null {
     return this.parts.hooks.sessionIdOf(stdinText);
+  }
+
+  splitsOf(waiting: readonly EndedUsage[], split: readonly EndedUsage[]): Map<string, ModelUsage[]> {
+    return splitsOf(waiting, split);
   }
 
   /** SessionStart starts it; PreToolUse renews it; nothing stops it, so its 30-minute lease runs out. */
