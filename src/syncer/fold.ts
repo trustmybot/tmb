@@ -7,7 +7,7 @@
 // its comment's place on the remote, is found by its id from then on, as one an older tmb published is, and is left as the record holds it.
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { accountTeams, attributionColumns, attributionOf, type PendingPost, closeIssuesIfDone, issuesNoLongerKeptOpen, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { accountTeams, attributionColumns, attributionOf, type PendingPost, closeIssuesIfDone, issuesNoLongerKeptOpen, loginsOnIssue, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
 import { commentsPosted, settlePostedComment } from "./comment-posts.ts";
 import { issuesPosted, settlePosted } from "./issue-posts.ts";
@@ -862,10 +862,8 @@ export class Folder {
     return issuesPosted(this.store, issues, this.remote);
   }
 
-  /** The logins whose posts are read as the account's own on this issue: one tmb posted is its own, whoever gh was signed in as. */
   private loginsOn(issue: RemoteIssue, before: MirroredRow | null): ReadonlySet<string> | null {
-    const isPosted = before !== null && issue.author !== null && this.store.pendingPosts.lastSent({ issueId: before.id }) !== null;
-    return isPosted ? new Set([...(this.logins ?? []), issue.author!.toLowerCase()]) : this.logins;
+    return loginsOnIssue(this.store, before?.id ?? null, issue.author, this.logins);
   }
 
   /** An issue's text and attribution columns. One tmb posted, whose text is as it was sent, keeps whose words it is where its line does not say it. */

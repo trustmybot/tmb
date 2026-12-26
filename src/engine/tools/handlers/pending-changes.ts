@@ -25,12 +25,12 @@
 import { dirname } from "node:path";
 import { messageOf } from "../../platform/index.ts";
 import { type Actor, changeField, changeLabel, HUMAN, isSending, isUnderWay, mayBecome, mayHaveLanded, type MirroredRow, outcomeState, type PendingChange, type PendingChangeUpdate, priorityIn, type RemoteGuard, REPLACED, SENDING_MS, type StateWithStatus, type Store, SYNCER } from "../../record/index.ts";
-import { loginsOf, readSettings, settingsOf, syncOf } from "../../workspace/index.ts";
+import { readSettings, settingsOf, syncOf } from "../../workspace/index.ts";
 import { HandlerError, type ShownPendingChange } from "../errors.ts";
 import { type BeforeSend, type HeldValues, type HumanEditTarget, type Rebase, type RemoteIssueBase, type RemoteIssueConflict, type RemoteIssueEdit, type RemoteIssueField, type RemoteIssueWriter, type SendCheck, wantedState } from "./common.ts";
 import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { closeBlockingTasks, closeIssuesIfDone, isCloseOutstanding } from "./issue-close.ts";
-import { accountOf, BOTH_CHANGED, followBody, followOwnWrite, hasMoved, isTakenInPart, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, type TakenAnswer, type TypedEdit } from "./mirrored-issue.ts";
+import { BOTH_CHANGED, followBody, followOwnWrite, hasMoved, isTakenInPart, loginsOnRow, mergeOnto, notTaken, type NotTaken, recordAnswer, sentBody, sentUntil, type TakenAnswer, type TypedEdit } from "./mirrored-issue.ts";
 import { isMergedField, type Merged, type MergedField } from "./value-merge.ts";
 
 type Value = PendingChange["value"];
@@ -311,7 +311,7 @@ function recordBase(store: Store, row: MirroredRow, fields: Iterable<RemoteIssue
 }
 
 /** What a change of these fields is compared by, whoever sends it. */
-const addressOf = (store: Store, row: MirroredRow) => ({ remote: String(row.remote), url: String(row.remote_url ?? ""), logins: loginsOf(accountOf(store, row)), isStatusRead: store.mirror.isStatusMirrored(row.id) });
+const addressOf = (store: Store, row: MirroredRow) => ({ remote: String(row.remote), url: String(row.remote_url ?? ""), logins: loginsOnRow(store, row), isStatusRead: store.mirror.isStatusMirrored(row.id) });
 
 /** The Human's edit of a mirrored issue: `target` is what it is compared by, the record's values or those whose token was given, `write` its own send, and `changes` its rows, one a value. */
 export type HumanEdit = { row: MirroredRow; edit: RemoteIssueEdit; target: HumanEditTarget; actor: Actor; write: IssueWrite; changes: readonly PendingChange[] };

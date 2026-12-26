@@ -57,7 +57,7 @@ export { oldTasksInReview, ownsBranch } from "./old-tasks.ts";
 
 export { closeIssuesIfDone, issuesNoLongerKeptOpen, pendingIssueClose } from "./issue-close.ts";
 export { followBody } from "./mirrored-issue.ts";
-export { isSameBody, mergeOnto, sentBody } from "./mirrored-issue.ts";
+export { isSameBody, loginsOnIssue, mergeOnto, sentBody } from "./mirrored-issue.ts";
 export { type PostKind, postsNotSent } from "./fields-sent.ts";
 export { dropPostsNotNamed, postCounts } from "./pending-posts.ts";
 export { MERGED_FIELDS } from "./value-merge.ts";

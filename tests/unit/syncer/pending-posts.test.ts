@@ -465,6 +465,21 @@ describe("with gh signed in as a login the account setting does not name", () =>
     expect(String(rowOf(id).body).replaceAll("\r", "")).toBe("First line\nthird");
   });
 
+  test("the user's edit of the body of an issue tmb posted meets no conflict, and tmb's attribution line stays out of the record", async () => {
+    const id = await create({}, HUMAN);
+    await syncLater();
+    later();
+    const change = (input: Record<string, unknown>) => runTool("issue_update", store, HUMAN, { id, ...input }, { projectDir: dir, remoteIssues: github.writer });
+    for (const body of ["First line\nthird", "First line\nfourth"]) {
+      await change({ body });
+      expect(github.issues[0]!.body).toContain(body.split("\n")[1]!);
+      expect(github.issues[0]!.body).toContain("Trust My Bot");
+      expect(String(rowOf(id).body).replaceAll("\r", "")).toBe(body);
+      later();
+    }
+    expect(store.pendingChanges.live(id)).toEqual([]);
+  });
+
   test("the login is asked for once in a poll, and not while nothing may be posted", async () => {
     await syncLater();
     push("fields");

@@ -9,7 +9,15 @@ import { namesKey, recordableStatus, type RemoteIssueAnswer, type RemoteIssueEdi
 export type TakenAnswer = Extract<RemoteIssueAnswer, { ok: true }>;
 
 /** The account in force for the issue's repo, as the syncer's fold reads a post's attribution line by it. */
-export const accountOf = (store: Store, row: MirroredRow) => settingsByRepo(store)(row.repo_id).account;
+const accountOf = (store: Store, row: MirroredRow) => settingsByRepo(store)(row.repo_id).account;
+
+/** The logins whose posts are read as the account's own on an issue `author` opened, of those in force: one tmb posted is its own, whoever gh was signed in as. `issueId` is null for one the record does not hold. */
+export function loginsOnIssue(store: Store, issueId: string | null, author: string | null, logins: ReadonlySet<string> | null): ReadonlySet<string> | null {
+  const isPosted = issueId !== null && author !== null && store.pendingPosts.lastSent({ issueId }) !== null;
+  return isPosted ? new Set([...(logins ?? []), author.toLowerCase()]) : logins;
+}
+
+export const loginsOnRow = (store: Store, row: MirroredRow): ReadonlySet<string> | null => loginsOnIssue(store, row.id, typeof row.remote_author === "string" ? row.remote_author : null, loginsOf(accountOf(store, row)));
 
 /**
  * A new body as it is sent. The stored text lost its attribution line, so the body carries it again, unless it ends with its own; none
@@ -30,7 +38,7 @@ export function recordAnswer(store: Store, actor: Actor, row: MirroredRow, field
   const after: Record<string, unknown> = {};
   if (fields.has("title")) after.title = held.title;
   if (fields.has("body")) {
-    const read = readOwnAttribution(held, loginsOf(accountOf(store, row)));
+    const read = readOwnAttribution(held, loginsOnRow(store, row));
     after.body = read?.text ?? held.body;
     if (read !== null) Object.assign(after, attributionColumns(read));
   }
