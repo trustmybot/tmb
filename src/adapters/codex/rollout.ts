@@ -187,15 +187,21 @@ export function readRollout(file: string | undefined | null, since?: string): Ro
   }
 }
 
-/** What is at `file` when it is another version than `seen`, a version changing with each write; null when it cannot be read. */
-function newerThan(seen: string | undefined, file: string): { version: string; rollout: string } | "unchanged" | null {
+/** A read of a rollout: `identity` says which file it is, wherever a rename puts it, and `version` changes with each write. */
+type Seen = { identity: string; version: string };
+
+/** What is at `file` when it is another version than `seen`; null when it cannot be read or is another file than the one seen. */
+function newerThan(seen: Seen | undefined, file: string): (Seen & { rollout: string }) | "unchanged" | null {
   let opened: number | undefined;
   try {
     // Opened at each look, as a file that lost its read permission still has the same size and time.
     opened = openSync(file, "r");
-    const { size, mtimeMs } = fstatSync(opened);
-    const version = `${size} ${mtimeMs}`;
-    return version === seen ? "unchanged" : { version, rollout: readFileSync(opened, "utf8") };
+    // As bigint, since an inode number on Windows can be larger than a number holds exactly.
+    const { dev, ino, size, mtimeNs } = fstatSync(opened, { bigint: true });
+    const identity = `${dev} ${ino}`;
+    if (seen !== undefined && identity !== seen.identity) return null;
+    const version = `${size} ${mtimeNs}`;
+    return version === seen?.version ? "unchanged" : { identity, version, rollout: readFileSync(opened, "utf8") };
   } catch {
     return null;
   } finally {
@@ -203,10 +209,10 @@ function newerThan(seen: string | undefined, file: string): { version: string; r
   }
 }
 
-/** Watches the rollout of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on. A rollout that is gone is looked up again, as Codex may have moved it. */
+/** Watches the rollout of the thread `threadId` while Codex writes it: each call gives its provider's id and the use from `since` on. A rollout that is gone is looked up again, as Codex may have moved it. Another file in its place counts as gone, as Codex goes on writing to the one it holds open. */
 export function watchThread(threadId: string, since?: string): () => SessionLook {
   let file: string | null = null;
-  let seen: string | undefined;
+  let seen: Seen | undefined;
   const look = () => (file === null ? null : newerThan(seen, file));
   return () => {
     let found = look();
@@ -215,7 +221,7 @@ export function watchThread(threadId: string, since?: string): () => SessionLook
       found = look();
     }
     if (found === null || found === "unchanged") return found;
-    seen = found.version;
+    seen = { identity: found.identity, version: found.version };
     const { providerId, usage } = readingOfRollout(found.rollout, since);
     return { provider: providerId, cost: usage };
   };
