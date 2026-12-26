@@ -13,7 +13,7 @@ const NAMED_SHARED_FILES = 5;
 /**
  * How a tip stands to its base branch, whose tip is `base`: it holds it; it lacks it and the review `holds` all
  * the same, against `heldBase`, the commit of the base that the tip holds; or the base must be merged in first.
- * `why` gives the reason, empty only where the tip holds the base. `known` is false when GitHub could not say whether there is a queue.
+ * `why` gives the reason, empty where GitHub names no queue. `known` is false when GitHub could not say whether there is a queue.
  */
 export type BaseStanding =
   | { base: string; lacks: false }
