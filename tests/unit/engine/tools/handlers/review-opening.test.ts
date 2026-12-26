@@ -1,7 +1,7 @@
 // Opening a review: the planner's feature_brief with a review runs the review's tests once, before any reviewer
 // starts, and every brief shows the result. The suite is a stand-in that copies a committed JUnit report and logs each run.
 import { beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerRoleCommand, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
@@ -191,6 +191,85 @@ describe("opening a review", () => {
     expect(result).toMatchObject({ passed: 0, failingOnBothLeftOut: 4 });
     expect(result!.failingOnBoth).toHaveLength(10);
     expect(Math.max(...result!.failingOnBoth.map((name) => name.length))).toBeLessThanOrEqual(200);
+  });
+});
+
+describe("a run whose shared folder was withheld, since the lockfiles differ", () => {
+  const kept = { greets: "passed", waves: "failed" } as const;
+  const regressed = { greets: "failed", waves: "failed" } as const;
+  /** Gives the suite's outcomes with node_modules there, and fails every test without it. */
+  const needsPackages = "if [ -d node_modules ]; then cp results.xml out.xml; else cp none.xml out.xml; fi";
+
+  /** The feature branch with `atTip`, a main folder whose lockfile fits neither the tip nor the base, and `run` as the pr_tests command. */
+  async function withheld(atTip: Outcomes, run: string, folders = ["node_modules"]): Promise<void> {
+    commitFile(project, "bun.lock", "new\n");
+    commitFile(project, "none.xml", report({ greets: "failed", waves: "failed" }));
+    await branch(kept, atTip, false);
+    writeFileSync(path.join(project, "bun.lock"), "old\n");
+    for (const folder of folders) mkdirSync(path.join(project, folder));
+    writeSetting(store, HUMAN, "shared_folders", folders);
+    writeSetting(store, HUMAN, "pr_tests", { command: `echo run >> '${logged()}'; ${run}`, report: "out.xml" });
+  }
+
+  for (const review of REVIEWS) {
+    test(`${review}: refuses when the folder is still missing, though the new failure looks like an old one`, async () => {
+      await withheld(regressed, needsPackages);
+      const { message } = await asyncRefusal(() => open(review));
+      expect(message).toStartWith("the review was not opened: tmb cannot compare the tests");
+      expect(message).toContain("node_modules is still missing");
+      expect(message).toContain("bun.lock differs");
+      expect(message).toContain("the pr_tests command must install the dependencies when the folder is missing");
+      expect(feature().panel).toBeNull();
+      expect(startsOf(await brief(PLANNER))).toEqual([]);
+    });
+  }
+
+  test("refuses when no test failed either, and the next opening runs the command again", async () => {
+    await withheld(kept, "cp results.xml out.xml");
+    for (const ran of [1, 2]) {
+      expect((await asyncRefusal(() => open("standard"))).message).toContain("node_modules is still missing");
+      expect(runs()).toBe(ran);
+    }
+  });
+
+  test("a waiver refuses too", async () => {
+    await withheld(regressed, needsPackages);
+    const { message } = await asyncRefusal(() => featureWaive(store, HUMAN, { feature: FEATURE, reason: "urgent" }, context()));
+    expect(message).toContain("node_modules is still missing");
+  });
+
+  test("a command that makes the folder opens the review", async () => {
+    await withheld(kept, `mkdir -p node_modules; ${needsPackages}`);
+    const given = await open("standard");
+    expect(given.reviewLine).toBeDefined();
+    expect(given.tests!.results).toMatchObject([{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }]);
+  });
+
+  test("a command that makes the folder still refuses a new failure, by its name", async () => {
+    await withheld(regressed, `mkdir -p node_modules; ${needsPackages}`);
+    const { message } = await asyncRefusal(() => open("standard"));
+    expect(message).toContain('"suite.test.ts > greets"');
+    expect(message).not.toContain("still missing");
+  });
+
+  test("names only the folders the command did not make", async () => {
+    await withheld(kept, "mkdir node_modules; cp results.xml out.xml", ["node_modules", "vendor"]);
+    const { message } = await asyncRefusal(() => open("standard"));
+    expect(message).toContain("vendor is still missing");
+    expect(message).not.toContain("node_modules");
+  });
+
+  test("a command that makes the lockfiles equal, and not the folder, is still refused", async () => {
+    await withheld(regressed, `cp '${path.join(project, "bun.lock")}' bun.lock; ${needsPackages}`);
+    expect((await asyncRefusal(() => open("standard"))).message).toContain("bun.lock differs");
+  });
+
+  test("a command that wrote no report gives both reasons", async () => {
+    await withheld(kept, "echo no packages");
+    const { message } = await asyncRefusal(() => open("standard"));
+    expect(message).toContain("node_modules is still missing");
+    expect(message).toContain("wrote no report at out.xml");
+    expect(message).toContain("no packages");
   });
 });
 

@@ -14,7 +14,7 @@ import { ABANDONED, APPROVED, DONE, endReadyLine, FEATURE_OPEN, localMergeComman
 import { lifecycleActor } from "./issue-close.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip } from "./feature-branches.ts";
-import { addDetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
+import { addDetachedWorktree, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
 import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
@@ -390,7 +390,10 @@ export class FeatureReviewService {
       const added = addDetachedWorktree(dir, worktree, commit, shared);
       if ("problem" in added) return { problem: `git could not add a worktree at ${commit}: ${added.problem}` };
       try {
-        return await runTestSuite(named, added.projectFolder, limitMs, this.context.hostCheckVariables);
+        const ran = await runTestSuite(named, added.projectFolder, limitMs, this.context.hostCheckVariables);
+        const missing = stillMissing(added, setting);
+        if (missing === null) return ran;
+        return { problem: "problem" in ran ? `${missing}. Also, ${ran.problem}` : missing };
       } finally {
         removeDetachedWorktree(dir, worktree, shared);
       }
@@ -451,6 +454,17 @@ const PART_NEXT: Record<PanelPart, string> = {
   report: "your findings are recorded as this host's report to the panel review, which neither passes nor fails the branch: the planner rules once each host answered the others. Your work on it is done",
   answer: "your answer to the other hosts' findings is recorded, which neither passes nor fails the branch: the planner rules on the panel. Your work on it is done",
 };
+
+/**
+ * Why a test run in `added` does not count: a shared folder withheld from it that the command did not make, so its tests
+ * ran without the dependencies and fail alike on the tip and the base. Null when none is missing. The lockfiles are
+ * those that differed before the command ran, since the command may change them.
+ */
+function stillMissing({ worktree, withheld }: DetachedWorktree, setting: string): string | null {
+  const folders = (withheld?.folders ?? []).filter((folder) => !existsSync(path.join(worktree, ...folder.split("/"))));
+  if (withheld === undefined || folders.length === 0) return null;
+  return `${folders.join(", ")} ${folders.length === 1 ? "is" : "are"} still missing after the command ran, so its tests do not count: tmb linked no shared folder, because ${withheld.lockfiles.join(", ")} differs between the main folder and that commit; the ${setting} command must install the dependencies when the folder is missing`;
+}
 
 /** The brief's note of the shared folders left unlinked in the review worktree, when there is one. */
 const staleNote = (review: { notLinkedStale?: string } | null): Pick<FeatureBrief, "notLinkedStale"> => (review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale });
