@@ -30,6 +30,7 @@ const OTHER_SIGN_INS = {
   ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
   CLAUDE_CODE_OAUTH_TOKEN: "the-users-sign-in",
   CLAUDE_CODE_USE_BEDROCK: "1",
+  CLAUDE_CODE_ENTRYPOINT: "claude-desktop",
 };
 const PAIR = { model: "claude-haiku-5-5", effort: "low" };
 
@@ -188,7 +189,15 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     expect(lastRun(task)).toMatchObject({ outcome: "stopped", stopCause: "failed" });
   });
 
-  const OVER = { subtype: "error_max_budget_usd", is_error: true, errors: ["Reached maximum budget ($0.5)"], total_cost_usd: 0.51, num_turns: 3 };
+  const OVER = {
+    subtype: "error_max_budget_usd",
+    is_error: true,
+    errors: ["Reached maximum budget ($0.5)"],
+    terminal_reason: "budget_exhausted",
+    total_cost_usd: 0.00110868,
+    usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 },
+    modelUsage: { "claude-haiku-5-5": { inputTokens: 40, outputTokens: 7, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.00110868 } },
+  };
   test("that reaches its limit is stopped with the cause max_budget and the limit, a created role's run on no task too", () => {
     const task = openTask();
     withStore((store) => store.createRole(PLANNER, { name: "designer", purpose: "Draws screens.", prompt: "You draw screens." }));
@@ -197,7 +206,7 @@ describe.skipIf(process.platform === "win32")("a role on the user's own API key"
     const lines = runLines(HOST_VARIABLE, OVER);
     expect(start(["worker", `task_id=${task}`, ...paid], { session: "paid", lines, exitCode: 1 }).status).toBe(1);
     const stopped = { outcome: "stopped", stopCause: "max_budget", stopDetail: expect.stringContaining("the run reached its limit of $0.5") };
-    expect(lastRun(task)).toMatchObject(stopped);
+    expect(lastRun(task)).toMatchObject({ ...stopped, cost: [{ model: "claude-haiku-5-5", inputTokens: 40, outputTokens: 7 }] });
     expect(start(["designer", "agent=designer", ...paid], { session: "drawing", lines, exitCode: 1 }).status).toBe(1);
     expect(withStore((store) => store.claimedRun(sessionOf("drawing").id))).toMatchObject(stopped);
   });
