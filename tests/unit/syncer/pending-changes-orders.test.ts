@@ -18,6 +18,11 @@
 // pairs, and no sync beside its write. An edit GitHub takes only in part is tried of a state with its status alone, where GitHub drops the
 // status, and with no sync beside it but in the pairs; one of labels or assignees is in pending-changes.test.ts. tmb's move never loses its answer: that it then looks like somebody's change is a limit the design accepts.
 //
+// Labels and a body, which merge, are tried in a play of their own (`MergePlay`), where the rule is that no name or line either side added is
+// lost: a write replaces nothing of somebody else's but what the Human was shown and answered, or saw in the issue and took off themselves.
+// The body has neighbouring lines, paragraphs that come and go with their blank line, and a line that stands twice. Where it may hold a send
+// that got no answer, the Human is asked about it as a whole, by their text as typed.
+//
 // A body that settles an issue's outcomes is tried beside a state with its status, and the merge of the work, in a play of its own
 // (`SettlingPlay`), where the rule is that tmb closes the issue against no wish of the Human's made with that body or later: a reopening, or a
 // state named after the merge. One named before the merge holds nothing back. The outcome is ticked and unticked on both sides, and each
@@ -424,7 +429,8 @@ class Play {
     const rows = this.store.pendingChanges.list(this.issueId);
     for (const { field, value, state, why, theirs, sendingUntil } of rows) {
       if (state === "waiting" || (sendingUntil !== null && Date.parse(sendingUntil) > this.world.now)) this.wrong.push(`the change of its ${field} to ${JSON.stringify(value)} still waits, or is marked as being sent, with GitHub in reach`);
-      if ((state === "conflict" || state === "superseded" || state === "discarded") && !why && theirs === null) this.wrong.push(`the ${state} change of its ${field} does not say what happened`);
+      if (state === "superseded") this.wrong.push(`the change of its ${field} to ${JSON.stringify(value)} gave way to GitHub's by its time`);
+      if ((state === "conflict" || state === "discarded") && !why && theirs === null) this.wrong.push(`the ${state} change of its ${field} does not say what happened`);
     }
     const record = this.record();
     for (const [field, value] of Object.entries(record)) if (value !== github.values[field]) this.wrong.push(`the record says the ${field} is ${JSON.stringify(value)}, and GitHub holds ${JSON.stringify(github.values[field])}`);
@@ -436,8 +442,7 @@ class Play {
       if (!isHeld && told !== "conflict") this.wrong.push(`the value was set back to ${JSON.stringify(owed.values)}, and GitHub holds ${JSON.stringify(github.values)} (${told ?? "no row"})`);
       if (told === "conflict" && account.unheard.length === 0 && account.othersAt === 0) this.wrong.push(`the value was set back to ${JSON.stringify(owed.values)}, and the Human is asked about tmb's own write`);
     }
-    if (told === "superseded" && !this.wasHeldSince(owed.values, owed.at) && account.othersAt <= owed.seenAt) this.wrong.push(`the change to ${JSON.stringify(owed.values)} gave way, and nobody else changed the value since the Human saw it`);
-    if (told !== "conflict" && told !== "superseded" && !this.wasHeldSince(owed.values, owed.at)) this.wrong.push(`the change to ${JSON.stringify(owed.values)} was never made, and no row says so (${told ?? "there is none"})`);
+    if (told !== "conflict" && !this.wasHeldSince(owed.values, owed.at)) this.wrong.push(`the change to ${JSON.stringify(owed.values)} was never made, and no row says so (${told ?? "there is none"})`);
   }
 
   /** What the row of this call says became of it. */
@@ -868,6 +873,461 @@ test.each(UNITS.slice(0, 2))("an edit of $name with a second call beside it, how
     }
     console.log(`${unit.name}: ${run} overlaps, ${failures.length} wrong`);
     expect(failures).toEqual([]);
+  } finally {
+    setSystemTime();
+  }
+}, 120_000);
+
+// --- labels and a body, which merge ---------------------------------------------------------------
+
+/** A value by its parts: a label's name, or a line's number with its text. A label that is not there has no part. */
+type Parts = Record<string, string>;
+type Change = { name: string; to: (parts: Parts) => Parts };
+/** `every`: of the last events of an order, about one in so many is run, the same ones each time, as each merge of a body starts git. `starts`: the events, by name, that lead to where the orders begin, and how many events follow. */
+type MergedUnit = { field: "labels" | "body"; every: number; starts: { after: string[]; length: number }[]; first: Parts; write: (parts: Parts) => unknown; read: (value: unknown) => Parts; edits: Change[]; others: Change[] };
+/** All of the project's list, so an answer may name each again once GitHub took it off. */
+const [HELD, ADDED, ADDED_LATER] = ["theme/tech-debt", "area/tests", "theme/docs-drift"];
+const withPart = (key: string, text = "on"): Change => ({ name: `${key} ${text}`, to: (parts) => ({ ...parts, [key]: text }) });
+const withoutPart = (key: string): Change => ({ name: `${key} off`, to: ({ [key]: _off, ...parts }) => parts });
+/** Both changes in one edit, as an edit that inserts one line and deletes another. */
+const both = (one: Change, other: Change): Change => ({ name: `${one.name} & ${other.name}`, to: (parts) => other.to(one.to(parts)) });
+const SAME: Change = { name: "what the issue shows", to: (parts) => parts };
+/** An edit whose answer is lost after GitHub took it, a change of someone's, and a second edit, which is asked about. */
+const LOST_THEN_ASKED = (first: string, theirs: string, second: string): string[] => [`the Human sets ${first} (answer lost)`, `someone sets ${theirs} on GitHub`, `the Human sets ${second} (well)`];
+/** The line of the body that no edit of another line touches, below a line that stands twice. */
+const APART = "9";
+const REPEATED = "---";
+/** From this one on, each part is a paragraph with a blank line above it; those before it are neighbouring lines. */
+const FIRST_PARAGRAPH = "5";
+/** What stands above each part of the body. */
+const above = (key: string): string[] => (key === APART ? ["", REPEATED, "", REPEATED, ""] : key >= FIRST_PARAGRAPH ? [""] : []);
+const MERGED: MergedUnit[] = [
+  {
+    field: "labels",
+    every: 2,
+    starts: [
+      { after: [], length: 3 },
+      { after: LOST_THEN_ASKED("area/tests on", "x on", "theme/docs-drift on"), length: 2 },
+      { after: [...LOST_THEN_ASKED("area/tests on", "x on", "theme/docs-drift on"), "someone sets theme/tech-debt off on GitHub", "a sync (well)"], length: 2 },
+    ],
+    first: { [HELD]: "on" },
+    write: (parts) => Object.keys(parts),
+    read: (value) => Object.fromEntries((value as string[]).map((name) => [name, "on"])),
+    edits: [withPart(ADDED), withPart(ADDED_LATER), withoutPart(HELD)],
+    others: [withPart("x"), withoutPart(HELD), withPart(ADDED), withoutPart(ADDED)],
+  },
+  {
+    field: "body",
+    every: 19,
+    starts: [
+      { after: [], length: 3 },
+      { after: LOST_THEN_ASKED("1 one of mine", "3 two of theirs", "7 four of mine"), length: 2 },
+      { after: ["someone sets 1 one of theirs on GitHub", "the Human sets 1 one of mine (well)"], length: 2 },
+      { after: ["someone sets 1 one of theirs on GitHub", "the Human sets 1 one of mine (well)", "someone sets 3 two of theirs on GitHub", "a sync (well)"], length: 2 },
+      { after: ["the Human sets 2 added (lost on its way)", "someone sets 3 two of theirs on GitHub"], length: 2 },
+      { after: ["the Human sets 7 off (answer lost)", "someone sets 3 two of theirs on GitHub"], length: 2 },
+      { after: ["the Human sets 7 off (lost on its way)", "someone sets 5 off on GitHub"], length: 2 },
+    ],
+    first: { 1: "one", 3: "two", 5: "three", 7: "four", [APART]: "end" },
+    write: (parts) => Object.entries(parts).flatMap(([key, text]) => [...above(key), `${key} ${text}`]).join("\n"),
+    read: (value) => Object.fromEntries((value as string).split("\n").filter((line) => line !== "" && line !== REPEATED).map((line) => [line[0]!, line.slice(2)])),
+    edits: [withPart("1", "one of mine"), withPart("1", "one of mine, later"), withPart("7", "four of mine"), withPart("2", "added"), withoutPart("7"), both(withPart("6", "added"), withoutPart("1"))],
+    others: [withPart("3", "two of theirs"), withPart("1", "one of theirs"), withPart("1", "one"), withoutPart("2"), withoutPart("5"), both(withPart("4", "added"), withPart("8", "added")), withPart(APART, "end of theirs")],
+  },
+];
+
+/** What the Human asks for: the value typed, the one it was typed over, which the issue showed or a conflict did, and whether an older change was not over yet, which it takes the place of. */
+type Wanted = { typed: Parts; over: Parts; at: string; isInstead: boolean; /** The parts someone changed on GitHub after a send of it changed them, or where it takes back an older change of the Human's. */ takesBack: string[] };
+type MergeWorld = {
+  now: number;
+  github: { parts: Parts; updatedAt: number };
+  /** Who set each part of GitHub's value last, one taken off too. */
+  setBy: Record<string, "me" | "other">;
+  wanted: Wanted | null;
+  /** Each value the Human's writes sent for a part, landed or not. */
+  tried: Record<string, string[]>;
+  /** Each send whose answer never came: what it asked for, what GitHub held right before it, and when the Human asked for the change it sent. */
+  unheard: { asked: Parts; replaced: Parts; wantedAt: string | undefined }[];
+  /** What someone else set each part to last. */
+  theirs: Parts;
+  /** The parts someone else changed on GitHub, and those the Human ever asked to change. */
+  touched: string[];
+  asked: string[];
+  /** The parts of the change the Human asks for that GitHub held as asked at some time since: someone may have changed them after that. */
+  made: string[];
+  /** Whether a send's answer never came, or a conflict was shown, so a value that merges may be asked about all the same. */
+  isInDoubt: boolean;
+  /** The conflict a call last showed the Human, as a dialog left open still holds it. */
+  dialog: { mine: Parts; theirs: Parts; token: string } | null;
+};
+
+/** Says yes about once in `every` times, by a fixed seed. */
+function sampler(every: number): () => boolean {
+  let seed = 1;
+  return () => {
+    seed = (seed * 48_271) % 2_147_483_647;
+    return seed % every === 0;
+  };
+}
+
+/** One value that merges, on GitHub and in a record, changed by both sides. Judged by its parts, from the test's own account of who set each. */
+class MergePlay {
+  world!: MergeWorld;
+  readonly wrong: string[] = [];
+  /** How many merges were sent that held a part of each side. */
+  merges = 0;
+  private underWay = 0;
+  private readonly db: RecordDb;
+  private issueId = "";
+
+  constructor(private readonly store: Store, private readonly unit: MergedUnit) {
+    this.db = dbOf(store);
+    holdOpen(this.db);
+  }
+
+  async begin(): Promise<void> {
+    this.world = { now: START, github: { parts: this.unit.first, updatedAt: START }, setBy: {}, tried: {}, unheard: [], theirs: {}, wanted: null, touched: [], asked: [], made: [], isInDoubt: false, dialog: null };
+    await this.at(() => this.sync("well"));
+    this.issueId = String(this.store.mirror.findMirrored("issue", "I1")!.id);
+  }
+
+  trial(each: () => Promise<void>): Promise<void> {
+    return trial(this.db, this, each);
+  }
+
+  async at(run: () => Promise<void>, after = STEP_MS): Promise<void> {
+    this.tick(after);
+    await run();
+  }
+
+  private tick(by = 1_000): number {
+    this.world.now += by;
+    setSystemTime(new Date(this.world.now));
+    return this.world.now;
+  }
+
+  private raw(): Record<string, unknown> {
+    const { parts, updatedAt } = this.world.github;
+    const value = this.unit.write(parts);
+    return {
+      node_id: "I1", number: 1, html_url: `https://${REMOTE}/issues/1`, title: "Old", body: this.unit.field === "body" ? value : "", state: "open", state_reason: null, issue_field_values: [],
+      labels: this.unit.field === "labels" ? (value as string[]).map((name) => ({ name })) : [], assignees: [], milestone: null, user: { login: "ann" }, author_association: "OWNER", created_at: iso(START), updated_at: iso(updatedAt),
+    };
+  }
+
+  /** GitHub holds these parts from now on. */
+  private change(by: "me" | "other", parts: Parts): void {
+    const { github, setBy, touched } = this.world;
+    const changed = this.differing(github.parts, parts);
+    if (changed.length === 0) return;
+    const { wanted } = this.world;
+    if (by === "other" && wanted !== null) wanted.takesBack = [...new Set([...wanted.takesBack, ...changed.filter((key) => setBy[key] === "me" && wanted.typed[key] !== github.parts[key])])].sort();
+    for (const key of changed) setBy[key] = by;
+    if (by === "other") for (const key of changed) this.world.theirs[key] = parts[key] ?? "off";
+    if (by === "other") {
+      touched.push(...changed.filter((key) => !touched.includes(key)));
+      touched.sort();
+    }
+    this.world.github = { parts, updatedAt: this.tick() };
+    this.noteMade();
+  }
+
+  private noteMade(): void {
+    const { wanted, github, made } = this.world;
+    if (wanted !== null) this.world.made = [...new Set([...made, ...this.differing(wanted.over, wanted.typed).filter((key) => github.parts[key] === wanted.typed[key])])].sort();
+  }
+
+  /** Whether the Human changed a line of the body in the same block as this one: with no line between them that nobody changed. Git asks about such a block as one, and the Human's text stands in all of it. */
+  private isInOwnBlock(key: string): boolean {
+    if (this.unit.field === "labels") return false;
+    const { asked, touched } = this.world;
+    const unchanged = Object.keys(this.unit.first).filter((each) => !asked.includes(each) && !touched.includes(each));
+    const isApart = (one: string, other: string) => (one === APART) !== (other === APART) || unchanged.some((each) => (each > one && each < other) || (each > other && each < one));
+    return asked.some((each) => !isApart(each, key));
+  }
+
+  /** Each line of a body stands once, in its place. */
+  private judgeLines(value: unknown, where: string): void {
+    if (this.unit.field === "body" && this.unit.write(this.unit.read(value)) !== value) this.wrong.push(`${where} has a line twice or out of its place: ${JSON.stringify(value)}`);
+  }
+
+  private differing(one: Parts, other: Parts): string[] {
+    return [...new Set([...Object.keys(one), ...Object.keys(other)])].filter((key) => one[key] !== other[key]).sort();
+  }
+
+  /** Whether a part has what someone set there, which an older change of the Human's replaced and the newest, that takes its place, leaves alone. */
+  private isGivenBack(key: string, now: string | undefined): boolean {
+    const { wanted, theirs } = this.world;
+    return wanted!.typed[key] === wanted!.over[key] && theirs[key] === (now ?? "off");
+  }
+
+  /** Each part a write replaces is one the Human changed, over the value they saw, or was their own before. */
+  private judgeSend(sent: Parts): void {
+    const { github, setBy, tried, wanted } = this.world;
+    const changed = this.differing(github.parts, sent);
+    for (const key of changed) tried[key] = [...new Set([...(tried[key] ?? []), sent[key] ?? "off"])].sort();
+    if (wanted !== null) wanted.takesBack = [...new Set([...wanted.takesBack, ...changed])].sort();
+    if (wanted === null) return void this.wrong.push(`sent ${JSON.stringify(sent)}, and the Human asks for nothing`);
+    const { typed, over } = wanted;
+    for (const key of this.differing(github.parts, sent)) {
+      const [held, now] = [github.parts[key], sent[key]];
+      if (now !== typed[key] && !this.isGivenBack(key, now)) this.wrong.push(`sent ${key} as ${now ?? "off"}, and the Human asked for ${typed[key] ?? "off"}`);
+      // Someone may set a part to what the Human's own older change asked for: nothing GitHub answers tells the two apart.
+      else if (setBy[key] !== "other" || tried[key]?.includes(held ?? "off")) continue;
+      else if (held !== over[key]) this.wrong.push(`sent ${key} as ${now ?? "off"} over ${held ?? "off"}, which someone set and the Human did not see`);
+      else if (typed[key] === over[key]) this.wrong.push(`sent ${key} as ${now ?? "off"} over ${held ?? "off"}, which someone set and the Human did not change`);
+    }
+    if (Object.keys(sent).some((key) => setBy[key] === "other" && sent[key] !== over[key]) && this.differing(over, typed).length > 0) this.merges += 1;
+  }
+
+  private writer(network: Network, beside?: { when: When; run: () => Promise<void> }): RemoteIssueWriter {
+    let isRead = false;
+    const besides = async (when: When) => {
+      if (beside?.when !== when) return;
+      this.tick();
+      this.underWay += 1;
+      await beside.run();
+      this.underWay -= 1;
+      this.tick();
+    };
+    return (target, edit, beforeSend) =>
+      writeIssue({
+        target,
+        edit,
+        beforeSend,
+        ask: async (request) => {
+          if (network === "out of reach") return offline;
+          if (request.graphql !== undefined) return ok({ data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] }, timeline: { nodes: [] }, fieldTimeline: { nodes: [] } }] } });
+          const answer = ok(this.raw());
+          if (!isRead) await besides("during the read");
+          isRead = true;
+          return answer;
+        },
+        send: async ({ fields }) => {
+          this.judgeLines(fields[this.unit.field], "what is sent");
+          const sent = this.unit.read(fields[this.unit.field]);
+          this.judgeSend(sent);
+          const [replaced, wantedAt] = [this.world.github.parts, this.world.wanted?.at];
+          await besides("before it lands");
+          if (network !== "lost on its way") this.change("me", sent);
+          await besides("after it landed");
+          if (network === "well") return ok(this.raw());
+          this.world.isInDoubt = true;
+          this.world.unheard = [...this.world.unheard, { asked: sent, replaced, wantedAt }];
+          return offline;
+        },
+      });
+  }
+
+  private async sync(network: Network, beside?: { when: When; run: () => Promise<void> }): Promise<void> {
+    const began = new Date().toISOString();
+    const folder = new Folder(this.store, ".", false, settings(), () => began);
+    folder.fold({ issues: [toIssue(this.raw(), REMOTE)], comments: [], pullRequests: [], milestones: [] });
+    await sendPendingChanges(this.store, REMOTE, this.writer(network, beside));
+  }
+
+  private record(): Parts {
+    const issue = this.store.getIssue(this.issueId)!;
+    return this.unit.read(issue[this.unit.field]);
+  }
+
+  private live(): PendingChange[] {
+    return this.store.pendingChanges.live(this.issueId);
+  }
+
+  private async call(input: Record<string, unknown>, writer: RemoteIssueWriter): Promise<void> {
+    try {
+      await runTool("issue_update", this.store, HUMAN, { id: this.issueId, ...input }, { projectDir: dir, remoteIssues: writer });
+    } catch (error) {
+      const { message, conflicts } = error as Error & { conflicts?: { mine: unknown; theirs: unknown; token: string }[] };
+      if (!message.includes("was not changed")) throw error;
+      if (conflicts === undefined) return;
+      const [{ mine, theirs, token }] = conflicts as [(typeof conflicts)[number]];
+      this.world.dialog = { mine: this.unit.read(mine), theirs: this.unit.read(theirs), token };
+      const [kept] = this.live().filter(({ state }) => state === "conflict");
+      if (JSON.stringify(kept?.value) !== JSON.stringify(mine)) this.wrong.push(`the refusal shows ${JSON.stringify(mine)} as the Human's, and ${JSON.stringify(kept?.value)} is kept`);
+      this.judgeAsked();
+      if (kept !== undefined) this.judgeMine(kept);
+    }
+  }
+
+  /** The Human makes this change to what the issue shows. One that leaves it as shown takes an earlier one back, unless that is on its way. */
+  private async edit({ to }: Change, writer: RemoteIssueWriter): Promise<void> {
+    const over = this.record();
+    const typed = to(over);
+    this.world.wanted = this.differing(over, typed).length === 0 && this.underWay === 0 ? null : { typed, over, at: new Date().toISOString(), isInstead: this.underWay > 0 || this.world.isInDoubt || this.live().length > 0, takesBack: [] };
+    this.world.asked = [...new Set([...this.world.asked, ...this.differing(over, typed)])].sort();
+    this.world.made = [];
+    this.noteMade();
+    await this.call({ [this.unit.field]: this.unit.write(typed) }, writer);
+  }
+
+  /** The Human keeps their version of a conflict they were shown, whatever became of it since. */
+  private async answer({ mine, theirs, token }: NonNullable<MergeWorld["dialog"]>, writer: RemoteIssueWriter): Promise<void> {
+    // One that is what the issue shows by now asks for no change.
+    this.world.wanted = this.differing(this.record(), mine).length === 0 && this.underWay === 0 ? null : { typed: mine, over: theirs, at: new Date().toISOString(), isInstead: false, takesBack: [] };
+    this.world.made = [];
+    this.noteMade();
+    await this.call({ [this.unit.field]: this.unit.write(mine), replace_remote: { [this.unit.field]: token } }, writer);
+  }
+
+  /** A change of the Human's is asked about only where a send is in doubt, or where someone else changed a line in a block they changed too. */
+  private judgeAsked(): void {
+    const { touched, isInDoubt } = this.world;
+    if (!isInDoubt && !touched.some((key) => this.isInOwnBlock(key))) this.wrong.push("the Human is asked about changes that merge");
+    this.world.isInDoubt = true;
+  }
+
+  /** Whether a question's text only has a line twice, and the change asked about is itself a send with no answer: GitHub may hold that line already, and the merge then adds it again. */
+  private isOwnLineTwice(value: unknown): boolean {
+    const { unheard, wanted } = this.world;
+    if (this.unit.field !== "body" || !unheard.some(({ wantedAt }) => wantedAt === wanted?.at)) return false;
+    const parts = (text: string) => text.split("\n").filter((line) => line !== "" && line !== REPEATED);
+    const [lines, once] = [parts(value as string), parts(this.unit.write(this.unit.read(value)) as string)];
+    return lines.length > once.length && [...new Set(lines)].join("\n") === once.join("\n");
+  }
+
+  /** Whether the Human is asked about a body as a whole, by their text exactly as typed: only where GitHub holds neither what a send with no answer asked for nor what it replaced. */
+  private isAskedWhole(kept: Parts): boolean {
+    const { github, unheard, wanted } = this.world;
+    const isHeld = (parts: Parts) => this.differing(parts, github.parts).length === 0;
+    return this.unit.field === "body" && this.differing(kept, wanted!.typed).length === 0 && unheard.some(({ asked, replaced }) => !isHeld(asked) && !isHeld(replaced));
+  }
+
+  /** What a conflict keeps as the Human's is their whole text (`isAskedWhole`), or holds each part someone set on GitHub that the Human did not change, but for one in a block the Human changed too. One that reads as an older edit of theirs cannot be told from it. */
+  private judgeMine({ askedAt, value }: PendingChange): void {
+    const { github, setBy, tried, wanted } = this.world;
+    if (!this.isOwnLineTwice(value)) this.judgeLines(value, "the Human's version of a conflict");
+    if (wanted === null || askedAt !== wanted.at) return;
+    const kept = this.unit.read(value);
+    if (this.isAskedWhole(kept)) return;
+    const own = [...this.differing(wanted.over, wanted.typed), ...wanted.takesBack];
+    for (const key of this.differing(github.parts, kept)) {
+      if (setBy[key] === "other" && !own.includes(key) && !this.isInOwnBlock(key) && !tried[key]?.includes(github.parts[key] ?? "off")) this.wrong.push(`${key} is ${kept[key] ?? "off"} in the Human's version of a conflict, and someone set it to ${github.parts[key] ?? "off"}`);
+    }
+  }
+
+  async judgeRest(): Promise<void> {
+    await this.at(() => this.sync("well"), KILLED_FOR_MS);
+    if (this.live().some(({ state }) => state === "conflict")) this.judgeAsked();
+    await this.at(() => this.sync("well"));
+    const { github, wanted, setBy } = this.world;
+    if (this.differing(this.record(), github.parts).length > 0) this.wrong.push(`the record says ${JSON.stringify(this.record())}, and GitHub holds ${JSON.stringify(github.parts)}`);
+    const rows = this.store.pendingChanges.list(this.issueId);
+    if (rows.some(({ state }) => state === "superseded")) this.wrong.push("a change gave way by its time");
+    if (rows.some(({ state }) => state === "waiting" || state === "sending")) this.wrong.push("a change still waits with GitHub in reach");
+    if (wanted === null) return;
+    const row = rows.findLast(({ askedAt }) => askedAt === wanted.at);
+    if (row === undefined) return void this.wrong.push("no row says what became of the change");
+    if (row.state !== "applied" && row.state !== "conflict") this.wrong.push(`the change ends as ${row.state} (${row.why})`);
+    if (row.state === "conflict") this.judgeMine(row);
+    const value = this.unit.read(row.value);
+    // Whether it was made or waits for the answer, its value has the Human's own changes, and all of GitHub's to other parts.
+    const own = this.differing(wanted.over, wanted.typed);
+    for (const key of own) if (value[key] !== wanted.typed[key] && !this.world.made.includes(key)) this.wrong.push(`${key} is ${value[key] ?? "off"} in the kept change, and the Human asked for ${wanted.typed[key] ?? "off"}`);
+    if (row.state !== "applied") return;
+    this.judgeLines(row.value, "a change that was made");
+    for (const key of own) if (github.parts[key] !== wanted.typed[key] && !this.world.made.includes(key)) this.wrong.push(`the change is applied, and GitHub never held ${key} as ${wanted.typed[key] ?? "off"}`);
+    if (!wanted.isInstead) return;
+    for (const key of this.differing(wanted.typed, github.parts)) if (setBy[key] === "me" && !this.isGivenBack(key, github.parts[key])) this.wrong.push(`GitHub holds ${key} as ${github.parts[key] ?? "off"} by the Human's older change, and the newest is applied`);
+  }
+
+  events(): Event[] {
+    const { edits, others } = this.unit;
+    const { github } = this.world;
+    const events: Event[] = [];
+    const add = (name: string, run: () => Promise<void>) => void events.push({ name, run });
+    const live = this.live();
+    const isWaiting = live.some(({ state }) => state === "waiting");
+    for (const change of edits) for (const network of NETWORKS) add(`the Human sets ${change.name} (${network})`, () => this.edit(change, this.writer(network)));
+    for (const network of ["well", ...(isWaiting ? (["answer lost", "lost on its way"] as const) : [])] as const) add(`a sync (${network})`, () => this.sync(network));
+    for (const change of others) if (this.differing(github.parts, change.to(github.parts)).length > 0) add(`someone sets ${change.name} on GitHub`, async () => this.change("other", change.to(github.parts)));
+    // A second call beside one on its way: another edit, one that sets the value back, or a sync.
+    const besides: [string, () => Promise<void>][] = [
+      ...[edits[1]!, SAME].map((change): [string, () => Promise<void>] => [`the Human sets ${change.name}`, () => this.edit(change, this.writer("well"))]),
+      ["a sync", () => this.sync("well")],
+    ];
+    for (const when of ["during the read", "before it lands", "after it landed"] as const) {
+      for (const [what, run] of besides) {
+        for (const network of ["well", "answer lost"] as const) {
+          add(`the Human sets ${edits[0]!.name} (${network}), and ${what} ${when}`, () => this.edit(edits[0]!, this.writer(network, { when, run })));
+          // A sync marks what it sends only once it read the issue.
+          if (isWaiting && when !== "during the read") add(`a sync (${network}), and ${what} ${when}`, () => this.sync(network, { when, run }));
+        }
+      }
+    }
+    if (live.length > 0) {
+      add("the Human takes it back", async () => {
+        this.world.wanted = null;
+        await this.call({ take_remote: [this.unit.field] }, this.writer("well"));
+      });
+    }
+    const [conflict] = live.filter(({ state, theirs }) => state === "conflict" && theirs?.token);
+    const { dialog } = this.world;
+    if (conflict !== undefined) {
+      const shown = { mine: this.unit.read(conflict.value), theirs: this.unit.read(conflict.theirs!.value), token: conflict.theirs!.token! };
+      const keep = "the Human keeps theirs with the token shown";
+      for (const network of ["well", "out of reach"] as const) add(`${keep} (${network})`, () => this.answer(shown, this.writer(network)));
+      for (const when of ["before it lands", "after it landed"] as const) {
+        for (const [what, run] of besides.slice(0, -1)) {
+          for (const network of ["well", "answer lost"] as const) add(`${keep} (${network}), and ${what} ${when}`, () => this.answer(shown, this.writer(network, { when, run })));
+        }
+      }
+      if (dialog !== null && dialog.token !== shown.token) for (const network of ["well", "out of reach"] as const) add(`the Human keeps theirs with an older token (${network})`, () => this.answer(dialog, this.writer(network)));
+    }
+    return events;
+  }
+
+  /** The state as one text, each time and id by its place among the others. */
+  key(): string {
+    const { now, github, ...world } = this.world;
+    const all = (sql: string) => this.db.query(sql).all();
+    const text = JSON.stringify([
+      { ...world, parts: github.parts, updatedAt: iso(github.updatedAt) },
+      all("SELECT labels, body, remote_updated_at FROM issues"),
+      all("SELECT id, value, base, base_updated_at, asked_at, state, theirs, token, sending_until FROM pending_changes WHERE state IN ('sending', 'waiting', 'conflict') OR sending_until IS NOT NULL ORDER BY id"),
+      all("SELECT set_at, sent, read FROM remote_guards"),
+    ]);
+    const times = [...new Set(text.match(/\d{4}-\d\d-\d\dT[\d:.]+Z/g))].sort((a, b) => Date.parse(a) - Date.parse(b));
+    const ids = [...new Set(text.match(/\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b/g))].sort();
+    return text.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, (at) => `@${times.indexOf(at)}`).replace(/\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b/g, (id) => `#${ids.indexOf(id)}`);
+  }
+}
+
+test.each(MERGED)("in every short order of changes to its $field by both sides, no name or line of either is lost unless the Human answered or replaced it", async (unit) => {
+  try {
+    const play = new MergePlay(openedStore(), unit);
+    await play.begin();
+    const failures: string[] = [];
+    const seen = new Set<string>();
+    let run = 0;
+    const isSampled = sampler(unit.every);
+    const follow = async (order: string[], left: number): Promise<void> => {
+      for (const which of play.events().keys()) {
+        if (failures.length >= 5) return;
+        if (left === 1 && !isSampled()) continue;
+        await play.trial(async () => {
+          const { name, run: event } = play.events()[which]!;
+          await play.at(event);
+          run += 1;
+          const state = `${left} ${play.key()}`;
+          if (play.wrong.length === 0 && seen.has(state)) return;
+          seen.add(state);
+          if (play.wrong.length === 0) await play.trial(() => play.judgeRest());
+          if (play.wrong.length > 0) failures.push(told({ order: [...order, name], wrong: play.wrong.splice(0) }));
+          else if (left > 1) await follow([...order, name], left - 1);
+        });
+      }
+    };
+    for (const { after, length } of unit.starts) {
+      await play.trial(async () => {
+        for (const name of after) await play.at(play.events().find((event) => event.name === name)!.run);
+        await follow(after, length);
+      });
+    }
+    console.log(`its ${unit.field}: ${run} events over ${seen.size} states, ${play.merges} merges sent`);
+    expect(failures).toEqual([]);
+    expect(play.merges).toBeGreaterThan(0);
   } finally {
     setSystemTime();
   }

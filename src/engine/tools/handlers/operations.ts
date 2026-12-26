@@ -82,7 +82,7 @@ import { BIDIRECTIONAL_FIELDS, fieldsNotSent } from "./fields-sent.ts";
 import { type EntryContext, readEntry, UNSIGNED_BODY, unsignedDecision } from "./decided-by.ts";
 import { closeBlockingTasks, closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { notTaken, recordAnswer, sentBody, shownText } from "./mirrored-issue.ts";
-import { changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
+import { asSent, changesTakenBack, checkEdit, dropEdit, endEdit, endTaken, type HumanEdit, fieldsUnderWay, humanEdit, keepEdit, labelsInPlay, nameShownState, notKept, olderOver, outlooks, setBack, settleEdit, shownPending, takeBack } from "./pending-changes.ts";
 import { type Shown, type ShownEvent, type ShownHit, type ShownIssue, type ShownSummary, TextWithholder } from "./withhold.ts";
 
 const COMMENT_KINDS = ["note", "decision"] as const;
@@ -785,8 +785,8 @@ export class IssueService {
         );
       }
     }
-    // The labels the remote already gave the issue stay; a label this change adds is checked against the list in force, before anything is sent.
-    if (changes.labels !== undefined) this.checkLabels(listInForce(), changes.labels, current.labels);
+    // The labels the remote already gave the issue stay, those a kept change was merged with too; a label this change adds is checked against the list in force, before anything is sent.
+    if (changes.labels !== undefined) this.checkLabels(listInForce(), changes.labels, [...current.labels, ...labelsInPlay(this.store, current.id)]);
     // The remote's readers cannot open a record id; a local issue's text stays on this machine.
     const bareIds = findBareIds([changes.title, changes.body].filter((text) => text !== undefined).join("\n"));
     if (bareIds.length > 0) {
@@ -1065,27 +1065,29 @@ export class IssueService {
     };
     if (row.remote_gone_at !== null) refuse("it is gone from the remote, deleted or out of reach");
     if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it on the remote", NoRemoteWriterError);
-    const edit: RemoteIssueEdit = { title: changes.title, body: changes.body, state: changes.state, status: wantedStatus };
-    if (changes.labels !== undefined) edit.labels = changes.labels;
-    if (changes.assignees !== undefined) edit.assignees = changes.assignees;
-    if (changes.type !== undefined) edit.type = changes.type;
-    if (changes.priority !== undefined) edit.priority = changes.priority;
-    if (changes.milestone === null) edit.milestone = null;
+    const typed: RemoteIssueEdit = { title: changes.title, body: changes.body, state: changes.state, status: wantedStatus };
+    if (changes.labels !== undefined) typed.labels = changes.labels;
+    if (changes.assignees !== undefined) typed.assignees = changes.assignees;
+    if (changes.type !== undefined) typed.type = changes.type;
+    if (changes.priority !== undefined) typed.priority = changes.priority;
+    if (changes.milestone === null) typed.milestone = null;
     else if (changes.milestone !== undefined) {
       const milestone = this.store.mirror.milestoneTitled(remote, changes.milestone);
       if (milestone === null) refuse(`the remote has no milestone named ${JSON.stringify(changes.milestone)} that the record knows of; make it on the remote first, or pick one it has`);
-      edit.milestone = { remoteId: String(milestone!.remote_id) };
+      typed.milestone = { remoteId: String(milestone!.remote_id) };
     }
-    const asked = this.store.transaction(() => {
+    const begun = this.store.transaction(() => {
       dropped = [takeBack(this.store, this.actor, earlier.changes)].filter((said) => said !== null);
       setBack(this.store, this.actor, row, earlier.back, askedAt);
-      return humanEdit(this.store, this.actor, row, edit, replaceRemote, askedAt, wantedState(named));
+      return humanEdit(this.store, this.actor, row, typed, replaceRemote, askedAt, wantedState(named));
     });
-    const answer = await this.remoteIssues!(asked.target, changes.body === undefined ? edit : { ...edit, body: sentBody(this.store, row, changes.body) }, checkEdit(asked));
+    const answer = await this.remoteIssues!(begun.target, changes.body === undefined ? typed : { ...typed, body: sentBody(this.store, row, changes.body) }, checkEdit(begun));
+    const asked = asSent(begun);
+    const { edit } = asked;
     if (!answer.ok) {
       if (answer.conflicts !== undefined && answer.conflicts.length > 0) {
         const fields = answer.conflicts.map(({ field }) => field);
-        const mineOf = (field: RemoteIssueConflict["field"]): FieldConflict["mine"] => (field === "state" ? wantedState(edit)! : changes[field]) ?? null;
+        const mineOf = (field: RemoteIssueConflict["field"]): FieldConflict["mine"] => (field === "state" ? wantedState(edit)! : field === "milestone" ? changes.milestone : edit[field]) ?? null;
         const conflicts = answer.conflicts.map(({ asRead: _asRead, ...theirs }) => ({ mine: mineOf(theirs.field), ...theirs }));
         const unheard = fields.filter((field) => this.store.remoteGuards.get(id, field)?.sent);
         const unkept = this.store.transaction(() => {

@@ -29,6 +29,9 @@ function outsideFences(lines: string[]): string[] {
   });
 }
 
+/** `line` with its checkbox, if it is an item of a task list, unticked. */
+export const unticked = (line: string): string => (TASK_ITEM.test(line) ? line.replace(/\[[ xX]\]/, "[ ]") : line);
+
 /** The outcomes listed in every required-outcomes section of `body`, by state; null when the body has no such section. */
 export function requiredOutcomes(body: string): RequiredOutcomes | null {
   const outcomes: RequiredOutcomes = { met: [], unmet: [], removed: [], sections: 0 };
