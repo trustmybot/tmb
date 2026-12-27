@@ -154,7 +154,7 @@ const DEFINITIONS = {
     title: "Confirm outcomes somebody else ticked",
     permission: "issue.update",
     description:
-      "Confirm that required outcomes somebody else ticked on GitHub are met, by the ids in issue_get's ticks_to_confirm; an issue whose work is merged then closes, on GitHub too. Use it once you checked the evidence of each of its outcomes, or the user confirmed them. Where one is not met, untick it with issue_update instead. The planner's or the user's alone.",
+      "Confirm that required outcomes somebody else ticked on GitHub are met, by the ids in issue_get's ticks_to_confirm; an issue whose work is merged then closes, on GitHub too. Use it once you checked the evidence of each of its outcomes, or the user confirmed them. Where one is not met, untick it on GitHub instead. The planner's or the user's alone.",
     inputSchema: remoteEdits.issueConfirmTicksSchema,
     run: remoteEdits.issueConfirmTicks,
     annotations: { readOnlyHint: false, openWorldHint: true },

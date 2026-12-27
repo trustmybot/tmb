@@ -814,6 +814,12 @@ It holds for every way in: a poll, a listener's event, an item read late and Git
 - **Edge case.** The user changes a text in tmb that has such a row. Nothing is sent over the other's edit before the user answered it ([below](#an-edit-that-meets-a-change-of-the-users-own)), and changes to other fields go out.
 - **Edge case.** The text settles [the last outcome](ISSUES.md#closing-an-issue). Only a text the record took closes the issue.
 
+Three edits come in as the user's though somebody else, or an agent, made them:
+
+- **One made before tmb first read the text.** The record had no text of the user's to keep. Example: Ann rewrites the user's issue, and only then is the project set up for sync. The issue comes in with Ann's text.
+- **One an agent makes on the remote under one of the user's logins.** GitHub names the login alone, so it cannot tell the two apart. Example: the planner edits the issue's body with `gh`, signed in as the user. The next poll takes the text as the user's own. So the planner is told not to edit a text there while an edit of it is `open`.
+- **One of the attribution line alone.** The text itself is the same, so it is taken unasked and no row is made. Example: Ann changes the line below a comment of the user's from "Posted by Claude" to "Posted by Codex". The record then names Codex too. A note or a decision tmb posted keeps what the record says of it.
+
 ### Somebody else's ticks are taken, and an outcome waits for a confirmation
 
 **An edit by somebody else that only ticks or unticks checkboxes is taken unasked, and a required outcome it ticks closes no issue until the user or the planner confirms it.** Whoever may tick on GitHub is trusted for what the record shows, not for the close. It holds for the body of an issue and of a comment: the same lines in the same order, each changed one an item of a list whose `[ ]` or `[x]` alone differs. With any other change of the text, or another attribution line, the whole edit asks as before.
@@ -821,7 +827,7 @@ It holds for every way in: a poll, a listener's event, an item read late and Git
 The row is `taken`, or `ticked` where it ticks a [required outcome](ISSUES.md#closing-an-issue) of an issue. The text comes in by an event that names the editor.
 
 - **What it holds back.** While the body shows an outcome as met whose newest tick is a `ticked` row's, no close of tmb's own goes out. Once the issue's work is merged and its outcomes are settled, the row's `why` says who ticked it and what it waits for, the planner is told, and the issue is under [Needs attention](ROLES.md#parallel-sessions).
-- **The confirmation.** issue_get shows such ticks in `ticks_to_confirm`: the row's id, the outcomes, and who ticked them when. `issue_confirm_ticks` confirms them by that id, by the user, or by the planner once it checked the evidence itself, as ticking an outcome is the planner's work. `tmb sync pending` asks the user on a terminal. The row is then `taken`, and an issue nothing else keeps open closes.
+- **The confirmation.** issue_get shows such ticks in `ticks_to_confirm`: the row's id, the outcomes, and who ticked them when. `issue_confirm_ticks` confirms them by that id, by the user, or by the planner once it checked the evidence itself, as ticking an outcome is the planner's work. An outcome that is not met is unticked on GitHub, as `issue_update` refuses an agent the body of a mirrored issue. `tmb sync pending` asks the user on a terminal. The row is then `taken`, and an issue nothing else keeps open closes.
 - **None is needed** for an outcome that was unticked again, that a later text ticked, or that was reworded, nor for a comment's ticks, as they close nothing.
 
 - **Example 1.** Ann ticks the last outcome of an issue whose work is merged. The record shows it ticked, by her. The issue stays open, and closes once the planner checked the outcome and confirmed it.
@@ -834,7 +840,8 @@ The row is `taken`, or `ticked` where it ticks a [required outcome](ISSUES.md#cl
 
 **Each `open` row is a question to the user: GitHub's text, or their own.** issue_get shows it in `remote_edits`, with both texts, who edited it and when, beside the rows that are answered and not on GitHub yet. `tmb sync pending` lists them across issues and asks on a terminal. The answer names the row, its token and whose text to keep, `remote` or `mine`, for many rows in one call of issue_answer_edits.
 
-- **How it is asked.** The planner is [told of each edit that opened](#a-change-the-remote-did-not-take-yet-is-kept), shows the user both texts and asks.
+- **How it is asked.** The planner is [told of each edit that opened](#a-change-the-remote-did-not-take-yet-is-kept), shows the user both texts and asks. `tmb doctor` warns of one that waited more than a day.
+- **Who works by the text meanwhile.** The answers of `task_start`, `task_brief` and `feature_brief` hold `openEdits`, one line for each issue they serve that has such an edit, also one that [meets a change of the user's own](#an-edit-that-meets-a-change-of-the-users-own). It says how many texts were edited and by whom, never the new text. Example: "Issue 01K…: 1 text was edited on GitHub by ann. The text in force stands until the user answers; issue_get shows both."
 - **`remote`.** The record takes GitHub's text with its attribution, by an event that names the editor, as it takes an edit of the user's own. The row is `taken`. A text that settles [the last outcome](ISSUES.md#closing-an-issue) closes the issue.
 - **`mine`.** The row is `kept`. Nobody is asked again until GitHub shows another text.
 - **Each answer is settled by itself.** One refused holds back none of the others, and the result says what came of each. An answer is refused with the row as it stands when its token is for an older text, while GitHub is still to be asked who edited the newer one, and when [a change of the user's own](#an-edit-that-meets-a-change-of-the-users-own) waits on the same text, and while the user's text [is being put back](#a-text-the-user-kept-is-put-back-on-the-remote).

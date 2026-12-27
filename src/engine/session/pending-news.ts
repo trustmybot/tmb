@@ -183,9 +183,9 @@ function editLines(store: Store, { open, ticks }: WaitingEdits, logins: ReturnTy
 }
 
 /** What the planner does about an edited text. */
-const ASK_ON_EDITS = "The user's text stays in force until they answer. Show them both texts from issue_get, ask which stays, and pass their answer with their words to issue_answer_edits.";
+const ASK_ON_EDITS = "The user's text stays in force until they answer. Show them both texts from issue_get, ask which stays, and pass their answer with their words to issue_answer_edits. Do not edit that text on GitHub before they answered: it would pass for the user's own edit.";
 /** What the planner does about an outcome somebody else ticked. */
-const CHECK_TICKS = "Check the evidence for each outcome in issue_get's ticks_to_confirm, then confirm it with issue_confirm_ticks, or untick it with issue_update.";
+const CHECK_TICKS = "Check the evidence for each outcome in issue_get's ticks_to_confirm, then confirm it with issue_confirm_ticks, or untick it on GitHub.";
 
 /** Who edited which text of what, with its link; never the new text, which is somebody else's. */
 function editWords(store: Store, edit: RemoteEdit, logins: ReturnType<typeof loginsByRepo>): EditWords {

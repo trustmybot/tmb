@@ -50,8 +50,11 @@ export function ticksHoldingClose(store: Store): UnconfirmedTick[] {
     .toSorted((a, b) => (a.edit.id < b.edit.id ? -1 : 1));
 }
 
-/** Who ticked, each login once; "somebody" where the remote does not say. */
-export function tickedBy(ticks: readonly UnconfirmedTick[]): string {
-  const logins = [...new Set(ticks.flatMap(({ edit }) => edit.editors?.map(({ login }) => login) ?? []).filter((login) => login !== null))];
+/** Who made these edits, each login once; "somebody" where the remote does not say. */
+export function editedBy(edits: readonly Pick<RemoteEdit, "editors">[]): string {
+  const logins = [...new Set(edits.flatMap(({ editors }) => editors?.map(({ login }) => login) ?? []).filter((login) => login !== null))];
   return logins.length === 0 ? "somebody" : logins.join(", ");
 }
+
+/** Who ticked, as `editedBy` names them. */
+export const tickedBy = (ticks: readonly UnconfirmedTick[]): string => editedBy(ticks.map(({ edit }) => edit));

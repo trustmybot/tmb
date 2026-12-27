@@ -211,6 +211,7 @@ test("an edit of the user's text by somebody else is told once, with who, what a
   expect(listed(told)).toContain(`- "ann" edited the title of ${id} "Export", "https://github.com/o/r/issues/1"`);
   expect(told).toContain("stays in force until they answer");
   expect(told).toContain("issue_answer_edits");
+  expect(told).toContain("Do not edit that text on GitHub before they answered");
   expect(told).not.toContain("Run this command");
   expect(turn()).not.toContain(PENDING_NEWS_HEADING);
 
@@ -273,7 +274,7 @@ test("a tick by somebody else is told once it alone holds the close of merged wo
   await close();
   const told = turn();
   expect(listed(told)).toContain(`- "ann" ticked 1 outcome of ${id} "Export", "https://github.com/o/r/issues/1"`);
-  expect(told).toContain("issue_confirm_ticks");
+  expect(told).toContain("issue_confirm_ticks, or untick it on GitHub.");
   expect(told).not.toContain("Follow me");
   expect(turn()).not.toContain(PENDING_NEWS_HEADING);
   expect(start()).toContain(`whose work is merged: 1 ("ann" ticked 1 outcome of ${id}`);

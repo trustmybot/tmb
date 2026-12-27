@@ -175,7 +175,7 @@ export { configFileContents, configFilePath, configFileText, defaultSettings, is
 export { closeIssuesIfDone, followBody, heldByEdit, isCloseDue, isMovedTo, isSameBody, keepsText, loginsOfText, loginsOnIssue, MERGED_FIELDS, mergeOnto, type PostKind, postsNotSent, sentBody, issuesNoLongerKeptOpen, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest, takeEdit, userLogins } from "./tools/handlers/index.ts";
 export { type AnsweredRemoteEdit, type ConfirmedTicks, issueAnswerEdits, issueConfirmTicks, keptTextBlocked, type ListedRemoteEdit, type ListedTicks, listRemoteEdits, listTicksToConfirm, meetEdits, REMOTE_EDITS_NOTE, type RemoteEditAnswers, remoteEditsOfIssue, remoteEditsOfPullRequest, type ShownRemoteEdit, type ShownTicks, ticksToConfirm } from "./tools/handlers/index.ts";
 export { askedSinceLeft, dropPostsNotNamed, issuesLeft, type ListedPendingChange, listPending, listPosts, moveIssues, OPENED_WITHOUT, type PendingItem, type PendingPostItem, postCounts, sendPendingChanges, shownPending, trySendPendingMarks, writtenOut } from "./tools/handlers/index.ts";
-export { isPutBackUnderWay, isSameText, isTicksAlone, newlyMet, type RemoteEdit, type RemoteEditJudgment, textKey, unattributed, UNTITLED, valueToken } from "./record/index.ts";
+export { editedBy, isPutBackUnderWay, isSameText, isTicksAlone, newlyMet, openEdits, placeOfEdit, type RemoteEdit, type RemoteEditJudgment, textKey, unattributed, UNTITLED, valueToken } from "./record/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
 export { NO_RECORD } from "./hooks/index.ts";

@@ -394,7 +394,7 @@ describe("somebody else's edits on the remote", () => {
     store.mirror.updateMirrored(SYNCER, "issue", issueId, { body: ticked });
     expect(named()).toEqual([]);
     mergedWork(issueId);
-    expect(pendingExceptions(store)).toMatchObject([{ workId: issueId, cause: "ticks_unconfirmed", resolvedBy: expect.stringContaining("a check of the outcome ann ticked") }]);
+    expect(pendingExceptions(store)).toMatchObject([{ workId: issueId, cause: "ticks_unconfirmed", resolvedBy: "a check of the outcome ann ticked, then issue_confirm_ticks, or an untick on GitHub of what is not met" }]);
     const title = edit({ issueId }, "title", "open");
     expect(named()).toEqual([[issueId, "text_edited"]]);
     store.remoteEdits.answer(HUMAN, title, "mine");

@@ -223,7 +223,7 @@ function openIssues(store: Store, tasks: Task[], edited: ReadonlySet<string>): P
       // An issue has one entry for its edits, and an unanswered text comes first.
       if (edited.has(issue.id)) return [];
       const count = ticks.flatMap(({ outcomes }) => outcomes).length;
-      return [{ workId: issue.id, workName: issue.title, cause: "ticks_unconfirmed" as const, revision: store.history(ticks.at(-1)!.edit.id).at(-1)!.id, resolvedBy: `a check of the ${count === 1 ? "outcome" : `${count} outcomes`} ${tickedBy(ticks)} ticked, then issue_confirm_ticks, or an edit that unticks what is not met` }];
+      return [{ workId: issue.id, workName: issue.title, cause: "ticks_unconfirmed" as const, revision: store.history(ticks.at(-1)!.edit.id).at(-1)!.id, resolvedBy: `a check of the ${count === 1 ? "outcome" : `${count} outcomes`} ${tickedBy(ticks)} ticked, then issue_confirm_ticks, or an untick on GitHub of what is not met` }];
     }
     const cause = state === "settled" ? "close_missed" : state === "unmet" ? "outcomes_unmet" : "outcomes_missing";
     return [entry(issue.id, issue.title, cause, history.at(-1)?.id ?? issue.id)];

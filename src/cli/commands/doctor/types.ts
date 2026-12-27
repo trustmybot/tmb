@@ -69,11 +69,14 @@ export const ACCOUNT_TEAMS_CHECK = "account teams";
 /** The check of the changes to mirrored issues that wait for GitHub or the Human. */
 export const PENDING_CHANGES_CHECK = "pending changes";
 
+/** The check of the edits somebody else made of the Human's texts that wait for the Human's answer. */
+export const OPEN_EDITS_CHECK = "edited texts";
+
 /** The check of the issues, notes and decisions queued for GitHub that were refused or have long waited. */
 export const PENDING_POSTS_CHECK = "pending posts";
 
-/** Checks a session start skips: they start other programs or ask GitHub, are brought up to date at that start anyway, the session start gives their lines itself (open tasks, account teams, pending changes, refused posts), or they may name what the Human wants as it is (account, github projects). */
-export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", CODE_GRAPH_COMMAND_CHECK, "code graph", "gh", "github guards", "open tasks", ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, PROJECT_SCOPE_CHECK, PENDING_CHANGES_CHECK, PENDING_POSTS_CHECK]);
+/** Checks a session start skips: they start other programs or ask GitHub, are brought up to date at that start anyway, the session start gives their lines itself (open tasks, account teams, pending changes, edited texts, refused posts), or they may name what the Human wants as it is (account, github projects). */
+export const SLOW_CHECKS: ReadonlySet<string> = new Set(["other programs", CODE_GRAPH_COMMAND_CHECK, "code graph", "gh", "github guards", "open tasks", ACCOUNT_CHECK, ACCOUNT_TEAMS_CHECK, PROJECT_SCOPE_CHECK, PENDING_CHANGES_CHECK, OPEN_EDITS_CHECK, PENDING_POSTS_CHECK]);
 
 /** One of doctor's checks: the name its findings, a skip and its own failure go by, and its run over what it reads. */
 export interface Check<Context> {
