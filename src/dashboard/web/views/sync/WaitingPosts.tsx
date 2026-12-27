@@ -1,12 +1,14 @@
-import type { QueuedPost } from '../../api/index.ts';
+import type { ProjectSync, QueuedPost } from '../../api/index.ts';
 import { Badge, capitalized, ENTITY_LINK, hrefFor } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, RelativeTime } from '../../ui/index.ts';
-import { POST_WORD, reasonOf } from './choice.ts';
+import { POST_WORD, reasonsOf } from './choice.ts';
 
 /** The look each state of a post borrows from the status map. */
 const STATE_LOOK: Readonly<Record<QueuedPost['state'], string>> = { refused: 'refused', waiting: 'pending', sending: 'in_progress' };
 
-export function WaitingPosts({ posts }: { posts: readonly QueuedPost[] }) {
+/** `push` is the saved choice: a draft changes nothing of what waits. */
+export function WaitingPosts({ push, posts }: Pick<ProjectSync, 'push' | 'posts'>) {
+  const reasons = reasonsOf({ push, posts });
   return (
     <Box>
       <BoxHeader>
@@ -28,7 +30,7 @@ export function WaitingPosts({ posts }: { posts: readonly QueuedPost[] }) {
           <a href={hrefFor('issue', post.issue_id)} className={`${ENTITY_LINK} block font-medium wrap-anywhere`}>
             {post.issue_title}
           </a>
-          <p className="text-xs text-fg-muted wrap-anywhere">{reasonOf(post)}</p>
+          <p className="text-xs text-fg-muted wrap-anywhere">{reasons[at]}</p>
         </BoxRow>
       ))}
     </Box>

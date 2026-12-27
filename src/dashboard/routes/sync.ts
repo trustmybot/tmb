@@ -25,6 +25,7 @@ export function syncChoice(store: Store) {
         issue_id: issue.id,
         issue_title: issue.title,
         follows_project: followsProject(settings, issue.repo),
+        held_by: heldBy(settingsOf(settings, issue.repo), settingKind(post.kind)),
       })),
     };
   });
@@ -51,6 +52,13 @@ export function saveSyncChoice(store: Store, actor: Actor, body: Json): { change
 function sendsOf({ sync }: Settings): { push: IssueSyncPush[]; sync_off: boolean; issues_off: boolean } {
   const { push, enabled } = syncOf({ sync: { ...sync, enabled: true } }).issues;
   return { push, sync_off: sync?.enabled === false, issues_off: !enabled };
+}
+
+/** What is off and keeps a post of `kind` waiting. The syncer drops one of a kind the settings do not name, also while sync is off. */
+function heldBy(inForce: Settings, kind: PostKind): "sync" | "issues" | null {
+  const { push, sync_off, issues_off } = sendsOf(inForce);
+  if (!push.includes(kind)) return null;
+  return sync_off ? "sync" : issues_off ? "issues" : null;
 }
 
 function choosesForItself(settings: Settings, repo: string): boolean {

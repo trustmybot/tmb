@@ -3,7 +3,7 @@ import { type ProjectSync, type SyncPush, useApi, useSyncSave } from '../../api/
 import { Loading } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Flash } from '../../ui/index.ts';
 import { SaveBar } from '../labels/index.ts';
-import { isSameChoice, KIND_WORDS, offLine, repoLine, saveQuestion, withKind } from './choice.ts';
+import { ALWAYS_SENT, isSameChoice, KIND_WORDS, offLine, repoLine, saveQuestion, withKind } from './choice.ts';
 import { WaitingPosts } from './WaitingPosts.tsx';
 
 interface Editing {
@@ -46,7 +46,10 @@ function SyncPage({ data, editing, setEditing }: { data: ProjectSync; editing: E
   return (
     <>
       {off !== null && <Flash>{off}</Flash>}
-      <p className="max-w-prose text-sm text-fg-muted">This is the project's own choice, for every repo that does not set its own.</p>
+      <div className="max-w-prose space-y-2 text-sm text-fg-muted">
+        <p>This is the project's own choice, for every repo that does not set its own.</p>
+        <p>{ALWAYS_SENT}</p>
+      </div>
       <Box>
         <BoxHeader>
           <h3 className="text-base font-semibold text-fg">What tmb sends to GitHub</h3>
@@ -79,7 +82,7 @@ function SyncPage({ data, editing, setEditing }: { data: ProjectSync; editing: E
         onKeepEditing={() => setEditing({ ...editing, confirming: false })}
         onDiscard={() => setEditing(IDLE)}
       />
-      <WaitingPosts posts={data.posts} />
+      <WaitingPosts push={data.push} posts={data.posts} />
     </>
   );
 }

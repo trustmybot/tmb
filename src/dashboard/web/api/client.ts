@@ -1999,6 +1999,8 @@ export interface QueuedPost {
   issue_title: string;
   /** Whether the project's choice decides for its repo, so that turning its kind off drops it. */
   follows_project: boolean;
+  /** What is off in its repo and keeps it waiting; null when nothing is, or when the repo's choice no longer sends its kind, as it is then dropped. */
+  held_by: 'sync' | 'issues' | null;
 }
 
 /** GET /api/sync: what the project sends to GitHub, each repo with its own choice, and what is queued, the refused first. */

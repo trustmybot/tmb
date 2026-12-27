@@ -44,7 +44,7 @@ export function ManageDrawer({ page }: { page: ManagedPage | null }) {
   };
   return (
     <Drawer open={page !== null} label={MANAGE_LABEL} onClose={close} returnFocus={() => document.getElementById(MANAGE_BUTTON_ID)}>
-      <div ref={cards} className="grid h-full auto-cols-[minmax(20rem,1fr)] grid-flow-col gap-4 overflow-x-auto p-4">
+      <div ref={cards} className="grid h-full auto-cols-[minmax(20rem,1fr)] grid-flow-col gap-4 overflow-x-auto scroll-p-4 p-4">
         {MANAGED_PAGES.map(({ page: card, icon: CardIcon }) => (
           <section key={card} {...{ [CARD_ATTRIBUTE]: card }} tabIndex={-1} aria-labelledby={`${id}-${card}`} className={CARD}>
             <h3 id={`${id}-${card}`} className="flex shrink-0 items-center gap-2 border-b border-(--tmb-line) px-4 py-3 text-base font-semibold text-fg">
