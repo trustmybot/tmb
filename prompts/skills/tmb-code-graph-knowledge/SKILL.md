@@ -76,7 +76,7 @@ Then write the corrections (Step 3). Of each pair keep the one anchored where th
 Only when it is one concept or two, read the code at their anchors once more yourself instead.
 
 ### Step 6: Keep them current
-`tmb index --commits <range>` names what a merge or a pull made outdated (tmb-planning, "After a merge"). Update those entries and no others, from the final diff of those commits: `git diff <old> <new> -- <files>`, which you may still have in your context. Read one concept with `code_graph_concept_list`, by its `name`. With entries to update and no list, take the marked ones of your own area from the two calls below.
+`tmb index --commits <range>` names what a merge or a pull made outdated (tmb-planning, "After a merge"), and a session start gives the range not compared yet. Update those entries and no others, from the final diff of those commits: `git diff <old> <new> -- <files>`, which you may still have in your context. Read one concept with `code_graph_concept_list`, by its `name`. With entries to update and no list, take the marked ones of your own area from the two calls below.
 Call MCP tool: `code_graph_area_list`
 Parameters: none
 Wait for: the areas, the files in no area, and the areas marked broken or for review.
