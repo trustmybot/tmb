@@ -80,7 +80,7 @@ describe("tool budget", () => {
 
   test(`where the host does not run tmb's hooks, the instructions are at most ${UNRUN_HOOKS_INSTRUCTIONS_BUDGET} characters, and session_start's description at most ${DESCRIPTION_BUDGET}`, () => {
     expect(unrunHooksInstructions("Codex").length).toBeLessThanOrEqual(UNRUN_HOOKS_INSTRUCTIONS_BUDGET);
-    expect(sessionStartDefinition({}).description!.length).toBeLessThanOrEqual(DESCRIPTION_BUDGET);
+    expect(sessionStartDefinition().description!.length).toBeLessThanOrEqual(DESCRIPTION_BUDGET);
   });
 
   for (const [role, budget] of Object.entries(SESSION_START_BUDGET)) {

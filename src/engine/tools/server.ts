@@ -441,7 +441,7 @@ export class ToolSession {
 
   /** The tools tools/list gives this session: tool_call is one in a planner's session on a local model alone, session_start where the host does not run tmb's hooks. */
   tools(): Tool[] {
-    const listed = [...listTools(this.listing()), ...(this.unrunHooks === undefined ? [] : [sessionStartDefinition({})])];
+    const listed = [...listTools(this.listing()), ...(this.unrunHooks === undefined ? [] : [sessionStartDefinition()])];
     if (this.localSession === undefined) return listed;
     const names = this.namesInToolCall ? namesByToolCall(listed.map((tool) => tool.name), this.storeIfAny()) : [];
     return [...listed, toolCallDefinition(ROLE_FIELD, names)];

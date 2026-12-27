@@ -76,7 +76,7 @@ describe.skipIf(process.platform === "win32")("tmb mcp where Codex may not run t
     const client = await connect(envWith());
     const instructions = client.getInstructions()!;
     expect(instructions.length).toBeLessThanOrEqual(280);
-    expect(instructions).toStartWith("Codex did not run tmb's hooks");
+    expect(instructions).toStartWith("You are bro, this project's planner (\"@bro\" is you), but Codex skipped tmb's hooks");
     expect(instructions).toContain(TOOL);
     expect(await lists(client)).toBe(true);
 

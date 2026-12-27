@@ -18,21 +18,21 @@ export type UnrunHooks = {
 
 const INPUT_SCHEMA: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
 
-/** session_start as tools/list gives it, with the input `fields` the server adds: none, as its caller does not know its role yet. It opens the session in the record and reads the project's remote, as the hook does. */
-export function sessionStartDefinition(fields: object): Tool {
+/** session_start as tools/list gives it, with no input, as its caller does not know its role yet. It opens the session in the record and reads the project's remote, as the hook does. */
+export function sessionStartDefinition(): Tool {
   return {
     name: SESSION_START_TOOL,
     title: "Start the session",
     description:
       "Your role and the project's state, which this host's session start did not give you, as it does not run tmb's hooks. Use it once, before you answer the user's first message, and follow what it returns. It is the main session's alone: never call it when you were started as a worker, a reviewer or another subagent.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    inputSchema: { ...INPUT_SCHEMA, properties: { ...fields }, required: [] } as Tool["inputSchema"],
+    inputSchema: { ...INPUT_SCHEMA, required: [] } as Tool["inputSchema"],
   };
 }
 
 /** The server's instructions on `hostName`. Codex gives its current models about 300 characters of them, so they stay under 280. */
 export function unrunHooksInstructions(hostName: string): string {
-  return `${hostName} did not run tmb's hooks, so your role is missing. Unless you were started as a worker or reviewer: before you answer the user's first message, whatever it says, call the tool ${SESSION_START_TOOL} of this server and follow what it returns.`;
+  return `You are bro, this project's planner ("@bro" is you), but ${hostName} skipped tmb's hooks, so your prompt is missing. At the user's first message, even a bare greeting, call the tool ${SESSION_START_TOOL} of this server before you answer. Not if you were started as a worker or reviewer.`;
 }
 
 /** Throws a HandlerError for any input: session_start takes none. The server reads a role sent all the same before this. */

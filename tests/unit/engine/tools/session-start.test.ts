@@ -52,6 +52,12 @@ test("a host whose own role is the reviewer gets its start text when it names it
   expect(await start({ role: "worker" })).toMatchObject({ refused: true });
 });
 
+test("the server's instructions say who bro is, and to call it even after a bare greeting", () => {
+  expect(tools.instructions()).toBe(
+    `You are bro, this project's planner ("@bro" is you), but ${HOST} skipped tmb's hooks, so your prompt is missing. At the user's first message, even a bare greeting, call the tool session_start of this server before you answer. Not if you were started as a worker or reviewer.`,
+  );
+});
+
 test("its listed input schema has no field", () => {
   const listed = tools.tools().find(({ name }) => name === SESSION_START_TOOL)!;
   expect(listed.inputSchema).toEqual({ type: "object", properties: {}, required: [], additionalProperties: false });
