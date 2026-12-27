@@ -66,7 +66,9 @@ describe("a branch's newest review", () => {
     store.appendRun(REVIEWER, { role: "reviewer", featureId, startedAt: time(from), endedAt: time(to), outcome: "finished" });
   };
   const started = (featureId: string, when: number) => at(when, () => store.appendRun(REVIEWER, { role: "reviewer", featureId, startedAt: new Date(minute(when)).toISOString() }));
-  const verdict = (featureId: string, when: number, value: string, commitSha = TIP) => at(when, () => store.appendReview(REVIEWER, { featureId, commitSha, verdict: value }));
+  const verdict = (featureId: string, when: number, value: string, commitSha = TIP, runId: string | null = null) => at(when, () => store.appendReview(REVIEWER, { featureId, commitSha, verdict: value, runId }));
+  const ended = (runId: string, when: number) => at(when, () => store.endRun(REVIEWER, runId, { endedAt: new Date(minute(when)).toISOString(), outcome: "finished" }));
+  const reopened = (runId: string, when: number) => at(when, () => store.reopenRun(REVIEWER, runId, "agent-1"));
   const took = (featureId: string, now: number, hasOwnCommit = true) => reviewTookOf(store, store.getFeature(featureId)!, TIP, LIMIT, () => hasOwnCommit, minute(now));
   const GOING = "the reviewer's newest run has no recorded end, so it counts as still going, up to now";
 
@@ -116,10 +118,10 @@ describe("a branch's newest review", () => {
   test("a reviewer still at work counts up to now, and up to its last sign of life once the review has its verdict", () => {
     const id = newBranch();
     close(id, 0);
-    started(id, 0);
+    const run = started(id, 0);
     expect(took(id, 60)).toEqual({ total: 60, tests: 0, runs: 0, reviewer: 60, other: 0, note: GOING });
     expect(took(id, 70)).toEqual({ total: 70, tests: 0, runs: 0, reviewer: 70, other: 0, note: `over an hour: 70 of 70 minutes went to the reviewer; ${GOING}` });
-    verdict(id, 80, "fail", OLD);
+    verdict(id, 80, "fail", OLD, run);
     expect(took(id, 90)).toEqual({ total: 10, tests: 0, runs: 0, reviewer: 0, other: 10 });
     verdict(id, 100, "pass");
     expect(took(id, 110)).toMatchObject({ total: 20, reviewer: 0, other: 20 });
@@ -139,6 +141,45 @@ describe("a branch's newest review", () => {
     const runId = started(id, 5);
     at(20, () => store.appendReview(REVIEWER, { featureId: id, commitSha: TIP, verdict: "pass", runId }));
     expect(took(id, 90)).toEqual({ total: 20, tests: 0, runs: 0, reviewer: 15, other: 5 });
+  });
+
+  test("a reviewer resumed for a later round counts from its reopening, while it works, after its verdict and once it has ended", () => {
+    const id = newBranch();
+    close(id, 0);
+    const run = started(id, 10);
+    verdict(id, 40, "fail", OLD, run);
+    ended(run, 42);
+    close(id, 100);
+    reopened(run, 140);
+    const shares = { total: 70, tests: 0, runs: 0, reviewer: 30, other: 40 };
+    const over = "over an hour: 40 of 70 minutes went to waiting";
+    expect(took(id, 170)).toEqual({ ...shares, note: `${over}; ${GOING}` });
+    verdict(id, 170, "pass", TIP, run);
+    expect(took(id, 200)).toEqual({ ...shares, note: over });
+    ended(run, 175);
+    expect(took(id, 200)).toEqual({ ...shares, note: over });
+  });
+
+  test("a run resumed twice within one review counts each stretch and no gap, one whose end was not recorded up to its last event", () => {
+    const id = newBranch();
+    close(id, 0);
+    const run = started(id, 5);
+    ended(run, 10);
+    reopened(run, 20);
+    at(26, () => store.setRunFeature(PLANNER, run, id));
+    reopened(run, 40);
+    expect(took(id, 50)).toMatchObject({ total: 50, reviewer: 21, other: 29 });
+    ended(run, 48);
+    expect(took(id, 50)).toMatchObject({ total: 50, reviewer: 19, other: 31 });
+  });
+
+  test("a run counts up to its verdict and not to its later end, in the review its verdict opens too", () => {
+    const id = newBranch();
+    close(id, 0);
+    const run = started(id, 5);
+    verdict(id, 20, "fail", OLD, run);
+    ended(run, 30);
+    expect(took(id, 40)).toEqual({ total: 20, tests: 0, runs: 0, reviewer: 0, other: 20 });
   });
 
   test("a tip past the last verdict or waiver opens a review once it holds a commit the base lacks", () => {

@@ -1,7 +1,7 @@
 // How long a feature branch's newest review took since its code was finished, and which part took it. It is worked out
 // from the record on each read and never stored; it is told, and refuses nothing.
 import { keptOutcomesAt } from "../../gates/index.ts";
-import type { Feature, RecordedSuiteRun, Store } from "../../record/index.ts";
+import { type Feature, PANEL_REPORT, type RecordedSuiteRun, type Run, type Store } from "../../record/index.ts";
 import { ABANDONED, DONE } from "./common.ts";
 import { takesReview } from "./review-brief.ts";
 import type { ReviewTook } from "./review-inputs.ts";
@@ -70,17 +70,29 @@ function newestReviewOf(store: Store, feature: Feature, tip: string, holdsOwnCom
   return { span: { from: Math.max(...starts), to }, commit: verdict?.commitSha ?? tip, isOpen };
 }
 
-/** When the record last saw the reviewer's run `id` at work: its last event or gate decision, or a review it handed in. */
-function lastSignOf(store: Store, id: string): string {
-  return [store.runs.lastEventAt(id), ...store.listRunReviews(id).map((review) => review.createdAt)].sort().at(-1)!;
+/** A stretch of a reviewer's work; `hasEnd` is false when `to` is only its last sign of life in the record. */
+type ReviewerStretch = Span & { run: string; hasEnd: boolean };
+
+/** The stretches the reviewer's run worked, oldest first. A verdict it gave in one ends that stretch; a panel report is only a sign of life. */
+function reviewerStretches(store: Store, run: Run): ReviewerStretch[] {
+  const written = store.listRunReviews(run.id);
+  return store.runs.runStretches(run).map(({ from, to, lastSeenAt }, index, all) => {
+    const next = all[index + 1]?.from;
+    const within = written.filter(({ createdAt }) => createdAt >= from && (next === undefined || createdAt < next));
+    const verdictAt = within.findLast(({ verdict }) => verdict !== PANEL_REPORT)?.createdAt;
+    const ends = [to, verdictAt].filter((at) => at != null).sort();
+    const end = ends[0] ?? [lastSeenAt, ...within.map(({ createdAt }) => createdAt)].sort().at(-1)!;
+    return { run: run.id, from: Date.parse(from), to: Date.parse(end), hasEnd: ends.length > 0 };
+  });
 }
 
 /**
  * How long the newest review of `feature`, whose tip is `tip`, took, or null when it has none. `limitMs` is the longest one test run
  * may take: a run with no recorded end counts as going while the review is open, until that limit or until its suite started
  * again at the same commit. After that its process died at a time nobody knows, so it counts as a run and its time as waiting.
- * A reviewer's run with no recorded end counts up to its last sign of life in the record, but the newest one begun in an open review
- * is taken as still at work and counts up to now. `holdsOwnCommit` says whether the tip holds a commit the base lacks.
+ * A reviewer counts for each stretch it worked. One with no recorded end counts up to its last sign of life in the record, but in an
+ * open review the run without an end that started or reopened last is taken as still at work and counts up to now.
+ * `holdsOwnCommit` says whether the tip holds a commit the base lacks.
  */
 export function reviewTookOf(store: Store, feature: Feature, tip: string, limitMs: number, holdsOwnCommit: () => boolean, now: number = Date.now()): ReviewTook | null {
   const review = newestReviewOf(store, feature, tip, holdsOwnCommit, now);
@@ -101,17 +113,12 @@ export function reviewTookOf(store: Store, feature: Feature, tip: string, limitM
     })
     .filter(({ from, to }) => from <= span.to && (to ?? from) >= span.from);
   const known = runs.flatMap(({ from, to }) => (to === null ? [] : [{ from, to }]));
-  const reviewerRuns = store.listFeatureRuns(feature.id).filter((run) => run.role === "reviewer");
-  // A run begun before this review opened was at work on an earlier one.
-  const going = isOpen ? reviewerRuns.filter((run) => run.endedAt === null && Date.parse(run.startedAt) >= span.from).at(-1) : undefined;
-  const reviewer = reviewerRuns.map((run) => ({
-    from: Date.parse(run.startedAt),
-    to: run === going ? now : Date.parse(run.endedAt ?? lastSignOf(store, run.id)),
-    hasEnd: run.endedAt !== null,
-  }));
+  const byRun = store.listFeatureRuns(feature.id).filter((run) => run.role === "reviewer").map((run) => reviewerStretches(store, run));
+  const going = isOpen ? byRun.map((stretches) => stretches.at(-1)!).filter(({ hasEnd }) => !hasEnd).sort((a, b) => a.from - b.from).at(-1) : undefined;
+  const reviewer = byRun.flat().map((stretch) => (stretch === going ? { ...stretch, to: now } : stretch));
   const shares = shareOut(span, known, reviewer);
   const endless = runs.length - known.length;
-  const silent = reviewer.filter(({ from, to, hasEnd }) => !hasEnd && from <= span.to && to >= span.from && to < span.to).length;
+  const silent = new Set(reviewer.filter(({ from, to, hasEnd }) => !hasEnd && from <= span.to && to >= span.from && to < span.to).map(({ run }) => run)).size;
   const notes = [
     overTarget(shares, runs.length),
     endless === 0 ? null : `${runsText(endless)} of the tests ${endless === 1 ? "has" : "have"} no recorded end, so the time is not in tests`,
