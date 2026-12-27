@@ -26,6 +26,10 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
     // Until then the form was the only place that held the refused save.
     if (asked?.unwritten) setEditing(false);
   };
+  const endKept = () => {
+    setEditing(false);
+    setAsked((open) => open && { ...open, unwritten: undefined });
+  };
   const { markOn, dialog } = useRemoteEdits(id, detail.remote_edits, () => page.current?.querySelector<HTMLElement>('[data-edit-issue]') ?? null);
   const { issue, comments, decision_in_force: inForce } = detail;
   const open = issue['state'] === 'open';
@@ -40,6 +44,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
           asked={asked}
           onClose={closeDialog}
           onAnswered={endAnswered}
+          onKept={endKept}
           returnFocus={(dismissed) => (dismissed && !asked.unwritten && page.current?.querySelector<HTMLElement>('[data-waiting-change] button')) || (page.current?.querySelector<HTMLElement>('[data-edit-issue], [data-edit-body]') ?? null)}
         />
       )}

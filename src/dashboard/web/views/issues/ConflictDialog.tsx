@@ -192,11 +192,13 @@ interface ConflictDialogProps {
   onClose: () => void;
   /** Closes it once every question was answered, or left nothing to send. */
   onAnswered: () => void;
+  /** Told when an answer that asks again was kept, though nothing of the save it opened on was: that save now waits on the issue. */
+  onKept: () => void;
   /** What takes the focus after the dialog; `dismissed` when it was closed with a question left open. */
   returnFocus: (dismissed: boolean) => HTMLElement | null;
 }
 
-export function ConflictDialog({ id, detail, asked: first, onClose, onAnswered, returnFocus }: ConflictDialogProps) {
+export function ConflictDialog({ id, detail, asked: first, onClose, onAnswered, onKept, returnFocus }: ConflictDialogProps) {
   const [asked, setAsked] = useState(first);
   const [readAtOpen] = useState(detail);
   const write = useIssueWrite(id, 'edit');
@@ -230,8 +232,11 @@ export function ConflictDialog({ id, detail, asked: first, onClose, onAnswered, 
     write.mutate(sent, {
       onSuccess: goOn,
       onError: (error) => {
-        if (conflictsIn(error).length > 0) setAsked({ ...askAgain(chosen, asked.beside, error), unwritten: keptIn(error).length > 0 ? undefined : asked.unwritten });
-        else if (keptIn(error).length > 0) goOn();
+        const isKept = keptIn(error).length > 0;
+        if (conflictsIn(error).length > 0) {
+          setAsked({ ...askAgain(chosen, asked.beside, error), unwritten: isKept ? undefined : asked.unwritten });
+          if (isKept && asked.unwritten) onKept();
+        } else if (isKept) goOn();
       },
     });
   };
