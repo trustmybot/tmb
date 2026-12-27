@@ -796,6 +796,7 @@ const CHECK_FIELDS = {
   runAttempt: { on: "WorkflowRun", fields: ["runAttempt"] },
   workflow: { on: "WorkflowRun", fields: ["workflow"], types: ["Workflow"] },
   workflowRun: { on: "CheckSuite", fields: ["workflowRun"] },
+  suiteStatus: { on: "CheckSuite", fields: ["status"] },
 } satisfies Record<string, LackableFields>;
 export type CheckFieldName = keyof typeof CHECK_FIELDS;
 /** The fields of a finished check that an answer's errors say the remote lacks. */
@@ -832,7 +833,7 @@ function runLists(names: readonly string[] | null): { declared: string; lists: {
   };
 }
 const suiteFields = (names: readonly string[] | null, without: Without, runs = 20): string =>
-  `pageInfo { hasNextPage endCursor } nodes { id ${names === null ? `${suiteSourceFields(without)} ` : ""}${runLists(names).lists.map(({ alias, filter }) => `${alias}: checkRuns(first: ${runs}, ${filter}) { ${runFields(names, without)} }`).join(" ")} }`;
+  `pageInfo { hasNextPage endCursor } nodes { id ${names === null ? `${without.has("suiteStatus") ? "" : "status "}${suiteSourceFields(without)} ` : ""}${runLists(names).lists.map(({ alias, filter }) => `${alias}: checkRuns(first: ${runs}, ${filter}) { ${runFields(names, without)} }`).join(" ")} }`;
 
 /** The names under which a suite's answer holds its check runs, each with the names to ask that list's next page for. */
 export const runAliases = (names: readonly string[] | null): { alias: string; names: readonly string[] | null }[] =>
@@ -897,6 +898,21 @@ export function suiteSource(suite: Json | null | undefined): SuiteSource {
   const workflowRun = (suite?.workflowRun ?? null) as Json | null;
   const attempt = workflowRun?.runAttempt;
   return { workflow: textOrNull(workflowRun === null ? suite?.app?.name : workflowRun.workflow?.name), attempt: typeof attempt === "number" ? attempt : null };
+}
+
+/** Whether an overall result, or the state of one commit status, says that a check has not ended. */
+export const isPendingResult = (result: string | null): boolean => result === "pending" || result === "expected";
+/** Whether a commit status is still to come; tmb's own mark of the local review is no check. */
+export const isStatusRunning = (status: Json | null): boolean => status?.context !== MARK_CONTEXT && isPendingResult(word(status?.state));
+/**
+ * Whether a check of this suite still runs: the read asks for ended runs alone, so the suite's own status says it. GitHub makes a suite for
+ * every installed app at each push, and one whose app never starts a run stays queued for good: no check runs in it.
+ */
+export function isSuiteRunning(suite: Json | null): boolean {
+  const status = word(suite?.status);
+  if (status === null || status === "completed") return false;
+  const isIdleApp = status === "queued" && (suite?.workflowRun ?? null) === null && (suite?.checkRuns?.nodes ?? []).length === 0;
+  return !isIdleApp;
 }
 
 /** A check run on `headCommit` as a failed check, or null when it did not fail. */

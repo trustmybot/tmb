@@ -8,7 +8,7 @@
 // are read once, a few a poll.
 import { type CheckPass, emptySyncRow, type FailedCheck, type MirroredRow, type NewFailedCheck, type NewPassedCheck, type PassesAround, type Store, type SyncRow } from "../engine/index.ts";
 import { syncerActor } from "./fold.ts";
-import { type CheckFieldName, type ChecksQuery, checksQuery, COMMIT_CHECKS_BATCH, commitChecksQuery, COMMITS_PAGE, GRAPHQL_PATH, lackedCheckFields, moreRunsQuery, moreSuitesQuery, type NamedPass, PASS_NAMES_MAX, type Repo, remoteName, runAliases, runAsFailedCheck, runAsPass, runAsPassedCheck, statusAsFailedCheck, statusAsPass, statusAsPassedCheck, type SuiteSource, suiteSource } from "./github.ts";
+import { type CheckFieldName, type ChecksQuery, checksQuery, COMMIT_CHECKS_BATCH, commitChecksQuery, COMMITS_PAGE, GRAPHQL_PATH, isPendingResult, isStatusRunning, isSuiteRunning, lackedCheckFields, moreRunsQuery, moreSuitesQuery, type NamedPass, PASS_NAMES_MAX, type Repo, remoteName, runAliases, runAsFailedCheck, runAsPass, runAsPassedCheck, statusAsFailedCheck, statusAsPass, statusAsPassedCheck, type SuiteSource, suiteSource } from "./github.ts";
 import { graphqlBody, leaveOut, type Refusal, refusalOf } from "./reader.ts";
 import type { Ask } from "./transport.ts";
 import type { RemoteDetails } from "./types.ts";
@@ -69,8 +69,15 @@ export async function readFailedChecks(options: ReadOptions): Promise<FailedChec
   return { ...read, found: found.flatMap(({ failed }) => failed ?? []), passed: found.flatMap(({ passed }) => passed ?? []) };
 }
 
-/** The finished checks of one commit: its failures and its passes, with the result of all its checks in the remote's words. */
-export type CommitChecks = { failed: NewFailedCheck[]; passes: CheckResult[]; checks: string | null };
+/**
+ * The finished checks of one commit: its failures and its passes, with the result of all its checks in the remote's words, which is red as
+ * soon as one failed. `isRunning` says whether any has not ended, so that more may come.
+ */
+export type CommitChecks = { failed: NewFailedCheck[]; passes: CheckResult[]; checks: string | null; isRunning: boolean };
+/** How long the checks of a commit that still run are waited for: one canceled without an end is given up then. */
+const RUNNING_MS = 24 * 60 * 60_000;
+/** Whether a commit whose checks still run is read again, by when the wait for them began. */
+export const isWaitedFor = (since: string, now: Date): boolean => now.getTime() - Date.parse(since) < RUNNING_MS;
 /** A pass of a check, told apart from one of the same name by its workflow. */
 export type CheckResult = NamedPass & { workflow: string | null };
 /** Whether two results are of one check: one name in one workflow. */
@@ -85,6 +92,7 @@ export type CommitChecksRead = { commits: Map<string, CommitChecks>; failure: Re
 export async function readCommitChecks(options: Omit<ReadOptions, "id" | "commitCount"> & { of: CommitsWanted }): Promise<CommitChecksRead> {
   const { of, repo } = options;
   const states = new Map<string, string | null>();
+  const running = new Set<string>();
   const source: CommitSource = {
     query: (without) => ({ query: commitChecksQuery("ids" in of ? "ids" : "oid", without), variables: {} }),
     variables: () => ("ids" in of ? { commits: of.ids } : { owner: repo.owner, repo: repo.name, oid: of.oid }),
@@ -94,10 +102,17 @@ export async function readCommitChecks(options: Omit<ReadOptions, "id" | "commit
       for (const commit of commits) if (typeof commit?.oid === "string") states.set(commit.oid, typeof commit.statusCheckRollup?.state === "string" ? commit.statusCheckRollup.state.toLowerCase() : null);
       return { commits, before: null };
     },
+    seeSuite: (suite, commit) => {
+      if (isSuiteRunning(suite)) running.add(commit);
+    },
   };
-  const { found, failure, answered } = await readChecks<FinishedCheck>(options, source, null, finishedRun, finishedStatus);
+  const ofStatus = (status: Json | null, commit: string): FinishedCheck => {
+    if (isStatusRunning(status)) running.add(commit);
+    return finishedStatus(status, commit);
+  };
+  const { found, failure, answered } = await readChecks<FinishedCheck>(options, source, null, finishedRun, ofStatus);
   if (failure !== null) return { commits: new Map(), failure, answered };
-  const commits = new Map<string, CommitChecks>([...states].map(([commit, checks]) => [commit, { failed: [], passes: [], checks }]));
+  const commits = new Map<string, CommitChecks>([...states].map(([commit, checks]) => [commit, { failed: [], passes: [], checks, isRunning: running.has(commit) || isPendingResult(checks) }]));
   for (const { failed, passed } of found) {
     if (failed !== null) commits.get(failed.headCommit)!.failed.push(failed);
     if (passed !== null && passed.conclusion === "success") commits.get(passed.headCommit)!.passes.push({ name: passed.name, workflow: passed.workflow, commit: passed.headCommit, at: passed.endedAt });
@@ -126,6 +141,8 @@ type CommitSource = {
   variables: (before: string | null) => Record<string, unknown>;
   /** `before` is where the older commits go on, as the remote gives it, null for none. `commits` is null when the page has no such list. */
   pageIn: (data: Json) => { commits: (Json | null)[] | null; before: { more: unknown; cursor: unknown } | null } | null;
+  /** Told of each check suite of a commit, whatever its runs. */
+  seeSuite?: (suite: Json | null, commit: string) => void;
 };
 
 /** The commits of one pull request, the newest page first. */
@@ -154,6 +171,7 @@ async function readChecks<T>(
   ofStatus: (status: Json | null, commit: string) => T | null,
 ): Promise<ChecksRead<T>> {
   const { repo, ask } = options;
+  const { seeSuite } = source;
   const now = options.now ?? new Date();
   const found: T[] = [];
   let commits: string[] = [];
@@ -212,6 +230,7 @@ async function readChecks<T>(
   };
   const takeSuites = (suites: Json | null | undefined, oid: string): void => {
     for (const suite of suites?.nodes ?? []) {
+      seeSuite?.(suite, oid);
       const source = suiteSource(suite);
       for (const list of lists) {
         const runs = suite?.[list.alias] as Json | null | undefined;

@@ -12,11 +12,14 @@ setUpEachTest();
 const REPO = { host: "github.com", owner: "trustmybot", name: "tmb" };
 const PR = (number: number) => `https://${REMOTE}/pull/${number}`;
 const START = Date.parse("2026-12-22T00:00:00Z");
+/** A day, in minutes. */
+const DAY = 24 * 60;
 const minute = (at: number): string => new Date(START + at * 60_000).toISOString().replace(".000Z", "Z");
 const down: Answer = { sent: true, status: 502, headers: {}, body: JSON.stringify({ message: "Bad Gateway" }) };
 
 type Run = { name?: string; passed?: boolean; at: number };
-type QueueCommit = { parents?: string[]; runs: Run[]; checks?: string | null };
+/** `running` says a check has not ended, which GitHub's answer shows only as the status of its suite. */
+type QueueCommit = { parents?: string[]; runs: Run[]; checks?: string | null; running?: boolean };
 type Pull = { state: "open" | "closed" | "merged"; changedAt: number; drops: { commit: string; at: number; reason?: string }[]; mergeCommit?: string };
 
 /** The remote: the queue's commits, those that merged included, and the pull requests. A test changes them between polls. */
@@ -29,15 +32,17 @@ beforeEach(() => {
   [commits, pulls, instead, clock] = [{}, {}, () => null, 0];
 });
 
-const resultOf = ({ runs, checks }: QueueCommit): string | null => (checks !== undefined ? checks : runs.length === 0 ? null : runs.every((run) => run.passed) ? "SUCCESS" : "FAILURE");
+const resultOf = ({ runs, checks, running }: QueueCommit): string | null => (checks !== undefined ? checks : runs.some((run) => run.passed !== true) ? "FAILURE" : running === true ? "PENDING" : runs.length === 0 ? null : "SUCCESS");
 const rollup = (commit: QueueCommit) => (resultOf(commit) === null ? null : { state: resultOf(commit) });
 const page = (nodes: unknown[]) => ({ pageInfo: { hasNextPage: false, endCursor: null }, nodes });
+/** The suite GitHub makes for an installed app that never starts a run: it stays queued for good. */
+const idleSuite = (oid: string) => ({ id: `I_${oid}`, status: "QUEUED", app: { name: "Idle" }, workflowRun: null, checkRuns: page([]) });
 const commitNode = (oid: string) => ({
   id: `C_${oid}`,
   oid,
   statusCheckRollup: rollup(commits[oid]!),
   status: null,
-  checkSuites: page([{ id: `S_${oid}`, app: { name: "GitHub Actions" }, workflowRun: { runAttempt: 1, workflow: { name: "CI" } }, checkRuns: page(commits[oid]!.runs.map((run) => ({ id: `${oid}-${run.name ?? "test"}-${run.at}`, name: run.name ?? "test", conclusion: run.passed === true ? "SUCCESS" : "FAILURE", completedAt: minute(run.at), detailsUrl: null }))) }]),
+  checkSuites: page([idleSuite(oid), { id: `S_${oid}`, status: commits[oid]!.running === true ? "IN_PROGRESS" : "COMPLETED", app: { name: "GitHub Actions" }, workflowRun: { runAttempt: 1, workflow: { name: "CI" } }, checkRuns: page(commits[oid]!.runs.map((run) => ({ id: `${oid}-${run.name ?? "test"}-${run.at}`, name: run.name ?? "test", conclusion: run.passed === true ? "SUCCESS" : "FAILURE", completedAt: minute(run.at), detailsUrl: null }))) }]),
 });
 const listed = (number: number, { state, changedAt, mergeCommit = null }: Omit<Pull, "mergeCommit"> & { mergeCommit?: string | null }) => ({
   html_url: PR(number), node_id: `P${number}`, number, title: "Work", body: "", state: state === "open" ? "open" : "closed", merged_at: state === "merged" ? minute(changedAt) : null, merge_commit_sha: mergeCommit,
@@ -154,6 +159,38 @@ describe("a pull request dropped from a merge queue", () => {
     expect((await poll()).read).toEqual([]);
   });
 
+  test("while other checks of its red commit still run is read again until they ended, so a later failure is recorded too", async () => {
+    queued(7, 8);
+    await poll();
+    commits.q7 = { runs: [{ name: "lint", at: 6 }], running: true };
+    drop(7, "q7", 7);
+    drop(8, "q7", 7);
+    expect((await poll()).read).toEqual([["q7"]]);
+    expect(held()).toEqual([{ on: "q7", next: null, noPass: false, prs: [7, 8] }]);
+    const events = eventCount();
+    expect((await poll()).read).toEqual([["q7"]]);
+    expect(eventCount()).toBe(events);
+    commits.q7 = { runs: [{ name: "lint", at: 6 }, { name: "test", at: 16 }] };
+    expect((await poll()).read).toEqual([["q7"]]);
+    expect(checks().map(({ name }) => name).sort()).toEqual(["lint", "test"]);
+    expect(held()).toEqual([{ on: "q7", next: null, noPass: false, prs: [7, 8] }, { on: "q7", next: null, noPass: false, prs: [7, 8] }]);
+    expect((await poll()).read).toEqual([]);
+  });
+
+  test("with a check that never ends on its red commit is given up after a day", async () => {
+    queued(7);
+    await poll();
+    commits.q7 = { runs: [{ name: "lint", at: 6 }], running: true };
+    drop(7, "q7", 7);
+    await poll();
+    clock = 7 + DAY - 6;
+    expect((await poll()).read).toEqual([["q7"]]);
+    // The first read past the day is the last one.
+    expect((await poll()).read).toEqual([["q7"]]);
+    expect((await poll()).read).toEqual([]);
+    expect(checks()).toHaveLength(1);
+  });
+
   test("before the first poll has its failure recorded as past", async () => {
     queued(7);
     commits.q7 = { runs: [{ at: -10 }] };
@@ -182,6 +219,41 @@ describe("a failure in a merge queue ends", () => {
     drop(7, "m7", 12, "merged");
     expect((await poll()).read).toEqual([["m7"]]);
     expect(held()).toMatchObject([{ next: "m7", noPass: false }]);
+    expect((await poll()).read).toEqual([]);
+  });
+
+  test("by a pass that comes late on a red merge commit, which is read until its checks ended", async () => {
+    await dropped();
+    commits.m7 = { runs: [{ name: "lint", at: 11 }], running: true };
+    end(7, "merged", 12, "m7");
+    expect((await poll()).read).toEqual([["m7"]]);
+    expect(held()).toMatchObject([{ next: null, noPass: false }]);
+    commits.m7 = { runs: [{ name: "lint", at: 11 }, { passed: true, at: 17 }] };
+    expect((await poll()).read).toEqual([["m7"]]);
+    expect(held()).toMatchObject([{ next: "m7", noPass: false }]);
+    expect((await poll()).read).toEqual([]);
+  });
+
+  test("by a pass on a red merge commit at once, though another check there still runs", async () => {
+    await dropped();
+    commits.m7 = { runs: [{ name: "lint", at: 11 }, { passed: true, at: 11 }], running: true };
+    end(7, "merged", 12, "m7");
+    expect((await poll()).read).toEqual([["m7"]]);
+    expect(held()).toMatchObject([{ next: "m7" }]);
+    expect((await poll()).read).toEqual([]);
+  });
+
+  test("with no pass a day after the merge when a check of the merge commit never ends", async () => {
+    await dropped();
+    commits.m7 = { runs: [{ name: "lint", at: 11 }], running: true };
+    end(7, "merged", 12, "m7");
+    end(8, "closed", 12);
+    await poll();
+    clock = 12 + DAY - 6;
+    expect((await poll()).read).toEqual([["m7"]]);
+    expect(held()).toMatchObject([{ noPass: false }]);
+    expect((await poll()).read).toEqual([["m7"]]);
+    expect(held()).toMatchObject([{ next: null, noPass: true }]);
     expect((await poll()).read).toEqual([]);
   });
 
@@ -220,6 +292,25 @@ describe("a merge queue that cannot be read", () => {
     instead = () => null;
     expect((await poll()).read).toEqual([["q7"]]);
     expect(held()).toMatchObject([{ on: "q7", prs: [7] }]);
+    expect(row()!.lastError).toBeNull();
+  });
+
+  test("as the server lacks a suite's status still has what failed recorded, and is not read again", async () => {
+    queued(7);
+    await poll();
+    commits.q7 = { runs: [{ at: 6 }], running: true };
+    drop(7, "q7", 7);
+    const lacks = { errors: [{ message: "Field 'status' doesn't exist on type 'CheckSuite'", extensions: { code: "undefinedField", typeName: "CheckSuite", fieldName: "status" } }] };
+    instead = (request) => {
+      if (request.graphql?.query.includes("id status app") === true) return json(lacks);
+      const asked = request.graphql?.variables.commits as string[] | undefined;
+      if (asked === undefined) return null;
+      const nodes = asked.map((id) => commitNode(id.slice(2)));
+      return json({ data: { nodes: nodes.map((each) => ({ ...each, checkSuites: page(each.checkSuites.nodes.map((suite) => ({ ...(suite as object), status: undefined }))) })) } });
+    };
+    expect((await poll()).read).toEqual([["q7"]]);
+    expect(held()).toMatchObject([{ on: "q7", prs: [7] }]);
+    expect((await poll()).read).toEqual([]);
     expect(row()!.lastError).toBeNull();
   });
 

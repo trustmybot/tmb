@@ -3,7 +3,7 @@
 // it are read in detail, by the reads of failed-checks.ts. A failure is recorded with the passes of its check around it and
 // the pull requests merged since the last one.
 import { type CheckPass, emptySyncRow, type FailedCheck, type NewBranchFailure, type NewFailedCheck, type RemoteBranch, type Store, type SyncRow } from "../engine/index.ts";
-import { type CheckResult, type CommitChecks, commitTurns, endOfAsk, isSameCheck, keepPending, CHECK_FIELDS_ROW, lackedFieldsOf, passesAround, pendingOf, readCommitChecks, stillBehind, waitLasts } from "./failed-checks.ts";
+import { type CheckResult, type CommitChecks, commitTurns, endOfAsk, isSameCheck, isWaitedFor, keepPending, CHECK_FIELDS_ROW, lackedFieldsOf, passesAround, pendingOf, readCommitChecks, stillBehind, waitLasts } from "./failed-checks.ts";
 import { syncerActor } from "./fold.ts";
 import { COMMIT_CHECKS_BATCH, isHistoryField, type Repo, remoteName } from "./github.ts";
 import { type HistoryAlong, readHistory, type Refusal } from "./reader.ts";
@@ -22,6 +22,8 @@ type BaseState = {
   checked: boolean;
   /** The result of each commit when it was last dealt with; one that differs now is new. */
   results: Record<string, string>;
+  /** When a read first found a check still running on a commit, by commit, until a read finds none. */
+  running?: Record<string, string>;
   /** The commits whose read failed, the longest ago first. */
   behind: string[];
   /** Set when the remote rejected the batched ask with the history in it: the next poll asks for it apart, or not at all. */
@@ -63,8 +65,9 @@ type Origin = { nextPass: CheckPass | null; lastPass: CheckPass | null; pullRequ
 /**
  * Reads the failed checks of the base branch and the passes of those held into the record. Only a commit whose result is new is read:
  * a red or running one, and any while a held failure of its age or older has no later pass; and the newest one at each poll while it is
- * not green. At most COMMIT_CHECKS_BATCH a poll, the newest first, and one whose last read failed; the others are still new to the next
- * poll. Each commit of the history is read once a poll at most, also in the search for passes. A failed ask is kept on the row and never thrown.
+ * not green; and one with checks still running when it was read, at each poll until they ended, for a day at most. At most
+ * COMMIT_CHECKS_BATCH a poll, the newest first, and one whose last read failed; the others are still new to the next poll. Each commit of
+ * the history is read once a poll at most, also in the search for passes. A failed ask is kept on the row and never thrown.
  */
 export async function askBaseFailures({ store, repo, ask, history, clock }: { store: Store; repo: Repo; ask: Ask; history: HistoryAlong; clock: () => Date }): Promise<void> {
   const remote = remoteName(repo);
@@ -95,6 +98,9 @@ export async function askBaseFailures({ store, repo, ask, history, clock }: { st
   const oldestHeld = Math.max(-1, ...held.map((check) => placed(check).at));
   const isOwed = ({ commit, checks }: BaseCommit, at: number): boolean => {
     const isNewResult = checks !== null && state.results[commit] !== checks;
+    const runningSince = state.running?.[commit];
+    // A failure that comes late turns a green result red, so a green one is waited for only for a pass.
+    if (runningSince !== undefined && isWaitedFor(runningSince, now) && (checks !== "success" || at <= oldestHeld)) return true;
     return checks === "success" ? isNewResult && at <= oldestHeld : isNewResult || (at === 0 && checks !== null);
   };
   const owed = commits.filter(isOwed).map(({ commit }) => commit);
@@ -112,7 +118,7 @@ export async function askBaseFailures({ store, repo, ask, history, clock }: { st
       if (!answer.answered || answer.failure.waitUntil !== null) stopped = answer.failure;
       return false;
     }
-    for (const { commit } of wanted) read.set(commit, answer.commits.get(commit) ?? { failed: [], passes: [], checks: null });
+    for (const { commit } of wanted) read.set(commit, answer.commits.get(commit) ?? { failed: [], passes: [], checks: null, isRunning: false });
     return true;
   };
 
@@ -188,6 +194,14 @@ export async function askBaseFailures({ store, repo, ask, history, clock }: { st
       return kept === null || kept === undefined ? [] : [[commit, kept]];
     }),
   );
+  const running = Object.fromEntries(
+    commits.flatMap(({ commit, checks }): [string, string][] => {
+      const since = state.running?.[commit];
+      const isEnded = read.has(commit) ? read.get(commit)!.isRunning === false && !failed.has(commit) : checks === "success" && !owed.includes(commit);
+      if (isEnded) return [];
+      return since !== undefined ? [[commit, since]] : read.get(commit)?.isRunning === true ? [[commit, now.toISOString()]] : [];
+    }),
+  );
   store.transaction(() => {
     const recorded = [...origins.values()].filter(({ failure: check }) => done.has(check.headCommit));
     for (const check of held) store.failedChecks.recordPasses(syncerActor(null), check.id, { nextPass: around(check).nextPass, lastPass: null, noPass: false });
@@ -201,7 +215,7 @@ export async function askBaseFailures({ store, repo, ask, history, clock }: { st
       const id = ids.get(check.remoteId);
       if (id !== undefined) store.failedChecks.recordPasses(syncerActor(null), id, { nextPass: origin.nextPass, lastPass: origin.lastPass, noPass: false });
     }
-    const next = { branch: history.branch, checked: commits.some(({ checks }) => checks !== null), results, behind: stillBehind(state.behind, owed, done, failed) };
+    const next = { branch: history.branch, checked: commits.some(({ checks }) => checks !== null), results, running, behind: stillBehind(state.behind, owed, done, failed) };
     keep(next, firstFailure, firstReadAt);
   });
 }

@@ -2,9 +2,9 @@
 // commit that fails. The batched ask says when a pull request was dropped and with which commit, and the checks of a red one are read by
 // the reads of failed-checks.ts and tied to every pull request dropped with it. Once one of those merges, the commit it merged as says how the failure ended.
 import { emptySyncRow, type FailedCheck, type MirroredRow, type NewFailedCheck, type Store, type SyncRow } from "../engine/index.ts";
-import { type CommitChecks, type CommitsWanted, commitTurns, endOfAsk, isSameCheck, lackedFieldsOf, readCommitChecks, stillBehind, waitLasts } from "./failed-checks.ts";
+import { type CommitChecks, type CommitsWanted, commitTurns, endOfAsk, isSameCheck, isWaitedFor, lackedFieldsOf, readCommitChecks, stillBehind, waitLasts } from "./failed-checks.ts";
 import { syncerActor } from "./fold.ts";
-import { FAILED_CONCLUSIONS, type Repo, remoteName } from "./github.ts";
+import { FAILED_CONCLUSIONS, isPendingResult, type Repo, remoteName } from "./github.ts";
 import type { Refusal } from "./reader.ts";
 import type { Ask } from "./transport.ts";
 import type { QueueDrop, RemoteDetails } from "./types.ts";
@@ -15,10 +15,8 @@ export const QUEUE_FAILURES_ROW = "failed_checks_queue";
 export const QUEUE_DROPS_KEPT = 500;
 /** The most merge commits one run reads, one request each. */
 export const QUEUE_MERGES_MAX = 5;
-/** How long the checks of a commit that still run are waited for: one canceled without an end is given up then. */
-const RUNNING_MS = 24 * 60 * 60_000;
 
-/** One pull request dropped with one of the queue's commits; `isRead` once that commit's failures are in the record. */
+/** One pull request dropped with one of the queue's commits; `isRead` once that commit was read with no check still running, or was given up. */
 type Drop = Omit<QueueDrop, "reason"> & { pullRequest: string; isRead: boolean };
 type QueueState = {
   drops: Drop[];
@@ -41,7 +39,6 @@ function heldState(row: SyncRow | undefined): QueueState {
 }
 
 const isRed = (checks: string | null): boolean => (FAILED_CONCLUSIONS as readonly string[]).includes(checks ?? "");
-const isRunning = (checks: string | null, since: string, now: Date): boolean => (checks === "pending" || checks === "expected") && now.getTime() - Date.parse(since) < RUNNING_MS;
 
 /** The drops these details tell of, each pull request held; one the queue merged was not dropped. */
 function dropsIn(store: Store, details: ReadonlyMap<string, RemoteDetails>): Drop[] {
@@ -58,9 +55,10 @@ function droppedWith(commit: string, drops: readonly Drop[]): string[] {
 }
 
 /**
- * Keeps the drops these details tell of, reads the failures of each red commit among them once, and the ends of those whose pull request
- * merged. A poll also reads what an earlier run left; a listener's event only what concerns its own pull request. A failed ask is kept on the
- * row and never thrown. The first poll makes the row, so a failure from before it is recorded as past.
+ * Keeps the drops these details tell of, reads the failures of each red commit among them until none of its checks still runs, for a day at
+ * most, and the ends of those whose pull request merged. A poll also reads what an earlier run left; a listener's event only what concerns
+ * its own pull request. A failed ask is kept on the row and never thrown. The first poll makes the row, so a failure from before it is
+ * recorded as past.
  */
 export async function askQueueFailures({ store, repo, ask, details, poll, clock }: { store: Store; repo: Repo; ask: Ask; details: ReadonlyMap<string, RemoteDetails>; poll: boolean; clock: () => Date }): Promise<void> {
   const remote = remoteName(repo);
@@ -111,7 +109,7 @@ export async function askQueueFailures({ store, repo, ask, details, poll, clock 
     record(commit, checks.filter(({ headCommit }) => headCommit === commit).map(({ failures: _, ...check }) => check));
   }
 
-  const drops = new Map(state.drops.filter((drop) => !drop.isRead && (isRed(drop.checks) || isRunning(drop.checks, drop.at, now)) && (poll || seen.some((each) => isSame(each, drop)))).map((drop) => [drop.commit, drop]));
+  const drops = new Map(state.drops.filter((drop) => !drop.isRead && (isRed(drop.checks) || (isPendingResult(drop.checks) && isWaitedFor(drop.at, now))) && (poll || seen.some((each) => isSame(each, drop)))).map((drop) => [drop.commit, drop]));
   const owed = [...drops.keys()];
   const [done, failed] = [new Set<string>(), new Set<string>()];
   for (const turn of commitTurns(owed, state.behind)) {
@@ -123,9 +121,9 @@ export async function askQueueFailures({ store, repo, ask, details, poll, clock 
       for (const commit of turn) {
         const found = commits.get(commit);
         record(commit, (found?.failed ?? []).map((check) => (isPast(check) ? { ...check, past: true } : check)));
-        // The result it has now, so one that still runs is read again.
-        const checks = found?.checks ?? null;
-        state.drops = state.drops.map((drop) => (drop.commit === commit ? { ...drop, checks, isRead: !isRunning(checks, drop.at, now) } : drop));
+        // Red as soon as one check failed, so what still runs decides whether it is read again.
+        const checks = found?.isRunning === true && !isRed(found.checks) ? "pending" : (found?.checks ?? null);
+        state.drops = state.drops.map((drop) => (drop.commit === commit ? { ...drop, checks, isRead: found?.isRunning !== true || !isWaitedFor(drop.at, now) } : drop));
       }
       keep({});
     });
@@ -147,8 +145,8 @@ export async function askQueueFailures({ store, repo, ask, details, poll, clock 
       const commits = await read({ oid: commit });
       if (commits === null) continue;
       const found = commits.get(commit);
-      if (isRunning(found?.checks ?? null, String(merged.remote_merged_at ?? merged.updated_at), now)) continue;
-      for (const { check, rows } of concerned) if (rows.some((row) => row.merge_commit === commit)) state.merges[check.id] = [...(state.merges[check.id] ?? []), commit];
+      const isRead = found?.isRunning !== true || !isWaitedFor(String(merged.remote_merged_at ?? merged.updated_at), now);
+      for (const { check, rows } of concerned) if (isRead && rows.some((row) => row.merge_commit === commit)) state.merges[check.id] = [...(state.merges[check.id] ?? []), commit];
       store.transaction(() => {
         for (const { check, rows } of concerned) {
           const pass = rows.some((row) => row.merge_commit === commit) ? found?.passes.find((each) => isSameCheck(each, check)) : undefined;

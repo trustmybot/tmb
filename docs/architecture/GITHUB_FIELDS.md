@@ -139,6 +139,7 @@ A check that failed is kept for every pull request that is read, for the base br
 | `commit.oid` | The commit it ran on | `failed_checks.head_commit`, `passed_checks.head_commit` |
 | `ref.target.history` (`parents`, `statusCheckRollup.state`, `associatedPullRequests`) | The base branch's newest commits, the result of each and the pull request it came with | Not kept in the record's rows: it says [which commits to read](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) and which pull requests a failure is tied to, in `failed_check_pull_requests` |
 | `checkSuites.workflowRun.workflow.name`, `checkSuites.app.name` | Its workflow, and the app that made it | `failed_checks.workflow`, `passed_checks.workflow`: the workflow, else the app |
+| `checkSuites.status` | Whether all its runs ended | Not kept: it says whether to [read a commit again](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) |
 | `checkSuites.workflowRun.runAttempt` | The newest attempt of its workflow run | `passed_checks.suite_attempt`, as it was when the check was read |
 
 ## Reviews and review threads
