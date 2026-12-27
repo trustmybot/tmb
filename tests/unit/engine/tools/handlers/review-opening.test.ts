@@ -134,7 +134,8 @@ describe("opening a review", () => {
     expect(tests!.means).toContain("started from an earlier clean commit of the branch (buildsOn)");
     const unreached = await land({});
     const last = await open("standard");
-    expect(last.tests!.results).toMatchObject([{ commit: unreached, passed: 0, noTest: true, buildsOn: { commit: fixed, passed: 1 } }]);
+    expect(last.tests!.results).toMatchObject([{ commit: unreached, passed: 0, noTest: true, buildsOn: { commit: fixed, passed: 1, start: { commit: first, passed: 2 } } }]);
+    expect(last.tests!.means).toContain("buildsOn.start");
     expect(last.tests!.means).toContain("nothing they can reach changed since that commit");
     expect(last.tests!.means).not.toContain("shows nothing");
     expect((await brief(reviewer())).tests).toEqual(last.tests!);

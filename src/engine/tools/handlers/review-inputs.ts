@@ -106,7 +106,8 @@ export type PanelRole = { part: PanelPart; means: string };
  * fail on both, so are not the branch's; `failingSkippedOnBase`, when there are any, those that fail at the tip and were
  * skipped on the base. `noTest` when the report at the tip held no test, so the result shows nothing. `baseNotRun` when the
  * tests did not run on the base, because every test that ran at the tip passed and the command exited 0.
- * `buildsOn` when the run started from an earlier clean commit of the branch, not from the base: that commit, and how many tests passed in its own run.
+ * `buildsOn` when the run started from an earlier clean commit of the branch, not from the base: that commit, and how many tests passed in its own run,
+ * with the same of the run the chain started with, from the base, as `start` when that is another commit.
  */
 export type SuiteResult = { strategy: AskedReview; command: string; commit: string; base: string; passed: number; buildsOn?: BuildsOn; noTest?: true; baseNotRun?: true; failingOnBoth: string[]; failingOnBothLeftOut?: number; failingSkippedOnBase?: string[]; failingSkippedOnBaseLeftOut?: number };
 /**

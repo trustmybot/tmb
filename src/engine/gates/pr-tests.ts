@@ -4,7 +4,8 @@
 // regression keeps a review from opening and a pass or a waiver from being recorded. The outcomes are kept per commit,
 // command as it ran and report (the tip's when nothing regressed), so a command that names neither commit runs once on
 // the base for every tip held on it; one that names `{tip}` runs there again for each tip. One that names `{base}` too starts
-// from the branch's newest earlier commit with a clean result, so a later tip runs only what changed since then reaches. Calls that overlap share a run (suite-runs.ts).
+// from the branch's newest earlier commit whose run was clean on its own, so a later tip runs only what changed since then
+// reaches; such a run that is not clean on its own can only refuse, and the tip then runs from the base. Calls that overlap share a run (suite-runs.ts).
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
@@ -211,8 +212,10 @@ function outcomesFile(folder: string, base: string, { command, report }: TestSui
   return path.join(outcomesFolder(folder), `${base}-${suiteHash}.json`);
 }
 
-/** The earlier clean result a run started from: its commit, and how many tests passed in that commit's own run. */
-export type BuildsOn = { commit: string; passed: number };
+/** A commit's run, and how many tests passed in it. */
+type PassedAt = { commit: string; passed: number };
+/** The earlier run, clean on its own, that a run started from; `start` is the one the chain of such runs began with, which started from the base, when that is another. */
+export type BuildsOn = PassedAt & { start?: PassedAt };
 /** What kept outcomes say when they are a tip's clean result: the suite's command before its commits were filled in, and what the run built on. */
 type CleanMark = { setting: string; buildsOn: BuildsOn | null };
 type KeptFile = Required<TestReport> & { commit: string; suite: TestSuite; clean: CleanMark | null };
@@ -262,18 +265,40 @@ function markedCleanAt(folder: string, files: readonly string[], commit: string,
     .filter((kept): kept is KeptFile & { clean: CleanMark } => kept?.clean?.setting === suite.command && kept.suite.report === suite.report);
 }
 
-/** The outcomes of every result kept for `commit`, whatever suite gave it, one the project no longer sets included; empty when none is kept. */
+/** The result at `commit` a run can build on: one marked clean whose run was clean on its own, so no failure its base shared is lost from sight. */
+function buildableAt(folder: string, files: readonly string[], commit: string, suite: TestSuite): (KeptFile & { clean: CleanMark }) | undefined {
+  return markedCleanAt(folder, files, commit, suite).find((kept) => isCleanAlone(kept, kept.clean.buildsOn));
+}
+
+/**
+ * The outcomes of every result kept for `commit`, whatever suite gave it, one the project no longer sets included; empty when
+ * none is kept. For a result that builds on another, the tests that did not run at `commit` follow, each with its newest
+ * outcome down the commits built on.
+ */
 export function keptOutcomesAt(folder: string, commit: string): TestOutcomes[] {
-  return keptFiles(folder)
+  const files = keptFiles(folder);
+  const results = files
     .filter((file) => file.startsWith(`${commit}-`))
     .flatMap((file) => {
       try {
-        const { outcomes } = JSON.parse(readFileSync(path.join(outcomesFolder(folder), file), "utf8")) as { outcomes?: unknown };
-        return typeof outcomes === "object" && outcomes !== null ? [outcomes as TestOutcomes] : [];
+        const { outcomes, report, clean } = JSON.parse(readFileSync(path.join(outcomesFolder(folder), file), "utf8")) as { outcomes?: unknown; report: string; clean?: CleanMark };
+        return typeof outcomes === "object" && outcomes !== null ? [{ outcomes: outcomes as TestOutcomes, report, clean }] : [];
       } catch {
         return [];
       }
     });
+  const ranHere = new Set(results.flatMap(({ outcomes }) => Object.keys(outcomes)));
+  const before = results.map(({ report, clean }) => {
+    const older: TestOutcomes = {};
+    let next = clean?.buildsOn;
+    while (clean && next) {
+      const built = buildableAt(folder, files, next.commit, { command: clean.setting, report });
+      for (const [key, outcome] of Object.entries(built?.outcomes ?? {})) if (!ranHere.has(key)) older[key] ??= outcome;
+      next = built?.clean.buildsOn;
+    }
+    return older;
+  });
+  return [...results.map(({ outcomes }) => outcomes), ...before];
 }
 
 /** How a test named elsewhere ended in kept results; `not_known` when tests of that name ended differently. */
@@ -330,14 +355,17 @@ const namesBoth = ({ command }: TestSuite): boolean => new Set(command.match(NAM
  */
 const suiteFor = (suite: TestSuite, tip: string, from: string): TestSuite => ({ ...suite, command: suite.command.replace(NAMED_COMMIT, (_, named) => (named === "tip" ? tip : from)) });
 
-/** The newest clean result of `suite` a run can build on: the first of `earlier`, the branch's commits newest first, that has one. */
+/** The newest result of `suite` a run can build on: that of the first of `earlier`, the branch's commits newest first, that has one. */
 function newestClean(suite: TestSuite, folder: string, earlier: () => readonly string[]): BuildsOn | null {
   if (!namesBoth(suite)) return null;
   const files = keptFiles(folder);
   if (files.length === 0) return null;
   for (const commit of earlier()) {
-    const [clean] = markedCleanAt(folder, files, commit, suite);
-    if (clean !== undefined) return { commit, passed: passedIn(clean.outcomes) };
+    const built = buildableAt(folder, files, commit, suite);
+    if (built === undefined) continue;
+    const { buildsOn } = built.clean;
+    const start = buildsOn === null ? undefined : (buildsOn.start ?? { commit: buildsOn.commit, passed: buildsOn.passed });
+    return { commit, passed: passedIn(built.outcomes), ...(start && { start }) };
   }
   return null;
 }
@@ -352,9 +380,8 @@ export function keptCleanResult(suite: TestSuite, tip: string, base: string, fol
   const fromBase = atTip === null ? null : cleanResultOf(named, atTip, null, base, folder, fileExistsAtTip);
   if (fromBase !== null || !namesBoth(suite)) return fromBase;
   for (const { suite: ran, clean, ...report } of markedCleanAt(folder, keptFiles(folder), tip, suite)) {
-    // One that started from another base commit is kept for that pair only.
-    const built = clean.buildsOn === null ? null : cleanResultOf(ran, report, clean.buildsOn, base, folder, fileExistsAtTip);
-    if (built !== null) return built;
+    // One that started from another base commit is kept for that pair only, and one that builds on another counts only when clean on its own.
+    if (clean.buildsOn !== null && isCleanAlone(report, clean.buildsOn)) return cleanResultOf(ran, report, clean.buildsOn, base, folder, fileExistsAtTip);
   }
   return null;
 }
@@ -384,7 +411,9 @@ function cleanResultOf(named: TestSuite, atTip: TestReport, buildsOn: BuildsOn |
  * its outcomes are kept. The tip's are kept too when nothing regressed, so asking again after a
  * clean run runs nothing; a refused one is run again, as for a flaky test. Until the two are compared, the tip's wait apart, for a
  * later call should this one die. A command that names both commits starts from the newest of `earlier`, the branch's commits
- * before the tip, newest first, that has a clean result of the same setting, in the place of `base`. A run that another call has going is waited for, `limitMs` at most, the limit of one run.
+ * before the tip, newest first, whose run of the same setting was clean on its own, in the place of `base`. When such a run is
+ * not clean on its own, its comparison can only refuse: with nothing found, the command runs from `base`, and that result
+ * decides. A run that another call has going is waited for, `limitMs` at most, the limit of one run.
  */
 export async function comparePrTests(
   suite: TestSuite,
@@ -398,34 +427,39 @@ export async function comparePrTests(
 ): Promise<PrTestsComparison> {
   const isKeptClean = () => keptCleanResult(suite, tip, base, folder, fileExistsAtTip) !== null;
   if (isKeptClean()) return { regressions: [], missing: [] };
-  const buildsOn = newestClean(suite, folder, earlier);
-  const prTests = suiteFor(suite, tip, buildsOn?.commit ?? base);
-  const keepClean = (atTip: TestReport) => keepOutcomes(folder, tip, prTests, atTip, { setting: suite.command, buildsOn });
-  const tipFile = outcomesFile(folder, tip, prTests);
-  const keptAtTip = () => uncomparedRun<TestReport>(tipFile) ?? (isKeptClean() ? keptOutcomes(folder, tip, prTests) : null);
-  const atTip = await runOnce<TestReport>(tipFile, limitMs, true, keptAtTip, () => runAt(tip, prTests));
-  if ("problem" in atTip) return { problem: atTip.problem, commit: tip };
-  if (isCleanAlone(atTip, buildsOn)) {
-    keepClean(atTip);
+  const compareFrom = async (buildsOn: BuildsOn | null): Promise<PrTestsComparison> => {
+    const prTests = suiteFor(suite, tip, buildsOn?.commit ?? base);
+    const keepClean = (atTip: TestReport) => keepOutcomes(folder, tip, prTests, atTip, { setting: suite.command, buildsOn });
+    const tipFile = outcomesFile(folder, tip, prTests);
+    const keptAtTip = () => uncomparedRun<TestReport>(tipFile) ?? (isKeptClean() ? keptOutcomes(folder, tip, prTests) : null);
+    const atTip = await runOnce<TestReport>(tipFile, limitMs, true, keptAtTip, () => runAt(tip, prTests));
+    if ("problem" in atTip) return { problem: atTip.problem, commit: tip };
+    if (isCleanAlone(atTip, buildsOn)) {
+      keepClean(atTip);
+      markCompared(tipFile);
+      return { regressions: [], missing: [] };
+    }
+    const keptAtBase = () => keptOutcomes(folder, base, prTests);
+    const atBase = await runOnce<TestReport>(outcomesFile(folder, base, prTests), limitMs, false, keptAtBase, async () => {
+      const ran = await runAt(base, prTests);
+      if (!("problem" in ran)) keepOutcomes(folder, base, prTests, ran);
+      return ran;
+    });
+    if ("problem" in atBase) {
+      markCompared(tipFile);
+      return { problem: atBase.problem, commit: base };
+    }
+    // Another call may have run this commit as its own tip, which keeps nothing before it compared.
+    if (keptAtBase() === null) keepOutcomes(folder, base, prTests, atBase);
+    const compared = comparedReports(atTip, atBase, fileExistsAtTip);
+    // The base cannot show every test the shorter run lost, such as one a file absent there picks. The tip's outcomes wait
+    // until the run from the base ends, for a later call should this one die.
+    const decided = isClean(compared) && buildsOn !== null ? await compareFrom(null) : compared;
+    if (isClean(compared) && buildsOn === null) keepClean(atTip);
     markCompared(tipFile);
-    return { regressions: [], missing: [] };
-  }
-  const keptAtBase = () => keptOutcomes(folder, base, prTests);
-  const atBase = await runOnce<TestReport>(outcomesFile(folder, base, prTests), limitMs, false, keptAtBase, async () => {
-    const ran = await runAt(base, prTests);
-    if (!("problem" in ran)) keepOutcomes(folder, base, prTests, ran);
-    return ran;
-  });
-  if ("problem" in atBase) {
-    markCompared(tipFile);
-    return { problem: atBase.problem, commit: base };
-  }
-  // Another call may have run this commit as its own tip, which keeps nothing before it compared.
-  if (keptAtBase() === null) keepOutcomes(folder, base, prTests, atBase);
-  const compared = comparedReports(atTip, atBase, fileExistsAtTip);
-  if (isClean(compared)) keepClean(atTip);
-  markCompared(tipFile);
-  return compared;
+    return decided;
+  };
+  return compareFrom(newestClean(suite, folder, earlier));
 }
 
 /** The regressed tests as a refusal names them: up to REGRESSIONS_NAMED, then how many more. */

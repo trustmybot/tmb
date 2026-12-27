@@ -52,7 +52,7 @@ const noTestsSetNote = (strategies: readonly AskedReview[]): string => (strategi
 const emptyNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The report of the ${listed(strategies)} tests held no test, so that result shows nothing.`);
 const baseNotRunNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The ${listed(strategies)} tests did not run on the base (baseNotRun), because every test that ran at the tip passed.`);
 
-const buildsOnNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The ${listed(strategies)} tests started from an earlier clean commit of the branch (buildsOn), so they are those that what changed since can reach: passed counts them alone, and buildsOn.passed those of that commit's own run.`);
+const buildsOnNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The ${listed(strategies)} tests started from an earlier clean commit of the branch (buildsOn), so they are those that what changed since can reach: passed counts them alone, and buildsOn.passed those of that commit's own run. buildsOn.start, when there, is the run that chain began with, from the base: its passed shows the size of the whole suite.`);
 const noneReachedNote = (strategies: readonly AskedReview[]): string => (strategies.length === 0 ? "" : ` The report of the ${listed(strategies)} tests held no test, and the command exited 0: nothing they can reach changed since that commit, so the base was not run (baseNotRun).`);
 
 /** Whether a path, a folder's too, is in the tree of `commit`, from `dir`; the tree is read once, when first asked. */
