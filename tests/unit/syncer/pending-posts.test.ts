@@ -648,8 +648,8 @@ describe("with gh signed in as a login the account setting does not name", () =>
     expect(github.issues[0]!.body).toContain("Trust My Bot");
     expect(rowOf(id)).toMatchObject({ remote_id: "I1", remote_author: "bot", decided_by: "human" });
     expect(String(rowOf(id).body).replaceAll("\r", "")).toBe("First line\nsecond");
-    github.issues[0]!.body = github.issues[0]!.body.replace("second", "third");
-    github.issues[0]!.updated_at = new Date(time + 1000).toISOString();
+    later();
+    github.edit(github.issues[0]!, { body: github.issues[0]!.body.replace("second", "third") });
     await syncLater();
     expect(String(rowOf(id).body).replaceAll("\r", "")).toBe("First line\nthird");
   });
@@ -674,7 +674,8 @@ describe("with gh signed in as a login the account setting does not name", () =>
     expect(moved().id).not.toBe(id);
     const text = () => String(moved().body).replaceAll("\r", "");
     expect(text()).toBe("First line\nsecond");
-    Object.assign(issue, { body: issue.body.replace("second", "third"), updated_at: new Date(time + 1000).toISOString() });
+    later();
+    github.edit(issue, { body: issue.body.replace("second", "third") });
     await syncLater();
     expect(text()).toBe("First line\nthird");
   });

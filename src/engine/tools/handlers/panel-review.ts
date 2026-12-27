@@ -493,10 +493,16 @@ export function runsHiddenFrom(store: Store, actor: Actor): string[] {
   return panelFeatures(store).flatMap((feature) => reviewerRunsOf(store, feature).filter((run) => hostOfRun(run) !== actor.host).map((run) => run.id));
 }
 
-/** Refuses a reviewer the history of another host's run or review on a branch with a panel: a report, an answer, or a verdict that names the hosts that reported, as the planner's ruling does. */
+/** Tells which reviews a reviewer must not see: another's on a branch with a panel, be it a report, an answer, or a verdict that names the hosts that reported, as the planner's ruling does. None for any other caller. */
+export function isReviewHiddenFrom(store: Store, actor: Actor): (review: Review) => boolean {
+  if (actor.kind !== "agent" || actor.role !== REVIEWER) return () => false;
+  const features = new Set<string | null>(panelFeatures(store).map((feature) => feature.id));
+  return ({ createdBy, featureId }) => features.has(featureId) && !(createdBy.kind === "agent" && createdBy.role === REVIEWER && createdBy.host === actor.host);
+}
+
+/** Refuses a reviewer the history of another host's run or review on a branch with a panel. */
 export function requireShownTo(store: Store, actor: Actor, recordId: string): void {
-  if (actor.kind !== "agent" || actor.role !== REVIEWER) return;
   const review = store.getReview(recordId);
-  const theirs = review !== null && !(review.createdBy.kind === "agent" && review.createdBy.role === REVIEWER && review.createdBy.host === actor.host) && panelFeatures(store).some((feature) => feature.id === review.featureId);
+  const theirs = review !== null && isReviewHiddenFrom(store, actor)(review);
   if (theirs || runsHiddenFrom(store, actor).includes(recordId)) throw refused(`${recordId} is another reviewer's work on a branch with a panel review, which its reviewers do not see; feature_brief shows each reviewer what its part takes`);
 }

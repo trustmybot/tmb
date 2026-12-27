@@ -2,7 +2,7 @@
 // recorded, so a send whose answer never came is known as one that may have landed. It is looked for in every whole read that began after
 // the send was over, and sent again only once such a read that began LISTED_LATE_MS later does not hold it.
 import { dirname } from "node:path";
-import { accessRefused, heldBackBy, isAccessRefused, isUnderWay, listsSource, type PendingPost, type PostKind, postsNotSent, readSettings, SENDING_MS, settingsOf, type Store, SYNCER, syncerRuns, workingRepos, workspaceRepos, writtenOut } from "../engine/index.ts";
+import { accessRefused, heldBackBy, isAccessRefused, isUnderWay, listsSource, type MirroredRow, type PendingPost, type PostKind, postsNotSent, readSettings, repoOfPost, SENDING_MS, settingsOf, type Store, SYNCER, syncerRuns, workingRepos, workspaceRepos, writtenOut } from "../engine/index.ts";
 import type { Repo } from "./github.ts";
 import { askSignIn } from "./signed-in.ts";
 import { type Answer, type Ask, neverLeft, waitAsked } from "./transport.ts";
@@ -25,6 +25,17 @@ export function remotesRead(store: Store): ReadonlySet<string> {
   const policies = workspaceRepos(store);
   const synced = (policies === null ? [null] : workingRepos(policies)).filter((repo) => syncerRuns(settingsOf(settings, repo)));
   return new Set(synced.flatMap((repo) => listsSource(dirname(store.folder), settings, repo).remote?.toLowerCase() ?? []));
+}
+
+/**
+ * Whether the poll of `remote` is the one to ask about an item the record holds, whichever repo of the workspace it belongs to: the item is there, or
+ * it is in a repository no sync reads, as after a rename, and its repo's issues come from `remote`.
+ */
+export function isAskedOn(store: Store, remote: string): (row: MirroredRow) => boolean {
+  const read = remotesRead(store);
+  const settings = readSettings(store);
+  const sourceOf = (row: MirroredRow) => listsSource(dirname(store.folder), settings, store.repoNameById(String(repoOfPost(store, row)))).remote;
+  return (row) => isSameRemote(read.has(String(row.remote).toLowerCase()) ? String(row.remote) : sourceOf(row), remote);
 }
 
 /** Whether `author` may have made what was sent: the login it was sent by, or anyone where the sign-in had no user. */

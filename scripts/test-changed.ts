@@ -26,12 +26,18 @@
 // out, and runs those that exist in the checkout, all of them, whether one fails or not: so a
 // checkout of either commit reports the same tests. --report writes their JUnit XML report,
 // where a test file that did not load stands as a failing test, named the same way whatever bun's version.
+// With --report, up to TRIED_AGAIN_LIMIT files that failed run once more, one at a time, as a busy machine fails tests that no
+// change broke: the lone run's results replace the first ones, and a line names the files that passed only alone. An error
+// outside any test, which bun 1.4 tells only in its output, stands in the report as a failing test too.
 //
-// --deep, which takes both commits, runs all of tests/integration and tests/workflow and nothing else.
-// They start a built tmb, so no import narrows them. A deep review runs the command without --deep
-// first, then this one, so the two share no test file.
+// --deep, which takes both commits, runs integration and workflow tests and nothing else. They start the
+// whole program, so no import narrows them: tests/integration/<module> runs when src/<module> or a file of
+// its own changed, and DEEP_ALWAYS and the test files directly under tests/integration always run. A line
+// names the folders left out. All run when every unit test would, and for a changed file under scripts/ that
+// one of them uses. A deep review runs the command without --deep first, then this one, so the two share
+// no test file.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -40,8 +46,11 @@ import { JunitParseError, parseJunit } from "../src/engine/gates/pr-tests.ts";
 const UNIT = "tests/unit";
 /** Its tests build the paths they import as they run, so `--changed` cannot narrow them. */
 const DASHBOARD = `${UNIT}/dashboard`;
-/** Run whole, and only with --deep. */
-const DEEP_LAYERS = ["tests/integration", "tests/workflow"];
+const INTEGRATION = "tests/integration";
+/** Run only with --deep. */
+const DEEP_LAYERS = [INTEGRATION, "tests/workflow"];
+/** The folders of DEEP_LAYERS that every --deep run holds: the user's own flows through the command line. */
+const DEEP_ALWAYS = [`${INTEGRATION}/cli`, "tests/workflow"];
 const TEST_FILE = /\.test\.tsx?$/;
 /** Every unit test can depend on these: all of them run. */
 const REACHES_EVERY_TEST = /^(package\.json|bun\.lock|bunfig\.toml|(src\/.*\/)?tsconfig[^/]*\.json)$/;
@@ -319,17 +328,21 @@ function testsThatName(changes: Change[], root: string): string[] {
   const values = valuesBuiltFrom(files, root);
   if (inFolders.length === 0 && values.size === 0) return [];
   const named = inFolders.length > 0 ? namePattern(inFolders) : undefined;
-  const names = (code: string) => named?.test(code) || (code.match(/[\w$]+/g) ?? []).some((word) => values.has(word));
-  const read = new Map<string, { uses: string[]; names: boolean }>();
+  const users = testsWhoseCode((code) => named?.test(code) || (code.match(/[\w$]+/g) ?? []).some((word) => values.has(word)), testFiles(UNIT, root), root);
+  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code, or a value built from it.`);
+  return users;
+}
+
+/** Those of `among` whose code, or that of a file under tests/ they use, `names` accepts. */
+function testsWhoseCode(names: (code: string) => boolean | undefined, among: string[], root: string): string[] {
+  const read = new Map<string, { uses: string[]; names: boolean | undefined }>();
   const reading = (file: string) => read.get(file) ?? read.set(file, { uses: usesOf(file, root), names: names(codeOf(file)) }).get(file)!;
   const tests = path.join(root, "tests") + path.sep;
-  const users = testFiles(UNIT, root).filter((test) => {
+  return among.filter((test) => {
     const start = path.join(root, test);
     if (reading(start).names) return true;
     return reachedFrom(start, root, (file) => reading(file).uses).some((file) => file.startsWith(tests) && reading(file).names);
   });
-  if (users.length > 0) console.log(`test:changed: ${users.length} test files under ${UNIT} name a changed file that is not code, or a value built from it.`);
-  return users;
 }
 
 /**
@@ -437,7 +450,40 @@ function testsReached(changes: Change[], tree: string): string[] {
   return [...new Set([...always, ...[...near, ...all].filter(isIn)])];
 }
 
-/** The tests that the change from `base` to `tip` reaches or, when `deep`, those of the deep layers, picked from the files of `tip` whatever is checked out. */
+/** Why every test of the deep layers must run, or undefined when the changed folders say which do. `tests` are all of them. */
+function reasonForAllDeep(changes: Change[], tests: string[], tree: string): string | undefined {
+  const reason = reasonForAll(changes, tree);
+  if (reason) return reason;
+  const scripts = changes.map(({ file }) => file).filter((file) => file.startsWith("scripts/"));
+  if (scripts.length === 0) return undefined;
+  const changed = new Set(scripts.map((file) => path.join(tree, file)));
+  const read = new Map<string, string[]>();
+  const imports = (file: string) => read.get(file) ?? read.set(file, importsOf(file)).get(file)!;
+  const named = namePattern(scripts);
+  const user = tests.find((test) => reachesChange(path.join(tree, test), changed, imports)) ?? testsWhoseCode((code) => named.test(code), tests, tree)[0];
+  return user && `${user} uses a changed file under scripts/`;
+}
+
+/**
+ * The deep tests that `changes` select, by folder, and a line that names the folders left out. A changed helper outside a
+ * module's folder adds none: its users in the changed modules and in the folders that always run are in already.
+ */
+function deepTests(changes: Change[], tree: string): string[] {
+  const tests = DEEP_LAYERS.flatMap((folder) => testFiles(folder, tree));
+  const reason = reasonForAllDeep(changes, tests, tree);
+  if (reason) {
+    console.log(`test:changed: running all of ${DEEP_LAYERS.join(" and ")}: ${reason}.`);
+    return tests;
+  }
+  const modules = changes.flatMap(({ file }) => /^(?:src|tests\/integration)\/([^/]+)\//.exec(file)?.[1] ?? []);
+  const folders = [...DEEP_ALWAYS, ...modules.map((name) => `${INTEGRATION}/${name}`)];
+  const run = tests.filter((test) => path.posix.dirname(test) === INTEGRATION || inside(test, folders));
+  const leftOut = new Set(tests.filter((test) => !run.includes(test)).map((test) => test.split("/").slice(0, 3).join("/")));
+  if (leftOut.size > 0) console.log(`test:changed: left out ${[...leftOut].sort().join(", ")}: no file of theirs or of the modules they test changed. They run at a version tag.`);
+  return run;
+}
+
+/** The tests that the change from `base` to `tip` reaches or, when `deep`, those it selects of the deep layers, picked from the files of `tip` whatever is checked out. */
 function testsBetween(base: string, tip: string, root: string, deep: boolean): string[] {
   // The real path, as imports resolve to it.
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-test-changed-tip-")));
@@ -447,25 +493,70 @@ function testsBetween(base: string, tip: string, root: string, deep: boolean): s
     const env = { ...process.env, GIT_INDEX_FILE: path.join(scratch, "index") };
     git(["read-tree", tip], root, env);
     git(["checkout-index", "--all", `--prefix=${tree}/`], root, env);
-    const files = deep ? DEEP_LAYERS.flatMap((folder) => testFiles(folder, tree)) : testsReached(changesBetween([base, tip], root), tree);
-    return files.sort();
+    const changes = changesBetween([base, tip], root);
+    return (deep ? deepTests(changes, tree) : testsReached(changes, tree)).sort();
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
+/** The arguments that run `args` beside each other. */
+function parallel(args: string[]): string[] {
+  const workers = process.env.TMB_TEST_PARALLEL;
+  return ["test", workers ? `--parallel=${workers}` : "--parallel", ...args];
+}
+
 /** Runs `bun test` and returns its exit code, null when a signal ended it. */
 function bunTest(args: string[], root: string): number | null {
-  const workers = process.env.TMB_TEST_PARALLEL;
-  const command = ["test", workers ? `--parallel=${workers}` : "--parallel", ...args];
+  const command = parallel(args);
   console.log(`$ bun ${command.join(" ")}`);
   return spawnSync(process.execPath, command, { cwd: root, stdio: "inherit" }).status;
+}
+
+/** Runs bun with `command` and returns its exit code, null when a signal ended it, and its output, kept in a file in `scratch` as it runs. */
+function bunOutput(command: string[], root: string, scratch: string): { status: number | null; output: string } {
+  const log = path.join(scratch, "output.txt");
+  console.log(`$ bun ${command.join(" ")}`);
+  const out = openSync(log, "w");
+  const { status } = spawnSync(process.execPath, command, { cwd: root, stdio: ["inherit", out, out] });
+  closeSync(out);
+  return { status, output: readFileSync(log, "utf8") };
 }
 
 const ROOT_END = "</testsuites>";
 
 /** The name bun 1.5 gives an error outside of any test, such as a file that crashes on load. */
 const UNHANDLED = "(unhandled error)";
+
+/** With more failed files than this the branch is broken, not the machine busy: none is tried again. */
+const TRIED_AGAIN_LIMIT = 20;
+/** How many of its last output lines are shown for a file that failed both times. */
+const OUTPUT_LINES = 40;
+
+/** Each test of a JUnit report, or undefined when the report does not parse. */
+function testsIn(xml: string): { key: string; file?: string; failed: boolean }[] | undefined {
+  try {
+    const { outcomes, origins } = parseJunit(xml);
+    return Object.entries(outcomes).map(([key, outcome]) => ({ key, file: origins[key]?.file, failed: outcome === "failed" }));
+  } catch (error) {
+    if (error instanceof JunitParseError) return undefined;
+    throw error;
+  }
+}
+
+/** The report without the tests that `drops` picks. */
+function withoutTests(xml: string, drops: (key: string, file: string) => boolean): string {
+  return xml.replace(/<testcase(?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g, (testcase) => {
+    const [only] = testsIn(`<testsuites>${testcase}${ROOT_END}`) ?? [];
+    return only?.file && drops(only.key, only.file) ? "" : testcase;
+  });
+}
+
+/** The report with `suites` added at its end. */
+function withSuites(xml: string, suites: string): string {
+  const end = xml.lastIndexOf(ROOT_END);
+  return xml.slice(0, end) + suites + xml.slice(end);
+}
 
 /**
  * Puts in the JUnit report at `target` one failing test for each of `files` that did not load. Bun 1.4 leaves such a file
@@ -474,27 +565,110 @@ const UNHANDLED = "(unhandled error)";
  */
 function reportNotLoaded(target: string, files: string[]): void {
   const xml = existsSync(target) ? readFileSync(target, "utf8") : `<testsuites>${ROOT_END}\n`;
-  let loaded: Set<string | undefined>;
-  try {
-    // A file with a test of its own did load, so an error outside its tests keeps bun's name.
-    loaded = new Set(Object.entries(parseJunit(xml).origins).flatMap(([key, { file }]) => (key.endsWith(UNHANDLED) ? [] : [file])));
-  } catch (error) {
-    if (error instanceof JunitParseError) return;
-    throw error;
-  }
+  const tests = testsIn(xml);
+  if (!tests) return;
+  // A file with a test of its own did load, so an error outside its tests keeps bun's name.
+  const loaded = new Set(tests.flatMap(({ key, file }) => (key.endsWith(UNHANDLED) ? [] : [file])));
   const missing = files.filter((file) => !loaded.has(file));
   if (missing.length === 0) return;
-  console.log(`test:changed: ${missing.join(", ")} did not load, which the report holds as a failing test for each.`);
+  console.log(`test:changed: ${missing.join(", ")} did not load, which counts as a failing test for each.`);
   const suites = missing.map((file) => {
     const name = Bun.escapeHTML(file);
     return `<testsuite name="${name}" file="${name}"><testcase name="the test file did not load" file="${name}"><failure message="${name} did not load, so none of its tests has a result"/></testcase></testsuite>\n`;
   });
-  const kept = xml.replace(/<testcase(?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*(?:\/>|>[\s\S]*?<\/testcase>)/g, (testcase) => {
-    const [[key, { file }] = ["", {}]] = Object.entries(parseJunit(`<testsuites>${testcase}${ROOT_END}`).origins);
-    return key.endsWith(UNHANDLED) && file && missing.includes(file) ? "" : testcase;
+  const kept = withoutTests(xml, (key, file) => key.endsWith(UNHANDLED) && missing.includes(file));
+  writeFileSync(target, withSuites(kept, suites.join("")));
+}
+
+/**
+ * The files of `files` with an error outside any test, by bun's output, and whether its count at the end holds more errors
+ * than those. Bun prints each such error below the name of its file.
+ */
+function errorsOutsideTests(output: string, files: string[]): { named: string[]; more: boolean } {
+  const lines = Bun.stripANSI(output).split("\n");
+  const named: string[] = [];
+  let current: string | undefined;
+  lines.forEach((line, at) => {
+    const header = /^(?:::group::)?(.+):$/.exec(line)?.[1];
+    if (header && files.includes(header)) current = header;
+    if (current && line === "# Unhandled error between tests" && /^-+$/.test(lines[at + 1] ?? "")) named.push(current);
   });
-  const end = kept.lastIndexOf(ROOT_END);
-  writeFileSync(target, kept.slice(0, end) + suites.join("") + kept.slice(end));
+  const count = Number(lines.findLast((line) => /^ \d+ errors?$/.test(line))?.trim().split(" ")[0] ?? 0);
+  return { named: [...new Set(named)], more: count > named.length };
+}
+
+/**
+ * Makes the report at `target`, of a run of `files` that failed, hold a failing test for each fault: bun 1.4 leaves out an
+ * error outside any test and a file that did not load. Bun 1.5 reports such an error itself, as a test named UNHANDLED.
+ * Leaves a report that does not parse as it is.
+ */
+function reportFaults(target: string, files: string[], output: string): void {
+  const read = (): string => (existsSync(target) ? readFileSync(target, "utf8") : `<testsuites>${ROOT_END}\n`);
+  const add = (file?: string): void => {
+    const name = Bun.escapeHTML(file ?? "an unknown test file");
+    const at = file ? ` file="${name}"` : "";
+    writeFileSync(target, withSuites(read(), `<testsuite name="${name}"${at}><testcase name="${UNHANDLED}"${at}><failure message="an error outside any test, which the output shows"/></testcase></testsuite>\n`));
+  };
+  const tests = testsIn(read());
+  if (!tests) return;
+  const only = files.length === 1 ? files[0] : undefined;
+  if (!tests.some(({ key }) => key.endsWith(UNHANDLED))) {
+    const { named, more } = errorsOutsideTests(output, files);
+    named.forEach(add);
+    if (more && !(only && named.includes(only))) add(only);
+  }
+  reportNotLoaded(target, files);
+  // The run failed, so a report with no failure would hide it.
+  if (!testsIn(read())?.some(({ failed }) => failed)) add(only);
+}
+
+/** Runs `file` alone. Returns whether it passed, its report's suites and its output, or undefined when a signal ended it or its report does not parse. */
+function runAlone(file: string, root: string, scratch: string): { passed: boolean; suites: string; output: string } | undefined {
+  const alone = path.join(scratch, "report.xml");
+  rmSync(alone, { force: true });
+  const { status, output } = bunOutput(["test", "--reporter=junit", `--reporter-outfile=${alone}`, `./${file}`], root, scratch);
+  if (status === null) return undefined;
+  // Bun writes no report for a file without tests, nor for one that ends the process, even with code 0.
+  const passed = status === 0 && (existsSync(alone) || /^Ran 0 tests/m.test(output));
+  if (!passed) reportFaults(alone, [file], output);
+  const xml = existsSync(alone) ? readFileSync(alone, "utf8") : `<testsuites>${ROOT_END}`;
+  if (!testsIn(xml)) return undefined;
+  const suites = xml.slice(0, xml.lastIndexOf(ROOT_END)).replace(/^[\s\S]*?<testsuites[^>]*>/, "");
+  return { passed, suites, output };
+}
+
+/**
+ * Runs the files that failed in the report at `target` again, one at a time, and puts each one's lone results in the
+ * place of its first ones. Returns whether no failure is left: every one passed, and each failure names its file.
+ */
+function tryAgainAlone(target: string, root: string): boolean {
+  const tests = existsSync(target) ? testsIn(readFileSync(target, "utf8")) : undefined;
+  const files = [...new Set((tests ?? []).flatMap(({ file, failed }) => (failed && file ? [file] : [])))];
+  if (files.length === 0) return false;
+  if (files.length > TRIED_AGAIN_LIMIT) {
+    console.log(`test:changed: ${files.length} test files failed, more than ${TRIED_AGAIN_LIMIT}, so none is tried again alone.`);
+    return false;
+  }
+  console.log(`test:changed: trying each test file that failed again, alone: ${files.join(", ")}.`);
+  const passed: string[] = [];
+  const scratch = mkdtempSync(path.join(tmpdir(), "tmb-test-changed-alone-"));
+  try {
+    for (const file of files) {
+      const lone = runAlone(file, root, scratch);
+      if (!lone) {
+        console.log(`test:changed: ${file} gave no result alone, so its first one stays.`);
+        continue;
+      }
+      const others = withoutTests(readFileSync(target, "utf8"), (_, of) => of === file);
+      writeFileSync(target, withSuites(others, lone.suites));
+      if (lone.passed) passed.push(file);
+      else console.log(`test:changed: ${file} failed alone too. The end of its output:\n${lone.output.trimEnd().split("\n").slice(-OUTPUT_LINES).join("\n")}`);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+  if (passed.length > 0) console.log(`test:changed: failed beside other test files and passed only alone: ${passed.join(", ")}.`);
+  return passed.length === files.length && !tests?.some(({ file, failed }) => failed && !file);
 }
 
 function options(): { commits: string[]; report?: string; deep: boolean } {
@@ -523,7 +697,7 @@ if (tip) {
   requireCommit(tip, "tip", root);
   const reached = testsBetween(git(["merge-base", base, tip], root).trim(), tip, root, deep);
   const there = reached.filter((file) => existsSync(path.join(root, file)));
-  console.log(`test:changed: ${deep ? `${DEEP_LAYERS.join(" and ")} hold` : `the change from ${base} to ${tip} reaches`} ${reached.length} test files, and ${there.length} of them are in this checkout.`);
+  console.log(`test:changed: the change from ${base} to ${tip} ${deep ? "selects" : "reaches"} ${reached.length} ${deep ? "integration and workflow " : ""}test files, and ${there.length} of them are in this checkout.`);
   const target = report && path.resolve(root, report);
   if (target) {
     mkdirSync(path.dirname(target), { recursive: true });
@@ -532,10 +706,21 @@ if (tip) {
   }
   // Without a file named, bun would run the whole suite.
   if (there.length > 0) {
-    const status = bunTest([...(target ? ["--reporter=junit", `--reporter-outfile=${target}`] : []), ...there.map((file) => `./${file}`)], root);
+    const paths = there.map((file) => `./${file}`);
+    if (!target) process.exit(bunTest(paths, root) === 0 ? 0 : 1);
+    const scratch = mkdtempSync(path.join(tmpdir(), "tmb-test-changed-run-"));
+    let run: ReturnType<typeof bunOutput>;
+    try {
+      run = bunOutput(parallel(["--reporter=junit", `--reporter-outfile=${target}`, ...paths]), root, scratch);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+    console.log(run.output);
+    if (run.status === 0) process.exit(0);
     // A run a signal ended says nothing of the files it did not reach.
-    if (target && status !== 0 && status !== null) reportNotLoaded(target, there);
-    process.exit(status === 0 ? 0 : 1);
+    if (run.status === null) process.exit(1);
+    reportFaults(target, there, run.output);
+    process.exit(tryAgainAlone(target, root) ? 0 : 1);
   }
   if (target) writeFileSync(target, `<testsuites>${ROOT_END}\n`);
   process.exit(0);

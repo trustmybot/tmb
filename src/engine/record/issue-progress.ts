@@ -2,6 +2,7 @@
 // work is merged, kept apart from its product outcomes, the items of its Required outcomes section.
 // A finished task count is never acceptance: with no section, acceptance is the Human's. Reads only.
 import { issueWorkDone } from "./issue-work.ts";
+import { tickedBy, unconfirmedTicks } from "./open-edits.ts";
 import { outcomeState, requiredOutcomes } from "./required-outcomes.ts";
 import type { Store } from "./store.ts";
 import { ABANDONED, APPROVED, DONE, IN_PROGRESS } from "./values.ts";
@@ -66,7 +67,7 @@ function acceptanceOf(outcomes: IssueOutcome[] | null, merged: boolean): string 
   return merged ? `the work is merged, but ${unmet}, so the issue is not accepted` : `${unmet}, so the issue is not accepted`;
 }
 
-function nextActionOf(state: string, delivery: IssueDelivery, outcomes: IssueOutcome[] | null, noneListed: boolean): string {
+function nextActionOf(state: string, delivery: IssueDelivery, outcomes: IssueOutcome[] | null, noneListed: boolean, tickedBy: string | null): string {
   if (state !== "open") return "nothing: the issue is closed";
   const { tasks, merged } = delivery;
   if (tasks.inProgress > 0) return `finish ${plural(tasks.inProgress, "task")} in progress`;
@@ -80,6 +81,7 @@ function nextActionOf(state: string, delivery: IssueDelivery, outcomes: IssueOut
   const unmet = outcomes.filter((each) => each.status === "unmet").length;
   if (unmet > 0) return `check the evidence for ${unmet === 1 ? "the" : "each of the"} ${plural(unmet, "unmet outcome")}, then ${SETTLE}; tmb closes the issue once every outcome is ticked or struck out`;
   if (blocked > 0) return `wait for the blocking issues to close, then check the evidence for ${blocked === 1 ? "the" : "each of the"} ${plural(blocked, "blocked outcome")}, and ${SETTLE}`;
+  if (tickedBy !== null) return `check the evidence for each outcome ${tickedBy} ticked on GitHub, then confirm it with issue_confirm_ticks, or untick it on GitHub`;
   return "nothing: ready to close";
 }
 
@@ -89,6 +91,7 @@ export function issueProgress(store: Store, issueId: string): IssueProgress | nu
   if (issue === null) return null;
   const delivery = deliveryOf(store, issueId);
   const listed = requiredOutcomes(issue.body);
+  const ticks = unconfirmedTicks(store, issueId);
   const outcomes =
     listed === null
       ? null
@@ -104,6 +107,6 @@ export function issueProgress(store: Store, issueId: string): IssueProgress | nu
     outcomesRecorded: outcomes === null ? null : OUTCOMES_RECORDED,
     ambiguity,
     acceptance: acceptanceOf(outcomes, delivery.merged),
-    nextAction: nextActionOf(issue.state, delivery, outcomes, outcomeState(issue.body).state === "none_listed"),
+    nextAction: nextActionOf(issue.state, delivery, outcomes, outcomeState(issue.body).state === "none_listed", ticks.length === 0 ? null : tickedBy(ticks)),
   };
 }

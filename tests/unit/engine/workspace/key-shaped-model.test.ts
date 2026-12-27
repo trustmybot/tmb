@@ -8,6 +8,7 @@ import { hasKeyShape, withoutCredentials, withoutKeys } from "../../../../src/en
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { configFilePath, readProjectSettings, readSettings, registerHostModels, removeRetiredKey, SETTING_NAMES, type SettingName, settingsFromRemoteLists, validateSetting, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { processorMs } from "../../../lib/processor-time.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -790,6 +791,8 @@ describe("a real model name", () => {
 
 describe("the shapes on a long text", () => {
   const LENGTH = 1_000_000;
+  // A test's limit counts clock time, so it leaves room for a machine ten times slower.
+  const TIME_LIMIT_MS = 120_000;
   const filled = (unit: string): string => unit.repeat(Math.ceil(LENGTH / unit.length)).slice(0, LENGTH);
   const BEGIN = "-----BEGIN" + " ";
   const PEM = BEGIN + "PRIVATE" + " KEY-----";
@@ -812,12 +815,13 @@ describe("the shapes on a long text", () => {
     ...["://", "?token", "?token=", "&a=", "&token=a&", "a@", "aaaaaaaaaaaaaaaaaaaa@", "ssh://a@"].map((unit) => [`${unit}, repeated`, filled(unit)]),
     ["a private key whose end never closes", PEM + filled("-----END PRIVATE KEY ")],
   ])("are read in linear time (%s)", (_, text) => {
-    const start = performance.now();
-    withoutKeys(text!);
-    hasKeyShape(text!);
-    // About 50 ms on a laptop; the room is for a busy machine.
-    expect(performance.now() - start).toBeLessThan(5_000);
-  });
+    const took = processorMs(() => {
+      withoutKeys(text!);
+      hasKeyShape(text!);
+    });
+    // About 50 ms on a laptop; the room is for a slower machine.
+    expect(took).toBeLessThan(5_000);
+  }, TIME_LIMIT_MS);
 
   test("take under half a second for 100,000 characters of any kind after any shape's start", () => {
     const line = `${PEM}\n${PRIVATE_BODY}`;
@@ -827,14 +831,14 @@ describe("the shapes on a long text", () => {
     for (const start of starts)
       for (const unit of units) {
         const text = `${start}${filled(unit).slice(0, 100_000)}!`;
-        const began = performance.now();
-        withoutKeys(text);
-        withoutCredentials(text);
-        hasKeyShape(text);
-        const took = performance.now() - began;
+        const took = processorMs(() => {
+          withoutKeys(text);
+          withoutCredentials(text);
+          hasKeyShape(text);
+        });
         if (took >= 500) throw new Error(`${JSON.stringify(unit)} after ${starts.indexOf(start)} took ${took} ms`);
       }
-  });
+  }, TIME_LIMIT_MS);
 
   test("hide no credential from a query's cleaning by their length", () => {
     expect(withoutCredentials(`https://h/r?token=${filled("a")}`)).toBe("https://h/r");
@@ -847,13 +851,12 @@ describe("the shapes on a long text", () => {
   const JWT_START = "ey" + "J";
   const PARTS = [JWT_START, "AI" + "za", ADDRESS, "ssh://a@", "@", "&token=x@", "'", ".aaaaaaaa", PEM, PRIVATE_BODY, BEGIN];
   const UNITS = [...PARTS, ...PARTS.flatMap((one) => PARTS.map((two) => one + two))];
-  const took = (text: string): number => {
-    const began = performance.now();
-    withoutKeys(text);
-    withoutCredentials(text);
-    hasKeyShape(text);
-    return performance.now() - began;
-  };
+  const took = (text: string): number =>
+    processorMs(() => {
+      withoutKeys(text);
+      withoutCredentials(text);
+      hasKeyShape(text);
+    });
   test.each([
     ["nothing", ""],
     ["a private key's header", PEM],
@@ -865,7 +868,7 @@ describe("the shapes on a long text", () => {
         const text = (length: number): string => start + unit.repeat(Math.ceil(length / unit.length)).slice(0, length) + end;
         // What takes half a second at 100,000 characters by growing with the square takes 30 ms at 25,000: only the slow ones are read at both lengths.
         if (took(text(25_000)) < 15) continue;
-        // A busy machine can hold up one reading, so the fastest of up to five counts.
+        // One reading can come out high, as when memory is collected during it, so the fastest of up to five counts.
         let [short, long] = [Infinity, Infinity];
         const grows = (): boolean => {
           short = Math.min(short, took(text(25_000)));
@@ -874,5 +877,5 @@ describe("the shapes on a long text", () => {
         };
         if ([1, 2, 3, 4, 5].every(grows)) throw new Error(`${JSON.stringify(unit)} and ${JSON.stringify(end)} grow ${(long / short).toFixed(1)} times, to ${long.toFixed(0)} ms`);
       }
-  }, 60_000);
+  }, TIME_LIMIT_MS);
 });
