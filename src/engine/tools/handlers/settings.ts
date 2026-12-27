@@ -444,7 +444,7 @@ export class SettingsService {
             : values[name];
         }
         // Written together, so settings checked with one another are judged by what the whole call leaves behind.
-        const wrote: SetName[] = writeSettings(this.store, this.actor, given).filter((name) => name !== "host_roles");
+        const wrote: SetName[] = writeSettings(this.store, this.actor, given).filter((name) => name !== "host_roles" && name !== "wake_from");
         if (areaChange !== null && this.store.setSessionAreas(this.actor, areaChange.session, areaChange.areas)) wrote.push("session_areas");
         changed = named.filter((name) => wrote.includes(name));
       });
