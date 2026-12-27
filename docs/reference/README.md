@@ -469,7 +469,7 @@ What tmb does with a done task's worktree depends on what is left in it:
 
 ### What a docs task may change
 
-A docs task's close is refused, naming each file, when its change touches a file whose type is not below. A type not listed counts as code, so a change to it goes in a code task.
+A docs task's close is refused, naming each file, when its change touches a file whose type is not below. A type not listed counts as code, so a change to it goes in a code task. So does a change of a symlink or a submodule, whatever its name, also one that adds, removes or replaces it; a git setting that hides submodule changes, such as `ignore = all` in `.gitmodules`, does not hide it from the close.
 
 | Kind | Types |
 |---|---|
