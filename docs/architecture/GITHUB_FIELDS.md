@@ -137,9 +137,11 @@ A check that failed is kept for every pull request that is read, for the base br
 | `checkRuns.completedAt`, `status.contexts.createdAt` | When it ended, or was set | `failed_checks.ended_at`, `passed_checks.ended_at` |
 | `checkRuns.detailsUrl`, `status.contexts.targetUrl` | Its page address | `failed_checks.url`, `passed_checks.url` |
 | `commit.oid` | The commit it ran on | `failed_checks.head_commit`, `passed_checks.head_commit` |
-| `ref.target.history` (`parents`, `statusCheckRollup.state`, `associatedPullRequests`) | The base branch's newest commits, the result of each and the pull request it came with | Not kept in the record's rows: it says [which commits to read](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) and which pull requests a failure is tied to, in `failed_check_pull_requests` |
+| `ref.target.history` (`parents`, `status.contexts`, `checkSuites`, `associatedPullRequests`) | The base branch's newest commits, how the checks of each stand and the pull request it came with | Not kept in the record's rows: it says [which commits to read](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) and which pull requests a failure is tied to, in `failed_check_pull_requests` |
 | `checkSuites.workflowRun.workflow.name`, `checkSuites.app.name` | Its workflow, and the app that made it | `failed_checks.workflow`, `passed_checks.workflow`: the workflow, else the app |
 | `checkSuites.status` | Whether all its runs ended | Not kept: it says whether to [read a commit again](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) |
+| `checkSuites.conclusion`, `checkSuites.updatedAt`, `checkSuites.totalCount` | How a suite ended, when it last changed, and how many a commit has | Not kept: a signature of them in `sync_state` says whether a commit of the base branch has news |
+| `checkSuites.workflowRun.event` | What started its workflow run | Not kept: it says [whether a check is the base branch's or a pull request's](TRAJECTORY.md#how-the-checks-after-a-merge-are-read) |
 | `checkSuites.workflowRun.runAttempt` | The newest attempt of its workflow run | `passed_checks.suite_attempt`, as it was when the check was read |
 
 ## Reviews and review threads

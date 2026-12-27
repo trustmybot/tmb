@@ -242,13 +242,18 @@ export class FailedCheckRepository {
           this.add(actor, { ran_on: ranOn, repo_id: remoteRow.repo_id, remote: remoteRow.id, branch, pull_requests: [...new Set(check.pullRequestIds)].sort() }, check);
           added += 1;
         } else if (ranOn === "merge_queue" && held.ran_on === "merge_queue") {
-          const tied = this.pullRequestsTiedTo(held.id);
-          const all = [...new Set([...tied, ...check.pullRequestIds])].sort();
-          if (all.length > tied.length) this.log.update(actor, "failed_check", held.id, { pull_requests: all });
+          this.tiePullRequests(actor, held.id, check.pullRequestIds);
         }
       }
       return added;
     });
+  }
+
+  /** Ties more pull requests to a failure on a base branch or a merge queue, as those merged since a pass that was read after the failure; those tied already write nothing. */
+  tiePullRequests(actor: Actor, id: string, pullRequestIds: readonly string[]): void {
+    const tied = this.pullRequestsTiedTo(id);
+    const all = [...new Set([...tied, ...pullRequestIds])].sort();
+    if (all.length > tied.length) this.log.update(actor, "failed_check", id, { pull_requests: all });
   }
 
   /** Whether the record holds a failed attempt already, wherever it ran, by the rule of recordFailedChecks. */

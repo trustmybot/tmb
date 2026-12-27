@@ -1,9 +1,10 @@
 // The failed checks of a repo's base branch, after a merge, a push or on a schedule: what no pull request's own read sees.
-// The branch's newest commits come with a poll's batched ask, with the result of each, and only those whose result calls for
-// it are read in detail, by the reads of failed-checks.ts. A failure is recorded with the passes of its check around it and
+// The branch's newest commits come with a poll's batched ask, with how the checks of each stand, and only those whose checks call
+// for it are read in detail, by base-reads.ts. A failure is recorded with the passes of its check around it and
 // the pull requests merged since the last one.
 import { type CheckPass, emptySyncRow, type FailedCheck, type NewBranchFailure, type NewFailedCheck, type RemoteBranch, type Store, type SyncRow } from "../engine/index.ts";
-import { type CheckResult, type CommitChecks, commitTurns, endOfAsk, isSameCheck, isWaitedFor, keepPending, CHECK_FIELDS_ROW, lackedFieldsOf, passesAround, pendingOf, readCommitChecks, stillBehind, waitLasts } from "./failed-checks.ts";
+import { CommitReads, type FailedReads } from "./base-reads.ts";
+import { type CheckResult, CHECK_FIELDS_ROW, endOfAsk, isSameCheck, keepPending, passesAround, pendingOf, waitLasts } from "./failed-checks.ts";
 import { syncerActor } from "./fold.ts";
 import { COMMIT_CHECKS_BATCH, isHistoryField, type Repo, remoteName } from "./github.ts";
 import { type HistoryAlong, readHistory, type Refusal } from "./reader.ts";
@@ -16,16 +17,14 @@ export const BASE_FAILURES_ROW = "failed_checks_base";
 export const BASE_LOOK_BACK_COMMITS_MAX = 20;
 
 /** What the row keeps between polls. */
-type BaseState = {
+type BaseState = FailedReads & {
   branch: string;
   /** Whether a commit of the last history had a check, so a poll with no batched ask asks for the history by itself. */
   checked: boolean;
-  /** The result of each commit when it was last dealt with; one that differs now is new. */
+  /** The checks of each commit, as the history gave them, when it was last dealt with; others now are new. */
   results: Record<string, string>;
-  /** When a read first found a check still running on a commit, by commit, until a read finds none. */
-  running?: Record<string, string>;
-  /** The commits whose read failed, the longest ago first. */
-  behind: string[];
+  /** The failures whose last pass is not known yet, by record id, each with the oldest commit looked through for it. */
+  searches: Record<string, string>;
   /** Set when the remote rejected the batched ask with the history in it: the next poll asks for it apart, or not at all. */
   apart?: true;
 };
@@ -36,11 +35,11 @@ const rowOf = (store: Store, remote: string): SyncRow | undefined => store.mirro
 function heldState(row: SyncRow | undefined, branch: string): { state: BaseState; firstReadAt: string | null } {
   try {
     const state = JSON.parse(row?.resume ?? "null") as BaseState | null;
-    if (state?.branch === branch) return { state, firstReadAt: row!.fullPassAt };
+    if (state?.branch === branch) return { state: { ...state, unread: state.unread ?? {}, searches: state.searches ?? {} }, firstReadAt: row!.fullPassAt };
   } catch {
     // Read as a branch not read before.
   }
-  return { state: { branch, checked: false, results: {}, behind: [] }, firstReadAt: null };
+  return { state: { branch, checked: false, results: {}, unread: {}, searches: {} }, firstReadAt: null };
 }
 
 /** The base branch's history as one poll's batched asks bring it along. */
@@ -59,15 +58,17 @@ async function historyOf(history: HistoryAlong, state: BaseState, repo: Repo, as
 
 /** A failure with where its commit is in the history, 0 the newest; one no longer in it is older than all. */
 type Placed = { check: Pick<FailedCheck, "name" | "workflow" | "headCommit" | "endedAt" | "createdAt">; at: number };
+/** What is known of a check's last pass before a failure: null when none was found, and `lookedTo` the oldest commit looked through while the search is not finished. */
+type LastPass = { lastPass: CheckPass | null; lookedTo: string | null };
 /** What is recorded of a failure beside itself. */
-type Origin = { nextPass: CheckPass | null; lastPass: CheckPass | null; pullRequestIds: string[] };
+type Origin = LastPass & { nextPass: CheckPass | null; pullRequestIds: string[] };
 
 /**
- * Reads the failed checks of the base branch and the passes of those held into the record. Only a commit whose result is new is read:
- * a red or running one, and any while a held failure of its age or older has no later pass; and the newest one at each poll while it is
- * not green; and one with checks still running when it was read, at each poll until they ended, for a day at most. At most
- * COMMIT_CHECKS_BATCH a poll, the newest first, and one whose last read failed; the others are still new to the next poll. Each commit of
- * the history is read once a poll at most, also in the search for passes. A failed ask is kept on the row and never thrown.
+ * Reads the failed checks of the base branch and the passes of those held into the record. Only a commit whose checks changed is read: one
+ * not green, and a green one while a held failure of its age or older has no later pass; and the newest one at each poll while it is not
+ * green. At most COMMIT_CHECKS_BATCH a poll, the newest first, and one whose last read failed; the others are still new to the next poll.
+ * A failure that was read is recorded in the same poll, also when the search for its passes is not finished: the next polls go on with it.
+ * Each commit of the history is read once a poll at most, also in that search. A failed ask is kept on the row and never thrown.
  */
 export async function askBaseFailures({ store, repo, ask, history, clock }: { store: Store; repo: Repo; ask: Ask; history: HistoryAlong; clock: () => Date }): Promise<void> {
   const remote = remoteName(repo);
@@ -96,127 +97,130 @@ export async function askBaseFailures({ store, repo, ask, history, clock }: { st
   const places = new Map(commits.map((commit, at) => [commit.commit, at]));
   const placed = (check: Placed["check"]): Placed => ({ check, at: places.get(check.headCommit) ?? commits.length });
   const oldestHeld = Math.max(-1, ...held.map((check) => placed(check).at));
-  const isOwed = ({ commit, checks }: BaseCommit, at: number): boolean => {
-    const isNewResult = checks !== null && state.results[commit] !== checks;
-    const runningSince = state.running?.[commit];
-    // A failure that comes late turns a green result red, so a green one is waited for only for a pass.
-    if (runningSince !== undefined && isWaitedFor(runningSince, now) && (checks !== "success" || at <= oldestHeld)) return true;
-    return checks === "success" ? isNewResult && at <= oldestHeld : isNewResult || (at === 0 && checks !== null);
+  const isOwed = ({ commit, checks, isGreen }: BaseCommit, at: number): boolean => {
+    if (checks === null) return false;
+    const isNew = state.results[commit] !== checks;
+    return isGreen ? isNew && at <= oldestHeld : isNew || at === 0;
   };
-  const owed = commits.filter(isOwed).map(({ commit }) => commit);
+  const owed = commits.filter(isOwed);
+  const isStillOwed = new Set(owed.map(({ commit }) => commit));
 
-  const read = new Map<string, CommitChecks>();
-  let stopped: Refusal | null = null;
-  let firstFailure: Refusal | null = null;
-  const isRead = (commit: BaseCommit): boolean => commit.checks === null || read.has(commit.commit);
-  /** Reads these commits in one request; false when it failed. After a wait, or no answer at all, nothing more is asked. */
-  const readAll = async (wanted: readonly BaseCommit[]): Promise<boolean> => {
-    if (stopped !== null) return false;
-    const answer = await readCommitChecks({ repo, ask, now: clock(), of: { ids: wanted.map(({ id }) => id) }, ...lackedFieldsOf(store, remote) });
-    if (answer.failure !== null) {
-      firstFailure = answer.failure.waitUntil !== null ? answer.failure : (firstFailure ?? answer.failure);
-      if (!answer.answered || answer.failure.waitUntil !== null) stopped = answer.failure;
-      return false;
-    }
-    for (const { commit } of wanted) read.set(commit, answer.commits.get(commit) ?? { failed: [], passes: [], checks: null, isRunning: false });
-    return true;
-  };
-
-  const done = new Set<string>();
-  const failed = new Set<string>();
-  for (const turn of commitTurns(owed, state.behind)) {
-    if (stopped !== null) break;
-    const isGood = await readAll(turn.map((commit) => commits[places.get(commit)!]!));
-    for (const commit of turn) (isGood ? done : failed).add(commit);
-  }
+  const reads = new CommitReads({ store, repo, ask, now }, state);
+  const failedBefore = owed.filter((commit) => reads.failedAt(commit.commit) !== null);
+  const again = failedBefore.filter((commit) => reads.isDue(commit)).sort((a, b) => Date.parse(reads.failedAt(a.commit)!) - Date.parse(reads.failedAt(b.commit)!));
+  const turn = [...owed.filter((commit) => !failedBefore.includes(commit)).slice(0, COMMIT_CHECKS_BATCH), ...again.slice(0, 1)];
+  for (const index of turn.keys()) await reads.reach(turn.slice(index));
+  const done = new Set(turn.filter((commit) => reads.isRead(commit)).map(({ commit }) => commit));
 
   const oldestFirst = commits.map(({ commit }) => commit).reverse();
-  const passesOf = (check: Placed["check"]): CheckResult[] => [...read.values()].flatMap(({ passes }) => passes).filter((pass) => isSameCheck(pass, check));
+  const passesOf = (check: Placed["check"]): CheckResult[] => reads.all().flatMap(({ passes }) => passes).filter((pass) => isSameCheck(pass, check));
   const around = (check: Placed["check"]): Pick<Origin, "nextPass" | "lastPass"> => passesAround(check, passesOf(check), oldestFirst);
-  /** Reads along these commits until one has a pass of the check; false when a read failed. */
-  const search = async (check: Placed["check"], along: readonly BaseCommit[], within = along.length): Promise<boolean> => {
-    for (const [index, commit] of along.slice(0, within).entries()) {
-      if (!isRead(commit) && !(await readAll(along.slice(index).filter((each) => !isRead(each)).slice(0, COMMIT_CHECKS_BATCH)))) return false;
-      if (read.get(commit.commit)?.passes.some((pass) => isSameCheck(pass, check)) === true) return true;
+  /** Reads along these commits until one has a pass of the check. `lookedTo` is the last one read, null for none; `isDone` is false when the one after it could not be. */
+  const search = async (check: Placed["check"], along: readonly BaseCommit[]): Promise<{ isDone: boolean; isFound: boolean; lookedTo: string | null }> => {
+    let lookedTo: string | null = null;
+    for (const [index, { commit }] of along.entries()) {
+      if (!(await reads.reach(along.slice(index)))) return { isDone: false, isFound: false, lookedTo };
+      if (reads.of(commit)?.passes.some((pass) => isSameCheck(pass, check)) === true) return { isDone: true, isFound: true, lookedTo };
+      lookedTo = commit;
     }
-    return true;
+    return { isDone: true, isFound: false, lookedTo };
   };
+  /** Looks for the last pass before a failure at `at`, among the commits older than the one at `from`. */
+  const lookBack = async ({ check, at }: Placed, from = at): Promise<LastPass> => {
+    const { isDone, isFound, lookedTo } = await search(check, commits.slice(from + 1, at + 1 + BASE_LOOK_BACK_COMMITS_MAX));
+    return { lastPass: isFound ? around(check).lastPass : null, lookedTo: isDone ? null : (lookedTo ?? commits[from]!.commit) };
+  };
+
+  const mergedWith = pullRequestsOf(store, on, commits);
+  const mergedIn = (from: number, to: number): string[] => commits.slice(from, to).flatMap(({ commit }) => mergedWith.get(commit) ?? []);
+
+  /** The searches of earlier polls gone on with, by record id; one whose commits left the history is over. */
+  const resumed = new Map<string, LastPass & { pullRequestIds: string[] }>();
+  for (const [id, lookedTo] of Object.entries(state.searches)) {
+    const check = store.failedChecks.getFailedCheck(id);
+    const from = places.get(lookedTo);
+    if (check === null || from === undefined || !places.has(check.headCommit)) continue;
+    const { at } = placed(check);
+    const found = await lookBack({ check, at }, from);
+    resumed.set(id, { ...found, pullRequestIds: found.lastPass === null ? [] : mergedIn(at, places.get(found.lastPass.commit)!) });
+  }
 
   const origins = new Map<string, { failure: NewFailedCheck; origin: Origin }>();
   const endedAt = (check: Placed["check"]): number => Date.parse(check.endedAt ?? check.createdAt);
   /** The failure of the same check before this one with no pass between them, which the search for the last pass can go by; null when it may have passed since. */
-  const failureBefore = ({ check, at }: Placed): { place: number; origin: Pick<Origin, "lastPass" | "pullRequestIds"> } | null => {
+  const failureBefore = ({ check, at }: Placed): { place: number; origin: Omit<Origin, "nextPass"> } | null => {
+    const originOf = (each: FailedCheck): Omit<Origin, "nextPass"> => {
+      const found = resumed.get(each.id);
+      return { lastPass: found?.lastPass ?? each.lastPass, lookedTo: found?.lookedTo ?? null, pullRequestIds: [...new Set([...store.failedChecks.pullRequestsTiedTo(each.id), ...(found?.pullRequestIds ?? [])])] };
+    };
     const earlier = [
-      ...held.map((each) => ({ ...placed(each), origin: () => ({ lastPass: each.lastPass, pullRequestIds: store.failedChecks.pullRequestsTiedTo(each.id) }), isHeld: true })),
+      ...held.map((each) => ({ ...placed(each), origin: () => originOf(each), isHeld: true })),
       ...[...origins.values()].map(({ failure: each, origin }) => ({ ...placed(asPlaced(each)), origin: () => origin, isHeld: false })),
     ]
       .filter((each) => isSameCheck(each.check, check) && (each.at > at || (each.at === at && endedAt(each.check) < endedAt(check))))
       .sort((a, b) => a.at - b.at || endedAt(b.check) - endedAt(a.check))[0];
     if (earlier === undefined) return null;
-    // Every commit that had a result since a held failure was read for its pass; of one found now, only those read by this poll were.
+    // Every commit whose checks changed since a held failure was read for its pass; of one found now, only those read by this poll were.
     const between = commits.slice(at, earlier.at + 1);
-    if (!between.every((commit) => isRead(commit) || (earlier.isHeld && !owed.includes(commit.commit)))) return null;
+    if (!between.every((commit) => reads.isRead(commit) || (earlier.isHeld && !isStillOwed.has(commit.commit)))) return null;
     const { lastPass } = around(check);
     const passedSince = lastPass !== null && passesAround(earlier.check, [{ ...lastPass, name: check.name }], oldestFirst).nextPass !== null;
     return passedSince ? null : { place: earlier.at, origin: earlier.origin() };
   };
 
-  const mergedWith = pullRequestsOf(store, on, commits);
-  const isNew = (check: NewFailedCheck): boolean => !store.failedChecks.isHeld(check);
   const fresh = [...done]
-    .flatMap((commit) => read.get(commit)!.failed.filter(isNew))
-    .map((check) => ({ failure: check, ...placed(asPlaced(check)) }))
+    .flatMap((commit) => reads.of(commit)!.failed.filter((check) => !store.failedChecks.isHeld(check)))
+    .map((failure) => ({ failure, ...placed(asPlaced(failure)) }))
     .sort((a, b) => b.at - a.at || endedAt(a.check) - endedAt(b.check));
-  for (const { failure: check, at, ...rest } of fresh) {
-    const { headCommit } = check;
-    if (failed.has(headCommit)) continue;
-    const own = around(rest.check);
-    let isFound = own.nextPass?.commit === headCommit || (await search(rest.check, commits.slice(0, at).reverse()));
-    const before = isFound ? failureBefore({ check: rest.check, at }) : null;
-    if (isFound && before === null && own.lastPass?.commit !== headCommit) isFound = await search(rest.check, commits.slice(at + 1), BASE_LOOK_BACK_COMMITS_MAX);
-    if (!isFound) {
-      failed.add(headCommit);
-      done.delete(headCommit);
-      continue;
+  /** The commits a search for a next pass did not read: still new to the next poll, which looks for that pass there. */
+  const missed = new Set<string>();
+  for (const { failure: check, ...place } of fresh) {
+    const { at } = place;
+    const own = around(place.check);
+    if (own.nextPass?.commit !== check.headCommit && !(await search(place.check, commits.slice(0, at).reverse())).isDone) {
+      for (const commit of commits.slice(0, at)) if (!reads.isRead(commit)) missed.add(commit.commit);
     }
-    const { nextPass, lastPass } = around(rest.check);
-    const mergedIn = (from: number, to: number): string[] => commits.slice(from, to).flatMap(({ commit }) => mergedWith.get(commit) ?? []);
-    const known = before === null ? lastPass : before.origin.lastPass;
-    const pullRequestIds = known === null ? mergedIn(at, at + 1) : before === null ? mergedIn(at, places.get(known.commit)!) : [...before.origin.pullRequestIds, ...mergedIn(at, before.place)];
-    origins.set(check.remoteId, { failure: check, origin: { nextPass, lastPass: known, pullRequestIds } });
+    const before = failureBefore(place);
+    const { lastPass, lookedTo } = before?.origin ?? (own.lastPass?.commit === check.headCommit ? { lastPass: own.lastPass, lookedTo: null } : await lookBack(place));
+    // With no last pass known, only the commit's own pull request surely merged since.
+    const pullRequestIds = lastPass === null ? mergedIn(at, at + 1) : before === null ? mergedIn(at, places.get(lastPass.commit)!) : [...before.origin.pullRequestIds, ...mergedIn(at, before.place)];
+    origins.set(check.remoteId, { failure: check, origin: { nextPass: around(place.check).nextPass, lastPass, lookedTo, pullRequestIds } });
   }
 
   const isPast = ({ endedAt: ended, headCommit }: NewFailedCheck, { nextPass }: Origin): boolean =>
     (nextPass !== null && nextPass.commit !== headCommit) || (ended !== null && Date.parse(ended) < Date.parse(firstReadAt) && (nextPass !== null || headCommit !== commits[0]!.commit));
   const results = Object.fromEntries(
-    commits.flatMap(({ commit, checks }): [string, string][] => {
-      const kept = owed.includes(commit) && !done.has(commit) ? state.results[commit] : checks;
+    commits.flatMap(({ commit, checks, isWhole }): [string, string][] => {
+      // What still runs on a commit with more suites than the history gives may end without a change there.
+      const isUnseen = missed.has(commit) || (!isWhole && reads.of(commit)?.isRunning === true);
+      const kept = isUnseen ? undefined : isStillOwed.has(commit) && !done.has(commit) ? state.results[commit] : checks;
       return kept === null || kept === undefined ? [] : [[commit, kept]];
     }),
   );
-  const running = Object.fromEntries(
-    commits.flatMap(({ commit, checks }): [string, string][] => {
-      const since = state.running?.[commit];
-      const isEnded = read.has(commit) ? read.get(commit)!.isRunning === false && !failed.has(commit) : checks === "success" && !owed.includes(commit);
-      if (isEnded) return [];
-      return since !== undefined ? [[commit, since]] : read.get(commit)?.isRunning === true ? [[commit, now.toISOString()]] : [];
-    }),
-  );
   store.transaction(() => {
-    const recorded = [...origins.values()].filter(({ failure: check }) => done.has(check.headCommit));
-    for (const check of held) store.failedChecks.recordPasses(syncerActor(null), check.id, { nextPass: around(check).nextPass, lastPass: null, noPass: false });
+    const actor = syncerActor(null);
+    const recorded = [...origins.values()];
+    const searches: Record<string, string> = {};
+    for (const check of held) store.failedChecks.recordPasses(actor, check.id, { nextPass: around(check).nextPass, lastPass: null, noPass: false });
+    for (const [id, { lastPass, lookedTo, pullRequestIds }] of resumed) {
+      if (lookedTo !== null) searches[id] = lookedTo;
+      if (lastPass === null) continue;
+      store.failedChecks.recordPasses(actor, id, { nextPass: null, lastPass, noPass: false });
+      store.failedChecks.tiePullRequests(actor, id, pullRequestIds);
+    }
     store.failedChecks.recordBaseFailures(
-      syncerActor(null),
+      actor,
       on,
       recorded.map(({ failure: check, origin }): NewBranchFailure => ({ ...check, pullRequestIds: origin.pullRequestIds, ...(isPast(check, origin) ? { past: true } : {}) })),
     );
     const ids = new Map(recorded.length === 0 ? [] : store.failedChecks.unendedBaseFailures(on).map((check) => [check.remoteId, check.id]));
     for (const { failure: check, origin } of recorded) {
       const id = ids.get(check.remoteId);
-      if (id !== undefined) store.failedChecks.recordPasses(syncerActor(null), id, { nextPass: origin.nextPass, lastPass: origin.lastPass, noPass: false });
+      if (id === undefined) continue;
+      store.failedChecks.recordPasses(actor, id, { nextPass: origin.nextPass, lastPass: origin.lastPass, noPass: false });
+      if (origin.lookedTo !== null) searches[id] = origin.lookedTo;
     }
-    const next = { branch: history.branch, checked: commits.some(({ checks }) => checks !== null), results, running, behind: stillBehind(state.behind, owed, done, failed) };
-    keep(next, firstFailure, firstReadAt);
+    keep({ branch: history.branch, checked: commits.some(({ checks }) => checks !== null), results, searches, ...reads.kept(commits) }, reads.failure, firstReadAt);
   });
 }
 

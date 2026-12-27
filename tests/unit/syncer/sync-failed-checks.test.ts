@@ -225,7 +225,7 @@ describe("a poll records the passed checks of linked pull requests", () => {
     expect(queries).toHaveLength(2);
     for (const query of queries) expect(query).toContain("conclusions: [FAILURE, TIMED_OUT, STARTUP_FAILURE, ACTION_REQUIRED, SUCCESS, NEUTRAL, SKIPPED]");
     for (const query of queries) expect(query).toContain("startedAt");
-    expect(queries[0]).toContain("app { name } workflowRun { runAttempt workflow { name } }");
+    expect(queries[0]).toContain("app { name } workflowRun { runAttempt workflow { name } event }");
   });
 });
 
@@ -239,7 +239,7 @@ describe("a server that lacks a field of a check", () => {
       }),
     });
   /** How a query asks for each field. */
-  const ASKS: Record<string, RegExp> = { "CheckRun.startedAt": /startedAt/, "WorkflowRun.runAttempt": /runAttempt/, "WorkflowRun.workflow": /workflow \{/, "Workflow.name": /workflow \{ name/, "CheckSuite.workflowRun": /workflowRun/ };
+  const ASKS: Record<string, RegExp> = { "CheckRun.startedAt": /startedAt/, "WorkflowRun.runAttempt": /runAttempt/, "WorkflowRun.workflow": /workflow \{/, "Workflow.name": /workflow \{ name/, "CheckSuite.workflowRun": /workflowRun/, "WorkflowRun.event": /\bevent\b/ };
   /** The remote without `lacking`: it refuses a query that asks for one, and gives of a check only what a query asks for. */
   function server(lacking: readonly string[], extensions = true) {
     const queries: string[] = [];
@@ -267,6 +267,7 @@ describe("a server that lacks a field of a check", () => {
     ["the attempt number, by the error's message alone", ["WorkflowRun.runAttempt"], { suiteAttempt: null }, false],
     ["the workflow", ["WorkflowRun.workflow"], { workflow: null }, true],
     ["the workflow's name", ["Workflow.name"], { workflow: null }, true],
+    ["the event that started it", ["WorkflowRun.event"], {}, true],
     ["the workflow and the attempt number", ["WorkflowRun.workflow", "WorkflowRun.runAttempt"], { workflow: null, suiteAttempt: null }, true],
     ["the workflow run, so the app stands for the workflow", ["CheckSuite.workflowRun"], { workflow: "GitHub Actions", suiteAttempt: null }, true],
   ] as const) {

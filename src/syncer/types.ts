@@ -218,8 +218,12 @@ export type ListFields = Partial<Pick<RemoteItem, "author" | "authorAssociation"
 /** One time a pull request was taken out of a merge queue: why, in the remote's words such as merged, and the queue's own commit, with its parents and the result of its checks. */
 export type QueueDrop = { reason: string | null; at: string; id: string; commit: string; parents: string[]; checks: string | null };
 
-/** A commit the base branch was at: its remote id, its id in git, the result of its checks in the remote's words, null for no check, and the remote id of a pull request it came with. */
-export type BaseCommit = { id: string; commit: string; checks: string | null; pullRequest: string | null };
+/**
+ * A commit the base branch was at: its remote id, its id in git, and the remote id of a pull request it came with. `checks` is a signature of
+ * its check suites and commit statuses, another once one of them changed and null for no check; `isGreen` says that all ended and passed, and
+ * `isWhole` that the remote gave every suite.
+ */
+export type BaseCommit = { id: string; commit: string; checks: string | null; isGreen: boolean; isWhole: boolean; pullRequest: string | null };
 
 /**
  * What a list leaves out of an issue or a pull request, asked for in one batched ask for the items

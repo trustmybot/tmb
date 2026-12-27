@@ -360,20 +360,18 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
  * The repo's base branch, as the code graph reads it: the one the record sets, else, in a
  * single-repo project, the one tmb detects. Null when neither names one.
  */
-function baseBranchOf(store: Store, projectDir: string, path: string, dir: string): string | null {
+export function baseBranchOf(store: Store, projectDir: string, path: string, dir: string): string | null {
   const repo = repoOfRow(store, projectDir, { repo: path === "." ? null : path });
   return repo.baseBranch ?? (repo.name === null ? detectBaseBranch(dir) : null);
 }
 
-/** The base branch's history for a poll to read along; null when no branch is named, as a project that cannot say its base is polled all the same. */
-function historyOfBase(store: Store, remote: string, baseBranch: () => string | null): HistoryAlong | null {
-  let base: string | null;
+/** The base branch, or null when none is named, as a project that cannot say its base is polled all the same. */
+function baseIfNamed(baseBranch: () => string | null): string | null {
   try {
-    base = baseBranch();
+    return baseBranch();
   } catch {
     return null;
   }
-  return base === null ? null : historyAlong(store, remote, base);
 }
 
 /** The base branches of the pull requests in this answer that the fold will record as merged: merged on the remote, not yet in the record. */
@@ -521,7 +519,9 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const detailsRow = byList.get(DETAILS_ROW);
   // Only a filter, state closed, or taking none but those named, leaves an open issue out for good.
   const leavesOpenOut = sync.issues.enabled && (sync.issues.named_only === true || sync.issues.filter.length > 0 || sync.issues.state === "closed");
-  const history = pulls && !subset ? historyOfBase(store, remote, baseBranch) : null;
+  const readBase = pulls ? baseIfNamed(baseBranch) : null;
+  // The base branch's history comes along with the batched ask of a whole poll.
+  const history = readBase !== null && !subset ? historyAlong(store, remote, readBase) : null;
   const askFor = detailsAsker(store, repo, ask, detailsRow, clock, leavesOpenOut, history ?? undefined);
   const missedBefore = missedOf(detailsRow).filter((entry) => entry.details !== false && sync[entry.kind === "issue" ? "issues" : "pull_requests"].enabled);
   let wanted: ReturnType<Folder["wanted"]> = { beforeFold: [], afterFold: [] };
@@ -664,7 +664,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     const asked = { ...wanted, afterFold: [...wanted.afterFold, ...result.map((remoteId): DetailsWanted => ({ kind: "pull_request", remoteId, close: false }))] };
     const details = await askAfterFold(store, remote, folder, asked, first, missedBefore, detailsRow, askLater, clock);
     if (pulls) {
-      await askFailedChecks({ store, repo, ask, wanted: changed, again, details, poll: true, clock });
+      await askFailedChecks({ store, repo, ask, wanted: changed, again, details, poll: true, baseBranch: readBase, clock });
       await askQueueFailures({ store, repo, ask, details, poll: true, clock });
       if (history !== null) await askBaseFailures({ store, repo, ask, history, clock });
     }
@@ -711,7 +711,7 @@ export type PullRequestFold = { ok: true; state: "open" | "closed" | "merged" } 
  * What the batched ask missed is kept on the details row, so the next poll asks again. Last it asks
  * for the pull request's failed checks, those of a merge queue that dropped it included, and what failed inside them, as a poll does. Never throws.
  */
-export async function foldPullRequest(store: Store, path: string, repo: Repo, ask: Ask, number: number, options: { now?: () => Date; issueWriter?: RemoteIssueWriter } = {}): Promise<PullRequestFold> {
+export async function foldPullRequest(store: Store, path: string, repo: Repo, ask: Ask, number: number, options: { now?: () => Date; issueWriter?: RemoteIssueWriter; baseBranch?: () => string | null } = {}): Promise<PullRequestFold> {
   const clock = options.now ?? (() => new Date());
   const remote = remoteName(repo);
   try {
@@ -745,7 +745,7 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     // before the fold already, so this asks the remote nothing more.
     const missedBefore = held !== null && kept !== undefined ? [entry] : [];
     const details = await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askFor, clock);
-    await askFailedChecks({ store, repo, ask, wanted: [pullRequest.remoteId], details, poll: false, clock });
+    await askFailedChecks({ store, repo, ask, wanted: [pullRequest.remoteId], details, poll: false, baseBranch: baseIfNamed(options.baseBranch ?? (() => null)), clock });
     await askQueueFailures({ store, repo, ask, details, poll: false, clock });
     await askFailures({ store, repo, ask, pullRequest: pullRequest.remoteId, clock });
     return { ok: true, state: pullRequest.state };

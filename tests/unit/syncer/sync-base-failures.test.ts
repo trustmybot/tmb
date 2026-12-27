@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { FailedCheck } from "../../../src/engine/index.ts";
 import { BASE_FAILURES_ROW } from "../../../src/syncer/base-failures.ts";
+import { BASE_REQUESTS_MAX } from "../../../src/syncer/base-reads.ts";
 import { CHECK_FIELDS_ROW } from "../../../src/syncer/failed-checks.ts";
 import { COMMIT_CHECKS_BATCH } from "../../../src/syncer/github.ts";
 import { type Answer, type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
@@ -12,10 +13,11 @@ import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 setDefaultTimeout(30_000);
 setUpEachTest();
 
-type Run = { name?: string; workflow?: string; passed?: boolean; at?: number };
-/** A commit of the base branch: the runs on it, the pull request it came with, and `checks`, its overall result, when the runs do not say it.
- * `running` says a check has not ended, which GitHub's answer shows only as the status of its suite. */
-type Commit = { running?: boolean; oid: string; runs?: Run[]; pr?: number; checks?: string; parent?: string };
+/** A check run; `event` is what started its workflow run, a push when left out, and null for a suite of another CI, with no workflow run. */
+type Run = { name?: string; workflow?: string; passed?: boolean; at?: number; event?: string | null };
+/** A commit of the base branch: the runs on it, its commit statuses and the pull request it came with. `running` says a check has not ended,
+ * which GitHub's answer shows only as the status of its suite. */
+type Commit = { running?: boolean; oid: string; runs?: Run[]; statuses?: { context: string; state: string; at: number }[]; pr?: number; parent?: string };
 
 const START = Date.parse("2026-12-22T00:00:00Z");
 /** A time some minutes after the first poll; a negative one is before it. */
@@ -34,14 +36,46 @@ let instead: (request: Request) => Answer | null;
 let clock: number;
 /** Whether the lists name the commit each merge made. */
 let namesMergeCommit: boolean;
+/** The number of a pull request open from the base branch into another; null for none. */
+let release: number | null;
 
 beforeEach(() => {
   set("base_branch", "dev");
-  [base, merged, instead, clock, namesMergeCommit] = [[], [], () => null, 0, false];
+  [base, merged, instead, clock, namesMergeCommit, release] = [[], [], () => null, 0, false, null];
 });
 
-const resultOf = ({ runs = [], checks, running }: Commit): string | null => checks ?? (latest(runs).some((run) => run.passed !== true) ? "FAILURE" : running === true ? "PENDING" : runs.length === 0 ? null : "SUCCESS");
+/** GitHub's combined result of a commit, which leaves scheduled runs out. */
+const resultOf = ({ runs = [], statuses = [], running }: Commit): string | null => {
+  const counted = [...latest(runs.filter(({ event }) => event !== "schedule")).map(({ passed }) => passed === true), ...statuses.map(({ state }) => state === "SUCCESS")];
+  return counted.includes(false) ? "FAILURE" : running === true ? "PENDING" : counted.length === 0 ? null : "SUCCESS";
+};
 const latest = (runs: Run[]): Run[] => [...new Map(runs.map((run) => [`${run.workflow} ${run.name}`, run])).values()];
+
+const statusOf = ({ statuses }: Commit) =>
+  statuses === undefined ? null : { contexts: statuses.map(({ context, state, at }) => ({ id: `${context}-${at}`, context, state, createdAt: minute(at), targetUrl: null })) };
+/** The check suites of a commit, with their runs: one for each workflow and event. `names` are the checks whose passes alone are asked for. */
+const suitesOf = (commit: Commit, names: string[] | null = null) => {
+  const runsOf = (runs: Run[]) => page(runs.map((run) => ({ id: runId(commit.oid, run), name: run.name ?? "test", conclusion: run.passed === true ? "SUCCESS" : "FAILURE", completedAt: minute(run.at ?? 0), detailsUrl: `https://ci.example/${runId(commit.oid, run)}` })));
+  const lists = (runs: Run[]) => (names === null ? { checkRuns: runsOf(runs) } : Object.fromEntries(names.map((name, index) => [`passed${index}`, runsOf(runs.filter((run) => run.passed === true && (run.name ?? "test") === name))])));
+  const started = Map.groupBy(commit.runs ?? [], ({ workflow = "CI", event = "push" }) => `${workflow} ${event}`);
+  return [
+    // The suite GitHub makes for an installed app that never starts a run: it stays queued for good.
+    { id: `I_${commit.oid}`, status: "QUEUED", conclusion: null, updatedAt: minute(0), app: { name: "Idle" }, workflowRun: null, ...lists([]) },
+    ...(commit.running === true ? [{ id: `R_${commit.oid}`, status: "IN_PROGRESS", conclusion: null, updatedAt: minute(0), app: { name: "GitHub Actions" }, workflowRun: { event: "push", runAttempt: 1, workflow: { name: "Slow" } }, ...lists([]) }] : []),
+    ...[...started].map(([key, runs]) => {
+      const { workflow = "CI", event = "push" } = runs[0]!;
+      return {
+        id: `S_${commit.oid}_${key}`,
+        status: "COMPLETED",
+        conclusion: latest(runs).every(({ passed }) => passed === true) ? "SUCCESS" : "FAILURE",
+        updatedAt: minute(Math.max(...runs.map(({ at = 0 }) => at))),
+        app: { name: event === null ? workflow : "GitHub Actions" },
+        workflowRun: event === null ? null : { event, runAttempt: 1, workflow: { name: workflow } },
+        ...lists(runs),
+      };
+    }),
+  ];
+};
 
 const history = (query: string) => ({
   ref: {
@@ -53,6 +87,8 @@ const history = (query: string) => ({
             oid: commit.oid,
             parents: { nodes: index === 0 ? [] : [{ oid: commit.parent ?? base[index - 1]!.oid }] },
             statusCheckRollup: resultOf(commit) === null ? null : { state: resultOf(commit) },
+            status: statusOf(commit),
+            ...(query.includes("checkSuites") ? { checkSuites: { totalCount: suitesOf(commit).length, nodes: suitesOf(commit).slice(0, 30) } } : {}),
             ...(query.includes("associatedPullRequests") ? { associatedPullRequests: { nodes: commit.pr === undefined ? [] : [{ id: `P${commit.pr}` }] } } : {}),
           }))
           .reverse(),
@@ -60,27 +96,9 @@ const history = (query: string) => ({
     },
   },
 });
-const commitNode = (id: string) => {
+const commitNode = (id: string, names: string[] | null = null) => {
   const commit = base.find((each) => `C_${each.oid}` === id)!;
-  const suites = Map.groupBy(commit.runs ?? [], (run) => run.workflow ?? "CI");
-  return {
-    id,
-    oid: commit.oid,
-    statusCheckRollup: { state: resultOf(commit) },
-    status: null,
-    checkSuites: page([
-      // The suite GitHub makes for an installed app that never starts a run: it stays queued for good.
-      { id: `I_${commit.oid}`, status: "QUEUED", app: { name: "Idle" }, workflowRun: null, checkRuns: page([]) },
-      ...(commit.running === true ? [{ id: `R_${commit.oid}`, status: "IN_PROGRESS", app: { name: "GitHub Actions" }, workflowRun: { runAttempt: 1, workflow: { name: "Slow" } }, checkRuns: page([]) }] : []),
-      ...[...suites].map(([workflow, runs]) => ({
-        id: `S_${commit.oid}_${workflow}`,
-        status: "COMPLETED",
-        app: { name: "GitHub Actions" },
-        workflowRun: { runAttempt: 1, workflow: { name: workflow } },
-        checkRuns: page(runs.map((run) => ({ id: runId(commit.oid, run), name: run.name ?? "test", conclusion: run.passed === true ? "SUCCESS" : "FAILURE", completedAt: minute(run.at ?? 0), detailsUrl: `https://ci.example/${runId(commit.oid, run)}` }))),
-      })),
-    ]),
-  };
+  return { id, oid: commit.oid, statusCheckRollup: resultOf(commit) === null ? null : { state: resultOf(commit) }, status: statusOf(commit), checkSuites: page(suitesOf(commit, names)) };
 };
 
 const pull = (number: number) => ({
@@ -101,6 +119,8 @@ const pull = (number: number) => ({
   created_at: minute(0),
   updated_at: minute(number),
 });
+/** A pull request open from the base branch into `main`, as a release is. */
+const releasePull = (number: number) => ({ ...pull(number), state: "open", merged_at: null, merge_commit_sha: null, head: { sha: base.at(-1)!.oid, ref: "dev", repo: { full_name: "trustmybot/tmb" } }, base: { sha: "abc1234", ref: "main", repo: { full_name: "trustmybot/tmb" } }, updated_at: minute(clock) });
 
 /** One poll, five minutes after the last. `own` are the requests it made for the base branch alone: `history`, or the commits it read. */
 async function poll(): Promise<{ own: ("history" | string[])[]; batched: Request[] }> {
@@ -108,7 +128,7 @@ async function poll(): Promise<{ own: ("history" | string[])[]; batched: Request
   const now = new Date(minute(clock));
   const own: ("history" | string[])[] = [];
   const batched: Request[] = [];
-  const lists = recordedAsk([["/pulls?", json(merged.map(pull))], ["repos/", json([])]]);
+  const lists = recordedAsk([["/pulls?", json([...merged.map(pull), ...(release === null ? [] : [releasePull(release)])])], ["repos/", json([])]]);
   const ask: Ask = async (request) => {
     if (request.graphql === undefined) return lists.ask(request);
     const { query, variables } = request.graphql;
@@ -118,10 +138,16 @@ async function poll(): Promise<{ own: ("history" | string[])[]; batched: Request
     else if (variables.ref !== undefined) own.push("history");
     const other = instead(request);
     if (other !== null) return other;
-    if (Array.isArray(variables.commits)) return json({ data: { nodes: (variables.commits as string[]).map(commitNode) } });
-    if (typeof variables.id === "string") return failedChecksAnswer([]);
+    if (Array.isArray(variables.commits)) return json({ data: { nodes: (variables.commits as string[]).map((id) => commitNode(id)) } });
+    if (typeof variables.id === "string") {
+      const names = Object.entries(variables).flatMap(([key, value]) => (key.startsWith("name") ? [String(value)] : []));
+      return failedChecksAnswer(variables.id === `P${release}` ? base.map(({ oid }) => commitNode(`C_${oid}`, names.length === 0 ? null : names)) : []);
+    }
     if (variables.ids === undefined) return json({ data: { repository: history(query) } });
-    const answer = graphqlStandIn(Object.fromEntries(merged.map((number) => [`P${number}`, pullRequestNode({ state: "MERGED", mergedBy: "ann", checks: "SUCCESS" })])))(request) as Extract<Answer, { sent: true }>;
+    const answer = graphqlStandIn({
+      ...Object.fromEntries(merged.map((number) => [`P${number}`, pullRequestNode({ state: "MERGED", mergedBy: "ann", checks: "SUCCESS" })])),
+      ...(release === null ? {} : { [`P${release}`]: pullRequestNode({ state: "OPEN", checks: "FAILURE" }) }),
+    })(request) as Extract<Answer, { sent: true }>;
     const body = JSON.parse(answer.body);
     return variables.ref === undefined ? answer : json({ ...body, data: { ...body.data, repository: history(query) } });
   };
@@ -137,6 +163,12 @@ const merge = (number: number, runs: Run[] = []): void => {
 const on = (oid: string): Commit => base.find((commit) => commit.oid === oid)!;
 const pass = (at: number, more: Run = {}): Run => ({ passed: true, at, ...more });
 const fail = (at: number, more: Run = {}): Run => ({ at, ...more });
+const NIGHTLY: Run = { name: "nightly", workflow: "Nightly soak", event: "schedule" };
+/** Whether a request asks for the checks of commits, of this one when it is named. */
+const reads = (request: Request, oid?: string): boolean => {
+  const commits = request.graphql?.variables.commits as string[] | undefined;
+  return commits !== undefined && (oid === undefined || commits.includes(`C_${oid}`));
+};
 
 /** The failures held, the first that ended first, as commit and passes, the pull requests by number, and whether each is past. */
 const held = () =>
@@ -148,7 +180,7 @@ const held = () =>
         on: check.headCommit,
         next: check.nextPass?.commit ?? null,
         last: check.lastPass?.commit ?? null,
-        prs: store.failedChecks.pullRequestsTiedTo(check.id).map((id) => Number(String(store.mirror.rowOf("pull_request", id)!.url).split("/").at(-1))).sort(),
+        prs: store.failedChecks.pullRequestsTiedTo(check.id).map((id) => Number(String(store.mirror.rowOf("pull_request", id)!.url).split("/").at(-1))).sort((a, b) => a - b),
         past: store.history(check.id)[0]!.data.past === true,
       })),
   );
@@ -174,14 +206,69 @@ describe("a check that failed on the base branch", () => {
   });
 
   test("on a schedule is recorded, whatever its workflow is called, with every pull request merged since it last passed", async () => {
-    merge(1, [pass(-60), pass(-50, { workflow: "Nightly soak" })]);
+    merge(1, [pass(-60), pass(-50, NIGHTLY)]);
     merge(2, [pass(-40)]);
     merge(3, [pass(-30)]);
     await poll();
-    on("m3").runs!.push(fail(7, { workflow: "Nightly soak" }));
+    on("m3").runs!.push(fail(7, NIGHTLY));
     await poll();
     expect(allFailedChecks()).toMatchObject([{ workflow: "Nightly soak", headCommit: "m3" }]);
     expect(held()).toEqual([{ on: "m3", next: null, last: "m1", prs: [2, 3], past: false }]);
+  });
+
+  for (const [name, passesOn] of [["a later commit", "m3"], ["the same commit", "m2"]] as const) {
+    test(`on a schedule ends with its pass on ${name}, though the combined result was green all along, and its next failure is a new one`, async () => {
+      merge(1, [pass(-60), pass(-50, NIGHTLY)]);
+      merge(2, [pass(-40)]);
+      await poll();
+      on("m2").runs!.push(fail(6, NIGHTLY));
+      await poll();
+      merge(3, [pass(11)]);
+      await poll();
+      expect(held()).toEqual([{ on: "m2", next: null, last: "m1", prs: [2], past: false }]);
+      on(passesOn).runs!.push(pass(16, NIGHTLY));
+      await poll();
+      expect(held()).toMatchObject([{ on: "m2", next: passesOn }]);
+      merge(4, [pass(21)]);
+      await poll();
+      on("m4").runs!.push(fail(26, NIGHTLY));
+      await poll();
+      expect(held()[1]).toEqual({ on: "m4", next: null, last: passesOn, prs: passesOn === "m3" ? [4] : [3, 4], past: false });
+    });
+  }
+
+  test("on a commit that was red already is recorded, also after a newer commit landed", async () => {
+    merge(1, [pass(-60), pass(-60, { name: "lint" }), pass(-50, NIGHTLY)]);
+    await poll();
+    merge(2, [pass(6), fail(6, { name: "lint" })]);
+    await poll();
+    on("m2").runs!.push(fail(8, NIGHTLY), fail(9, { name: "late", workflow: "Slow" }));
+    merge(3, [pass(11), pass(11, { name: "lint" })]);
+    await poll();
+    expect(allFailedChecks().map(({ name, headCommit }) => [name, headCommit]).sort()).toEqual([["late", "m2"], ["lint", "m2"], ["nightly", "m2"]]);
+  });
+
+  test("as a commit status is recorded, and ends when the status passes", async () => {
+    await greenBase();
+    merge(2, [pass(6)]);
+    on("m2").statuses = [{ context: "deploy", state: "FAILURE", at: 7 }];
+    await poll();
+    expect(allFailedChecks()).toMatchObject([{ name: "deploy", headCommit: "m2", nextPass: null }]);
+    on("m2").statuses = [{ context: "deploy", state: "SUCCESS", at: 9 }];
+    await poll();
+    expect(allFailedChecks()).toMatchObject([{ name: "deploy", nextPass: { commit: "m2" } }]);
+  });
+
+  test("is the branch's only when an event of the branch started it, or another CI", async () => {
+    await greenBase();
+    const others = ["issue_comment", "issues", "release", "pull_request"];
+    on("m1").runs!.push(...others.map((event) => fail(6, { name: event, workflow: event, event })));
+    expect((await poll()).own).toEqual(["history"]);
+    expect(allFailedChecks()).toEqual([]);
+    const own = ["merge_group", "workflow_dispatch", "repository_dispatch", "workflow_run", "dynamic", null];
+    on("m1").runs!.push(...own.map((event) => fail(11, { name: `own ${event}`, workflow: `own ${event}`, event })));
+    await poll();
+    expect(allFailedChecks().map(({ name }) => name).sort()).toEqual(own.map((event) => `own ${event}`).sort());
   });
 
   test("on a commit it had passed on is tied to no pull request", async () => {
@@ -227,6 +314,34 @@ describe("a check that failed on the base branch", () => {
   });
 });
 
+describe("with a pull request open from the base branch into another", () => {
+  test("a failure of a push or a schedule is the base branch's, and one that an event of the pull request started is the pull request's", async () => {
+    merge(1, [pass(-60), pass(-50, NIGHTLY)]);
+    release = 9;
+    await poll();
+    merge(2, [fail(6), fail(6, { name: "title", workflow: "Titles", event: "pull_request" })]);
+    on("m2").statuses = [{ context: "deploy", state: "FAILURE", at: 6 }];
+    await poll();
+    on("m2").runs!.push(fail(11, NIGHTLY));
+    await poll();
+    expect(allFailedChecks().map(({ name, ranOn }) => [name, ranOn]).sort()).toEqual([["deploy", "base_branch"], ["nightly", "base_branch"], ["test", "base_branch"], ["title", "pull_request"]]);
+  });
+
+  test("a pass of a push does not end the failure of the same check that its event started", async () => {
+    merge(1, [pass(-60)]);
+    release = 9;
+    await poll();
+    merge(2, [fail(6, { event: "pull_request" })]);
+    await poll();
+    on("m2").runs!.push(pass(8));
+    await poll();
+    expect(allFailedChecks()).toMatchObject([{ ranOn: "pull_request", nextPass: null }]);
+    on("m2").runs!.push(pass(13, { event: "pull_request" }));
+    await poll();
+    expect(allFailedChecks()).toMatchObject([{ ranOn: "pull_request", nextPass: { commit: "m2", at: minute(13) } }]);
+  });
+});
+
 describe("a red commit with other checks still running", () => {
   /** Merges pull request 2, whose lint failed while its tests still run, then 3, which passes. */
   const redThenGreen = async (): Promise<void> => {
@@ -237,12 +352,12 @@ describe("a red commit with other checks still running", () => {
     await poll();
     expect(allFailedChecks()).toMatchObject([{ name: "lint", headCommit: "m2" }]);
     merge(3, [pass(11, { name: "lint" })]);
-    expect((await poll()).own.flat()).toContain("m2");
+    await poll();
   };
 
-  test("is read again after a newer commit landed, so a later failure is recorded once, and no more once all ended", async () => {
+  test("is read again once they ended, also after a newer commit landed, and costs nothing until then", async () => {
     await redThenGreen();
-    expect((await poll()).own).toEqual(["history", ["m2"]]);
+    expect((await poll()).own).toEqual(["history"]);
     Object.assign(on("m2"), { running: false }).runs!.push(fail(21));
     await poll();
     expect(allFailedChecks().map(({ name, headCommit }) => [name, headCommit]).sort()).toEqual([["lint", "m2"], ["test", "m2"]]);
@@ -264,15 +379,6 @@ describe("a red commit with other checks still running", () => {
     instead = () => null;
     await poll();
     expect(allFailedChecks()).toHaveLength(2);
-  });
-
-  test("is given up after a day when one never ends", async () => {
-    await redThenGreen();
-    // First seen running by the second poll, at minute 10.
-    clock = 10 + 24 * 60 - 6;
-    expect((await poll()).own).toEqual(["history", ["m2"]]);
-    expect((await poll()).own).toEqual(["history"]);
-    expect((await poll()).own).toEqual(["history"]);
   });
 });
 
@@ -398,13 +504,21 @@ describe("the requests a poll makes for the base branch alone", () => {
     expect((await poll()).own).toEqual([["m2"], ["m1"]]);
     expect((await poll()).own).toEqual(["history", ["m2"]]);
     expect((await poll()).own).toEqual(["history", ["m2"]]);
-    base.push({ oid: "running", checks: "PENDING" });
+    base.push({ oid: "running", running: true });
     expect((await poll()).own).toEqual(["history", ["running"]]);
-    on("running").checks = "SUCCESS";
-    on("running").runs = [pass(24)];
+    Object.assign(on("running"), { running: false, runs: [pass(24)] });
     expect((await poll()).own).toEqual(["history", ["running"]]);
     expect(held()).toMatchObject([{ on: "m2", next: "running" }]);
     expect((await poll()).own).toEqual(["history"]);
+  });
+
+  test("are one a poll for a newest commit with more suites than the history gives, which may hide one", async () => {
+    merge(1, Array.from({ length: 31 }, (_, at) => pass(-60, { workflow: `W${at}` })));
+    await poll();
+    expect((await poll()).own).toEqual(["history", ["m1"]]);
+    on("m1").runs!.push(fail(11, { workflow: "W31" }));
+    await poll();
+    expect(allFailedChecks()).toMatchObject([{ workflow: "W31", headCommit: "m1" }]);
   });
 
   test("follow the switch of the pull requests", async () => {
@@ -415,12 +529,10 @@ describe("the requests a poll makes for the base branch alone", () => {
 });
 
 describe("an answer that does not come", () => {
-  const isRead = (request: Request) => Array.isArray(request.graphql?.variables.commits);
-
   test("for a commit costs nothing else, is kept on the row, and is asked again", async () => {
     await greenBase();
     merge(2, [fail(6)]);
-    instead = (request) => (isRead(request) ? down : null);
+    instead = (request) => (reads(request) ? down : null);
     await poll();
     expect(allFailedChecks()).toEqual([]);
     expect(row()!.lastError).toStartWith("failed: the base branch's failed checks: the remote answered 502");
@@ -437,24 +549,81 @@ describe("an answer that does not come", () => {
   test("for one commit, however often, holds back none of the others", async () => {
     await greenBase();
     merge(2, [fail(6)]);
-    const refusesTwo = (request: Request) => (isRead(request) && (request.graphql!.variables.commits as string[]).includes("C_m2") ? json({ data: { nodes: [] }, errors: [{ message: "Something went wrong" }] }) : null);
+    const refusesTwo = (request: Request) => (reads(request, "m2") ? json({ data: { nodes: [] }, errors: [{ message: "Something went wrong" }] }) : null);
     instead = refusesTwo;
     await poll();
     base.push({ oid: "next", runs: [fail(12, { name: "lint" }), pass(12)] });
-    // The search for lint's last pass meets the refused commit too, so its own failure waits with it.
     const { own } = await poll();
-    expect(own.slice(0, 3)).toEqual(["history", ["next"], ["m2"]]);
+    expect(own).toEqual(["history", ["next"], ["m2"]]);
+    expect(held()).toEqual([{ on: "next", next: null, last: null, prs: [], past: false }]);
     instead = () => null;
     await poll();
-    await poll();
     expect(held().map(({ on: commit }) => commit)).toEqual(["m2", "next"]);
+  });
+
+  test("for an old commit costs a new failure only its last pass, filled in with its pull requests once the commit is read", async () => {
+    merge(1, [pass(-60)]);
+    merge(2, [pass(-50, { name: "other" })]);
+    merge(3, [pass(-40, { name: "other" })]);
+    await poll();
+    instead = (request) => (reads(request, "m1") ? down : null);
+    merge(4, [fail(6)]);
+    expect((await poll()).own).toEqual([["m4"], ["m3", "m2", "m1"], ["m3"], ["m2"], ["m1"]]);
+    expect(held()).toEqual([{ on: "m4", next: null, last: null, prs: [4], past: false }]);
+    merge(5, [fail(9)]);
+    await poll();
+    const unknown = [{ on: "m4", next: null, last: null, prs: [4], past: false }, { on: "m5", next: null, last: null, prs: [5], past: false }];
+    expect(held()).toEqual(unknown);
+    const asked: number[] = [];
+    for (let at = 0; at < 100; at += 1) if ((await poll()).own.flat().includes("m1")) asked.push(at);
+    // Each wait is as long as the commit has failed for.
+    expect(asked.length).toBeLessThanOrEqual(7);
+    expect(held()).toEqual(unknown);
+    instead = () => null;
+    for (let at = 0; at < 100; at += 1) await poll();
+    expect(held()).toEqual([{ on: "m4", next: null, last: "m1", prs: [2, 3, 4], past: false }, { on: "m5", next: null, last: "m1", prs: [2, 3, 4, 5], past: false }]);
+    withStore((store) => expect(allFailedChecks().map(({ id }) => store.failedChecks.redStretchOf(id)!.isFirst)).toEqual([false, true]));
+  });
+
+  test("for a newer commit leaves the failure open until that commit is read", async () => {
+    merge(1, [pass(-60)]);
+    await poll();
+    merge(2, [fail(6)]);
+    merge(3, [pass(7)]);
+    instead = (request) => (reads(request, "m3") ? down : null);
+    await poll();
+    expect(held()).toEqual([{ on: "m2", next: null, last: "m1", prs: [2], past: false }]);
+    instead = () => null;
+    await poll();
+    expect(held()).toMatchObject([{ on: "m2", next: "m3" }]);
+  });
+
+  test("for a request of many commits is asked for in smaller parts, and the next polls start with those", async () => {
+    for (let number = 1; number <= 12; number += 1) merge(number, [pass(number - 100, number === 1 ? {} : { name: "other" })]);
+    await poll();
+    const refused: number[] = [];
+    instead = (request) => {
+      const count = (request.graphql?.variables.commits as string[] | undefined)?.length ?? 0;
+      if (count <= 3) return null;
+      refused.push(count);
+      return down;
+    };
+    merge(13, [fail(6)]);
+    const { own } = await poll();
+    expect(own.length).toBeLessThanOrEqual(BASE_REQUESTS_MAX);
+    expect(refused).toEqual([COMMIT_CHECKS_BATCH, COMMIT_CHECKS_BATCH / 2]);
+    expect(held()).toEqual([{ on: "m13", next: null, last: "m1", prs: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], past: false }]);
+    merge(14, [fail(11, { name: "new" }), pass(11)]);
+    await poll();
+    expect(held().map((each) => each.on)).toEqual(["m13", "m14"]);
+    expect(refused).toHaveLength(2);
   });
 
   test("while the remote asks for a wait, nothing is asked, and what was new is read after it", async () => {
     await greenBase();
     merge(2, [fail(6)]);
     const wait = minute(18);
-    instead = (request) => (isRead(request) ? { sent: true, status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Date.parse(wait) / 1000) }, body: "{}" } : null);
+    instead = (request) => (reads(request) ? { sent: true, status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Date.parse(wait) / 1000) }, body: "{}" } : null);
     await poll();
     expect(Date.parse(row()!.waitUntil!)).toBeGreaterThanOrEqual(Date.parse(wait));
     instead = () => null;
@@ -488,6 +657,16 @@ describe("an answer that does not come", () => {
     merge(2, [fail(6)]);
     expect((await poll()).batched).toHaveLength(1);
     expect(held()).toEqual([{ on: "m2", next: null, last: "m1", prs: [2], past: false }]);
+  });
+
+  test("a server that cannot name what started a workflow run leaves that out alone, and every suite counts", async () => {
+    const lacks = { errors: [{ message: "Field 'event' doesn't exist on type 'WorkflowRun'", extensions: { code: "undefinedField", typeName: "WorkflowRun", fieldName: "event" } }] };
+    instead = (request) => (/\bevent\b/.test(request.graphql?.query ?? "") ? json(lacks) : null);
+    merge(1, [pass(-60), pass(-50, NIGHTLY)]);
+    expect((await poll()).batched).toHaveLength(2);
+    on("m1").runs!.push(fail(6, NIGHTLY));
+    expect((await poll()).own).toEqual(["history", ["m1"]]);
+    expect(allFailedChecks()).toMatchObject([{ name: "nightly", headCommit: "m1" }]);
   });
 
   test("a server that cannot give the history leaves the base branch out, and the rest is read", async () => {
