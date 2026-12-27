@@ -87,9 +87,9 @@ describe("linking shared folders into a worktree", () => {
     const { main, done } = fixture();
     try {
       mkdirSync(path.join(main, "git/info"), { recursive: true });
-      const git = { run: () => ({ ok: true, stdout: path.join(main, "git"), stderr: "", code: 0 }) } as unknown as Git;
+      const git = { run: (_dir: string, args: string[]) => ({ ok: true, stdout: args.includes("--show-prefix") ? "" : path.join(main, "git"), stderr: "", code: 0 }) } as unknown as Git;
       expect(new SharedFolders(git).hide(main, ["node_modules"])).toBe(true);
-      expect(readFileSync(path.join(main, "git/info/exclude"), "utf8")).toContain("/node_modules");
+      expect(readFileSync(path.join(main, "git/info/exclude"), "utf8")).toBe("/node_modules\n");
     } finally {
       done();
     }

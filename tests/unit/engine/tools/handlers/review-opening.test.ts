@@ -311,7 +311,7 @@ describe("a project in a subfolder of its repo", () => {
   const outcomes = { greets: "passed", waves: "failed" } as const;
   const writeReport = "cp results.xml out.xml";
 
-  /** Opens a standard review for the project in `app` of the repo, whose main folder has node_modules and `mainLock` as its lockfile. */
+  /** Opens a standard review for the project in `app` of the repo, whose main folder has a package in node_modules and `mainLock` as its lockfile. */
   async function openInSubfolder(run: string, mainLock: string): Promise<FeatureBrief> {
     const projectDir = path.join(project, "app");
     commitFile(project, "app/bun.lock", "new\n");
@@ -329,7 +329,8 @@ describe("a project in a subfolder of its repo", () => {
       commitFile(task.worktree, "app/results.xml", `${report(outcomes)}\n`);
       await taskClose(own, WORKER, allDone(own, task.id), at);
       writeFileSync(path.join(projectDir, "bun.lock"), mainLock);
-      mkdirSync(path.join(projectDir, "node_modules"));
+      mkdirSync(path.join(projectDir, "node_modules", "left-pad"), { recursive: true });
+      writeFileSync(path.join(projectDir, "node_modules", "left-pad", "index.js"), "");
       writeSetting(own, HUMAN, "shared_folders", ["node_modules"]);
       writeSetting(own, HUMAN, "pr_tests", { command: run, report: "out.xml" });
       return (await featureBriefOnGraph(own, PLANNER, asked("standard"), at)) as FeatureBrief;
@@ -348,11 +349,17 @@ describe("a project in a subfolder of its repo", () => {
     test(`${lockfiles} lockfiles: a command that makes the folder at the repo's top opens the review`, async () => {
       expect((await openInSubfolder(`mkdir ../node_modules; ${writeReport}`, mainLock)).reviewLine).toBeDefined();
     });
-
-    test(`${lockfiles} lockfiles: a command that makes no folder is refused, naming it`, async () => {
-      expect((await asyncRefusal(() => openInSubfolder(writeReport, mainLock))).message).toContain("node_modules is still missing");
-    });
   }
+
+  test("equal lockfiles: a command that makes no folder opens the review, with the main folder's packages linked", async () => {
+    const given = await openInSubfolder(`test -L node_modules/left-pad && test -f node_modules/left-pad/index.js && ${writeReport}`, "new\n");
+    expect(given.reviewLine).toBeDefined();
+    expect(given.tests!.results).toMatchObject([{ passed: 1, failingOnBoth: ["suite.test.ts > waves"] }]);
+  });
+
+  test("differing lockfiles: a command that makes no folder is refused, naming it", async () => {
+    expect((await asyncRefusal(() => openInSubfolder(writeReport, "old\n"))).message).toContain("node_modules is still missing");
+  });
 });
 
 describe("a brief read without a clean result", () => {
