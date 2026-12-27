@@ -2,6 +2,7 @@
 // id to a file at each start, so a test sees how often it was asked and that nothing of it stays.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { type HookEvent, hookCommand, TMB_HOOKS } from "../../../../src/adapters/codex/hooks-json.ts";
 
 export type ListedHook = { eventName: string; command: string; enabled: boolean; trustStatus: string };
 
@@ -10,6 +11,10 @@ export type AppServer = readonly ListedHook[] | "unknown-method" | "hangs" | "fa
 
 /** tmb's own session start hook as Codex lists it, `shared` as the one in the user's folder. */
 export const sessionStartHook = (trustStatus: string, enabled = true, shared = true): ListedHook => ({ eventName: "sessionStart", command: `"/opt/tmb/bin/tmb" hook --host codex ${shared ? "--shared " : ""}session-start`, enabled, trustStatus });
+
+/** All of tmb's shared hooks as Codex lists them, with `trustStatus`; those of `others` with their own instead. */
+export const tmbHooks = (trustStatus: string, others: Partial<Record<HookEvent, string>> = {}): ListedHook[] =>
+  TMB_HOOKS.map(({ hookEvent, name }) => ({ eventName: `${hookEvent[0]!.toLowerCase()}${hookEvent.slice(1)}`, command: hookCommand(["/opt/tmb/bin/tmb"], name, true), enabled: true, trustStatus: others[hookEvent] ?? trustStatus }));
 
 const answerOf = (server: AppServer): string => {
   if (server === "unknown-method") return `echo '{"id":2,"error":{"code":-32600,"message":"unknown variant hooks/list"}}'`;

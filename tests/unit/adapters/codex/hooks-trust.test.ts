@@ -1,15 +1,15 @@
-// Whether Codex runs tmb's session start hook, as the adapter learns it from a stand-in codex; and where it finds
+// Whether Codex trusts and runs tmb's hooks, as the adapter learns it from a stand-in codex, and what it then has the user do; and where it finds
 // Codex's program (ADAPTERS.md "Where Codex does not run tmb's hooks").
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isSubagentMeta, sessionStartInputOf } from "../../../../src/adapters/codex/hook.ts";
-import { runsSessionStartHook } from "../../../../src/adapters/codex/hooks-trust.ts";
+import { tmbHookStates } from "../../../../src/adapters/codex/hooks-trust.ts";
 import { CodexAdapter, defaultParts } from "../../../../src/adapters/codex/index.ts";
-import { APP_PROGRAM, appFolders, codexProgram } from "../../../../src/adapters/codex/program.ts";
+import { APP_PROGRAM, appFolders, codexProgram, typedCommand } from "../../../../src/adapters/codex/program.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
-import { type AppServer, runs, sessionStartHook, writeCodex } from "./app-server-fixtures.ts";
+import { type AppServer, runs, sessionStartHook, tmbHooks, writeCodex } from "./app-server-fixtures.ts";
 
 setDefaultTimeout(30_000);
 isolateCodexHome();
@@ -28,6 +28,12 @@ afterEach(() => {
 
 const other = { eventName: "sessionStart", command: "echo mine", enabled: true, trustStatus: "trusted" };
 const promptHook = { eventName: "userPromptSubmit", command: '"/opt/tmb/bin/tmb" hook --host codex --shared user-prompt-submit', enabled: true, trustStatus: "trusted" };
+
+/** Whether Codex runs the session start hook, by what it says of it. */
+async function runsSessionStartHook(program: string, folder: string, timeoutMs?: number): Promise<boolean | null> {
+  const states = await tmbHookStates(program, folder, timeoutMs);
+  return states === null ? null : states.find(({ event }) => event === "SessionStart")!.runs;
+}
 
 describe.skipIf(process.platform === "win32")("whether Codex runs the session start hook", () => {
   test.each<[string, AppServer, boolean | null]>([
@@ -92,7 +98,59 @@ describe.skipIf(process.platform === "win32")("Codex's program", () => {
     expect(await adapter.hooksNotRun(project)).toBeNull();
     expect(starts()).toEqual([]);
     adapter.parts.userWide.config.put(["/opt/tmb/bin/tmb"]);
-    expect(await adapter.hooksNotRun(project)).toContain('Settings > Hooks > User config, choose "Trust all"');
+    expect(await adapter.hooksNotRun(project)).toBe(
+      `run \`'${path.join(dir, APP_PROGRAM)}'\` in the project folder, choose "Trust all and continue", then start a new session; an app restart is not needed.`,
+    );
+  });
+
+  test("is typed as codex when it is on PATH or nowhere, else as the app's quoted path", () => {
+    const [bin, apps] = [path.join(dir, "bin"), path.join(dir, "it's an app")];
+    expect(typedCommand(bin, [apps])).toBe("codex");
+    const program = path.join(apps, APP_PROGRAM);
+    writeCodex(program, []);
+    expect(typedCommand(bin, [apps])).toBe(`'${program.replace("'", `'\\''`)}'`);
+    writeCodex(path.join(bin, "codex"), []);
+    expect(typedCommand(bin, [apps])).toBe("codex");
+  });
+});
+
+describe.skipIf(process.platform === "win32")("what the user does once init wired Codex", () => {
+  /** The steps with a stand-in codex on PATH that answers as `server`. */
+  async function start(server: AppServer) {
+    process.env.PATH = `${path.join(dir, "bin")}${path.delimiter}/usr/bin:/bin`;
+    writeCodex(path.join(dir, "bin", "codex"), server);
+    const { ways, said } = await new CodexAdapter().startNow(dir);
+    expect(ways).toHaveLength(1);
+    return { way: ways[0]!, said };
+  }
+
+  test("with every hook trusted, also one turned off, is asked for no hook step", async () => {
+    const [first, ...rest] = tmbHooks("trusted");
+    const { way, said } = await start([{ ...first!, enabled: false }, ...rest]);
+    expect(way.steps).toEqual(["Run `codex` in this folder, or open the folder in the ChatGPT desktop app.", "Trust the folder, if it asks."]);
+    expect(said).toBe("Codex says that tmb's hooks are trusted.");
+  });
+
+  test.each<[string, AppServer, string]>([
+    ["all are untrusted", tmbHooks("untrusted"), "Codex says that these hooks of tmb's are not trusted: SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop, SessionEnd and Stop."],
+    ["one that is not the session start's changed", tmbHooks("trusted", { PreToolUse: "modified" }), "Codex says that these hooks of tmb's are not trusted: PreToolUse."],
+    ["Codex does not know hooks/list", "unknown-method", "Codex did not say whether tmb's hooks are trusted."],
+    ["Codex does not answer in time", "hangs", "Codex did not say whether tmb's hooks are trusted."],
+  ])("when %s, trusts them in the command line first", async (_, server, expected) => {
+    const { way, said } = await start(server);
+    expect(way.steps).toHaveLength(1);
+    expect(way.steps[0]).toStartWith('Run `codex` in this folder and choose "Trust all and continue"');
+    expect(way.highlightFirst).toBe(true);
+    expect(said).toBe(expected);
+  });
+
+  test("turns the session start hook on in /hooks when it is trusted and off, as Codex then asks nothing", async () => {
+    await start([sessionStartHook("trusted", false)]);
+    const adapter = new CodexAdapter();
+    adapter.parts.userWide.config.put(["/opt/tmb/bin/tmb"]);
+    const remedy = await adapter.hooksNotRun(dir);
+    expect(remedy).toContain("turn tmb's hooks on in `/hooks`");
+    expect(remedy).not.toContain("Trust all");
   });
 });
 

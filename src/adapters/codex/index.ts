@@ -5,15 +5,15 @@ import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
 import { type ActivityTarget, type ModelAdvice, type ProjectSkillHost, projectSubagentRoles, registerCommandPair, registerHostModels, registerSkillFile, releaseFromGit, type SessionReading, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, modelAdviceOf, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { ApiKeyRule, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
+import type { ApiKeyRule, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, HostStart, Leftover, MachineWiring, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf, rolloutOf } from "./activity.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, isSubagentMeta, sessionIdOfMeta, sessionStartInputOf } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
-import { runsSessionStartHook } from "./hooks-trust.ts";
-import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, START_WAYS, TRUST_HOOKS } from "./host.ts";
-import { appFolders, codexProgram } from "./program.ts";
+import { tmbHookStates } from "./hooks-trust.ts";
+import { API_KEY, API_RUN, CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, HOOK_TEXT_CAP_BYTES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, KEY_REFUSED, MODEL_FAMILY, MODEL_OFFERS, LISTENER_LEASE_MS, MARKERS, RELOAD_TOOLS, RESTART_HOST, SESSION_TEXT_BUDGET_BYTES, spawnNameOf, START_NOTES, startWaysOf, trustHooks, turnOnHooks } from "./host.ts";
+import { appFolders, codexProgram, typedCommand } from "./program.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { CodexRoleFiles, commandPair, interactiveCommand, roleCommand } from "./role-files.ts";
 import { CodexRunReader } from "./run-stream.ts";
@@ -129,14 +129,21 @@ export class CodexAdapter implements HostAdapter {
     return program === null ? { installed: false } : detectProgram(program);
   }
 
-  /** Asks Codex whether the user trusted tmb's session start hook, which the desktop app never asks them to. */
+  /** What the user types to open Codex's command line. */
+  private typedCommand(): string {
+    return typedCommand(process.env.PATH ?? "", this.parts.appFolders());
+  }
+
+  /** Asks Codex whether it runs tmb's session start hook, which it does once the user trusted it; the desktop app never asks them to. */
   async hooksNotRun(projectDir: string): Promise<string | null> {
     const { userWide, toolServer } = this.parts;
     // A server no config here starts comes from a Codex folder this process does not see, whose hooks Codex would not list.
     if (!userWide.config.registers() && !toolServer.registers(projectDir)) return null;
     const program = this.program();
     if (program === null) return null;
-    return (await runsSessionStartHook(program, projectDir)) === false ? TRUST_HOOKS : null;
+    const start = (await tmbHookStates(program, projectDir))?.find(({ event }) => event === "SessionStart");
+    if (start === undefined || start.runs) return null;
+    return (start.trusted ? turnOnHooks : trustHooks)(this.typedCommand());
   }
 
   sessionStartInput(meta: unknown, folder: string): string {
@@ -342,7 +349,16 @@ export class CodexAdapter implements HostAdapter {
     return this.parts.userWide.takeOut();
   }
 
-  readonly startWays = START_WAYS;
+  /** Asks Codex whether the user trusted all of tmb's hooks: until then its command line, which asks for that, comes first. */
+  async startNow(projectDir: string): Promise<HostStart> {
+    const program = this.program();
+    const states = program === null ? null : await tmbHookStates(program, projectDir);
+    const untrusted = states?.filter(({ trusted }) => !trusted).map(({ event }) => event);
+    const ways = startWaysOf(this.typedCommand(), untrusted?.length === 0);
+    if (untrusted === undefined) return { ways, said: "Codex did not say whether tmb's hooks are trusted." };
+    return { ways, said: untrusted.length === 0 ? "Codex says that tmb's hooks are trusted." : `Codex says that these hooks of tmb's are not trusted: ${listed(untrusted)}.` };
+  }
+
   readonly startNotes = START_NOTES;
 
   leftovers(projectDir: string): Leftover[] {

@@ -28,6 +28,7 @@ export const TMB_HOOKS = [
 
 type TmbHook = (typeof TMB_HOOKS)[number];
 export type HookName = TmbHook["name"];
+export type HookEvent = TmbHook["hookEvent"];
 
 /** The words a Codex hook line puts between `hook` and the hook's name, so `tmb hook` answers as Codex. */
 const HOST_WORDS = ["--host", HOST_ID] as const;

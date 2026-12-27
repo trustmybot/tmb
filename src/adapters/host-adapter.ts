@@ -12,7 +12,17 @@ export type HostFileConflict = { readonly file: string; readonly shipped: boolea
 export type Leftover = { readonly problem: string; readonly fix: string; readonly host?: string };
 
 /** One way to start the host in the project: its steps until the planner can read its prompt, with each command to run in backticks. `name` tells it from the host's other ways; null when it is the only one. */
-export type StartWay = { readonly name: string | null; readonly steps: readonly string[] };
+export type StartWay = {
+  readonly name: string | null;
+  readonly steps: readonly string[];
+  /** The first step stands out, as nothing works before it. */
+  readonly highlightFirst?: boolean;
+  /** Where the first message may be sent, when not only where the steps end, in words that follow "Send it, ". */
+  readonly greetWhere?: string;
+};
+
+/** How to start the host in the project as it stands now, and the log's line on what the host answered when asked. */
+export type HostStart = { readonly ways: readonly StartWay[]; readonly said: string };
 
 /** What the host can do, so the engine can fall back or refuse where it cannot. */
 export type HostLimits = {
@@ -331,6 +341,11 @@ export interface HostAdapter {
    * Absent when running the host's command in the folder is all.
    */
   readonly startWays?: readonly StartWay[];
+  /**
+   * The same for a host whose steps depend on what the user did already, such as trust tmb's hooks: init asks it once the
+   * project is wired, and shows its ways in place of `startWays`. It takes a few seconds at most. Never throws.
+   */
+  startNow?(projectDir: string): Promise<HostStart>;
   /** What init's log adds to those steps, one line each, such as when they are needed again. */
   readonly startNotes?: readonly string[];
   /**

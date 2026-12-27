@@ -1,16 +1,17 @@
-// Whether Codex runs tmb's session start hook, asked of Codex itself: `codex app-server` speaks JSON-RPC over
+// Whether Codex trusts and runs tmb's hooks, asked of Codex itself: `codex app-server` speaks JSON-RPC over
 // stdio, one message a line, and its `hooks/list` gives each hook a session in a folder has, with the user's
 // trust in it (codex-cli 0.180.0, `codex app-server generate-json-schema`, v2/HooksListResponse.json).
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { version, withoutHandOverVariables } from "../../engine/index.ts";
 import { isObject, type JsonObject, programCall } from "../common/index.ts";
-import { isSharedHookCommand, isTmbHookCommand } from "./hooks-json.ts";
+import { type HookEvent, isSharedHookCommand, isTmbHookCommand, TMB_HOOKS } from "./hooks-json.ts";
 
 /** How long Codex may take to list its hooks, its start included; it took 0.4 s on codex-cli 0.180.0. */
 export const HOOKS_LIST_TIMEOUT_MS = 3_000;
 
-const SESSION_START_EVENT = "sessionStart";
+/** An event as `hooks/list` spells it: `sessionStart` for SessionStart. */
+const listedEvent = (event: HookEvent) => `${event[0]!.toLowerCase()}${event.slice(1)}`;
 /** The trust with which Codex runs a hook: the user's own, or that of whoever manages the machine. */
 const RUNS_WITH: readonly unknown[] = ["trusted", "managed"];
 const INITIALIZE_ID = 1;
@@ -80,15 +81,21 @@ function listHooks(program: string, folder: string, timeoutMs: number): Promise<
   });
 }
 
+/** One of tmb's hooks as Codex holds it: whether the user trusts it as it is now, and whether Codex runs it, which it does not when it is turned off. */
+export type HookState = { readonly event: HookEvent; readonly trusted: boolean; readonly runs: boolean };
+
 /**
- * Whether Codex, run as `program`, runs tmb's session start hook for a session in `folder`: false when that hook is not
- * trusted, changed since it was, disabled or not listed; null when Codex does not say. Never throws.
+ * Each hook tmb wires, as Codex, run as `program`, holds it for a session in `folder`: one that Codex does not list is
+ * neither trusted nor run; null when Codex does not say. Never throws.
  */
-export async function runsSessionStartHook(program: string, folder: string, timeoutMs: number = HOOKS_LIST_TIMEOUT_MS): Promise<boolean | null> {
+export async function tmbHookStates(program: string, folder: string, timeoutMs: number = HOOKS_LIST_TIMEOUT_MS): Promise<HookState[] | null> {
   const hooks = await listHooks(program, folder, timeoutMs);
   if (hooks === null) return null;
-  const listed = hooks.filter(({ eventName, command }) => eventName === SESSION_START_EVENT && isTmbHookCommand(command, "session-start"));
-  // The shared hook stays silent where the project's own files wire tmb's hooks too, so theirs then decide.
-  const own = listed.filter(({ command }) => !isSharedHookCommand(command));
-  return (own.length > 0 ? own : listed).some(({ enabled, trustStatus }) => enabled === true && RUNS_WITH.includes(trustStatus));
+  return TMB_HOOKS.map(({ hookEvent, name }) => {
+    const listed = hooks.filter(({ eventName, command }) => eventName === listedEvent(hookEvent) && isTmbHookCommand(command, name));
+    // The shared hook stays silent where the project's own files wire tmb's hooks too, so theirs then decide.
+    const own = listed.filter(({ command }) => !isSharedHookCommand(command));
+    const trusted = (own.length > 0 ? own : listed).filter(({ trustStatus }) => RUNS_WITH.includes(trustStatus));
+    return { event: hookEvent, trusted: trusted.length > 0, runs: trusted.some(({ enabled }) => enabled === true) };
+  });
 }

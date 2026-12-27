@@ -1,11 +1,15 @@
 // What `tmb init` shows, what its log keeps, and which failures it goes on after.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { styleText } from "node:util";
+import { CodexAdapter } from "../../../../../src/adapters/codex/index.ts";
 import type { HostAdapter } from "../../../../../src/adapters/index.ts";
 import { writeSettings } from "../../../../lib/config.ts";
 import { initLog, initProblems, startOf } from "../../../../lib/init-log.ts";
 import { git } from "../../../../lib/git.ts";
+import { type AppServer, tmbHooks, writeCodex } from "../../../adapters/codex/app-server-fixtures.ts";
 import { A, B, fakeHost, init, project, screen, settings, setUpEachTest } from "../../setup-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -27,17 +31,67 @@ describe("init's screen", () => {
     expect(screen).toEqual(lines);
   });
 
-  test("for Codex gives the command line and the desktop app, within 15 lines with something left", async () => {
-    await init({ adapters: [{ ...startsAs("codex"), leftovers: () => [{ problem: "the sandbox.", fix: "widen it." }] }] });
-    expect(screen.length).toBeLessThanOrEqual(15);
-    expect(screen.filter((line) => line.endsWith("Send `@bro`."))).toHaveLength(2);
-    const said = screen.join("\n");
-    expect(said).toContain("Command line:");
-    expect(said).toContain('Settings > Hooks > User config and choose "Trust all"');
-    expect(said).toContain("Some things are left; bro settles them with the user at the first session.");
-    // No detail on the screen; the log has it.
-    expect(said).not.toContain("the sandbox.");
-    expect(initLog(project)).toContain("- the sandbox. Fix: widen it.");
+  describe.skipIf(process.platform === "win32")("for Codex", () => {
+    const savedPath = process.env.PATH;
+    let bin: string;
+    beforeEach(() => void (bin = mkdtempSync(path.join(tmpdir(), "tmb-init-codex-"))));
+    afterEach(() => {
+      process.env.PATH = savedPath;
+      rmSync(bin, { recursive: true, force: true });
+    });
+    /** Codex with something left, whose program on PATH answers as `server`. */
+    const codex = (server: AppServer): HostAdapter => {
+      writeCodex(path.join(bin, "codex"), server);
+      process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+      const shipped = new CodexAdapter();
+      return { ...startsAs("codex"), startNow: (dir) => shipped.startNow(dir), leftovers: () => [{ problem: "the sandbox.", fix: "widen it." }] };
+    };
+    const LEFT = ["", "Some things are left; bro settles them with the user at the first session.", "Log: .tmb/init.log"];
+
+    test.each<[string, AppServer, string]>([
+      ["untrusted hooks", tmbHooks("untrusted"), "Codex says that these hooks of tmb's are not trusted: SessionStart, "],
+      ["no answer", "fails", "Codex did not say whether tmb's hooks are trusted."],
+    ])("with %s starts with trusting them in the command line", async (_, server, logged) => {
+      await init({ adapters: [codex(server)] });
+      expect(screen).toEqual([
+        "tmb is set up for Codex.",
+        "",
+        "Start here",
+        '  1. Run `codex` in this folder and choose "Trust all and continue" for the hooks: needed once, before you use the desktop app.',
+        "  2. Send `@bro`, there or in a new session of the ChatGPT desktop app.",
+        ...LEFT,
+      ]);
+      expect(initLog(project)).toContain(logged);
+      // No detail on the screen; the log has it.
+      expect(initLog(project)).toContain("- the sandbox. Fix: widen it.");
+    });
+
+    test("with trusted hooks asks for no hook step", async () => {
+      await init({ adapters: [codex(tmbHooks("trusted"))] });
+      expect(screen).toEqual([
+        "tmb is set up for Codex.",
+        "",
+        "Start here",
+        "  1. Run `codex` in this folder, or open the folder in the ChatGPT desktop app.",
+        "  2. Trust the folder, if it asks.",
+        "  3. Send `@bro`.",
+        ...LEFT,
+      ]);
+      expect(initLog(project)).toContain("Codex says that tmb's hooks are trusted.");
+    });
+
+    test("highlights the whole trust step on a terminal, and no other line's words", async () => {
+      await init({ adapters: [codex(tmbHooks("untrusted"))], colour: true });
+      const step = screen.find((line) => line.includes("Trust all and continue"))!;
+      expect(step).toStartWith(styleText(["bold", "green"], "  1. Run ", { validateStream: false }));
+      expect(screen.find((line) => line.includes("@bro"))).toStartWith("  2. Send `");
+    });
+  });
+
+  test("a host that fails to tell how to start it is still set up, with its command to run", async () => {
+    await init({ adapters: [{ ...A, startNow: async () => { throw new Error("no answer"); } }] });
+    expect(screen).toContain("  1. Run `host-a` in this folder.");
+    expect(initProblems(project)).toHaveLength(1);
   });
 
   test("with several hosts has a block for each host set up, also one an earlier init wired, and says one is enough", async () => {

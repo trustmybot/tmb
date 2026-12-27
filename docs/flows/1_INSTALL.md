@@ -139,7 +139,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 
 - **Example 1.** Init leaves the base branch and the checks empty. Its log says so and how they get filled ([2_ONBOARD.md](2_ONBOARD.md)).
-- **Example 2.** Only Codex is installed. Init sets it up and shows the trust steps, for the command line and for the desktop app. The planner settles the sandbox folders.
+- **Example 2.** Only Codex is installed. Init sets it up and asks Codex whether tmb's hooks are trusted. They are not yet, so its first step is to trust them in Codex's command line, before the desktop app is used. The planner settles the sandbox folders.
 - **Example 3.** Init installs git's pre-push hook; session start does not. A repo marked exempt gets none, and a hook that is another tool's is kept ([3_GIT.md](3_GIT.md)).
 - **Example 4.** A tmb file you edited is in the way. Init keeps it, writes everything else and names it in `.tmb/init-conflicts.log` with how to settle it, then exits 1. It names that file; the planner reads it and asks you. The session start names the file too, while the log holds it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 - **Example 5.** `git worktree add ../wt` beside a set-up repo. Every command in `../wt` uses the repo's record, code graph and settings, and `init` there says so and writes nothing ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).

@@ -59,7 +59,7 @@ No stable release is out yet. Until v1.0.0, install the dev channel from [tmb-re
 Run `tmb-dev init` in your project. It sets up every installed supported host. To select just one, pass `--host` with its ID. Follow the [first-session steps](docs/architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) it shows for your host, ending with `@bro`.
 
 - **Claude Code** — Run `claude` and trust the project when prompted.
-- **Codex** — Run `codex`, trust the folder, then trust all hooks. In the ChatGPT desktop app, open the folder, trust it, then open Settings > Hooks > User config, choose "Trust all" and start a new session: the app does not ask for the hooks.
+- **Codex** — Run `codex`, trust the folder, then choose "Trust all and continue" for the hooks. Do this once, before you use the ChatGPT desktop app, which does not ask for the hooks; `tmb init` shows the command when you have the app alone. Then work in either.
 - **Antigravity** — Run `agy`, or open the folder in the app, and trust it when prompted. The planner offers the rule that lets it call tmb's tools without a question each time.
 
 See [the release channels](https://github.com/trustmybot/tmb-releases#channels) and [setup, updates and removal](docs/reference/README.md).

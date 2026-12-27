@@ -66,11 +66,11 @@ describe.skipIf(process.platform === "win32")("tmb mcp where Codex may not run t
     return { isError: isError === true, text: content[0]!.text };
   };
 
-  test.each<[string, AppServer]>([
-    ["untrusted", UNTRUSTED],
-    ["changed", [sessionStartHook("modified")]],
-    ["disabled", [sessionStartHook("trusted", false)]],
-  ])("with the hook %s, names session_start, which gives the planner its prompt and state in the call's session", async (_, server) => {
+  test.each<[string, AppServer, string]>([
+    ["untrusted", UNTRUSTED, 'choose "Trust all and continue"'],
+    ["changed", [sessionStartHook("modified")], 'choose "Trust all and continue"'],
+    ["disabled", [sessionStartHook("trusted", false)], "turn tmb's hooks on in `/hooks`"],
+  ])("with the hook %s, names session_start, which gives the planner its prompt and state in the call's session", async (_, server, step) => {
     const { starts } = writeCodex(path.join(bin, "codex"), server);
     record.store.createIssue({ kind: "human" }, { title: "Waiting for a planner" });
     const client = await connect(envWith());
@@ -84,8 +84,7 @@ describe.skipIf(process.platform === "win32")("tmb mcp where Codex may not run t
     expect(isError).toBe(false);
     const [first, ...rest] = text.split("\n\n");
     expect(first).toStartWith("Tell the user in your first answer: Codex is not running tmb's hooks");
-    expect(first).toContain("Settings > Hooks > User config");
-    expect(first).toContain("start `codex` in the project folder");
+    expect(first).toContain(`run \`codex\` in the project folder, ${step}, then start a new session; an app restart is not needed.`);
     expect(rest.join("\n\n")).toContain(PLANNER);
     expect(text).toContain("## Open work in the record");
     expect(record.store.sessionOf("codex", "thread-1")).toMatchObject({ role: "planner", endedAt: null });

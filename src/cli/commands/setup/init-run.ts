@@ -145,7 +145,8 @@ export class InitRun extends SetupRun {
     await this.attempt("look for the language tools the repo misses", () => this.nameMissingTools(init.building), undefined);
     const left = new Map<HostAdapter, readonly Leftover[]>();
     for (const { adapter } of init.ready) left.set(adapter, await this.attempt(`tell what ${adapter.name} still needs`, () => adapter.leftovers?.(this.projectDir) ?? [], []));
-    for (const host of init.hosts) this.sayReady(host, left.get(host.adapter) ?? []);
+    const ready = await this.withWays(init.ready);
+    for (const host of init.hosts) this.sayReady(ready.find(({ adapter }) => adapter === host.adapter) ?? host, left.get(host.adapter) ?? []);
     // tmb has no settings command: the Human asks the planner, or edits the config file.
     const config = this.code(CONFIG_FILE);
     const empty = emptySettings(this.storedSettings() ?? NO_SETTINGS).map((name) => name.replace("_", " "));
@@ -170,7 +171,7 @@ export class InitRun extends SetupRun {
     const anyLeft = this.somethingLeft || this.problems.length > 0 || init.conflicts.length > 0 || [...left.values()].some((leftovers) => leftovers.length > 0);
     // The notice opens with a blank line of its own.
     const last = notice.length > 0 ? [...notice, "", log] : [log];
-    for (const line of [...readyLines(init.ready, this.colour), "", ...(anyLeft ? [leftLine(init.conflicts.length > 0)] : []), ...(anyLeft || notice.length === 0 ? last : last.slice(1))]) this.screen(line);
+    for (const line of [...readyLines(ready, this.colour), "", ...(anyLeft ? [leftLine(init.conflicts.length > 0)] : []), ...(anyLeft || notice.length === 0 ? last : last.slice(1))]) this.screen(line);
     return { conflicts: init.conflicts };
   }
 
@@ -714,6 +715,17 @@ export class InitRun extends SetupRun {
     }
     // The commit is a convenience: without it init goes on, and its line below says the user makes the first commit.
     this.out(`This folder was empty, so tmb ran git init in it: it is a project of one repo. The empty first commit failed (${withoutKeys(gitFailure(commit))}), so the user makes the first commit.`);
+  }
+
+  /** `hosts`, each that tells how to start it as the project stands now with those ways; what it answered goes to the log. */
+  private async withWays(hosts: readonly ReadyHost[]): Promise<ReadyHost[]> {
+    const asked: ReadyHost[] = [];
+    for (const host of hosts) {
+      const start = await this.attempt(`tell how to start ${host.adapter.name}`, () => host.adapter.startNow?.(this.projectDir), undefined);
+      if (start !== undefined) this.out(start.said);
+      asked.push(start === undefined ? host : { ...host, ways: start.ways });
+    }
+    return asked;
   }
 
   /** The log's lines on a host this run wired: how to start it, when those steps are needed again, and what the planner settles after. */

@@ -5,21 +5,27 @@ import type { HostRole } from "../../../engine/index.ts";
 import { Paint } from "../../program/index.ts";
 import { listed } from "./lines.ts";
 
-/** A host set up in the project, with the role of its main agent. */
-export type ReadyHost = { readonly adapter: HostAdapter; readonly role: HostRole };
+/** A host set up in the project, with the role of its main agent, and the ways to start it when the host was asked for them. */
+export type ReadyHost = { readonly adapter: HostAdapter; readonly role: HostRole; readonly ways?: readonly StartWay[] };
 
-const GREETING = "Send `@bro`.";
+/** The planner's first message, and where to send it when a way says so. */
+const greeting = (where?: string) => `Send \`@bro\`${where === undefined ? "" : `, ${where}`}.`;
 
-/** The host's ways to start, each ending with the planner's greeting; another role starts as itself. */
-function waysOf({ adapter, role }: ReadyHost): StartWay[] {
-  const ways = adapter.startWays ?? [{ name: null, steps: [`Run \`${adapter.command}\` in this folder.`] }];
-  return ways.map(({ name, steps }) => ({ name, steps: role === "planner" ? [...steps, GREETING] : steps }));
+type Line = { readonly text: string; readonly highlighted: boolean };
+
+/** The numbered steps of each way to start a host, each way ending with the planner's greeting; another role starts as itself. */
+function stepLines({ adapter, role, ways }: ReadyHost): Line[] {
+  const plain = (text: string): Line => ({ text, highlighted: false });
+  const lines = (ways ?? adapter.startWays ?? [{ name: null, steps: [`Run \`${adapter.command}\` in this folder.`] }]).flatMap(({ name, steps, highlightFirst, greetWhere }: StartWay) => [
+    ...(name === null ? [] : [plain(`  ${name}:`)]),
+    ...[...steps, ...(role === "planner" ? [greeting(greetWhere)] : [])].map((step, at) => ({ text: `  ${at + 1}. ${step}`, highlighted: at === 0 && highlightFirst === true })),
+  ]);
+  return role === "planner" ? lines : [...lines, plain(`  It starts as the ${role}.`)];
 }
 
-/** The numbered steps of each way to start a host, plain; a way with a name is under it. */
+/** The steps to start a host, plain; a way with a name is under it. */
 export function startLines(host: ReadyHost): string[] {
-  const lines = waysOf(host).flatMap(({ name, steps }) => [...(name === null ? [] : [`  ${name}:`]), ...steps.map((step, at) => `  ${at + 1}. ${step}`)]);
-  return host.role === "planner" ? lines : [...lines, `  It starts as the ${host.role}.`];
+  return stepLines(host).map(({ text }) => text);
 }
 
 /** The first part of the screen: the hosts tmb is set up for, and how to start each. */
@@ -27,13 +33,14 @@ export function readyLines(hosts: readonly ReadyHost[], colour: boolean): string
   const paint = new Paint(colour);
   const several = hosts.length > 1;
   const lines = [`tmb is set up for ${listed(hosts.map(({ adapter }) => adapter.name))}.`, "", `${paint.heading("Start here")}${several ? ": one of these is enough" : ""}`];
-  for (const host of hosts) lines.push(...(several ? [paint.heading(host.adapter.name)] : []), ...startLines(host).map((line) => paintCommands(line, paint)));
+  for (const host of hosts) lines.push(...(several ? [paint.heading(host.adapter.name)] : []), ...stepLines(host).map((line) => paintLine(line, paint)));
   return lines;
 }
 
-/** What is in backticks is a command to run or text to send: it stands out on a terminal. */
-function paintCommands(line: string, paint: Paint): string {
-  return line.replace(/`([^`]+)`/g, (_, command: string) => `\`${paint.command(command)}\``);
+/** What is in backticks is a command to run or text to send: it stands out on a terminal, and so does the whole of a highlighted line. */
+function paintLine({ text, highlighted }: Line, paint: Paint): string {
+  const parts = text.split(/`([^`]+)`/);
+  return parts.map((part, at) => (at % 2 === 1 ? `\`${paint.command(part)}\`` : highlighted && part !== "" ? paint.heading(part) : part)).join("");
 }
 
 /** The one line on what is left, with no detail but the reason of an exit status that is not 0. */

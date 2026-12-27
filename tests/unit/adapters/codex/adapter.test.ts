@@ -123,13 +123,6 @@ describe("what is left to the Human, and what Codex can do", () => {
   /** The fix of the one thing Codex still needs. */
   const fix = (project: string = dir) => adapter.leftovers(project)[0]?.fix;
 
-  test("starts in two ways, each with the hooks' trust, which the desktop app does not ask for", () => {
-    expect(adapter.startWays.map(({ name }) => name)).toEqual(["Command line", "ChatGPT desktop app"]);
-    const [cli, app] = adapter.startWays;
-    expect(cli!.steps.join(" ")).toContain("trust all hooks, when it asks");
-    expect(app!.steps.join(" ")).toContain('Open Settings > Hooks > User config and choose "Trust all", as the app does not ask, then start a new session');
-  });
-
   test("the sandbox step names the objects, refs, logs and worktrees folders under the git common dir, and why", () => {
     expect(spawnSync("git", ["init", "-q", dir]).status).toBe(0);
     const [left, ...others] = adapter.leftovers(dir);
