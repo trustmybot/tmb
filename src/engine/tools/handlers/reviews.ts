@@ -102,12 +102,13 @@ export class FeatureReviewService {
       const feature = this.requireOpenFeature(name, `it takes no review, so ${REVIEW_NOT_OPENED.notDone}`);
       const dir = featureDir(store, projectDir, feature);
       const tip = featureTip(dir, feature);
-      panelChangeOf(store, this.baseRule, projectDir, actor, feature, tip, asked);
-      return { feature, dir, tip };
+      const ends = panelChangeOf(store, this.baseRule, projectDir, actor, feature, tip, asked) === null;
+      // A panel the call ends has no say in the review it opens.
+      return { feature: ends ? { ...feature, panel: null } : feature, dir, tip };
     };
     const checked = () => {
       const { feature, dir, tip } = read();
-      // A panel goes on at its own commit, against the base that commit holds, wherever the base went since.
+      // A panel goes on at its own commit, against the base it opened against, wherever the base went since.
       if (review === PANEL_REVIEW && panelAt(feature, tip) !== null) return { feature, dir, tip, base: heldBaseOf(store, dir, feature, tip, REVIEW_NOT_OPENED.notDone) };
       refuseReviewWithOpenTasks(store, feature, REVIEW_NOT_OPENED.notDone, "opens the review again");
       requireTipTmbMade(store, dir, feature, tip, REVIEW_NOT_OPENED);
@@ -133,16 +134,18 @@ export class FeatureReviewService {
   brief(input: unknown, blockedBy?: string): FeatureBrief {
     const { store, actor } = this;
     const { feature, ...asked } = validateInput<{ feature: string } & PanelRequest>("feature_brief", featureBriefSchema, input);
-    const named = this.requireFeature(feature);
+    const recorded = this.requireFeature(feature);
+    const featureRepo = featureDir(store, this.context.projectDir, recorded);
+    const change = panelChangeOf(store, this.baseRule, this.context.projectDir, actor, recorded, featureTip(featureRepo, recorded), asked, blockedBy ?? (takesReview(recorded) ? undefined : `it is ${recorded.state}, so it takes no review`));
+    // The brief goes by the panel as this call leaves it, whose base is its own.
+    const named = change === undefined ? recorded : { ...recorded, panel: change };
     // The hosts of a panel review do not see each other's work, so a reviewer sees its own host's question alone.
     const asker = actor.kind === "agent" && actor.role === "reviewer" ? actor.host : undefined;
     const facts = featureBriefOf(store, this.context.projectDir, named);
-    const featureRepo = featureDir(store, this.context.projectDir, named);
     const docsOnly = docsOnlyAt(store, featureRepo, named, facts.tip) ? { docsOnly: true as const, docsOnlyMeans: DOCS_ONLY_MEANS } : {};
     const issueIds = store.listFeatureTasks(named.id).filter(({ state }) => state !== ABANDONED).map(({ issueId }) => issueId);
     const lacksBase = facts.base !== null && !facts.holdsBase && takesReview(named) ? this.lacksBaseOf(featureRepo, named, facts.tip) : {};
     const brief = { ...facts, ...lacksBase, ...docsOnly, ...this.tookOf(named, facts.tip), ...openEditsEntry(store, issueIds), ...briefQuestion(store, { featureId: named.id }, this.context.tmbCommand, asker) };
-    const change = panelChangeOf(store, this.baseRule, this.context.projectDir, actor, named, brief.tip, asked, blockedBy ?? (takesReview(named) ? undefined : `it is ${named.state}, so it takes no review`));
     const testsOf = (strategy: AskedReview) => reviewTestsAt(store, featureRepo, named, strategy, brief.tip, brief.mergeBase);
     // A reviewer opens nothing, so what it asks for counts for no tests: its brief goes by the recorded strategy.
     const strategy = asked.review !== undefined && opensReviews(actor) ? stricterReview(asked.review, brief.review.value) : brief.review.value;
@@ -153,7 +156,7 @@ export class FeatureReviewService {
     if (change !== undefined) store.updateFeature(actor, named.id, { panel: change });
     const found = change === undefined ? named : store.getFeature(named.id)!;
     // The panel ended, so its reviewers' folders have done their work; the branch's ordinary review opens its own below.
-    if (named.panel !== null && found.panel === null) removeReviewWorktree(store, this.context.projectDir, found);
+    if (recorded.panel !== null && found.panel === null) removeReviewWorktree(store, this.context.projectDir, found);
     const panel = takesReview(found) ? panelAt(found, brief.tip) : null;
     if (blockedBy !== undefined) {
       const dir = featureDir(store, this.context.projectDir, found);
@@ -278,7 +281,7 @@ export class FeatureReviewService {
       const reviewWorktree = reviewWorktreePath(this.context.projectDir, feature, part === null ? undefined : actor.host);
       if (existsSync(reviewWorktree)) requireUntouchedReview(reviewWorktree, tip, this.context.hostOwnFiles?.(reviewWorktree));
       requireTipTmbMade(store, dir, feature, tip);
-      // A ruling is on the panel's own commit, against the base that commit holds, wherever the base went since; the commit the suite compared with stays.
+      // A ruling is on the panel's own commit, against the base it opened against, wherever the base went since; the commit the suite compared with stays.
       const heldBase = (): string => before?.base ?? heldBaseOf(store, dir, feature, tip, "the verdict was not recorded");
       const base = part !== null ? null : ruling ? heldBase() : this.baseRule.require(dir, feature, tip, "the verdict was not recorded");
       if (!ruling) refuseReviewerWhoWrote(store, actor, feature);

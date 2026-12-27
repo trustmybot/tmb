@@ -4,7 +4,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
-import { type Feature, type Review, type Store, featureDependencies } from "../../record/index.ts";
+import { type Feature, type Review, type Store, featureDependencies, panelAt } from "../../record/index.ts";
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
 import { isProseOrImage, issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { ABANDONED, APPROVED, docOf, DONE, FEATURE_OPEN, type OperationContext, PR_OPEN, REVIEW_STRATEGIES } from "./common.ts";
@@ -122,19 +122,24 @@ export function baseOf(store: Store, dir: string, feature: Feature): string {
 
 /**
  * Where the branch leaves its base branch (baseOf), so a commit made on the local base branch and
- * never pushed is part of the diff the reviewer sees; the commit it was cut at when that cannot be read.
+ * never pushed is part of the diff the reviewer sees. When that cannot be read, the base a panel at `tip` opened against, else the commit it was cut at.
  */
 export function mergeBaseOf(store: Store, dir: string, feature: Feature, tip: string): string {
   try {
     return heldBaseOf(store, dir, feature, tip, "its merge base is not known");
   } catch {
-    return feature.baseCommit;
+    return panelAt(feature, tip)?.base ?? feature.baseCommit;
   }
 }
 
-/** The commit of its base branch that `tip` holds, wherever the base went since. `doing` names what was refused. A base git cannot read refuses with why. */
+/**
+ * The commit of its base branch that `tip` is judged against: the one a panel at `tip` opened against, else the one `tip`
+ * holds. A merge of the branch into its base moves what the two share to a commit of the branch itself, so a panel keeps its own.
+ * `doing` names what was refused. A base git cannot read refuses with why, with a panel too.
+ */
 export function heldBaseOf(store: Store, dir: string, feature: Feature, tip: string, doing: string): string {
-  return commitSharedWith(dir, feature, baseOf(store, dir, feature), tip, doing);
+  const base = baseOf(store, dir, feature);
+  return panelAt(feature, tip)?.base ?? commitSharedWith(dir, feature, base, tip, doing);
 }
 
 /** The commit that `tip` shares with `base`, a commit of the feature's base branch, refusing with why when git finds none. `doing` names what was refused. */
