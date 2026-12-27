@@ -232,7 +232,13 @@ describe("opening a review", () => {
     for (const review of REVIEWS) expect((await asyncRefusal(() => open(review))).message).toContain(`the last tip tmb made is ${made}`);
     git(project, "update-ref", `refs/heads/${FEATURE}`, made);
     commitFile(project, "moved.txt");
-    for (const review of REVIEWS) expect((await asyncRefusal(() => open(review))).message).toContain("does not hold the tip of its base branch");
+    for (const review of REVIEWS) {
+      const { message } = await asyncRefusal(() => open(review));
+      expect(message).toContain("does not hold the tip of its base branch");
+      // The project has no remote.
+      expect(message).toContain(`Merge the local base branch main into ${FEATURE}, then the branch is reviewed at its new tip`);
+      expect(message).not.toMatch(/fetch|push|pull request/u);
+    }
     expect(runs()).toBe(0);
   });
 

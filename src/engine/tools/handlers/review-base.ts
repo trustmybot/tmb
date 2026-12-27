@@ -17,7 +17,10 @@ export type BaseStanding =
   | { base: string; lacks: true; holds: true; heldBase: string; why: string }
   | { base: string; lacks: true; holds: false; known: boolean; why: string };
 
-/** The rule for one call of a tool, which asks GitHub at most once about a branch, and only when a tip lacks its base's. */
+/**
+ * The rule for one call of a tool, which asks GitHub at most once about a branch, and only when a tip lacks its base's.
+ * With no origin its texts name no fetch, push or pull request, which cannot be done there (trustmybot/tmb#1202).
+ */
 export class ReviewBaseRule {
   private readonly queues = new Map<string, MergeQueueRead>();
 
@@ -48,9 +51,12 @@ export class ReviewBaseRule {
     if (!standing.lacks) return standing.base;
     if (standing.holds) return standing.heldBase;
     const { name, baseBranch } = feature;
+    const merge = hasOrigin(dir)
+      ? `Merge ${baseBranch} into ${name}${holdsPush(this.store, feature) ? ", and push it only once a pass or a waiver covers the new tip" : " and push it"}`
+      : `Merge the local base branch ${baseBranch} into ${name}`;
     throw new HandlerError(
       "refused",
-      `the feature branch ${name} at ${tip} does not hold the tip of its base branch ${baseBranch} (${standing.base}), so ${doing}. Merge ${baseBranch} into ${name}${holdsPush(this.store, feature) ? ", and push it only once a pass or a waiver covers the new tip" : " and push it"}, then the branch is reviewed at its new tip${standing.why === "" ? "" : `. ${standing.why}`}`,
+      `the feature branch ${name} at ${tip} does not hold the tip of its base branch ${baseBranch} (${standing.base}), so ${doing}. ${merge}, then the branch is reviewed at its new tip${standing.why === "" ? "" : `. ${standing.why}`}`,
     );
   }
 
@@ -60,7 +66,10 @@ export class ReviewBaseRule {
       const standing = this.standingOf(dir, feature, tip);
       if (!standing.lacks || standing.holds) return null;
       const { name, baseBranch } = feature;
-      return { moved: true, why: `${tip} does not hold the tip of the base branch ${baseBranch} (${standing.base})${standing.known && standing.why !== "" ? `, and ${standing.why}` : ""}: fetch ${baseBranch}, merge it into ${name}, and open the pull request only once the new tip is reviewed` };
+      const steps = hasOrigin(dir)
+        ? `fetch ${baseBranch}, merge it into ${name}, and open the pull request only once the new tip is reviewed`
+        : `merge the local base branch ${baseBranch} into ${name}, and review the new tip`;
+      return { moved: true, why: `${tip} does not hold the tip of the base branch ${baseBranch} (${standing.base})${standing.known && standing.why !== "" ? `, and ${standing.why}` : ""}: ${steps}` };
     } catch (error) {
       if (error instanceof HandlerError) return { moved: false, why: error.message };
       throw error;

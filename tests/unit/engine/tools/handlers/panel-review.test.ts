@@ -703,7 +703,7 @@ describe("a panel, its base and the branch's open tasks", () => {
     commitFile(task.worktree, "b.txt");
     await taskClose(store, WORKER, allDone(store, task.id), context());
     moveBase();
-    expect(refusal(() => planner(ASK)).message).toMatch(/does not hold the tip of its base branch main .*, so no panel review of it opens\. Merge main/u);
+    expect(refusal(() => planner(ASK)).message).toMatch(/does not hold the tip of its base branch main .*, so no panel review of it opens\. Merge the local base branch main/u);
     expect(feature().panel).toBeNull();
   });
 
@@ -730,15 +730,15 @@ describe("a panel, its base and the branch's open tasks", () => {
       expect("baseMoved" in status()).toBe(false);
       moveBase();
       const moved = git(project, "rev-parse", "main");
-      expect(status()).toMatchObject({ starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): fetch main, merge it into feat/goal, and open the pull request only once the new tip is reviewed\\. Do so once you ruled`, "u")) });
+      expect(status()).toMatchObject({ starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): merge the local base branch main into feat/goal, and review the new tip\\. Do so once you ruled`, "u")) });
       await answer(B);
       expect(status().waitsFor).toBeNull();
       const ruled = tip();
       const result = await rule(verdict === "pass" ? {} : { blocking: ["it is wrong"] });
-      expect(result).toMatchObject({ covered: verdict === "pass", review: { verdict, commit: ruled }, localMerge: null, next: expect.stringContaining(`(${moved}): fetch main, merge it into ${FEATURE}, and open the pull request only once the new tip is reviewed`) });
+      expect(result).toMatchObject({ covered: verdict === "pass", review: { verdict, commit: ruled }, localMerge: null, next: expect.stringContaining(`(${moved}): merge the local base branch main into ${FEATURE}, and review the new tip`) });
       expect(result.review.findings.at(-1)!.text).toStartWith(`Panel review at ${ruled.slice(0, 12)} against main at ${judged.slice(0, 12)}: `);
       expect(feature().state).toBe("open");
-      expect(status()).toMatchObject({ settled: expect.stringContaining("ruling"), baseMoved: expect.stringMatching(/only once the new tip is reviewed$/u) });
+      expect(status()).toMatchObject({ settled: expect.stringContaining("ruling"), baseMoved: expect.stringMatching(/and review the new tip$/u) });
 
       mergeInto(project, path.join(scratch, "holder"), FEATURE);
       const merged = planner();

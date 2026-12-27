@@ -28,6 +28,15 @@ type AgentActor = Extract<Actor, { kind: "agent" }>;
 
 const waive = () => featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
 
+/** Gives the project a remote named origin that holds its main; returns the bare repository. */
+function addOrigin(): string {
+  const origin = path.join(scratch, "origin.git");
+  git(scratch, "init", "-q", "--bare", origin);
+  git(project, "remote", "add", "origin", origin);
+  git(project, "push", "-q", "origin", "refs/heads/main:refs/heads/main");
+  return origin;
+}
+
 /** Puts a commit on the feature branch outside any task, through a checkout of its own; returns it. */
 function outsideCommit(file = "outside.txt"): string {
   const holder = path.join(scratch, `holder-${file}`);
@@ -51,6 +60,7 @@ describe("no review while a task on the branch is open", () => {
     const goal = await featureWithWork();
     await passFeature(goal.tip);
     commitFile(project, "base.txt");
+    addOrigin();
     expect((await asyncRefusal(() => passFeature(goal.tip))).message).toContain("push it only once a pass or a waiver covers the new tip");
   });
 
@@ -69,7 +79,7 @@ describe("no review while a task on the branch is open", () => {
         return { ok: true, stdout: JSON.stringify([{ type: "merge_queue" }]) };
       },
     }));
-    expect(error.message).toContain(`Merge main into ${FEATURE}`);
+    expect(error.message).toContain(`Merge the local base branch main into ${FEATURE}`);
     expect(asked).toEqual([]);
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
   });
@@ -78,6 +88,7 @@ describe("no review while a task on the branch is open", () => {
     const goal = await featureWithWork();
     store.updateFeature(PLANNER, goal.featureId, { state: "pr_open" });
     commitFile(project, "base.txt");
+    addOrigin();
     expect((await asyncRefusal(() => passFeature(goal.tip))).message).toContain("push it only once a pass or a waiver covers the new tip");
   });
 
@@ -92,10 +103,7 @@ describe("no review while a task on the branch is open", () => {
 
 describe("a close holds its push once a commit of the round was covered", () => {
   test("the backup push goes before the first cover and after a reopen, and is held between them", async () => {
-    const origin = path.join(scratch, "origin.git");
-    git(scratch, "init", "-q", "--bare", origin);
-    git(project, "remote", "add", "origin", origin);
-    git(project, "push", "-q", "origin", "refs/heads/main:refs/heads/main");
+    const origin = addOrigin();
     const onOrigin = () => git(origin, "rev-parse", FEATURE);
     const land = async (file: string) => {
       const started = startTask([file], { feature: FEATURE });
@@ -136,7 +144,7 @@ describe("no review unless the tip holds the base", () => {
     const base = commitFile(project, "base.txt");
     const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(base);
-    expect(error.message).toContain("Merge main into feat/goal and push it");
+    expect(error.message).toContain("Merge the local base branch main into feat/goal");
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
   });
 
@@ -149,10 +157,7 @@ describe("no review unless the tip holds the base", () => {
 
   test("the fetched base on origin counts: a base commit only origin has refuses the review", async () => {
     const goal = await featureWithWork();
-    const origin = path.join(scratch, "origin.git");
-    git(scratch, "init", "-q", "--bare", origin);
-    git(project, "remote", "add", "origin", origin);
-    git(project, "push", "-q", "origin", "refs/heads/main:refs/heads/main");
+    const origin = addOrigin();
     const other = path.join(scratch, "other");
     git(scratch, "clone", "-q", "-b", "main", origin, other);
     git(other, "config", "user.name", "t");
@@ -163,6 +168,33 @@ describe("no review unless the tip holds the base", () => {
     const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(theirs);
     expect(error.message).toContain("Merge main into feat/goal and push it");
+  });
+});
+
+describe("the steps named on a tip behind its base", () => {
+  const REMOTE_STEPS = /fetch|push|pull request/u;
+
+  test("with no origin, a waiver and a refused verdict say to merge the local base and review the new tip", async () => {
+    const goal = await featureWithWork();
+    const base = commitFile(project, "base.txt");
+    const refused = `the feature branch ${FEATURE} at ${goal.tip} does not hold the tip of its base branch main (${base}), so the verdict was not recorded. Merge the local base branch main into ${FEATURE}, then the branch is reviewed at its new tip`;
+    expect((await asyncRefusal(() => passFeature(goal.tip))).message).toBe(refused);
+    const { next, localMerge } = await waive();
+    expect(next).toBe(`the repository has no remote, and ${FEATURE} is not approved yet: ${goal.tip} does not hold the tip of the base branch main (${base}): merge the local base branch main into ${FEATURE}, and review the new tip`);
+    expect(localMerge).toBeNull();
+    // The waiver covered a commit of the branch, which with an origin holds the push.
+    expect((await asyncRefusal(() => passFeature(goal.tip))).message).toBe(refused);
+    for (const text of [refused, next]) expect(text).not.toMatch(REMOTE_STEPS);
+  });
+
+  test("with an origin, they name the fetch, the push and the pull request", async () => {
+    const goal = await featureWithWork();
+    const base = commitFile(project, "base.txt");
+    addOrigin();
+    const refused = (push: string) => `the feature branch ${FEATURE} at ${goal.tip} does not hold the tip of its base branch main (${base}), so the verdict was not recorded. Merge main into ${FEATURE}${push}, then the branch is reviewed at its new tip`;
+    expect((await asyncRefusal(() => passFeature(goal.tip))).message).toStartWith(refused(" and push it"));
+    expect((await waive()).next).toBe(`the pull request waits: ${goal.tip} does not hold the tip of the base branch main (${base}): fetch main, merge it into ${FEATURE}, and open the pull request only once the new tip is reviewed`);
+    expect((await asyncRefusal(() => passFeature(goal.tip))).message).toStartWith(refused(", and push it only once a pass or a waiver covers the new tip"));
   });
 });
 
