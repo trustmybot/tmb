@@ -83,18 +83,21 @@ function totalOf(line: RolloutLine): { info: JsonObject; total: JsonObject } | n
   return { info, total: info.total_token_usage };
 }
 
-/** Codex's plans that are billed by use, so neither a flat subscription nor an API key: `PlanType` in codex-rs/protocol/src/account.rs. */
-const PLANS_BILLED_BY_USE: readonly string[] = ["self_serve_business_usage_based", "enterprise_cbp_usage_based"];
+/**
+ * Codex's plan words that prove no subscription: three plans billed by use, and `unknown`, its word for any plan it does not recognise.
+ * `PlanType` in codex-rs/protocol/src/account.rs lists them.
+ */
+const PLANS_NOT_SUBSCRIPTIONS: readonly string[] = ["self_serve_business_usage_based", "enterprise_cbp_usage_based", "hc_consumption", "unknown"];
 
 /**
- * How the thread whose own lines are `lines` is billed: by a subscription when a token count names a flat plan, by the API when the thread
- * used tokens on OpenAI's own provider under rate limits that name none. Null when they do not say, as when any names a plan billed by use.
+ * How the thread whose own lines are `lines` is billed: by a subscription when a token count names a plan, by the API when the thread
+ * used tokens on OpenAI's own provider under rate limits that name none. Null when they do not say, as when any names one of `PLANS_NOT_SUBSCRIPTIONS`.
  */
 function billingOfLines(lines: readonly RolloutLine[], provider: string | null): Billing | null {
   const counts = lines.filter(isTokenCount);
   const limits = counts.map(({ payload }) => payload.rate_limits).filter(isObject);
   const plans = limits.map(({ plan_type }) => text(plan_type)).filter((plan) => plan !== null);
-  if (plans.some((plan) => PLANS_BILLED_BY_USE.includes(plan))) return null;
+  if (plans.some((plan) => PLANS_NOT_SUBSCRIPTIONS.includes(plan))) return null;
   if (plans.length > 0) return "subscription";
   return provider === API_RUN.recordedProvider && limits.length > 0 && counts.some((line) => totalOf(line) !== null) ? "api" : null;
 }

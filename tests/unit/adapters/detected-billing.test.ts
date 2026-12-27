@@ -126,7 +126,7 @@ describe("on Codex", () => {
     expect(billingsAfter(codex, meta("My-Gateway"), turn, tokens(PLAN))).toEqual(["subscription", "subscription"]);
   });
 
-  test.each(["self_serve_business_usage_based", "enterprise_cbp_usage_based"])("the plan %p, billed by use, says nothing, and an answer stays", (plan_type) => {
+  test.each(["self_serve_business_usage_based", "enterprise_cbp_usage_based", "hc_consumption", "unknown"])("the plan %p, no proof of a subscription, says nothing, and an answer stays", (plan_type) => {
     expect(billingsAfter(codex, meta("openai"), turn, tokens({ plan_type }), tokens(NO_PLAN))).toEqual([null, null]);
     expect(readRollout(sessionFile(meta("openai"), turn, tokens(PLAN), tokens({ plan_type }))).billing).toBeNull();
     answer("api");
