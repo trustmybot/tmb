@@ -3,7 +3,8 @@
 // online, so this check only reports: GitHub refusing or unreachable is a note, a missing guard a
 // warning, never a failure, and it never changes GitHub's settings. It reads both branch
 // protection and the rulesets, since either can hold the guards. On a base with a merge queue it also
-// says which required check never reports there (trustmybot/tmb#1241).
+// says which required check never reports there (trustmybot/tmb#1241), and whether the repo's
+// auto-merge setting keeps `gh pr merge` from queueing.
 import { githubGuardsOf, type GithubGuards, type GithubRepo, githubRepoOf, MARK_CONTEXT, type MergeQueueGap, mergeQueueGapsOf, repoDirOf, type Settings, workingRepos } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
@@ -81,6 +82,11 @@ function queueFinding(label: string, repo: GithubRepo, base: string, gap: MergeQ
       return warn(
         `${base} has a merge queue and takes ${MARK_CONTEXT} from one app only, but tmb sets it on the pull request and GitHub Actions in the queue`,
         `${SETTINGS_PAGE(repo, base)}, set the source of ${MARK_CONTEXT} to any source; tmb never changes this setting`,
+      );
+    case "auto_merge_off":
+      return warn(
+        `${base} has a merge queue, but ${repo.owner}/${repo.name} does not allow auto-merge, so \`gh pr merge\` cannot queue a pull request there`,
+        `on GitHub, in ${repo.owner}/${repo.name}'s Settings > General > Pull Requests, turn on 'Allow auto-merge'; tmb never changes this setting`,
       );
   }
 }

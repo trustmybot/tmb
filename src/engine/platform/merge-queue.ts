@@ -19,7 +19,9 @@ export type MergeQueueGap =
   /** A job named as tmb's mark runs on `events` too, where it passes what nobody reviewed. */
   | { kind: "mark_runs_elsewhere"; file: string; events: string[] }
   /** The mark is taken from one app only, though tmb sets it on the pull request and GitHub Actions in the queue. */
-  | { kind: "mark_pinned" };
+  | { kind: "mark_pinned" }
+  /** The repo does not allow auto-merge, through which `gh pr merge` queues a pull request. */
+  | { kind: "auto_merge_off" };
 
 /** A job by the name its check reports. When not `isExact`, `name` is only how the check's name starts. */
 type Job = { name: string; isExact: boolean };
@@ -112,9 +114,12 @@ export function mergeQueueGapsOf(read: GithubGuardReader, dir: string, repo: Git
     addRequired(required, (Array.isArray(checks.contexts) ? checks.contexts : []).map((context) => ({ context })), "app_id");
     addRequired(required, checks.checks ?? [], "app_id");
   }, { value: undefined, when: /Branch not protected/i });
-  if (required.size === 0) return { gaps: [], unknown };
+  // GitHub leaves the setting out for an account without enough access, so only a plain false is a gap.
+  const isAutoMergeOff = ask("the repo's auto-merge setting", root, (body) => isObject(body) && body.allow_auto_merge === false) === true;
+  const repoGaps: MergeQueueGap[] = isAutoMergeOff ? [{ kind: "auto_merge_off" }] : [];
+  if (required.size === 0) return { gaps: repoGaps, unknown };
 
-  const pinned: MergeQueueGap[] = required.get(mark) === true ? [{ kind: "mark_pinned" }] : [];
+  const settingGaps: MergeQueueGap[] = required.get(mark) === true ? [...repoGaps, { kind: "mark_pinned" }] : repoGaps;
   const listed = ask(WORKFLOWS, `${root}/contents/${WORKFLOWS}?ref=${branch}`, (entries) => {
     if (!Array.isArray(entries)) throw new Error("GitHub's answer was not a list of files");
     return entries.filter((entry) => isObject(entry) && /\.ya?ml$/.test(String(entry.name)));
@@ -126,6 +131,6 @@ export function mergeQueueGapsOf(read: GithubGuardReader, dir: string, repo: Git
   }));
   // A file that could not be read may hold the very job, so nothing is said of any.
   const known = workflows.filter((workflow) => workflow !== null);
-  if (listed === null || known.length < workflows.length) return { gaps: pinned, unknown };
-  return { gaps: [...pinned, ...[...required.keys()].flatMap((check) => (check === mark ? markGaps(known, mark) : checkGaps(known, check)))], unknown };
+  if (listed === null || known.length < workflows.length) return { gaps: settingGaps, unknown };
+  return { gaps: [...settingGaps, ...[...required.keys()].flatMap((check) => (check === mark ? markGaps(known, mark) : checkGaps(known, check)))], unknown };
 }

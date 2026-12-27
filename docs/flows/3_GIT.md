@@ -204,7 +204,8 @@ jobs:
 - **`merge_group` is its only event.** On any other, such as `pull_request`, the job would pass a pull request nobody reviewed.
 - **Any source.** The rule that requires tmb/review must take it from any source: tmb sets it with the user's GitHub command line, and the job through GitHub Actions.
 - **The project's own checks.** A required check that a GitHub Actions job reports needs [`merge_group` among its workflow's events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group). Without it the check never reports, and the pull request cannot merge.
-- **What tmb does.** The health check reads the base's rules and workflow files on GitHub, warns of each of these with its fix, and changes neither. It sees a queue that a ruleset sets; GitHub's answer on classic branch protection does not name one.
+- **Allow auto-merge.** The repo needs "Allow auto-merge" on, in its Settings, General, Pull Requests. `gh pr merge` queues a pull request through auto-merge, so with the setting off GitHub refuses it, even when every check passed.
+- **What tmb does.** The health check reads the base's rules and workflow files and the repo's auto-merge setting on GitHub, warns of each of these with its fix, and changes neither. It sees a queue that a ruleset sets; GitHub's answer on classic branch protection does not name one.
 - **Edge case.** No workflow file holds a required check, or the job's name comes from an expression, a matrix or a reusable workflow. The check may come from another app, or tmb cannot tell its name, so the health check says nothing of it. A workflow that only others call reports under its caller's name, so its job counts as no check of its own.
 
 ## When the base moves after the pull request is open
