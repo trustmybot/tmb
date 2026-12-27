@@ -8,7 +8,7 @@
 // note or decision, is taken only from an edit they made: until that is known, the row keeps its own (remote-edits.ts).
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { accountTeams, attributionColumns, attributionOf, type PendingPost, closeIssuesIfDone, isCloseDue, isTicksAlone, issuesNoLongerKeptOpen, keepsText, loginsOfText, loginsOnIssue, meetEdits, moveIssues, newlyMet, pendingIssueClose, readAttribution, readOwnAttribution, type RemoteEdit, type RemoteEditJudgment, takeEdit, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, UNTITLED, userLogins, ValueError } from "../engine/index.ts";
+import { accountTeams, attributionColumns, attributionOf, type PendingPost, closeIssuesIfDone, isCloseDue, isTicksAlone, issuesNoLongerKeptOpen, keepsText, loginsOfText, loginsOnIssue, meetEdits, moveIssues, newlyMet, pendingIssueClose, readAttribution, readOwnAttribution, type RemoteEdit, type RemoteEditJudgment, takeEdit, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsByRepo, loginsOf, type MirroredRow, postRow, PRIORITY_FIELD, priorityIn, readSettings, repoOfPost, repoOfRow, type SeenAccount, type Settings, type SyncFilter, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, UNTITLED, userLogins, ValueError } from "../engine/index.ts";
 import { accountOfChange } from "./change-accounts.ts";
 import { commentsPosted, settlePostedComment } from "./comment-posts.ts";
 import { issuesPosted, settlePosted } from "./issue-posts.ts";
@@ -253,6 +253,8 @@ export class Folder {
   private readonly sync: ReturnType<typeof syncOf> | null;
   /** The account's logins, in lower case; null when it is not set. */
   private readonly logins: ReadonlySet<string> | null;
+  /** The logins in force for the other repos on the remote, read once an item of one comes. */
+  private loginsElsewhere: ReturnType<typeof loginsByRepo> | null = null;
   private readonly issuesToClose = new Set<string>();
   /** The issues of work a newly linked pull request puts in review. */
   private readonly issuesToReview = new Set<string>();
@@ -881,7 +883,7 @@ export class Folder {
 
   /** Whether the row of a text the remote shows keeps its own, by the one rule for the user's texts (`keepsText`). */
   private keeps(kind: "issue" | "comment", item: RemoteIssue | RemoteComment, row: MirroredRow, field: "title" | "body", theirs: string, { decided_by, agent_family }: ReturnType<typeof attributionColumns> = attributionColumns(null)): boolean {
-    const logins = userLogins(this.store, this.remote ?? item.remote, this.logins);
+    const logins = userLogins(this.store, this.remote ?? item.remote, this.loginsOfRepo(repoOfPost(this.store, row)));
     return keepsText(this.store, kind, { ...row, remote_author: item.author ?? row.remote_author ?? null }, logins, { field, theirs, attribution: { decided_by, agent_family }, address: item.url === "" ? item.remoteId : item.url, remoteUpdatedAt: item.remoteUpdatedAt });
   }
 
@@ -897,7 +899,7 @@ export class Folder {
       return;
     }
     const row = this.store.mirror.rowOf("comment", commentId!)!;
-    const { body, ...attribution } = row.kind === "comment" ? this.attributed(item) : postedText(item);
+    const { body, ...attribution } = row.kind === "comment" ? this.attributed(item, this.loginsOfRepo(repoOfPost(this.store, row))) : postedText(item);
     this.keeps("comment", item, row, "body", body, attribution);
   }
 
@@ -931,8 +933,15 @@ export class Folder {
     if (isCloseDue(this.store, before)) this.issuesToClose.add(before.id);
   }
 
+  /** The account's logins in the repo a held item belongs to, which may be another on the same remote than the one the remote is read for. */
+  private loginsOfRepo(repoId: unknown): ReadonlySet<string> | null {
+    if (repoId === undefined || repoId === this.store.findRepo(this.repoPath)) return this.logins;
+    this.loginsElsewhere ??= loginsByRepo(this.store);
+    return this.loginsElsewhere(repoId);
+  }
+
   private loginsOn(issue: RemoteIssue, before: MirroredRow | null): ReadonlySet<string> | null {
-    const logins = loginsOnIssue(this.store, before?.id ?? null, issue.author, this.logins);
+    const logins = loginsOnIssue(this.store, before?.id ?? null, issue.author, this.loginsOfRepo(before?.repo_id));
     return this.transferred?.remoteId === issue.remoteId ? loginsOnIssue(this.store, this.transferred.from, issue.author, logins) : logins;
   }
 
@@ -1032,7 +1041,7 @@ export class Folder {
       this.count.skipped += 1;
       return;
     }
-    const post = this.attributed(comment);
+    const post = this.attributed(comment, this.loginsOfRepo(repoOfPost(this.store, { ...parent } as MirroredRow)));
     // One that is only its attribution line says nothing either.
     if (parent === null || post.body.trim() === "") {
       this.count.skipped += 1;

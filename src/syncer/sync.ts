@@ -545,7 +545,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   // Counted from the record alone: no poll runs a backfill.
   if (!subset) countBackfills(backfills);
   const keepWait = (waitUntil: string | null): void => keepWaitOn(store, remote, lists.includes("issues") ? "issues" : lists[0], waitUntil);
-  const settleEdits = remoteEditSettler({ store, repo, path, ask, folder, logins: loginsOf(settings.account), clock });
+  const settleEdits = remoteEditSettler({ store, repo, ask, folder, clock });
   /** Asks who made the edits found of the user's texts, which this poll or an earlier one left to ask. */
   const askEdits = async (): Promise<void> => {
     if (!lookupHeld && !waiting()) keepWait(await settleEdits());
@@ -609,7 +609,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     if (writer !== undefined && lists.includes("issues") && !lookupHeld && !waiting()) {
       keepWait(await sendPendingChanges(store, remote, writer, clock));
     }
-    if (send !== undefined && !lookupHeld && !waiting()) keepWait(await sendKeptTexts({ store, repo, path, ask, send, folder, clock }));
+    if (send !== undefined && !lookupHeld && !waiting()) keepWait(await sendKeptTexts({ store, repo, ask, send, folder, clock }));
     // A refused lookup's wait holds the batched ask back too: what it would ask is kept as missed.
     const askLater = !lookupHeld ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
     // One missed before that is open and not passed is read in its turn below, so a failed batched ask makes no rush of them.
@@ -786,7 +786,7 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
     return answer;
   };
   await askAfterFold(store, remote, folder, { beforeFold: [], afterFold: [entry] }, notAsked([], null), [], detailsRow, askFor, clock);
-  if (!isWaiting(store, remote, clock)) keepWaitOn(store, remote, "issues", await remoteEditSettler({ store, repo: target, path: repo.path, ask, folder, logins: loginsOf(settings.account), clock })());
+  if (!isWaiting(store, remote, clock)) keepWaitOn(store, remote, "issues", await remoteEditSettler({ store, repo: target, ask, folder, clock })());
   // A parent, a blocker or a duplicated issue the record lacks may come with the next poll, which then asks once more and links it.
   if (linked.some((remoteId) => store.mirror.findMirrored("issue", remoteId) === null)) {
     const row = store.mirror.syncRows(remote).find((each) => each.list === DETAILS_ROW) ?? emptySyncRow(remote, DETAILS_ROW);

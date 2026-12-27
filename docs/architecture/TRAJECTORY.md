@@ -373,7 +373,7 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 - **Two clones under an old and a new name** count as two remotes until the names their issues come from agree, so the one that takes its issues from the issue's name decides.
 
 - **What is said.** When a following repo's `sync` would read the remote otherwise, `tmb sync` and `tmb doctor` say in one line that it has no effect on what is read, and why. When it reads the same, nothing is said. A `direction` or `push` that differs is not named there, as it counts.
-- **The account.** Whose post an item is still goes by the `account` of the repo the item belongs to. A filter takes the items of the deciding repo's `account`.
+- **The account.** Whose post an item is still goes by the `account` of the repo the item belongs to, and so does [whose edit of the user's text](#an-edit-of-the-users-text-is-taken-only-when-the-user-made-it) one on the remote is, whichever repo's poll finds it. A filter takes the items of the deciding repo's `account`.
 - **A repo whose sync is off** decides nothing and is not polled, and the next by path decides. The remote's items still come in for the others.
 - **Example.** `api` and `web` both have `github.com/octo/shop` as origin, `api` with no `sync` of its own and `web` with `sync.issues.state = "all"`. The open issues alone come in, by the default in force for `api`, and `tmb doctor` names `web`. Once `api` has `sync.enabled = false`, `web` decides, and the next poll brings the closed issues in by one whole read.
 - **Example of sending.** `api` is `bidirectional` with `push = ["fields"]`, and `web` is `pull`. The user relabels an issue of `web`, such as one that came in while `api`'s sync was off: it is refused, naming `web`'s direction. An issue of `api` is relabelled on the remote. With the two the other way round, both changes are refused, naming `api`'s direction. Once `api` has `sync.enabled = false`, `web` decides for itself, and its own settings alone say whether its change is sent.
@@ -846,7 +846,7 @@ The row is `taken`, or `ticked` where it ticks a [required outcome](ISSUES.md#cl
 
 ### A text the user kept is put back on the remote
 
-**Where the repo's sync direction is `bidirectional`, the next poll puts a `kept` text back on GitHub, over the very text the user answered and no other.** It covers an issue's title and body, a comment on an issue or a pull request, a review comment, and a posted note or decision. The direction alone decides, not `sync.issues.push`: the user asked for this very text. After it took what is new and sent [the waiting changes](#a-change-the-remote-did-not-take-yet-is-kept), the poll reads the item right before the write:
+**Where the sync direction is `bidirectional`, for the item's own repo and for the one that [decides for its remote](#repos-on-one-remote), the next poll puts a `kept` text back on GitHub, over the very text the user answered and no other.** It covers an issue's title and body, a comment on an issue or a pull request, a review comment, and a posted note or decision. The direction alone decides, not `sync.issues.push`: the user asked for this very text. After it took what is new and sent [the waiting changes](#a-change-the-remote-did-not-take-yet-is-kept), the poll reads the item right before the write:
 
 | GitHub holds | What tmb does |
 |---|---|

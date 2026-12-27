@@ -327,7 +327,7 @@ test("a pull request's comments, one on its change too, are shown with it and pu
   const held = new Map([["comments/7", "Theirs"], ["comments/8", "Theirs"]]);
   const raw = (path: string) => jsonAnswer({ node_id: "C", html_url: mine.find(({ url }) => url.endsWith(path.split("/").at(-1)!))!.url, pull_request_url: `https://api.github.com/repos/trustmybot/tmb/pulls/2`, issue_url: `https://api.github.com/repos/trustmybot/tmb/issues/2`, body: held.get(path.split("/").slice(-2).join("/")), user: { login: "me" }, created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-02T00:00:00Z" });
   await sendKeptTexts({
-    store, repo: { host: "github.com", owner: "trustmybot", name: "tmb" }, path: ".", folder, clock: () => new Date(),
+    store, repo: { host: "github.com", owner: "trustmybot", name: "tmb" }, folder, clock: () => new Date(),
     ask: async ({ path }) => raw(path),
     send: async (change) => (sent.push(change), held.set(change.path.split("/").slice(-2).join("/"), String(change.fields.body)), raw(change.path)),
   });

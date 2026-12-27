@@ -27,20 +27,19 @@ function placeOf({ issueId }: RemoteEdit, row: MirroredRow): Place | null {
 type Outcome = { goOn: boolean; waitUntil: string | null };
 const GO_ON: Outcome = { goOn: true, waitUntil: null };
 
-type KeptTexts = { store: Store; repo: Repo; path: string; ask: Ask; send: Send; folder: Folder; clock: () => Date };
+type KeptTexts = { store: Store; repo: Repo; ask: Ask; send: Send; folder: Folder; clock: () => Date };
 
 /**
- * Puts back each text of the repo that the user kept, where its sync direction is `bidirectional`, and asks the remote nothing with none. One the
+ * Puts back each text on `repo`'s remote that the user kept, whichever repo of the workspace its item belongs to, where the settings
+ * in force for that one and for the repo that decides send it, and asks the remote nothing with none. One the
  * remote refused for good waits for another answer or setting, any other failure for the next poll, each saying why. One whose text a
  * change of the user's own is to replace is left to that change. Answers the time the remote asked to wait until, null when it did not.
  */
 export async function sendKeptTexts(texts: KeptTexts): Promise<string | null> {
-  const { store, repo, path } = texts;
-  const repoId = store.findRepo(path);
+  const { store, repo } = texts;
   const remote = remoteName(repo).toLowerCase();
   for (const edit of store.remoteEdits.inState("kept")) {
-    const row = rowOf(store, edit);
-    if (repoOfPost(store, row) !== repoId || String(row.remote).toLowerCase() !== remote) continue;
+    if (String(rowOf(store, edit).remote).toLowerCase() !== remote) continue;
     const outcome = await sendOne(texts, edit).catch((error: unknown): Outcome => {
       store.remoteEdits.noteUnsent(SYNCER, edit, `tmb failed to send it: ${messageOf(error)}`);
       return GO_ON;

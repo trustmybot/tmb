@@ -234,13 +234,13 @@ export class RemoteEditRepository {
     return (this.log.db.query("SELECT * FROM remote_edits WHERE state = ? ORDER BY id").all(state) as RemoteEditRow[]).map(toRemoteEdit);
   }
 
-  /** The live rows of a repo, by its `repos` row, whose editors the remote is still to be asked for, the oldest first; not those of an item gone from it. */
-  toAsk(repoId: string): RemoteEdit[] {
+  /** The live rows whose editors the remote is still to be asked for, of every repo or of one by its `repos` row, the oldest first; not those of an item gone from the remote. */
+  toAsk(repoId: string | null = null): RemoteEdit[] {
     const rows = this.log.db
       .query(
         `SELECT remote_edits.* FROM remote_edits LEFT JOIN comments ON comments.id = remote_edits.comment_id
          LEFT JOIN issues ON issues.id = coalesce(remote_edits.issue_id, comments.issue_id) LEFT JOIN pull_requests ON pull_requests.id = comments.pull_request_id
-         WHERE remote_edits.${LIVE} AND remote_edits.editors IS NULL AND coalesce(issues.repo_id, pull_requests.repo_id) = ?
+         WHERE remote_edits.${LIVE} AND remote_edits.editors IS NULL AND (?1 IS NULL OR coalesce(issues.repo_id, pull_requests.repo_id) = ?1)
          AND coalesce(comments.remote_gone_at, issues.remote_gone_at, pull_requests.remote_gone_at) IS NULL ORDER BY remote_edits.id`,
       )
       .all(repoId) as RemoteEditRow[];

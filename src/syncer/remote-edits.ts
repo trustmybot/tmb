@@ -1,8 +1,9 @@
 // Who made the edits found on the remote of the user's own texts, which the fold noted and did not take: it asks for the versions
 // of each, takes those that only the user made, and leaves any other open for the user to answer.
-import { isSameText, loginsOfText, type RemoteEdit, type RemoteEditJudgment, type Store, unattributed, userLogins } from "../engine/index.ts";
+import { isSameText, loginsByRepo, loginsOfText, type RemoteEdit, type RemoteEditJudgment, repoOfPost, type Store, unattributed, userLogins } from "../engine/index.ts";
 import type { Folder } from "./fold.ts";
 import { type Repo, remoteName } from "./github.ts";
+import { isAskedOn } from "./posts.ts";
 import { othersSince, readTextEdits, type TextEdits } from "./text-edits.ts";
 import type { Ask } from "./transport.ts";
 
@@ -32,23 +33,26 @@ export function judgeEdit({ field, theirs }: Pick<RemoteEdit, "field" | "theirs"
 }
 
 /**
- * Settles the edits of a repo's texts that are still to be asked about, in as few requests as they fit, and none with none to ask. One the
- * remote gave no answer for is not asked for again by the same settler, but by the next poll's. Answers the time the remote asked to wait until, null when it did not.
+ * Settles the edits of the texts on `repo`'s remote that are still to be asked about, each by the logins in force for the repo of the workspace
+ * its item belongs to, in as few requests as they fit, and none with none to ask. One the remote gave no answer for is not asked for again by the same settler, but by the next poll's. Answers the time the remote asked to wait until, null when it did not.
  */
-export function remoteEditSettler({ store, repo, path, ask, folder, logins, clock }: { store: Store; repo: Repo; path: string; ask: Ask; folder: Folder; logins: ReadonlySet<string> | null; clock: () => Date }): () => Promise<string | null> {
+export function remoteEditSettler({ store, repo, ask, folder, clock }: { store: Store; repo: Repo; ask: Ask; folder: Folder; clock: () => Date }): () => Promise<string | null> {
   const asked = new Set<string>();
   const keyOf = ({ id, token }: RemoteEdit): string => `${id} ${token}`;
   const rowOf = ({ issueId, commentId }: RemoteEdit) => (issueId === null ? store.mirror.rowOf("comment", commentId!) : store.mirror.rowOf("issue", issueId))!;
   return async () => {
-    const repoId = store.findRepo(path);
+    const unasked = store.remoteEdits.toAsk().filter((edit) => !asked.has(keyOf(edit)));
+    if (unasked.length === 0) return null;
+    const isOurs = isAskedOn(store, remoteName(repo));
     const host = `${repo.host}/`.toLowerCase();
-    const edits = (repoId === null ? [] : store.remoteEdits.toAsk(repoId)).filter((edit) => !asked.has(keyOf(edit)) && String(rowOf(edit).remote).toLowerCase().startsWith(host));
+    const edits = unasked.map((edit) => ({ edit, row: rowOf(edit) })).filter(({ row }) => String(row.remote).toLowerCase().startsWith(host) && isOurs(row)).map(({ edit }) => edit);
     if (edits.length === 0) return null;
+    const loginsIn = loginsByRepo(store);
     for (const edit of edits) asked.add(keyOf(edit));
     const answer = await readTextEdits({ repo, ask, ids: [...new Set(edits.map((edit) => String(rowOf(edit).remote_id)))], now: clock() });
     for (const edit of edits) {
       const row = rowOf(edit);
-      const own = loginsOfText(store, edit.issueId === null ? "comment" : "issue", row, userLogins(store, remoteName(repo), logins));
+      const own = loginsOfText(store, edit.issueId === null ? "comment" : "issue", row, userLogins(store, remoteName(repo), loginsIn(repoOfPost(store, row))));
       // Nobody's edit is waited for once the text is no longer read as the user's, as after a change of the `account` setting.
       const judgment = own === null ? NOT_THEIRS : judgeEdit(edit, String(row[edit.field] ?? ""), answer.edits.get(String(row.remote_id))?.[edit.field], own);
       if (judgment !== null) folder.settleEdit(edit, judgment);

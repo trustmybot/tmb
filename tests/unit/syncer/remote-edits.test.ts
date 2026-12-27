@@ -1,8 +1,10 @@
 // An edit on GitHub of a text of the user's comes into the record only once GitHub says that the user made it; somebody else's stays
 // beside it, as one open row. GitHub is a stand-in: no network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import type { RemoteEdit, Store } from "../../../src/engine/index.ts";
-import { Folder } from "../../../src/syncer/index.ts";
+import { Folder, remoteIssueReader } from "../../../src/syncer/index.ts";
 import { judgeEdit } from "../../../src/syncer/remote-edits.ts";
 import type { TextVersion } from "../../../src/syncer/text-edits.ts";
 import { runTool } from "../../lib/record.ts";
@@ -276,6 +278,104 @@ test("a whole re-read of unchanged items, a note an older tmb published in anoth
   expect(old.row().body).toBe("Mine");
 });
 const mirroredRemote = () => String(queryRecord("SELECT remote FROM issues WHERE remote_id = 'I1'")[0]!.remote);
+
+describe("with two repos on one remote, an edit of an issue of the one that does not decide", () => {
+  const push = ["notes", "decisions", "fields"];
+  /** `api` decides once its sync is on; `web` has an account of its own. */
+  const repos = (isApiOn: boolean, webDirection: "pull" | "bidirectional" = "bidirectional") =>
+    set("repos", {
+      api: { base_branch: "main", account: "api-me", sync: { enabled: isApiOn, issues: { direction: "bidirectional", push } } },
+      web: { base_branch: "main", account: "me", sync: { enabled: true, issues: { direction: webDirection, push: webDirection === "pull" ? [] : push } } },
+    });
+  const issue = () => mirrored("issue", "I2");
+  const onGitHub = () => github.issues[1]!;
+
+  beforeEach(async () => {
+    for (const name of ["api", "web"]) {
+      spawnSync("git", ["init", "-q", join(dir, name)]);
+      spawnSync("git", ["-C", join(dir, name), "remote", "add", "origin", `https://${REMOTE}.git`]);
+    }
+    repos(false);
+    github.open({ title: "Mine", body: `First words\n\n${LINE}` });
+    github.comment(2, "Mine", "me");
+    await syncLater();
+    repos(true);
+    await syncLater();
+    expect(store.repoNameById(String(issue().repo_id))).toBe("web");
+  });
+
+  test("by the user is in the record after the poll, and their next change is sent", async () => {
+    later();
+    github.edit(onGitHub(), { title: "Mine, better" });
+    github.edit(github.comments[1]!, { body: "Mine, better" });
+    await syncLater();
+    expect([issue().title, mirrored("comment", "C2").body]).toEqual(["Mine, better", "Mine, better"]);
+    expect(editRows().map(({ state }) => state)).toEqual(["taken", "taken"]);
+    await tool("issue_update", { id: issue().id, title: "Mine, best" });
+    await syncLater();
+    expect([issue().title, onGitHub().title]).toEqual(["Mine, best", "Mine, best"]);
+  });
+
+  test("by the login of the deciding repo's account is somebody else's", async () => {
+    later();
+    github.edit(onGitHub(), { title: "Theirs", body: `First words\n\n- [ ] One\n\n${LINE}` }, "api-me");
+    await syncLater();
+    expect(issue()).toMatchObject({ title: "Mine", body: "First words", decided_by: "human" });
+    expect(editRows()).toMatchObject([{ field: "title", state: "open", editors: [{ login: "api-me" }] }, { field: "body", state: "open", theirs: "First words\n\n- [ ] One", editors: [{ login: "api-me" }] }]);
+    await syncLater();
+    expect(editRows()).toHaveLength(2);
+  });
+
+  test("by somebody else that a poll could not ask about is one question after an issue is looked up", async () => {
+    github.open({ title: "Looked up", body: "" });
+    github.inTheWay.asking = (request) => (asksEdits(request) ? refusal(502, "Bad gateway") : undefined);
+    later();
+    github.edit(onGitHub(), { title: "Theirs" }, "ann");
+    await syncLater();
+    expect(editRows()).toMatchObject([{ state: "checking" }]);
+    github.inTheWay = {};
+    later();
+    const read = remoteIssueReader({ askFor: () => github.ask });
+    expect(await read(store, { repo: { path: "api", dir: join(dir, "api") }, remote: { host: "github.com", owner: "trustmybot", name: "tmb" }, number: 3, openOnly: false })).toBeNull();
+    expect(editRows()).toMatchObject([{ issue_id: issue().id, state: "open", editors: [{ login: "ann" }] }]);
+    expect(issue().title).toBe("Mine");
+  });
+
+  test("answered with the user's own text is put back once the direction of the issue's repo sends it", async () => {
+    repos(true, "pull");
+    later();
+    github.edit(onGitHub(), { title: "Theirs" }, "ann");
+    await syncLater();
+    const [{ id, token }] = editRows() as [Record<string, any>];
+    await tool("issue_answer_edits", { answers: [{ id, token, keep: "mine" }] });
+    await syncLater();
+    expect([onGitHub().title, editRows()[0]!.state]).toEqual(["Theirs", "kept"]);
+    repos(true);
+    await syncLater();
+    expect([onGitHub().title, issue().title, editRows()[0]!.state]).toEqual(["Mine", "Mine", "gone"]);
+  });
+});
+
+test("an edit on a remote of another repo is left to the poll of that remote", async () => {
+  for (const [name, remote] of [["api", REMOTE], ["web", "github.com/trustmybot/web"]] as const) {
+    spawnSync("git", ["init", "-q", join(dir, name)]);
+    spawnSync("git", ["-C", join(dir, name), "remote", "add", "origin", `https://${remote}.git`]);
+  }
+  set("repos", { api: { base_branch: "main" }, web: { base_branch: "main" } });
+  const onWeb = github.open({ title: "Mine", body: "" }, "me", "trustmybot/web");
+  await syncLater();
+  github.inTheWay.asking = (request) => (asksEdits(request) ? refusal(502, "Bad gateway") : undefined);
+  later();
+  github.edit(onWeb, { title: "Mine, better" });
+  await syncLater();
+  github.inTheWay = {};
+  const poll = (web: boolean) => (set("repos", { api: { base_branch: "main" }, web: { base_branch: "main", sync: { enabled: web } } }), syncLater());
+  // Its own remote's poll does not run, so nothing asks for it.
+  await poll(false);
+  expect(editRows()).toMatchObject([{ state: "checking" }]);
+  await poll(true);
+  expect(editRows()).toMatchObject([{ state: "taken" }]);
+});
 
 describe("what GitHub's answer says of an edit", () => {
   const version = (login: string | null, text: string | null, minute = 0): TextVersion => ({ login, text, at: `2026-12-01T00:0${minute}:00Z` });
