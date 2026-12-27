@@ -1,6 +1,7 @@
 // A graph that cannot be used, as the commands and reports meet it: each names it with the lookups'
 // line and fix and goes on with the other repos. Each command runs without the test flag, on a machine of
-// its own, with tool installs off: in this process, but for the damaged file, where each is a child.
+// its own, with tool installs off: in this process, but for the damaged file of a project with one repo,
+// where each is a child.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";

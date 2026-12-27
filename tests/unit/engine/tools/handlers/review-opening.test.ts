@@ -641,7 +641,8 @@ describe("tests of each strategy's own", () => {
       }
     });
 
-    for (const [review, beside] of [["standard", BESIDE_PANEL], ["deep", ALONE], [undefined, ALONE]] as const) {
+    // A blank approval goes through the whole tool in one case, for the check of its input.
+    for (const [review, beside, approvals] of [["standard", BESIDE_PANEL, ["yes", ""]], ["deep", ALONE, ["yes"]], [undefined, ALONE, ["yes"]]] as const) {
       test(`in the whole answer and the row it leaves, with ${review ?? "no"} review at a tip with ${beside ? "a panel" : "none"}`, async () => {
         await opened("panel", branchOf);
         const before = row(beside, feature().panel!, review);
@@ -654,7 +655,7 @@ describe("tests of each strategy's own", () => {
         };
         const without = await outcomeOf({});
         expect(without.left).toMatchObject(review === undefined ? before : { panel: null, openedReview: review });
-        expect(await outcomeOf({ approval: "yes" })).toEqual(without);
+        for (const approval of approvals) expect(await outcomeOf({ approval })).toEqual(without);
       });
     }
   });

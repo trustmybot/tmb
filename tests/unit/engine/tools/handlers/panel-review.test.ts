@@ -712,7 +712,7 @@ describe("a panel, its base and the branch's open tasks", () => {
       expect("baseMoved" in status()).toBe(false);
       moveBase();
       const moved = git(project, "rev-parse", "main");
-      expect(status()).toMatchObject({ starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): merge the local base branch main into feat/goal, and review the new tip\\. Do so once you ruled`, "u")) });
+      expect(planner().panel).toMatchObject({ missingAnswers: [{ host: B }], starts: [{ part: "answer", startOn: { host: B } }], baseMoved: expect.stringMatching(new RegExp(`does not hold the tip of the base branch main \\(${moved}\\): merge the local base branch main into feat/goal, and review the new tip\\. Do so once you ruled`, "u")) });
       await answer(B);
       const { panel, checklist } = planner();
       expect((panel as PanelStatus).waitsFor).toBeNull();
@@ -911,7 +911,7 @@ describe("a panel reviewer's run left open for good", () => {
     const kept = read(B).worktree!;
     writeFileSync(path.join(kept, "probe.txt"), "a run at work wrote this\n");
     expect(status().starts).toEqual([]);
-    const [onA, onB] = status().replacements;
+    const [onA, onB] = (planner().panel as PanelStatus).replacements;
     expect(onA).toMatchObject({ part: "report", host: A, startLine: LINE, runs: [own], when: expect.stringMatching(new RegExp(`Only when run ${own} is dead: .* may have its report taken as the new run's, or refused$`, "u")) });
     expect(onB).toMatchObject({ part: "report", startOn: { host: B, folder: kept, argv: ["tmb", "role", "start", "reviewer", LINE, "--review", "panel", "--host", B] }, runs: [dead] });
     expect(existsSync(path.join(kept, "probe.txt"))).toBe(true);
