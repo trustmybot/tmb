@@ -66,6 +66,7 @@ export {
   type Panel,
   panelAt,
   FAILURE_NAME_CHARS_MAX,
+  FAILURE_NAMES_MAX,
   type NewBranchFailure,
   type NewFailedCheck,
   type JudgedStretch,

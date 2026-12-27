@@ -10,6 +10,7 @@ import { BEFORE_ANY_EVENT, type Change, eventWriter, fitsName, hasAddress, heari
 import { pendingNewsSince } from "./pending-news.ts";
 import { reviewWriterOf } from "./post-author.ts";
 import { lastActive } from "./stalled-runs.ts";
+import { requestAbout } from "./workflow-groups.ts";
 
 /** The newest of these works; undefined for none. */
 const newestOf = (works: readonly SessionWork[]): SessionWork | undefined => works.reduce<SessionWork | undefined>((held, work) => (held === undefined || work.eventId > held.eventId ? work : held), undefined);
@@ -256,7 +257,7 @@ function offerOn(store: Store, asking: string, signs: SessionSigns): void {
 }
 
 /**
- * The changes that every session given them, picked or offered, leaves untold: each is closed, is on a host that tells it nothing at a turn, or had OFFER_ON_AFTER_MS to hear of it.
+ * The changes that no request holds, one about another check of their group included, and that every session given them, picked or offered, leaves untold: each is closed, is on a host that tells it nothing at a turn, or had OFFER_ON_AFTER_MS to hear of it.
  * The one asking is told now. `to` are the open sessions without a delivery, the one asking among them; a pass on a base branch is only for those it ends a failure for.
  */
 function stranded(store: Store, asking: string, signs: SessionSigns): { eventId: string; to: string[] }[] {
@@ -264,7 +265,7 @@ function stranded(store: Store, asking: string, signs: SessionSigns): { eventId:
   // Which sessions are open is read last, as it is the slow part, and not for a pass that the one asking has no use for.
   const hearings = new Map(store.eventsById([...waiting.keys()]).filter((event) => isBasePass(store, event)).map((event) => [event.id, hearingPass(store, event)]));
   const hears = (eventId: string, id: string): boolean => hearings.get(eventId)?.has(store.sessions.newestOf(id)) ?? true;
-  for (const [eventId, given] of waiting) if (given.some(({ sessionId }) => sessionId === asking) || !hears(eventId, asking)) waiting.delete(eventId);
+  for (const [eventId, given] of waiting) if (given.some(({ sessionId }) => sessionId === asking) || !hears(eventId, asking) || requestAbout(store, eventId) !== null) waiting.delete(eventId);
   if (waiting.size === 0) return [];
   const { open } = plannerSessionsNow(store, asking, signs);
   const hearing = new Set(open.filter(({ id, host }) => id === asking || hearsAtTurns(host)).map(({ id }) => id));

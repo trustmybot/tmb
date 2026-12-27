@@ -11,8 +11,9 @@ import { accountTeams, DEFAULT_PR_MERGER, type PrMerger, type LoginsByRepo, logi
 import { addressOf, oneWordName } from "./addresses.ts";
 import { DAY_MS } from "../platform/index.ts";
 import { sliceToSize, textSize, type TextUnit } from "./fit.ts";
+import { sessionsNow } from "./message-reads.ts";
 import { LINK_MAX, linkTo, person, quoted, reviewWriterOf, strangerOf, type Writer, writerOf } from "./post-author.ts";
-import { eventsCovered, eventsOfWorkflow, givenTo, isPass, requestsOfGroup } from "./workflow-groups.ts";
+import { eventsCovered, eventsOfWorkflow, isPass, requestsOfGroup } from "./workflow-groups.ts";
 
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 /** What a planner may do with a post a line quotes, by who wrote it. */
@@ -966,6 +967,9 @@ export function changeFacts(store: Store, eventIds: readonly string[]): Map<stri
   );
 }
 
+/** The deliveries of the changes that one line stands for: the session's `own`, one for each, and `all`, every session's. */
+type LineDeliveries = { own: readonly [Delivery, ...Delivery[]]; all: readonly Delivery[] };
+
 /** What the line of a change says of its claim: who has it by `request`, or, when it is not this session's alone, how to claim it. */
 function claimOf(store: Store, own: Delivery, request: Message | null, isShared: boolean): string {
   if (request === null) return isShared ? `; claim it before you act on it: session_message claim with change ${own.eventId}` : "";
@@ -974,24 +978,37 @@ function claimOf(store: Store, own: Delivery, request: Message | null, isShared:
   return request.state === "submitted" ? `; handed to ${name}` : `; ${name} claimed it${request.state === "completed" ? " and finished" : ""}`;
 }
 
-/** What ends the line of a change that `own` delivers: its claim, and how many other sessions the rules picked for it, or, for one it was offered on to, the sessions picked for it; nothing for a change this session alone hears of. */
-function sharedWith(store: Store, own: Delivery, request: Message | null, all: readonly Delivery[]): string {
+/** The sessions the rules picked for these changes, not those they were offered on to, and those of them that were told. */
+function pickedFor(all: readonly Delivery[]): { picked: Delivery[]; told: Delivery[] } {
+  const picked = all.filter(({ rule }) => rule !== "waits_for_other");
+  return { picked, told: picked.filter(({ toldAt }) => toldAt !== null) };
+}
+
+/** Which of its endings the line of a change gets, so that the changes of one line share a true one. */
+function endingOf(own: Delivery, all: readonly Delivery[]): "shared" | "handed_over" | "offered" | "waits" | "told" {
+  if (own.rule !== "waits_for_other") return own.rule === "handed_over" ? "handed_over" : "shared";
+  const { picked, told } = pickedFor(all);
+  return told.length > 0 ? "told" : picked.length > 0 ? "waits" : "offered";
+}
+
+/** What ends a line: the claim of its changes, and how many other sessions the rules picked for any of them, or, for changes offered on to this session, the sessions picked for them; nothing for what this session alone hears of. */
+function sharedWith(store: Store, { own: [own, ...more], all }: LineDeliveries, request: Message | null): string {
   if (own.rule === "waits_for_other") {
-    const picked = all.filter(({ rule }) => rule !== "waits_for_other");
-    const told = picked.filter(({ toldAt }) => toldAt !== null);
-    const named = (told.length > 0 ? told : picked).map(({ sessionId }) => quoted(addressOf(store, sessionId) ?? sessionId)).join(", ");
+    const { picked, told } = pickedFor(all);
+    const named = sessionsNow(store, told.length > 0 ? told : picked).map((sessionId) => quoted(addressOf(store, sessionId) ?? sessionId)).join(", ");
     return `${claimOf(store, own, request, true)}${named === "" ? "" : told.length > 0 ? `; session ${named} was told of it too` : `; it waits for session ${named}, not told of it yet`}`;
   }
-  const others = all.filter(({ rule, sessionId }) => rule !== "waits_for_other" && sessionId !== own.sessionId).length;
+  const me = store.sessions.newestOf(own.sessionId);
+  const others = sessionsNow(store, pickedFor(all).picked).filter((session) => session !== me).length;
   const isShared = others > 0 && own.rule !== "handed_over";
   const isOffered = all.some(({ rule }) => rule === "waits_for_other");
-  return `${claimOf(store, own, request, isShared || isOffered || own.rule === "all")}${isShared ? `; also told to ${others} other session${others === 1 ? "" : "s"}` : ""}`;
+  return `${claimOf(store, own, request, isShared || isOffered || [own, ...more].some(({ rule }) => rule === "all"))}${isShared ? `; also told to ${others} other session${others === 1 ? "" : "s"}` : ""}`;
 }
 
 /** The changes of a telling that one line stands for, and what ends that line. */
 type Unit = { changes: Told; shared: string };
 
-/** The changes line by line, each line where its first change stood: those of one workflow's checks on one commit at one place are one, when a line would say the same of whom they went to and who claimed them. */
+/** The changes line by line, each line where its first change stood: those of one workflow's checks on one commit at one place are one, when the same request, or none, holds them and the line's ending is true for all of them. */
 function unitsOf(store: Store, changes: readonly Change[], own: ReadonlyMap<string, Delivery>): Unit[] {
   const deliveries = Map.groupBy(store.deliveries.ofEvents(changes.map(({ event }) => event.id)), ({ eventId }) => eventId);
   const groups = new Map<string, { group: string; requests: ReadonlyMap<string, Message> }>();
@@ -1004,11 +1021,15 @@ function unitsOf(store: Store, changes: readonly Change[], own: ReadonlyMap<stri
     }
     const { group, requests } = groups.get(event.id)!;
     const request = requests.get(event.id) ?? null;
+    const mine = own.get(event.id)!;
     const all = deliveries.get(event.id) ?? [];
-    const shared = sharedWith(store, own.get(event.id)!, request, all);
-    return { change, shared, key: JSON.stringify([group, givenTo(store, all), request?.id ?? null, shared.replaceAll(event.id, "")]) };
+    return { change, mine, all, request, key: JSON.stringify([group, request?.id ?? null, endingOf(mine, all)]) };
   });
-  return [...Map.groupBy(ended, ({ key }) => key).values()].map(([first, ...others]) => ({ changes: [first!.change, ...others.map(({ change }) => change)], shared: first!.shared }));
+  return [...Map.groupBy(ended, ({ key }) => key).values()].map((alike) => {
+    const [first, ...others] = alike;
+    const given: LineDeliveries = { own: [first!.mine, ...others.map(({ mine }) => mine)], all: alike.flatMap(({ all }) => all) };
+    return { changes: [first!.change, ...others.map(({ change }) => change)], shared: sharedWith(store, given, first!.request) };
+  });
 }
 
 /** Whether a change tells of failures: a failed check's own, or a pull request's finished checks that did not all pass. */

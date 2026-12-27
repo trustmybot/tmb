@@ -304,7 +304,8 @@ describe("random histories", () => {
     }
   });
 
-  test.each(Array.from({ length: 12 }, (_, index) => index + 1001))("seed %i: with refused reads and turns left out, all is right once the remote answers", async (seed) => {
+  // The last seeds end on a quiet run of failures: after a pass that was told, with nothing told, and told before it was quiet.
+  test.each([...Array.from({ length: 12 }, (_, index) => index + 1001), 1016, 1026, 1034, 1061, 1076])("seed %i: with refused reads and turns left out, all is right once the remote answers", async (seed) => {
     const random = randomOf(seed);
     const log: string[] = [];
     const lines: string[] = [];
@@ -335,8 +336,15 @@ describe("random histories", () => {
       const last = lines.findLast((line) => line.includes(`${check} `));
       const red = stretchesOf(check).find(({ pass }) => pass === null);
       const isToldRed = last?.startsWith("fails: ") ?? false;
-      // One that is quiet now may have been told before its failed tests were read.
-      if (red !== undefined && isQuiet(check, red)) continue;
+      if (red !== undefined && isQuiet(check, red)) {
+        // It may have been told before its failed tests were read, and stays told then; else the last word is a pass between the last failure told and it.
+        const results = inOrder(check);
+        const toldAt = results.findIndex(({ id }) => `fails: ${id}` === failures.findLast((line) => line.includes(` ${check} `)));
+        const between = results.slice(toldAt, results.findIndex(({ id }) => id === red.failures[0]!.id)).filter(({ isPass }) => isPass);
+        const mayBeLast: (string | undefined)[] = toldAt === -1 ? [undefined] : red.failures.some(({ id }) => id === results[toldAt]!.id) ? [`fails: ${results[toldAt]!.id}`] : between.map(({ commit }) => `${check} passes on ${commit}`);
+        expect({ state, check, last, isRight: mayBeLast.includes(last) }).toEqual({ state, check, last, isRight: true });
+        continue;
+      }
       expect({ state, check, isToldRed }).toEqual({ state, check, isToldRed: red !== undefined });
     }
   });

@@ -153,9 +153,8 @@ export class MessageActs {
   }
 
   /** What the claimer of a change that other sessions were given too does for the parts of the work that are not its own; undefined for any other claim. */
-  private leadNote({ aboutEvent }: Message): string | undefined {
-    if (aboutEvent === null) return undefined;
-    const others = sessionsNow(this.store, this.store.deliveries.ofEvents([aboutEvent]).filter(({ rule }) => rule !== null)).filter((session) => session !== this.me);
+  private leadNote(request: Message): string | undefined {
+    const others = sessionsNow(this.store, this.store.deliveries.ofEvents(eventsCovered(this.store, request)).filter(({ rule }) => rule !== null)).filter((session) => session !== this.me);
     if (others.length === 0) return undefined;
     return `You lead this change, which went to ${others.map((session) => this.name(session)).join(", ")} too: send a request (session_message) to each other open session whose part the work touches.`;
   }
@@ -190,12 +189,12 @@ export class MessageActs {
       if (held === null) {
         const { change } = named as { change: string };
         this.requireNews(change);
-        if (!this.wasToldOfChange(change)) throw refused(`this session was not told of the change ${change}; claim it first, then hand it over`);
+        if (!this.wasToldOfAny([change])) throw refused(`this session was not told of the change ${change}; claim it first, then hand it over`);
         const message = this.store.messages.create(this.actor, { kind: "request", fromSession: this.me, aboutEvent: change, toSession: target.id });
         return this.handedTo(message, target);
       }
       const holder = held.state === "working" ? held.heldBy : held.toSession;
-      const isTold = held.state === "submitted" && held.aboutEvent !== null && this.wasToldOfChange(held.aboutEvent) && !this.openNow()(held.toSession!);
+      const isTold = held.state === "submitted" && this.wasToldOfAny(eventsCovered(this.store, held)) && !this.openNow()(held.toSession!);
       if (isEnded(held)) throw refused(`request ${held.id} has ended (${held.state}), so there is nothing to hand over; send a new request`);
       if (holder !== this.me && !isTold) throw refused(holder === null ? `nobody has claimed request ${held.id}; claim it first, then hand it over` : `request ${held.id} is with ${this.name(holder)}, so only that session hands it over; ask it to`);
       if (holder === target.id) throw refused(`request ${held.id} is with ${this.name(target.id)} already`);
@@ -295,8 +294,8 @@ export class MessageActs {
     if (!this.store.deliveries.ofEvents([change]).some(({ rule }) => rule !== null)) throw new HandlerError("not_found", `no session was told of a change ${change}; give the change's id as its line gives it`);
   }
 
-  private wasToldOfChange(change: string): boolean {
-    return this.store.deliveries.ofEvents([change]).some(({ sessionId, rule, toldAt }) => this.store.sessions.newestOf(sessionId) === this.me && rule !== null && toldAt !== null);
+  private wasToldOfAny(changes: readonly string[]): boolean {
+    return this.store.deliveries.ofEvents(changes).some(({ sessionId, rule, toldAt }) => this.store.sessions.newestOf(sessionId) === this.me && rule !== null && toldAt !== null);
   }
 
   private mayClaim({ state, heldBy, toSession, fromSession, aboutEvent }: Message, isOpen: (session: string) => boolean): boolean {

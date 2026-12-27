@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore } from "../../../../src/engine/index.ts";
+import { FAILURE_NAMES_MAX, openProjectStore } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { continueCleared, messageActs, routeOutsideChanges, takeMessages, takeOutsideChanges } from "../../../../src/engine/session/index.ts";
 import { randomFrom } from "../../../lib/random.ts";
@@ -258,6 +258,20 @@ describe("a check that looks flaky", () => {
     expect(ask(a)).toEqual([]);
     passes(unread, 12);
     expect(ask(a)).toEqual([expect.stringContaining("passes again")]);
+  });
+
+  test("that holds the most names tmb keeps is told each time, as a new failed test may be past them, and one name fewer is judged", () => {
+    const full = Array.from({ length: FAILURE_NAMES_MAX }, (_, index) => `test ${index}`);
+    for (const place of [2, 5]) cameAndPassed(place, { names: full });
+    ask(a);
+    const id = fails(8, { names: full });
+    expect(ask(a)).toEqual([expect.not.stringContaining("flaky")]);
+    expect(store.failedChecks.tellableStretches(id).at(-1)).toMatchObject({ flaky: null, isQuiet: false });
+    passes(id, 9);
+    expect(ask(a)).toEqual([expect.stringContaining("passes again")]);
+    // An earlier full list still names what it holds.
+    fails(11, { names: full.slice(1) });
+    expect(ask(a)).toEqual([]);
   });
 
   test("is judged with names that come in a later event of the same telling", () => {

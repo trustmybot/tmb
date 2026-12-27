@@ -8,6 +8,8 @@ import type { FailedCheckEnding, FailedCheckPlace } from "./values.ts";
 
 /** The most characters of each name of what failed inside a check: a name of this length may be cut. */
 export const FAILURE_NAME_CHARS_MAX = 300;
+/** The most names one failed check keeps, the first in its log: a check with this many may have failed in more. */
+export const FAILURE_NAMES_MAX = 100;
 
 /** One failed attempt of a check, as the remote gives it. */
 export type NewFailedCheck = {
@@ -156,7 +158,7 @@ function redStretches(failures: readonly FailedCheck[]): RedStretchFailures[] {
 
 /**
  * These stretches of one check, in the order of its branch, each judged by the ones before it. One looks flaky when the names of what failed are read
- * for each of its failures, and at least one earlier stretch that ended up to FLAKY_WITHIN_MS before it began names them all. One with no known pass
+ * for each of its failures, none of which holds so many that more may be missing, and at least one earlier stretch that ended up to FLAKY_WITHIN_MS before it began names them all. One with no known pass
  * before it is no such earlier stretch, as nothing says when its failure came. Past failures count like any other.
  */
 function judged(stretches: readonly RedStretchFailures[]): JudgedStretch[] {
@@ -171,7 +173,7 @@ function judged(stretches: readonly RedStretchFailures[]): JudgedStretch[] {
   return stretches.map((stretch, at) => {
     const { failures } = stretch;
     const began = failures[0]!.endedAt;
-    const isNamed = failures.every((failure) => failure.failures !== null && failure.failures.length > 0);
+    const isNamed = failures.every((failure) => failure.failures !== null && failure.failures.length > 0 && failure.failures.length < FAILURE_NAMES_MAX);
     const isAlike = (earlier: (typeof known)[number]): boolean => {
       if (began === null || earlier.began === null || earlier.ended === null) return false;
       const gap = Date.parse(began) - Date.parse(earlier.ended);
