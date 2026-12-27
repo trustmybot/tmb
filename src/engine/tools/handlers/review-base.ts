@@ -4,7 +4,7 @@ import { ghApi, type GithubGuardReader, gitFailure, issueRepoOf, mergeQueueOf, t
 import type { Feature, Store } from "../../record/index.ts";
 import { issueRemoteOf, readSettings } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
-import { holdsPush, isAncestor } from "./fold.ts";
+import { hasOrigin, holdsPush, isAncestor } from "./fold.ts";
 import { baseOf, changesBetween, commitSharedWith } from "./review-brief.ts";
 
 /** The most shared files a refusal names. */
@@ -13,7 +13,7 @@ const NAMED_SHARED_FILES = 5;
 /**
  * How a tip stands to its base branch, whose tip is `base`: it holds it; it lacks it and the review `holds` all
  * the same, against `heldBase`, the commit of the base that the tip holds; or the base must be merged in first.
- * `why` gives the reason, empty where GitHub names no queue. `known` is false when GitHub could not say whether there is a queue.
+ * `why` gives the reason, empty where there is no queue. `known` is false when GitHub could not say whether there is a queue.
  */
 export type BaseStanding =
   | { base: string; lacks: false }
@@ -78,8 +78,9 @@ export class ReviewBaseRule {
     }
   }
 
-  /** Whether GitHub has a merge queue on the feature's base branch, in the repository its pull request opens on. */
+  /** Whether GitHub has a merge queue on the feature's base branch, in the repository its pull request opens on. With no origin no pull request opens, so no queue tests the merge, whatever another remote has. */
   private queueOn(dir: string, feature: Feature): MergeQueueRead {
+    if (!hasOrigin(dir)) return { queue: false };
     const key = `${dir}\0${feature.baseBranch}`;
     const known = this.queues.get(key);
     if (known !== undefined) return known;

@@ -76,7 +76,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["Topic done"] --> B["Planner brings the base branch into the feature branch"]
+    A["Topic done"] --> B["Planner brings the base branch into the feature branch where the review asks for it"]
     B -- "a conflict" --> BH["Nothing changes; settled in a task, or raised to the user"]
     BH --> B
     B --> O["Planner opens the review, standard, deep or panel: tmb runs its tests at the tip, and at the base when that run is not clean"]
@@ -120,7 +120,7 @@ flowchart TD
 
 ### When the base moved
 
-**A review takes a tip that holds the base branch's tip, as last fetched. With a merge queue on the base, it also takes one that lacks it, as long as the base moved elsewhere.** The queue tests the combined result before it merges, so a merge by one session makes no other session merge the base in, run its tests and review again.
+**A review takes a tip that holds the base branch's tip, as last fetched. With a merge queue on the base, it also takes one that lacks it, as long as the base moved elsewhere.** The queue tests the combined result before it merges, so a merge by one session makes no other session merge the base in, run its tests and review again. The queue tests only what the base branch requires as checks.
 
 The rule is one for an opening, a panel's too, a pass, a fail, a waiver that runs tests, the brief, and what a pass or a waiver says of the pull request:
 
@@ -130,8 +130,8 @@ The rule is one for an opening, a panel's too, a pass, a fail, a waiver that run
 | Lacks it, and all three hold: GitHub has a merge queue on the base branch; git merges the two without a conflict; no file is changed both on the base and on the branch since the commit of the base that the branch holds, a rename counted as its two paths | Goes on, against that commit: its tests compare with it, and the base moving again while they run refuses nothing while the three still hold |
 | Lacks it otherwise | Refused: merge the base in, then review the new tip |
 
-- **What tmb asks GitHub.** The rules of the base branch, in the repository the pull request opens on: on a fork the upstream's, in a workspace the one of the branch's own repo. It asks through the user's `gh`, at most once a call and only when the tip lacks the base's tip. It sees a queue set in a [ruleset](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch). GitHub's REST answers name none that a classic branch protection rule sets, so set the queue in a ruleset.
-- **What the refusal says.** With a queue, which of the two failed: the conflict, or the files both changed, the first few by name. When GitHub could not be asked, as with no GitHub remote, no `gh` or an answer tmb cannot read, that it could not, and why; the branch then counts as having no queue.
+- **What tmb asks GitHub.** The rules of the base branch, in the repository the pull request opens on: on a fork the upstream's, in a workspace the one of the branch's own repo. It asks through the user's `gh`, at most once a call and only when the tip lacks the base's tip. With no remote named origin no pull request opens, so there is no queue and GitHub is not asked. It sees a queue set in a [ruleset](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch). GitHub's REST answers name none that a classic branch protection rule sets, so set the queue in a ruleset.
+- **What the refusal says.** With a queue, which of the two failed: the conflict, or the files both changed, the first few by name. When GitHub could not be asked, as with an origin that is not on GitHub, no `gh` or an answer tmb cannot read, that it could not, and why; the branch then counts as having no queue.
 - **What the brief says.** `holdsBase` says whether the tip holds the base's tip. When it does not, `lacksBase` says whether the review holds all the same, in `reviewHolds`, and why.
 - **What it does not catch.** Two changes in different files can merge cleanly and still break each other. The queue's own checks catch that, which is why the rule needs a queue.
 - **What does not ask GitHub.** The session start and the [integration order](../architecture/ISSUES.md) read no rule of GitHub's, so they name a base that moved with a queue too. `feature_brief` says whether the review holds.

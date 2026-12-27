@@ -176,7 +176,7 @@ export class FeatureReviewService {
     const standing = this.baseRule.standingOf(dir, feature, tip);
     if (!standing.lacks) return {};
     const { holds: reviewHolds, why } = standing;
-    return { lacksBase: { reviewHolds, why: why === "" ? `GitHub names no merge queue on ${feature.baseBranch}, so a review takes only a tip that holds the base's` : why } };
+    return { lacksBase: { reviewHolds, why: why === "" ? `${hasOrigin(dir) ? `GitHub names no merge queue on ${feature.baseBranch}` : "the repository has no remote named origin, so no merge queue merges the branch"}, so a review takes only a tip that holds the base's` : why } };
   }
 
   /**
