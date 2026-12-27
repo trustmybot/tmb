@@ -91,7 +91,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
 | A project skill's files change only with the user's approval (`tmb skill install` and `remove`); a created agent's only through the planner's recorded call | 1 |
-| A tool call's `role` is one of the four agent roles or one the project created, and defaults to the role the host was set up in | 1 |
+| A tool call's `role` is one of the three agent roles or one the project created, and defaults to the role the host was set up in | 1 |
 | Feature branch, task start and abandon, settings and areas are the planner's tools by default: the user shares the feature branch and settings ones, and only a grant gives the others to another role | 1 |
 | The planner opens a pull request only once a pass or the user's waiver covers the tip | 6 |
 | Sync: the remote's issues, comments, milestones and pull requests read in before the planner's issue reads; a change to a mirrored issue written to the remote before it is recorded | 1 |

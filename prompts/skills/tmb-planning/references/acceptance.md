@@ -110,4 +110,4 @@ A merge that changes, moves or removes code can leave the areas and concepts tha
 3. Update or remove each listed entry with the tmb-code-graph-knowledge skill, from the final diff.
 4. It lists nothing: you are done. It failed: tell the user the reason it gives.
 
-This holds up no other work. tmb never runs the command by itself, and a session start names only the entries whose code is gone: when you skip it, a concept whose code changed in place stays wrong unseen.
+This holds up no other work. tmb never runs the command by itself, and a session start names only the entries the graph marks, whose code is gone or whose area's size moved by more than a quarter: when you skip it, a concept whose code changed in place stays wrong unseen.
