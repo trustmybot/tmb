@@ -72,7 +72,7 @@ const cameAndPassed = (place: number, more: More = {}): string => {
   passes(id, place + 1);
   return id;
 };
-const failed = (id: string): unknown => expect.stringContaining(`failed check ${id} `);
+const failed = (id: string): string => expect.stringContaining(`failed check ${id} `);
 
 describe("a session that opens on a red branch", () => {
   let a: string;
@@ -112,7 +112,7 @@ describe("a session that opens on a red branch", () => {
     const id = fails(3);
     ask(a);
     const b = open("b");
-    const other = openProjectStore(project);
+    const other = openProjectStore(project, { create: false });
     if (!other.ok) throw other.error;
     try {
       routeOutsideChanges(store, b, signs);
@@ -338,7 +338,7 @@ const randomOf = (seed: number) => (): number => {
 };
 
 /** One result of a check on the branch; `id` is a failure's record id once it is read, and `names` what is read of its failed tests. */
-type Result = { check: string; isPass: boolean; place: number; at: number; tests: string[]; id: string | null; names: string[] | null; isPast: boolean };
+type Result = { check: string; isPass: boolean; place: number; at: number; tests: string[]; id: string | null; names: string[] | null; isPast: boolean; isNamedLate: boolean };
 type Stretch = { failures: Result[]; pass: Result | null; before: Result | null };
 
 /** The branch as the remote has it, and the syncer that reads it into the record. */
@@ -348,7 +348,7 @@ class Branch {
   private unread: Result[] = [];
 
   add(result: Pick<Result, "check" | "isPass" | "place" | "at" | "tests">): void {
-    const added = { ...result, id: null, names: null, isPast: false };
+    const added = { ...result, id: null, names: null, isPast: false, isNamedLate: false };
     this.results.push(added);
     this.unread.push(added);
   }
@@ -379,6 +379,7 @@ class Branch {
     for (const failure of this.results) {
       if (failure.id === null || failure.names !== null || !hasNames()) continue;
       failure.names = failure.tests;
+      failure.isNamedLate = around(failure).nextPass !== null;
       store.failedChecks.recordFailures(SYNCER, failure.id, failure.tests);
     }
   }
@@ -422,7 +423,7 @@ class Model {
     const tests = failures.flatMap(({ names }) => names!);
     return stretches.slice(0, at).filter((earlier) => {
       const seen = earlier.failures.flatMap(({ names }) => names ?? []);
-      return earlier.before !== null && failures[0]!.at - earlier.pass!.at <= 14 && tests.every((name) => seen.includes(name));
+      return earlier.before !== null && Date.parse(day(failures[0]!.at)) - Date.parse(day(earlier.pass!.at)) <= Date.parse(day(14)) - START && tests.every((name) => seen.includes(name));
     });
   }
 
@@ -449,14 +450,16 @@ class Model {
     if (!this.knows(session, told.result)) this.given.get(session)!.of.push(told);
   }
 
-  /** Whether the session holds the check for red: the last it was given of it is a failure. */
-  private holdsRed(session: string, check: string): boolean {
-    return this.given.get(session)?.of.findLast((told) => told.check === check)?.result.isPass === false;
+  /** Whether the session holds the check for red when it passes: the last it was given of it, up to there on the branch, is a failure, and it knows of none since. */
+  private holdsRed(session: string, { check, result }: Told): boolean {
+    const known = this.branch.read(check);
+    const [before, after] = [known.slice(0, known.indexOf(result)), known.slice(known.indexOf(result) + 1)].map((each) => each.filter((one) => this.knows(session, one)));
+    return before!.at(-1)?.isPass === false && after!.every(({ isPass }) => isPass);
   }
 
   private tell(told: Told): void {
     this.told.push(told);
-    for (const session of this.isOpen) if (!told.result.isPass || this.holdsRed(session, told.check)) this.give(session, told);
+    for (const session of this.isOpen) if (!told.result.isPass || this.holdsRed(session, told)) this.give(session, told);
   }
 
   private route(check: string): void {
@@ -473,7 +476,8 @@ class Model {
       ending = ended;
       for (const failure of mayTell) {
         const named = mayTell.filter((each) => this.isTold(each)).flatMap(({ names }) => names ?? []);
-        const isJudged = this.judged.has(failure);
+        // Names that come once the check passed tell nothing, but of a failure that is itself new.
+        const isJudged = this.judged.has(failure) || (failure.isNamedLate && !isFresh(failure));
         if (!this.isTold(failure) && !isJudged && (failure.names ?? []).some((name) => !named.includes(name))) this.tell({ check, result: failure });
       }
     }
@@ -493,8 +497,8 @@ class Model {
       const holders = [...this.given].filter(([, { of }]) => of.includes(told));
       const isHeard = holders.some(([, { of, heard }]) => of.indexOf(told) < heard);
       if (holders.length === 0 || isHeard || holders.some(([id]) => this.isOpen.has(id))) continue;
-      if (told.result.isPass && !this.holdsRed(session, told.check)) continue;
-      for (const each of this.isOpen) if (!told.result.isPass || this.holdsRed(each, told.check)) this.give(each, told);
+      if (told.result.isPass && !this.holdsRed(session, told)) continue;
+      for (const each of this.isOpen) if (!told.result.isPass || this.holdsRed(each, told)) this.give(each, told);
     }
     for (const check of this.checks) {
       const last = this.stretches(check).at(-1);

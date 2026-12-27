@@ -349,7 +349,8 @@ describe("a line told to several sessions", () => {
     expect(first).toContain("; also told to 2 other sessions");
     expect(second).toContain("; also told to 3 other sessions");
     acts(a).claim({ change: changeIn(first!) });
-    expect(ask(d)).toEqual([expect.stringContaining(`claim with change ${changeIn(second!)}`)]);
+    // The red stretch that stood before it opened comes too, with its claim.
+    expect(ask(d)).toEqual([expect.stringMatching(/"unit": "failure".*; session alpha claimed it/), expect.stringContaining(`claim with change ${changeIn(second!)}`)]);
   });
 
   test("a claimed failure is not told with those nobody claimed", () => {

@@ -1,6 +1,7 @@
 // The failed checks of pull requests (trustmybot/tmb#864), of base branches after a merge and of merge queues: one row per
 // failed attempt, written by the syncer and never removed, so a failure stays in the record when the check later passes.
 import type { Database } from "bun:sqlite";
+import { DAY_MS } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import type { FailedCheckEnding, FailedCheckPlace } from "./values.ts";
@@ -117,6 +118,18 @@ export type RedStretch = { isFirst: boolean; newFailures: string[] | null };
 /** A red stretch's failures in the order of their branch, and the first known pass after them, null while there is none. */
 export type RedStretchFailures = { failures: FailedCheck[]; pass: BranchPass | null };
 
+/** How long before a red stretch began an earlier one may have ended to make it look flaky. */
+export const FLAKY_WITHIN_MS = 14 * DAY_MS;
+/** How many such earlier stretches keep one that looks flaky quiet while it failed on fewer than FLAKY_TOLD_AT_COMMITS commits. */
+export const FLAKY_QUIET_FROM = 2;
+export const FLAKY_TOLD_AT_COMMITS = 2;
+
+/** How often the failure of a red stretch that looks flaky came and passed again before, and when the first of those times began. */
+export type Flakiness = { times: number; since: string };
+
+/** A red stretch with how it looks beside the earlier ones of its check: `flaky` is null for one that does not look flaky, and one that `isQuiet` is told to nobody, nor is its pass, unless it was told before. */
+export type JudgedStretch = RedStretchFailures & { flaky: Flakiness | null; isQuiet: boolean };
+
 /** Where a failure on a base branch stands there. */
 export const positionOf = ({ commitPlace, endedAt }: Pick<FailedCheck, "commitPlace" | "endedAt">): BranchPosition => ({ place: commitPlace, at: endedAt });
 
@@ -138,6 +151,35 @@ function redStretches(failures: readonly FailedCheck[]): RedStretchFailures[] {
       else stretches.push({ failures: [failure], pass });
     }
     return stretches;
+  });
+}
+
+/**
+ * These stretches of one check, in the order of its branch, each judged by the ones before it. One looks flaky when the names of what failed are read
+ * for each of its failures, and at least one earlier stretch that ended up to FLAKY_WITHIN_MS before it began names them all. One with no known pass
+ * before it is no such earlier stretch, as nothing says when its failure came. Past failures count like any other.
+ */
+function judged(stretches: readonly RedStretchFailures[]): JudgedStretch[] {
+  const [opening] = stretches;
+  const passes = opening === undefined ? [] : stretches.flatMap(({ failures }) => failures.flatMap(passesHeldBy));
+  const isStartKnown = opening !== undefined && passesAroundOnBranch(positionOf(opening.failures[0]!), passes).lastPass !== null;
+  const known = stretches.map(({ failures, pass }, at) => ({
+    names: new Set(failures.flatMap((failure) => failure.failures ?? [])),
+    began: at > 0 || isStartKnown ? failures[0]!.endedAt : null,
+    ended: pass?.at ?? null,
+  }));
+  return stretches.map((stretch, at) => {
+    const { failures } = stretch;
+    const began = failures[0]!.endedAt;
+    const isNamed = failures.every((failure) => failure.failures !== null && failure.failures.length > 0);
+    const isAlike = (earlier: (typeof known)[number]): boolean => {
+      if (began === null || earlier.began === null || earlier.ended === null) return false;
+      const gap = Date.parse(began) - Date.parse(earlier.ended);
+      return gap >= 0 && gap <= FLAKY_WITHIN_MS && [...known[at]!.names].every((name) => earlier.names.has(name));
+    };
+    const alike = isNamed ? known.slice(0, at).filter(isAlike) : [];
+    const isQuiet = alike.length >= FLAKY_QUIET_FROM && new Set(failures.map(({ headCommit }) => headCommit)).size < FLAKY_TOLD_AT_COMMITS;
+    return { ...stretch, flaky: alike.length === 0 ? null : { times: alike.length, since: alike[0]!.began! }, isQuiet };
   });
 }
 
@@ -393,11 +435,11 @@ export class FailedCheckRepository {
   }
 
   /** The red stretches of a base branch failure's own check, in the order of the branch; none for one that ran elsewhere, or that the record does not hold. */
-  private stretchesOfCheck(id: string): RedStretchFailures[] {
+  private stretchesOfCheck(id: string): JudgedStretch[] {
     const check = this.getFailedCheck(id);
     if (check?.ranOn !== "base_branch") return [];
     const rows = this.log.db.query("SELECT * FROM failed_checks WHERE ran_on = 'base_branch' AND repo_id = ? AND branch = ? AND name = ? AND workflow IS ?").all(check.repoId, check.branch, check.name, check.workflow) as FailedCheckRow[];
-    return redStretches(rows.map(toFailedCheck));
+    return judged(redStretches(rows.map(toFailedCheck)));
   }
 
   /** The failures of the red stretch a failure on a base branch is in, itself included, in the order of the branch; none for one that ran elsewhere, or that the record does not hold. */
@@ -411,9 +453,9 @@ export class FailedCheckRepository {
   }
 
   /** The stretches of `stretchesOfCheck` with only the failures that may be told, all but the past ones; one with none is left out. */
-  tellableStretches(id: string): RedStretchFailures[] {
+  tellableStretches(id: string): JudgedStretch[] {
     return this.stretchesOfCheck(id)
-      .map(({ failures, pass }) => ({ failures: failures.filter((each) => !this.isPast(each.id)), pass }))
+      .map((stretch) => ({ ...stretch, failures: stretch.failures.filter((each) => !this.isPast(each.id)) }))
       .filter(({ failures }) => failures.length > 0);
   }
 
@@ -422,13 +464,25 @@ export class FailedCheckRepository {
     return this.log.history(id)[0]?.data.past === true;
   }
 
-  /** How a failure on a base branch stands in its red stretch; null for a past one, one that ran elsewhere, or one that the record does not hold. */
-  redStretchOf(id: string): RedStretch | null {
-    const stretch = this.tellableOfStretch(id);
+  /** How a failure on a base branch stands in its red stretch, among all its failures that may be told or only those `counted` and itself; null for a past one, one that ran elsewhere, or one that the record does not hold. */
+  redStretchOf(id: string, counted?: ReadonlySet<string>): RedStretch | null {
+    const stretch = this.tellableOfStretch(id).filter((each) => counted === undefined || each.id === id || counted.has(each.id));
     const at = stretch.findIndex((each) => each.id === id);
     if (at === -1) return null;
     const named = new Set(stretch.slice(0, at).flatMap(({ failures }) => failures ?? []));
     return { isFirst: at === 0, newFailures: stretch[at]!.failures?.filter((name) => !named.has(name)) ?? null };
+  }
+
+  /** The failures on base branches with no later pass read for them that some session was given and this one was not, oldest first. A turn with nothing new asks this, so it starts from the few failures that ran on no pull request. */
+  redNotGivenTo(sessionId: string): string[] {
+    const given = "SELECT 1 FROM events JOIN deliveries ON deliveries.event_id = events.id WHERE events.record_id = failed_checks.id";
+    const rows = this.log.db
+      .query(
+        `SELECT id FROM failed_checks WHERE pull_request_id IS NULL AND ran_on = 'base_branch' AND next_pass_commit IS NULL
+           AND EXISTS (${given}) AND NOT EXISTS (${given} AND deliveries.session_id = ?) ORDER BY id`,
+      )
+      .all(sessionId) as { id: string }[];
+    return rows.map(({ id }) => id);
   }
 
   /** The failures of one check on one commit of a merge queue, by their ids: the one given and its other attempts there. */
