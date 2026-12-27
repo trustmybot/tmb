@@ -5,7 +5,7 @@ import { namingProgram, RepoRefs, runningName } from "../platform/index.ts";
 import { explanationSection } from "../explain/index.ts";
 import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
-import { closedUnmergedTasks, detectedSettings, emptySettings, GITHUB_BEING_READ, oldTasksInReview, openFeatureReaders, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
+import { closedUnmergedTasks, detectedSettings, emptySettings, oldTasksInReview, openFeatureReaders, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { briefToReview } from "./spawn-candidates.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
@@ -24,6 +24,11 @@ export const CLOSED_ISSUE_TASKS_HEADING = "## Closed issues with tasks not finis
 export const MERGED_FEATURE_TASKS_HEADING = "## Merged feature branches with tasks not finished";
 export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
 export const HOST_FILES_HEADING = "## tmb's files in this project";
+/**
+ * How the line of a host-file refresh opens (refreshProject, src/cli/updates/refresh.ts), a refresh that stopped part way
+ * included, as it may have replaced files. It is the first line of `refreshed`; every other line there tells of no refresh.
+ */
+const HOST_FILES_REFRESHED = /^tmb (?:refreshed|could not finish refreshing|could not refresh) this project's host files /;
 export const ATTRIBUTION_HEADING = "## Attribution lines";
 // Written with `tmb doctor` in backticks, so namingProgram names the running program in it (trustmybot/tmb#268).
 export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
@@ -575,9 +580,7 @@ class SessionStart {
    */
   private markToldNotice(told: string, sent: string): void {
     const { feedback, refreshed } = this.options;
-    // The line on the age of the brief comes after any on the host files, so a text it opens refreshed none.
-    const hostFiles = refreshed !== null && !refreshed.startsWith(GITHUB_BEING_READ);
-    if (feedback === undefined || told === "" || hostFiles || !sent.includes(told)) return;
+    if (feedback === undefined || told === "" || (refreshed !== null && HOST_FILES_REFRESHED.test(refreshed)) || !sent.includes(told)) return;
     try {
       markFirstRunTold(feedback);
     } catch {

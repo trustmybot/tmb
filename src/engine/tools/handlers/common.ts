@@ -317,8 +317,6 @@ export { IN_PROGRESS };
 export { DONE };
 /** A feature branch that takes tasks. */
 export const FEATURE_OPEN = OPEN;
-/** How a session start's line on the age of its brief opens while a poll reads GitHub: news of the remote, never of a host file. */
-export const GITHUB_BEING_READ = "GitHub is being read now";
 /** A feature branch whose pull request merged: final (trustmybot/tmb#131). */
 export { MERGED };
 /** An old per-task task whose checks passed at its commit and that waited for its review or its pull request. */

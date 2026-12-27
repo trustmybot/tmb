@@ -8,11 +8,12 @@ import path from "node:path";
 import { AfterStartCommand } from "../../../src/cli/commands/doctor/index.ts";
 import { HookCommand, type ListenerSeams } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
+import { fakeEnv } from "../../lib/feedback.ts";
 import { git } from "../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 import { existingRecord, openRecord, type TestRecord } from "../../lib/record.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
-import { wireRoleHook } from "../../lib/wired-project.ts";
+import { wireProject, wireRoleHook } from "../../lib/wired-project.ts";
 
 setDefaultTimeout(30_000);
 
@@ -56,10 +57,10 @@ function runtime(stdin: string, write: (text: string) => void): Runtime {
   } as unknown as ProcessPorts);
 }
 
-type HookFields = { now?: Date; input?: Record<string, unknown>; spawn?: ListenerSeams["spawn"] };
+type HookFields = { now?: Date; input?: Record<string, unknown>; spawn?: ListenerSeams["spawn"]; feedbackState?: string };
 
-/** Runs `tmb hook <event>` in this process; returns its exit code, its context, each process it started and what it had answered at the first. */
-async function hook(event = "session-start", { now = T0, input = {}, spawn = () => 7 }: HookFields = {}) {
+/** Runs `tmb hook <event>` in this process, on the dev channel with its feedback state in `feedbackState` when given; returns its exit code, its context, each process it started and what it had answered at the first. */
+async function hook(event = "session-start", { now = T0, input = {}, spawn = () => 7, feedbackState }: HookFields = {}) {
   let out = "";
   let answeredAtSpawn: string | undefined;
   const spawned: (readonly string[])[] = [];
@@ -73,7 +74,9 @@ async function hook(event = "session-start", { now = T0, input = {}, spawn = () 
     },
   };
   const stdin = JSON.stringify({ hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: project, ...input });
-  const code = await new HookCommand(runtime(stdin, (text) => (out += text)), seams).run([event]);
+  const own = runtime(stdin, (text) => (out += text));
+  if (feedbackState !== undefined) own.feedbackEnvironment = () => fakeEnv({ stateDir: feedbackState });
+  const code = await new HookCommand(own, seams).run([event]);
   return { code, spawned, answered: out !== "" && answeredAtSpawn === out, context: out === "" ? "" : (JSON.parse(out).hookSpecificOutput.additionalContext as string) };
 }
 
@@ -314,4 +317,31 @@ test("a last poll that read, sync turned off or no GitHub origin adds no line", 
   expect(await unreadLines()).toEqual([]);
   for (const list of LISTS) record.putSyncRow(REMOTE, list, { claimUntil: PAST_FLOOR });
   expect(await unreadLines()).toEqual([]);
+});
+
+// trustmybot/tmb#561: the lines are the hook's own, so a refresh whose line is reworded fails here.
+const NOTICE = "## tmb's feedback program";
+
+test("the feedback notice is told once when the starts say only the brief's age", async () => {
+  lastPoll("no_network: offline", "2026-11-29T08:00:00.000Z");
+  const feedbackState = scratchFolder();
+  const first = (await hook("session-start", { feedbackState })).context;
+  expect(first).toContain(UNREAD);
+  expect(first).toContain(NOTICE);
+  expect((await hook("session-start", { feedbackState })).context).not.toContain(NOTICE);
+});
+
+test("a start that refreshed the host files says so before the brief's age, and the next start gives the feedback notice again", async () => {
+  lastPoll("no_network: offline", "2026-11-29T08:00:00.000Z");
+  const own = runtime("", () => undefined);
+  const command = own.tmbCommand();
+  writeFileSync(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: { tmb: { command: command[0], args: [...command.slice(1), "mcp"] } } }));
+  wireProject(record, { program: own.runningProgram().name, version: "0.0.1", command });
+  const feedbackState = scratchFolder();
+  const start = async () => (await hook("session-start", { feedbackState })).context;
+  const refreshed = await start();
+  expect(refreshed).toMatch(/## tmb's files in this project\n\ntmb refreshed this project's host files .*The remote could not be read/);
+  expect(refreshed).toContain(NOTICE);
+  expect(await start()).toContain(NOTICE);
+  expect(await start()).not.toContain(NOTICE);
 });

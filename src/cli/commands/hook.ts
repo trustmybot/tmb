@@ -3,7 +3,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
-import { GITHUB_BEING_READ, hasProject, hostRole, listsSource, markMissingProjectSkills, openProjectStore, pushGateOffLine, readSettings, runningName, settingsSynced, startsRole, syncerRuns, workingRepos } from "../../engine/index.ts";
+import { hasProject, hostRole, listsSource, markMissingProjectSkills, openProjectStore, pushGateOffLine, readSettings, runningName, settingsSynced, startsRole, syncerRuns, workingRepos } from "../../engine/index.ts";
 import { briefSyncedAt, FLOOR_MS, LISTS, listsSynced, pollRunsOrIsDue, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, unreadReason } from "../../syncer/index.ts";
 import { startLookWhenDue, unusedBuildsLine, updateNotice, type Updater } from "../updates/index.ts";
 import { connectionsOf } from "./connections.ts";
@@ -124,6 +124,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string): string | null {
     // A repo whose pre-push hook is another tool's has no push gate: said at every start until it has (trustmybot/tmb#184).
     // A file of tmb's the Human edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
+    // The refresh's line comes first: the engine knows a start that refreshed host files by how the text opens.
     const lines = [this.runtime.hostFileRefresh(projectDir), tmbFilesLine(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), briefAgeLine(projectDir, this.listenerSeams.now)];
     try {
       const updater = this.runtime.updater();
@@ -317,7 +318,7 @@ function briefAgeLine(projectDir: string, clock: () => Date = () => new Date()):
       const reading = said.some(([, { read }]) => read);
       const unread = (why: string | null, read: boolean): string => (why !== null ? `not read at the last try, ${why}; ` : reading && !read ? "not read again yet; " : "");
       const each = said.map(([remote, { why, last, read }]) => `${remote} (${unread(why, read)}${last})`);
-      return `${reading ? `${GITHUB_BEING_READ}, so this` : "This"} brief is the record as of the last sync: ${each.join("; ")}. Read an issue again before you act on it.`;
+      return `${reading ? "GitHub is being read now, so this" : "This"} brief is the record as of the last sync: ${each.join("; ")}. Read an issue again before you act on it.`;
     } finally {
       store.close();
     }
