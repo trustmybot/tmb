@@ -8,7 +8,7 @@ import { localSessionPair } from "../../../../../src/engine/tools/handlers/start
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { commitWork, context, expectNothingWritten, FEATURE, HUMAN, PLANNER, project, refusal, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { commitWork, context, expectNothingWritten, FEATURE, HUMAN, PLANNER, project, refusal, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);

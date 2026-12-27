@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Amount, type Billing, type HostRunReading, type ModelUsage, type PublishedPrice, type Store, type UsagePart } from "../../../../src/engine/record/index.ts";
-import { WORKER, dbPath, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { WORKER, dbPath, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
 import { hostReportOf } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);

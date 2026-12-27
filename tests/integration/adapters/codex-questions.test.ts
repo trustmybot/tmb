@@ -13,7 +13,7 @@ import { type Answers, type CommandPlan, type CommandPlans, type FeedbackEnv, ty
 import type { Store } from "../../../src/engine/record/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 import * as feedback from "../../lib/feedback.ts";
-import { type Fill, formClient, modernClient, type Protocol, PROTOCOLS, type TestClient } from "../../lib/form-client.ts";
+import { type Fill, formClient, modernClient, type Protocol, PROTOCOLS, type TestClient } from "./form-client.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 import { buildDir, endedSession, oldBuild, sessionFile } from "../../unit/cli/doctor-fixable.ts";

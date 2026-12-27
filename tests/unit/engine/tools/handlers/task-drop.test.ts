@@ -14,7 +14,7 @@ import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { refusal } from "../../../../lib/refusal.ts";
-import { codeSpec, commitWork } from "./tasks-fixtures.ts";
+import { codeSpec, commitWork } from "../../../../lib/tasks-fixtures.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);

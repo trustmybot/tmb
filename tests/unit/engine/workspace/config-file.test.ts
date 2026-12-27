@@ -13,7 +13,7 @@ import { isSyncList, type RepoPolicies, type RepoPolicy, MENTIONS_FROM, SYNC_PRE
 import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
-import { emitToml } from "../../../lib/toml.ts";
+import { emitToml } from "./toml.ts";
 
 setDefaultTimeout(30_000);
 

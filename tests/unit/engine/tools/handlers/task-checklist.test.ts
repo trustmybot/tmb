@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { OPERATIONS, taskBrief, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
-import { asyncRefusal, commitWork, context, FEATURE, PLANNER, project, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { asyncRefusal, commitWork, context, FEATURE, PLANNER, project, spec, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
 
 setDefaultTimeout(30_000);

@@ -3,7 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
 import { PROJECTION_TABLES } from "../../../../src/engine/record/schema.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 import { writeGateDecision, writeImport } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);

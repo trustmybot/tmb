@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTi
 import type { PendingPost, Store } from "../../../src/engine/index.ts";
 import type { Answer } from "../../../src/syncer/index.ts";
 import { runTool } from "../../lib/record.ts";
-import { IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
-import { openedStore, dir, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
+import { IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "../../lib/issues-stand-in.ts";
+import { openedStore, dir, REMOTE, set, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

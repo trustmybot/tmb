@@ -10,7 +10,7 @@ import type { OpenRecord } from "../../../../src/engine/hooks/decide.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gateDecisionsOf, writeGateDecision } from "../../../lib/record-rows.ts";
 

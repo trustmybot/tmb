@@ -2,7 +2,7 @@
 // links on each read and never stored, each with its source issues and stage (IP-13).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
-import { FEATURE, HUMAN, issueId, project, store, useTaskProject, featureBriefNow as featureBrief } from "./tasks-fixtures.ts";
+import { FEATURE, HUMAN, issueId, project, store, useTaskProject, featureBriefNow as featureBrief } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

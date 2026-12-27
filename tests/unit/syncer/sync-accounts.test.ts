@@ -5,8 +5,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Answer, type Changes, Folder, type Request, runBackfill, syncProject } from "../../../src/syncer/index.ts";
 import type { RemoteDetails } from "../../../src/syncer/types.ts";
 import { runStepsFrom, runStepTo } from "../../lib/older-record.ts";
-import { downgradeAccountsToV57 } from "../engine/record/store-fixtures.ts";
-import { changes, dir, emptySyncRow, eventCount, everyList, graphqlStandIn, openedStore, pullRequestNode, queryRecord, recordedAsk, recordFile, REMOTE, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { downgradeAccountsToV57 } from "../../lib/store-fixtures.ts";
+import { changes, dir, emptySyncRow, eventCount, everyList, graphqlStandIn, openedStore, pullRequestNode, queryRecord, recordedAsk, recordFile, REMOTE, set, settings, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

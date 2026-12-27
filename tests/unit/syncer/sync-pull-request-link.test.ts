@@ -11,7 +11,7 @@ import type { RemotePullRequest } from "../../../src/syncer/types.ts";
 import { git } from "../../lib/git.ts";
 import { githubStandIn } from "../../lib/github-stand-in.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { changes } from "./sync-fixtures.ts";
+import { changes } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

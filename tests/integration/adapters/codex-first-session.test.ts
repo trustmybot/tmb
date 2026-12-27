@@ -7,7 +7,7 @@ import path from "node:path";
 import { adapterById, readInitProblems } from "../../../src/adapters/index.ts";
 import { afterStartDone } from "../../lib/after-start.ts";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
-import { sessionStartHook, writeCodex } from "../../unit/adapters/codex/app-server-fixtures.ts";
+import { sessionStartHook, writeCodex } from "../../lib/app-server-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

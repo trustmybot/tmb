@@ -9,7 +9,7 @@ import { closeIssuesIfDone, moveIssues, runTool, sendPendingChanges } from "../.
 import { writeOldPublishedRecord } from "../../lib/old-publish.ts";
 import { sendCheck } from "../../lib/send-check.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
-import { dir, openedStore, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, openedStore, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

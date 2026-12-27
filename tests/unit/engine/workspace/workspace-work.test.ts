@@ -9,7 +9,7 @@ import { judgePush, openProjectStore, writeSetting } from "../../../../src/engin
 import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
-import { a, b, HUMAN, makeRepo, PLANNER, refusal, scratch, setUpEachTest, withStore, WORKER, workspace, ZERO } from "./workspace-fixtures.ts";
+import { a, b, HUMAN, makeRepo, PLANNER, refusal, scratch, setUpEachTest, withStore, WORKER, workspace, ZERO } from "../../../lib/workspace-fixtures.ts";
 import { allDone } from "../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);

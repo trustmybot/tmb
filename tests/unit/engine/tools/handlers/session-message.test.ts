@@ -7,7 +7,7 @@ import { openWakeFile } from "../../../../../src/engine/session/index.ts";
 import { OPERATIONS, type SessionMessageResult, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
 import { defaultPermissions } from "../../../../../src/engine/gates/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
-import { context, HUMAN, PLANNER, project, REVIEWER, refusal, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { context, HUMAN, PLANNER, project, REVIEWER, refusal, store, useTaskProject, WORKER } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

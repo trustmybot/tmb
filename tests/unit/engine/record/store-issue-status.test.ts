@@ -2,7 +2,7 @@
 // state or status leaves state, state_reason and status in agreement, in one event of only what changed.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { CATEGORY_OF_STATUS, type Store, ValueError } from "../../../../src/engine/record/index.ts";
-import { HUMAN, PLANNER, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

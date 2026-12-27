@@ -4,7 +4,7 @@ import type { RemoteIssueWriter } from "../../../src/engine/index.ts";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { Folder, syncProject, UNTITLED } from "../../../src/syncer/index.ts";
 import { unsetSetting } from "../../lib/record.ts";
-import { changes, dir, eventCount, item, nothingChanged, recordedAsk, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, eventCount, item, nothingChanged, recordedAsk, set, settings, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

@@ -13,7 +13,7 @@ import { defaultPermissions, localRoleTools, localSessionEnvironment, toolsByToo
 import type { Store } from "../../../src/engine/record/index.ts";
 import { TOOL_ANSWER_CAP } from "../../../src/engine/tools/index.ts";
 import { listTools, ToolSession } from "../../../src/engine/tools/server.ts";
-import { formClient, modernClient, PROTOCOLS } from "../../lib/form-client.ts";
+import { formClient, modernClient, PROTOCOLS } from "./form-client.ts";
 import { openCopiedProjectStore } from "../../lib/record.ts";
 import { readSessionId } from "../../lib/session-meta.ts";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";

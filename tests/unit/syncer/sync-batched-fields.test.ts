@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { toDetails, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type Changes, Folder, lacksProjectScope, PROJECT_SCOPE_ROW, readDetails, type RemoteComment, type RemoteDetails, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { takeOutsideChanges } from "../../lib/outside-changes.ts";
-import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, item, pullRequestNode, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, item, pullRequestNode, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

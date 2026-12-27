@@ -3,13 +3,13 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { installPushGates, openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { git } from "../../../lib/git.ts";
-import { makeWorkspaceRepo } from "../../../lib/workspace.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { installPushGates, openProjectStore, writeSetting } from "../../src/engine/index.ts";
+import type { Actor, Store } from "../../src/engine/record/index.ts";
+import { git } from "./git.ts";
+import { makeWorkspaceRepo } from "./workspace.ts";
+import { openCopiedProjectStore } from "./record.ts";
 
-export { refusal } from "../../../lib/refusal.ts";
+export { refusal } from "./refusal.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };

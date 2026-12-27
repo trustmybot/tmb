@@ -14,10 +14,10 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { Store } from "../../../src/engine/index.ts";
-import { randomFrom } from "../../lib/random.ts";
+import { randomFrom } from "./random.ts";
 import { remoteEditsOfIssue, runTool, ticksToConfirm } from "../../lib/record.ts";
-import { asksEdits, IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "./issues-stand-in.ts";
-import { dir, openedStore, REMOTE, set, setUpEachTest } from "./sync-fixtures.ts";
+import { asksEdits, IssuesStandIn, type RawIssue, refusal, timedOut, unreachable } from "../../lib/issues-stand-in.ts";
+import { dir, openedStore, REMOTE, set, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 Database.MAX_QUERY_CACHE_SIZE = 1_000;

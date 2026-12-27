@@ -10,7 +10,7 @@ import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/re
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { git } from "../../../lib/git.ts";
 import { writeImport } from "../../../lib/record-rows.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

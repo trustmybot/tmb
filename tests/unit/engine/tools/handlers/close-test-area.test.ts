@@ -14,9 +14,9 @@ import { indexProject, writeSetting } from "../../../../../src/engine/index.ts";
 import { graphDbPath, openGraphDb, READ_ONLY_BUSY_TIMEOUT_MS, TESTS_AREA, upsertArea } from "../../../../../src/engine/graph/index.ts";
 import { repoOfRow } from "../../../../../src/engine/workspace/index.ts";
 import type { Store } from "../../../../../src/engine/record/index.ts";
-import { FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "../../../../lib/tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
-import { holdLocked } from "../../../../lib/locked-writer.ts";
+import { holdLocked } from "./locked-writer.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { allDone } from "../../../../lib/checklist.ts";
 

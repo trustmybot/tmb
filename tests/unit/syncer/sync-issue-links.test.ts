@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { type Answer, type Changes, Folder, readDetails, type RemoteDetails, syncProject } from "../../../src/syncer/index.ts";
 import { detailsQuery, toDetails } from "../../../src/syncer/github.ts";
-import { changes, dir, graphqlStandIn, issueNode, item, recordedAsk, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, graphqlStandIn, issueNode, item, recordedAsk, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

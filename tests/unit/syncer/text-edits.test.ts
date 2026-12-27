@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Answer, Ask, Request } from "../../../src/syncer/index.ts";
 import { editsSince, readTextEdits, type TextEdits, type TextVersion } from "../../../src/syncer/text-edits.ts";
-import { graphqlStandIn } from "./sync-fixtures.ts";
+import { graphqlStandIn } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

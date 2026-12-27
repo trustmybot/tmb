@@ -2,8 +2,8 @@
 // refusals, and the Human's yes before anything is sent.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { feedbackDraft, feedbackSend, OPERATIONS } from "../../../../src/engine/tools/handlers/index.ts";
-import { DRAFT_INPUT, fakeEnv, fakeGithub, opened, PLANNER, project, refusal, setUpEachTest, withStore, WORKER } from "./feedback-fixtures.ts";
+import { feedbackDraft, feedbackSend, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
+import { DRAFT_INPUT, fakeEnv, fakeGithub, opened, PLANNER, project, refusal, setUpEachTest, withStore, WORKER } from "../../feedback/feedback-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

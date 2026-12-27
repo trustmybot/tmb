@@ -26,7 +26,7 @@ import {
   stopListener,
   type SyncOutcome,
 } from "../../../src/syncer/index.ts";
-import { changes, dir, graphqlStandIn, item, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, endClaims, set, settings } from "./sync-fixtures.ts";
+import { changes, dir, graphqlStandIn, item, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, endClaims, set, settings } from "../../lib/sync-fixtures.ts";
 import { OldItems } from "../../../src/syncer/old-items.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 import { routeOutsideChanges, syncRowOf, takeOutsideChanges } from "../../lib/record.ts";

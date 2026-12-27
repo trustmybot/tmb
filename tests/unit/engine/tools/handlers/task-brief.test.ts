@@ -6,7 +6,7 @@ import { OPERATIONS, taskBrief, taskStart } from "../../../../../src/engine/tool
 import { MAX_BRIEF_COMMITS } from "../../../../../src/engine/tools/handlers/task-brief.ts";
 import { git } from "../../../../lib/git.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { FEATURE, PLANNER, REVIEWER, WORKER, store, useTaskProject, context, spec, commitWork } from "./tasks-fixtures.ts";
+import { FEATURE, PLANNER, REVIEWER, WORKER, store, useTaskProject, context, spec, commitWork } from "../../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

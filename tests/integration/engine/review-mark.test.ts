@@ -13,7 +13,7 @@ import { callJson, tmbProcesses } from "../../lib/tmb-processes.ts";
 import { closing, briefTicks } from "../../lib/checklist.ts";
 import { git as gitIn } from "../../lib/git.ts";
 import { TMB_COMMAND } from "../../lib/paths.ts";
-import { a, PLANNER, scratch as workspaceScratch, setUpEachTest, withStore, workspace } from "../../unit/engine/workspace/workspace-fixtures.ts";
+import { a, PLANNER, scratch as workspaceScratch, setUpEachTest, withStore, workspace } from "../../lib/workspace-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

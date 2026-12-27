@@ -8,7 +8,7 @@ import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts"
 import type { RemoteIssueConflict, RemoteIssueEdit, RemoteIssueTarget, RemoteIssueWriter } from "../../../src/engine/index.ts";
 import type { PendingChange } from "../../../src/engine/record/index.ts";
 import { sendCheck } from "../../lib/send-check.ts";
-import { dir, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
+import { dir, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

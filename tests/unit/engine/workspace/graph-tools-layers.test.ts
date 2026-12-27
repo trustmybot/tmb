@@ -10,7 +10,7 @@ import { openView, type ViewTarget } from "../../../../src/engine/workspace/fres
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles } from "../../../lib/project.ts";
-import { FEATURE, PLANNER, context, project, spec, store, useTaskProject } from "../tools/handlers/tasks-fixtures.ts";
+import { FEATURE, PLANNER, context, project, spec, store, useTaskProject } from "../../../lib/tasks-fixtures.ts";
 
 setDefaultTimeout(30_000);
 useTaskProject();

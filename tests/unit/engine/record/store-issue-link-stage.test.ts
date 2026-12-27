@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, SCHEMA_VERSION, type Store, ValueError, featureDependencies, openStore } from "../../../../src/engine/record/index.ts";
-import { HUMAN, PLANNER, dbPath, downgradeIssueLinkStageToV37, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, downgradeIssueLinkStageToV37, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

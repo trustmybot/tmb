@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { Folder, syncProject } from "../../../src/syncer/index.ts";
 import { toComment, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
-import { changes, dbPath, dir, everyList, type Recording, queryRecord, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dbPath, dir, everyList, type Recording, queryRecord, recordedAsk, REMOTE, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

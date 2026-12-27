@@ -7,7 +7,7 @@ import { BASE_REQUESTS_MAX } from "../../../src/syncer/base-reads.ts";
 import { CHECK_FIELDS_ROW } from "../../../src/syncer/failed-checks.ts";
 import { COMMIT_CHECKS_BATCH } from "../../../src/syncer/github.ts";
 import { type Answer, type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);

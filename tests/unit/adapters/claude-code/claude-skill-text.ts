@@ -1,6 +1,6 @@
-import { TMB_MARK } from "../../src/adapters/claude-code/role-files.ts";
-import { markedSkillFileText } from "../../src/adapters/common/index.ts";
-import type { Skill } from "../../src/engine/index.ts";
+import { TMB_MARK } from "../../../../src/adapters/claude-code/role-files.ts";
+import { markedSkillFileText } from "../../../../src/adapters/common/index.ts";
+import type { Skill } from "../../../../src/engine/index.ts";
 
 /**
  * The skill as a Claude Code skill file. `references` are the reference files tmb writes beside it, by

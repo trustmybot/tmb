@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { createIdFactory, idTime, isId, newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, ActorError, SCHEMA_VERSION, SHAPE_WRITER_KEY, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { upgradeAdvice } from "../../../../src/engine/platform/program.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

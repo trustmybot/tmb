@@ -5,11 +5,11 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { keepBackfillAccount, type Question, type TextLayout, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
-import { emptyRepo } from "../../../lib/project.ts";
-import { registerHostModels } from "../../../../src/engine/workspace/index.ts";
-import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
+import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
+import { keepBackfillAccount, type Question, type TextLayout, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../../src/engine/index.ts";
+import { emptyRepo } from "../../../../lib/project.ts";
+import { registerHostModels } from "../../../../../src/engine/workspace/index.ts";
+import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, refusal, setUpEachTest, store, WORKER } from "../../session/onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -42,7 +42,7 @@ describe("settings_questions", () => {
     const CARDS = [/account/i, /issue sync/i, /whose mentions count/i, /issue lists/i, /role( models|'s model)/i, /how each host is billed/i];
     /** The one line of a doc that starts with, or holds, `mark`. */
     const line = (file: string, mark: string): string => {
-      const found = readFileSync(path.resolve(import.meta.dir, "../../../..", file), "utf8").split("\n").filter((each) => each.includes(mark));
+      const found = readFileSync(path.resolve(import.meta.dir, "../../../../..", file), "utf8").split("\n").filter((each) => each.includes(mark));
       expect(found, `${file}: ${mark}`).toHaveLength(1);
       return found[0]!;
     };

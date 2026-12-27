@@ -6,8 +6,8 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ElicitRequestSchema, type ElicitResult } from "@modelcontextprotocol/sdk/types.js";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY, type Transport as ServerTransport } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import type { QuestionForm } from "../../src/engine/index.ts";
-import { type ToolSession, toolServer } from "../../src/engine/tools/server.ts";
+import type { QuestionForm } from "../../../src/engine/index.ts";
+import { type ToolSession, toolServer } from "../../../src/engine/tools/server.ts";
 
 export const PROTOCOLS = ["2025", "2026-07-28"] as const;
 export type Protocol = (typeof PROTOCOLS)[number];

@@ -12,9 +12,9 @@ import type { RemoteIssueWriter, Store } from "../../../src/engine/index.ts";
 import { toIssue } from "../../../src/syncer/github.ts";
 import { type Answer, Folder, writeIssue } from "../../../src/syncer/index.ts";
 import { closeIssuesIfDone, issuesNoLongerKeptOpen, runTool, sendPendingChanges } from "../../lib/record.ts";
-import { randomFrom } from "../../lib/random.ts";
+import { randomFrom } from "./random.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
-import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "./sync-fixtures.ts";
+import { dir, openedStore, REMOTE, set, settings, setUpEachTest } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 Database.MAX_QUERY_CACHE_SIZE = 1_000;

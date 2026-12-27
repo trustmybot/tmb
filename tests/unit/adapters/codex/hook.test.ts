@@ -14,7 +14,7 @@ import { messageActs, openRecord, sendUserNotice, withRecordAt } from "../../../
 import { routed } from "../../../lib/outside-changes.ts";
 import { breakRecord as breakRecordOf } from "../../../lib/project.ts";
 import { gateDecisionsOf } from "../../../lib/record-rows.ts";
-import { appendOpenTask } from "../task-fixtures.ts";
+import { appendOpenTask } from "../../../lib/task-fixtures.ts";
 
 /** The engine's heading these tests look for. */
 const OPEN_WORK_HEADING = "## Open work in the record";

@@ -2,7 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { isId, newId } from "../../../../src/engine/platform/ids.ts";
 import { SNIPPET_MAX, type Store } from "../../../../src/engine/record/index.ts";
-import { HUMAN, PLANNER, WORKER, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 import { writeGateDecision } from "../../../lib/record-rows.ts";
 
 setDefaultTimeout(30_000);

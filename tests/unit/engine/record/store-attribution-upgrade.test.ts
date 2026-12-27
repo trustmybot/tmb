@@ -4,7 +4,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { atV52, NO_COMMITS, NO_LABELS, HUMAN, UNREAD_ATTRIBUTION, dbPath, downgradeAttributionToV50, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { atV52, NO_COMMITS, NO_LABELS, HUMAN, UNREAD_ATTRIBUTION, dbPath, downgradeAttributionToV50, openTestStore, peek, snapshot, useStoreFixture } from "../../../lib/store-fixtures.ts";
 
 setDefaultTimeout(30_000);
 

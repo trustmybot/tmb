@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { type Answer, type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { plannerSession, takeOutsideChanges } from "../../lib/outside-changes.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
-import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { allFailedChecks, annotationsAnswer, asksAnnotations, dir, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

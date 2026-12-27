@@ -11,8 +11,8 @@ import { HOOKS_LIST_TIMEOUT_MS } from "../../../src/adapters/codex/hooks-trust.t
 import { handleEvent, localSessionEnvironment, roleStartEnvironment } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { CLI, tmbProcesses, type ToolResult } from "../../lib/tmb-processes.ts";
-import { appendOpenTask } from "../../unit/adapters/task-fixtures.ts";
-import { type AppServer, runs, sessionStartHook, writeCodex } from "../../unit/adapters/codex/app-server-fixtures.ts";
+import { appendOpenTask } from "../../lib/task-fixtures.ts";
+import { type AppServer, runs, sessionStartHook, writeCodex } from "../../lib/app-server-fixtures.ts";
 import { installStandIn, readEngines, SESSION_PROGRAM, until } from "../../unit/cli/updates/front-helpers.ts";
 
 setDefaultTimeout(30_000);

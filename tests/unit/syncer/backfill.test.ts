@@ -9,7 +9,7 @@ import { detailsQuery, toIssue, toPullRequest } from "../../../src/syncer/github
 import { type Answer, type BackfillOptions, type BackfillOutcome, Folder, GITHUB_FIELDS_ROW, listBackfills, type RemoteComment, type Request, runBackfill, syncProject } from "../../../src/syncer/index.ts";
 import { writeOldPublishedRecord } from "../../lib/old-publish.ts";
 import { syncRowOf } from "../../lib/record.ts";
-import { batchedAsks, changes, dir, emptySyncRow, eventCount, graphqlStandIn, item, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { batchedAsks, changes, dir, emptySyncRow, eventCount, graphqlStandIn, item, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();

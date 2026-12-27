@@ -5,8 +5,8 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { type FailedCheckList, OPERATIONS, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { taskHistory } from "../../../src/engine/tools/handlers/trail.ts";
 import { type Ask, foldPullRequest } from "../../../src/syncer/index.ts";
-import { context, FEATURE, PLANNER, REVIEWER, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
-import { failedChecksAnswer, graphqlStandIn, pullRequestNode } from "../../unit/syncer/sync-fixtures.ts";
+import { context, FEATURE, PLANNER, REVIEWER, spec, store, useTaskProject } from "../../lib/tasks-fixtures.ts";
+import { failedChecksAnswer, graphqlStandIn, pullRequestNode } from "../../lib/sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 useTaskProject();
