@@ -557,16 +557,19 @@ function queueFailureLine(store: Store, event: StoredEvent, check: FailedCheck, 
 /** The base branch a failure ran on, as its line starts. */
 const baseBranchNamed = (store: Store, { id, branch }: FailedCheck): string => `${store.failedChecks.remoteOf(id)}, base branch ${quoted(branch)}`;
 
-/** A failure on a base branch as a line: the branch, the check, how it ended and in what, or for a later one of a red stretch only what is new to it, the commit and link, the last pass, and the pull requests merged since. */
+/** A failure on a base branch as a line: the branch, the check, how it ended and in what, or for a later one of a red stretch only what is new to it, the commit and link, the last pass, and the pull requests merged since, or without a known pass those known for the commit. */
 function baseFailureLine(store: Store, event: StoredEvent, check: FailedCheck): string {
   const { isFirst, newFailures } = store.failedChecks.redStretchOf(check.id)!;
   const isLater = !isFirst && newFailures !== null && newFailures.length > 0;
   const what = isLater ? `${failedCheckNamed({ ...check, failures: null })} again, now also in ${failuresNamed(newFailures)}` : failedCheckNamed(check);
   const urls = store.failedChecks.pullRequestsTiedTo(check.id).map((id) => String(store.mirror.rowOf("pull_request", id)?.url));
   const more = urls.length - PULL_REQUESTS_MAX;
-  const lastPass = check.lastPass === null ? "the commit it last passed on is not known" : `it last passed on commit ${quoted(check.lastPass.commit)}`;
-  const merged = urls.length === 0 ? "no pull request merged since that pass is known" : `pull requests merged since that pass, each a possible cause: ${urls.slice(0, PULL_REQUESTS_MAX).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
-  return `- ${baseBranchNamed(store, check)}: ${what} on commit ${quoted(check.headCommit)}, ${checkLink(check)}${passedSince(check)}; ${lastPass}; ${merged}; a fix needs a feature branch of its own; read by tmb's syncer at ${event.at}`;
+  const [lastPass, some, none] =
+    check.lastPass === null
+      ? ["the commit it last passed on is not known", "pull requests known for the failing commit", "no pull request is known for the failing commit"]
+      : [`it last passed on commit ${quoted(check.lastPass.commit)}`, "pull requests merged since that pass", "no pull request merged since that pass is known"];
+  const causes = urls.length === 0 ? none : `${some}, each a possible cause: ${urls.slice(0, PULL_REQUESTS_MAX).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  return `- ${baseBranchNamed(store, check)}: ${what} on commit ${quoted(check.headCommit)}, ${checkLink(check)}${passedSince(check)}; ${lastPass}; ${causes}; read by tmb's syncer at ${event.at}`;
 }
 
 /** The pass that ends a red stretch of a base branch as a line: the branch, the check, the commit, and the failure of the stretch told first, with its link and how many other failures end with it. */
@@ -864,7 +867,7 @@ export function readOutsideChanges(store: Store, session: string | null, max: nu
     "These issues, comments, pull requests, pull request reviews and finished checks changed outside this chat since you were last told, so what you read of them earlier may be out of date. " +
     `${POST_RULES} ` +
     `Checks that passed leave the pull request ready for whoever merges it: ${whoMerges(settings)}, once every check passed, at the reviewed commit. ` +
-    "Checks that failed are yours to sort into fix tasks on that branch.\n\n";
+    "Fix failed checks on that branch, a base branch's on a new branch.\n\n";
   const mayWake = wakeRule(store, settings, logins);
   const { waking = [], events = [] } = Object.groupBy(news, ({ event }) => (mayWake(event) ? "waking" : "events"));
   const wakingIds = new Set(waking.map(({ event }) => event.id));
